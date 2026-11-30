@@ -185,3 +185,11 @@ docker run --rm -v "$PWD":/w mikefarah/yq:4 eval '.jobs | keys' /w/.github/workf
 
 Rollback: revert the commit on the branch (`git revert <sha>`) or close the PR unmerged — nothing
 outside the repository was mutated, so there is no infrastructure rollback to perform.
+
+CI result for head `f145ce5` (run
+https://github.com/MohammadAdeli13/Telegeam-CRM/actions/runs/46350713552, 3m44s, conclusion
+`success`): backend-build ✅, frontend-build ✅, lint ✅, contract-check ✅, compose-config ✅,
+**e2e ✅ (2m5s)** → ci-status ✅. The `e2e` job is the first real execution of
+`frontend/e2e/full-stack.mjs` for this branch and it passed with `APP_ENFORCE_TMA_ONLY: "false"`;
+the VM-local "not run" note above still stands for this host, but the suite is no longer unverified
+end-to-end.
