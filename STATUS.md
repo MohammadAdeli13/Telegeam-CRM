@@ -163,7 +163,11 @@ Notes / residual risk:
 
 ## 2026-11-30T03:55Z — `devops` — v0.2.1 Phase 6 delivery
 
-Branch: `feat/v0.2.1-currency-tma-only` (commit + push + PR to `main`; no merge, no tag, no deploy).
+Branch: `feat/v0.2.1-currency-tma-only` (commit `1bc0d91` → PR #13 to `main`; no merge, no tag, no deploy).
+
+PR: https://github.com/MohammadAdeli13/Telegeam-CRM/pull/13 (base `main`, not `production`).
+The push carried `.github/workflows/ghcr-publish.yml` without rejection — the token has the
+`workflow` scope, so the `docs/operations/` workflow-file fallback was not needed.
 
 Changed in this phase:
 - `.github/workflows/ci.yml` — `e2e` job `env:` gains `APP_ENFORCE_TMA_ONLY: "false"`. No other job touched.
