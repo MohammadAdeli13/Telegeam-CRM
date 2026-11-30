@@ -288,3 +288,38 @@ pnpm --dir frontend build      # built in 4.60s
 Bundle vs ADR §3.6: entry `390.26 / 121.27` (≤400/125), `MerchantSettingsPage` `45.91 / 9.28` (≤60/13), `MerchantProductsPage` `29.21 / 7.19`, `query-forms` `137.53 / 39.17` (≤170/48), CSS `42.16 / 8.08` (≤44/8.5), all JS `929.76 / 280.06` (≤950/285). Pass — **but the summed-JS gzip row now has only 4.94 kB headroom**; waves 3B–3D will consume it and a breach will need either a real optimisation or an `architect` re-baseline per ADR B-3 (never a silent threshold change).
 
 Decision recorded: Q-D3 (customer receipt lightbox) is resolved **yes** — `TASKS.md` row 2.6 explicitly requires "receipt zoom for the customer", which supersedes the ADR open-question default. `architect` should amend Q-D3 on the next ADR touch.
+
+## 2026-11-30T18:47Z — `frontend` + `qasec` + `default` — v0.2.5 CI fix: `ProductCardV2` stretched-link hit-testing (PR #14 e2e)
+
+Blocking CI failure on PR #14: job `e2e` died at `frontend/e2e/full-stack.mjs:258` — `getByRole('link', { name: 'Espresso Roast' }).first().click()` → Playwright `subtree intercepts pointer events`. Root cause was a real UI defect, not a flaky test: the overlay `<Link>` was `absolute inset-0 z-0`, while its next sibling media wrapper was a **positioned** `z-index: auto` element painted later in DOM order. Both resolve to stacking level 0, so the later sibling — the media wrapper and its `<img>` — painted above the link and swallowed the tap. Two thirds of the card body (the 4:5 image) was dead to navigation, and the stock badge stole its own clicks as well.
+
+Fix (`frontend/src/features/storefront/ProductCardV2.tsx`, class-only):
+- stretched link `z-0` → `z-10` so it outranks the in-flow/`z-auto` media;
+- media wrapper **and** `<img>` `pointer-events-none` — a paint-order fix alone still leaves the image as a hit target in engines that coalesce taps;
+- decorative stock `Badge` `pointer-events-none` (never the hit target, whatever its paint order);
+- action slot `z-10` → `z-20`, above the link, so quick-add and the `- / count / +` stepper stay hit-testable and never navigate;
+- card root `<article>` gains `isolate` (`isolation: isolate`). QA caught the leak this closes: the article was `position: relative` with `z-index: auto`, so the new `z-20` action slot would have escaped into the root stacking context, tied with the storefront `sticky top-0 z-20` header (`StorefrontLayout.tsx:104`) and — being later in DOM order — painted the add/stepper over the header while scrolling. With `isolate` the internal scale is scoped to the card and page chrome always wins (header `z-20`, bottom nav `z-30`, sheets `z-50`);
+- disabled state unchanged: the link stays `pointer-events-none`, so a disabled card never navigates.
+
+Regression test — `product-card-v2.test.tsx`, new `ProductCardV2 layering contract` describe (5 tests). jsdom has no layout/hit-testing, so the tests freeze the **layering contract** by parsing `z-*` / `pointer-events-*` / `isolate` tokens and asserting *ordering* (never literal class strings): link level > media level, media + `<img>` + badge resolve to `pointer-events: none` (resolved through ancestors, as the browser inherits it), action slot level > link level, article carries `isolate`, link target dropped when `disabled`, and quick-add/stepper fire their handlers without changing `useLocation().pathname`.
+
+Verification (real output, run by `default`; `frontend` ran the same gates under its own profile):
+```
+pnpm --dir frontend typecheck                    # exit 0
+pnpm --dir frontend lint                         # exit 0
+pnpm --dir frontend test -- --pool=forks --poolOptions.forks.singleFork=true
+  # Test Files 35 passed (35), Tests 279 passed (279)
+pnpm --dir frontend build                        # built in 4.67s
+```
+Red/green proof: with the pre-fix component restored (`git stash push -- <component>`, then popped back), `pnpm vitest run src/test/product-card-v2.test.tsx` → **3 failed / 8 passed**, failing exactly on link-vs-media z-order, media/`<img>` pointer-events and the article `isolate` token. With the fix: 11/11 in that file, 279/279 overall.
+
+Real-browser hit-testing (the assertion jsdom cannot make) — both markups rendered with the **built** `dist` CSS in a 390 px 2-column grid, Chromium `elementFromPoint` over a 24×24 sample grid per card:
+```
+pre-fix : link 160/529, button 16, img 339, other 14   ← 64 % of the card dead to taps
+fixed   : link 505/529, button 16, img   0, other  8   ← taps land on the link or the action slot
+```
+Real clicks: pre-fix, clicking the image left `location.hash` empty (the reported bug); fixed, the same click navigated to the product link target, while clicking the quick-add left the route untouched. `isolate` checked the same way against a `sticky top-0 z-20` header: without it the add button was the hit target under the header, with it `header` wins. Adding `isolate` did not change the hit map (505 / 16 / 0).
+
+Bundle vs ADR-0004 §3.6 (class-only change): all JS `941.24 / 282.99` (≤950/285), entry `394.17 / 122.00` (≤400/125), CSS `42.12 / 8.11` (≤44/8.5) — PASS, unchanged; no shipped code was added.
+
+QA notes for a later pass (non-blocking, deliberately not fixed here): the test locates the badge via `media.querySelector('span')`, which is unique only while the media holds exactly one span (a skeleton in the same wrapper would break it — prefer a stable selector); and the 44 px action slot's own padding (8 sample points) is not click-through, so a tap on its edge does nothing — pre-existing geometry, not a regression.

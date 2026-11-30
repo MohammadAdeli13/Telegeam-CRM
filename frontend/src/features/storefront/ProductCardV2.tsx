@@ -12,8 +12,31 @@ import { Button } from '@/shared/ui/button';
  * Persian price, `+` that morphs into a `- / count / +` stepper).
  *
  * The whole card is one `<Link>`: an invisible overlay link covers the card body
- * (a stretched link) so there is no `div onClick` and no nested interactive element —
- * the quick-add and the stepper are siblings painted above it with `relative z-10`.
+ * (a stretched link) so there is no `div onClick` and no nested interactive element.
+ *
+ * Layering, bottom → top, inside the card:
+ *   1. body copy and media wrapper — the wrapper stays `relative` with `z-index: auto`
+ *      (it only anchors the badge, it is NOT a stacking context) and is
+ *      `pointer-events-none`, as is its `<img>`; taps fall straight through to the link.
+ *   2. the overlay link at `z-10`. It must outrank the wrapper explicitly: a positioned
+ *      `z-auto` sibling paints in the same stacking layer but later in DOM order, so a
+ *      `z-0` link loses to the image and the image swallows the tap.
+ *   3. the action slot at `z-20`, above the link, so quick-add and the stepper steps
+ *      stay hit-testable and never navigate.
+ *
+ * The card root (`<article>`) is `isolate` (`isolation: isolate`), i.e. the card is its
+ * own stacking context. That scopes the whole internal scale — media wrapper `z-auto`,
+ * overlay link `z-10`, action slot `z-20` — to the card, so no internal z-index can
+ * escape into the page's root stacking context. Without the isolation the action slot's
+ * `z-20` would tie with the storefront's `sticky top-0 z-20` header, and being later in
+ * DOM order the quick-add / stepper would paint over the header while scrolling. With it,
+ * page chrome is guaranteed above every card: sticky header `z-20`, bottom nav `z-30`,
+ * bottom sheets `z-50`.
+ *
+ * The stock badge is decorative and `pointer-events-none`, so it can never become the
+ * hit target regardless of its paint order. When `disabled`, the link is
+ * `pointer-events-none` and stops intercepting taps entirely.
+ *
  * The action slot has a fixed height, so morphing the button into the stepper never
  * shifts the layout vertically.
  *
@@ -80,26 +103,28 @@ export function ProductCardV2({
     <article
       aria-disabled={disabled || undefined}
       className={cn(
-        'relative flex h-full flex-col overflow-hidden rounded-xl border border-border bg-surface text-foreground shadow-xs',
+        'isolate relative flex h-full flex-col overflow-hidden rounded-xl border border-border bg-surface text-foreground shadow-xs',
         disabled && 'opacity-60',
       )}
     >
+      {/* Stretched link: painted above the media (z-0 layer) but below the action slot. */}
       <Link
         to={productHref}
         aria-label={product.name}
         className={cn(
-          'absolute inset-0 z-0 rounded-xl',
+          'absolute inset-0 z-10 rounded-xl',
           disabled && 'pointer-events-none',
         )}
       />
 
-      <div className="relative aspect-[4/5] w-full overflow-hidden bg-surface-elevated">
+      {/* `relative` + `z-auto`: anchors the badge without creating a stacking context. */}
+      <div className="pointer-events-none relative aspect-[4/5] w-full overflow-hidden bg-surface-elevated">
         {product.imageUrl ? (
           <img
             src={product.imageUrl}
             alt={product.name}
             loading="lazy"
-            className="size-full object-cover transition-transform duration-200 ease-out"
+            className="pointer-events-none size-full object-cover transition-transform duration-200 ease-out"
           />
         ) : (
           <div className="flex size-full flex-col items-center justify-center gap-1.5 bg-surface-elevated text-muted-foreground">
@@ -110,7 +135,7 @@ export function ProductCardV2({
 
         <Badge
           variant={outOfStock ? 'destructive' : 'success'}
-          className="absolute start-2 top-2 z-10 shadow-xs"
+          className="pointer-events-none absolute start-2 top-2 z-10 shadow-xs"
         >
           {outOfStock
             ? t('storefront.outOfStock')
@@ -128,8 +153,9 @@ export function ProductCardV2({
             {formatMoney(product.price, product.currency, language)}
           </p>
 
-          {/* Fixed-height action slot: quick-add (44×44) or the stepper, no vertical shift. */}
-          <div className="relative z-10 flex h-11 min-w-11 shrink-0 items-center justify-end">
+          {/* Fixed-height action slot above the stretched link (z-20): quick-add (44×44)
+              or the stepper, no vertical shift and no accidental navigation. */}
+          <div className="relative z-20 flex h-11 min-w-11 shrink-0 items-center justify-end">
             {outOfStock ? (
               <Button
                 type="button"
