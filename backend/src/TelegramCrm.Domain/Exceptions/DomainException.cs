@@ -14,6 +14,13 @@ public class DomainException : Exception
         Code = code;
     }
 
+    public DomainException(string code, string message, IReadOnlyDictionary<string, object?> details)
+        : base(message)
+    {
+        Code = code;
+        Details = details;
+    }
+
     public DomainException(string code, string message, Exception innerException)
         : base(message, innerException)
     {
@@ -21,6 +28,12 @@ public class DomainException : Exception
     }
 
     public string Code { get; }
+
+    /// <summary>
+    /// Optional machine-readable members merged into the ProblemDetails body (e.g.
+    /// <c>currentCurrency</c>, <c>requiredRole</c>). Never contains internal state.
+    /// </summary>
+    public IReadOnlyDictionary<string, object?> Details { get; } = new Dictionary<string, object?>();
 }
 
 /// <summary>Raised when an order transition is not one of the legal edges.</summary>

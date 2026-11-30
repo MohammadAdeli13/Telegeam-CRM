@@ -124,6 +124,40 @@ export interface paths {
         patch: operations["Merchant_Shop_Update"];
         trace?: never;
     };
+    "/api/v1/merchant/shop/currency-change-preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Preview converting every product and shipping price into a new shop currency. */
+        post: operations["Merchant_Shop_CurrencyChangePreview"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/merchant/shop/change-currency": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Convert every product and shipping price and switch the shop currency atomically. */
+        post: operations["Merchant_Shop_ChangeCurrency"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/merchant/shop/logo": {
         parameters: {
             query?: never;
@@ -624,7 +658,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** List active products for a shop. */
+        /** List active products for a shop, optionally sorted and filtered. */
         get: operations["Storefront_Products_List"];
         put?: never;
         post?: never;
@@ -790,6 +824,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/public/tma-redirect": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Resolve a shop slug into a Telegram Mini App deep link. */
+        get: operations["Public_TmaRedirect"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -927,6 +978,100 @@ export interface components {
         CreateTagRequest: {
             name: string;
         };
+        /** @description Before/after aggregate for one entity family. */
+        CurrencyAmountTotalsDto: {
+            /** Format: int32 */
+            itemCount: number | string;
+            /** Format: double */
+            beforeTotal: number | string;
+            /** Format: double */
+            afterTotal: number | string;
+        };
+        /**
+         * @description Request body of `POST /merchant/shop/currency-change-preview` (ADR-0002 §3.6). Read-only:
+         *     nothing is written, so this is safe to call while the merchant is still deciding.
+         */
+        CurrencyChangePreviewRequest: {
+            targetCurrency: string;
+            mode: string;
+            /** Format: double */
+            exchangeRate?: null | number | string;
+            /** Format: double */
+            roundingStep?: null | number | string;
+            acknowledgeNoConversion?: null | boolean;
+        };
+        /** @description What a currency change would do. Identical arithmetic to the apply call. */
+        CurrencyChangePreviewResponse: {
+            /** Format: uuid */
+            tenantId: string;
+            fromCurrency: string;
+            targetCurrency: string;
+            mode: string;
+            /** Format: double */
+            effectiveExchangeRate: number | string;
+            /** Format: double */
+            roundingStep: number | string;
+            /** Format: int32 */
+            productCount: number | string;
+            /** Format: int32 */
+            shippingMethodCount: number | string;
+            /** Format: int32 */
+            roundedItems: number | string;
+            samples: components["schemas"]["CurrencyChangeSampleDto"][];
+            productTotals: components["schemas"]["CurrencyAmountTotalsDto"];
+            shippingTotals: components["schemas"]["CurrencyAmountTotalsDto"];
+            requiresAcknowledgeNoConversion: boolean;
+        };
+        /**
+         * @description Request body of `POST /merchant/shop/change-currency` (ADR-0002 §3.7).
+         *     string CurrencyChangeRequest.FromCurrency is the currency the caller previewed: it is a precondition, so a
+         *     replayed or double-submitted request can never convert the catalogue twice.
+         */
+        CurrencyChangeRequest: {
+            fromCurrency: string;
+            targetCurrency: string;
+            mode: string;
+            /** Format: double */
+            exchangeRate?: null | number | string;
+            /** Format: double */
+            roundingStep?: null | number | string;
+            acknowledgeNoConversion?: null | boolean;
+        };
+        /** @description What a currency change did. */
+        CurrencyChangeResultDto: {
+            /** Format: uuid */
+            tenantId: string;
+            fromCurrency: string;
+            targetCurrency: string;
+            mode: string;
+            /** Format: double */
+            effectiveExchangeRate: number | string;
+            /** Format: double */
+            roundingStep: number | string;
+            /** Format: int32 */
+            productCount: number | string;
+            /** Format: int32 */
+            shippingMethodCount: number | string;
+            /** Format: int32 */
+            roundedItems: number | string;
+            samples: components["schemas"]["CurrencyChangeSampleDto"][];
+            productTotals: components["schemas"]["CurrencyAmountTotalsDto"];
+            shippingTotals: components["schemas"]["CurrencyAmountTotalsDto"];
+            /** Format: date-time */
+            appliedAt: string;
+        };
+        /** @description One money amount whose persisted value changed. */
+        CurrencyChangeSampleDto: {
+            itemType: string;
+            /** Format: uuid */
+            itemId: string;
+            name: string;
+            amountKind: string;
+            /** Format: double */
+            oldAmount: number | string;
+            /** Format: double */
+            newAmount: number | string;
+        };
         /** @description A saved delivery address of the authenticated customer. */
         CustomerAddressDto: {
             /** Format: uuid */
@@ -1007,6 +1152,7 @@ export interface components {
             role: string;
             logoUrl: null | string;
             defaultProductImageUrl: null | string;
+            miniAppUrl: null | string;
         };
         /** @description Active shop profile, branding, and checkout settings returned by `/merchant/shop`. */
         MerchantShopDto: {
@@ -1031,6 +1177,7 @@ export interface components {
             createdAt: string;
             /** Format: date-time */
             updatedAt: string;
+            miniAppUrl: null | string;
         };
         /** @description Full order detail including snapshotted items, shipping, payment, and timeline. */
         OrderDetailDto: {
@@ -1048,6 +1195,7 @@ export interface components {
             shippingAmount: number | string;
             /** Format: double */
             totalAmount: number | string;
+            currency: string;
             shippingMethodNameSnapshot: null | string;
             isShippingPayAtDestination: boolean;
             recipientName: null | string;
@@ -1121,6 +1269,7 @@ export interface components {
             shippingAmount: number | string;
             /** Format: double */
             totalAmount: number | string;
+            currency: string;
             paymentMethod: string;
             paymentStatus: string;
             shippingCity: null | string;
@@ -1253,6 +1402,8 @@ export interface components {
             createdAt: string;
             /** Format: date-time */
             updatedAt: string;
+            shortId: string;
+            miniAppProductUrl: null | string;
         };
         /** @description A product image as returned by the merchant back-office. */
         ProductImageDto: {
@@ -1331,6 +1482,8 @@ export interface components {
             /** Format: int32 */
             stock: number | string;
             images: components["schemas"]["StorefrontProductImageDto"][];
+            shortId: string;
+            miniAppProductUrl: null | string;
         };
         /** @description Public image reference for a storefront product. */
         StorefrontProductImageDto: {
@@ -1355,6 +1508,7 @@ export interface components {
             /** Format: int32 */
             stock: number | string;
             primaryImageUrl: null | string;
+            shortId: string;
         };
         /** @description Active delivery method shown at storefront checkout. */
         StorefrontShippingMethodDto: {
@@ -1389,6 +1543,7 @@ export interface components {
             bankName: null | string;
             /** Format: int32 */
             paymentExpiryMinutes: number | string;
+            miniAppUrl: null | string;
         };
         /** @description Request body of `POST /api/v1/auth/switch-tenant`. */
         SwitchTenantRequest: {
@@ -1445,6 +1600,18 @@ export interface components {
             currency: string;
             logoUrl: null | string;
             defaultProductImageUrl: null | string;
+            miniAppUrl: null | string;
+        };
+        /**
+         * @description Answer of `GET /api/v1/public/tma-redirect?shopSlug=` (ADR-0003 §3.4). Deliberately tiny:
+         *     a slug, a display name, the Mini App link, and a boolean. Never any catalogue, price, order, or
+         *     count data.
+         */
+        TmaRedirectDto: {
+            shopSlug: string;
+            shopName: null | string;
+            miniAppUrl: null | string;
+            found: boolean;
         };
         /** @description Request body of `PATCH /merchant/categories/{id}` — every field optional. */
         UpdateCategoryRequest: {
@@ -1813,6 +1980,108 @@ export interface operations {
                 };
                 content: {
                     "application/problem+json": components["schemas"]["HttpValidationProblemDetails"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    Merchant_Shop_CurrencyChangePreview: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CurrencyChangePreviewRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CurrencyChangePreviewResponse"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    Merchant_Shop_ChangeCurrency: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CurrencyChangeRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CurrencyChangeResultDto"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
                 };
             };
             /** @description Not Found */
@@ -3419,6 +3688,8 @@ export interface operations {
                 pageSize?: number | string;
                 categoryId?: string;
                 q?: string;
+                sortBy?: string;
+                inStockOnly?: boolean;
             };
             header?: never;
             path: {
@@ -3435,6 +3706,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PagedResultOfStorefrontProductSummaryDto"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
                 };
             };
             /** @description Not Found */
@@ -3964,6 +4244,37 @@ export interface operations {
             };
             /** @description Conflict */
             409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    Public_TmaRedirect: {
+        parameters: {
+            query?: {
+                shopSlug?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TmaRedirectDto"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
                 headers: {
                     [name: string]: unknown;
                 };

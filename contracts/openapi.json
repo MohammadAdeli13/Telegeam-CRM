@@ -4,11 +4,6 @@
     "title": "TelegramCrm.Api | v1",
     "version": "1.0.0"
   },
-  "servers": [
-    {
-      "url": "http://127.0.0.1:11494"
-    }
-  ],
   "paths": {
     "/api/v1/health": {
       "get": {
@@ -324,6 +319,138 @@
               "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/HttpValidationProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "Bearer": [ ]
+          }
+        ]
+      }
+    },
+    "/api/v1/merchant/shop/currency-change-preview": {
+      "post": {
+        "tags": [
+          "Merchant.Shop"
+        ],
+        "summary": "Preview converting every product and shipping price into a new shop currency.",
+        "operationId": "Merchant_Shop_CurrencyChangePreview",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CurrencyChangePreviewRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CurrencyChangePreviewResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "Bearer": [ ]
+          }
+        ]
+      }
+    },
+    "/api/v1/merchant/shop/change-currency": {
+      "post": {
+        "tags": [
+          "Merchant.Shop"
+        ],
+        "summary": "Convert every product and shipping price and switch the shop currency atomically.",
+        "operationId": "Merchant_Shop_ChangeCurrency",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CurrencyChangeRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CurrencyChangeResultDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
                 }
               }
             }
@@ -2805,7 +2932,7 @@
         "tags": [
           "Storefront"
         ],
-        "summary": "List active products for a shop.",
+        "summary": "List active products for a shop, optionally sorted and filtered.",
         "operationId": "Storefront_Products_List",
         "parameters": [
           {
@@ -2854,6 +2981,20 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "name": "sortBy",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "inStockOnly",
+            "in": "query",
+            "schema": {
+              "type": "boolean"
+            }
           }
         ],
         "responses": {
@@ -2863,6 +3004,16 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/PagedResultOfStorefrontProductSummaryDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
                 }
               }
             }
@@ -2901,8 +3052,7 @@
             "in": "path",
             "required": true,
             "schema": {
-              "type": "string",
-              "format": "uuid"
+              "type": "string"
             }
           }
         ],
@@ -3714,6 +3864,46 @@
           }
         ]
       }
+    },
+    "/api/v1/public/tma-redirect": {
+      "get": {
+        "tags": [
+          "Public"
+        ],
+        "summary": "Resolve a shop slug into a Telegram Mini App deep link.",
+        "operationId": "Public_TmaRedirect",
+        "parameters": [
+          {
+            "name": "shopSlug",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TmaRedirectDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -4269,6 +4459,347 @@
         },
         "description": "Request body of `POST /merchant/tags`."
       },
+      "CurrencyAmountTotalsDto": {
+        "required": [
+          "itemCount",
+          "beforeTotal",
+          "afterTotal"
+        ],
+        "type": "object",
+        "properties": {
+          "itemCount": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "beforeTotal": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "afterTotal": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "number",
+              "string"
+            ],
+            "format": "double"
+          }
+        },
+        "description": "Before/after aggregate for one entity family."
+      },
+      "CurrencyChangePreviewRequest": {
+        "required": [
+          "targetCurrency",
+          "mode"
+        ],
+        "type": "object",
+        "properties": {
+          "targetCurrency": {
+            "type": "string"
+          },
+          "mode": {
+            "type": "string"
+          },
+          "exchangeRate": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "null",
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "roundingStep": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "null",
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "acknowledgeNoConversion": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          }
+        },
+        "description": "Request body of `POST /merchant/shop/currency-change-preview` (ADR-0002 §3.6). Read-only:\nnothing is written, so this is safe to call while the merchant is still deciding."
+      },
+      "CurrencyChangePreviewResponse": {
+        "required": [
+          "tenantId",
+          "fromCurrency",
+          "targetCurrency",
+          "mode",
+          "effectiveExchangeRate",
+          "roundingStep",
+          "productCount",
+          "shippingMethodCount",
+          "roundedItems",
+          "samples",
+          "productTotals",
+          "shippingTotals",
+          "requiresAcknowledgeNoConversion"
+        ],
+        "type": "object",
+        "properties": {
+          "tenantId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "fromCurrency": {
+            "type": "string"
+          },
+          "targetCurrency": {
+            "type": "string"
+          },
+          "mode": {
+            "type": "string"
+          },
+          "effectiveExchangeRate": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "roundingStep": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "productCount": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "shippingMethodCount": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "roundedItems": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "samples": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CurrencyChangeSampleDto"
+            }
+          },
+          "productTotals": {
+            "$ref": "#/components/schemas/CurrencyAmountTotalsDto"
+          },
+          "shippingTotals": {
+            "$ref": "#/components/schemas/CurrencyAmountTotalsDto"
+          },
+          "requiresAcknowledgeNoConversion": {
+            "type": "boolean"
+          }
+        },
+        "description": "What a currency change would do. Identical arithmetic to the apply call."
+      },
+      "CurrencyChangeRequest": {
+        "required": [
+          "fromCurrency",
+          "targetCurrency",
+          "mode"
+        ],
+        "type": "object",
+        "properties": {
+          "fromCurrency": {
+            "type": "string"
+          },
+          "targetCurrency": {
+            "type": "string"
+          },
+          "mode": {
+            "type": "string"
+          },
+          "exchangeRate": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "null",
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "roundingStep": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "null",
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "acknowledgeNoConversion": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          }
+        },
+        "description": "Request body of `POST /merchant/shop/change-currency` (ADR-0002 §3.7).\nstring CurrencyChangeRequest.FromCurrency is the currency the caller previewed: it is a precondition, so a\nreplayed or double-submitted request can never convert the catalogue twice."
+      },
+      "CurrencyChangeResultDto": {
+        "required": [
+          "tenantId",
+          "fromCurrency",
+          "targetCurrency",
+          "mode",
+          "effectiveExchangeRate",
+          "roundingStep",
+          "productCount",
+          "shippingMethodCount",
+          "roundedItems",
+          "samples",
+          "productTotals",
+          "shippingTotals",
+          "appliedAt"
+        ],
+        "type": "object",
+        "properties": {
+          "tenantId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "fromCurrency": {
+            "type": "string"
+          },
+          "targetCurrency": {
+            "type": "string"
+          },
+          "mode": {
+            "type": "string"
+          },
+          "effectiveExchangeRate": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "roundingStep": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "productCount": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "shippingMethodCount": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "roundedItems": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "samples": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CurrencyChangeSampleDto"
+            }
+          },
+          "productTotals": {
+            "$ref": "#/components/schemas/CurrencyAmountTotalsDto"
+          },
+          "shippingTotals": {
+            "$ref": "#/components/schemas/CurrencyAmountTotalsDto"
+          },
+          "appliedAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "description": "What a currency change did."
+      },
+      "CurrencyChangeSampleDto": {
+        "required": [
+          "itemType",
+          "itemId",
+          "name",
+          "amountKind",
+          "oldAmount",
+          "newAmount"
+        ],
+        "type": "object",
+        "properties": {
+          "itemType": {
+            "type": "string"
+          },
+          "itemId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          },
+          "amountKind": {
+            "type": "string"
+          },
+          "oldAmount": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "newAmount": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "number",
+              "string"
+            ],
+            "format": "double"
+          }
+        },
+        "description": "One money amount whose persisted value changed."
+      },
       "CustomerAddressDto": {
         "required": [
           "id",
@@ -4537,7 +5068,8 @@
           "isActive",
           "role",
           "logoUrl",
-          "defaultProductImageUrl"
+          "defaultProductImageUrl",
+          "miniAppUrl"
         ],
         "type": "object",
         "properties": {
@@ -4574,6 +5106,12 @@
               "null",
               "string"
             ]
+          },
+          "miniAppUrl": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         },
         "description": "A shop owned by the caller, as returned by `GET /api/v1/merchants/mine`."
@@ -4596,7 +5134,8 @@
           "cardHolderName",
           "bankName",
           "createdAt",
-          "updatedAt"
+          "updatedAt",
+          "miniAppUrl"
         ],
         "type": "object",
         "properties": {
@@ -4673,6 +5212,12 @@
           "updatedAt": {
             "type": "string",
             "format": "date-time"
+          },
+          "miniAppUrl": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         },
         "description": "Active shop profile, branding, and checkout settings returned by `/merchant/shop`."
@@ -4687,6 +5232,7 @@
           "subtotalAmount",
           "shippingAmount",
           "totalAmount",
+          "currency",
           "shippingMethodNameSnapshot",
           "isShippingPayAtDestination",
           "recipientName",
@@ -4761,6 +5307,9 @@
               "string"
             ],
             "format": "double"
+          },
+          "currency": {
+            "type": "string"
           },
           "shippingMethodNameSnapshot": {
             "type": [
@@ -5008,6 +5557,7 @@
           "subtotalAmount",
           "shippingAmount",
           "totalAmount",
+          "currency",
           "paymentMethod",
           "paymentStatus",
           "shippingCity",
@@ -5067,6 +5617,9 @@
               "string"
             ],
             "format": "double"
+          },
+          "currency": {
+            "type": "string"
           },
           "paymentMethod": {
             "type": "string"
@@ -5153,7 +5706,7 @@
             "format": "int32"
           }
         },
-        "description": "One page of a collection, as returned by every list endpoint\r\n(`?page=&amp;pageSize=` per contract v1.2 §4)."
+        "description": "One page of a collection, as returned by every list endpoint\n(`?page=&amp;pageSize=` per contract v1.2 §4)."
       },
       "PagedResultOfCustomerDto": {
         "required": [
@@ -5195,7 +5748,7 @@
             "format": "int32"
           }
         },
-        "description": "One page of a collection, as returned by every list endpoint\r\n(`?page=&amp;pageSize=` per contract v1.2 §4)."
+        "description": "One page of a collection, as returned by every list endpoint\n(`?page=&amp;pageSize=` per contract v1.2 §4)."
       },
       "PagedResultOfCustomerOrderDto": {
         "required": [
@@ -5237,7 +5790,7 @@
             "format": "int32"
           }
         },
-        "description": "One page of a collection, as returned by every list endpoint\r\n(`?page=&amp;pageSize=` per contract v1.2 §4)."
+        "description": "One page of a collection, as returned by every list endpoint\n(`?page=&amp;pageSize=` per contract v1.2 §4)."
       },
       "PagedResultOfOrderSummaryDto": {
         "required": [
@@ -5279,7 +5832,7 @@
             "format": "int32"
           }
         },
-        "description": "One page of a collection, as returned by every list endpoint\r\n(`?page=&amp;pageSize=` per contract v1.2 §4)."
+        "description": "One page of a collection, as returned by every list endpoint\n(`?page=&amp;pageSize=` per contract v1.2 §4)."
       },
       "PagedResultOfProductDto": {
         "required": [
@@ -5321,7 +5874,7 @@
             "format": "int32"
           }
         },
-        "description": "One page of a collection, as returned by every list endpoint\r\n(`?page=&amp;pageSize=` per contract v1.2 §4)."
+        "description": "One page of a collection, as returned by every list endpoint\n(`?page=&amp;pageSize=` per contract v1.2 §4)."
       },
       "PagedResultOfStorefrontProductSummaryDto": {
         "required": [
@@ -5363,7 +5916,7 @@
             "format": "int32"
           }
         },
-        "description": "One page of a collection, as returned by every list endpoint\r\n(`?page=&amp;pageSize=` per contract v1.2 §4)."
+        "description": "One page of a collection, as returned by every list endpoint\n(`?page=&amp;pageSize=` per contract v1.2 §4)."
       },
       "PaymentDecisionRequest": {
         "required": [
@@ -5480,7 +6033,9 @@
           "isActive",
           "primaryImageUrl",
           "createdAt",
-          "updatedAt"
+          "updatedAt",
+          "shortId",
+          "miniAppProductUrl"
         ],
         "type": "object",
         "properties": {
@@ -5539,6 +6094,15 @@
           "updatedAt": {
             "type": "string",
             "format": "date-time"
+          },
+          "shortId": {
+            "type": "string"
+          },
+          "miniAppProductUrl": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         },
         "description": "A product as returned by the merchant back-office."
@@ -5783,7 +6347,9 @@
           "description",
           "price",
           "stock",
-          "images"
+          "images",
+          "shortId",
+          "miniAppProductUrl"
         ],
         "type": "object",
         "properties": {
@@ -5831,6 +6397,15 @@
             "items": {
               "$ref": "#/components/schemas/StorefrontProductImageDto"
             }
+          },
+          "shortId": {
+            "type": "string"
+          },
+          "miniAppProductUrl": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         },
         "description": "Full product detail returned by `GET /storefront/{shopSlug}/products/{id}`."
@@ -5880,7 +6455,8 @@
           "nameEn",
           "price",
           "stock",
-          "primaryImageUrl"
+          "primaryImageUrl",
+          "shortId"
         ],
         "type": "object",
         "properties": {
@@ -5922,6 +6498,9 @@
               "null",
               "string"
             ]
+          },
+          "shortId": {
+            "type": "string"
           }
         },
         "description": "Compact product card returned by `GET /storefront/{shopSlug}/products`."
@@ -6004,7 +6583,8 @@
           "cardNumber",
           "cardHolderName",
           "bankName",
-          "paymentExpiryMinutes"
+          "paymentExpiryMinutes",
+          "miniAppUrl"
         ],
         "type": "object",
         "properties": {
@@ -6070,6 +6650,12 @@
               "string"
             ],
             "format": "int32"
+          },
+          "miniAppUrl": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         },
         "description": "Public shop metadata returned by `GET /storefront/{shopSlug}`."
@@ -6259,7 +6845,8 @@
           "defaultLanguage",
           "currency",
           "logoUrl",
-          "defaultProductImageUrl"
+          "defaultProductImageUrl",
+          "miniAppUrl"
         ],
         "type": "object",
         "properties": {
@@ -6293,9 +6880,45 @@
               "null",
               "string"
             ]
+          },
+          "miniAppUrl": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         },
         "description": "A shop the caller belongs to, as returned by the auth and merchant endpoints."
+      },
+      "TmaRedirectDto": {
+        "required": [
+          "shopSlug",
+          "shopName",
+          "miniAppUrl",
+          "found"
+        ],
+        "type": "object",
+        "properties": {
+          "shopSlug": {
+            "type": "string"
+          },
+          "shopName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "miniAppUrl": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "found": {
+            "type": "boolean"
+          }
+        },
+        "description": "Answer of `GET /api/v1/public/tma-redirect?shopSlug=` (ADR-0003 §3.4). Deliberately tiny:\na slug, a display name, the Mini App link, and a boolean. Never any catalogue, price, order, or\ncount data."
       },
       "UpdateCategoryRequest": {
         "required": [
@@ -6856,6 +7479,9 @@
     },
     {
       "name": "Storefront"
+    },
+    {
+      "name": "Public"
     }
   ]
 }

@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using TelegramCrm.Application.Abstractions;
 using TelegramCrm.Application.Common;
+using TelegramCrm.Application.Telegram;
 using TelegramCrm.Domain.Entities;
 using TelegramCrm.Domain.Enums;
 using TelegramCrm.Domain.Exceptions;
@@ -16,12 +17,18 @@ public sealed class MerchantService
     private readonly IAppDbContext _db;
     private readonly IClock _clock;
     private readonly IFileStorageService _storage;
+    private readonly MiniAppLinkBuilder _miniAppLinks;
 
-    public MerchantService(IAppDbContext db, IClock clock, IFileStorageService storage)
+    public MerchantService(
+        IAppDbContext db,
+        IClock clock,
+        IFileStorageService storage,
+        MiniAppLinkBuilder miniAppLinks)
     {
         _db = db;
         _clock = clock;
         _storage = storage;
+        _miniAppLinks = miniAppLinks;
     }
 
     public async Task<MerchantDto> CreateAsync(
@@ -75,7 +82,8 @@ public sealed class MerchantService
             tenant.IsActive,
             MemberRole.MerchantOwner.ToString(),
             LogoUrl: null,
-            DefaultProductImageUrl: null);
+            DefaultProductImageUrl: null,
+            MiniAppUrl: _miniAppLinks.BuildShopLink(tenant.Slug));
     }
 
     public async Task<IReadOnlyList<MerchantDto>> GetMineAsync(
@@ -105,7 +113,8 @@ public sealed class MerchantService
                 x.Tenant.IsActive,
                 x.Member.Role.ToString(),
                 ToPublicUrl(x.Tenant.LogoStoragePath),
-                ToPublicUrl(x.Tenant.DefaultProductImageStoragePath)))
+                ToPublicUrl(x.Tenant.DefaultProductImageStoragePath),
+                _miniAppLinks.BuildShopLink(x.Tenant.Slug)))
             .ToList();
     }
 

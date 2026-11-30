@@ -65,15 +65,16 @@ public sealed class V020aBackendTests : IClassFixture<CrmApiFactory>
         var tenantA = await MerchantTestClient.CreateAsync(_factory, 95002);
         var tenantB = await MerchantTestClient.CreateAsync(_factory, 95003);
 
-        // Update profile to IRT.
+        // Update profile. Currency is deliberately omitted: changing it through PATCH is refused
+        // since v0.2.1 (ADR-0002 §3.8) and covered by the currency conversion tests.
         var patchResp = await tenantA.Client.PatchAsJsonAsync(
             new Uri("/api/v1/merchant/shop", UriKind.Relative),
-            new { name = "گالری برند", defaultLanguage = "fa", currency = "IRT" });
+            new { name = "گالری برند", defaultLanguage = "fa" });
 
         Assert.Equal(HttpStatusCode.OK, patchResp.StatusCode);
         var updated = await patchResp.Content.ReadFromJsonAsync<MerchantShopDto>(_json);
         Assert.Equal("گالری برند", updated!.Name);
-        Assert.Equal("IRT", updated.Currency);
+        Assert.Equal("IRR", updated.Currency);
 
         // Invalid currency -> 400.
         var badCurrency = await tenantA.Client.PatchAsJsonAsync(
@@ -117,7 +118,7 @@ public sealed class V020aBackendTests : IClassFixture<CrmApiFactory>
             new Uri($"/api/v1/storefront/{tenantA.Slug}", UriKind.Relative), _json);
         Assert.Equal(withLogo.LogoUrl, shopA!.LogoUrl);
         Assert.Equal(withDefaultImg.DefaultProductImageUrl, shopA.DefaultProductImageUrl);
-        Assert.Equal("IRT", shopA.Currency);
+        Assert.Equal("IRR", shopA.Currency);
 
         var shopB = await anon.GetFromJsonAsync<StorefrontShopDto>(
             new Uri($"/api/v1/storefront/{tenantB.Slug}", UriKind.Relative), _json);

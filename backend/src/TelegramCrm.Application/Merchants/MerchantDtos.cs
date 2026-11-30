@@ -17,4 +17,5 @@ public sealed record MerchantDto(
     bool IsActive,
     string Role,
     string? LogoUrl,
-    string? DefaultProductImageUrl);
+    string? DefaultProductImageUrl,
+    string? MiniAppUrl);

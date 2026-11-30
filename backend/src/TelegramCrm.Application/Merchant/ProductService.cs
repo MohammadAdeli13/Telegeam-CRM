@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using TelegramCrm.Application.Abstractions;
 using TelegramCrm.Application.Common;
+using TelegramCrm.Application.Telegram;
 using TelegramCrm.Domain.Entities;
 using TelegramCrm.Domain.Exceptions;
 
@@ -14,15 +15,18 @@ namespace TelegramCrm.Application.Merchant;
 public sealed class ProductService : MerchantServiceBase
 {
     private readonly IFileStorageService _storage;
+    private readonly MiniAppLinkBuilder _miniAppLinks;
 
     public ProductService(
         IAppDbContext db,
         ITenantContext tenantContext,
         IClock clock,
-        IFileStorageService storage)
+        IFileStorageService storage,
+        MiniAppLinkBuilder miniAppLinks)
         : base(db, tenantContext, clock)
     {
         _storage = storage;
+        _miniAppLinks = miniAppLinks;
     }
 
     public async Task<PagedResult<ProductDto>> ListAsync(
@@ -66,8 +70,10 @@ public sealed class ProductService : MerchantServiceBase
             .ToListAsync(cancellationToken)
             .ConfigureAwait(false);
 
+        var slug = await GetShopSlugAsync(cancellationToken).ConfigureAwait(false);
+
         return new PagedResult<ProductDto>(
-            products.Select(ToDto).ToList(),
+            products.Select(p => ToDto(p, slug)).ToList(),
             total,
             normalizedPage,
             normalizedSize);
@@ -82,7 +88,7 @@ public sealed class ProductService : MerchantServiceBase
             .ConfigureAwait(false)
             ?? throw NotFound(id);
 
-        return ToDto(product);
+        return ToDto(product, await GetShopSlugAsync(cancellationToken).ConfigureAwait(false));
     }
 
     public async Task<ProductDto> CreateAsync(
@@ -109,7 +115,7 @@ public sealed class ProductService : MerchantServiceBase
         Db.Products.Add(product);
         await Db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
 
-        return ToDto(product);
+        return ToDto(product, await GetShopSlugAsync(cancellationToken).ConfigureAwait(false));
     }
 
     public async Task<ProductDto> UpdateAsync(
@@ -157,7 +163,7 @@ public sealed class ProductService : MerchantServiceBase
         product.UpdatedAt = Clock.UtcNow;
         await Db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
 
-        return ToDto(product);
+        return ToDto(product, await GetShopSlugAsync(cancellationToken).ConfigureAwait(false));
     }
 
     public async Task DeleteAsync(Guid id, CancellationToken cancellationToken = default)
@@ -234,6 +240,18 @@ public sealed class ProductService : MerchantServiceBase
         return new StockAdjustResult(id, stock, delta);
     }
 
+    /// <summary>Slug of the active shop, needed to build the product's Mini App deep link.</summary>
+    private async Task<string?> GetShopSlugAsync(CancellationToken cancellationToken)
+    {
+        var tenantId = TenantId;
+        return await Db.Tenants
+            .AsNoTracking()
+            .Where(t => t.Id == tenantId)
+            .Select(t => t.Slug)
+            .FirstOrDefaultAsync(cancellationToken)
+            .ConfigureAwait(false);
+    }
+
     private async Task EnsureCategoryExistsAsync(Guid categoryId, CancellationToken cancellationToken)
     {
         var exists = await Db.Categories
@@ -251,7 +269,7 @@ public sealed class ProductService : MerchantServiceBase
     private static NotFoundException NotFound(Guid id) =>
         new("product_not_found", $"Product '{id}' was not found.");
 
-    private ProductDto ToDto(Product p)
+    private ProductDto ToDto(Product p, string? shopSlug)
     {
         var primary = p.Images
             .OrderByDescending(i => i.IsPrimary)
@@ -269,6 +287,8 @@ public sealed class ProductService : MerchantServiceBase
             p.IsActive,
             primary is null ? null : _storage.GetPublicUrl(primary.StoragePath),
             p.CreatedAt,
-            p.UpdatedAt);
+            p.UpdatedAt,
+            ProductShortId.Encode(p.Id),
+            _miniAppLinks.BuildProductLink(shopSlug, p.Id));
     }
 }

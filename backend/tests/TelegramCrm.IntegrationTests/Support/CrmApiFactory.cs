@@ -14,7 +14,7 @@ namespace TelegramCrm.IntegrationTests.Support;
 /// <summary>
 /// Boots the real API host with the persistence layer swapped for a test database.
 /// </summary>
-public sealed class CrmApiFactory : WebApplicationFactory<Program>
+public class CrmApiFactory : WebApplicationFactory<Program>
 {
     public const string PostgresConnectionStringVariable = "TEST_POSTGRES_CONNECTION_STRING";
 
@@ -23,10 +23,22 @@ public sealed class CrmApiFactory : WebApplicationFactory<Program>
     private readonly string _databaseName = $"crm-tests-{Guid.NewGuid()}";
     private readonly string _postgresDatabaseName = $"crm_test_{Guid.NewGuid():N}";
     private readonly string? _postgresConnectionString;
+    private readonly IReadOnlyDictionary<string, string?>? _extraConfiguration;
 
     public CrmApiFactory()
+        : this(extraConfiguration: null)
+    {
+    }
+
+    /// <summary>
+    /// Boots the host with additional configuration, e.g.
+    /// <c>AppAccess:EnforceTelegramMiniAppOnly = true</c> for the Mini App gate tests.
+    /// Internal so xUnit still sees exactly one public constructor for class fixtures.
+    /// </summary>
+    internal CrmApiFactory(IReadOnlyDictionary<string, string?>? extraConfiguration)
     {
         _postgresConnectionString = Environment.GetEnvironmentVariable(PostgresConnectionStringVariable);
+        _extraConfiguration = extraConfiguration;
     }
 
     public bool UsesPostgres => !string.IsNullOrWhiteSpace(_postgresConnectionString);
@@ -39,7 +51,7 @@ public sealed class CrmApiFactory : WebApplicationFactory<Program>
 
         builder.ConfigureAppConfiguration((_, config) =>
         {
-            config.AddInMemoryCollection(new Dictionary<string, string?>
+            var settings = new Dictionary<string, string?>(StringComparer.Ordinal)
             {
                 ["Jwt:Issuer"] = "telegram-crm-tests",
                 ["Jwt:Audience"] = "telegram-crm-tests-web",
@@ -54,7 +66,17 @@ public sealed class CrmApiFactory : WebApplicationFactory<Program>
                 ["Orders:EnableExpiryWorker"] = "false",
                 ["FileStorage:RootPath"] = Path.Combine(Path.GetTempPath(), "crm-test-storage"),
                 ["FileStorage:PublicBaseUrl"] = "/files",
-            });
+            };
+
+            if (_extraConfiguration is not null)
+            {
+                foreach (var (key, value) in _extraConfiguration)
+                {
+                    settings[key] = value;
+                }
+            }
+
+            config.AddInMemoryCollection(settings);
         });
 
         builder.ConfigureServices(services =>

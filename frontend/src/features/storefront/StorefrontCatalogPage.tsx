@@ -14,6 +14,8 @@ import { Card } from '@/shared/ui/card';
 import { Input } from '@/shared/ui/input';
 import { Label } from '@/shared/ui/label';
 import { Pagination } from '@/shared/ui/pagination';
+import { Select } from '@/shared/ui/select';
+import { Switch } from '@/shared/ui/switch';
 import { EmptyState, ErrorState, LoadingState } from '@/shared/ui/state-views';
 import type { components } from '@/types/api';
 import { useStorefrontCart } from './cart-context';
@@ -29,6 +31,8 @@ export function StorefrontCatalogPage() {
   const [selectedCategoryId, setSelectedCategoryId] = useState<string | undefined>(undefined);
   const [searchTerm, setSearchTerm] = useState('');
   const [page, setPage] = useState(1);
+  const [sortBy, setSortBy] = useState<'newest' | 'price_asc' | 'price_desc'>('newest');
+  const [inStockOnly, setInStockOnly] = useState(false);
 
   const lang = normalizeLanguage(i18n.language);
 
@@ -52,6 +56,8 @@ export function StorefrontCatalogPage() {
       page,
       selectedCategoryId ?? 'all',
       searchTerm.trim(),
+      sortBy,
+      inStockOnly,
     ],
     queryFn: async () => {
       const { data, error } = await apiClient.GET('/api/v1/storefront/{shopSlug}/products', {
@@ -62,6 +68,8 @@ export function StorefrontCatalogPage() {
             q: searchTerm.trim() || undefined,
             page,
             pageSize: 20,
+            sortBy,
+            inStockOnly: inStockOnly || undefined,
           },
         },
       });
@@ -93,6 +101,43 @@ export function StorefrontCatalogPage() {
             }}
             placeholder={t('storefront.searchPlaceholder')}
             className="ps-9"
+          />
+        </div>
+      </div>
+
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex items-center gap-2">
+          <Label htmlFor="storefront-sort" className="text-xs">
+            {t('storefront.sortLabel')}
+          </Label>
+          <Select
+            id="storefront-sort"
+            value={sortBy}
+            onChange={(e) => {
+              setSortBy(e.target.value as 'newest' | 'price_asc' | 'price_desc');
+              setPage(1);
+            }}
+            className="min-h-11 w-auto py-1.5 text-xs"
+          >
+            <option value="newest">{t('storefront.sortNewest')}</option>
+            <option value="price_asc">{t('storefront.sortPriceAsc')}</option>
+            <option value="price_desc">{t('storefront.sortPriceDesc')}</option>
+          </Select>
+        </div>
+
+        <div className="flex items-center gap-2">
+          <Label htmlFor="storefront-in-stock" className="cursor-pointer text-xs">
+            {t('storefront.inStockOnlyLabel')}
+          </Label>
+          <Switch
+            id="storefront-in-stock"
+            checked={inStockOnly}
+            onCheckedChange={(next) => {
+              triggerHaptic('selection');
+              setInStockOnly(next);
+              setPage(1);
+            }}
+            ariaLabel={t('storefront.inStockOnlyLabel')}
           />
         </div>
       </div>

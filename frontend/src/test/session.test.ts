@@ -31,6 +31,7 @@ describe('session storage policy (Contract v1.2 §5.3)', () => {
           currency: 'IRT',
           logoUrl: null,
           defaultProductImageUrl: null,
+          miniAppUrl: null,
         },
       ],
       activeTenant: {
@@ -42,6 +43,7 @@ describe('session storage policy (Contract v1.2 §5.3)', () => {
         currency: 'IRT',
         logoUrl: null,
         defaultProductImageUrl: null,
+        miniAppUrl: null,
       },
     });
 

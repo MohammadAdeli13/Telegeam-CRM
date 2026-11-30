@@ -15,7 +15,8 @@ public sealed record StorefrontShopDto(
     string? CardNumber,
     string? CardHolderName,
     string? BankName,
-    int PaymentExpiryMinutes);
+    int PaymentExpiryMinutes,
+    string? MiniAppUrl);
 
 /// <summary>Active delivery method shown at storefront checkout.</summary>
 public sealed record StorefrontShippingMethodDto(
@@ -94,7 +95,8 @@ public sealed record StorefrontProductSummaryDto(
     string? NameEn,
     decimal Price,
     int Stock,
-    string? PrimaryImageUrl);
+    string? PrimaryImageUrl,
+    string ShortId);
 
 /// <summary>Full product detail returned by <c>GET /storefront/{shopSlug}/products/{id}</c>.</summary>
 public sealed record StorefrontProductDetailDto(
@@ -105,7 +107,9 @@ public sealed record StorefrontProductDetailDto(
     string? Description,
     decimal Price,
     int Stock,
-    IReadOnlyList<StorefrontProductImageDto> Images);
+    IReadOnlyList<StorefrontProductImageDto> Images,
+    string ShortId,
+    string? MiniAppProductUrl);
 
 /// <summary>One product/quantity line in a cart validation or checkout request.</summary>
 public sealed record CartLineRequest(Guid ProductId, int Quantity);

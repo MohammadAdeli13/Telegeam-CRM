@@ -27,6 +27,7 @@ public sealed class StorefrontService
     private readonly IClock _clock;
     private readonly IFileStorageService _storage;
     private readonly OrderService _orderService;
+    private readonly MiniAppLinkBuilder _miniAppLinks;
 
     public StorefrontService(
         IAppDbContext db,
@@ -34,7 +35,8 @@ public sealed class StorefrontService
         ICurrentUser currentUser,
         IClock clock,
         IFileStorageService storage,
-        OrderService orderService)
+        OrderService orderService,
+        MiniAppLinkBuilder miniAppLinks)
     {
         _db = db;
         _tenantContext = tenantContext;
@@ -42,6 +44,7 @@ public sealed class StorefrontService
         _clock = clock;
         _storage = storage;
         _orderService = orderService;
+        _miniAppLinks = miniAppLinks;
     }
 
     public async Task<StorefrontShopDto> GetShopAsync(CancellationToken cancellationToken = default)
@@ -71,7 +74,8 @@ public sealed class StorefrontService
             tenant.EnableCardToCard ? tenant.CardNumber : null,
             tenant.EnableCardToCard ? tenant.CardHolderName : null,
             tenant.EnableCardToCard ? tenant.BankName : null,
-            tenant.PaymentExpiryMinutes);
+            tenant.PaymentExpiryMinutes,
+            _miniAppLinks.BuildShopLink(tenant.Slug));
     }
 
     public async Task<IReadOnlyList<StorefrontShippingMethodDto>> ListShippingMethodsAsync(
@@ -117,10 +121,13 @@ public sealed class StorefrontService
         int? pageSize,
         Guid? categoryId,
         string? q,
+        string? sortBy,
+        bool? inStockOnly,
         CancellationToken cancellationToken = default)
     {
         _ = RequireTenantId();
         var (normalizedPage, normalizedSize) = Paging.Normalize(page, pageSize);
+        var normalizedSort = sortBy?.Trim().ToLowerInvariant();
 
         var query = _db.Products
             .AsNoTracking()
@@ -129,6 +136,11 @@ public sealed class StorefrontService
         if (categoryId.HasValue)
         {
             query = query.Where(p => p.CategoryId == categoryId.Value);
+        }
+
+        if (inStockOnly == true)
+        {
+            query = query.Where(p => p.Stock > 0);
         }
 
         if (!string.IsNullOrWhiteSpace(q))
@@ -141,9 +153,20 @@ public sealed class StorefrontService
 #pragma warning restore CA1304, CA1311
         }
 
+        var ordered = normalizedSort switch
+        {
+            null or "" => query.OrderBy(p => p.Name),
+            "newest" => query.OrderByDescending(p => p.CreatedAt).ThenBy(p => p.Name),
+            "price_asc" => query.OrderBy(p => p.Price).ThenBy(p => p.Name),
+            "price_desc" => query.OrderByDescending(p => p.Price).ThenBy(p => p.Name),
+            _ => throw new DomainException(
+                "invalid_sort_by",
+                "sortBy must be one of: newest, price_asc, price_desc."),
+        };
+
         var total = await query.CountAsync(cancellationToken).ConfigureAwait(false);
-        var products = await query
-            .OrderBy(p => p.Name)
+
+        var products = await ordered
             .Skip((normalizedPage - 1) * normalizedSize)
             .Take(normalizedSize)
             .Include(p => p.Images)
@@ -165,25 +188,43 @@ public sealed class StorefrontService
                     p.NameEn,
                     p.Price,
                     p.Stock,
-                    primary is null ? null : _storage.GetPublicUrl(primary.StoragePath));
+                    primary is null ? null : _storage.GetPublicUrl(primary.StoragePath),
+                    ProductShortId.Encode(p.Id));
             })
             .ToList();
 
         return new PagedResult<StorefrontProductSummaryDto>(items, total, normalizedPage, normalizedSize);
     }
 
+    /// <summary>
+    /// Loads one active product. <paramref name="id"/> may be the GUID (legacy links) or the
+    /// 22-character <see cref="ProductShortId"/> used in Mini App deep links; anything else is a
+    /// 404 (never a 400 — a wrong token shape must not be distinguishable from a missing product).
+    /// </summary>
     public async Task<StorefrontProductDetailDto> GetProductAsync(
-        Guid productId,
+        string id,
         CancellationToken cancellationToken = default)
     {
-        _ = RequireTenantId();
+        var tenantId = RequireTenantId();
+
+        if (!Guid.TryParse(id, out var productId) && !ProductShortId.TryDecode(id, out productId))
+        {
+            throw new NotFoundException("product_not_found", $"Product '{id}' was not found.");
+        }
 
         var product = await _db.Products
             .AsNoTracking()
             .Include(p => p.Images)
             .FirstOrDefaultAsync(p => p.Id == productId && p.IsActive, cancellationToken)
             .ConfigureAwait(false)
-            ?? throw new NotFoundException("product_not_found", $"Product '{productId}' was not found.");
+            ?? throw new NotFoundException("product_not_found", $"Product '{id}' was not found.");
+
+        var slug = await _db.Tenants
+            .AsNoTracking()
+            .Where(t => t.Id == tenantId)
+            .Select(t => t.Slug)
+            .FirstOrDefaultAsync(cancellationToken)
+            .ConfigureAwait(false);
 
         var images = product.Images
             .OrderByDescending(i => i.IsPrimary)
@@ -204,7 +245,9 @@ public sealed class StorefrontService
             product.Description,
             product.Price,
             product.Stock,
-            images);
+            images,
+            ProductShortId.Encode(product.Id),
+            _miniAppLinks.BuildProductLink(slug, product.Id));
     }
 
     public async Task<CartValidationResponse> ValidateCartAsync(
@@ -513,6 +556,7 @@ public sealed class StorefrontService
                 SubtotalAmount = subtotalAmount,
                 ShippingAmount = shippingAmount,
                 TotalAmount = totalAmount,
+                Currency = tenant.Currency,
                 ShippingMethodId = shippingMethod?.Id,
                 ShippingMethodNameSnapshot = shippingMethod?.Name,
                 IsShippingPayAtDestination = shippingMethod?.IsPayAtDestination ?? false,
@@ -576,7 +620,7 @@ public sealed class StorefrontService
                 tenant.Name,
                 tenant.Slug,
                 tenant.DefaultLanguage,
-                tenant.Currency,
+                order.Currency,
                 totalAmount,
                 orderItems.Sum(i => i.Quantity),
                 telegramUserId,
@@ -685,6 +729,7 @@ public sealed class StorefrontService
                 o.SubtotalAmount,
                 o.ShippingAmount,
                 o.TotalAmount,
+                o.Currency,
                 o.PaymentMethod.ToString(),
                 o.PaymentStatus.ToString(),
                 o.ShippingCity,

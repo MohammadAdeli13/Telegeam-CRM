@@ -6,6 +6,10 @@ const BASE_URL = (process.env.E2E_BASE_URL || 'http://localhost:8080').replace(/
 const BOT_TOKEN = process.env.TELEGRAM_BOT_TOKEN;
 const WEBHOOK_SECRET = process.env.TELEGRAM_WEBHOOK_SECRET;
 
+// ADR-0003 §3.8: the SPA is built with VITE_ENFORCE_TMA_ONLY !== 'false' (gate on) by default.
+// Set E2E_EXPECT_TMA_GATE=0 when the stack under test was built with the gate switched off.
+const EXPECT_TMA_GATE = process.env.E2E_EXPECT_TMA_GATE !== '0';
+
 assert.ok(BOT_TOKEN, 'TELEGRAM_BOT_TOKEN env var is required for E2E.');
 assert.ok(WEBHOOK_SECRET, 'TELEGRAM_WEBHOOK_SECRET env var is required for E2E.');
 
@@ -62,7 +66,7 @@ async function run() {
   assert.equal(healthRes.headers.get('x-content-type-options'), 'nosniff');
   assert.match(healthRes.headers.get('content-security-policy') || '', /frame-ancestors/);
   assert.equal(healthRes.headers.get('x-frame-options'), null, 'X-Frame-Options must not be set');
-  console.log('[E2E] 1/6 Health & Nginx security headers verified.');
+  console.log('[E2E] 1/7 Health & Nginx security headers verified.');
 
   // 2. Webhook secret guard behind Nginx
   const badWebhook = await apiJson('/api/v1/telegram/webhook', {
@@ -169,7 +173,7 @@ async function run() {
   const servedImg = await fetch(`${BASE_URL}${uploadedImg.url}`);
   assert.equal(servedImg.status, 200, `Uploaded image not served via Nginx at ${uploadedImg.url}`);
   assert.match(servedImg.headers.get('content-type') || '', /image\/png/);
-  console.log(`[E2E] 2/6 Seeded shop /s/${shopSlug} & verified image serving via Nginx.`);
+  console.log(`[E2E] 2/7 Seeded shop /s/${shopSlug} & verified image serving via Nginx.`);
 
   // 4. Launch real Chromium browser on mobile viewport (390x844)
   const browser = await chromium.launch({ ...(process.env.E2E_BROWSER_CHANNEL ? { channel: process.env.E2E_BROWSER_CHANNEL } : {}), headless: process.env.E2E_HEADED !== '1' });
@@ -248,7 +252,7 @@ async function run() {
       ltrCheck.scrollWidth <= ltrCheck.innerWidth,
       `Horizontal overflow in LTR: ${ltrCheck.scrollWidth} > ${ltrCheck.innerWidth}`,
     );
-    console.log('[E2E] 3/6 Storefront mobile RTL/LTR, image render & overflow checks passed.');
+    console.log('[E2E] 3/7 Storefront mobile RTL/LTR, image render & overflow checks passed.');
 
     // Open product detail, add to cart, validate cart, and place order
     await customerPage.getByRole('link', { name: 'Espresso Roast' }).first().click();
@@ -267,7 +271,7 @@ async function run() {
     await customerPage.getByText('Pending').first().waitFor({ timeout: 5000 });
     const customerLocalStorage = await customerPage.evaluate(() => window.localStorage.length);
     assert.equal(customerLocalStorage, 0, 'localStorage must stay empty after checkout');
-    console.log('[E2E] 4/6 Customer cart validation & idempotent order placement passed.');
+    console.log('[E2E] 4/7 Customer cart validation & idempotent order placement passed.');
 
     await customerContext.close();
 
@@ -306,9 +310,53 @@ async function run() {
 
     const merchantLocalStorage = await merchantPage.evaluate(() => window.localStorage.length);
     assert.equal(merchantLocalStorage, 0, 'Merchant panel must not write to localStorage');
-    console.log('[E2E] 5/6 Merchant dashboard & Pending -> Confirmed order transition passed.');
+    console.log('[E2E] 5/7 Merchant dashboard & Pending -> Confirmed order transition passed.');
 
     await merchantContext.close();
+
+    // 4c. TMA-blocked variant: a plain browser (no initData) must never reach the business surface.
+    if (EXPECT_TMA_GATE) {
+      const blockedContext = await browser.newContext({
+        viewport: { width: 390, height: 844 },
+      });
+      const blockedPage = await blockedContext.newPage();
+      attachErrorListeners(blockedPage);
+
+      const businessRequests = [];
+      blockedPage.on('request', (request) => {
+        const { pathname } = new URL(request.url());
+        if (pathname.startsWith('/api/v1/storefront') || pathname.startsWith('/api/v1/merchant')) {
+          businessRequests.push(pathname);
+        }
+      });
+
+      await blockedPage.goto(`${BASE_URL}/s/${shopSlug}`, { waitUntil: 'networkidle' });
+
+      // The branded Telegram fallback is shown — not the catalogue, not the merchant shell.
+      const telegramLink = blockedPage.locator('a[href^="https://t.me/"]').first();
+      await telegramLink.waitFor({ timeout: 15000 });
+      const href = await telegramLink.getAttribute('href');
+      assert.equal(
+        href,
+        `https://t.me/Tlgrm_CRM_bot/SHOP?startapp=shop_${shopSlug}`,
+        `Unexpected Telegram fallback href: ${href}`,
+      );
+      assert.equal(
+        await blockedPage.getByText('قهوه اسپرسو').count(),
+        0,
+        'The catalogue rendered outside Telegram',
+      );
+      assert.deepEqual(
+        businessRequests,
+        [],
+        `Business requests fired outside Telegram: ${businessRequests.join('; ')}`,
+      );
+
+      await blockedContext.close();
+      console.log('[E2E] 6/7 TMA-blocked browser variant: fallback only, zero business requests.');
+    } else {
+      console.log('[E2E] 6/7 TMA-blocked variant skipped (E2E_EXPECT_TMA_GATE=0).');
+    }
   } finally {
     await browser.close();
   }
@@ -320,7 +368,7 @@ async function run() {
     [],
     `Console errors detected: ${sameOriginConsoleErrors.join('; ')}`,
   );
-  console.log('[E2E] 6/6 Zero uncaught page errors and zero console errors. ALL E2E CHECKS PASSED!');
+  console.log('[E2E] 7/7 Zero uncaught page errors and zero console errors. ALL E2E CHECKS PASSED!');
 }
 
 run().catch((err) => {

@@ -4,20 +4,42 @@ import { clearSession, getAccessToken, setSession, type StoredSession } from './
 
 type ReauthenticateHandler = () => Promise<StoredSession | null>;
 type SessionExpiredHandler = () => void;
+type TmaAuthRequiredHandler = () => void;
 
 let reauthenticateHandler: ReauthenticateHandler | null = null;
 let sessionExpiredHandler: SessionExpiredHandler | null = null;
+let tmaAuthRequiredHandler: TmaAuthRequiredHandler | null = null;
 let inflightReauth: Promise<StoredSession | null> | null = null;
 
 export function registerAuthHandlers(handlers: {
   reauthenticate: ReauthenticateHandler | null;
   onSessionExpired: SessionExpiredHandler | null;
+  onTmaAuthRequired?: TmaAuthRequiredHandler | null;
 }): void {
   reauthenticateHandler = handlers.reauthenticate;
   sessionExpiredHandler = handlers.onSessionExpired;
+  tmaAuthRequiredHandler = handlers.onTmaAuthRequired ?? null;
 }
 
 const RETRIED_HEADER = 'X-Crm-Auth-Retried';
+
+/**
+ * ADR-0003 §3.1: the TMA-only gate answers `401 telegram_auth_required` when the
+ * caller has no Telegram-issued identity. Retrying or clearing the local session
+ * cannot fix that, so it must not enter the refresh loop.
+ */
+async function readProblemCode(response: Response): Promise<string | null> {
+  try {
+    const body: unknown = await response.clone().json();
+    if (body && typeof body === 'object') {
+      const code = (body as Record<string, unknown>).code;
+      return typeof code === 'string' ? code : null;
+    }
+  } catch {
+    // Empty or non-JSON 401 (e.g. the framework bearer challenge).
+  }
+  return null;
+}
 
 const authMiddleware: Middleware = {
   async onRequest({ request }) {
@@ -32,6 +54,11 @@ const authMiddleware: Middleware = {
     const isAuthRoute = url.pathname.startsWith('/api/v1/auth/telegram');
 
     if (response.status !== 401 || isAuthRoute) {
+      return response;
+    }
+
+    if ((await readProblemCode(response)) === 'telegram_auth_required') {
+      tmaAuthRequiredHandler?.();
       return response;
     }
 

@@ -2,12 +2,15 @@ import { zodResolver } from '@hookform/resolvers/zod';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   ArrowUpDown,
+  Check,
+  Copy,
   FolderOpen,
   ImagePlus,
   Package,
   Pencil,
   Plus,
   Search,
+  Send,
   Star,
   Trash2,
   Upload,
@@ -28,7 +31,12 @@ import {
   toNumber,
 } from '@/shared/lib/format';
 import { normalizeLanguage } from '@/shared/lib/i18n';
-import { triggerHaptic } from '@/shared/lib/telegram';
+import {
+  copyTextToClipboard,
+  isInsideTelegram,
+  shareProduct,
+  triggerHaptic,
+} from '@/shared/lib/telegram';
 import { Badge } from '@/shared/ui/badge';
 import { Button } from '@/shared/ui/button';
 import { Card } from '@/shared/ui/card';
@@ -81,6 +89,11 @@ export function MerchantProductsPage() {
     | null
   >(null);
   const [bannerError, setBannerError] = useState<string | null>(null);
+  const [copiedProductId, setCopiedProductId] = useState<string | null>(null);
+
+  // `isInsideTelegram()` reads the WebView bridge once per mount; outside Telegram
+  // only the copy action is offered (share requires Telegram's share sheet).
+  const canShareInTelegram = isInsideTelegram();
 
   const categoriesQuery = useQuery({
     queryKey: ['merchant', tenantKey, 'categories'],
@@ -194,6 +207,32 @@ export function MerchantProductsPage() {
     setProductModal({ open: true, editing: null });
   };
 
+  const handleCopyProductLink = async (product: ProductDto) => {
+    if (!product.miniAppProductUrl) {
+      return;
+    }
+    const ok = await copyTextToClipboard(product.miniAppProductUrl);
+    if (ok) {
+      setBannerError(null);
+      triggerHaptic('success');
+      setCopiedProductId(product.id);
+      window.setTimeout(() => {
+        setCopiedProductId((current) => (current === product.id ? null : current));
+      }, 2200);
+    } else {
+      triggerHaptic('error');
+      setBannerError(t('merchant.copyFailed'));
+    }
+  };
+
+  const handleShareProduct = (product: ProductDto) => {
+    if (!product.miniAppProductUrl) {
+      return;
+    }
+    triggerHaptic('light');
+    shareProduct(product.miniAppProductUrl, product.name);
+  };
+
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -265,6 +304,11 @@ export function MerchantProductsPage() {
           {bannerError}
         </div>
       ) : null}
+
+      {/* Screen-reader confirmation for the per-product copy action */}
+      <p role="status" className="sr-only">
+        {copiedProductId ? t('merchant.linkCopied') : ''}
+      </p>
 
       {tab === 'products' ? (
         <div className="space-y-3">
@@ -429,8 +473,8 @@ export function MerchantProductsPage() {
                         </div>
                       </div>
 
-                      {/* Balanced single-row 4-button action bar on mobile */}
-                      <div className="grid grid-cols-4 gap-1.5 border-t border-border pt-2.5 sm:flex sm:flex-wrap sm:gap-2">
+                      {/* Balanced 6-button action bar: 3×2 grid on mobile, inline row on desktop */}
+                      <div className="grid grid-cols-3 gap-1.5 border-t border-border pt-2.5 sm:flex sm:flex-wrap sm:gap-2">
                         <Button
                           type="button"
                           variant="outline"
@@ -461,6 +505,38 @@ export function MerchantProductsPage() {
                           <Pencil className="size-3.5 shrink-0" aria-hidden="true" />
                           <span className="truncate">{t('common.edit')}</span>
                         </Button>
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          disabled={!product.miniAppProductUrl}
+                          onClick={() => void handleCopyProductLink(product)}
+                          className="px-2 sm:px-3"
+                        >
+                          {copiedProductId === product.id ? (
+                            <Check className="size-3.5 shrink-0 text-success" aria-hidden="true" />
+                          ) : (
+                            <Copy className="size-3.5 shrink-0" aria-hidden="true" />
+                          )}
+                          <span className="truncate">
+                            {copiedProductId === product.id
+                              ? t('merchant.linkCopied')
+                              : t('merchant.catalog.copyProductLink')}
+                          </span>
+                        </Button>
+                        {canShareInTelegram ? (
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            disabled={!product.miniAppProductUrl}
+                            onClick={() => handleShareProduct(product)}
+                            className="px-2 sm:px-3"
+                          >
+                            <Send className="size-3.5 shrink-0" aria-hidden="true" />
+                            <span className="truncate">{t('merchant.catalog.shareProduct')}</span>
+                          </Button>
+                        ) : null}
                         <Button
                           type="button"
                           variant="ghost"

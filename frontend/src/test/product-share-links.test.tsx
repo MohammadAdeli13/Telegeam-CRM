@@ -1,0 +1,195 @@
+import { render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import type { ReactElement } from 'react';
+import { MemoryRouter } from 'react-router';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { AppProviders } from '@/app/providers';
+import { buildProductMiniAppLink, TMA_BOT_SHOP_URL } from '@/app/tma-entry';
+import { OnboardingPage } from '@/features/auth/OnboardingPage';
+import { MerchantProductsPage } from '@/features/merchant/MerchantProductsPage';
+import { clearSession, setSession } from '@/shared/api/session';
+import '@/shared/lib/i18n';
+import { setAppLanguage } from '@/shared/lib/i18n';
+
+const { mockRoutes } = vi.hoisted(() => ({
+  mockRoutes: {} as Record<string, unknown>,
+}));
+
+vi.mock('@/shared/api/client', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/shared/api/client')>();
+  return {
+    ...actual,
+    apiClient: {
+      GET: vi.fn(async (path: string) => ({
+        data: mockRoutes[path] ?? null,
+        response: new Response(),
+      })),
+      POST: vi.fn(),
+      PATCH: vi.fn(),
+      DELETE: vi.fn(),
+    },
+  };
+});
+
+const browserTelegramEnv = {
+  inTelegram: false,
+  initDataRaw: null,
+  startParam: null,
+  colorScheme: 'dark' as const,
+  userLanguageCode: null,
+};
+
+const SHOP_SLUG = 'noor-gallery';
+const PRODUCT_SHORT_ID = 'AbCdEfGhIjKlMnOpQrStUv';
+const PRODUCT_NAME = 'Handmade mug';
+
+const product = {
+  id: '00000000-0000-0000-0000-000000000020',
+  categoryId: '00000000-0000-0000-0000-000000000010',
+  name: PRODUCT_NAME,
+  nameEn: null,
+  description: null,
+  price: 250000,
+  stock: 7,
+  isActive: true,
+  primaryImageUrl: null,
+  createdAt: '2026-11-01T00:00:00Z',
+  updatedAt: '2026-11-01T00:00:00Z',
+  shortId: PRODUCT_SHORT_ID,
+  miniAppProductUrl: `${TMA_BOT_SHOP_URL}?startapp=shop_${SHOP_SLUG}__p_${PRODUCT_SHORT_ID}`,
+};
+
+const category = {
+  id: '00000000-0000-0000-0000-000000000010',
+  name: 'لیوان',
+  nameEn: 'Mugs',
+  slug: 'mugs',
+  sortOrder: 0,
+  isActive: true,
+};
+
+const expectedProductUrl = `${TMA_BOT_SHOP_URL}?startapp=shop_${SHOP_SLUG}__p_${PRODUCT_SHORT_ID}`;
+
+function seedMerchantSession() {
+  setSession({
+    accessToken: 'test-token',
+    expiresAt: '2099-01-01T00:00:00Z',
+    user: {
+      id: '00000000-0000-0000-0000-000000000001',
+      telegramUserId: 1001,
+      username: 'noor',
+      firstName: 'Noor',
+      lastName: null,
+      languageCode: 'fa',
+    },
+    tenants: [
+      {
+        id: '00000000-0000-0000-0000-000000000002',
+        slug: SHOP_SLUG,
+        name: 'Noor Gallery',
+        role: 'MerchantOwner',
+        defaultLanguage: 'fa',
+        currency: 'IRT',
+        logoUrl: null,
+        defaultProductImageUrl: null,
+        miniAppUrl: `${TMA_BOT_SHOP_URL}?startapp=shop_${SHOP_SLUG}`,
+      },
+    ],
+    activeTenant: {
+      id: '00000000-0000-0000-0000-000000000002',
+      slug: SHOP_SLUG,
+      name: 'Noor Gallery',
+      role: 'MerchantOwner',
+      defaultLanguage: 'fa',
+      currency: 'IRT',
+      logoUrl: null,
+      defaultProductImageUrl: null,
+      miniAppUrl: `${TMA_BOT_SHOP_URL}?startapp=shop_${SHOP_SLUG}`,
+    },
+  });
+}
+
+function renderRoute(ui: ReactElement) {
+  return render(
+    <AppProviders telegram={browserTelegramEnv}>
+      <MemoryRouter>{ui}</MemoryRouter>
+    </AppProviders>,
+  );
+}
+
+describe('merchant product native share/copy links (ADR-0003 §3.2)', () => {
+  beforeEach(() => {
+    setAppLanguage('en');
+    mockRoutes['/api/v1/merchant/categories'] = { items: [category] };
+    mockRoutes['/api/v1/merchant/products'] = {
+      items: [product],
+      page: 1,
+      pageSize: 20,
+      total: 1,
+    };
+    window.Telegram = { WebApp: { initData: 'query_id=AAH&hash=deadbeef' } };
+    seedMerchantSession();
+  });
+
+  afterEach(() => {
+    delete window.Telegram;
+    clearSession();
+  });
+
+  it('builds the deep link only from the frozen bot base and API fields', () => {
+    expect(buildProductMiniAppLink(SHOP_SLUG, PRODUCT_SHORT_ID)).toBe(expectedProductUrl);
+    expect(expectedProductUrl.startsWith(`${TMA_BOT_SHOP_URL}?startapp=`)).toBe(true);
+  });
+
+  it('copies the native Mini App product link from the product row', async () => {
+    const user = userEvent.setup();
+    renderRoute(<MerchantProductsPage />);
+
+    await user.click(await screen.findByRole('button', { name: 'Copy product link' }));
+
+    await waitFor(async () => {
+      expect(await navigator.clipboard.readText()).toBe(expectedProductUrl);
+    });
+    expect(await screen.findByRole('button', { name: 'Copied' })).toBeInTheDocument();
+  });
+
+  it('shares the native product link through the Telegram share sheet', async () => {
+    const openTelegramLink = vi.fn();
+    window.Telegram = {
+      WebApp: { initData: 'query_id=AAH&hash=deadbeef', openTelegramLink },
+    };
+    const user = userEvent.setup();
+    renderRoute(<MerchantProductsPage />);
+
+    await user.click(await screen.findByRole('button', { name: 'Share product' }));
+
+    expect(openTelegramLink).toHaveBeenCalledWith(
+      `https://t.me/share/url?url=${encodeURIComponent(expectedProductUrl)}&text=${encodeURIComponent(PRODUCT_NAME)}`,
+    );
+  });
+
+  it('never offers the Telegram share action outside Telegram', async () => {
+    delete window.Telegram;
+    renderRoute(<MerchantProductsPage />);
+
+    expect(await screen.findByRole('button', { name: 'Copy product link' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Share product' })).toBeNull();
+  });
+
+  it('renders the native Mini App link as the onboarding shop address preview', async () => {
+    const user = userEvent.setup();
+    renderRoute(<OnboardingPage />);
+
+    const slugInput = screen.getByLabelText('Shop web address');
+    await user.type(slugInput, SHOP_SLUG);
+
+    expect(
+      screen.getByText(`${TMA_BOT_SHOP_URL}?startapp=shop_${SHOP_SLUG}`, { selector: 'p' }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(/This link opens your shop inside Telegram/),
+    ).toBeInTheDocument();
+    expect(document.body.innerHTML).not.toContain(`/s/${SHOP_SLUG}`);
+    expect(document.body.innerHTML).not.toContain('window.location.origin');
+  });
+});

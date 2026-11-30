@@ -117,3 +117,141 @@ E2E_BASE_URL=http://localhost:8080 node frontend/e2e/full-stack.mjs
 
 - After a write, re-read the file (`GITHUB_GET_REPOSITORY_CONTENT`) and confirm the
   content and byte size match what was intended.
+
+---
+
+## 6. v0.2.1 deployment runbook (owner-executed)
+
+**Owner action only.** `devops` prepares artifacts and verification commands; the release
+owner tags, deploys and rolls back. Scope of this release (ADR-0002 / ADR-0003): order
+currency snapshot + Telegram-Mini-App-only access. `production` is untouched by the v0.2.1
+work itself.
+
+### 6.1 Pre-flight — database backup (mandatory, before any step 6.3)
+
+```bash
+# 1) Timestamped logical backup of the live database into the host filesystem
+docker compose -f infrastructure/docker-compose.yml exec -T db \
+  pg_dump -U "${POSTGRES_USER:-telegram_crm}" -d "${POSTGRES_DB:-telegram_crm}" \
+  -Fc -Z9 > "backup-telegram-crm-$(date -u +%Y%m%dT%H%M%SZ).dump"
+ls -l backup-telegram-crm-*.dump
+# 2) PROVE the backup is usable — never ship an unverified dump
+docker compose -f infrastructure/docker-compose.yml exec -T db \
+  pg_restore --list - < backup-telegram-crm-*.dump >/dev/null && echo "backup header OK"
+```
+
+Keep the dump off-box as well (`scp`/object storage). The v0.2.1 migration is additive
+(`Orders.Currency` column + backfill + check constraint) and does not need a restore to roll
+forward, but any *backward* code rollback after the migration requires the dump.
+
+### 6.2 Environment — set on the host, never committed
+
+Add these to the host `.env` (values are the production ones; `.env.example` ships
+placeholders only):
+
+```
+TELEGRAM_BOT_USERNAME=Tlgrm_CRM_bot
+TELEGRAM_MINIAPP_SHORT_NAME=SHOP
+APP_ENFORCE_TMA_ONLY=true
+```
+
+- `TELEGRAM_BOT_USERNAME` — BotFather username **without** `@` (`^[A-Za-z][A-Za-z0-9_]{3,31}$`).
+- `TELEGRAM_MINIAPP_SHORT_NAME` — the BotFather Mini App `short_name` (`^[A-Za-z0-9_-]{1,64}$`).
+  Both feed `https://t.me/{bot}/{short}?startapp=...`; if either is missing, links degrade to
+  `null` instead of crashing (fail-closed — the merchant panel simply shows no link).
+- `APP_ENFORCE_TMA_ONLY=true` — production value. `false` leaves the storefront browsable
+  outside Telegram and is for dev/demo only. Compose defaults this to `true`, so the
+  dangerous direction requires an explicit opt-out.
+
+Verify what the container actually received before starting it:
+
+```bash
+docker compose -f infrastructure/docker-compose.yml --env-file .env config \
+  | grep -E 'Telegram__BotUsername|Telegram__MiniAppShortName|EnforceTelegramMiniAppOnly'
+```
+
+### 6.3 Migration note
+
+```bash
+docker compose -f infrastructure/docker-compose.yml --env-file .env up -d --build --wait --wait-timeout 300
+```
+
+- `DATABASE_AUTO_MIGRATE=true` (default) applies pending EF Core migrations at API start
+  (`Program.cs:100-105` → `Database.MigrateAsync()`);
+  `v0.2.1` adds `AddOrderCurrencySnapshot`: `Orders.Currency` column → backfill
+  `COALESCE(NULLIF(BTRIM(Currency),''),'IRT')` → drop column default → `CK_Orders_Currency`.
+  Existing rows therefore keep a valid currency; nothing is converted retroactively.
+- If auto-migrate is `false`, the API does **not** migrate and has no migrate-only switch.
+  Apply the migration before the new image serves traffic, from a build host with the EF tool:
+  ```bash
+  cd backend
+  ConnectionStrings__DefaultConnection="Host=<host>;Port=5432;Database=<db>;Username=<user>;Password=<password>" \
+    dotnet ef database update --project src/TelegramCrm.Infrastructure --startup-project src/TelegramCrm.Api
+  ```
+  Do not start the new API on an un-migrated schema: every order read/write touches
+  `Orders.Currency`.
+- Rollback of the migration itself is destructive (column drop). Prefer restoring the 6.1
+  dump onto a scratch database to verify the down-path, not on production.
+
+### 6.4 Verification (after the stack reports healthy)
+
+```bash
+# a) liveness — must stay 200 with the gate ON (D1 exemption / ADR-0003 §3.1 B-1)
+curl -fsS -o /dev/null -w '%{http_code}\n' http://localhost:8080/api/v1/health
+
+# b) the storefront is closed to anonymous calls (proves the gate is really on)
+curl -s -o /dev/null -w '%{http_code}\n' http://localhost:8080/api/v1/storefront/REPLACE_WITH_SHOP_SLUG
+#    expect 401 (was 200 before v0.2.1) — a 200 here means APP_ENFORCE_TMA_ONLY is NOT applied
+
+# c) entry routing contract — always 200, no catalogue data in the body
+curl -fsS "http://localhost:8080/api/v1/public/tma-redirect?shopSlug=REPLACE_WITH_SHOP_SLUG"
+#    expect {"shopSlug":"...","shopName":"...","miniAppUrl":"https://t.me/Tlgrm_CRM_bot/SHOP?startapp=shop_...","found":true}
+#    unknown/inactive slug must answer 200 with found:false and null name/url (no 404 oracle)
+curl -fsS "http://localhost:8080/api/v1/public/tma-redirect?shopSlug=zzz-does-not-exist"
+#    missing parameter is a caller defect: expect 400 invalid_shop_slug
+curl -s -o /dev/null -w '%{http_code}\n' "http://localhost:8080/api/v1/public/tma-redirect"
+
+# d) framing policy reaches the browser (Mini App must be embeddable by Telegram only)
+curl -fsSI http://localhost:8080/ | grep -i 'content-security-policy'
+#    expect frame-ancestors 'self' https://web.telegram.org https://*.telegram.org
+```
+
+Then, with a real Telegram account: open `https://t.me/Tlgrm_CRM_bot/SHOP?startapp=shop_<slug>`
+from the bot button → catalogue renders; open a product link `shop_<slug>__p_<22-char-token>` →
+product detail renders; open `https://<host>/` in a desktop browser → Open-in-Telegram page, not
+a 401 wall.
+
+### 6.5 Rollback
+
+```bash
+# 1) stop the v0.2.1 stack
+docker compose -f infrastructure/docker-compose.yml down
+# 2) roll back to the previous release tag (code only)
+git fetch --tags && git checkout <previous-tag>
+# 3) if the migration must be undone, restore the 6.1 dump FIRST, then start
+docker compose -f infrastructure/docker-compose.yml up -d --build --wait
+```
+
+- Code-only rollback is safe when the `Orders.Currency` column exists: v0.2.0 code ignores an
+  extra nullable column.
+- Setting `APP_ENFORCE_TMA_ONLY=false` and restarting the API is **not** a rollback — it
+  re-opens the public storefront. Use it only as a deliberate, temporary mitigation and log it.
+- Published images are immutable per release (`ghcr.io/mohammadadeli13/telegeam-crm-api:<tag>`
+  and `...-web:<tag>`, see §7), so re-deploying a previous tag needs no rebuild.
+
+---
+
+## 7. Container image publishing (GHCR)
+
+`.github/workflows/ghcr-publish.yml` runs on `v*` tag pushes and on manual dispatch:
+
+| Image | Dockerfile | Context |
+|---|---|---|
+| `ghcr.io/mohammadadeli13/telegeam-crm-api` | `infrastructure/docker/api.Dockerfile` | repository root |
+| `ghcr.io/mohammadadeli13/telegeam-crm-web` | `infrastructure/docker/web.Dockerfile` | repository root |
+
+Tags per publish: `<ref name>` (tag pushes only, e.g. `v0.2.1`) and `sha-<12 hex>`. Never
+`:latest` — deployments pin a tag. Permissions are `contents: read` + `packages: write`; the
+workflow authenticates with the ephemeral `GITHUB_TOKEN` and consumes **no** secrets. It has
+no deploy or migration step by design.
+

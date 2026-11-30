@@ -320,6 +320,9 @@ jobs:
       TELEGRAM_ENABLE_OUTBOX_WORKER: "false"
       PROXY_HTTP_PORT: "8080"
       E2E_BASE_URL: http://localhost:8080
+      # Browser Playwright has no Telegram JWT; keep the TMA-only gate off so the
+      # storefront flow is exercised instead of 401ing in compose.
+      APP_ENFORCE_TMA_ONLY: "false"
     steps:
       - uses: actions/checkout@v4
 

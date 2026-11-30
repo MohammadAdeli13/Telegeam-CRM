@@ -8,6 +8,7 @@ import {
   Minus,
   Package,
   Pencil,
+  Phone,
   Plus,
   RefreshCw,
   ShoppingBag,
@@ -31,7 +32,11 @@ import {
   toNumber,
 } from '@/shared/lib/format';
 import { normalizeLanguage } from '@/shared/lib/i18n';
-import { triggerHaptic } from '@/shared/lib/telegram';
+import {
+  canRequestContact,
+  requestContact,
+  triggerHaptic,
+} from '@/shared/lib/telegram';
 import { Badge } from '@/shared/ui/badge';
 import { Button } from '@/shared/ui/button';
 import { Card, CardDescription, CardHeader, CardTitle } from '@/shared/ui/card';
@@ -273,6 +278,16 @@ export function StorefrontCartPage() {
     }
 
     placeOrderMutation.mutate();
+  };
+
+  const handleSharePhone = async () => {
+    const shared = await requestContact();
+    if (!shared) {
+      return;
+    }
+    setPhone(normalizePhoneToE164(shared));
+    setFormError(null);
+    triggerHaptic('success');
   };
 
   if (items.length === 0) {
@@ -822,20 +837,34 @@ export function StorefrontCartPage() {
             {!selectedAddressId ? (
               <div className="space-y-1.5">
                 <Label htmlFor="checkout-phone">{t('storefront.phoneLabel')}</Label>
-                <Input
-                  id="checkout-phone"
-                  dir="ltr"
-                  type="tel"
-                  inputMode="tel"
-                  value={phone}
-                  onChange={(e) => {
-                    setPhone(e.target.value);
-                    if (formError) {
-                      setFormError(null);
-                    }
-                  }}
-                  placeholder={t('storefront.phonePlaceholder')}
-                />
+                <div className="flex gap-2">
+                  <Input
+                    id="checkout-phone"
+                    dir="ltr"
+                    type="tel"
+                    inputMode="tel"
+                    value={phone}
+                    onChange={(e) => {
+                      setPhone(e.target.value);
+                      if (formError) {
+                        setFormError(null);
+                      }
+                    }}
+                    placeholder={t('storefront.phonePlaceholder')}
+                  />
+                  {canRequestContact() ? (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={() => void handleSharePhone()}
+                      className="shrink-0"
+                    >
+                      <Phone className="size-4" aria-hidden="true" />
+                      <span>{t('storefront.sharePhoneButton')}</span>
+                    </Button>
+                  ) : null}
+                </div>
               </div>
             ) : null}
 

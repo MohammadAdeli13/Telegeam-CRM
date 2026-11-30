@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using TelegramCrm.Application.Abstractions;
 using TelegramCrm.Application.Common;
+using TelegramCrm.Application.Telegram;
 using TelegramCrm.Domain.Entities;
 using TelegramCrm.Domain.Exceptions;
 
@@ -13,15 +14,18 @@ namespace TelegramCrm.Application.Merchant;
 public sealed class MerchantShopService : MerchantServiceBase
 {
     private readonly IFileStorageService _storage;
+    private readonly MiniAppLinkBuilder _miniAppLinks;
 
     public MerchantShopService(
         IAppDbContext db,
         ITenantContext tenantContext,
         IClock clock,
-        IFileStorageService storage)
+        IFileStorageService storage,
+        MiniAppLinkBuilder miniAppLinks)
         : base(db, tenantContext, clock)
     {
         _storage = storage;
+        _miniAppLinks = miniAppLinks;
     }
 
     public async Task<MerchantShopDto> GetAsync(CancellationToken cancellationToken = default)
@@ -36,57 +40,79 @@ public sealed class MerchantShopService : MerchantServiceBase
     {
         var tenant = await FindActiveTenantAsync(asNoTracking: false, cancellationToken).ConfigureAwait(false);
 
+        // A currency change rewrites every price in the shop, so it must go through the
+        // preview → apply endpoints (ADR-0002 §3.8). The same value is a no-op, not an error.
+        if (request.Currency is not null)
+        {
+            if (string.Equals(request.Currency, tenant.Currency, StringComparison.Ordinal))
+            {
+                request = request with { Currency = null };
+            }
+            else
+            {
+                throw new DomainException(
+                    "currency_change_requires_conversion_endpoint",
+                    "Changing the shop currency requires POST /api/v1/merchant/shop/change-currency.");
+            }
+        }
+
+        var changed = false;
+
         if (request.Name is not null)
         {
             tenant.Name = request.Name.Trim();
+            changed = true;
         }
 
         if (request.DefaultLanguage is not null)
         {
             tenant.DefaultLanguage = request.DefaultLanguage;
-        }
-
-        if (request.Currency is not null)
-        {
-            tenant.Currency = request.Currency;
+            changed = true;
         }
 
         if (request.RequireOrderApproval.HasValue)
         {
             tenant.RequireOrderApproval = request.RequireOrderApproval.Value;
+            changed = true;
         }
 
         if (request.PaymentExpiryMinutes.HasValue)
         {
             tenant.PaymentExpiryMinutes = request.PaymentExpiryMinutes.Value;
+            changed = true;
         }
 
         if (request.EnableCardToCard.HasValue)
         {
             tenant.EnableCardToCard = request.EnableCardToCard.Value;
+            changed = true;
         }
 
         if (request.EnablePayOnDelivery.HasValue)
         {
             tenant.EnablePayOnDelivery = request.EnablePayOnDelivery.Value;
+            changed = true;
         }
 
         if (request.CardNumber is not null)
         {
             var cleaned = request.CardNumber.Trim();
             tenant.CardNumber = string.IsNullOrWhiteSpace(cleaned) ? null : cleaned;
+            changed = true;
         }
 
         if (request.CardHolderName is not null)
         {
             var cleaned = request.CardHolderName.Trim();
             tenant.CardHolderName = string.IsNullOrWhiteSpace(cleaned) ? null : cleaned;
+            changed = true;
         }
 
         if (request.BankName is not null)
         {
             var cleaned = request.BankName.Trim();
             tenant.BankName = string.IsNullOrWhiteSpace(cleaned) ? null : cleaned;
+            changed = true;
         }
 
         if (tenant.EnableCardToCard && string.IsNullOrWhiteSpace(tenant.CardNumber))
@@ -94,6 +120,11 @@ public sealed class MerchantShopService : MerchantServiceBase
             throw new DomainException(
                 "card_number_required",
                 "A bank card number is required when card-to-card payment is enabled.");
+        }
+
+        if (!changed)
+        {
+            return ToDto(tenant);
         }
 
         tenant.UpdatedAt = Clock.UtcNow;
@@ -238,5 +269,6 @@ public sealed class MerchantShopService : MerchantServiceBase
             t.CardHolderName,
             t.BankName,
             t.CreatedAt,
-            t.UpdatedAt);
+            t.UpdatedAt,
+            _miniAppLinks.BuildShopLink(t.Slug));
 }

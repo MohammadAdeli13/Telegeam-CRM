@@ -289,7 +289,7 @@ public sealed class StorefrontAndOrdersTests : IClassFixture<CrmApiFactory>
             sent,
             m => m.ChatId == 92008 &&
                  m.WebAppUrl is not null &&
-                 m.WebAppUrl.EndsWith($"/s/{merchant.Slug}", StringComparison.Ordinal));
+                 m.WebAppUrl.EndsWith($"?startapp=shop_{merchant.Slug}", StringComparison.Ordinal));
         Assert.Contains(sent, m => m.ChatId == 91007);
         Assert.Contains(sent, m => m.ChatId == 92008 && m.Text.Contains("تأیید شده", StringComparison.Ordinal));
     }

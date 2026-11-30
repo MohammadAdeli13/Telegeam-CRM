@@ -55,7 +55,7 @@ import {
 
 copyTextToClipboard,
 
-openTelegramUrl,
+shareProduct,
 
 triggerHaptic,
 
@@ -90,8 +90,6 @@ const ChevronIcon = getDirection(lang) === 'rtl' ? ChevronLeft : ChevronRight;
 const activeShop = session?.activeTenant;
 
 const tenantKey = activeShop?.id ?? 'none';
-
-const currency = activeShop?.currency ?? 'IRT';
 
 
 
@@ -207,7 +205,7 @@ return data;
 
 
 
-const storefrontUrl = activeShop ? `${window.location.origin}/s/${activeShop.slug}` : '';
+const storefrontUrl = activeShop?.miniAppUrl ?? '';
 
 
 
@@ -253,9 +251,7 @@ return;
 
 triggerHaptic('light');
 
-const url = `https://t.me/share/url?url=${encodeURIComponent(storefrontUrl)}&text=${encodeURIComponent(activeShop.name)}`;
-
-openTelegramUrl(url);
+shareProduct(storefrontUrl, activeShop.name);
 
 };
 
@@ -367,7 +363,7 @@ return (
 
 <div className="flex flex-wrap items-center gap-2">
 
-<Button type="button" variant="outline" size="sm" onClick={() => void handleCopyLink()}>
+<Button type="button" variant="outline" size="sm" disabled={!storefrontUrl} onClick={() => void handleCopyLink()}>
 
 {copyState === 'copied' ? (
 
@@ -389,7 +385,7 @@ return (
 
 
 
-<Button type="button" variant="outline" size="sm" onClick={handleShareTelegram}>
+<Button type="button" variant="outline" size="sm" disabled={!storefrontUrl} onClick={handleShareTelegram}>
 
 <Send className="size-4" aria-hidden="true" />
 
@@ -587,7 +583,7 @@ className="flex min-h-14 items-center justify-between gap-3 py-2.5 transition-co
 
 <span className="tabular-nums shrink-0 text-sm font-bold text-primary">
 
-{formatMoney(order.totalAmount, currency, lang)}
+{formatMoney(order.totalAmount, order.currency, lang)}
 
 </span>
 
