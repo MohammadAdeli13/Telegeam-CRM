@@ -871,9 +871,13 @@ function OrderDetailModal({
                 const roleLabel = entry.actorRole
                   ? t(`roles.${entry.actorRole}`, { defaultValue: entry.actorRole })
                   : null;
-                const noteText =
-                  entry.fromStatus === null
-                    ? t('orders.orderPlacedEvent')
+                // The creation event has no previous status, and the API omits null-valued
+                // properties (`DefaultIgnoreCondition = WhenWritingNull`), so it arrives
+                // with `fromStatus` missing entirely. `== null` covers null and undefined;
+                // this is the single place that decision is made.
+                const isCreationEvent = entry.fromStatus == null;
+                const noteText = isCreationEvent
+                  ? t('orders.orderPlacedEvent')
                     : entry.reason === 'auto_confirmed'
                       ? t('orders.autoConfirmedEvent')
                       : entry.reason === 'payment_verified'
