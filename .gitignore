@@ -104,3 +104,8 @@ desktop.ini
 HANDOFF.md
 frontend/e2e/capture-ui-audit.mjs
 ui-audit-shots/
+
+# ---------------------------------------------------------------------------
+# Hermes agent local state (plans, caches — never commit)
+# ---------------------------------------------------------------------------
+.hermes/

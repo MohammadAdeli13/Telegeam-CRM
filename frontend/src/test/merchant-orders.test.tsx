@@ -316,6 +316,65 @@ describe('MerchantOrdersPage (v0.2.5 Wave 3C)', () => {
     });
   });
 
+  it('labels the creation row "order placed" when the API omits fromStatus', async () => {
+    const user = userEvent.setup();
+
+    // The API serialises with `DefaultIgnoreCondition = WhenWritingNull`, so the creation
+    // row arrives with no `fromStatus` key at all (undefined — not the explicit `null` the
+    // generated DTO type declares). The auto-confirm row keeps its `reason`.
+    const detailWithOmittedFromStatus = {
+      ...orderDetail,
+      status: 'Confirmed',
+      statusHistory: [
+        {
+          id: '00000000-0000-0000-0000-0000000000c1',
+          toStatus: 'Pending',
+          actorUserId: null,
+          actorRole: 'Customer',
+          reason: null,
+          occurredAt: '2026-11-29T09:30:00Z',
+        },
+        {
+          id: '00000000-0000-0000-0000-0000000000c2',
+          fromStatus: 'Pending',
+          toStatus: 'Confirmed',
+          actorUserId: null,
+          actorRole: 'MerchantOwner',
+          reason: 'auto_confirmed',
+          occurredAt: '2026-11-29T09:31:00Z',
+        },
+      ],
+    };
+
+    getMock.mockImplementation(async (path) => {
+      if (path === '/api/v1/merchant/orders') {
+        return {
+          data: page([{ ...orderSummary, status: 'Confirmed' }], 1),
+          response: new Response(),
+        } as never;
+      }
+      if (path === '/api/v1/merchant/orders/{id}') {
+        return { data: detailWithOmittedFromStatus, response: new Response() } as never;
+      }
+      return { data: null, response: new Response() } as never;
+    });
+
+    renderPage();
+    await openDetail(user);
+
+    const timelineTitle = screen.getByRole('heading', { level: 3, name: 'تاریخچه وضعیت' });
+    const timeline = timelineTitle.nextElementSibling;
+    expect(timeline?.tagName).toBe('OL');
+
+    const rows = within(timeline as HTMLElement).getAllByRole('listitem');
+    expect(rows).toHaveLength(2);
+
+    // Creation row: no previous status ⇒ the explanatory note must still render.
+    // Auto-confirm row: reason path unchanged.
+    const rowNotes = rows.map((row) => row.querySelector('p')?.textContent ?? null);
+    expect(rowNotes).toEqual(['سفارش ثبت شد', 'سفارش خودکار تأیید شد']);
+  });
+
   it('renders an announced skeleton group while the list loads', () => {
     getMock.mockImplementation(() => new Promise(() => {}) as never);
     renderPage();

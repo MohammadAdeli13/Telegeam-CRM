@@ -360,3 +360,24 @@ Known follow-up (not fixed, reported): `MerchantOrdersPage.tsx:875` has the same
 ### CI result — PR #14 head `ea639bf`
 
 Run [`46498730593`](https://github.com/MohammadAdeli13/Telegeam-CRM/actions/runs/46498730593) on `ea639bfe970583cefd5cb0f3f6c4c4b157710f59`: **all 7 checks green** — `backend-build`, `frontend-build`, `lint`, `contract-check`, `compose-config`, `e2e`, `ci-status` (verified through the GitHub check-runs API, not by assumption). PR #14 is `OPEN` and `MERGEABLE`. The `e2e` job that had blocked the PR for two runs now passes end to end, which closes the original defect: the product card's stretched link is clickable across the whole card body while the quick-add/stepper stay interactive and above it.
+
+## 2026-11-30T20:16Z — `frontend` + `default` — post-v0.2.5 cleanup (branch `chore/post-v0.2.5-cleanup`)
+
+PR #14 merged into `main` as `6d3f8af` (real merge commit, two parents: `5045c29` + `b2ef340`); local `main` fast-forwarded to the same SHA as `origin/main`. This branch is cut from that merge.
+
+1. **Merchant audit note** — `MerchantOrdersPage.tsx` carried a second copy of the defect fixed on the storefront side in `ea639bf`: the status-timeline branch tested `entry.fromStatus === null`, but the API omits null-valued properties (`DefaultIgnoreCondition = WhenWritingNull`), so the creation event arrives with `fromStatus` missing (`undefined`) and the merchant timeline silently dropped its «سفارش ثبت شد» note. Now `isCreationEvent = entry.fromStatus == null` with the same comment and shape as `StorefrontOrderDetailPage.tsx`, so both renderers behave identically. Test added to `merchant-orders.test.tsx` that feeds the real API shape (creation entry with the `fromStatus` key omitted) and asserts the row's own note paragraph.
+2. **`.hermes/` ignored** — the agent's local state directory (plans, caches) is now in `.gitignore` so it cannot be staged by accident; the working tree is clean instead of permanently carrying one untracked entry.
+
+Red/green proof (run by `default`, restoring the pre-fix component with `git stash push -- <file>` then popping it back):
+```
+pre-fix : Tests 1 failed | 7 passed — AssertionError: expected [ null, 'سفارش خودکار تأیید شد' ] to equal [ 'سفارش ثبت شد', … ]
+fixed   : Tests 8 passed
+```
+Gates (real output, re-run independently after `frontend`):
+```
+pnpm --dir frontend typecheck   # 0
+pnpm --dir frontend lint        # 0
+pnpm --dir frontend test -- --pool=forks --poolOptions.forks.singleFork=true
+  # Test Files 35 passed (35), Tests 281 passed (281)
+pnpm --dir frontend build       # 0
+```
