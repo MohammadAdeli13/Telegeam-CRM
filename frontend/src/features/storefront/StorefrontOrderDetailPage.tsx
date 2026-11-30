@@ -316,7 +316,7 @@ export function StorefrontOrderDetailPage() {
               <div className="flex items-center justify-between">
                 <span className="text-muted-foreground">{t('orders.subtotal')}</span>
                 <span className="tabular-nums text-foreground">
-                  {formatMoney(subtotalFee > 0 ? subtotalFee : order.totalAmount, shop.currency, lang)}
+                  {formatMoney(subtotalFee > 0 ? subtotalFee : order.totalAmount, order.currency, lang)}
                 </span>
               </div>
               <div className="flex items-center justify-between">
@@ -326,7 +326,7 @@ export function StorefrontOrderDetailPage() {
                     ? t('orders.payAtDestination')
                     : shippingFee === 0
                       ? t('orders.shippingFree')
-                      : formatMoney(shippingFee, shop.currency, lang)}
+                      : formatMoney(shippingFee, order.currency, lang)}
                 </span>
               </div>
             </>
@@ -334,7 +334,7 @@ export function StorefrontOrderDetailPage() {
           <div className="flex items-center justify-between pt-1 text-sm">
             <span className="text-muted-foreground">{t('orders.total')}</span>
             <span className="tabular-nums text-lg font-bold text-primary">
-              {formatMoney(order.totalAmount, shop.currency, lang)}
+              {formatMoney(order.totalAmount, order.currency, lang)}
             </span>
           </div>
         </div>
@@ -590,11 +590,11 @@ export function StorefrontOrderDetailPage() {
                 <p className="truncate font-medium text-foreground">{item.productNameSnapshot}</p>
                 <p className="tabular-nums text-xs text-muted-foreground">
                   {t('orders.quantity', { count: formatNumber(toNumber(item.quantity), lang) })} ×{' '}
-                  {formatMoney(item.unitPrice, shop.currency, lang)}
+                  {formatMoney(item.unitPrice, order.currency, lang)}
                 </p>
               </div>
               <span className="tabular-nums shrink-0 font-semibold text-foreground">
-                {formatMoney(item.lineTotal, shop.currency, lang)}
+                {formatMoney(item.lineTotal, order.currency, lang)}
               </span>
             </div>
           ))}

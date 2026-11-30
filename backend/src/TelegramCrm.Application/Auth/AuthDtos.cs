@@ -12,7 +12,8 @@ public sealed record TenantSummary(
     string DefaultLanguage,
     string Currency,
     string? LogoUrl,
-    string? DefaultProductImageUrl);
+    string? DefaultProductImageUrl,
+    string? MiniAppUrl);
 
 /// <summary>The authenticated user as exposed to the client.</summary>
 public sealed record AuthUserDto(

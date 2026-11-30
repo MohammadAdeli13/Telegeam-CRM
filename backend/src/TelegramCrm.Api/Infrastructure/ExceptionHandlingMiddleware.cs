@@ -90,7 +90,7 @@ public sealed partial class ExceptionHandlingMiddleware
                 StatusFor(domain.Code),
                 domain.Code,
                 "Request could not be completed.",
-                new Dictionary<string, object?>()),
+                new Dictionary<string, object?>(domain.Details)),
 
             TenantIsolationException => (
                 StatusCodes.Status403Forbidden,
@@ -114,6 +114,11 @@ public sealed partial class ExceptionHandlingMiddleware
     private static int StatusFor(string code) => code switch
     {
         "idempotency_key_required" or "invalid_status_filter" or "invalid_status" or "invalid_payment_method"
+            or "currency_change_requires_conversion_endpoint" or "currency_unchanged" or "unsupported_currency"
+            or "invalid_conversion_mode" or "mode_not_supported_for_currency_pair" or "exchange_rate_required"
+            or "invalid_exchange_rate" or "exchange_rate_not_allowed" or "acknowledge_no_conversion_required"
+            or "invalid_rounding_step" or "currency_change_stale_preview" or "conversion_overflow"
+            or "invalid_sort_by" or "invalid_shop_slug"
             => StatusCodes.Status400BadRequest,
 
         "init_data_missing" or "init_data_malformed" or "init_data_hash_missing" or
@@ -122,7 +127,7 @@ public sealed partial class ExceptionHandlingMiddleware
         "init_data_user_missing" or "init_data_user_malformed" or "bot_token_not_configured"
             => StatusCodes.Status401Unauthorized,
 
-        "not_a_tenant_member" => StatusCodes.Status403Forbidden,
+        "not_a_tenant_member" or "forbidden_role" => StatusCodes.Status403Forbidden,
 
         "user_not_found" => StatusCodes.Status401Unauthorized,
 

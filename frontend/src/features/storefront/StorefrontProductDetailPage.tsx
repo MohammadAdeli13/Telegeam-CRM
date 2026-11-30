@@ -16,7 +16,7 @@ import { apiClient } from '@/shared/api/client';
 import { cn } from '@/shared/lib/cn';
 import { formatMoney, formatNumber, toNumber } from '@/shared/lib/format';
 import { getDirection, normalizeLanguage } from '@/shared/lib/i18n';
-import { openTelegramUrl, triggerHaptic } from '@/shared/lib/telegram';
+import { isInsideTelegram, shareProduct, triggerHaptic } from '@/shared/lib/telegram';
 import { Badge } from '@/shared/ui/badge';
 import { Button } from '@/shared/ui/button';
 import { Card } from '@/shared/ui/card';
@@ -114,12 +114,14 @@ export function StorefrontProductDetailPage() {
   };
 
   const handleShare = () => {
+    if (!product.miniAppProductUrl) {
+      return;
+    }
     triggerHaptic('light');
-    const productUrl = `${window.location.origin}/s/${shopSlug}/products/${product.id}`;
-    const shareText = `${title} — ${formatMoney(price, shop.currency, lang)}`;
-    const telegramShareUrl = `https://t.me/share/url?url=${encodeURIComponent(productUrl)}&text=${encodeURIComponent(shareText)}`;
-    openTelegramUrl(telegramShareUrl);
+    shareProduct(product.miniAppProductUrl, product.name);
   };
+
+  const canShare = isInsideTelegram() && Boolean(product.miniAppProductUrl);
 
   return (
     <div className="mx-auto max-w-4xl space-y-4">
@@ -131,10 +133,12 @@ export function StorefrontProductDetailPage() {
           </Link>
         </Button>
 
-        <Button type="button" variant="outline" size="sm" onClick={handleShare}>
-          <Share2 className="size-4" aria-hidden="true" />
-          <span>{t('storefront.shareProduct')}</span>
-        </Button>
+        {canShare ? (
+          <Button type="button" variant="outline" size="sm" onClick={handleShare}>
+            <Share2 className="size-4" aria-hidden="true" />
+            <span>{t('storefront.shareProduct')}</span>
+          </Button>
+        ) : null}
       </div>
 
       <div className="grid grid-cols-1 gap-4 md:grid-cols-2">

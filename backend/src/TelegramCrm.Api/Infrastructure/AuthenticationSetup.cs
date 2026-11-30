@@ -26,6 +26,26 @@ public static class AuthenticationSetup
                 "Auth:AllowDevBypass may only be enabled when ASPNETCORE_ENVIRONMENT=Development.");
         }
 
+        services.Configure<AppAccessOptions>(options =>
+        {
+            configuration.GetSection(AppAccessOptions.SectionName).Bind(options);
+
+            // Deployment override: APP_ENFORCE_TMA_ONLY wins over the JSON default.
+            if (bool.TryParse(configuration[AppAccessOptions.EnforceEnvironmentVariable], out var enforced))
+            {
+                options.EnforceTelegramMiniAppOnly = enforced;
+            }
+        });
+
+        // Contradictory configuration: the gate rejects every non-Telegram principal, so a dev
+        // bypass could never authenticate anything. Fail fast instead of disabling either silently.
+        if (IsTelegramMiniAppEnforced(configuration) && allowDevBypass)
+        {
+            throw new InvalidOperationException(
+                $"{AppAccessOptions.SectionName}:{nameof(AppAccessOptions.EnforceTelegramMiniAppOnly)} (or {AppAccessOptions.EnforceEnvironmentVariable}) " +
+                "cannot be combined with Auth:AllowDevBypass=true.");
+        }
+
         // Fail fast on a missing/short signing key, but bind the actual values lazily so
         // the bearer handler always sees the final configuration (including test overrides).
         var startupJwt = configuration.GetSection(JwtOptions.SectionName).Get<JwtOptions>() ?? new JwtOptions();
@@ -82,5 +102,16 @@ public static class AuthenticationSetup
         });
 
         return services;
+    }
+
+    private static bool IsTelegramMiniAppEnforced(IConfiguration configuration)
+    {
+        if (bool.TryParse(configuration[AppAccessOptions.EnforceEnvironmentVariable], out var enforced))
+        {
+            return enforced;
+        }
+
+        return configuration.GetValue<bool>(
+            $"{AppAccessOptions.SectionName}:{nameof(AppAccessOptions.EnforceTelegramMiniAppOnly)}");
     }
 }

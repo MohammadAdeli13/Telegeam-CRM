@@ -1,7 +1,7 @@
 import { useEffect } from 'react';
 import { useNavigate } from 'react-router';
 import { useAuth } from '@/features/auth/auth-context';
-import { extractShopSlugFromStartParam } from '@/shared/lib/telegram';
+import { parseStartParam } from '@/shared/lib/telegram';
 import { LoadingState } from '@/shared/ui/state-views';
 
 export function EntryRedirect() {
@@ -9,9 +9,16 @@ export function EntryRedirect() {
   const { status, session, telegram } = useAuth();
 
   useEffect(() => {
-    const deepLinkSlug = extractShopSlugFromStartParam(telegram.startParam);
-    if (deepLinkSlug) {
-      void navigate(`/s/${deepLinkSlug}`, { replace: true });
+    const target = parseStartParam(telegram.startParam);
+
+    // Deep links navigate on the start param alone so a customer never flashes
+    // the merchant shell (ADR-0003 §3.2).
+    if (target.kind === 'storefront') {
+      void navigate(`/s/${target.slug}`, { replace: true });
+      return;
+    }
+    if (target.kind === 'product') {
+      void navigate(`/s/${target.slug}/products/${target.productToken}`, { replace: true });
       return;
     }
 

@@ -1,0 +1,125 @@
+import { QueryClient, QueryClientProvider, useQuery } from '@tanstack/react-query';
+import { render, screen, waitFor } from '@testing-library/react';
+import { MemoryRouter } from 'react-router';
+import { beforeEach, afterEach, describe, expect, it, vi } from 'vitest';
+import { TmaOnlyGate } from '@/app/TmaOnlyGate';
+import { apiClient } from '@/shared/api/client';
+import '@/shared/lib/i18n';
+import { setAppLanguage } from '@/shared/lib/i18n';
+
+vi.mock('@/shared/api/client', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/shared/api/client')>();
+  return {
+    ...actual,
+    apiClient: {
+      GET: vi.fn(() => Promise.resolve({ data: null, response: new Response() })),
+      POST: vi.fn(),
+      PATCH: vi.fn(),
+      DELETE: vi.fn(),
+    },
+  };
+});
+
+function CatalogProbe() {
+  useQuery({
+    queryKey: ['storefront-catalog-probe'],
+    queryFn: async () => {
+      const { data } = await apiClient.GET('/api/v1/storefront/{shopSlug}/products', {
+        params: { path: { shopSlug: 'demo-shop' } },
+      });
+      return data ?? null;
+    },
+  });
+  return <div>catalog-tree</div>;
+}
+
+function MerchantProbe() {
+  useQuery({
+    queryKey: ['merchant-panel-probe'],
+    queryFn: async () => {
+      const { data } = await apiClient.GET('/api/v1/merchant/shop');
+      return data ?? null;
+    },
+  });
+  return <div>merchant-tree</div>;
+}
+
+function renderGate(path: string, children = <CatalogProbe />) {
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+  });
+  return render(
+    <QueryClientProvider client={client}>
+      <MemoryRouter initialEntries={[path]}>
+        <TmaOnlyGate>{children}</TmaOnlyGate>
+      </MemoryRouter>
+    </QueryClientProvider>,
+  );
+}
+
+describe('TmaOnlyGate (ADR-0003 §3.8)', () => {
+  const getMock = vi.mocked(apiClient.GET);
+
+  beforeEach(() => {
+    getMock.mockClear();
+    setAppLanguage('fa');
+    window.Telegram = { WebApp: { initData: '' } };
+  });
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  it('renders only OpenInTelegramPage outside Telegram and never calls the catalog query', async () => {
+    renderGate('/s/demo-shop');
+
+    expect(screen.queryByText('catalog-tree')).toBeNull();
+    expect(screen.getByText('برای ادامه، مینی‌اپ را در تلگرام باز کنید')).toBeInTheDocument();
+
+    const link = screen.getByRole('link', { name: /باز کردن در تلگرام/ });
+    expect(link).toHaveAttribute(
+      'href',
+      'https://t.me/Tlgrm_CRM_bot/SHOP?startapp=shop_demo-shop',
+    );
+
+    // Let the optional tma-redirect enrichment settle, then prove no business read fired.
+    await waitFor(() => expect(getMock).toHaveBeenCalled());
+    const requestedPaths = getMock.mock.calls.map((call) => String(call[0]));
+    expect(requestedPaths.some((path) => path.includes('/api/v1/storefront/'))).toBe(false);
+  });
+
+  it('mounts the business tree when initData is present', async () => {
+    window.Telegram = {
+      WebApp: { initData: 'query_id=AAH&hash=deadbeef' },
+    };
+
+    renderGate('/s/demo-shop');
+
+    expect(await screen.findByText('catalog-tree')).toBeInTheDocument();
+    expect(screen.queryByText('برای ادامه، مینی‌اپ را در تلگرام باز کنید')).toBeNull();
+
+    const requestedPaths = getMock.mock.calls.map((call) => String(call[0]));
+    expect(requestedPaths).toContain('/api/v1/storefront/{shopSlug}/products');
+  });
+
+  it('never mounts the merchant panel outside Telegram and fires no merchant query', async () => {
+    renderGate('/merchant', <MerchantProbe />);
+
+    expect(screen.queryByText('merchant-tree')).toBeNull();
+    expect(screen.getByText('برای ادامه، مینی‌اپ را در تلگرام باز کنید')).toBeInTheDocument();
+
+    // The fallback for /merchant has no shop context, so no redirect lookup either.
+    const requestedPaths = getMock.mock.calls.map((call) => String(call[0]));
+    expect(requestedPaths.some((path) => path.startsWith('/api/v1/merchant'))).toBe(false);
+    expect(requestedPaths.some((path) => path.startsWith('/api/v1/public'))).toBe(false);
+  });
+
+  it('mounts the business tree when enforcement is switched off (VITE_ENFORCE_TMA_ONLY=false)', async () => {
+    vi.stubEnv('VITE_ENFORCE_TMA_ONLY', 'false');
+
+    renderGate('/s/demo-shop');
+
+    expect(await screen.findByText('catalog-tree')).toBeInTheDocument();
+    expect(screen.queryByText('برای ادامه، مینی‌اپ را در تلگرام باز کنید')).toBeNull();
+  });
+});

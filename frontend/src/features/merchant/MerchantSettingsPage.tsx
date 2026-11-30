@@ -1,9 +1,12 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
+  ArrowLeftRight,
   Check,
   ChevronDown,
   ChevronUp,
+  Copy,
   CreditCard,
+  ExternalLink,
   Image as ImageIcon,
   LogOut,
   Package,
@@ -23,7 +26,11 @@ import { apiClient, extractProblemMessage } from '@/shared/api/client';
 import { uploadDefaultProductImage, uploadShopLogo } from '@/shared/api/uploads';
 import { formatMoney, toLatinDigits, toNumber } from '@/shared/lib/format';
 import { normalizeLanguage } from '@/shared/lib/i18n';
-import { triggerHaptic } from '@/shared/lib/telegram';
+import {
+  copyTextToClipboard,
+  openTelegramLink,
+  triggerHaptic,
+} from '@/shared/lib/telegram';
 import { Badge } from '@/shared/ui/badge';
 import { Button } from '@/shared/ui/button';
 import { Card, CardDescription, CardHeader, CardTitle } from '@/shared/ui/card';
@@ -36,6 +43,7 @@ import { Switch } from '@/shared/ui/switch';
 import { Textarea } from '@/shared/ui/textarea';
 import type { components } from '@/types/api';
 import { parseSettingDisplayValue, serializeSettingValue } from './merchant-state';
+import { CurrencyChangeWizard } from './CurrencyChangeWizard';
 import { ShippingMethodModal } from './ShippingMethodModal';
 
 type ShippingMethodDto = components['schemas']['ShippingMethodDto'];
@@ -62,10 +70,11 @@ export function MerchantSettingsPage() {
   // Section 1: Basic Shop Profile
   const [shopName, setShopName] = useState(activeShop?.name ?? '');
   const [defaultLanguage, setDefaultLanguage] = useState(activeShop?.defaultLanguage ?? 'fa');
-  const [currency, setCurrency] = useState(activeShop?.currency ?? 'IRT');
   const [profileDirty, setProfileDirty] = useState(false);
   const [profileError, setProfileError] = useState<string | null>(null);
   const [profileSaved, setProfileSaved] = useState(false);
+  const [currencyWizardOpen, setCurrencyWizardOpen] = useState(false);
+  const [linkCopied, setLinkCopied] = useState(false);
 
   // Section 2: Branding
   const [brandingError, setBrandingError] = useState<string | null>(null);
@@ -141,7 +150,6 @@ export function MerchantSettingsPage() {
     }
     setShopName(shopQuery.data.name);
     setDefaultLanguage(shopQuery.data.defaultLanguage);
-    setCurrency(shopQuery.data.currency);
     setProfileDirty(false);
     setProfileError(null);
 
@@ -188,7 +196,6 @@ export function MerchantSettingsPage() {
         body: {
           name: shopName.trim(),
           defaultLanguage,
-          currency,
         },
       });
       if (error || !data) {
@@ -420,6 +427,18 @@ export function MerchantSettingsPage() {
     }
   };
 
+  const handleCopyMiniAppLink = async () => {
+    if (!miniAppUrl) {
+      return;
+    }
+    const ok = await copyTextToClipboard(miniAppUrl);
+    if (ok) {
+      triggerHaptic('success');
+      setLinkCopied(true);
+      window.setTimeout(() => setLinkCopied(false), 2000);
+    }
+  };
+
   const handleDetailsSubmit = (event: FormEvent) => {
     event.preventDefault();
     setDetailsError(null);
@@ -472,6 +491,8 @@ export function MerchantSettingsPage() {
   };
 
   const shopProfile = shopQuery.data;
+  const shopCurrency = shopProfile?.currency ?? activeShop?.currency ?? 'IRT';
+  const miniAppUrl = shopProfile?.miniAppUrl ?? activeShop?.miniAppUrl ?? null;
   const logoUrl = shopProfile?.logoUrl ?? activeShop?.logoUrl ?? null;
   const defaultProductImageUrl =
     shopProfile?.defaultProductImageUrl ?? activeShop?.defaultProductImageUrl ?? null;
@@ -544,19 +565,25 @@ export function MerchantSettingsPage() {
 
               <div className="space-y-1.5">
                 <Label htmlFor="settings-shop-currency">{t('onboarding.currencyLabel')}</Label>
-                <Select
+                <Input
                   id="settings-shop-currency"
-                  value={currency}
-                  onChange={(e) => {
-                    setCurrency(e.target.value);
-                    setProfileDirty(true);
-                  }}
+                  value={shopProfile?.currency ?? activeShop?.currency ?? 'IRT'}
+                  readOnly
+                  aria-describedby="settings-shop-currency-hint"
+                  className="cursor-default"
+                />
+                <p id="settings-shop-currency-hint" className="text-xs text-muted-foreground">
+                  {t('merchant.settings.currencyReadonlyHint')}
+                </p>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => setCurrencyWizardOpen(true)}
                 >
-                  <option value="IRT">{t('currencies.IRT')}</option>
-                  <option value="IRR">{t('currencies.IRR')}</option>
-                  <option value="USD">{t('currencies.USD')}</option>
-                  <option value="EUR">{t('currencies.EUR')}</option>
-                </Select>
+                  <ArrowLeftRight className="size-4" aria-hidden="true" />
+                  <span>{t('merchant.settings.changeCurrencyCta')}</span>
+                </Button>
               </div>
             </div>
 
@@ -596,6 +623,82 @@ export function MerchantSettingsPage() {
           </form>
         )}
       </Card>
+
+      {/* Mini App link (API-provided; never composed client-side) */}
+      <Card className="space-y-3">
+        <CardHeader className="mb-0">
+          <CardTitle>{t('merchant.settings.storefrontLinkTitle')}</CardTitle>
+          <CardDescription>{t('merchant.settings.storefrontLinkDesc')}</CardDescription>
+        </CardHeader>
+
+        {miniAppUrl ? (
+          <>
+            <Input
+              dir="ltr"
+              readOnly
+              value={miniAppUrl}
+              aria-label={t('merchant.settings.storefrontLinkTitle')}
+              className="cursor-default"
+            />
+            <div className="flex flex-wrap gap-2">
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => void handleCopyMiniAppLink()}
+              >
+                {linkCopied ? (
+                  <Check className="size-4 text-success" aria-hidden="true" />
+                ) : (
+                  <Copy className="size-4" aria-hidden="true" />
+                )}
+                <span>
+                  {linkCopied ? t('merchant.linkCopied') : t('merchant.copyShopLink')}
+                </span>
+              </Button>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => openTelegramLink(miniAppUrl)}
+              >
+                <ExternalLink className="size-4" aria-hidden="true" />
+                <span>{t('merchant.settings.openInTelegram')}</span>
+              </Button>
+            </div>
+          </>
+        ) : (
+          <p className="text-xs text-muted-foreground">
+            {t('merchant.settings.storefrontLinkUnavailable')}
+          </p>
+        )}
+      </Card>
+
+      {/* Currency change wizard (owner-only) */}
+      {currencyWizardOpen ? (
+        <div className="space-y-2">
+          <div className="flex justify-end">
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              onClick={() => setCurrencyWizardOpen(false)}
+            >
+              {t('common.close')}
+            </Button>
+          </div>
+          <CurrencyChangeWizard
+            currentCurrency={shopCurrency}
+            role={activeShop?.role ?? null}
+            onReloadShop={() => {
+              void shopQuery.refetch();
+            }}
+            onApplied={(nextCurrency) => {
+              updateActiveTenant({ currency: nextCurrency });
+            }}
+          />
+        </div>
+      ) : null}
 
       {/* Section 2: Branding (Logo & Default Product Image) */}
       <Card className="space-y-4">
@@ -970,7 +1073,7 @@ export function MerchantSettingsPage() {
                         <Badge variant="secondary">{t('orders.shippingFree')}</Badge>
                       ) : (
                         <span className="tabular-nums text-xs font-semibold text-primary">
-                          {formatMoney(priceVal, currency, lang)}
+                          {formatMoney(priceVal, shopCurrency, lang)}
                         </span>
                       )}
                       {method.isActive ? (
@@ -986,7 +1089,7 @@ export function MerchantSettingsPage() {
                       {method.estimatedDaysText ? <span>{method.estimatedDaysText}</span> : null}
                       {!method.isPayAtDestination && freeAboveVal !== null ? (
                         <span className="tabular-nums">
-                          {t('orders.shippingFree')}: ≥ {formatMoney(freeAboveVal, currency, lang)}
+                          {t('orders.shippingFree')}: ≥ {formatMoney(freeAboveVal, shopCurrency, lang)}
                         </span>
                       ) : null}
                     </div>
@@ -1258,7 +1361,7 @@ export function MerchantSettingsPage() {
       {shippingModal.open ? (
         <ShippingMethodModal
           tenantKey={tenantKey}
-          currency={currency}
+          currency={shopCurrency}
           editing={shippingModal.editing}
           onClose={() => setShippingModal({ open: false, editing: null })}
         />

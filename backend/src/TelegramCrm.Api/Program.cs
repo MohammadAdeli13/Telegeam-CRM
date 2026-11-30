@@ -58,6 +58,15 @@ if (openApiOutputPath is null)
 }
 
 app.UseAuthentication();
+
+// Mini App-only posture (ADR-0003 §3.1): deny-by-default for every non-exempt path while the
+// AppAccess:EnforceTelegramMiniAppOnly flag is on. Exemptions cover health, auth bootstrap,
+// the public redirect, the bot webhook, uploaded files and the OpenAPI document.
+// Registered BEFORE UseAuthorization on purpose: an authenticated-but-non-Telegram principal
+// (e.g. a DevAuth token) must be refused with the deterministic `401 telegram_auth_required`,
+// not the framework's `403` from the Merchant policy.
+app.UseMiddleware<TmaOnlyEnforcementMiddleware>();
+
 app.UseAuthorization();
 
 app.MapHealthEndpoints();
@@ -78,6 +87,9 @@ app.MapMerchantOrderEndpoints();
 // Storefront & Telegram Bot webhook.
 app.MapStorefrontEndpoints();
 app.MapTelegramWebhookEndpoints();
+
+// Unauthenticated public surface (Mini App redirect resolution).
+app.MapPublicEndpoints();
 
 // Contract generation: `dotnet run --project src/TelegramCrm.Api -- --generate-openapi <path>`
 // emits the document from the real endpoint metadata and exits (see contracts/README.md).

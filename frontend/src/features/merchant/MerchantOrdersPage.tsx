@@ -93,8 +93,6 @@ const activeShop = session?.activeTenant;
 
 const tenantKey = activeShop?.id ?? 'none';
 
-const currency = activeShop?.currency ?? 'IRT';
-
 
 
 const [statusFilter, setStatusFilter] = useState<OrderStatusValue | undefined>(undefined);
@@ -147,13 +145,15 @@ return data;
 
 const handleCopyStorefrontLink = async () => {
 
-if (!activeShop) {
+const miniAppUrl = activeShop?.miniAppUrl;
+
+if (!miniAppUrl) {
 
 return;
 
 }
 
-const ok = await copyTextToClipboard(`${window.location.origin}/s/${activeShop.slug}`);
+const ok = await copyTextToClipboard(miniAppUrl);
 
 if (ok) {
 
@@ -319,7 +319,7 @@ description={statusFilter ? t('orders.empty') : t('orders.emptyAllHint')}
 
 action={
 
-!statusFilter && activeShop ? (
+!statusFilter && activeShop?.miniAppUrl ? (
 
 <Button
 
@@ -419,7 +419,7 @@ onClick={() => void handleCopyStorefrontLink()}
 
 <span className="tabular-nums text-sm font-bold text-primary">
 
-{formatMoney(order.totalAmount, currency, lang)}
+{formatMoney(order.totalAmount, order.currency, lang)}
 
 </span>
 
@@ -475,8 +475,6 @@ onPageChange={setPage}
 
 tenantKey={tenantKey}
 
-currency={currency}
-
 orderId={selectedOrderId}
 
 onClose={() => setSelectedOrderId(null)}
@@ -497,8 +495,6 @@ function OrderDetailModal({
 
 tenantKey,
 
-currency,
-
 orderId,
 
 onClose,
@@ -506,8 +502,6 @@ onClose,
 }: {
 
 tenantKey: string;
-
-currency: string;
 
 orderId: string;
 
@@ -821,7 +815,7 @@ onClose={onClose}
 
 <span className="tabular-nums text-base font-bold text-primary">
 
-{formatMoney(order.totalAmount, currency, lang)}
+{formatMoney(order.totalAmount, order.currency, lang)}
 
 </span>
 
@@ -841,7 +835,7 @@ onClose={onClose}
 
 <span className="tabular-nums text-foreground">
 
-{formatMoney(order.subtotalAmount, currency, lang)}
+{formatMoney(order.subtotalAmount, order.currency, lang)}
 
 </span>
 
@@ -861,7 +855,7 @@ onClose={onClose}
 
 ? t('orders.shippingFree')
 
-: formatMoney(order.shippingAmount, currency, lang)}
+: formatMoney(order.shippingAmount, order.currency, lang)}
 
 </span>
 
@@ -1279,7 +1273,7 @@ onClick={() => void handleCopyTracking()}
 
 {t('orders.quantity', { count: formatNumber(toNumber(item.quantity), lang) })}{' '}
 
-× {formatMoney(item.unitPrice, currency, lang)}
+× {formatMoney(item.unitPrice, order.currency, lang)}
 
 </p>
 
@@ -1287,7 +1281,7 @@ onClick={() => void handleCopyTracking()}
 
 <span className="tabular-nums shrink-0 font-semibold text-foreground">
 
-{formatMoney(item.lineTotal, currency, lang)}
+{formatMoney(item.lineTotal, order.currency, lang)}
 
 </span>
 

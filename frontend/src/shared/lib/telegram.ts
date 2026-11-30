@@ -14,9 +14,14 @@ interface TelegramHapticBridge {
   selectionChanged?: () => void;
 }
 
+interface TelegramContact {
+  phone_number?: string;
+}
+
 interface TelegramWebAppBridge {
   initData?: string;
   initDataUnsafe?: {
+    start_param?: string;
     user?: {
       id?: number;
       language_code?: string;
@@ -30,6 +35,7 @@ interface TelegramWebAppBridge {
   setBackgroundColor?: (color: string) => void;
   openTelegramLink?: (url: string) => void;
   openLink?: (url: string) => void;
+  requestContact?: (callback: (shared: boolean, contact?: TelegramContact) => void) => void;
   HapticFeedback?: TelegramHapticBridge;
   onEvent?: (eventType: string, callback: () => void) => void;
   offEvent?: (eventType: string, callback: () => void) => void;
@@ -167,9 +173,6 @@ export function initTelegramEnvironment(): TelegramEnvironment {
 
   try {
     const params = retrieveLaunchParams();
-    if (typeof params.tgWebAppStartParam === 'string' && params.tgWebAppStartParam.trim().length > 0) {
-      startParam = params.tgWebAppStartParam.trim();
-    }
     if (typeof params.tgWebAppThemeParams?.bg_color === 'string') {
       colorScheme = isDarkHex(params.tgWebAppThemeParams.bg_color) ? 'dark' : 'light';
     }
@@ -177,12 +180,7 @@ export function initTelegramEnvironment(): TelegramEnvironment {
     // Ignore outside Telegram.
   }
 
-  if (!startParam && typeof window !== 'undefined') {
-    const urlParam = new URLSearchParams(window.location.search).get('startapp');
-    if (urlParam && urlParam.trim().length > 0) {
-      startParam = urlParam.trim();
-    }
-  }
+  startParam = readStartParam();
 
   if (!colorScheme && typeof window !== 'undefined') {
     const scheme = window.Telegram?.WebApp?.colorScheme;
@@ -201,16 +199,110 @@ export function initTelegramEnvironment(): TelegramEnvironment {
   return { inTelegram, initDataRaw, startParam, colorScheme, userLanguageCode };
 }
 
+export type StartParamTarget =
+  | { kind: 'merchant' }
+  | { kind: 'storefront'; slug: string }
+  | { kind: 'product'; slug: string; productToken: string };
+
+/**
+ * ADR-0003 §3.2: `shop_` prefix is case-insensitive, slug is lower-cased, the
+ * product token is case-sensitive and exactly 22 base64url characters.
+ */
+const START_PARAM_PATTERN = /^shop_([a-z0-9-]{3,40})(?:__p_([A-Za-z0-9_-]{22}))?$/i;
+
+/** Product deep links are only honoured for slugs that fit Telegram's 64-char budget. */
+const PRODUCT_LINK_MAX_SLUG_LENGTH = 32;
+
+export function isInsideTelegram(): boolean {
+  if (typeof window === 'undefined') {
+    return false;
+  }
+
+  const legacyRaw = window.Telegram?.WebApp?.initData;
+  if (typeof legacyRaw === 'string' && legacyRaw.trim().length > 0) {
+    return true;
+  }
+
+  try {
+    const raw = retrieveRawInitData();
+    if (typeof raw === 'string' && raw.trim().length > 0) {
+      return true;
+    }
+  } catch {
+    // Outside Telegram the SDK throws; that simply means "not inside".
+  }
+
+  return false;
+}
+
+/**
+ * Reads the launch `start_param` with the frozen precedence (ADR-0003 §3.2):
+ * `initDataUnsafe.start_param` → `tgWebAppStartParam` query → `?startapp=`.
+ */
+export function readStartParam(): string | null {
+  if (typeof window !== 'undefined') {
+    const unsafeParam = window.Telegram?.WebApp?.initDataUnsafe?.start_param;
+    if (typeof unsafeParam === 'string' && unsafeParam.trim().length > 0) {
+      return unsafeParam.trim();
+    }
+  }
+
+  try {
+    const params = retrieveLaunchParams();
+    if (
+      typeof params.tgWebAppStartParam === 'string' &&
+      params.tgWebAppStartParam.trim().length > 0
+    ) {
+      return params.tgWebAppStartParam.trim();
+    }
+  } catch {
+    // Ignore outside Telegram.
+  }
+
+  if (typeof window !== 'undefined') {
+    const urlParam = new URLSearchParams(window.location.search).get('startapp');
+    if (urlParam && urlParam.trim().length > 0) {
+      return urlParam.trim();
+    }
+  }
+
+  return null;
+}
+
+export function parseStartParam(raw: string | null): StartParamTarget {
+  const normalized = raw?.trim() ?? '';
+  if (!normalized) {
+    return { kind: 'merchant' };
+  }
+
+  const match = START_PARAM_PATTERN.exec(normalized);
+  if (!match) {
+    return { kind: 'merchant' };
+  }
+
+  const slug = (match[1] ?? '').toLowerCase();
+  if (!slug) {
+    return { kind: 'merchant' };
+  }
+
+  const productToken = match[2];
+  if (!productToken) {
+    return { kind: 'storefront', slug };
+  }
+
+  if (slug.length > PRODUCT_LINK_MAX_SLUG_LENGTH) {
+    return { kind: 'storefront', slug };
+  }
+
+  return { kind: 'product', slug, productToken };
+}
+
+/**
+ * @deprecated Use `parseStartParam` — kept as a thin wrapper for existing call sites.
+ */
 export function extractShopSlugFromStartParam(startParam: string | null): string | null {
-  if (!startParam) {
-    return null;
-  }
-  const normalized = startParam.trim();
-  if (!normalized.toLowerCase().startsWith('shop_')) {
-    return null;
-  }
-  const slug = normalized.slice('shop_'.length).trim().toLowerCase();
-  return /^[a-z0-9-]{3,40}$/.test(slug) ? slug : null;
+  const target = parseStartParam(startParam);
+  return target.kind === 'merchant' ? null : target.slug;
 }
 
 /**
@@ -323,6 +415,72 @@ export function openTelegramUrl(url: string): void {
     // Fallback below.
   }
   window.open(url, '_blank', 'noopener,noreferrer');
+}
+
+/** Opens a Telegram link through the native WebView bridge when available. */
+export function openTelegramLink(url: string): void {
+  openTelegramUrl(url);
+}
+
+/**
+ * Shares an API-provided Mini App URL (never a client-composed t.me link) through
+ * Telegram's share sheet. `url` must come from a DTO field such as `miniAppUrl`
+ * or `miniAppProductUrl`.
+ */
+export function shareProduct(url: string, text: string): void {
+  if (!url) {
+    return;
+  }
+  const shareUrl = `https://t.me/share/url?url=${encodeURIComponent(url)}&text=${encodeURIComponent(text)}`;
+  openTelegramLink(shareUrl);
+}
+
+/** True only inside Telegram with a client that exposes the contact-request API. */
+export function canRequestContact(): boolean {
+  if (!isInsideTelegram()) {
+    return false;
+  }
+  return typeof window !== 'undefined' && typeof window.Telegram?.WebApp?.requestContact === 'function';
+}
+
+/**
+ * Asks the Telegram client for the user's phone number (Bot API `requestContact`).
+ * Resolves `null` when the API is unavailable or the user declines — never throws.
+ */
+export function requestContact(): Promise<string | null> {
+  if (!canRequestContact() || typeof window === 'undefined') {
+    return Promise.resolve(null);
+  }
+
+  const webApp = window.Telegram?.WebApp;
+  const requester = webApp?.requestContact;
+  if (!requester) {
+    return Promise.resolve(null);
+  }
+
+  return new Promise<string | null>((resolve) => {
+    let settled = false;
+    const finish = (value: string | null) => {
+      if (settled) {
+        return;
+      }
+      settled = true;
+      resolve(value);
+    };
+
+    const timer = window.setTimeout(() => finish(null), 60_000);
+
+    try {
+      requester((shared, contact) => {
+        window.clearTimeout(timer);
+        const phone = contact?.phone_number;
+        finish(shared && typeof phone === 'string' && phone.trim() ? phone.trim() : null);
+      });
+    } catch {
+      window.clearTimeout(timer);
+      finish(null);
+    }
+  });
 }
 
 export async function copyTextToClipboard(text: string): Promise<boolean> {

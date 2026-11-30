@@ -1,5 +1,6 @@
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
 using TelegramCrm.Application.Common;
 using TelegramCrm.Domain.Entities;
 
@@ -9,7 +10,12 @@ namespace TelegramCrm.Application.Telegram;
 /// Handles Telegram Bot webhook updates fast by queueing outbound replies into
 /// <c>OutboxMessages</c> (contract v1.2 §4.5).
 /// </summary>
-public sealed class TelegramWebhookService
+/// <remarks>
+/// Entry points are Mini App deep links (ADR-0003 §3.7): <c>shop_{slug}</c> opens the storefront and
+/// <c>shop_{slug}__p_{token}</c> opens one product. Anything unknown degrades to the shop link, then
+/// to the configured base URL — the bot must never stop answering.
+/// </remarks>
+public sealed partial class TelegramWebhookService
 {
     public const string ShopDeepLinkPrefix = "shop_";
 
@@ -17,11 +23,19 @@ public sealed class TelegramWebhookService
 
     private readonly IAppDbContext _db;
     private readonly IClock _clock;
+    private readonly MiniAppLinkBuilder _miniAppLinks;
+    private readonly ILogger<TelegramWebhookService> _logger;
 
-    public TelegramWebhookService(IAppDbContext db, IClock clock)
+    public TelegramWebhookService(
+        IAppDbContext db,
+        IClock clock,
+        MiniAppLinkBuilder miniAppLinks,
+        ILogger<TelegramWebhookService> logger)
     {
         _db = db;
         _clock = clock;
+        _miniAppLinks = miniAppLinks;
+        _logger = logger;
     }
 
     public async Task HandleUpdateAsync(
@@ -53,7 +67,14 @@ public sealed class TelegramWebhookService
         if (!string.IsNullOrEmpty(startParam) &&
             startParam.StartsWith(ShopDeepLinkPrefix, StringComparison.OrdinalIgnoreCase))
         {
-            var slug = startParam[ShopDeepLinkPrefix.Length..].Trim().ToLowerInvariant();
+            var remainder = startParam[ShopDeepLinkPrefix.Length..].Trim();
+            var separatorIndex = remainder.IndexOf(MiniAppLinkBuilder.ProductStartParamSeparator, StringComparison.Ordinal);
+            var slugPart = separatorIndex >= 0 ? remainder[..separatorIndex] : remainder;
+            var token = separatorIndex >= 0
+                ? remainder[(separatorIndex + MiniAppLinkBuilder.ProductStartParamSeparator.Length)..]
+                : null;
+
+            var slug = slugPart.Trim().ToLowerInvariant();
             var shop = await _db.Tenants
                 .AsNoTracking()
                 .FirstOrDefaultAsync(t => t.Slug == slug && t.IsActive, cancellationToken)
@@ -63,11 +84,29 @@ public sealed class TelegramWebhookService
             {
                 tenantId = shop.Id;
                 var isPersian = string.Equals(shop.DefaultLanguage, "fa", StringComparison.OrdinalIgnoreCase);
-                text = isPersian
-                    ? $"به فروشگاه {shop.Name} خوش آمدید! برای مشاهده محصولات و ثبت سفارش دکمه زیر را بزنید."
-                    : $"Welcome to {shop.Name}! Tap below to browse products and place an order.";
-                buttonText = isPersian ? "ورود به فروشگاه" : "Open Shop";
-                webAppUrl = $"{baseUrl}/s/{shop.Slug}";
+                var shopLink = ResolveShopLink(shop.Slug, baseUrl);
+
+                var product = await FindProductAsync(shop.Id, slug, token, cancellationToken).ConfigureAwait(false);
+                var productLink = product is null
+                    ? null
+                    : _miniAppLinks.BuildProductLink(shop.Slug, product.Id);
+
+                if (product is not null && productLink is not null)
+                {
+                    text = isPersian
+                        ? $"محصول «{product.Name}» در فروشگاه {shop.Name}. برای مشاهده و ثبت سفارش دکمه زیر را بزنید."
+                        : $"\"{product.Name}\" at {shop.Name}. Tap below to view it and place an order.";
+                    buttonText = isPersian ? "مشاهده محصول" : "View Product";
+                    webAppUrl = productLink;
+                }
+                else
+                {
+                    text = isPersian
+                        ? $"به فروشگاه {shop.Name} خوش آمدید! برای مشاهده محصولات و ثبت سفارش دکمه زیر را بزنید."
+                        : $"Welcome to {shop.Name}! Tap below to browse products and place an order.";
+                    buttonText = isPersian ? "ورود به فروشگاه" : "Open Shop";
+                    webAppUrl = shopLink;
+                }
             }
             else
             {
@@ -101,4 +140,62 @@ public sealed class TelegramWebhookService
 
         await _db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
     }
+
+    /// <summary>
+    /// Resolves the product half of a <c>shop_{slug}__p_{token}</c> start parameter. A missing,
+    /// malformed, or cross-tenant token simply yields <c>null</c> and the caller falls back to the
+    /// shop link.
+    /// </summary>
+    private async Task<Product?> FindProductAsync(
+        Guid tenantId,
+        string slug,
+        string? token,
+        CancellationToken cancellationToken)
+    {
+        if (string.IsNullOrEmpty(token) || slug.Length > MiniAppLinkBuilder.MaxProductLinkSlugLength)
+        {
+            return null;
+        }
+
+        if (!ProductShortId.TryDecode(token, out var productId))
+        {
+            LogMalformedProductToken();
+            return null;
+        }
+
+        // The webhook runs without a resolved tenant, so the global filter would hide every row:
+        // the tenant is filtered explicitly instead.
+        return await _db.Products
+            .IgnoreQueryFilters()
+            .AsNoTracking()
+            .FirstOrDefaultAsync(
+                p => p.Id == productId && p.TenantId == tenantId && p.IsActive,
+                cancellationToken)
+            .ConfigureAwait(false);
+    }
+
+    private string ResolveShopLink(string slug, string baseUrl)
+    {
+        var link = _miniAppLinks.BuildShopLink(slug);
+        if (link is not null)
+        {
+            return link;
+        }
+
+        LogMissingMiniAppConfig(slug);
+
+        return $"{baseUrl}/s/{slug}";
+    }
+
+    [LoggerMessage(
+        EventId = 2100,
+        Level = LogLevel.Information,
+        Message = "Ignoring malformed Mini App product token in a bot start parameter.")]
+    private partial void LogMalformedProductToken();
+
+    [LoggerMessage(
+        EventId = 2101,
+        Level = LogLevel.Warning,
+        Message = "Telegram Mini App link config is missing; falling back to the web URL for shop '{Slug}'.")]
+    private partial void LogMissingMiniAppConfig(string slug);
 }

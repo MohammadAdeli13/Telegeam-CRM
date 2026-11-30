@@ -4,6 +4,7 @@ import { AuthPage } from '@/features/auth/AuthPage';
 import { OnboardingPage } from '@/features/auth/OnboardingPage';
 import { EntryRedirect } from './EntryRedirect';
 import { LazyRoute } from './LazyRoute';
+import { TmaOnlyGate } from './TmaOnlyGate';
 
 const MerchantLayout = lazy(() =>
   import('@/features/merchant/MerchantLayout').then((m) => ({ default: m.MerchantLayout })),
@@ -70,9 +71,11 @@ export const router = createBrowserRouter([
   {
     path: '/merchant',
     element: (
-      <LazyRoute>
-        <MerchantLayout />
-      </LazyRoute>
+      <TmaOnlyGate>
+        <LazyRoute>
+          <MerchantLayout />
+        </LazyRoute>
+      </TmaOnlyGate>
     ),
     children: [
       {
@@ -120,9 +123,11 @@ export const router = createBrowserRouter([
   {
     path: '/s/:shopSlug',
     element: (
-      <LazyRoute>
-        <StorefrontLayout />
-      </LazyRoute>
+      <TmaOnlyGate>
+        <LazyRoute>
+          <StorefrontLayout />
+        </LazyRoute>
+      </TmaOnlyGate>
     ),
     children: [
       {

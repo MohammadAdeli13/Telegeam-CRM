@@ -25,6 +25,24 @@ public static class MerchantShopEndpoints
             .ProducesValidationProblem()
             .ProducesProblem(StatusCodes.Status404NotFound);
 
+        // Currency conversion (ADR-0002 §3.6–§3.7). Owner-only, enforced in the service so the
+        // existing `Merchant` policy stays unchanged.
+        group.MapPost("/currency-change-preview", PreviewCurrencyChangeAsync)
+            .WithName("Merchant_Shop_CurrencyChangePreview")
+            .WithSummary("Preview converting every product and shipping price into a new shop currency.")
+            .Produces<CurrencyChangePreviewResponse>(StatusCodes.Status200OK)
+            .ProducesProblem(StatusCodes.Status400BadRequest)
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status404NotFound);
+
+        group.MapPost("/change-currency", ChangeCurrencyAsync)
+            .WithName("Merchant_Shop_ChangeCurrency")
+            .WithSummary("Convert every product and shipping price and switch the shop currency atomically.")
+            .Produces<CurrencyChangeResultDto>(StatusCodes.Status200OK)
+            .ProducesProblem(StatusCodes.Status400BadRequest)
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status404NotFound);
+
         group.MapPost("/logo", UploadLogoAsync)
             .WithName("Merchant_Shop_UploadLogo")
             .WithSummary("Upload or replace the shop's logo image (multipart/form-data, field 'file').")
@@ -78,6 +96,24 @@ public static class MerchantShopEndpoints
 
         var updated = await service.UpdateAsync(request, cancellationToken).ConfigureAwait(false);
         return TypedResults.Ok(updated);
+    }
+
+    private static async Task<Ok<CurrencyChangePreviewResponse>> PreviewCurrencyChangeAsync(
+        CurrencyChangePreviewRequest request,
+        CurrencyChangeService service,
+        CancellationToken cancellationToken)
+    {
+        var preview = await service.PreviewAsync(request, cancellationToken).ConfigureAwait(false);
+        return TypedResults.Ok(preview);
+    }
+
+    private static async Task<Ok<CurrencyChangeResultDto>> ChangeCurrencyAsync(
+        CurrencyChangeRequest request,
+        CurrencyChangeService service,
+        CancellationToken cancellationToken)
+    {
+        var result = await service.ChangeAsync(request, cancellationToken).ConfigureAwait(false);
+        return TypedResults.Ok(result);
     }
 
     private static async Task<Ok<MerchantShopDto>> UploadLogoAsync(

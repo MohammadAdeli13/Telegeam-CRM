@@ -40,12 +40,14 @@ public static class StorefrontEndpoints
 
         group.MapGet("/products", ListProductsAsync)
             .WithName("Storefront_Products_List")
-            .WithSummary("List active products for a shop.")
+            .WithSummary("List active products for a shop, optionally sorted and filtered.")
             .AllowAnonymous()
             .Produces<PagedResult<StorefrontProductSummaryDto>>(StatusCodes.Status200OK)
+            .ProducesProblem(StatusCodes.Status400BadRequest)
             .ProducesProblem(StatusCodes.Status404NotFound);
 
-        group.MapGet("/products/{id:guid}", GetProductAsync)
+        // `id` is either the product GUID or the 22-character Mini App short id (ADR-0003 §3.6).
+        group.MapGet("/products/{id}", GetProductAsync)
             .WithName("Storefront_Products_Get")
             .WithSummary("Get active product details including images.")
             .AllowAnonymous()
@@ -187,11 +189,13 @@ public static class StorefrontEndpoints
         int? page = null,
         int? pageSize = null,
         Guid? categoryId = null,
-        string? q = null)
+        string? q = null,
+        string? sortBy = null,
+        bool? inStockOnly = null)
     {
         _ = shopSlug;
         var result = await service
-            .ListProductsAsync(page, pageSize, categoryId, q, cancellationToken)
+            .ListProductsAsync(page, pageSize, categoryId, q, sortBy, inStockOnly, cancellationToken)
             .ConfigureAwait(false);
 
         return TypedResults.Ok(result);
@@ -199,7 +203,7 @@ public static class StorefrontEndpoints
 
     private static async Task<Ok<StorefrontProductDetailDto>> GetProductAsync(
         string shopSlug,
-        Guid id,
+        string id,
         StorefrontService service,
         CancellationToken cancellationToken)
     {

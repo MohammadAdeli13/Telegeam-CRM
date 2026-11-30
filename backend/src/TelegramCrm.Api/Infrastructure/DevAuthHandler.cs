@@ -34,6 +34,8 @@ public sealed class DevAuthHandler : AuthenticationHandler<AuthenticationSchemeO
         {
             new("sub", parsed.ToString()),
             new(JwtTokenService.TelegramUserIdClaim, "0"),
+            // Explicitly NOT a Telegram-issued token: the Mini App gate must reject it.
+            new(JwtTokenService.AuthMethodClaim, "dev"),
         };
 
         var tenantId = Request.Headers["X-Dev-TenantId"].FirstOrDefault();

@@ -52,6 +52,22 @@ services:
       TELEGRAM_WEBHOOK_SECRET: ${TELEGRAM_WEBHOOK_SECRET:?TELEGRAM_WEBHOOK_SECRET is required}
       Telegram__MiniAppBaseUrl: ${TELEGRAM_MINI_APP_BASE_URL:-http://localhost:8080}
       Telegram__EnableOutboxWorker: ${TELEGRAM_ENABLE_OUTBOX_WORKER:-true}
+      # --- v0.2.1 TMA-only access (ADR-0003 §3.1, §3.5) -----------------------
+      # Nested keys are what `IOptions<TelegramBotOptions>` binds; the flat names
+      # are the documented deployment variables and are also readable via
+      # configuration[...]. Both are set from one source so the value cannot
+      # silently fall back to a default when the Phase 3 binding lands, and so an
+      # operator following docs/operations.md can set only the flat names.
+      Telegram__BotUsername: ${TELEGRAM_BOT_USERNAME:-Tlgrm_CRM_bot}
+      TELEGRAM_BOT_USERNAME: ${TELEGRAM_BOT_USERNAME:-Tlgrm_CRM_bot}
+      Telegram__MiniAppShortName: ${TELEGRAM_MINIAPP_SHORT_NAME:-SHOP}
+      TELEGRAM_MINIAPP_SHORT_NAME: ${TELEGRAM_MINIAPP_SHORT_NAME:-SHOP}
+      # Default is `true` in containers: a compose stack must never accidentally
+      # serve the public storefront. Local `.env` sets it to false explicitly.
+      # ADR-0003 §3.1 binds `AppAccess:EnforceTelegramMiniAppOnly`; `APP_ENFORCE_TMA_ONLY`
+      # overrides it (AuthenticationSetup) so an owner can flip the gate per environment.
+      AppAccess__EnforceTelegramMiniAppOnly: ${APP_ENFORCE_TMA_ONLY:-true}
+      APP_ENFORCE_TMA_ONLY: ${APP_ENFORCE_TMA_ONLY:-true}
       Jwt__Secret: ${JWT_SECRET:?JWT_SECRET is required}
       Jwt__Issuer: ${JWT_ISSUER:-telegram-crm}
       Jwt__Audience: ${JWT_AUDIENCE:-telegram-crm-web}

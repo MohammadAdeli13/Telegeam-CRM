@@ -1,5 +1,6 @@
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { Phone } from 'lucide-react';
 import { useState } from 'react';
 import { Controller, useForm } from 'react-hook-form';
 import { useTranslation } from 'react-i18next';
@@ -10,7 +11,11 @@ import {
   normalizePhoneToE164,
   toLatinDigits,
 } from '@/shared/lib/format';
-import { triggerHaptic } from '@/shared/lib/telegram';
+import {
+  canRequestContact,
+  requestContact,
+  triggerHaptic,
+} from '@/shared/lib/telegram';
 import { Button } from '@/shared/ui/button';
 import { ModalDialog } from '@/shared/ui/dialog';
 import { Input } from '@/shared/ui/input';
@@ -58,6 +63,7 @@ export function CustomerAddressModal({
   const {
     register,
     control,
+    setValue,
     handleSubmit,
     formState: { errors },
   } = useForm<AddressFormValues>({
@@ -137,6 +143,15 @@ export function CustomerAddressModal({
     },
   });
 
+  const handleSharePhone = async () => {
+    const shared = await requestContact();
+    if (!shared) {
+      return;
+    }
+    setValue('phone', normalizePhoneToE164(shared), { shouldValidate: true });
+    triggerHaptic('success');
+  };
+
   return (
     <ModalDialog
       open
@@ -183,15 +198,29 @@ export function CustomerAddressModal({
 
         <div className="space-y-1">
           <Label htmlFor="addr-phone">{t('storefront.addresses.phoneLabel')}</Label>
-          <Input
-            id="addr-phone"
-            dir="ltr"
-            type="tel"
-            inputMode="tel"
-            placeholder={t('storefront.phonePlaceholder')}
-            aria-invalid={Boolean(errors.phone)}
-            {...register('phone')}
-          />
+          <div className="flex gap-2">
+            <Input
+              id="addr-phone"
+              dir="ltr"
+              type="tel"
+              inputMode="tel"
+              placeholder={t('storefront.phonePlaceholder')}
+              aria-invalid={Boolean(errors.phone)}
+              {...register('phone')}
+            />
+            {canRequestContact() ? (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => void handleSharePhone()}
+                className="shrink-0"
+              >
+                <Phone className="size-4" aria-hidden="true" />
+                <span>{t('storefront.sharePhoneButton')}</span>
+              </Button>
+            ) : null}
+          </div>
           {errors.phone ? (
             <p className="text-xs text-destructive">{t('storefront.phoneInvalid')}</p>
           ) : null}

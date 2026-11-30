@@ -12,7 +12,7 @@ import {
   setSession,
   type StoredSession,
 } from '@/shared/api/session';
-import {
+import i18n, {
   hasExplicitLanguagePreference,
   normalizeLanguage,
   setAppLanguage,
@@ -141,10 +141,19 @@ export function AuthProvider({
         setSessionState(null);
         setStatus(telegram.inTelegram ? 'reopen_required' : 'unauthenticated');
       },
+      onTmaAuthRequired: () => {
+        // The gate rejected a non-Telegram identity. Retrying is pointless and
+        // unrelated state must survive; surface a translated explanation only.
+        setErrorMessage(i18n.t('auth.tmaRequired'));
+      },
     });
 
     return () => {
-      registerAuthHandlers({ reauthenticate: null, onSessionExpired: null });
+      registerAuthHandlers({
+        reauthenticate: null,
+        onSessionExpired: null,
+        onTmaAuthRequired: null,
+      });
     };
   }, [signInWithInitData, telegram.inTelegram]);
 
