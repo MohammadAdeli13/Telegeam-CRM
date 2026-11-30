@@ -356,3 +356,7 @@ node full-stack.mjs   (E2E_BASE_URL=http://localhost:8090, same variants as CI)
 Extra probe on the rebuilt image (not committed, `/tmp/pw/probe-note.mjs`): creation row innerText = `"Pending Nov 30, 2026 Order placed"` → the audit-note fix is visible in a real browser, and the suite stayed 7/7 with that assertion added.
 
 Known follow-up (not fixed, reported): `MerchantOrdersPage.tsx:875` has the same `entry.fromStatus === null` pattern, so the merchant-side audit row drops its "Order placed" note for the same reason — one-line fix, cosmetic, out of this commit's scope. `.hermes/` remains untracked in the worktree; it is local tooling state and should not be committed.
+
+### CI result — PR #14 head `ea639bf`
+
+Run [`46498730593`](https://github.com/MohammadAdeli13/Telegeam-CRM/actions/runs/46498730593) on `ea639bfe970583cefd5cb0f3f6c4c4b157710f59`: **all 7 checks green** — `backend-build`, `frontend-build`, `lint`, `contract-check`, `compose-config`, `e2e`, `ci-status` (verified through the GitHub check-runs API, not by assumption). PR #14 is `OPEN` and `MERGEABLE`. The `e2e` job that had blocked the PR for two runs now passes end to end, which closes the original defect: the product card's stretched link is clickable across the whole card body while the quick-add/stepper stay interactive and above it.
