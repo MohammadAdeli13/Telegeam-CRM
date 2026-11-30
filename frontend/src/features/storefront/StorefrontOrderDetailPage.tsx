@@ -15,12 +15,13 @@ import {
   Upload,
   XCircle,
 } from 'lucide-react';
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useId, useState, type FormEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, useOutletContext, useParams, useSearchParams } from 'react-router';
 import { useAuth } from '@/features/auth/auth-context';
 import { apiClient, extractProblemMessage } from '@/shared/api/client';
 import { uploadOrderReceipt } from '@/shared/api/uploads';
+import { cn } from '@/shared/lib/cn';
 import {
   formatCardNumberDisplay,
   formatDate,
@@ -38,6 +39,7 @@ import { Button } from '@/shared/ui/button';
 import { Card } from '@/shared/ui/card';
 import { Input } from '@/shared/ui/input';
 import { Label } from '@/shared/ui/label';
+import { LightboxImage } from '@/shared/ui/lightbox-image';
 import { PaymentStatusBadge } from '@/shared/ui/payment-badge';
 import { EmptyState, ErrorState, LoadingState } from '@/shared/ui/state-views';
 import { OrderStatusBadge } from '@/shared/ui/status-badge';
@@ -48,6 +50,34 @@ type StorefrontShop = components['schemas']['StorefrontShopDto'];
 const ALLOWED_RECEIPT_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp', 'image/gif']);
 const MAX_RECEIPT_BYTES = 5 * 1024 * 1024;
 
+/**
+ * The four customer-facing stages, mapped onto the order statuses the API already emits
+ * (`Pending`, `Confirmed`, `Preparing`, `Shipped`, `Delivered`, `Cancelled`). Both
+ * `Confirmed` and `Preparing` are "accepted and being prepared" from the shopper's point
+ * of view, so they share one stage.
+ */
+const STAGES = ['placed', 'processing', 'shipped', 'delivered'] as const;
+type StageKey = (typeof STAGES)[number];
+
+const STAGE_INDEX: Record<string, number> = {
+  Pending: 0,
+  Confirmed: 1,
+  Preparing: 1,
+  Shipped: 2,
+  Delivered: 3,
+};
+
+const STAGE_LABEL_KEY: Record<StageKey, string> = {
+  placed: 'orders.stagePlaced',
+  processing: 'orders.stageProcessing',
+  shipped: 'orders.stageShipped',
+  delivered: 'orders.stageDelivered',
+};
+
+function stageIndexFor(status: string): number {
+  return STAGE_INDEX[status] ?? 0;
+}
+
 export function StorefrontOrderDetailPage() {
   const { t, i18n } = useTranslation();
   const queryClient = useQueryClient();
@@ -55,12 +85,14 @@ export function StorefrontOrderDetailPage() {
   const [searchParams] = useSearchParams();
   const shop = useOutletContext<StorefrontShop>();
   const { status: authStatus } = useAuth();
+  const timelineId = useId();
 
   const [showCancelBox, setShowCancelBox] = useState(false);
   const [cancelReason, setCancelReason] = useState('');
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [receiptFile, setReceiptFile] = useState<File | null>(null);
   const [receiptError, setReceiptError] = useState<string | null>(null);
+  const [receiptOpen, setReceiptOpen] = useState(false);
   const [cardCopied, setCardCopied] = useState(false);
   const [trackingCopied, setTrackingCopied] = useState(false);
   const [nowMs, setNowMs] = useState(() => Date.now());
@@ -219,6 +251,9 @@ export function StorefrontOrderDetailPage() {
       !shop.requireOrderApproval &&
       order.paymentStatus !== 'Verified');
 
+  const reachedStage = stageIndexFor(order.status);
+  const cancelled = order.status === 'Cancelled';
+
   const handleReceiptFileChange = (file: File | null) => {
     setReceiptError(null);
     if (!file) {
@@ -293,14 +328,14 @@ export function StorefrontOrderDetailPage() {
         </div>
       ) : null}
 
-      {/* Summary header */}
+      {/* Summary header — `formatOrderCode` is the only order-number formatter. */}
       <Card className="space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
-            <h1 className="tabular-nums text-base font-bold text-foreground">
+            <h1 className="tabular-nums type-title text-foreground">
               {t('orders.orderNumber', { id: orderCode })}
             </h1>
-            <p className="mt-0.5 text-xs text-muted-foreground">
+            <p className="tabular-nums type-caption text-muted-foreground">
               {formatDateTime(order.placedAt, lang)}
             </p>
           </div>
@@ -313,13 +348,17 @@ export function StorefrontOrderDetailPage() {
         <div className="space-y-1.5 border-t border-border pt-3 text-xs">
           {order.shippingMethodNameSnapshot ? (
             <>
-              <div className="flex items-center justify-between">
+              <div className="flex items-center justify-between gap-3">
                 <span className="text-muted-foreground">{t('orders.subtotal')}</span>
                 <span className="tabular-nums text-foreground">
-                  {formatMoney(subtotalFee > 0 ? subtotalFee : order.totalAmount, order.currency, lang)}
+                  {formatMoney(
+                    subtotalFee > 0 ? subtotalFee : order.totalAmount,
+                    order.currency,
+                    lang,
+                  )}
                 </span>
               </div>
-              <div className="flex items-center justify-between">
+              <div className="flex items-center justify-between gap-3">
                 <span className="text-muted-foreground">{t('orders.shippingCost')}</span>
                 <span className="tabular-nums text-foreground">
                   {order.isShippingPayAtDestination
@@ -331,7 +370,7 @@ export function StorefrontOrderDetailPage() {
               </div>
             </>
           ) : null}
-          <div className="flex items-center justify-between pt-1 text-sm">
+          <div className="flex items-center justify-between gap-3 pt-1 text-sm">
             <span className="text-muted-foreground">{t('orders.total')}</span>
             <span className="tabular-nums text-lg font-bold text-primary">
               {formatMoney(order.totalAmount, order.currency, lang)}
@@ -341,19 +380,101 @@ export function StorefrontOrderDetailPage() {
 
         {order.note ? (
           <div className="border-t border-border pt-3">
-            <p className="text-xs font-medium text-muted-foreground">{t('orders.note')}</p>
+            <p className="type-caption font-medium text-muted-foreground">{t('orders.note')}</p>
             <p className="mt-1 text-sm text-foreground">{order.note}</p>
           </div>
         ) : null}
       </Card>
 
-      {/* Card-to-Card Payment Details, Countdown & Receipt Upload */}
+      {/* Order progress: placed → confirmed/processing → shipped → delivered. */}
+      <Card className="space-y-3">
+        <h2 id={timelineId} className="type-title text-start text-foreground">
+          {t('orders.trackingTimelineTitle')}
+        </h2>
+
+        <ol aria-labelledby={timelineId} className="relative space-y-1">
+          <span
+            aria-hidden="true"
+            className="absolute inset-y-2 start-[0.6875rem] w-px bg-border"
+          />
+          {STAGES.map((stage, index) => {
+            const done = !cancelled && index < reachedStage;
+            const current = !cancelled && index === reachedStage;
+            return (
+              <li
+                key={stage}
+                aria-current={current ? 'step' : undefined}
+                data-stage={stage}
+                data-stage-state={done ? 'done' : current ? 'current' : 'upcoming'}
+                className="relative flex items-start gap-3 py-1.5"
+              >
+                <span
+                  aria-hidden="true"
+                  className={cn(
+                    'z-10 flex size-6 shrink-0 items-center justify-center rounded-full border-2 bg-surface',
+                    done
+                      ? 'border-success text-success'
+                      : current
+                        ? 'border-primary text-primary'
+                        : 'border-border text-muted-foreground',
+                  )}
+                >
+                  {done ? <Check className="size-3.5" aria-hidden="true" /> : null}
+                </span>
+                <div className="min-w-0 flex-1">
+                  <p
+                    className={cn(
+                      'text-sm',
+                      done || current
+                        ? 'font-semibold text-foreground'
+                        : 'font-medium text-muted-foreground',
+                    )}
+                  >
+                    {t(STAGE_LABEL_KEY[stage])}
+                  </p>
+                  <p className="type-caption text-muted-foreground">
+                    {done
+                      ? t('orders.stageDone')
+                      : current
+                        ? t('orders.stageCurrent')
+                        : t('orders.stagePending')}
+                  </p>
+                </div>
+                {current ? <Badge variant="default">{t('orders.stageCurrent')}</Badge> : null}
+              </li>
+            );
+          })}
+
+          {cancelled ? (
+            <li
+              data-stage="cancelled"
+              data-stage-state="cancelled"
+              aria-current="step"
+              className="relative flex items-start gap-3 py-1.5"
+            >
+              <span
+                aria-hidden="true"
+                className="z-10 flex size-6 shrink-0 items-center justify-center rounded-full border-2 border-destructive bg-surface text-destructive"
+              >
+                <XCircle className="size-3.5" aria-hidden="true" />
+              </span>
+              <div className="min-w-0 flex-1">
+                <p className="text-sm font-semibold text-foreground">
+                  {t('orders.statuses.Cancelled')}
+                </p>
+              </div>
+            </li>
+          ) : null}
+        </ol>
+      </Card>
+
+      {/* Card-to-Card payment details, countdown & receipt upload */}
       {isCardToCard ? (
         <Card className="space-y-3 border-primary/30">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2">
               <CreditCard className="size-4 text-primary" aria-hidden="true" />
-              <h2 className="text-sm font-bold text-foreground">
+              <h2 className="type-title text-start text-foreground">
                 {t('storefront.checkout.cardDetailsTitle')}
               </h2>
             </div>
@@ -387,14 +508,23 @@ export function StorefrontOrderDetailPage() {
             <div className="space-y-2 rounded-xl border border-border bg-background p-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
-                  <p className="text-[11px] text-muted-foreground">
+                  <p className="type-caption text-muted-foreground">
                     {t('storefront.checkout.cardNumberLabel')}
                   </p>
-                  <p className="tabular-nums text-base font-bold tracking-wider text-foreground" dir="ltr">
+                  <p
+                    className="tabular-nums text-base font-bold tracking-wider text-foreground"
+                    dir="ltr"
+                  >
                     {formatCardNumberDisplay(shop.cardNumber)}
                   </p>
                 </div>
-                <Button type="button" variant="outline" size="sm" onClick={() => void handleCopyCard()}>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => void handleCopyCard()}
+                  aria-label={t('storefront.checkout.copyCardNumber')}
+                >
                   {cardCopied ? (
                     <Check className="size-4 text-success" aria-hidden="true" />
                   ) : (
@@ -477,13 +607,26 @@ export function StorefrontOrderDetailPage() {
 
           {order.receiptUrl ? (
             <div className="space-y-2 border-t border-border pt-3">
-              <div className="overflow-hidden rounded-lg border border-border bg-surface-elevated">
+              {/*
+               * ADR-0004 Q-D3 defaults this zoom to the merchant, but TASKS row 2.6 (this
+               * task text) explicitly allows the customer-side zoom: the shopper must be
+               * able to check that their own receipt is readable.
+               */}
+              <button
+                type="button"
+                onClick={() => {
+                  triggerHaptic('selection');
+                  setReceiptOpen(true);
+                }}
+                aria-label={t('orders.zoomReceipt')}
+                className="block w-full cursor-pointer overflow-hidden rounded-lg border border-border bg-surface-elevated"
+              >
                 <img
                   src={order.receiptUrl}
                   alt={t('orders.receiptImageAlt')}
                   className="max-h-60 w-full object-contain"
                 />
-              </div>
+              </button>
               <Button asChild variant="outline" size="sm" className="w-full">
                 <a href={order.receiptUrl} target="_blank" rel="noopener noreferrer">
                   <ExternalLink className="size-4" aria-hidden="true" />
@@ -495,12 +638,12 @@ export function StorefrontOrderDetailPage() {
         </Card>
       ) : null}
 
-      {/* Shipment Tracking Card */}
+      {/* Shipment tracking — one-tap copy of the postal tracking code. */}
       {order.carrierName || order.trackingCode ? (
         <Card className="space-y-2.5 border-success/30">
           <div className="flex items-center gap-2">
             <Truck className="size-4 text-success" aria-hidden="true" />
-            <h2 className="text-sm font-bold text-foreground">{t('orders.trackingTitle')}</h2>
+            <h2 className="type-title text-start text-foreground">{t('orders.trackingTitle')}</h2>
           </div>
 
           <div className="space-y-1.5 text-xs">
@@ -520,6 +663,7 @@ export function StorefrontOrderDetailPage() {
                   variant="outline"
                   size="sm"
                   onClick={() => void handleCopyTracking()}
+                  aria-label={t('orders.copyTrackingCode')}
                 >
                   {trackingCopied ? (
                     <Check className="size-3.5 text-success" aria-hidden="true" />
@@ -530,21 +674,28 @@ export function StorefrontOrderDetailPage() {
                     {trackingCopied ? t('orders.trackingCopied') : t('orders.copyTrackingCode')}
                   </span>
                 </Button>
+                <span role="status" className="sr-only">
+                  {trackingCopied ? t('orders.trackingCopied') : ''}
+                </span>
               </div>
             ) : null}
             {order.shippedAt ? (
-              <p className="text-muted-foreground">{formatDateTime(order.shippedAt, lang)}</p>
+              <p className="tabular-nums text-muted-foreground">
+                {formatDateTime(order.shippedAt, lang)}
+              </p>
             ) : null}
           </div>
         </Card>
       ) : null}
 
-      {/* Delivery & Shipping Info */}
+      {/* Delivery & shipping info */}
       {order.shippingMethodNameSnapshot || order.shippingAddressSnapshot ? (
         <Card className="space-y-2">
           <div className="flex items-center gap-2">
             <MapPin className="size-4 text-primary" aria-hidden="true" />
-            <h2 className="text-sm font-bold text-foreground">{t('orders.shippingInfoTitle')}</h2>
+            <h2 className="type-title text-start text-foreground">
+              {t('orders.shippingInfoTitle')}
+            </h2>
           </div>
 
           <div className="space-y-1 text-xs">
@@ -582,7 +733,7 @@ export function StorefrontOrderDetailPage() {
 
       {/* Order items */}
       <Card className="space-y-2.5">
-        <h2 className="text-sm font-semibold text-foreground">{t('orders.itemsTitle')}</h2>
+        <h2 className="type-title text-start text-foreground">{t('orders.itemsTitle')}</h2>
         <div className="divide-y divide-border">
           {order.items.map((item) => (
             <div key={item.id} className="flex items-center justify-between gap-3 py-2.5 text-sm">
@@ -622,6 +773,8 @@ export function StorefrontOrderDetailPage() {
                 <Label htmlFor="cancel-reason">{t('storefront.cancelReasonLabel')}</Label>
                 <Input
                   id="cancel-reason"
+                  inputMode="text"
+                  autoComplete="off"
                   maxLength={500}
                   value={cancelReason}
                   onChange={(e) => setCancelReason(e.target.value)}
@@ -674,41 +827,64 @@ export function StorefrontOrderDetailPage() {
         </Card>
       ) : null}
 
-      {/* Timeline */}
-      <Card className="space-y-2.5">
-        <h2 className="text-sm font-semibold text-foreground">{t('orders.timelineTitle')}</h2>
-        <ol className="space-y-2">
-          {order.statusHistory.map((entry) => {
-            const noteText =
-              entry.fromStatus === null
-                ? t('orders.orderPlacedEvent')
-                : entry.reason === 'auto_confirmed'
-                  ? t('orders.autoConfirmedEvent')
-                  : entry.reason === 'payment_verified'
-                    ? t('orders.paymentVerifiedEvent')
-                    : entry.reason === 'payment_expired'
-                      ? t('orders.paymentExpiredEvent')
-                      : entry.reason && entry.reason !== 'Order placed.'
-                        ? entry.reason
-                        : null;
+      {/* Append-only audit trail of every transition. */}
+      {order.statusHistory.length > 0 ? (
+        <Card className="space-y-2.5">
+          <details className="group">
+            <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-2">
+              <h2 className="type-title text-start text-foreground">{t('orders.historyTitle')}</h2>
+              <span className="tabular-nums type-caption text-muted-foreground">
+                {formatNumber(order.statusHistory.length, lang)}
+              </span>
+            </summary>
 
-            return (
-              <li
-                key={entry.id}
-                className="rounded-lg border border-border bg-background px-3 py-2 text-xs"
-              >
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <OrderStatusBadge status={entry.toStatus} />
-                  <span className="tabular-nums text-muted-foreground">
-                    {formatDate(entry.occurredAt, lang)}
-                  </span>
-                </div>
-                {noteText ? <p className="mt-1 text-foreground">{noteText}</p> : null}
-              </li>
-            );
-          })}
-        </ol>
-      </Card>
+            <ol className="mt-2 space-y-2">
+              {order.statusHistory.map((entry) => {
+                // The creation event has no previous status, and the API omits null-valued
+                // properties (`DefaultIgnoreCondition = WhenWritingNull`), so it arrives
+                // with `fromStatus` missing entirely. `== null` covers null and undefined;
+                // this is the single place that decision is made.
+                const isCreationEvent = entry.fromStatus == null;
+                const noteText = isCreationEvent
+                  ? t('orders.orderPlacedEvent')
+                  : entry.reason === 'auto_confirmed'
+                    ? t('orders.autoConfirmedEvent')
+                    : entry.reason === 'payment_verified'
+                      ? t('orders.paymentVerifiedEvent')
+                      : entry.reason === 'payment_expired'
+                        ? t('orders.paymentExpiredEvent')
+                        : entry.reason && entry.reason !== 'Order placed.'
+                          ? entry.reason
+                          : null;
+
+                return (
+                  <li
+                    key={entry.id}
+                    className="rounded-lg border border-border bg-background px-3 py-2 text-xs"
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <OrderStatusBadge status={entry.toStatus} />
+                      <span className="tabular-nums text-muted-foreground">
+                        {formatDate(entry.occurredAt, lang)}
+                      </span>
+                    </div>
+                    {noteText ? <p className="mt-1 text-foreground">{noteText}</p> : null}
+                  </li>
+                );
+              })}
+            </ol>
+          </details>
+        </Card>
+      ) : null}
+
+      <LightboxImage
+        open={receiptOpen}
+        onClose={() => setReceiptOpen(false)}
+        images={
+          order.receiptUrl ? [{ src: order.receiptUrl, alt: t('orders.receiptImageAlt') }] : []
+        }
+        title={t('orders.receiptImageAlt')}
+      />
     </div>
   );
 }

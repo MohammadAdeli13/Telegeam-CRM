@@ -1,9 +1,11 @@
-import { render, screen } from '@testing-library/react';
+import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { MemoryRouter } from 'react-router';
-import { describe, expect, it } from 'vitest';
+import { MemoryRouter, Route, Routes } from 'react-router';
+import { beforeEach, describe, expect, it } from 'vitest';
 import { AppProviders } from '@/app/providers';
 import { AuthPage } from '@/features/auth/AuthPage';
+import { MerchantLayout } from '@/features/merchant/MerchantLayout';
+import { clearSession, setSession, type StoredSession } from '@/shared/api/session';
 import '@/shared/lib/i18n';
 import { setAppLanguage } from '@/shared/lib/i18n';
 
@@ -14,6 +16,49 @@ const browserTelegramEnv = {
   colorScheme: 'dark' as const,
   userLanguageCode: null,
 };
+
+const activeTenant = {
+  id: '00000000-0000-0000-0000-000000000002',
+  slug: 'noor-gallery',
+  name: 'نور گالری',
+  role: 'MerchantOwner',
+  defaultLanguage: 'fa',
+  currency: 'IRT',
+  logoUrl: null,
+  defaultProductImageUrl: null,
+  miniAppUrl: 'https://t.me/Tlgrm_CRM_bot/SHOP?startapp=shop_noor-gallery',
+};
+
+const shellSession = {
+  accessToken: 'header.payload.signature-for-tests',
+  expiresAt: '2099-01-01T00:00:00Z',
+  user: {
+    id: '00000000-0000-0000-0000-000000000001',
+    telegramUserId: 1001,
+    username: 'noor',
+    firstName: 'Noor',
+    lastName: null,
+    languageCode: 'fa',
+  },
+  tenants: [activeTenant],
+  activeTenant,
+} as unknown as StoredSession;
+
+function renderMerchantShell(pathname: string) {
+  return render(
+    <AppProviders telegram={browserTelegramEnv}>
+      <MemoryRouter initialEntries={[pathname]}>
+        <Routes>
+          <Route path="/merchant" element={<MerchantLayout />}>
+            <Route index element={<p>dashboard-stub</p>} />
+            <Route path="products" element={<p>products-stub</p>} />
+            <Route path="orders" element={<p>orders-stub</p>} />
+          </Route>
+        </Routes>
+      </MemoryRouter>
+    </AppProviders>,
+  );
+}
 
 describe('App Shell i18n, RTL/LTR and Theme controls', () => {
   it('renders Persian RTL by default and switches cleanly to English LTR', async () => {
@@ -38,5 +83,72 @@ describe('App Shell i18n, RTL/LTR and Theme controls', () => {
     expect(document.documentElement.dir).toBe('ltr');
     expect(document.documentElement.lang).toBe('en');
     expect(screen.getByText('Telegram CRM')).toBeInTheDocument();
+  });
+});
+
+describe('Merchant shell navigation (v0.2.5 Wave 3B)', () => {
+  beforeEach(() => {
+    setAppLanguage('fa');
+    clearSession();
+    setSession(shellSession);
+  });
+
+  it('marks the active route with aria-current and keeps both nav surfaces reachable', async () => {
+    renderMerchantShell('/merchant/orders');
+    await screen.findByText('orders-stub');
+
+    const navLabels = screen
+      .getAllByRole('navigation')
+      .map((nav) => nav.getAttribute('aria-label'));
+    expect(navLabels).toEqual(
+      expect.arrayContaining(['منوی پنل فروشنده', 'منوی پنل در موبایل']),
+    );
+
+    const activeOrderLinks = screen.getAllByRole('link', { name: 'سفارش‌ها' });
+    expect(activeOrderLinks.length).toBeGreaterThanOrEqual(2);
+    for (const link of activeOrderLinks) {
+      expect(link).toHaveAttribute('aria-current', 'page');
+    }
+
+    for (const link of screen.getAllByRole('link', { name: 'داشبورد' })) {
+      expect(link).not.toHaveAttribute('aria-current');
+    }
+
+    const mobileNav = screen.getByRole('navigation', { name: 'منوی پنل در موبایل' });
+    expect(mobileNav.className).toContain('safe-bottom');
+    expect(mobileNav.className).toContain('fixed');
+    for (const link of within(mobileNav).getAllByRole('link')) {
+      expect(link.className).toContain('min-h-14');
+      expect(link.querySelector('svg')).not.toBeNull();
+    }
+
+    const header = screen.getByRole('banner');
+    expect(header.className).toContain('safe-top');
+    expect(header.querySelector('.type-title')).not.toBeNull();
+    expect(header.textContent).toContain('نور گالری');
+    // The shell carries the shop name only — never the shop address.
+    expect(document.body.textContent).not.toContain('noor-gallery');
+    expect(document.body.textContent).not.toContain('/s/');
+  });
+
+  it('groups the desktop nav while the bottom bar stays a flat five-item row', async () => {
+    renderMerchantShell('/merchant/products');
+    await screen.findByText('products-stub');
+
+    for (const group of ['نمای کلی', 'مدیریت فروش', 'حساب و تنظیمات']) {
+      expect(screen.getByText(group)).toBeInTheDocument();
+    }
+
+    const mobileNav = screen.getByRole('navigation', { name: 'منوی پنل در موبایل' });
+    expect(within(mobileNav).getAllByRole('link')).toHaveLength(5);
+
+    const desktopNav = screen.getByRole('navigation', { name: 'منوی پنل فروشنده' });
+    for (const link of within(desktopNav).getAllByRole('link')) {
+      expect(link.className).toContain('min-h-11');
+    }
+
+    expect(
+      within(desktopNav).getByRole('link', { name: 'محصولات' }),
+    ).toHaveAttribute('aria-current', 'page');
   });
 });

@@ -186,3 +186,131 @@ plus `qasec`-visible output proving `C-*`/`T-*` ran against PostgreSQL 16 (not I
 | Test reports, security findings | `qasec` |
 
 No agent edits a path it does not own; a needed change outside ownership is requested from its owner. Only `devops` runs git/`gh`. No peer-to-peer delegation — all handoffs go through `default` (Orchestrator).
+
+---
+
+# Sprint v0.2.5 — UI/UX Revolution (`Design System v2`) + UX-01…UX-05 — appended
+
+- **Design input:** `docs/decisions/ADR-0004-design-system-v2.md` (mission reference ADR-03), `docs/requests/v0.2.5-ui-ux-revolution.md`, `docs/decisions/diagrams/adr-0004-token-flow.drawio`
+- **Branch:** `feat/v0.2.5-ui-ux-revolution`, base `5045c29` (`main` after PR #13)
+- **Scope lock:** frontend-only. No `backend/**`, no migration, no `contracts/openapi.json` change, no `pnpm gen:api`, no production deploy, no PostgreSQL on the VM.
+- **Rule:** waves run strictly in order. A wave does not start before the previous wave's gate is **green with real pasted output**. A self-declared "done" is a rejection.
+- **Status legend:** `☐` not started · `◐` in progress · `✅` done with pasted evidence · `✖` blocked (reason required).
+
+## v0.2.5 wave index
+
+| # | Wave | Owner | Depends on | Primary output | Gate |
+|---|---|---|---|---|---|
+| W1 | Design System v2 foundation | **frontend** | — | tokens, typography, `overlay-behaviour.ts`, 7 shared components, theme/sync wiring | `typecheck` + `lint` + `vitest` + `build` green; bundle budget (§3.6) respected; `tokens.test.ts` green |
+| W2 | Storefront redesign + `OpenInTelegramPage` | **frontend** | W1 | catalogue, product, cart, checkout, order tracking, browser entry page | same four commands green; E2E selectors matched statically |
+| W3 | Merchant panel + UX-01…UX-04 | **frontend** | W2 | dashboard, products, orders, customers, settings + currency sheet + slug generator + `fa.json` + disclosure | same four commands green; `currency-sheet.test.ts`, `category-slug.test.ts`, `progressive-disclosure.test.tsx` green |
+| W4 | UX-05 + audit + delivery | **qasec**, **devops**, **default** | W3 | `ux-copy-audit.test.ts`, audit report, E2E suite, green CI, open PR | every GitHub Actions job green including `e2e`; PR open against `main` |
+
+### Wave 1 — Design System v2 foundation (`frontend`)
+
+| Id | Task | Path | Status |
+|---|---|---|---|
+| 1.1 | Rewrite the palette as Telegram-first tokens (`var(--tg-theme-*, fallback)`), add `--border-strong`, adjust `--destructive`/`--destructive-foreground`/`--success`/`--warning` per ADR-0004 §3.1.2 | `frontend/src/index.css` | ☐ |
+| 1.2 | Call `themeParams.bindCssVars()` once after `mount()`, guarded by `isCssVarsBound()` (ADR-0004 D-1) | `frontend/src/shared/lib/telegram.ts` | ☐ |
+| 1.3 | `syncTelegramChromeColors` reads resolved tokens instead of hard-coded hexes | `frontend/src/shared/lib/telegram.ts` | ☐ |
+| 1.4 | Overlay arbiter: refcounted scroll lock, single Escape listener, one BackButton entry per overlay, focus save/restore | `frontend/src/shared/ui/overlay-behaviour.ts` (**create**) | ☐ |
+| 1.5 | Refactor `ModalDialog` onto the hook; delete `openModalCount`, the local `prevOverflow` and its own `keydown`/BackButton code | `frontend/src/shared/ui/dialog.tsx` | ☐ |
+| 1.6 | `BottomSheet` per §3.3.1 (handle, CSS transition, `safe-bottom`, `BackButton`, focus trap) | `frontend/src/shared/ui/bottom-sheet.tsx` (**create**) | ☐ |
+| 1.7 | `Skeleton` shapes `card` / `row` / `detail` / `gallery` + `SkeletonGroup` with `role="status"` | `frontend/src/shared/ui/skeleton.tsx` | ☐ |
+| 1.8 | `StickyActionBar` + `--sticky-bar-height` `ResizeObserver` contract | `frontend/src/shared/ui/sticky-action-bar.tsx` (**create**) | ☐ |
+| 1.9 | `SegmentedControl` (radiogroup, roving tabindex, direction-aware indicator) | `frontend/src/shared/ui/segmented-control.tsx` (**create**) | ☐ |
+| 1.10 | `FilterChips` (`aria-pressed` multi / radiogroup single, 44 px, `snap-x`) | `frontend/src/shared/ui/filter-chips.tsx` (**create**) | ☐ |
+| 1.11 | `LightboxImage` (swipe, pinch-zoom, direction-aware arrows, `aria-live` counter) | `frontend/src/shared/ui/lightbox-image.tsx` (**create**) | ☐ |
+| 1.12 | `ProductCardV2` (4:5 image, stock badge, `formatMoney`, `+` → stepper) | `frontend/src/features/storefront/ProductCardV2.tsx` (**create**) | ☐ |
+| 1.13 | `.type-display/title/body/caption` utilities; apply `tabular-nums` to every amount, counter and order number | `frontend/src/index.css` + consuming components | ☐ |
+| 1.14 | Token + typography contract tests: declarations parse as `var(--tg-theme-*, hex)`, documented hexes match, every §3.1.2 ratio reproduced, `--border` the single allow-listed exception; `.type-*` present, `tabular-nums` sweep, Persian digits via `formatMoney` | `frontend/src/test/tokens.test.ts`, `frontend/src/test/typography.test.ts` (**create**) | ☐ |
+| 1.15 | Overlay + sheet behaviour tests: refcount, single registration, Escape/dismissible, focus return | `frontend/src/test/overlay-behaviour.test.tsx`, `frontend/src/test/bottom-sheet.test.tsx` (**create**) | ☐ |
+
+**Do:** keep `pushTelegramBackButton` as the only back-stack primitive; keep `ModalDialog`'s public props identical so no caller changes; express motion with transform/opacity only.
+**Don't:** touch `frontend/src/types/api.d.ts`; add a second scroll-lock counter; introduce `MainButton`; hardcode a hex in a component; change `rtl-audit.test.ts` or `i18n-parity.test.ts`.
+
+**Gate:**
+```
+pnpm --dir frontend typecheck
+pnpm --dir frontend lint
+NODE_OPTIONS=--max-old-space-size=2048 pnpm --dir frontend test -- --pool=forks --poolOptions.forks.singleFork=true
+pnpm --dir frontend build          # must print the five §3.6 rows and stay inside budget
+```
+
+### Wave 2 — Storefront redesign (`frontend`)
+
+| Id | Task | Path | Status |
+|---|---|---|---|
+| 2.1 | Minimal brand header, no `/slug` in the chrome, `SegmentedControl` cart/nav treatment | `frontend/src/features/storefront/StorefrontLayout.tsx` | ☐ |
+| 2.2 | Compact search, horizontal category `FilterChips`, `sortBy` + `inStockOnly`, V2 grid with `SkeletonCard` | `frontend/src/features/storefront/StorefrontCatalogPage.tsx` | ☐ |
+| 2.3 | Full-bleed swipeable gallery + `LightboxImage` + native share (`miniAppProductUrl`) + `StickyActionBar` | `frontend/src/features/storefront/StorefrontProductDetailPage.tsx` | ☐ |
+| 2.4 | Stepwise checkout: address in `BottomSheet`, bold `requestContact`, shipping step with free-shipping threshold, payment step | `frontend/src/features/storefront/StorefrontCartPage.tsx` | ☐ |
+| 2.5 | Address form: primary fields visible, optional fields in "تنظیمات پیشرفته", `inputMode`/`autoComplete` per ADR-0004 §3.8 | `frontend/src/features/storefront/CustomerAddressModal.tsx` | ☐ |
+| 2.6 | Order timeline, `#1001`, `order.currency`, one-tap tracking-code copy, receipt zoom for the customer | `frontend/src/features/storefront/StorefrontOrderDetailPage.tsx` | ☐ |
+| 2.7 | Brand-led browser entry: shop name from `tma-redirect`, prominent CTA preserving `startapp` | `frontend/src/features/storefront/OpenInTelegramPage.tsx` | ☐ |
+| 2.8 | New/renamed keys in both locales with equal key sets | `frontend/src/locales/fa.json`, `frontend/src/locales/en.json` | ☐ |
+| 2.9 | Match every new E2E selector statically against the TSX and `fa.json` (no local browser run) | `frontend/e2e/full-stack.mjs` (read-only for `frontend`) | ☐ |
+
+**Do:** reuse `formatMoney`, `EmptyState`/`ErrorState`, `triggerHaptic`; keep the `TmaOnlyGate` wrapper untouched; every card/list must degrade to `Skeleton` → `EmptyState` → `ErrorState`.
+**Don't:** compose `t.me` links client-side for sharing (only DTO-provided `miniAppUrl` / `miniAppProductUrl`); change `EntryRedirect` routing; drop `requestContact`; write to `localStorage`.
+
+**Gate:** the four W1 commands, plus `grep -rn "localStorage" frontend/src` showing no new write path.
+
+### Wave 3 — Merchant panel + UX-01…UX-04 (`frontend`)
+
+| Id | Task | Path | Status |
+|---|---|---|---|
+| 3.1 | Grouped-list settings sections; currency row opens the sheet; remove the inline wizard and the floating "بستن" | `frontend/src/features/merchant/MerchantSettingsPage.tsx` | ☐ |
+| 3.2 | UX-01: wizard rendered inside `BottomSheet`; active currency absent from the target list; mode/rate sections hidden until a different target is chosen | `frontend/src/features/merchant/CurrencyChangeWizard.tsx` | ☐ |
+| 3.3 | UX-02: slug generator (`cat-` + 6 base36, `^cat-[a-z0-9]{6}$`, 3 attempts total, `slug_taken` only) | `frontend/src/features/merchant/category-slug.ts` (**create**) | ☐ |
+| 3.4 | UX-02: category form drops the slug field, resends `editing.slug` on edit, moves name-en/sort-order into "تنظیمات پیشرفته" | `frontend/src/features/merchant/MerchantProductsPage.tsx` | ☐ |
+| 3.5 | UX-02 cleanup: retire `slugifyCategoryName` (and its `merchant-panel.test.tsx` case) once unused | `frontend/src/features/merchant/merchant-state.ts`, `frontend/src/test/merchant-panel.test.tsx` | ☐ |
+| 3.6 | UX-03: line-by-line `fa.json` rewrite; remove `جادوگر`, `آدرس کوتاه`, `اسلاگ`, `شناسه`, technical errors; keep key parity | `frontend/src/locales/fa.json`, `en.json` | ☐ |
+| 3.7 | UX-04: progressive disclosure for product, shipping, address, settings, onboarding + full `inputMode`/`autoComplete` matrix | the six form files listed in ADR-0004 §3.8 | ☐ |
+| 3.8 | Dashboard: KPI cards, "نیازمند اقدام فوری", one-tap shop-link share card | `frontend/src/features/merchant/MerchantDashboardPage.tsx` | ☐ |
+| 3.9 | Products: card/row with thumbnail + stock badge, filters that survive 360 px | `frontend/src/features/merchant/MerchantProductsPage.tsx` | ☐ |
+| 3.10 | Orders: processing vs payment status split, receipt `LightboxImage` with the bank-verification banner, approve/reject | `frontend/src/features/merchant/MerchantOrdersPage.tsx` | ☐ |
+| 3.11 | Customers: profile with bold "چت مستقیم در تلگرام", tidy tag management | `frontend/src/features/merchant/MerchantCustomersPage.tsx` | ☐ |
+| 3.12 | Tests: sheet flow, generator retry/edit, disclosure default-collapsed | `currency-sheet.test.tsx`, `category-slug.test.ts`, `progressive-disclosure.test.tsx` (**create**) | ☐ |
+
+**Do:** keep every v0.2.1 error-code branch in the wizard (`currency_change_stale_preview`, `forbidden_role`, `invalid_exchange_rate`, `invalid_rounding_step`, `mode_not_supported_for_currency_pair`, `acknowledge_no_conversion_required`); keep `fromCurrency` on apply.
+**Don't:** send `PATCH /merchant/shop` with a changed currency; retry the category create on any code other than `slug_taken`; render `slug` anywhere; weaken `i18n-parity.test.ts`.
+
+**Gate:** the four W1 commands, plus `pnpm --dir frontend test` showing ≥ 55 tests green.
+
+### Wave 4 — UX-05, audit and delivery (`qasec` → `devops`)
+
+| Id | Task | Owner | Path | Status |
+|---|---|---|---|---|
+| 4.1 | UX-05 copy audit: banned word/status list, `[^A-Za-z0-9_]` boundaries, exact-equality for raw statuses, exported list | `qasec` | `frontend/src/test/ux-copy-audit.test.ts` (**create**) | ☐ |
+| 4.2 | Code + security audit: no `dangerouslySetInnerHTML` in new components, no data leak on `OpenInTelegramPage`, `401 telegram_auth_required` intact, zero `localStorage` | `qasec` | audit report in the PR | ☐ |
+| 4.3 | E2E authoring: theme/lang seed + reload, 360/390 overflow, currency sheet, category create/edit, receipt zoom, zero `localStorage` | `qasec` | `frontend/e2e/full-stack.mjs` | ☐ |
+| 4.4 | Static selector match for every new E2E step (no local Chromium — Playwright/libnspr4 absent) | `qasec` | `node --check frontend/e2e/full-stack.mjs` | ☐ |
+| 4.5 | Bundle report for W1–W3 collected into the sprint report | `default` | `STATUS.md` | ☐ |
+| 4.6 | Clean commits, push, PR to `main` (no merge, no deploy, no production `.env`) | `devops` | PR | ☐ |
+| 4.7 | All GitHub Actions jobs green on the PR head (`frontend-build`, `lint`, `backend-build` 216 tests, `contract-check`, `compose-config`, `e2e`, `ci-status`) | `devops` | PR checks | ☐ |
+
+**Do:** report Blocking vs Non-blocking separately; treat the CI `e2e` job as the only real execution of the Playwright suite.
+**Don't:** attempt a local browser run; merge, tag, deploy, or touch `production`; start a PostgreSQL container; raise a bundle threshold without an ADR-0004 amendment.
+
+**Gate:** PR open against `main` with every CI job green, including `e2e` (zero horizontal overflow at 360 px and 390 px in all four FA/EN × light/dark combinations).
+
+## v0.2.5 status ledger (append one row per wave, do not rewrite)
+
+| Wave | Owner | Gate result | Bundle (entry / largest lazy / largest page / CSS gzip) | Date (UTC) | Note |
+|---|---|---|---|---|---|
+| W1 | `frontend` | ☐ | ☐ | — | — |
+| W2 | `frontend` | ☐ | ☐ | — | — |
+| W3 | `frontend` | ☐ | ☐ | — | — |
+| W4 | `qasec` / `devops` | ☐ | ☐ | — | — |
+
+## v0.2.5 carried-forward constraints
+
+| Id | Constraint | Owner |
+|---|---|---|
+| C-1 | `themeParams.bindCssVars()` must be called before any token is trusted in a real client (ADR-0004 D-1) — without it every `--tg-theme-*` is undefined and the app silently renders fallbacks | `frontend` |
+| C-2 | `--border-strong` must be applied to every interactive boundary; a missed `Input` keeps the 1.42:1 border | `frontend`, verified by `qasec` |
+| C-3 | Rule T-4: hint text (`text-muted-foreground`) never on `bg-muted`/`bg-secondary` | `frontend` |
+| C-4 | Slug retries happen **only** on `slug_taken` (HTTP 409); any other error surfaces immediately | `frontend` |
+| C-5 | px numbers in ADR-0004 §3.1.2 were computed on this VM; a palette change requires re-running the contrast script and updating the ADR | `architect` |
+| C-6 | No `frontend/src/types/api.d.ts` churn: the contract is frozen at the v0.2.1 shape this sprint | `devops` review |

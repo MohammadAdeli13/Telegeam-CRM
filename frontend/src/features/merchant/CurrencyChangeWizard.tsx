@@ -1,5 +1,5 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { AlertTriangle, ArrowLeftRight, Check, RefreshCw, ShieldAlert } from 'lucide-react';
+import { AlertTriangle, Check, RefreshCw, ShieldAlert } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { apiClient, extractProblemCode, extractProblemMessage } from '@/shared/api/client';
@@ -8,7 +8,6 @@ import { normalizeLanguage } from '@/shared/lib/i18n';
 import { triggerHaptic } from '@/shared/lib/telegram';
 import { Badge } from '@/shared/ui/badge';
 import { Button } from '@/shared/ui/button';
-import { Card, CardDescription, CardHeader, CardTitle } from '@/shared/ui/card';
 import { Input } from '@/shared/ui/input';
 import { Label } from '@/shared/ui/label';
 import { Select } from '@/shared/ui/select';
@@ -65,6 +64,13 @@ export function CurrencyChangeWizard({
   const [applied, setApplied] = useState<CurrencyChangeResultDto | null>(null);
 
   const isOwner = role === 'MerchantOwner';
+  /**
+   * UX-01: the conversion controls only exist once a *valid, different* target is
+   * chosen. Every label below reads this non-null value, so the "1 IRT = how many
+   * IRT" sentence is structurally unreachable (there is no `|| '—'` fallback left).
+   */
+  const targetCurrencyCode: CurrencyCode | null =
+    targetCurrency !== '' && targetCurrency !== currentCurrency ? targetCurrency : null;
 
   useEffect(() => {
     setMode((current) => {
@@ -223,32 +229,21 @@ export function CurrencyChangeWizard({
 
   if (forbidden || !isOwner) {
     return (
-      <Card className="space-y-3 border-warning/40">
-        <CardHeader className="mb-0">
-          <div className="flex items-center gap-2">
-            <ShieldAlert className="size-4 text-warning" aria-hidden="true" />
-            <CardTitle>{t('merchant.currencyWizard.title')}</CardTitle>
-          </div>
-          <CardDescription>{t('merchant.currencyWizard.forbiddenRole')}</CardDescription>
-        </CardHeader>
-      </Card>
+      <div
+        role="alert"
+        className="flex items-start gap-2 rounded-lg border border-warning/40 bg-warning/10 px-3 py-3 text-xs text-warning"
+      >
+        <ShieldAlert className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+        <span>{t('merchant.currencyWizard.forbiddenRole')}</span>
+      </div>
     );
   }
 
   const previewSummary = preview ?? applied;
-  const target = targetCurrency || currentCurrency;
   const requiresAck = preview?.requiresAcknowledgeNoConversion === true;
 
   return (
-    <Card className="space-y-4">
-      <CardHeader className="mb-0">
-        <div className="flex items-center gap-2">
-          <ArrowLeftRight className="size-4 text-primary" aria-hidden="true" />
-          <CardTitle>{t('merchant.currencyWizard.title')}</CardTitle>
-        </div>
-        <CardDescription>{t('merchant.currencyWizard.desc')}</CardDescription>
-      </CardHeader>
-
+    <div className="space-y-4">
       {applied ? (
         <div
           role="status"
@@ -264,128 +259,134 @@ export function CurrencyChangeWizard({
 
       {!applied && step === 1 ? (
         <div className="space-y-4">
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-            <div className="space-y-1.5">
-              <Label htmlFor="currency-wizard-target">
-                {t('merchant.currencyWizard.targetLabel')}
-              </Label>
-              <Select
-                id="currency-wizard-target"
-                value={targetCurrency}
-                onChange={(e) => setTargetCurrency(e.target.value as CurrencyCode | '')}
-              >
-                <option value="">{t('merchant.currencyWizard.targetPlaceholder')}</option>
-                {CURRENCY_CODES.filter((code) => code !== currentCurrency).map((code) => (
-                  <option key={code} value={code}>
-                    {t(`currencies.${code}`)}
-                  </option>
-                ))}
-              </Select>
-            </div>
-
-            <div className="space-y-1.5">
-              <Label htmlFor="currency-wizard-mode">
-                {t('merchant.currencyWizard.modeLabel')}
-              </Label>
-              <Select
-                id="currency-wizard-mode"
-                value={mode}
-                onChange={(e) => setMode(e.target.value as ConversionMode)}
-              >
-                {CONVERSION_MODES.map((candidate) => (
-                  <option
-                    key={candidate}
-                    value={candidate}
-                    disabled={!targetCurrency || !isModeAllowed(currentCurrency, targetCurrency, candidate)}
-                  >
-                    {t(`merchant.currencyWizard.modes.${candidate}`)}
-                  </option>
-                ))}
-              </Select>
-            </div>
+          <div className="space-y-1.5">
+            <Label htmlFor="currency-wizard-target">
+              {t('merchant.currencyWizard.targetLabel')}
+            </Label>
+            <Select
+              id="currency-wizard-target"
+              value={targetCurrency}
+              onChange={(e) => setTargetCurrency(e.target.value as CurrencyCode | '')}
+            >
+              <option value="">{t('merchant.currencyWizard.targetPlaceholder')}</option>
+              {CURRENCY_CODES.filter((code) => code !== currentCurrency).map((code) => (
+                <option key={code} value={code}>
+                  {t(`currencies.${code}`)}
+                </option>
+              ))}
+            </Select>
           </div>
 
-          {mode === 'AutoFixedRatio' ? (
-            <p className="text-xs text-muted-foreground">
-              {t('merchant.currencyWizard.autoFixedHint')}
-            </p>
-          ) : null}
-
-          {mode === 'CustomExchangeRate' ? (
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          {targetCurrencyCode ? (
+            <>
               <div className="space-y-1.5">
-                <Label htmlFor="currency-wizard-rate">
-                  {t('merchant.currencyWizard.exchangeRateLabel', {
-                    from: currentCurrency,
-                    to: target || '—',
-                  })}
+                <Label htmlFor="currency-wizard-mode">
+                  {t('merchant.currencyWizard.modeLabel')}
                 </Label>
-                <Input
-                  id="currency-wizard-rate"
-                  dir="ltr"
-                  inputMode="decimal"
-                  value={exchangeRate}
-                  aria-invalid={Boolean(exchangeRateError)}
-                  onChange={(e) => {
-                    setExchangeRate(e.target.value);
-                    setExchangeRateError(null);
-                  }}
-                  placeholder={t('merchant.currencyWizard.exchangeRatePlaceholder')}
-                />
-                {exchangeRateError ? (
-                  <p className="text-xs text-destructive">{exchangeRateError}</p>
-                ) : null}
+                <Select
+                  id="currency-wizard-mode"
+                  value={mode}
+                  onChange={(e) => setMode(e.target.value as ConversionMode)}
+                >
+                  {CONVERSION_MODES.map((candidate) => (
+                    <option
+                      key={candidate}
+                      value={candidate}
+                      disabled={!isModeAllowed(currentCurrency, targetCurrencyCode, candidate)}
+                    >
+                      {t(`merchant.currencyWizard.modes.${candidate}`)}
+                    </option>
+                  ))}
+                </Select>
               </div>
 
-              <div className="space-y-1.5">
-                <Label htmlFor="currency-wizard-step">
-                  {t('merchant.currencyWizard.roundingStepLabel', { currency: target || '—' })}
-                </Label>
-                <Input
-                  id="currency-wizard-step"
-                  dir="ltr"
-                  inputMode="decimal"
-                  value={roundingStep}
-                  aria-invalid={Boolean(roundingStepError)}
-                  onChange={(e) => {
-                    setRoundingStep(e.target.value);
-                    setRoundingStepError(null);
-                  }}
-                  placeholder={t('merchant.currencyWizard.roundingStepPlaceholder')}
-                />
-                {roundingStepError ? (
-                  <p className="text-xs text-destructive">{roundingStepError}</p>
-                ) : (
+              {mode === 'AutoFixedRatio' ? (
+                <p className="text-xs text-muted-foreground">
+                  {t('merchant.currencyWizard.autoFixedHint')}
+                </p>
+              ) : null}
+
+              {mode === 'CustomExchangeRate' ? (
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  <div className="space-y-1.5">
+                    <Label htmlFor="currency-wizard-rate">
+                      {t('merchant.currencyWizard.exchangeRateLabel', {
+                        from: currentCurrency,
+                        to: targetCurrencyCode,
+                      })}
+                    </Label>
+                    <Input
+                      id="currency-wizard-rate"
+                      dir="ltr"
+                      inputMode="decimal"
+                      autoComplete="off"
+                      value={exchangeRate}
+                      aria-invalid={Boolean(exchangeRateError)}
+                      onChange={(e) => {
+                        setExchangeRate(e.target.value);
+                        setExchangeRateError(null);
+                      }}
+                      placeholder={t('merchant.currencyWizard.exchangeRatePlaceholder')}
+                    />
+                    {exchangeRateError ? (
+                      <p className="text-xs text-destructive">{exchangeRateError}</p>
+                    ) : null}
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <Label htmlFor="currency-wizard-step">
+                      {t('merchant.currencyWizard.roundingStepLabel', {
+                        currency: targetCurrencyCode,
+                      })}
+                    </Label>
+                    <Input
+                      id="currency-wizard-step"
+                      dir="ltr"
+                      inputMode="decimal"
+                      autoComplete="off"
+                      value={roundingStep}
+                      aria-invalid={Boolean(roundingStepError)}
+                      onChange={(e) => {
+                        setRoundingStep(e.target.value);
+                        setRoundingStepError(null);
+                      }}
+                      placeholder={t('merchant.currencyWizard.roundingStepPlaceholder')}
+                    />
+                    {roundingStepError ? (
+                      <p className="text-xs text-destructive">{roundingStepError}</p>
+                    ) : (
+                      <p className="text-xs text-muted-foreground">
+                        {t('merchant.currencyWizard.roundingStepHint')}
+                      </p>
+                    )}
+                  </div>
+                </div>
+              ) : null}
+
+              {mode === 'KeepRawNumbers' ? (
+                <div className="space-y-1.5 rounded-lg border border-warning/40 bg-warning/10 p-3">
+                  <label
+                    htmlFor="currency-wizard-ack"
+                    className="flex min-h-11 cursor-pointer items-center gap-2 text-xs font-medium text-foreground"
+                  >
+                    <input
+                      id="currency-wizard-ack"
+                      type="checkbox"
+                      checked={acknowledged}
+                      onChange={(e) => {
+                        setAcknowledged(e.target.checked);
+                        setFormError(null);
+                      }}
+                      className="size-4 accent-primary"
+                    />
+                    <span>{t('merchant.currencyWizard.ackLabel')}</span>
+                  </label>
                   <p className="text-xs text-muted-foreground">
-                    {t('merchant.currencyWizard.roundingStepHint')}
+                    {t('merchant.currencyWizard.ackHint')}
                   </p>
-                )}
-              </div>
-            </div>
-          ) : null}
-
-          {mode === 'KeepRawNumbers' ? (
-            <div className="space-y-1.5 rounded-lg border border-warning/40 bg-warning/10 p-3">
-              <label
-                htmlFor="currency-wizard-ack"
-                className="flex min-h-11 cursor-pointer items-center gap-2 text-xs font-medium text-foreground"
-              >
-                <input
-                  id="currency-wizard-ack"
-                  type="checkbox"
-                  checked={acknowledged}
-                  onChange={(e) => {
-                    setAcknowledged(e.target.checked);
-                    setFormError(null);
-                  }}
-                  className="size-4 accent-primary"
-                />
-                <span>{t('merchant.currencyWizard.ackLabel')}</span>
-              </label>
-              <p className="text-xs text-muted-foreground">
-                {t('merchant.currencyWizard.ackHint')}
-              </p>
-            </div>
+                </div>
+              ) : null}
+            </>
           ) : null}
 
           {formError || targetCurrencyError ? (
@@ -544,7 +545,7 @@ export function CurrencyChangeWizard({
           </div>
         </div>
       ) : null}
-    </Card>
+    </div>
   );
 }
 

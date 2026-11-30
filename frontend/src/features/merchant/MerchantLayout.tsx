@@ -8,6 +8,7 @@ import {
   Store,
   Users,
 } from 'lucide-react';
+import type { LucideIcon } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { Link, Navigate, NavLink, Outlet, useLocation } from 'react-router';
 import { useAuth } from '@/features/auth/auth-context';
@@ -15,13 +16,62 @@ import { cn } from '@/shared/lib/cn';
 import { Button } from '@/shared/ui/button';
 import { ToolbarControls } from '@/shared/ui/toolbar-controls';
 
-const NAV_ITEMS = [
-  { to: '/merchant', end: true, key: 'merchant.nav.dashboard', icon: LayoutDashboard },
-  { to: '/merchant/products', end: false, key: 'merchant.nav.products', icon: Package },
-  { to: '/merchant/orders', end: false, key: 'merchant.nav.orders', icon: ShoppingBag },
-  { to: '/merchant/customers', end: false, key: 'merchant.nav.customers', icon: Users },
-  { to: '/merchant/settings', end: false, key: 'merchant.nav.settings', icon: Settings },
-] as const;
+/**
+ * TASKS.md row 3.1 (shell) — grouped, mobile-first merchant shell.
+ *
+ * The chrome carries the shop *name* only: the shop address is never printed in the
+ * header, the sidebar or the tab bar. Active route affordances come from
+ * `NavLink`'s own `aria-current="page"`; groups exist for the desktop sidebar, while
+ * the bottom bar stays a single flat five-item row.
+ */
+
+interface NavItem {
+  to: string;
+  end: boolean;
+  key: string;
+  icon: LucideIcon;
+}
+
+interface NavGroup {
+  key: string;
+  items: NavItem[];
+}
+
+const DASHBOARD_ITEM: NavItem = {
+  to: '/merchant',
+  end: true,
+  key: 'merchant.nav.dashboard',
+  icon: LayoutDashboard,
+};
+
+const NAV_GROUPS: NavGroup[] = [
+  {
+    key: 'merchant.nav.groupOverview',
+    items: [DASHBOARD_ITEM],
+  },
+  {
+    key: 'merchant.nav.groupSales',
+    items: [
+      { to: '/merchant/products', end: false, key: 'merchant.nav.products', icon: Package },
+      { to: '/merchant/orders', end: false, key: 'merchant.nav.orders', icon: ShoppingBag },
+      { to: '/merchant/customers', end: false, key: 'merchant.nav.customers', icon: Users },
+    ],
+  },
+  {
+    key: 'merchant.nav.groupAccount',
+    items: [{ to: '/merchant/settings', end: false, key: 'merchant.nav.settings', icon: Settings }],
+  },
+];
+
+const NAV_ITEMS = NAV_GROUPS.flatMap((group) => group.items);
+
+const desktopLinkClass = ({ isActive }: { isActive: boolean }) =>
+  cn(
+    'flex min-h-11 items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium transition-colors',
+    isActive
+      ? 'bg-primary/15 text-primary'
+      : 'text-muted-foreground hover:bg-surface-elevated hover:text-foreground',
+  );
 
 export function MerchantLayout() {
   const { t } = useTranslation();
@@ -40,7 +90,7 @@ export function MerchantLayout() {
   const activeNav =
     NAV_ITEMS.find((item) =>
       item.end ? location.pathname === item.to : location.pathname.startsWith(item.to),
-    ) ?? NAV_ITEMS[0];
+    ) ?? DASHBOARD_ITEM;
 
   return (
     <div className="flex min-h-dvh flex-col bg-background text-foreground lg:flex-row">
@@ -55,52 +105,35 @@ export function MerchantLayout() {
       <aside className="hidden w-64 shrink-0 flex-col border-e border-border bg-surface p-4 lg:flex">
         <Link
           to="/auth"
-          className="mb-6 flex items-center justify-between gap-2 rounded-xl border border-transparent p-1.5 transition-colors hover:border-border hover:bg-surface-elevated"
+          aria-label={t('merchant.switchShop')}
+          className="mb-5 flex min-h-11 items-center justify-between gap-2 rounded-xl border border-transparent p-1.5 transition-colors hover:border-border hover:bg-surface-elevated"
         >
           <div className="flex min-w-0 items-center gap-2.5">
             <div className="flex size-10 shrink-0 items-center justify-center overflow-hidden rounded-xl bg-primary/15 text-primary">
               {activeShop?.logoUrl ? (
-                <img
-                  src={activeShop.logoUrl}
-                  alt={activeShop.name}
-                  className="size-full object-cover"
-                />
+                <img src={activeShop.logoUrl} alt="" className="size-full object-cover" />
               ) : (
                 <Store className="size-5" aria-hidden="true" />
               )}
             </div>
-            <div className="min-w-0">
-              <p className="truncate text-sm font-bold text-foreground">
-                {activeShop?.name ?? t('app.name')}
-              </p>
-              {activeShop ? (
-                <p className="truncate text-xs text-muted-foreground" dir="ltr">
-                  {activeShop.slug}
-                </p>
-              ) : null}
-            </div>
+            <p className="type-title min-w-0 truncate text-foreground">
+              {activeShop?.name ?? t('app.name')}
+            </p>
           </div>
           <ChevronDown className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
         </Link>
 
-        <nav aria-label="Merchant navigation" className="flex flex-1 flex-col gap-1">
-          {NAV_ITEMS.map(({ to, end, key, icon: Icon }) => (
-            <NavLink
-              key={to}
-              to={to}
-              end={end}
-              className={({ isActive }) =>
-                cn(
-                  'flex min-h-11 items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium transition-colors',
-                  isActive
-                    ? 'bg-primary/15 text-primary'
-                    : 'text-muted-foreground hover:bg-surface-elevated hover:text-foreground',
-                )
-              }
-            >
-              <Icon className="size-4 shrink-0" aria-hidden="true" />
-              <span>{t(key)}</span>
-            </NavLink>
+        <nav aria-label={t('merchant.nav.ariaLabel')} className="flex flex-1 flex-col gap-4">
+          {NAV_GROUPS.map((group) => (
+            <div key={group.key} className="space-y-1">
+              <p className="type-caption px-3 text-muted-foreground">{t(group.key)}</p>
+              {group.items.map(({ to, end, key, icon: Icon }) => (
+                <NavLink key={to} to={to} end={end} className={desktopLinkClass}>
+                  <Icon className="size-4 shrink-0" aria-hidden="true" />
+                  <span>{t(key)}</span>
+                </NavLink>
+              ))}
+            </div>
           ))}
         </nav>
 
@@ -125,18 +158,14 @@ export function MerchantLayout() {
           >
             <div className="flex size-9 shrink-0 items-center justify-center overflow-hidden rounded-lg bg-primary/15 text-primary">
               {activeShop?.logoUrl ? (
-                <img
-                  src={activeShop.logoUrl}
-                  alt={activeShop.name}
-                  className="size-full object-cover"
-                />
+                <img src={activeShop.logoUrl} alt="" className="size-full object-cover" />
               ) : (
                 <Store className="size-4" aria-hidden="true" />
               )}
             </div>
             <div className="min-w-0">
               <div className="flex items-center gap-1">
-                <p className="truncate text-sm font-semibold text-foreground">
+                <p className="type-title min-w-0 truncate text-foreground">
                   {activeShop?.name ?? t('app.name')}
                 </p>
                 <ChevronDown
@@ -144,13 +173,13 @@ export function MerchantLayout() {
                   aria-hidden="true"
                 />
               </div>
-              <p className="truncate text-[11px] text-muted-foreground">{t(activeNav.key)}</p>
+              <p className="type-caption truncate text-muted-foreground">{t(activeNav.key)}</p>
             </div>
           </Link>
 
           {/* Desktop current section heading & shop switcher */}
-          <div className="hidden items-center gap-3 lg:flex">
-            <span className="text-sm font-semibold text-foreground">{t(activeNav.key)}</span>
+          <div className="hidden min-w-0 items-center gap-3 lg:flex">
+            <span className="type-caption truncate text-foreground">{t(activeNav.key)}</span>
             <span className="text-border" aria-hidden="true">
               |
             </span>
@@ -164,17 +193,14 @@ export function MerchantLayout() {
           </div>
         </header>
 
-        <main
-          id="main-content"
-          className="mx-auto w-full max-w-5xl flex-1 px-4 pt-4 pb-28 lg:pb-10"
-        >
+        <main id="main-content" className="mx-auto w-full max-w-5xl flex-1 px-4 pt-4 pb-28 lg:pb-10">
           <Outlet />
         </main>
       </div>
 
       {/* Mobile bottom tab bar */}
       <nav
-        aria-label="Merchant mobile navigation"
+        aria-label={t('merchant.nav.ariaLabelMobile')}
         className="safe-bottom fixed inset-x-0 bottom-0 z-30 border-t border-border bg-surface/95 backdrop-blur-sm lg:hidden"
       >
         <ul className="grid grid-cols-5">
@@ -185,13 +211,23 @@ export function MerchantLayout() {
                 end={end}
                 className={({ isActive }) =>
                   cn(
-                    'flex min-h-14 flex-col items-center justify-center gap-1 px-1 py-1.5 text-[11px] font-medium transition-colors',
+                    'relative flex min-h-14 flex-col items-center justify-center gap-1 px-1 py-1.5 transition-colors',
                     isActive ? 'text-primary' : 'text-muted-foreground hover:text-foreground',
                   )
                 }
               >
-                <Icon className="size-5" aria-hidden="true" />
-                <span className="truncate">{t(key)}</span>
+                {({ isActive }) => (
+                  <>
+                    {isActive ? (
+                      <span
+                        className="absolute inset-x-4 top-0 h-0.5 rounded-full bg-primary"
+                        aria-hidden="true"
+                      />
+                    ) : null}
+                    <Icon className="size-5" aria-hidden="true" />
+                    <span className="type-caption w-full truncate text-center">{t(key)}</span>
+                  </>
+                )}
               </NavLink>
             </li>
           ))}

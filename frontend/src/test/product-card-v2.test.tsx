@@ -1,0 +1,328 @@
+import { cleanup, render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { MemoryRouter, useLocation } from 'react-router';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { ProductCardV2, type ProductCardV2Props } from '@/features/storefront/ProductCardV2';
+import '@/shared/lib/i18n';
+import { setAppLanguage } from '@/shared/lib/i18n';
+import { formatMoney } from '@/shared/lib/format';
+
+/**
+ * ADR-0004 §3.3.7 — `ProductCardV2` contract.
+ *
+ * The card is one stretched `<Link>`; the quick-add and the stepper are sibling
+ * buttons above it, so no interaction is nested inside another.
+ */
+const baseProduct: ProductCardV2Props['product'] = {
+  id: 'p-1',
+  name: 'قهوه ترک',
+  price: 1250000,
+  currency: 'IRT',
+  imageUrl: null,
+  stock: 5,
+};
+
+const ADD_LABEL = 'افزودن به سبد';
+const INCREASE_LABEL = 'افزایش تعداد';
+const DECREASE_LABEL = 'کاهش تعداد';
+
+function renderCard(overrides: Partial<ProductCardV2Props> = {}) {
+  const props: ProductCardV2Props = {
+    product: baseProduct,
+    productHref: '/s/demo-shop/products/p-1',
+    language: 'fa',
+    quantityInCart: 0,
+    onAdd: vi.fn(),
+    onIncrement: vi.fn(),
+    onDecrement: vi.fn(),
+    ...overrides,
+  };
+
+  const view = render(
+    <MemoryRouter>
+      <ProductCardV2 {...props} />
+    </MemoryRouter>,
+  );
+
+  return { ...view, props };
+}
+
+describe('ProductCardV2', () => {
+  beforeEach(() => {
+    setAppLanguage('fa');
+  });
+
+  it('formats the price through formatMoney with Persian digits and tabular figures', () => {
+    renderCard();
+
+    const expected = formatMoney(baseProduct.price, baseProduct.currency, 'fa');
+    expect(expected).toMatch(/[۰-۹]/);
+
+    const price = screen.getByText(expected);
+    expect(price).toHaveClass('tabular-nums');
+  });
+
+  it('links the whole card to the resolved product href', () => {
+    renderCard();
+
+    const link = screen.getByRole('link', { name: baseProduct.name });
+    expect(link).toHaveAttribute('href', '/s/demo-shop/products/p-1');
+  });
+
+  it('morphs the quick-add into a stepper without moving the price', async () => {
+    const user = userEvent.setup();
+    const onAdd = vi.fn();
+    const { rerender } = renderCard({ onAdd });
+
+    await user.click(screen.getByRole('button', { name: `${ADD_LABEL} ${baseProduct.name}` }));
+    expect(onAdd).toHaveBeenCalledTimes(1);
+
+    rerender(
+      <MemoryRouter>
+        <ProductCardV2
+          product={baseProduct}
+          productHref="/s/demo-shop/products/p-1"
+          language="fa"
+          quantityInCart={1}
+          onAdd={vi.fn()}
+          onIncrement={vi.fn()}
+          onDecrement={vi.fn()}
+        />
+      </MemoryRouter>,
+    );
+
+    expect(
+      screen.getByRole('button', { name: `${INCREASE_LABEL} ${baseProduct.name}` }),
+    ).toBeInTheDocument();
+    expect(screen.getByText('۱')).toHaveAttribute('aria-live', 'polite');
+    // The price stays visible in the same row.
+    expect(screen.getByText(formatMoney(baseProduct.price, 'IRT', 'fa'))).toBeInTheDocument();
+  });
+
+  it('fires onAdd then onDecrement down to zero', async () => {
+    const user = userEvent.setup();
+    const calls: string[] = [];
+
+    const { rerender } = renderCard({
+      onAdd: () => calls.push('add'),
+      onDecrement: () => calls.push('decrement'),
+    });
+
+    await user.click(screen.getByRole('button', { name: `${ADD_LABEL} ${baseProduct.name}` }));
+    expect(calls).toEqual(['add']);
+
+    rerender(
+      <MemoryRouter>
+        <ProductCardV2
+          product={baseProduct}
+          productHref="/s/demo-shop/products/p-1"
+          language="fa"
+          quantityInCart={1}
+          onAdd={vi.fn()}
+          onIncrement={vi.fn()}
+          onDecrement={() => calls.push('decrement')}
+        />
+      </MemoryRouter>,
+    );
+
+    await user.click(
+      screen.getByRole('button', { name: `${DECREASE_LABEL} ${baseProduct.name}` }),
+    );
+    expect(calls).toEqual(['add', 'decrement']);
+  });
+
+  it('keeps the price visible but disables adding when out of stock', () => {
+    renderCard({ product: { ...baseProduct, stock: 0 } });
+
+    const addButton = screen.getByRole('button', { name: `${ADD_LABEL} ${baseProduct.name}` });
+    expect(addButton).toBeDisabled();
+    expect(screen.getByText('ناموجود')).toBeInTheDocument();
+    expect(screen.getByText(formatMoney(baseProduct.price, 'IRT', 'fa'))).toBeInTheDocument();
+  });
+});
+
+/**
+ * Layering contract of the stretched link.
+ *
+ * jsdom has no layout engine and no hit-testing, so `getComputedStyle` cannot tell us
+ * which node the finger actually lands on. What decides the real hit target is the
+ * paint order, and this card expresses paint order purely with Tailwind tokens. So we
+ * freeze the CONTRACT — parse `z-*` / `pointer-events-*` and assert their ORDERING —
+ * instead of geometry, and we deliberately never assert literal class strings, so any
+ * token change that preserves the order still passes.
+ */
+function classTokens(el: Element): string[] {
+  return (el.getAttribute('class') ?? '').split(/\s+/).filter(Boolean);
+}
+
+function lastTokenMatching(el: Element, pattern: RegExp): string | undefined {
+  const matches = classTokens(el).filter((token) => pattern.test(token));
+  return matches[matches.length - 1];
+}
+
+/** `z-10` / `z-[5]` / `-z-10` → number; `z-auto` or no token → 0 (loses to any sibling level). */
+function zIndexOf(el: Element): number {
+  const token = lastTokenMatching(el, /^-?z-(auto|\d+|\[-?\d+\])$/);
+  if (!token || token === 'z-auto') {
+    return 0;
+  }
+  return Number(token.replace(/^-?z-/, '').replace(/[[\]]/g, ''));
+}
+
+/** `pointer-events` is inherited, so resolve it the way the browser does: nearest ancestor token wins. */
+function effectivePointerEvents(el: Element): 'auto' | 'none' {
+  let node: Element | null = el;
+  while (node) {
+    const token = lastTokenMatching(node, /^pointer-events-(auto|none)$/);
+    if (token) {
+      return token === 'pointer-events-none' ? 'none' : 'auto';
+    }
+    node = node.parentElement;
+  }
+  return 'auto';
+}
+
+function LocationProbe() {
+  const { pathname } = useLocation();
+  return <span data-testid="location-probe">{pathname}</span>;
+}
+
+const imageProduct: ProductCardV2Props['product'] = {
+  ...baseProduct,
+  imageUrl: 'https://cdn.example.test/products/p-1.jpg',
+};
+
+function renderLayeringCard(overrides: Partial<ProductCardV2Props> = {}) {
+  const props: ProductCardV2Props = {
+    product: imageProduct,
+    productHref: '/s/demo-shop/products/p-1',
+    language: 'fa',
+    quantityInCart: 0,
+    onAdd: vi.fn(),
+    onIncrement: vi.fn(),
+    onDecrement: vi.fn(),
+    ...overrides,
+  };
+
+  render(
+    <MemoryRouter initialEntries={['/s/demo-shop']}>
+      <LocationProbe />
+      <ProductCardV2 {...props} />
+    </MemoryRouter>,
+  );
+
+  const link = screen.getByRole('link', { name: imageProduct.name });
+  const img = screen.getByRole('img', { name: imageProduct.name });
+  // DOM contract: article > stretched link, media wrapper, body — so the wrapper is the
+  // link's next sibling, and it must actually contain the image.
+  const media = link.nextElementSibling as HTMLElement;
+  expect(media).toBeInstanceOf(HTMLElement);
+  expect(media).toContainElement(img);
+
+  return { ...props, link, img, media };
+}
+
+describe('ProductCardV2 layering contract', () => {
+  beforeEach(() => {
+    setAppLanguage('fa');
+  });
+
+  it('paints the stretched link above the media wrapper so the whole card body is tappable', () => {
+    const { link, media } = renderLayeringCard();
+
+    // Pre-fix markup (`link z-0` + positioned `z-auto` wrapper) ties at level 0 and loses
+    // on DOM order, which is exactly the bug Playwright reported as an intercepted click.
+    expect(zIndexOf(link)).toBeGreaterThan(zIndexOf(media));
+  });
+
+  it('removes the media wrapper and the image from hit-testing so they can never intercept', () => {
+    const { img, media } = renderLayeringCard();
+
+    expect(effectivePointerEvents(media)).toBe('none');
+    expect(effectivePointerEvents(img)).toBe('none');
+
+    // The decorative stock badge keeps its paint order but must never be the hit target.
+    const badge = media.querySelector('span');
+    expect(badge).not.toBeNull();
+    expect(effectivePointerEvents(badge as Element)).toBe('none');
+  });
+
+  it('keeps the quick-add / stepper action slot above the link', () => {
+    const { link } = renderLayeringCard();
+
+    const addButton = screen.getByRole('button', { name: `${ADD_LABEL} ${imageProduct.name}` });
+    const actionSlot = addButton.parentElement as HTMLElement;
+    expect(actionSlot).toContainElement(addButton);
+
+    expect(zIndexOf(actionSlot)).toBeGreaterThan(zIndexOf(link));
+  });
+
+  it('isolates the card root so internal z-indices cannot escape into the page stacking context', () => {
+    const { link } = renderLayeringCard();
+
+    // The action slot is `z-20` and the storefront sticky header is also `z-20`. Without
+    // `isolation: isolate` on the card root, the slot's `z-20` joins the ROOT stacking
+    // context and — being later in DOM order — tie-paints over the header while scrolling.
+    // The card must therefore own a stacking context so its internal scale stays scoped.
+    const card = link.closest('article');
+    expect(card).not.toBeNull();
+    expect(classTokens(card as Element)).toContain('isolate');
+  });
+
+  it('keeps the link the hit target and drops it when the card is disabled', () => {
+    const enabled = renderLayeringCard();
+    expect(effectivePointerEvents(enabled.link)).toBe('auto');
+    cleanup();
+
+    const disabled = renderLayeringCard({ disabled: true });
+    expect(effectivePointerEvents(disabled.link)).toBe('none');
+  });
+
+  it('quick-add and the stepper fire their handlers without navigating', async () => {
+    const user = userEvent.setup();
+    const onAdd = vi.fn();
+    const { unmount } = render(
+      <MemoryRouter initialEntries={['/s/demo-shop']}>
+        <LocationProbe />
+        <ProductCardV2
+          product={imageProduct}
+          productHref="/s/demo-shop/products/p-1"
+          language="fa"
+          quantityInCart={0}
+          onAdd={onAdd}
+          onIncrement={vi.fn()}
+          onDecrement={vi.fn()}
+        />
+      </MemoryRouter>,
+    );
+
+    await user.click(
+      screen.getByRole('button', { name: `${ADD_LABEL} ${imageProduct.name}` }),
+    );
+    expect(onAdd).toHaveBeenCalledTimes(1);
+    expect(screen.getByTestId('location-probe')).toHaveTextContent('/s/demo-shop');
+    unmount();
+
+    const onIncrement = vi.fn();
+    render(
+      <MemoryRouter initialEntries={['/s/demo-shop']}>
+        <LocationProbe />
+        <ProductCardV2
+          product={imageProduct}
+          productHref="/s/demo-shop/products/p-1"
+          language="fa"
+          quantityInCart={1}
+          onAdd={vi.fn()}
+          onIncrement={onIncrement}
+          onDecrement={vi.fn()}
+        />
+      </MemoryRouter>,
+    );
+
+    await user.click(
+      screen.getByRole('button', { name: `${INCREASE_LABEL} ${imageProduct.name}` }),
+    );
+    expect(onIncrement).toHaveBeenCalledTimes(1);
+    expect(screen.getByTestId('location-probe')).toHaveTextContent('/s/demo-shop');
+  });
+});

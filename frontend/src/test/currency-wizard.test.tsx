@@ -109,6 +109,42 @@ describe('CurrencyChangeWizard', () => {
     expect(screen.getByRole('option', { name: /Custom exchange rate/ })).toBeEnabled();
   });
 
+  it('hides conversion mode and rate until a different target currency is chosen', () => {
+    renderWizard();
+
+    // UX-01: only the target picker is on the primary surface before a selection.
+    expect(screen.getByLabelText('New currency')).toBeInTheDocument();
+    expect(screen.queryByLabelText('Conversion mode')).toBeNull();
+    expect(screen.queryByLabelText(/how many/)).toBeNull();
+    expect(screen.queryByLabelText(/Rounding step/)).toBeNull();
+
+    // The active currency can never be the target of its own conversion sentence.
+    expect(screen.queryByText(/IRT = how many IRT/)).toBeNull();
+    expect(screen.queryByText(/how many IRT/)).toBeNull();
+  });
+
+  it('reveals the mode and a rate label naming the new currency, never the active one', async () => {
+    const user = userEvent.setup();
+    renderWizard();
+
+    await user.selectOptions(screen.getByLabelText('New currency'), 'USD');
+
+    expect(screen.getByLabelText('Conversion mode')).toHaveValue('CustomExchangeRate');
+
+    const rate = screen.getByLabelText('1 IRT = how many USD?');
+    expect(rate).toHaveAttribute('inputmode', 'decimal');
+    expect(rate).toHaveAttribute('dir', 'ltr');
+    expect(rate).toHaveAttribute('autocomplete', 'off');
+
+    const step = screen.getByLabelText('Rounding step (USD)');
+    expect(step).toHaveAttribute('inputmode', 'decimal');
+    expect(step).toHaveAttribute('dir', 'ltr');
+    expect(step).toHaveAttribute('autocomplete', 'off');
+
+    expect(screen.queryByLabelText('1 IRT = how many IRT?')).toBeNull();
+    expect(screen.queryByText(/how many IRT/)).toBeNull();
+  });
+
   it('requires acknowledgement before KeepRawNumbers can be previewed', async () => {
     const user = userEvent.setup();
     postMock.mockResolvedValueOnce({ data: previewResponse, response: new Response() } as never);

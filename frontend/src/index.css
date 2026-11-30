@@ -1,42 +1,48 @@
 @import "tailwindcss";
 
 :root {
-  --background: #f8fafc;
-  --foreground: #0f172a;
-  --surface: #ffffff;
-  --surface-elevated: #f1f5f9;
-  --primary: #0f766e;
-  --primary-foreground: #ffffff;
-  --secondary: #e2e8f0;
-  --secondary-foreground: #0f172a;
-  --muted: #f1f5f9;
-  --muted-foreground: #475569;
-  --border: #cbd5e1;
-  --ring: #0d9488;
-  --destructive: #dc2626;
+  /* Telegram-first semantic tokens (ADR-0004 §3.1). Telegram always wins. */
+  --background:          var(--tg-theme-bg-color,              #f8fafc);
+  --foreground:          var(--tg-theme-text-color,             #0f172a);
+  --surface:             var(--tg-theme-secondary-bg-color,     #ffffff);
+  --surface-elevated:    var(--tg-theme-section-bg-color,       #f1f5f9);
+  --primary:             var(--tg-theme-button-color,           #0f766e);
+  --primary-foreground:  var(--tg-theme-button-text-color,      #ffffff);
+  --destructive:         var(--tg-theme-destructive-text-color, #b91c1c);
+  --muted-foreground:    var(--tg-theme-hint-color,             #475569);
+  --border:              var(--tg-theme-section-separator-color,#cbd5e1);
+  --ring:                var(--tg-theme-link-color,             #0d9488);
+
+  /* Static tokens — no Telegram equivalent exists. */
+  --muted:               #f1f5f9;
+  --secondary:           #e2e8f0;
+  --secondary-foreground:#0f172a;
   --destructive-foreground: #ffffff;
-  --success: #15803d;
-  --warning: #b45309;
-  --radius: 0.75rem;
+  --border-strong:       #64748b;   /* NEW — interactive control boundary, >= 3:1 */
+  --success:             #166534;
+  --warning:             #92400e;
+  --radius:              0.75rem;
 }
 
 .dark {
-  --background: #0b1120;
-  --foreground: #f1f5f9;
-  --surface: #111827;
-  --surface-elevated: #1e293b;
-  --primary: #14b8a6;
-  --primary-foreground: #042f2e;
-  --secondary: #1e293b;
-  --secondary-foreground: #e2e8f0;
-  --muted: #1e293b;
-  --muted-foreground: #94a3b8;
-  --border: #263244;
-  --ring: #2dd4bf;
-  --destructive: #ef4444;
-  --destructive-foreground: #ffffff;
-  --success: #22c55e;
-  --warning: #f59e0b;
+  --background:          var(--tg-theme-bg-color,              #0b1120);
+  --foreground:          var(--tg-theme-text-color,             #f1f5f9);
+  --surface:             var(--tg-theme-secondary-bg-color,     #111827);
+  --surface-elevated:    var(--tg-theme-section-bg-color,       #1e293b);
+  --primary:             var(--tg-theme-button-color,           #14b8a6);
+  --primary-foreground:  var(--tg-theme-button-text-color,      #042f2e);
+  --destructive:         var(--tg-theme-destructive-text-color, #f87171);
+  --muted-foreground:    var(--tg-theme-hint-color,             #94a3b8);
+  --border:              var(--tg-theme-section-separator-color,#263244);
+  --ring:                var(--tg-theme-link-color,             #2dd4bf);
+
+  --muted:               #1e293b;
+  --secondary:           #1e293b;
+  --secondary-foreground:#e2e8f0;
+  --destructive-foreground: #450a0a;
+  --border-strong:       #7c8ba1;
+  --success:             #4ade80;
+  --warning:             #fbbf24;
 }
 
 @theme inline {
@@ -51,6 +57,7 @@
   --color-muted: var(--muted);
   --color-muted-foreground: var(--muted-foreground);
   --color-border: var(--border);
+  --color-border-strong: var(--border-strong);
   --color-ring: var(--ring);
   --color-destructive: var(--destructive);
   --color-destructive-foreground: var(--destructive-foreground);
@@ -89,6 +96,33 @@
   :focus-visible {
     outline: 2px solid var(--ring);
     outline-offset: 2px;
+  }
+}
+
+/* ADR-0004 §3.2 — four-step typographic hierarchy. */
+@layer components {
+  .type-display {
+    font-size: 1.75rem;
+    line-height: 1.35;
+    font-weight: 700;
+  }
+
+  .type-title {
+    font-size: 1.125rem;
+    line-height: 1.45;
+    font-weight: 700;
+  }
+
+  .type-body {
+    font-size: 1rem;
+    line-height: 1.7;
+    font-weight: 400;
+  }
+
+  .type-caption {
+    font-size: 0.8125rem;
+    line-height: 1.6;
+    font-weight: 500;
   }
 }
 

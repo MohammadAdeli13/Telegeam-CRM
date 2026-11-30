@@ -1,0 +1,348 @@
+import { render, screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { MemoryRouter, Outlet, Route, Routes } from 'react-router';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { AppProviders } from '@/app/providers';
+import { StorefrontCartProvider } from '@/features/storefront/StorefrontCartProvider';
+import { StorefrontOrderDetailPage } from '@/features/storefront/StorefrontOrderDetailPage';
+import { apiClient } from '@/shared/api/client';
+import { clearSession, setSession } from '@/shared/api/session';
+import { formatMoney, formatOrderCode } from '@/shared/lib/format';
+import '@/shared/lib/i18n';
+import { setAppLanguage } from '@/shared/lib/i18n';
+import { copyTextToClipboard } from '@/shared/lib/telegram';
+
+/**
+ * Wave 2B — order tracking (`TASKS.md` row 2.6).
+ *
+ * The order number only ever comes from `formatOrderCode`, every amount from
+ * `formatMoney(order.currency)`, the tracking code is copied through the shared clipboard
+ * helper, and the read-only tracker marks the stage the real status maps to.
+ */
+vi.mock('@/shared/api/client', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/shared/api/client')>();
+  return {
+    ...actual,
+    apiClient: {
+      GET: vi.fn(),
+      POST: vi.fn(),
+      PATCH: vi.fn(),
+      DELETE: vi.fn(),
+    },
+  };
+});
+
+vi.mock('@/shared/lib/telegram', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/shared/lib/telegram')>();
+  return {
+    ...actual,
+    copyTextToClipboard: vi.fn(async () => true),
+  };
+});
+
+const browserTelegramEnv = {
+  inTelegram: false,
+  initDataRaw: null,
+  startParam: null,
+  colorScheme: 'dark' as const,
+  userLanguageCode: null,
+};
+
+const shop = {
+  id: '11111111-1111-1111-1111-111111111111',
+  slug: 'demo-shop',
+  name: 'فروشگاه نمایشی',
+  defaultLanguage: 'fa',
+  currency: 'IRT',
+  logoUrl: null,
+  defaultProductImageUrl: null,
+  requireOrderApproval: false,
+  enableCardToCard: true,
+  enablePayOnDelivery: true,
+  cardNumber: '6037991122334455',
+  cardHolderName: 'سارا محمدی',
+  bankName: 'بانک ملی',
+  paymentExpiryMinutes: 60,
+  miniAppUrl: null,
+};
+
+const trackingCode = '12345678901234567890';
+
+const order = {
+  id: 'abcdef12-3456-7890-abcd-ef1234567890',
+  orderNumber: 1001,
+  customerId: '22222222-2222-2222-2222-222222222222',
+  customerDisplayName: 'سارا محمدی',
+  status: 'Shipped',
+  subtotalAmount: 240000,
+  shippingAmount: 50000,
+  totalAmount: 290000,
+  currency: 'IRT',
+  shippingMethodNameSnapshot: 'پست پیشتاز',
+  isShippingPayAtDestination: false,
+  recipientName: 'سارا محمدی',
+  recipientPhone: '+15550000001',
+  shippingProvince: 'تهران',
+  shippingCity: 'تهران',
+  shippingAddressSnapshot: 'خیابان ولیعصر، پلاک ۱۲',
+  shippingPostalCode: '1234567890',
+  paymentMethod: 'CardToCard',
+  paymentStatus: 'Verified',
+  receiptUrl: '/files/receipt-1.jpg',
+  receiptSubmittedAt: '2026-11-19T10:00:00Z',
+  paymentVerifiedAt: '2026-11-19T11:00:00Z',
+  paymentRejectionReason: null,
+  paymentExpiresAt: null,
+  carrierName: 'پست پیشتاز',
+  trackingCode,
+  shippedAt: '2026-11-20T10:00:00Z',
+  note: null,
+  placedAt: '2026-11-19T09:00:00Z',
+  rowVersion: 1,
+  items: [
+    {
+      id: 'item-1',
+      productId: '00000000-0000-0000-0000-000000000101',
+      productNameSnapshot: 'قهوه اسپرسو',
+      unitPrice: 120000,
+      quantity: 2,
+      lineTotal: 240000,
+    },
+  ],
+  statusHistory: [
+    {
+      id: 'hist-1',
+      fromStatus: null,
+      toStatus: 'Pending',
+      actorUserId: null,
+      actorRole: 'Customer',
+      reason: null,
+      occurredAt: '2026-11-19T09:00:00Z',
+    },
+    {
+      id: 'hist-2',
+      fromStatus: 'Pending',
+      toStatus: 'Confirmed',
+      actorUserId: null,
+      actorRole: 'MerchantOwner',
+      reason: 'payment_verified',
+      occurredAt: '2026-11-19T11:00:00Z',
+    },
+    {
+      id: 'hist-3',
+      fromStatus: 'Confirmed',
+      toStatus: 'Shipped',
+      actorUserId: null,
+      actorRole: 'MerchantOwner',
+      reason: 'تحویل به پست شد',
+      occurredAt: '2026-11-20T10:00:00Z',
+    },
+  ],
+};
+
+const getMock = vi.mocked(apiClient.GET);
+const copyMock = vi.mocked(copyTextToClipboard);
+
+function LayoutStub() {
+  return <Outlet context={shop} />;
+}
+
+function signIn() {
+  setSession({
+    accessToken: 'test-access-token',
+    expiresAt: new Date(Date.now() + 3_600_000).toISOString(),
+    user: {
+      id: '22222222-2222-2222-2222-222222222222',
+      telegramUserId: 777,
+      username: null,
+      firstName: 'سارا',
+      lastName: null,
+      languageCode: 'fa',
+    },
+    tenants: [],
+    activeTenant: null,
+  });
+}
+
+function renderOrderDetail() {
+  return render(
+    <AppProviders telegram={browserTelegramEnv}>
+      <MemoryRouter initialEntries={[`/s/demo-shop/orders/${order.id}`]}>
+        <StorefrontCartProvider shopSlug="demo-shop">
+          <Routes>
+            <Route path="/s/:shopSlug" element={<LayoutStub />}>
+              <Route path="orders/:orderId" element={<StorefrontOrderDetailPage />} />
+            </Route>
+          </Routes>
+        </StorefrontCartProvider>
+      </MemoryRouter>
+    </AppProviders>,
+  );
+}
+
+describe('StorefrontOrderDetailPage (v0.2.5 Wave 2B)', () => {
+  beforeEach(() => {
+    setAppLanguage('fa');
+    clearSession();
+    getMock.mockReset();
+    copyMock.mockClear();
+    copyMock.mockImplementation(async () => true);
+
+    getMock.mockImplementation(
+      async () =>
+        ({
+          data: order,
+          response: new Response(),
+        }) as never,
+    );
+  });
+
+  it('renders the order number through formatOrderCode in the #1001 style', async () => {
+    signIn();
+    renderOrderDetail();
+
+    const heading = await screen.findByRole('heading', { level: 1 });
+    const code = formatOrderCode(order.id, order.orderNumber, 'fa');
+
+    // `useGrouping: false` ⇒ ۱۰۰۱, never ۱٬۰۰۱.
+    expect(code).toBe('۱۰۰۱');
+    expect(heading.textContent).toContain(code);
+    expect(heading.textContent).toContain('#');
+    expect(heading.className).toContain('tabular-nums');
+  });
+
+  it('formats every amount with order.currency', async () => {
+    signIn();
+    renderOrderDetail();
+
+    await screen.findByRole('heading', { level: 1 });
+
+    // Total, item line and unit price are all `formatMoney(order.currency)` output.
+    expect(
+      screen.getAllByText(formatMoney(order.totalAmount, order.currency, 'fa')).length,
+    ).toBeGreaterThanOrEqual(1);
+    expect(
+      screen.getAllByText(formatMoney(240000, order.currency, 'fa')).length,
+    ).toBeGreaterThanOrEqual(1);
+    expect(screen.queryByText('290000')).toBeNull();
+  });
+
+  it('marks the stage the real status maps to as the current step', async () => {
+    signIn();
+    renderOrderDetail();
+
+    const timeline = await screen.findByRole('list', { name: 'روند سفارش' });
+    const steps = within(timeline).getAllByRole('listitem');
+
+    expect(steps).toHaveLength(4);
+    expect(steps.map((step) => step.getAttribute('data-stage'))).toEqual([
+      'placed',
+      'processing',
+      'shipped',
+      'delivered',
+    ]);
+    // Shipped ⇒ placed and processing are done, delivery is still upcoming.
+    expect(steps.map((step) => step.getAttribute('data-stage-state'))).toEqual([
+      'done',
+      'done',
+      'current',
+      'upcoming',
+    ]);
+    expect(
+      steps
+        .filter((step) => step.getAttribute('aria-current') === 'step')
+        .map((step) => step.getAttribute('data-stage')),
+    ).toEqual(['shipped']);
+    expect(timeline.textContent).toContain('ارسال');
+    expect(timeline.textContent).toContain('مرحله جاری');
+    // No raw English status anywhere in the tracker.
+    expect(timeline.textContent).not.toContain('Shipped');
+  });
+
+  it('copies the postal tracking code with the shared clipboard helper', async () => {
+    const user = userEvent.setup();
+    signIn();
+    renderOrderDetail();
+
+    const copyButton = await screen.findByRole('button', { name: 'کپی کد رهگیری' });
+    await user.click(copyButton);
+
+    expect(copyMock).toHaveBeenCalledWith(trackingCode);
+    expect(await screen.findByRole('button', { name: 'کپی کد رهگیری' })).toHaveTextContent(
+      'کد رهگیری کپی شد',
+    );
+  });
+
+  it('opens the payment receipt in the LightboxImage', async () => {
+    const user = userEvent.setup();
+    signIn();
+    renderOrderDetail();
+
+    const receipt = await screen.findByRole('button', {
+      name: 'مشاهده تصویر فیش در اندازه کامل',
+    });
+    await user.click(receipt);
+
+    const dialog = screen.getByRole('dialog', { name: 'تصویر فیش واریزی' });
+    expect(dialog).toHaveAttribute('aria-modal', 'true');
+    expect(screen.getByText('1 / 1', { selector: '[aria-live="polite"]' })).toBeInTheDocument();
+  });
+
+  it('labels the creation row "order placed" when the API omits fromStatus', async () => {
+    const user = userEvent.setup();
+    signIn();
+
+    // The API serialises with `DefaultIgnoreCondition = WhenWritingNull`, so the creation
+    // row arrives with no `fromStatus` key at all (undefined — not the explicit `null` the
+    // DTO type declares). The auto-confirm row keeps its `reason`.
+    getMock.mockImplementation(
+      async () =>
+        ({
+          data: {
+            ...order,
+            status: 'Confirmed',
+            statusHistory: [
+              {
+                id: 'hist-1',
+                toStatus: 'Pending',
+                actorUserId: null,
+                actorRole: 'Customer',
+                reason: null,
+                occurredAt: '2026-11-19T09:00:00Z',
+              },
+              {
+                id: 'hist-2',
+                fromStatus: 'Pending',
+                toStatus: 'Confirmed',
+                actorUserId: null,
+                actorRole: 'MerchantOwner',
+                reason: 'auto_confirmed',
+                occurredAt: '2026-11-19T11:00:00Z',
+              },
+            ],
+          },
+          response: new Response(),
+        }) as never,
+    );
+
+    renderOrderDetail();
+
+    const historyTitle = await screen.findByRole('heading', {
+      level: 2,
+      name: 'تاریخچه تغییر وضعیت',
+    });
+    const disclosure = historyTitle.closest('details');
+    expect(disclosure).not.toBeNull();
+    const summary = (disclosure as HTMLElement).querySelector('summary');
+    expect(summary).not.toBeNull();
+    await user.click(summary as HTMLElement);
+
+    const rows = within(disclosure as HTMLElement).getAllByRole('listitem');
+    expect(rows).toHaveLength(2);
+
+    // Creation row: no previous status ⇒ the explanatory note must still render.
+    // Auto-confirm row: reason path unchanged.
+    const rowNotes = rows.map((row) => row.querySelector('p')?.textContent ?? null);
+    expect(rowNotes).toEqual(['سفارش ثبت شد', 'سفارش خودکار تأیید شد']);
+  });
+});
