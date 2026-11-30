@@ -287,4 +287,62 @@ describe('StorefrontOrderDetailPage (v0.2.5 Wave 2B)', () => {
     expect(dialog).toHaveAttribute('aria-modal', 'true');
     expect(screen.getByText('1 / 1', { selector: '[aria-live="polite"]' })).toBeInTheDocument();
   });
+
+  it('labels the creation row "order placed" when the API omits fromStatus', async () => {
+    const user = userEvent.setup();
+    signIn();
+
+    // The API serialises with `DefaultIgnoreCondition = WhenWritingNull`, so the creation
+    // row arrives with no `fromStatus` key at all (undefined — not the explicit `null` the
+    // DTO type declares). The auto-confirm row keeps its `reason`.
+    getMock.mockImplementation(
+      async () =>
+        ({
+          data: {
+            ...order,
+            status: 'Confirmed',
+            statusHistory: [
+              {
+                id: 'hist-1',
+                toStatus: 'Pending',
+                actorUserId: null,
+                actorRole: 'Customer',
+                reason: null,
+                occurredAt: '2026-11-19T09:00:00Z',
+              },
+              {
+                id: 'hist-2',
+                fromStatus: 'Pending',
+                toStatus: 'Confirmed',
+                actorUserId: null,
+                actorRole: 'MerchantOwner',
+                reason: 'auto_confirmed',
+                occurredAt: '2026-11-19T11:00:00Z',
+              },
+            ],
+          },
+          response: new Response(),
+        }) as never,
+    );
+
+    renderOrderDetail();
+
+    const historyTitle = await screen.findByRole('heading', {
+      level: 2,
+      name: 'تاریخچه تغییر وضعیت',
+    });
+    const disclosure = historyTitle.closest('details');
+    expect(disclosure).not.toBeNull();
+    const summary = (disclosure as HTMLElement).querySelector('summary');
+    expect(summary).not.toBeNull();
+    await user.click(summary as HTMLElement);
+
+    const rows = within(disclosure as HTMLElement).getAllByRole('listitem');
+    expect(rows).toHaveLength(2);
+
+    // Creation row: no previous status ⇒ the explanatory note must still render.
+    // Auto-confirm row: reason path unchanged.
+    const rowNotes = rows.map((row) => row.querySelector('p')?.textContent ?? null);
+    expect(rowNotes).toEqual(['سفارش ثبت شد', 'سفارش خودکار تأیید شد']);
+  });
 });

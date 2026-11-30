@@ -840,18 +840,22 @@ export function StorefrontOrderDetailPage() {
 
             <ol className="mt-2 space-y-2">
               {order.statusHistory.map((entry) => {
-                const noteText =
-                  entry.fromStatus === null
-                    ? t('orders.orderPlacedEvent')
-                    : entry.reason === 'auto_confirmed'
-                      ? t('orders.autoConfirmedEvent')
-                      : entry.reason === 'payment_verified'
-                        ? t('orders.paymentVerifiedEvent')
-                        : entry.reason === 'payment_expired'
-                          ? t('orders.paymentExpiredEvent')
-                          : entry.reason && entry.reason !== 'Order placed.'
-                            ? entry.reason
-                            : null;
+                // The creation event has no previous status, and the API omits null-valued
+                // properties (`DefaultIgnoreCondition = WhenWritingNull`), so it arrives
+                // with `fromStatus` missing entirely. `== null` covers null and undefined;
+                // this is the single place that decision is made.
+                const isCreationEvent = entry.fromStatus == null;
+                const noteText = isCreationEvent
+                  ? t('orders.orderPlacedEvent')
+                  : entry.reason === 'auto_confirmed'
+                    ? t('orders.autoConfirmedEvent')
+                    : entry.reason === 'payment_verified'
+                      ? t('orders.paymentVerifiedEvent')
+                      : entry.reason === 'payment_expired'
+                        ? t('orders.paymentExpiredEvent')
+                        : entry.reason && entry.reason !== 'Order placed.'
+                          ? entry.reason
+                          : null;
 
                 return (
                   <li

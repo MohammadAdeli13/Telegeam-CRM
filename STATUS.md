@@ -323,3 +323,36 @@ Real clicks: pre-fix, clicking the image left `location.hash` empty (the reporte
 Bundle vs ADR-0004 §3.6 (class-only change): all JS `941.24 / 282.99` (≤950/285), entry `394.17 / 122.00` (≤400/125), CSS `42.12 / 8.11` (≤44/8.5) — PASS, unchanged; no shipped code was added.
 
 QA notes for a later pass (non-blocking, deliberately not fixed here): the test locates the badge via `media.querySelector('span')`, which is unique only while the media holds exactly one span (a skeleton in the same wrapper would break it — prefer a stable selector); and the 44 px action slot's own padding (8 sample points) is not click-through, so a tap on its edge does nothing — pre-existing geometry, not a regression.
+
+## 2026-11-30T19:38Z — `qasec` + `frontend` + `default` — v0.2.5 CI fix, round 2: post-checkout E2E contract + order audit note
+
+Round 1 (commit `20c4167`) fixed the card click, and CI run `46488518167` confirmed it: the `e2e` job got past `full-stack.mjs:258` (no `subtree intercepts pointer events` anywhere in the log) and reached the checkout flow. It then failed on a **stale pre-v0.2.5 assertion**, not a product regression: `full-stack.mjs:272` waited for a *visible* `getByText('Pending')`, and 14 retries resolved to a hidden `<span>Pending</span>`.
+
+Ground truth, reproduced locally against a real `docker compose` stack (`:8090`, built from the working tree) with the same Playwright suite CI runs:
+- the order is created and the `?placed=1` order page loads (`Your order has been placed!`, `Order #1001`);
+- its live status is **Confirmed**, because `StorefrontService.cs:595` auto-confirms non-card-to-card orders when the tenant does not require approval (pre-existing backend behaviour, not v0.2.5 work). v0.2.5 renders that as a human-copy badge plus the 4-stage progress timeline;
+- the only `Pending` text on the page sits in the order's `Status history`, which v0.2.5 renders as a **collapsed `<details>`** (progressive disclosure, ADR-0004). Collapsed children are not visible, so the old assertion could never pass again. Confirmed by locator walk: `span(Pending) < li < ol < details(open=false) < main`.
+
+`frontend/e2e/full-stack.mjs` — assertions rewritten to the v0.2.5 customer contract, strictly stronger than before (104 added lines, 3 changed):
+- placement must land on `/s/<slug>/orders/<uuid>` with `?placed=1`;
+- the `h1` order number (`Order #\d+`) must be visible;
+- the summary header must render **exactly one** live status badge, it must be visible, and it must equal the auto-confirmed status (`Confirmed`) — the old test only proved *some* text existed;
+- `Status history` must start collapsed (asserted invisible before the click), then open on click, disclose the creation row at `Pending`, the `Confirmed` row, its `Order auto-confirmed` reason, and a rendered-entry count that matches the disclosure's own counter (2 transitions for an auto-confirmed order);
+- merchant step: the comment/log now reflect `Confirmed → Preparing` (the storefront already auto-confirmed; `Pending → Confirmed` is the merchant's step only when approval is required).
+
+Real defect found while doing this (fixed in the same round) — `StorefrontOrderDetailPage.tsx`: the creation history row rendered the status and date but no note, because the API serialises with `DefaultIgnoreCondition = WhenWritingNull` (`TelegramCrm.Api/Program.cs:16`), so the creation event (`FromStatus = null`, `StorefrontService.cs:582`) arrives with `fromStatus` **absent**, and the page tested `entry.fromStatus === null` (`undefined` fails a strict comparison). Now `entry.fromStatus == null`, extracted into a single `isCreationEvent` predicate with the reason documented. Unit test added to `storefront-order-detail.test.tsx` feeding the real API shape (`fromStatus: undefined`) and asserting both notes; red before the fix, green after.
+
+Verification (real output, run by `default` on the local stack; `qasec` and `frontend` ran the same suites under their own profiles):
+```
+pnpm --dir frontend typecheck   # 0
+pnpm --dir frontend lint        # 0
+pnpm --dir frontend test -- --pool=forks --poolOptions.forks.singleFork=true
+  # Test Files 35 passed (35), Tests 280 passed (280)
+pnpm --dir frontend build       # built in 4.93 s
+docker compose build web && up -d --wait   # web healthy
+node full-stack.mjs   (E2E_BASE_URL=http://localhost:8090, same variants as CI)
+  # 1/7 … 7/7 ALL E2E CHECKS PASSED, exit 0
+```
+Extra probe on the rebuilt image (not committed, `/tmp/pw/probe-note.mjs`): creation row innerText = `"Pending Nov 30, 2026 Order placed"` → the audit-note fix is visible in a real browser, and the suite stayed 7/7 with that assertion added.
+
+Known follow-up (not fixed, reported): `MerchantOrdersPage.tsx:875` has the same `entry.fromStatus === null` pattern, so the merchant-side audit row drops its "Order placed" note for the same reason — one-line fix, cosmetic, out of this commit's scope. `.hermes/` remains untracked in the worktree; it is local tooling state and should not be committed.

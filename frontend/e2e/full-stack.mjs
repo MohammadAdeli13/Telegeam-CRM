@@ -269,7 +269,107 @@ async function run() {
     await customerPage.getByRole('button', { name: 'Place order' }).click();
 
     await customerPage.getByText('Your order has been placed!').waitFor({ timeout: 15000 });
-    await customerPage.getByText('Pending').first().waitFor({ timeout: 5000 });
+
+    // Placing an order must land on that order's own page (StorefrontCartPage onSuccess).
+    const placedOrderUrl = new URL(customerPage.url());
+    assert.match(
+      placedOrderUrl.pathname,
+      new RegExp(`^/s/${shopSlug}/orders/[0-9a-f-]{36}$`),
+      `Order confirmation must land on the order page, got ${placedOrderUrl.pathname}`,
+    );
+    assert.equal(
+      placedOrderUrl.searchParams.get('placed'),
+      '1',
+      'Expected the ?placed=1 confirmation marker on the order page',
+    );
+
+    // Header contract: a human-readable order number plus a live status badge — not only
+    // the decorative progress timeline.
+    const orderHeading = customerPage.getByRole('heading', { level: 1, name: /^Order #\d+$/ });
+    await orderHeading.waitFor({ state: 'visible', timeout: 10000 });
+
+    // The summary header row wraps the order-number block and the status badges.
+    const orderSummaryHeader = orderHeading.locator('xpath=../..');
+    const ORDER_STATUS_LABELS = ['Pending', 'Confirmed', 'Preparing', 'Shipped', 'Delivered', 'Cancelled'];
+    const orderStatusText = new RegExp(`^(${ORDER_STATUS_LABELS.join('|')})$`);
+    const headerStatusLabels = orderSummaryHeader.getByText(orderStatusText);
+    assert.equal(
+      await headerStatusLabels.count(),
+      1,
+      'The order summary must render exactly one live status badge',
+    );
+    const liveStatusBadge = headerStatusLabels.first();
+    assert.equal(
+      await liveStatusBadge.isVisible(),
+      true,
+      'The live order status badge must be visible, not merely present in the DOM',
+    );
+    const liveStatus = ((await liveStatusBadge.textContent()) ?? '').trim();
+    assert.ok(ORDER_STATUS_LABELS.includes(liveStatus), `Unknown order status badge: "${liveStatus}"`);
+    // StorefrontService auto-confirms non-card-to-card orders when the tenant does not require
+    // approval, so this freshly placed PayOnDelivery order is already Confirmed, not Pending.
+    assert.equal(
+      liveStatus,
+      'Confirmed',
+      `Expected the auto-confirmed order status, got "${liveStatus}"`,
+    );
+
+    // v0.2.5 / ADR-0004 progressive disclosure: the append-only status history lives behind a
+    // collapsed <details>, so the live badge and progress timeline own the first screen. The
+    // audit trail is still one click away — the initial Pending transition must stay hidden
+    // until the shopper opens it.
+    const historyDisclosure = customerPage
+      .locator('details')
+      .filter({ has: customerPage.getByRole('heading', { name: 'Status history' }) });
+    assert.equal(await historyDisclosure.count(), 1, 'Expected the status-history disclosure');
+    const historySummary = historyDisclosure.locator('summary');
+    const historyEntries = historyDisclosure.locator('ol > li');
+    const initialPendingEntry = historyDisclosure.getByText('Pending', { exact: true }).first();
+    assert.equal(
+      await initialPendingEntry.isVisible(),
+      false,
+      'Status history must start collapsed (progressive disclosure)',
+    );
+
+    await historySummary.click();
+    await initialPendingEntry.waitFor({ state: 'visible', timeout: 5000 });
+
+    // The disclosure summary renders the transition count; the rendered list must agree with it.
+    const historyCountLabel = (await historySummary.innerText()).replace('Status history', '').trim();
+    const historyCount = Number(historyCountLabel.replace(/[^0-9]/g, ''));
+    assert.ok(
+      Number.isInteger(historyCount) && historyCount > 0,
+      `Unparseable status-history counter: "${historyCountLabel}"`,
+    );
+    assert.equal(
+      await historyEntries.count(),
+      historyCount,
+      'Status-history counter must match the rendered transitions',
+    );
+    // Creation + the auto-confirm transition are the only events a non-card-to-card order logs.
+    assert.equal(historyCount, 2, `Auto-confirmed order must log 2 transitions, got ${historyCount}`);
+
+    const placedTransition = historyEntries.nth(0);
+    const confirmedTransition = historyEntries.nth(1);
+    // The first audit row is the creation event and must start at Pending. Its explanatory note
+    // (`orders.orderPlacedEvent`) depends on the API omitting null `fromStatus`
+    // (Program.cs DefaultIgnoreCondition = WhenWritingNull); the page's `== null` predicate keeps
+    // that note rendered, and the unit suite asserts the note text. Here we assert the statuses.
+    assert.equal(
+      await placedTransition.getByText('Pending', { exact: true }).isVisible(),
+      true,
+      'The audit trail must start at Pending',
+    );
+    assert.equal(
+      await confirmedTransition.getByText('Confirmed', { exact: true }).isVisible(),
+      true,
+      'The auto-confirm transition must end at Confirmed',
+    );
+    assert.equal(
+      await confirmedTransition.getByText('Order auto-confirmed', { exact: true }).isVisible(),
+      true,
+      'The auto-confirm transition must explain the reason',
+    );
     const customerLocalStorage = await customerPage.evaluate(() => window.localStorage.length);
     assert.equal(customerLocalStorage, 0, 'localStorage must stay empty after checkout');
     console.log('[E2E] 4/7 Customer cart validation & idempotent order placement passed.');
@@ -298,7 +398,8 @@ async function run() {
     await merchantPage.waitForURL('**/merchant', { timeout: 15000 });
     await merchantPage.getByText('نمای کلی فروشگاه').waitFor({ timeout: 10000 });
 
-    // Navigate to Orders tab and transition order Pending -> Confirmed
+    // Navigate to Orders tab and transition the auto-confirmed order Confirmed -> Preparing
+    // (the storefront already auto-confirmed it, so the merchant's next legal step is preparation).
     await merchantPage.getByRole('link', { name: 'سفارش‌ها' }).first().click();
     await merchantPage.waitForURL('**/merchant/orders', { timeout: 10000 });
     await merchantPage.getByRole('button', { name: 'جزئیات' }).first().waitFor({ timeout: 10000 });
@@ -311,7 +412,7 @@ async function run() {
 
     const merchantLocalStorage = await merchantPage.evaluate(() => window.localStorage.length);
     assert.equal(merchantLocalStorage, 0, 'Merchant panel must not write to localStorage');
-    console.log('[E2E] 5/7 Merchant dashboard & Pending -> Confirmed order transition passed.');
+    console.log('[E2E] 5/7 Merchant dashboard & Confirmed -> Preparing order transition passed.');
 
     await merchantContext.close();
 
