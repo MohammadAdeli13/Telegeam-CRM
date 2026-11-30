@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using TelegramCrm.Application.Abstractions;
 using TelegramCrm.Application.Common;
+using TelegramCrm.Application.Telegram;
 using TelegramCrm.Domain.Entities;
 using TelegramCrm.Domain.Exceptions;
 
@@ -17,19 +18,22 @@ public sealed class AuthService
     private readonly IJwtTokenService _tokens;
     private readonly IClock _clock;
     private readonly IFileStorageService _storage;
+    private readonly MiniAppLinkBuilder _miniAppLinks;
 
     public AuthService(
         IAppDbContext db,
         TelegramInitDataValidator validator,
         IJwtTokenService tokens,
         IClock clock,
-        IFileStorageService storage)
+        IFileStorageService storage,
+        MiniAppLinkBuilder miniAppLinks)
     {
         _db = db;
         _validator = validator;
         _tokens = tokens;
         _clock = clock;
         _storage = storage;
+        _miniAppLinks = miniAppLinks;
     }
 
     /// <summary>
@@ -132,7 +136,8 @@ public sealed class AuthService
                 x.Tenant.DefaultLanguage,
                 x.Tenant.Currency,
                 ToPublicUrl(x.Tenant.LogoStoragePath),
-                ToPublicUrl(x.Tenant.DefaultProductImageStoragePath)))
+                ToPublicUrl(x.Tenant.DefaultProductImageStoragePath),
+                _miniAppLinks.BuildShopLink(x.Tenant.Slug)))
             .ToList();
     }
 

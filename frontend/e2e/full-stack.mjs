@@ -6,6 +6,10 @@ const BASE_URL = (process.env.E2E_BASE_URL || 'http://localhost:8080').replace(/
 const BOT_TOKEN = process.env.TELEGRAM_BOT_TOKEN;
 const WEBHOOK_SECRET = process.env.TELEGRAM_WEBHOOK_SECRET;
 
+// ADR-0003 §3.8: the SPA is built with VITE_ENFORCE_TMA_ONLY !== 'false' (gate on) by default.
+// Set E2E_EXPECT_TMA_GATE=0 when the stack under test was built with the gate switched off.
+const EXPECT_TMA_GATE = process.env.E2E_EXPECT_TMA_GATE !== '0';
+
 assert.ok(BOT_TOKEN, 'TELEGRAM_BOT_TOKEN env var is required for E2E.');
 assert.ok(WEBHOOK_SECRET, 'TELEGRAM_WEBHOOK_SECRET env var is required for E2E.');
 
@@ -62,7 +66,7 @@ async function run() {
   assert.equal(healthRes.headers.get('x-content-type-options'), 'nosniff');
   assert.match(healthRes.headers.get('content-security-policy') || '', /frame-ancestors/);
   assert.equal(healthRes.headers.get('x-frame-options'), null, 'X-Frame-Options must not be set');
-  console.log('[E2E] 1/6 Health & Nginx security headers verified.');
+  console.log('[E2E] 1/7 Health & Nginx security headers verified.');
 
   // 2. Webhook secret guard behind Nginx
   const badWebhook = await apiJson('/api/v1/telegram/webhook', {
@@ -169,7 +173,7 @@ async function run() {
   const servedImg = await fetch(`${BASE_URL}${uploadedImg.url}`);
   assert.equal(servedImg.status, 200, `Uploaded image not served via Nginx at ${uploadedImg.url}`);
   assert.match(servedImg.headers.get('content-type') || '', /image\/png/);
-  console.log(`[E2E] 2/6 Seeded shop /s/${shopSlug} & verified image serving via Nginx.`);
+  console.log(`[E2E] 2/7 Seeded shop /s/${shopSlug} & verified image serving via Nginx.`);
 
   // 4. Launch real Chromium browser on mobile viewport (390x844)
   const browser = await chromium.launch({ ...(process.env.E2E_BROWSER_CHANNEL ? { channel: process.env.E2E_BROWSER_CHANNEL } : {}), headless: process.env.E2E_HEADED !== '1' });
@@ -248,7 +252,7 @@ async function run() {
       ltrCheck.scrollWidth <= ltrCheck.innerWidth,
       `Horizontal overflow in LTR: ${ltrCheck.scrollWidth} > ${ltrCheck.innerWidth}`,
     );
-    console.log('[E2E] 3/6 Storefront mobile RTL/LTR, image render & overflow checks passed.');
+    console.log('[E2E] 3/7 Storefront mobile RTL/LTR, image render & overflow checks passed.');
 
     // Open product detail, add to cart, validate cart, and place order
     await customerPage.getByRole('link', { name: 'Espresso Roast' }).first().click();
@@ -260,14 +264,115 @@ async function run() {
     await customerPage.getByRole('button', { name: 'Verify stock & prices' }).click();
     await customerPage.getByText('All items and prices are verified.').waitFor({ timeout: 10000 });
 
+    await customerPage.getByRole('button', { name: /Advanced settings|تنظیمات پیشرفته/i }).click();
     await customerPage.getByLabel('Note for merchant (optional)').fill('Please deliver after 6 PM');
     await customerPage.getByRole('button', { name: 'Place order' }).click();
 
     await customerPage.getByText('Your order has been placed!').waitFor({ timeout: 15000 });
-    await customerPage.getByText('Pending').first().waitFor({ timeout: 5000 });
+
+    // Placing an order must land on that order's own page (StorefrontCartPage onSuccess).
+    const placedOrderUrl = new URL(customerPage.url());
+    assert.match(
+      placedOrderUrl.pathname,
+      new RegExp(`^/s/${shopSlug}/orders/[0-9a-f-]{36}$`),
+      `Order confirmation must land on the order page, got ${placedOrderUrl.pathname}`,
+    );
+    assert.equal(
+      placedOrderUrl.searchParams.get('placed'),
+      '1',
+      'Expected the ?placed=1 confirmation marker on the order page',
+    );
+
+    // Header contract: a human-readable order number plus a live status badge — not only
+    // the decorative progress timeline.
+    const orderHeading = customerPage.getByRole('heading', { level: 1, name: /^Order #\d+$/ });
+    await orderHeading.waitFor({ state: 'visible', timeout: 10000 });
+
+    // The summary header row wraps the order-number block and the status badges.
+    const orderSummaryHeader = orderHeading.locator('xpath=../..');
+    const ORDER_STATUS_LABELS = ['Pending', 'Confirmed', 'Preparing', 'Shipped', 'Delivered', 'Cancelled'];
+    const orderStatusText = new RegExp(`^(${ORDER_STATUS_LABELS.join('|')})$`);
+    const headerStatusLabels = orderSummaryHeader.getByText(orderStatusText);
+    assert.equal(
+      await headerStatusLabels.count(),
+      1,
+      'The order summary must render exactly one live status badge',
+    );
+    const liveStatusBadge = headerStatusLabels.first();
+    assert.equal(
+      await liveStatusBadge.isVisible(),
+      true,
+      'The live order status badge must be visible, not merely present in the DOM',
+    );
+    const liveStatus = ((await liveStatusBadge.textContent()) ?? '').trim();
+    assert.ok(ORDER_STATUS_LABELS.includes(liveStatus), `Unknown order status badge: "${liveStatus}"`);
+    // StorefrontService auto-confirms non-card-to-card orders when the tenant does not require
+    // approval, so this freshly placed PayOnDelivery order is already Confirmed, not Pending.
+    assert.equal(
+      liveStatus,
+      'Confirmed',
+      `Expected the auto-confirmed order status, got "${liveStatus}"`,
+    );
+
+    // v0.2.5 / ADR-0004 progressive disclosure: the append-only status history lives behind a
+    // collapsed <details>, so the live badge and progress timeline own the first screen. The
+    // audit trail is still one click away — the initial Pending transition must stay hidden
+    // until the shopper opens it.
+    const historyDisclosure = customerPage
+      .locator('details')
+      .filter({ has: customerPage.getByRole('heading', { name: 'Status history' }) });
+    assert.equal(await historyDisclosure.count(), 1, 'Expected the status-history disclosure');
+    const historySummary = historyDisclosure.locator('summary');
+    const historyEntries = historyDisclosure.locator('ol > li');
+    const initialPendingEntry = historyDisclosure.getByText('Pending', { exact: true }).first();
+    assert.equal(
+      await initialPendingEntry.isVisible(),
+      false,
+      'Status history must start collapsed (progressive disclosure)',
+    );
+
+    await historySummary.click();
+    await initialPendingEntry.waitFor({ state: 'visible', timeout: 5000 });
+
+    // The disclosure summary renders the transition count; the rendered list must agree with it.
+    const historyCountLabel = (await historySummary.innerText()).replace('Status history', '').trim();
+    const historyCount = Number(historyCountLabel.replace(/[^0-9]/g, ''));
+    assert.ok(
+      Number.isInteger(historyCount) && historyCount > 0,
+      `Unparseable status-history counter: "${historyCountLabel}"`,
+    );
+    assert.equal(
+      await historyEntries.count(),
+      historyCount,
+      'Status-history counter must match the rendered transitions',
+    );
+    // Creation + the auto-confirm transition are the only events a non-card-to-card order logs.
+    assert.equal(historyCount, 2, `Auto-confirmed order must log 2 transitions, got ${historyCount}`);
+
+    const placedTransition = historyEntries.nth(0);
+    const confirmedTransition = historyEntries.nth(1);
+    // The first audit row is the creation event and must start at Pending. Its explanatory note
+    // (`orders.orderPlacedEvent`) depends on the API omitting null `fromStatus`
+    // (Program.cs DefaultIgnoreCondition = WhenWritingNull); the page's `== null` predicate keeps
+    // that note rendered, and the unit suite asserts the note text. Here we assert the statuses.
+    assert.equal(
+      await placedTransition.getByText('Pending', { exact: true }).isVisible(),
+      true,
+      'The audit trail must start at Pending',
+    );
+    assert.equal(
+      await confirmedTransition.getByText('Confirmed', { exact: true }).isVisible(),
+      true,
+      'The auto-confirm transition must end at Confirmed',
+    );
+    assert.equal(
+      await confirmedTransition.getByText('Order auto-confirmed', { exact: true }).isVisible(),
+      true,
+      'The auto-confirm transition must explain the reason',
+    );
     const customerLocalStorage = await customerPage.evaluate(() => window.localStorage.length);
     assert.equal(customerLocalStorage, 0, 'localStorage must stay empty after checkout');
-    console.log('[E2E] 4/6 Customer cart validation & idempotent order placement passed.');
+    console.log('[E2E] 4/7 Customer cart validation & idempotent order placement passed.');
 
     await customerContext.close();
 
@@ -293,7 +398,8 @@ async function run() {
     await merchantPage.waitForURL('**/merchant', { timeout: 15000 });
     await merchantPage.getByText('نمای کلی فروشگاه').waitFor({ timeout: 10000 });
 
-    // Navigate to Orders tab and transition order Pending -> Confirmed
+    // Navigate to Orders tab and transition the auto-confirmed order Confirmed -> Preparing
+    // (the storefront already auto-confirmed it, so the merchant's next legal step is preparation).
     await merchantPage.getByRole('link', { name: 'سفارش‌ها' }).first().click();
     await merchantPage.waitForURL('**/merchant/orders', { timeout: 10000 });
     await merchantPage.getByRole('button', { name: 'جزئیات' }).first().waitFor({ timeout: 10000 });
@@ -306,9 +412,53 @@ async function run() {
 
     const merchantLocalStorage = await merchantPage.evaluate(() => window.localStorage.length);
     assert.equal(merchantLocalStorage, 0, 'Merchant panel must not write to localStorage');
-    console.log('[E2E] 5/6 Merchant dashboard & Pending -> Confirmed order transition passed.');
+    console.log('[E2E] 5/7 Merchant dashboard & Confirmed -> Preparing order transition passed.');
 
     await merchantContext.close();
+
+    // 4c. TMA-blocked variant: a plain browser (no initData) must never reach the business surface.
+    if (EXPECT_TMA_GATE) {
+      const blockedContext = await browser.newContext({
+        viewport: { width: 390, height: 844 },
+      });
+      const blockedPage = await blockedContext.newPage();
+      attachErrorListeners(blockedPage);
+
+      const businessRequests = [];
+      blockedPage.on('request', (request) => {
+        const { pathname } = new URL(request.url());
+        if (pathname.startsWith('/api/v1/storefront') || pathname.startsWith('/api/v1/merchant')) {
+          businessRequests.push(pathname);
+        }
+      });
+
+      await blockedPage.goto(`${BASE_URL}/s/${shopSlug}`, { waitUntil: 'networkidle' });
+
+      // The branded Telegram fallback is shown — not the catalogue, not the merchant shell.
+      const telegramLink = blockedPage.locator('a[href^="https://t.me/"]').first();
+      await telegramLink.waitFor({ timeout: 15000 });
+      const href = await telegramLink.getAttribute('href');
+      assert.equal(
+        href,
+        `https://t.me/Tlgrm_CRM_bot/SHOP?startapp=shop_${shopSlug}`,
+        `Unexpected Telegram fallback href: ${href}`,
+      );
+      assert.equal(
+        await blockedPage.getByText('قهوه اسپرسو').count(),
+        0,
+        'The catalogue rendered outside Telegram',
+      );
+      assert.deepEqual(
+        businessRequests,
+        [],
+        `Business requests fired outside Telegram: ${businessRequests.join('; ')}`,
+      );
+
+      await blockedContext.close();
+      console.log('[E2E] 6/7 TMA-blocked browser variant: fallback only, zero business requests.');
+    } else {
+      console.log('[E2E] 6/7 TMA-blocked variant skipped (E2E_EXPECT_TMA_GATE=0).');
+    }
   } finally {
     await browser.close();
   }
@@ -320,7 +470,7 @@ async function run() {
     [],
     `Console errors detected: ${sameOriginConsoleErrors.join('; ')}`,
   );
-  console.log('[E2E] 6/6 Zero uncaught page errors and zero console errors. ALL E2E CHECKS PASSED!');
+  console.log('[E2E] 7/7 Zero uncaught page errors and zero console errors. ALL E2E CHECKS PASSED!');
 }
 
 run().catch((err) => {

@@ -15,6 +15,12 @@ public sealed class JwtTokenService : IJwtTokenService
     public const string TelegramUserIdClaim = "telegram_user_id";
     public const string RoleClaim = "role";
 
+    /// <summary>Authentication method claim: proof of *how* the caller authenticated.</summary>
+    public const string AuthMethodClaim = "amr";
+
+    /// <summary>Value carried by every token minted from a verified Telegram <c>initData</c>.</summary>
+    public const string TelegramAuthMethod = "tma";
+
     private readonly JwtOptions _jwt;
     private readonly TelegramAuthOptions _auth;
     private readonly IClock _clock;
@@ -36,6 +42,8 @@ public sealed class JwtTokenService : IJwtTokenService
             new(JwtRegisteredClaimNames.Sub, claims.UserId.ToString()),
             new(JwtRegisteredClaimNames.Jti, Guid.NewGuid().ToString()),
             new(TelegramUserIdClaim, claims.TelegramUserId.ToString(System.Globalization.CultureInfo.InvariantCulture)),
+            // Only ever issued from a validated Telegram initData (login + tenant switch).
+            new(AuthMethodClaim, TelegramAuthMethod),
         };
 
         if (claims.TenantId.HasValue)

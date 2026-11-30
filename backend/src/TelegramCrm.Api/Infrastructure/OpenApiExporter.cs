@@ -58,6 +58,11 @@ public static class OpenApiExporter
         var provider = services.GetRequiredKeyedService<IOpenApiDocumentProvider>(DocumentName);
         var document = await provider.GetOpenApiDocumentAsync(CancellationToken.None).ConfigureAwait(false);
 
+        // The export host binds an ephemeral port (127.0.0.1:0), so the generated servers list
+        // would change on every run and make the committed contract impossible to diff. The
+        // deployment URL is environment-specific anyway; it does not belong in the contract.
+        document.Servers = null;
+
         var directory = Path.GetDirectoryName(Path.GetFullPath(outputPath));
         if (!string.IsNullOrEmpty(directory))
         {

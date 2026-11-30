@@ -1,0 +1,384 @@
+using Microsoft.EntityFrameworkCore;
+using TelegramCrm.Application.Common;
+using TelegramCrm.Domain.Entities;
+using TelegramCrm.Domain.Enums;
+using TelegramCrm.Domain.Exceptions;
+
+namespace TelegramCrm.Application.Merchant;
+
+/// <summary>
+/// Previewable, atomic, history-preserving shop currency changes (ADR-0002).
+/// </summary>
+/// <remarks>
+/// <para>
+/// Preview and apply share <see cref="CurrencyConverter"/> and the same ordered input set, so the
+/// confirmation the merchant sees is exactly the write that happens. Only <c>Products</c> and
+/// <c>ShippingMethods</c> are rewritten — <c>Orders</c> keep their own currency snapshot.
+/// </para>
+/// <para>
+/// Owner-only: the whole shop's price list is rewritten in one shot, so a <c>MerchantStaff</c>
+/// token is refused with <c>403 forbidden_role</c>.
+/// </para>
+/// </remarks>
+public sealed class CurrencyChangeService : MerchantServiceBase
+{
+    private const int _maxSamples = 5;
+
+    private readonly ICurrentUser _currentUser;
+
+    public CurrencyChangeService(
+        IAppDbContext db,
+        ITenantContext tenantContext,
+        IClock clock,
+        ICurrentUser currentUser)
+        : base(db, tenantContext, clock)
+    {
+        _currentUser = currentUser;
+    }
+
+    /// <summary>Read-only projection of the change. Never calls <c>SaveChanges</c>.</summary>
+    public async Task<CurrencyChangePreviewResponse> PreviewAsync(
+        CurrencyChangePreviewRequest request,
+        CancellationToken cancellationToken = default)
+    {
+        EnsureOwner();
+
+        var tenant = await FindTenantAsync(asNoTracking: true, cancellationToken).ConfigureAwait(false);
+        var plan = CurrencyConverter.CreatePlan(
+            tenant.Currency,
+            request.TargetCurrency,
+            request.Mode,
+            request.ExchangeRate,
+            request.RoundingStep);
+
+        var products = await LoadProductsAsync(asNoTracking: true, cancellationToken).ConfigureAwait(false);
+        var shippingMethods = await LoadShippingMethodsAsync(asNoTracking: true, cancellationToken).ConfigureAwait(false);
+
+        var outcome = Compute(plan, products, shippingMethods);
+
+        return new CurrencyChangePreviewResponse(
+            tenant.Id,
+            plan.FromCurrency,
+            plan.ToCurrency,
+            plan.Mode.ToString(),
+            plan.ExchangeRate,
+            plan.RoundingStep,
+            outcome.ProductCount,
+            outcome.ShippingMethodCount,
+            outcome.RoundedItems,
+            outcome.Samples,
+            outcome.ProductTotals,
+            outcome.ShippingTotals,
+            plan.Mode == CurrencyConversionMode.KeepRawNumbers && request.AcknowledgeNoConversion != true);
+    }
+
+    /// <summary>
+    /// Applies the change inside one transaction: tenant currency, every product price, and every
+    /// shipping price/free-above threshold. Any failure rolls the whole catalogue back.
+    /// </summary>
+    public async Task<CurrencyChangeResultDto> ChangeAsync(
+        CurrencyChangeRequest request,
+        CancellationToken cancellationToken = default)
+    {
+        EnsureOwner();
+
+        var tenantId = TenantId;
+        var now = Clock.UtcNow;
+        var isInMemory = IsInMemory();
+        var transaction = isInMemory
+            ? null
+            : await Db.Database.BeginTransactionAsync(cancellationToken).ConfigureAwait(false);
+
+        try
+        {
+            var tenant = await (isInMemory ? Db.Tenants : Db.Tenants.AsNoTracking())
+                .FirstOrDefaultAsync(t => t.Id == tenantId, cancellationToken)
+                .ConfigureAwait(false)
+                ?? throw new NotFoundException("shop_not_found", $"Shop '{tenantId}' was not found.");
+
+            // fromCurrency is required and is the double-submit guard (ADR-0002 §3.7).
+            if (string.IsNullOrWhiteSpace(request.FromCurrency) ||
+                !string.Equals(request.FromCurrency.Trim(), tenant.Currency, StringComparison.Ordinal))
+            {
+                throw new DomainException(
+                    "currency_change_stale_preview",
+                    "The shop currency changed since the preview; run the preview again.",
+                    new Dictionary<string, object?> { ["currentCurrency"] = tenant.Currency });
+            }
+
+            var plan = CurrencyConverter.CreatePlan(
+                tenant.Currency,
+                request.TargetCurrency,
+                request.Mode,
+                request.ExchangeRate,
+                request.RoundingStep);
+
+            if (plan.Mode == CurrencyConversionMode.KeepRawNumbers && request.AcknowledgeNoConversion != true)
+            {
+                throw new DomainException(
+                    "acknowledge_no_conversion_required",
+                    "KeepRawNumbers requires acknowledgeNoConversion: true.");
+            }
+
+            if (isInMemory)
+            {
+                tenant.Currency = plan.ToCurrency;
+                tenant.UpdatedAt = now;
+            }
+            else
+            {
+                // Conditional update: 0 rows means the shop currency moved on (or a double submit).
+                var affected = await Db.Tenants
+                    .Where(t => t.Id == tenantId && t.Currency == plan.FromCurrency)
+                    .ExecuteUpdateAsync(
+                        setters => setters
+                            .SetProperty(t => t.Currency, plan.ToCurrency)
+                            .SetProperty(t => t.UpdatedAt, now),
+                        cancellationToken)
+                    .ConfigureAwait(false);
+
+                if (affected == 0)
+                {
+                    var current = await Db.Tenants
+                        .AsNoTracking()
+                        .Where(t => t.Id == tenantId)
+                        .Select(t => t.Currency)
+                        .FirstOrDefaultAsync(cancellationToken)
+                        .ConfigureAwait(false);
+
+                    throw new DomainException(
+                        "currency_change_stale_preview",
+                        "The shop currency changed since the preview; run the preview again.",
+                        new Dictionary<string, object?> { ["currentCurrency"] = current });
+                }
+            }
+
+            var products = await LoadProductsAsync(asNoTracking: false, cancellationToken).ConfigureAwait(false);
+            var shippingMethods = await LoadShippingMethodsAsync(asNoTracking: false, cancellationToken).ConfigureAwait(false);
+
+            var outcome = Compute(plan, products, shippingMethods);
+
+            if (!plan.IsIdentity)
+            {
+                foreach (var (product, newPrice) in outcome.ProductUpdates)
+                {
+                    product.Price = newPrice;
+                    product.UpdatedAt = now;
+                }
+
+                foreach (var (method, newPrice, newFreeAboveAmount) in outcome.ShippingUpdates)
+                {
+                    method.Price = newPrice;
+                    method.FreeAboveAmount = newFreeAboveAmount;
+                    method.UpdatedAt = now;
+                }
+            }
+
+            await Db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+
+            if (transaction is not null)
+            {
+                await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
+            }
+
+            return new CurrencyChangeResultDto(
+                tenant.Id,
+                plan.FromCurrency,
+                plan.ToCurrency,
+                plan.Mode.ToString(),
+                plan.ExchangeRate,
+                plan.RoundingStep,
+                outcome.ProductCount,
+                outcome.ShippingMethodCount,
+                outcome.RoundedItems,
+                outcome.Samples,
+                outcome.ProductTotals,
+                outcome.ShippingTotals,
+                now);
+        }
+        catch
+        {
+            if (transaction is not null)
+            {
+                await transaction.RollbackAsync(CancellationToken.None).ConfigureAwait(false);
+            }
+
+            throw;
+        }
+        finally
+        {
+            if (transaction is not null)
+            {
+                await transaction.DisposeAsync().ConfigureAwait(false);
+            }
+        }
+    }
+
+    private static ConversionOutcome Compute(
+        CurrencyConversionPlan plan,
+        List<Product> products,
+        List<ShippingMethod> shippingMethods)
+    {
+        var samples = new List<CurrencyChangeSampleDto>();
+        var productUpdates = new List<(Product Product, decimal NewPrice)>(products.Count);
+        var shippingUpdates = new List<(ShippingMethod Method, decimal NewPrice, decimal? NewFreeAboveAmount)>(shippingMethods.Count);
+
+        decimal productBefore = 0m;
+        decimal productAfter = 0m;
+
+        // Products are loaded in Id order, so this list is deterministic before the final sort.
+        foreach (var product in products)
+        {
+            var newPrice = ConvertAmount(plan, product.Price);
+            GuardRange(newPrice, "productId", product.Id);
+
+            productBefore += product.Price;
+            productAfter += newPrice;
+            productUpdates.Add((product, newPrice));
+
+            if (!plan.IsIdentity && newPrice != product.Price * plan.ExchangeRate)
+            {
+                samples.Add(new CurrencyChangeSampleDto(
+                    "Product",
+                    product.Id,
+                    product.Name,
+                    "Price",
+                    product.Price,
+                    newPrice));
+            }
+        }
+
+        decimal shippingBefore = 0m;
+        decimal shippingAfter = 0m;
+
+        foreach (var method in shippingMethods)
+        {
+            var newPrice = ConvertAmount(plan, method.Price);
+            GuardRange(newPrice, "shippingMethodId", method.Id);
+
+            decimal? newFreeAboveAmount = null;
+            if (method.FreeAboveAmount.HasValue)
+            {
+                newFreeAboveAmount = ConvertAmount(plan, method.FreeAboveAmount.Value);
+                GuardRange(newFreeAboveAmount.Value, "shippingMethodId", method.Id);
+            }
+
+            shippingBefore += method.Price + (method.FreeAboveAmount ?? 0m);
+            shippingAfter += newPrice + (newFreeAboveAmount ?? 0m);
+            shippingUpdates.Add((method, newPrice, newFreeAboveAmount));
+
+            if (!plan.IsIdentity && newPrice != method.Price * plan.ExchangeRate)
+            {
+                samples.Add(new CurrencyChangeSampleDto(
+                    "ShippingMethod",
+                    method.Id,
+                    method.Name,
+                    "Price",
+                    method.Price,
+                    newPrice));
+            }
+
+            if (!plan.IsIdentity &&
+                method.FreeAboveAmount.HasValue &&
+                newFreeAboveAmount!.Value != method.FreeAboveAmount.Value * plan.ExchangeRate)
+            {
+                samples.Add(new CurrencyChangeSampleDto(
+                    "ShippingMethod",
+                    method.Id,
+                    method.Name,
+                    "FreeAboveAmount",
+                    method.FreeAboveAmount.Value,
+                    newFreeAboveAmount.Value));
+            }
+        }
+
+        var orderedSamples = samples
+            .OrderBy(s => s.ItemType == "Product" ? 0 : 1)
+            .ThenBy(s => s.ItemId)
+            .ThenBy(s => s.AmountKind == "Price" ? 0 : 1)
+            .Take(_maxSamples)
+            .ToList();
+
+        return new ConversionOutcome(
+            products.Count,
+            shippingMethods.Count,
+            samples.Count,
+            orderedSamples,
+            new CurrencyAmountTotalsDto(products.Count, Round2(productBefore), Round2(productAfter)),
+            new CurrencyAmountTotalsDto(shippingMethods.Count, Round2(shippingBefore), Round2(shippingAfter)),
+            productUpdates,
+            shippingUpdates);
+    }
+
+    private static decimal ConvertAmount(CurrencyConversionPlan plan, decimal amount) =>
+        plan.IsIdentity ? amount : CurrencyConverter.Convert(amount, plan.ExchangeRate, plan.RoundingStep);
+
+    private static void GuardRange(decimal amount, string idKey, Guid entityId)
+    {
+        if (CurrencyConverter.IsOutOfRange(amount))
+        {
+            throw new DomainException(
+                "conversion_overflow",
+                $"The converted amount {amount} does not fit the money column.",
+                new Dictionary<string, object?> { [idKey] = entityId });
+        }
+    }
+
+    private static decimal Round2(decimal value) =>
+        decimal.Round(value, 2, MidpointRounding.AwayFromZero);
+
+    private void EnsureOwner()
+    {
+        if (!string.Equals(_currentUser.Role, MemberRole.MerchantOwner.ToString(), StringComparison.Ordinal))
+        {
+            throw new DomainException(
+                "forbidden_role",
+                "Changing the shop currency requires the MerchantOwner role.",
+                new Dictionary<string, object?> { ["requiredRole"] = MemberRole.MerchantOwner.ToString() });
+        }
+    }
+
+    private async Task<Tenant> FindTenantAsync(bool asNoTracking, CancellationToken cancellationToken)
+    {
+        var tenantId = TenantId;
+        var query = asNoTracking ? Db.Tenants.AsNoTracking() : Db.Tenants;
+
+        return await query
+            .FirstOrDefaultAsync(t => t.Id == tenantId, cancellationToken)
+            .ConfigureAwait(false)
+            ?? throw new NotFoundException("shop_not_found", $"Shop '{tenantId}' was not found.");
+    }
+
+    private async Task<List<Product>> LoadProductsAsync(bool asNoTracking, CancellationToken cancellationToken)
+    {
+        var query = asNoTracking ? Db.Products.AsNoTracking() : Db.Products;
+
+        return await query
+            .OrderBy(p => p.Id)
+            .ToListAsync(cancellationToken)
+            .ConfigureAwait(false);
+    }
+
+    private async Task<List<ShippingMethod>> LoadShippingMethodsAsync(bool asNoTracking, CancellationToken cancellationToken)
+    {
+        var query = asNoTracking ? Db.ShippingMethods.AsNoTracking() : Db.ShippingMethods;
+
+        return await query
+            .OrderBy(m => m.Id)
+            .ToListAsync(cancellationToken)
+            .ConfigureAwait(false);
+    }
+
+    private bool IsInMemory() =>
+        string.Equals(Db.Database.ProviderName, "Microsoft.EntityFrameworkCore.InMemory", StringComparison.Ordinal);
+
+    private sealed record ConversionOutcome(
+        int ProductCount,
+        int ShippingMethodCount,
+        int RoundedItems,
+        IReadOnlyList<CurrencyChangeSampleDto> Samples,
+        CurrencyAmountTotalsDto ProductTotals,
+        CurrencyAmountTotalsDto ShippingTotals,
+        IReadOnlyList<(Product Product, decimal NewPrice)> ProductUpdates,
+        IReadOnlyList<(ShippingMethod Method, decimal NewPrice, decimal? NewFreeAboveAmount)> ShippingUpdates);
+}

@@ -57,6 +57,7 @@ public sealed class OpenApiContractTests : IClassFixture<CrmApiFactory>
             "GET /api/v1/storefront/{shopSlug}/categories",
             "GET /api/v1/storefront/{shopSlug}/products",
             "GET /api/v1/storefront/{shopSlug}/products/{id}",
+            "GET /api/v1/public/tma-redirect",
             "POST /api/v1/telegram/webhook",
         };
 
@@ -111,6 +112,8 @@ public sealed class OpenApiContractTests : IClassFixture<CrmApiFactory>
             "/api/v1/merchant/shop",
             "/api/v1/merchant/shop/logo",
             "/api/v1/merchant/shop/default-product-image",
+            "/api/v1/merchant/shop/currency-change-preview",
+            "/api/v1/merchant/shop/change-currency",
             "/api/v1/merchant/shipping-methods",
             "/api/v1/merchant/shipping-methods/{id}",
             "/api/v1/merchant/categories",
@@ -147,6 +150,7 @@ public sealed class OpenApiContractTests : IClassFixture<CrmApiFactory>
             "/api/v1/storefront/{shopSlug}/orders/{id}",
             "/api/v1/storefront/{shopSlug}/orders/{id}/receipt",
             "/api/v1/storefront/{shopSlug}/orders/{id}/cancel",
+            "/api/v1/public/tma-redirect",
             "/api/v1/telegram/webhook",
         ];
 

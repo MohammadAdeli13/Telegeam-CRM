@@ -2,17 +2,21 @@ import { zodResolver } from '@hookform/resolvers/zod';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   ArrowUpDown,
+  Check,
+  ChevronDown,
+  Copy,
   FolderOpen,
   ImagePlus,
   Package,
   Pencil,
   Plus,
   Search,
+  Send,
   Star,
   Trash2,
   Upload,
 } from 'lucide-react';
-import { useState, type FormEvent } from 'react';
+import { useId, useState, type FormEvent } from 'react';
 import { Controller, useForm } from 'react-hook-form';
 import { useTranslation } from 'react-i18next';
 import { z } from 'zod';
@@ -28,7 +32,12 @@ import {
   toNumber,
 } from '@/shared/lib/format';
 import { normalizeLanguage } from '@/shared/lib/i18n';
-import { triggerHaptic } from '@/shared/lib/telegram';
+import {
+  copyTextToClipboard,
+  isInsideTelegram,
+  shareProduct,
+  triggerHaptic,
+} from '@/shared/lib/telegram';
 import { Badge } from '@/shared/ui/badge';
 import { Button } from '@/shared/ui/button';
 import { Card } from '@/shared/ui/card';
@@ -42,7 +51,7 @@ import { EmptyState, ErrorState, LoadingState } from '@/shared/ui/state-views';
 import { Switch } from '@/shared/ui/switch';
 import { Textarea } from '@/shared/ui/textarea';
 import type { components } from '@/types/api';
-import { slugifyCategoryName } from './merchant-state';
+import { createCategoryWithGeneratedSlug } from './category-slug';
 
 type CategoryDto = components['schemas']['CategoryDto'];
 type ProductDto = components['schemas']['ProductDto'];
@@ -81,6 +90,11 @@ export function MerchantProductsPage() {
     | null
   >(null);
   const [bannerError, setBannerError] = useState<string | null>(null);
+  const [copiedProductId, setCopiedProductId] = useState<string | null>(null);
+
+  // `isInsideTelegram()` reads the WebView bridge once per mount; outside Telegram
+  // only the copy action is offered (share requires Telegram's share sheet).
+  const canShareInTelegram = isInsideTelegram();
 
   const categoriesQuery = useQuery({
     queryKey: ['merchant', tenantKey, 'categories'],
@@ -194,6 +208,32 @@ export function MerchantProductsPage() {
     setProductModal({ open: true, editing: null });
   };
 
+  const handleCopyProductLink = async (product: ProductDto) => {
+    if (!product.miniAppProductUrl) {
+      return;
+    }
+    const ok = await copyTextToClipboard(product.miniAppProductUrl);
+    if (ok) {
+      setBannerError(null);
+      triggerHaptic('success');
+      setCopiedProductId(product.id);
+      window.setTimeout(() => {
+        setCopiedProductId((current) => (current === product.id ? null : current));
+      }, 2200);
+    } else {
+      triggerHaptic('error');
+      setBannerError(t('merchant.copyFailed'));
+    }
+  };
+
+  const handleShareProduct = (product: ProductDto) => {
+    if (!product.miniAppProductUrl) {
+      return;
+    }
+    triggerHaptic('light');
+    shareProduct(product.miniAppProductUrl, product.name);
+  };
+
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -265,6 +305,11 @@ export function MerchantProductsPage() {
           {bannerError}
         </div>
       ) : null}
+
+      {/* Screen-reader confirmation for the per-product copy action */}
+      <p role="status" className="sr-only">
+        {copiedProductId ? t('merchant.linkCopied') : ''}
+      </p>
 
       {tab === 'products' ? (
         <div className="space-y-3">
@@ -429,8 +474,8 @@ export function MerchantProductsPage() {
                         </div>
                       </div>
 
-                      {/* Balanced single-row 4-button action bar on mobile */}
-                      <div className="grid grid-cols-4 gap-1.5 border-t border-border pt-2.5 sm:flex sm:flex-wrap sm:gap-2">
+                      {/* Balanced 6-button action bar: 3×2 grid on mobile, inline row on desktop */}
+                      <div className="grid grid-cols-3 gap-1.5 border-t border-border pt-2.5 sm:flex sm:flex-wrap sm:gap-2">
                         <Button
                           type="button"
                           variant="outline"
@@ -461,6 +506,38 @@ export function MerchantProductsPage() {
                           <Pencil className="size-3.5 shrink-0" aria-hidden="true" />
                           <span className="truncate">{t('common.edit')}</span>
                         </Button>
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          disabled={!product.miniAppProductUrl}
+                          onClick={() => void handleCopyProductLink(product)}
+                          className="px-2 sm:px-3"
+                        >
+                          {copiedProductId === product.id ? (
+                            <Check className="size-3.5 shrink-0 text-success" aria-hidden="true" />
+                          ) : (
+                            <Copy className="size-3.5 shrink-0" aria-hidden="true" />
+                          )}
+                          <span className="truncate">
+                            {copiedProductId === product.id
+                              ? t('merchant.linkCopied')
+                              : t('merchant.catalog.copyProductLink')}
+                          </span>
+                        </Button>
+                        {canShareInTelegram ? (
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            disabled={!product.miniAppProductUrl}
+                            onClick={() => handleShareProduct(product)}
+                            className="px-2 sm:px-3"
+                          >
+                            <Send className="size-3.5 shrink-0" aria-hidden="true" />
+                            <span className="truncate">{t('merchant.catalog.shareProduct')}</span>
+                          </Button>
+                        ) : null}
                         <Button
                           type="button"
                           variant="ghost"
@@ -523,9 +600,6 @@ export function MerchantProductsPage() {
                       </span>
                     ) : null}
                   </div>
-                  <p className="text-xs text-muted-foreground" dir="ltr">
-                    {cat.slug}
-                  </p>
                 </div>
 
                 <div className="flex items-center gap-2">
@@ -631,11 +705,6 @@ export function MerchantProductsPage() {
 const categoryFormSchema = z.object({
   name: z.string().trim().min(2).max(120),
   nameEn: z.string().trim().max(120),
-  slug: z
-    .string()
-    .trim()
-    .toLowerCase()
-    .regex(/^[a-z0-9-]{1,40}$/),
   sortOrder: z
     .string()
     .trim()
@@ -644,6 +713,14 @@ const categoryFormSchema = z.object({
 });
 
 type CategoryFormValues = z.infer<typeof categoryFormSchema>;
+
+/** S-6 signal: three `slug_taken` answers in one create. The dialog stays open. */
+class CategorySlugExhaustedError extends Error {
+  constructor() {
+    super('category_slug_exhausted');
+    this.name = 'CategorySlugExhaustedError';
+  }
+}
 
 function CategoryFormModal({
   tenantKey,
@@ -657,12 +734,13 @@ function CategoryFormModal({
   const { t } = useTranslation();
   const queryClient = useQueryClient();
   const [serverError, setServerError] = useState<string | null>(null);
+  const advancedToggleId = useId();
+  const advancedId = useId();
+  const [advancedOpen, setAdvancedOpen] = useState(false);
 
   const {
     register,
     control,
-    setValue,
-    getValues,
     handleSubmit,
     formState: { errors },
   } = useForm<CategoryFormValues>({
@@ -670,7 +748,6 @@ function CategoryFormModal({
     defaultValues: {
       name: editing?.name ?? '',
       nameEn: editing?.nameEn ?? '',
-      slug: editing?.slug ?? '',
       sortOrder: String(editing ? toNumber(editing.sortOrder) : 0),
       isActive: editing ? editing.isActive : true,
     },
@@ -679,13 +756,16 @@ function CategoryFormModal({
   const mutation = useMutation({
     mutationFn: async (values: CategoryFormValues) => {
       const parsedOrder = Math.max(0, Number.parseInt(toLatinDigits(values.sortOrder), 10) || 0);
+      const nameEn = values.nameEn || null;
+
       if (editing) {
+        // S-5: the stored slug is always resent unchanged; it is never regenerated.
         const { error } = await apiClient.PATCH('/api/v1/merchant/categories/{id}', {
           params: { path: { id: editing.id } },
           body: {
             name: values.name,
-            nameEn: values.nameEn || null,
-            slug: values.slug,
+            nameEn,
+            slug: editing.slug,
             sortOrder: parsedOrder,
             isActive: values.isActive,
           },
@@ -693,19 +773,29 @@ function CategoryFormModal({
         if (error) {
           throw error;
         }
-      } else {
-        const { error } = await apiClient.POST('/api/v1/merchant/categories', {
-          body: {
-            name: values.name,
-            nameEn: values.nameEn || null,
-            slug: values.slug,
-            sortOrder: parsedOrder,
-            isActive: values.isActive,
-          },
-        });
-        if (error) {
+        return;
+      }
+
+      // S-1…S-4/S-7: the slug is generated on create only, retried on `slug_taken` only.
+      const result = await createCategoryWithGeneratedSlug({
+        name: values.name,
+        nameEn,
+        sortOrder: parsedOrder,
+        isActive: values.isActive,
+        create: async (body) => {
+          const { error } = await apiClient.POST('/api/v1/merchant/categories', { body });
+          if (!error) {
+            return {};
+          }
+          if (extractProblemCode(error) === 'slug_taken') {
+            return { code: 'slug_taken' };
+          }
           throw error;
-        }
+        },
+      });
+
+      if ('exhausted' in result) {
+        throw new CategorySlugExhaustedError();
       }
     },
     onSuccess: () => {
@@ -715,6 +805,13 @@ function CategoryFormModal({
     },
     onError: (err) => {
       triggerHaptic('error');
+
+      // S-6: keep the dialog open so the merchant can rename the category and retry.
+      if (err instanceof CategorySlugExhaustedError) {
+        setServerError(t('merchant.catalog.slugExhausted'));
+        return;
+      }
+
       const code = extractProblemCode(err);
       setServerError(
         code === 'slug_taken'
@@ -723,8 +820,6 @@ function CategoryFormModal({
       );
     },
   });
-
-  const nameEnField = register('nameEn');
 
   return (
     <ModalDialog
@@ -745,40 +840,6 @@ function CategoryFormModal({
           ) : null}
         </div>
 
-        <div className="space-y-1.5">
-          <Label htmlFor="cat-name-en">{t('merchant.catalog.nameEnLabel')}</Label>
-          <Input
-            id="cat-name-en"
-            dir="ltr"
-            {...nameEnField}
-            onChange={(e) => {
-              void nameEnField.onChange(e);
-              if (!editing && !getValues('slug')) {
-                setValue('slug', slugifyCategoryName(e.target.value), { shouldValidate: true });
-              }
-            }}
-          />
-        </div>
-
-        <div className="grid grid-cols-2 gap-3">
-          <div className="space-y-1.5">
-            <Label htmlFor="cat-slug">{t('merchant.catalog.slugLabel')}</Label>
-            <Input
-              id="cat-slug"
-              dir="ltr"
-              aria-invalid={Boolean(errors.slug)}
-              {...register('slug')}
-            />
-            {errors.slug ? (
-              <p className="text-xs text-destructive">{t('merchant.catalog.validationSlug')}</p>
-            ) : null}
-          </div>
-          <div className="space-y-1.5">
-            <Label htmlFor="cat-order">{t('merchant.catalog.sortOrderLabel')}</Label>
-            <Input id="cat-order" dir="ltr" inputMode="numeric" {...register('sortOrder')} />
-          </div>
-        </div>
-
         <div className="flex items-center justify-between gap-2 rounded-lg border border-border bg-background px-3 py-1.5">
           <Label htmlFor="cat-active-switch" className="cursor-pointer">
             {t('merchant.catalog.visibilityLabel')}
@@ -795,6 +856,48 @@ function CategoryFormModal({
               />
             )}
           />
+        </div>
+
+        {/* ADR-0004 §3.8 — name (en) and sort order: collapsed by default, never persisted. */}
+        <div className="rounded-lg border border-border">
+          <button
+            type="button"
+            id={advancedToggleId}
+            aria-expanded={advancedOpen}
+            aria-controls={advancedId}
+            onClick={() => setAdvancedOpen((current) => !current)}
+            className="flex min-h-11 w-full cursor-pointer items-center justify-between gap-2 px-3 text-start text-xs font-medium text-foreground"
+          >
+            <span>{t('merchant.catalog.advancedToggle')}</span>
+            <ChevronDown
+              className={cn('size-4 shrink-0 transition-transform', advancedOpen && 'rotate-180')}
+              aria-hidden="true"
+            />
+          </button>
+
+          <div
+            id={advancedId}
+            role="region"
+            aria-labelledby={advancedToggleId}
+            hidden={!advancedOpen}
+            className="space-y-3 border-t border-border px-3 py-3"
+          >
+            <div className="space-y-1.5">
+              <Label htmlFor="cat-name-en">{t('merchant.catalog.nameEnLabel')}</Label>
+              <Input id="cat-name-en" dir="ltr" autoComplete="off" {...register('nameEn')} />
+            </div>
+
+            <div className="space-y-1.5">
+              <Label htmlFor="cat-order">{t('merchant.catalog.sortOrderLabel')}</Label>
+              <Input
+                id="cat-order"
+                dir="ltr"
+                inputMode="numeric"
+                autoComplete="off"
+                {...register('sortOrder')}
+              />
+            </div>
+          </div>
         </div>
 
         {serverError ? (

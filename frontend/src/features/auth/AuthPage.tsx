@@ -1,15 +1,17 @@
 import {
   ArrowLeft,
   ArrowRight,
+  ChevronDown,
   KeyRound,
   LogIn,
   PlusCircle,
   RefreshCw,
   Store,
 } from 'lucide-react';
-import { useState, type FormEvent } from 'react';
+import { useId, useState, type FormEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, useNavigate } from 'react-router';
+import { cn } from '@/shared/lib/cn';
 import { getDirection, normalizeLanguage } from '@/shared/lib/i18n';
 import { triggerHaptic } from '@/shared/lib/telegram';
 import { Badge } from '@/shared/ui/badge';
@@ -28,6 +30,10 @@ export function AuthPage() {
   const [shopSlug, setShopSlug] = useState('');
   const [devInitData, setDevInitData] = useState('');
   const [busyShopId, setBusyShopId] = useState<string | null>(null);
+  // ADR-0004 §3.8 — storefront lookup and the dev sign-in are secondary: collapsed, never persisted.
+  const [advancedOpen, setAdvancedOpen] = useState(false);
+  const advancedToggleId = useId();
+  const advancedId = useId();
 
   const dir = getDirection(normalizeLanguage(i18n.language));
   const DirectionalArrow = dir === 'rtl' ? ArrowLeft : ArrowRight;
@@ -228,54 +234,89 @@ export function AuthPage() {
               ) : null}
             </Card>
 
-            <Card>
-              <CardHeader>
-                <CardTitle>{t('auth.openStorefrontTitle')}</CardTitle>
-              </CardHeader>
-              <form onSubmit={handleOpenStorefront} className="space-y-3">
-                <div className="space-y-1.5">
-                  <Label htmlFor="shop-slug-input">{t('auth.shopSlugLabel')}</Label>
-                  <Input
-                    id="shop-slug-input"
-                    dir="ltr"
-                    value={shopSlug}
-                    onChange={(e) => setShopSlug(e.target.value)}
-                    placeholder={t('auth.shopSlugPlaceholder')}
-                    autoComplete="off"
-                  />
-                </div>
-                <Button type="submit" className="w-full">
-                  <Store className="size-4" aria-hidden="true" />
-                  {t('auth.openStorefrontCta')}
-                </Button>
-              </form>
-            </Card>
+            {/* ADR-0004 §3.8 — secondary entry points: collapsed by default, never persisted. */}
+            <div className="space-y-3">
+              <button
+                type="button"
+                id={advancedToggleId}
+                aria-expanded={advancedOpen}
+                aria-controls={advancedId}
+                onClick={() => setAdvancedOpen((current) => !current)}
+                className="flex min-h-11 w-full cursor-pointer items-center justify-between gap-2 rounded-lg border border-border px-3 text-start text-xs font-medium text-foreground"
+              >
+                <span>{t('merchant.catalog.advancedToggle')}</span>
+                <ChevronDown
+                  className={cn('size-4 shrink-0 transition-transform', advancedOpen && 'rotate-180')}
+                  aria-hidden="true"
+                />
+              </button>
 
-            {import.meta.env.DEV ? (
-              <Card>
-                <CardHeader>
-                  <CardTitle className="flex items-center gap-2 text-sm">
-                    <KeyRound className="size-4 text-primary" aria-hidden="true" />
-                    {t('auth.devInitDataLabel')}
-                  </CardTitle>
-                </CardHeader>
-                <form onSubmit={(e) => void handleDevLogin(e)} className="space-y-3">
-                  <div className="space-y-1.5">
-                    <Label htmlFor="dev-init-data">{t('auth.devInitDataLabel')}</Label>
-                    <Input
-                      id="dev-init-data"
-                      dir="ltr"
-                      value={devInitData}
-                      onChange={(e) => setDevInitData(e.target.value)}
-                      placeholder={t('auth.devInitDataPlaceholder')}
-                    />
-                  </div>
-                  <Button type="submit" variant="secondary" className="w-full">
-                    {t('auth.devSignInCta')}
-                  </Button>
-                </form>
-              </Card>
-            ) : null}
+              <div
+                id={advancedId}
+                role="region"
+                aria-labelledby={advancedToggleId}
+                hidden={!advancedOpen}
+                className="space-y-4"
+              >
+                <Card>
+                  <CardHeader>
+                    <CardTitle>{t('auth.openStorefrontTitle')}</CardTitle>
+                  </CardHeader>
+                  <form onSubmit={handleOpenStorefront} className="space-y-3">
+                    <div className="space-y-1.5">
+                      <Label htmlFor="shop-slug-input">{t('auth.shopSlugLabel')}</Label>
+                      <Input
+                        id="shop-slug-input"
+                        dir="ltr"
+                        type="text"
+                        inputMode="text"
+                        autoCapitalize="none"
+                        spellCheck={false}
+                        value={shopSlug}
+                        onChange={(e) => setShopSlug(e.target.value)}
+                        placeholder={t('auth.shopSlugPlaceholder')}
+                        autoComplete="off"
+                      />
+                    </div>
+                    <Button type="submit" className="w-full">
+                      <Store className="size-4" aria-hidden="true" />
+                      {t('auth.openStorefrontCta')}
+                    </Button>
+                  </form>
+                </Card>
+
+                {import.meta.env.DEV ? (
+                  <Card>
+                    <CardHeader>
+                      <CardTitle className="flex items-center gap-2 text-sm">
+                        <KeyRound className="size-4 text-primary" aria-hidden="true" />
+                        {t('auth.devInitDataLabel')}
+                      </CardTitle>
+                    </CardHeader>
+                    <form onSubmit={(e) => void handleDevLogin(e)} className="space-y-3">
+                      <div className="space-y-1.5">
+                        <Label htmlFor="dev-init-data">{t('auth.devInitDataLabel')}</Label>
+                        <Input
+                          id="dev-init-data"
+                          dir="ltr"
+                          type="text"
+                          inputMode="text"
+                          autoComplete="off"
+                          autoCapitalize="none"
+                          spellCheck={false}
+                          value={devInitData}
+                          onChange={(e) => setDevInitData(e.target.value)}
+                          placeholder={t('auth.devInitDataPlaceholder')}
+                        />
+                      </div>
+                      <Button type="submit" variant="secondary" className="w-full">
+                        {t('auth.devSignInCta')}
+                      </Button>
+                    </form>
+                  </Card>
+                ) : null}
+              </div>
+            </div>
           </>
         ) : null}
       </main>

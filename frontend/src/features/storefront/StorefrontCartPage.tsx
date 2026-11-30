@@ -2,9 +2,11 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   AlertTriangle,
   Banknote,
+  Check,
   CheckCircle2,
+  ChevronDown,
+  Copy,
   CreditCard,
-  MapPin,
   Minus,
   Package,
   Pencil,
@@ -15,8 +17,9 @@ import {
   Star,
   Trash2,
   Truck,
+  UserRound,
 } from 'lucide-react';
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useId, useMemo, useState, type FormEvent, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, useNavigate, useOutletContext, useParams } from 'react-router';
 import { useAuth } from '@/features/auth/auth-context';
@@ -24,6 +27,7 @@ import { apiClient, extractProblemCode, extractProblemMessage } from '@/shared/a
 import { cn } from '@/shared/lib/cn';
 import {
   computeEffectiveShippingCost,
+  formatCardNumberDisplay,
   formatMoney,
   formatNumber,
   isValidOptionalPhone,
@@ -31,14 +35,21 @@ import {
   toNumber,
 } from '@/shared/lib/format';
 import { normalizeLanguage } from '@/shared/lib/i18n';
-import { triggerHaptic } from '@/shared/lib/telegram';
+import {
+  canRequestContact,
+  copyTextToClipboard,
+  requestContact,
+  triggerHaptic,
+} from '@/shared/lib/telegram';
 import { Badge } from '@/shared/ui/badge';
 import { Button } from '@/shared/ui/button';
 import { Card, CardDescription, CardHeader, CardTitle } from '@/shared/ui/card';
 import { ConfirmDialog } from '@/shared/ui/confirm-dialog';
 import { Input } from '@/shared/ui/input';
 import { Label } from '@/shared/ui/label';
+import { useOverlayCount } from '@/shared/ui/overlay-behaviour';
 import { EmptyState } from '@/shared/ui/state-views';
+import { StickyActionBar } from '@/shared/ui/sticky-action-bar';
 import { Textarea } from '@/shared/ui/textarea';
 import type { components } from '@/types/api';
 import { useStorefrontCart } from './cart-context';
@@ -47,6 +58,89 @@ import { CustomerAddressModal } from './CustomerAddressModal';
 type StorefrontShop = components['schemas']['StorefrontShopDto'];
 type CustomerAddressDto = components['schemas']['CustomerAddressDto'];
 
+/**
+ * One step of the staged checkout. An `<li>` so the sequence is announced as an ordered
+ * list; the index badge is decorative and each step is a titled `<section>`.
+ */
+function CheckoutStep({
+  index,
+  title,
+  description,
+  done,
+  current,
+  children,
+}: {
+  index: number;
+  title: string;
+  description?: string;
+  done: boolean;
+  current: boolean;
+  children: ReactNode;
+}) {
+  const { t, i18n } = useTranslation();
+  const titleId = useId();
+  const number = formatNumber(index, normalizeLanguage(i18n.language));
+
+  return (
+    <li
+      aria-current={current ? 'step' : undefined}
+      data-step={index}
+      data-step-state={done ? 'done' : current ? 'current' : 'upcoming'}
+    >
+      <section
+        aria-labelledby={titleId}
+        className={cn(
+          'space-y-3 rounded-xl border bg-surface p-4',
+          current ? 'border-primary/60' : 'border-border',
+        )}
+      >
+        <div className="flex items-start justify-between gap-3">
+          <div className="min-w-0 space-y-0.5">
+            <h2 id={titleId} className="type-title text-start text-foreground">
+              {title}
+            </h2>
+            {description ? (
+              <p className="type-caption text-start text-muted-foreground">{description}</p>
+            ) : null}
+          </div>
+
+          <span
+            aria-hidden="true"
+            className={cn(
+              'tabular-nums flex size-8 shrink-0 items-center justify-center rounded-full text-sm font-bold',
+              done
+                ? 'bg-success/15 text-success'
+                : current
+                  ? 'bg-primary text-primary-foreground'
+                  : 'bg-surface-elevated text-muted-foreground',
+            )}
+          >
+            {done ? <Check className="size-4" aria-hidden="true" /> : number}
+          </span>
+          <span className="sr-only">
+            {done
+              ? `${t('storefront.checkout.stepsLabel')} ${number} — ${t('storefront.checkout.stepDone')}`
+              : current
+                ? `${t('storefront.checkout.stepsLabel')} ${number} — ${t('storefront.checkout.stepCurrent')}`
+                : `${t('storefront.checkout.stepsLabel')} ${number}`}
+          </span>
+        </div>
+
+        {children}
+      </section>
+    </li>
+  );
+}
+
+/**
+ * TASKS v0.2.5 row 2.4 — staged checkout inside the cart page.
+ *
+ * Presentation refactor only: every request body, the `Idempotency-Key` header, the
+ * auto-select effects, the server-side cart validation and the `sessionStorage`-only
+ * cart persistence are the v0.2.1 ones. The four steps are address → contact →
+ * shipping → payment, the note stays collapsed in «تنظیمات پیشرفته», and the
+ * `StickyActionBar` carries the single submit action (hidden while a sheet is open).
+ */
 export function StorefrontCartPage() {
   const { t, i18n } = useTranslation();
   const navigate = useNavigate();
@@ -55,9 +149,15 @@ export function StorefrontCartPage() {
   const shop = useOutletContext<StorefrontShop>();
   const { status: authStatus } = useAuth();
   const { items, subtotal, idempotencyKey, setQuantity, clearCart } = useStorefrontCart();
+  const overlayCount = useOverlayCount();
+
+  const formId = useId();
+  const noteToggleId = useId();
+  const noteRegionId = useId();
 
   const [phone, setPhone] = useState('');
   const [note, setNote] = useState('');
+  const [noteOpen, setNoteOpen] = useState(false);
   const [selectedAddressId, setSelectedAddressId] = useState<string | null>(null);
   const [selectedShippingId, setSelectedShippingId] = useState<string | null>(null);
   const [selectedPaymentMethod, setSelectedPaymentMethod] = useState<
@@ -78,6 +178,8 @@ export function StorefrontCartPage() {
   }>({ open: false, editing: null });
   const [deletingAddress, setDeletingAddress] = useState<CustomerAddressDto | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
+  const [contactHint, setContactHint] = useState<string | null>(null);
+  const [cardCopied, setCardCopied] = useState(false);
 
   const lang = normalizeLanguage(i18n.language);
   const isAuthenticated = authStatus === 'authenticated';
@@ -112,8 +214,10 @@ export function StorefrontCartPage() {
     },
   });
 
-  const shippingMethods = shippingQuery.data ?? [];
-  const addresses = addressesQuery.data ?? [];
+  // Stable references: a fresh `[]` on every render would make the auto-select effects
+  // re-run on each paint.
+  const shippingMethods = useMemo(() => shippingQuery.data ?? [], [shippingQuery.data]);
+  const addresses = useMemo(() => addressesQuery.data ?? [], [addressesQuery.data]);
 
   // Auto-select default address when loaded.
   useEffect(() => {
@@ -275,6 +379,34 @@ export function StorefrontCartPage() {
     placeOrderMutation.mutate();
   };
 
+  const handleSharePhone = async () => {
+    setContactHint(null);
+    const shared = await requestContact();
+    if (!shared) {
+      // No silent fallback: tell the shopper the number was not received and leave the
+      // manual field as the only (visible) way forward.
+      setContactHint(t('storefront.checkout.contactNotShared'));
+      return;
+    }
+    setPhone(normalizePhoneToE164(shared));
+    setFormError(null);
+    triggerHaptic('success');
+  };
+
+  const handleCopyCard = async () => {
+    if (!shop.cardNumber) {
+      return;
+    }
+    const digits = shop.cardNumber.replace(/\D/g, '');
+    const copied = await copyTextToClipboard(digits || shop.cardNumber);
+    if (!copied) {
+      return;
+    }
+    triggerHaptic('success');
+    setCardCopied(true);
+    window.setTimeout(() => setCardCopied(false), 2000);
+  };
+
   if (items.length === 0) {
     return (
       <div className="mx-auto max-w-lg py-4">
@@ -311,13 +443,19 @@ export function StorefrontCartPage() {
     : effectiveSubtotal + effectiveShipping;
 
   const showPaymentSection = shop.enableCardToCard || shop.enablePayOnDelivery;
+  const addressDone = Boolean(selectedAddressId);
+  const contactDone = phone.trim() !== '' && isValidOptionalPhone(phone);
+  const shippingDone = Boolean(selectedShippingId);
+  const paymentDone = Boolean(selectedPaymentMethod);
+
+  // The current step is the first incomplete one; when everything is filled in the last
+  // step stays highlighted until the order is placed.
+  const currentStep = !addressDone ? 1 : !contactDone ? 2 : !shippingDone ? 3 : 4;
 
   return (
     <div className="mx-auto max-w-3xl space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h1 className="text-xl font-bold tracking-tight text-foreground">
-          {t('storefront.cartTitle')}
-        </h1>
+        <h1 className="type-title text-foreground">{t('storefront.cartTitle')}</h1>
         <Button
           type="button"
           variant="ghost"
@@ -333,7 +471,7 @@ export function StorefrontCartPage() {
         </Button>
       </div>
 
-      {/* Cart items */}
+      {/* Cart items — per-line unit price, quantity and line total, all tabular. */}
       <div className="space-y-2.5">
         {items.map((item) => {
           const title = lang === 'en' && item.nameEn ? item.nameEn : item.name;
@@ -384,7 +522,7 @@ export function StorefrontCartPage() {
               </div>
 
               <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border pt-2.5">
-                <div className="flex items-center gap-1 rounded-lg border border-border bg-background p-0.5">
+                <div className="flex items-center gap-1 rounded-lg border border-border-strong bg-background p-0.5">
                   <Button
                     type="button"
                     variant="ghost"
@@ -456,310 +594,500 @@ export function StorefrontCartPage() {
         })}
       </div>
 
-      {/* Delivery Addresses (authenticated) */}
       {isAuthenticated ? (
-        <Card className="space-y-3">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex items-center gap-2">
-              <MapPin className="size-4 text-primary" aria-hidden="true" />
-              <h2 className="text-sm font-bold text-foreground">
-                {t('storefront.addresses.sectionTitle')}
-              </h2>
-            </div>
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              onClick={() => setAddressModal({ open: true, editing: null })}
+        <form id={formId} onSubmit={handleCheckout} className="space-y-3" noValidate>
+          <ol aria-label={t('storefront.checkout.stepsLabel')} className="space-y-3">
+            {/* 1 — delivery address */}
+            <CheckoutStep
+              index={1}
+              title={t('storefront.addresses.sectionTitle')}
+              done={addressDone}
+              current={currentStep === 1}
             >
-              <Plus className="size-4" aria-hidden="true" />
-              <span>{t('storefront.addresses.addNew')}</span>
-            </Button>
-          </div>
-
-          {addresses.length === 0 ? (
-            <p className="text-xs text-muted-foreground">{t('storefront.addresses.empty')}</p>
-          ) : (
-            <div className="space-y-2">
-              {addresses.map((addr) => {
-                const selected = selectedAddressId === addr.id;
-                return (
-                  <div
-                    key={addr.id}
-                    className={cn(
-                      'rounded-xl border p-3 transition-colors',
-                      selected
-                        ? 'border-primary bg-primary/5'
-                        : 'border-border bg-background hover:bg-surface-elevated',
-                    )}
+              {addresses.length === 0 ? (
+                <div className="space-y-2">
+                  <p className="type-caption text-muted-foreground">
+                    {t('storefront.addresses.empty')}
+                  </p>
+                  <Button
+                    type="button"
+                    onClick={() => setAddressModal({ open: true, editing: null })}
+                    className="w-full"
                   >
-                    <div className="flex items-start justify-between gap-2">
+                    <Plus className="size-4" aria-hidden="true" />
+                    <span>{t('storefront.addresses.addNew')}</span>
+                  </Button>
+                </div>
+              ) : (
+                <div className="space-y-2">
+                  {addresses.map((addr) => {
+                    const selected = selectedAddressId === addr.id;
+                    return (
+                      <div
+                        key={addr.id}
+                        className={cn(
+                          'rounded-xl border p-3 transition-colors',
+                          selected
+                            ? 'border-primary bg-primary/5'
+                            : 'border-border bg-background hover:bg-surface-elevated',
+                        )}
+                      >
+                        <div className="flex items-start justify-between gap-2">
+                          <button
+                            type="button"
+                            aria-pressed={selected}
+                            onClick={() => {
+                              triggerHaptic('selection');
+                              setSelectedAddressId(addr.id);
+                            }}
+                            className="flex min-w-0 flex-1 cursor-pointer items-start gap-2.5 text-start"
+                          >
+                            <span
+                              className={cn(
+                                'mt-1 flex size-4 shrink-0 items-center justify-center rounded-full border-2',
+                                selected ? 'border-primary' : 'border-muted-foreground/50',
+                              )}
+                              aria-hidden="true"
+                            >
+                              {selected ? <span className="size-2 rounded-full bg-primary" /> : null}
+                            </span>
+                            <div className="min-w-0 space-y-0.5">
+                              <div className="flex flex-wrap items-center gap-1.5">
+                                <span className="text-sm font-semibold text-foreground">
+                                  {addr.title}
+                                </span>
+                                {addr.isDefault ? (
+                                  <Badge variant="success">
+                                    {t('storefront.addresses.defaultBadge')}
+                                  </Badge>
+                                ) : null}
+                              </div>
+                              <p className="text-xs text-foreground">
+                                {addr.recipientName} ·{' '}
+                                <span className="tabular-nums" dir="ltr">
+                                  {addr.phone}
+                                </span>
+                              </p>
+                              <p className="text-xs text-muted-foreground">
+                                {addr.province}، {addr.city}، {addr.addressLine}
+                                {addr.plaque
+                                  ? `، ${t('storefront.addresses.plaqueShort', { value: addr.plaque })}`
+                                  : ''}
+                                {addr.unit
+                                  ? `، ${t('storefront.addresses.unitShort', { value: addr.unit })}`
+                                  : ''}
+                              </p>
+                              {addr.postalCode ? (
+                                <p className="tabular-nums type-caption text-muted-foreground">
+                                  {t('orders.postalCodeLabel')}:{' '}
+                                  <span dir="ltr">{addr.postalCode}</span>
+                                </p>
+                              ) : null}
+                            </div>
+                          </button>
+
+                          <div className="flex shrink-0 items-center gap-1">
+                            {!addr.isDefault ? (
+                              <Button
+                                type="button"
+                                variant="ghost"
+                                size="icon"
+                                aria-label={t('storefront.addresses.setDefault')}
+                                onClick={() => setDefaultAddressMutation.mutate(addr.id)}
+                              >
+                                <Star className="size-4 text-muted-foreground" aria-hidden="true" />
+                              </Button>
+                            ) : null}
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="icon"
+                              aria-label={t('common.edit')}
+                              onClick={() => setAddressModal({ open: true, editing: addr })}
+                            >
+                              <Pencil className="size-4" aria-hidden="true" />
+                            </Button>
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="icon"
+                              aria-label={t('common.delete')}
+                              onClick={() => setDeletingAddress(addr)}
+                              className="text-destructive hover:bg-destructive/10"
+                            >
+                              <Trash2 className="size-4" aria-hidden="true" />
+                            </Button>
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  })}
+
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() => setAddressModal({ open: true, editing: null })}
+                  >
+                    <Plus className="size-4" aria-hidden="true" />
+                    <span>{t('storefront.addresses.addNew')}</span>
+                  </Button>
+                </div>
+              )}
+            </CheckoutStep>
+
+            {/* 2 — contact: requestContact stays the bold primary action. */}
+            <CheckoutStep
+              index={2}
+              title={t('storefront.checkout.stepContactTitle')}
+              description={t('storefront.checkout.contactPrimaryHint')}
+              done={contactDone}
+              current={currentStep === 2}
+            >
+              <div className="space-y-2">
+                {canRequestContact() ? (
+                  <Button
+                    type="button"
+                    onClick={() => void handleSharePhone()}
+                    className="w-full"
+                  >
+                    <UserRound className="size-4" aria-hidden="true" />
+                    <span>{t('storefront.sharePhoneButton')}</span>
+                  </Button>
+                ) : null}
+
+                <div className="space-y-1.5">
+                  <Label htmlFor="checkout-phone">{t('storefront.phoneLabel')}</Label>
+                  <Input
+                    id="checkout-phone"
+                    dir="ltr"
+                    type="tel"
+                    inputMode="tel"
+                    autoComplete="tel"
+                    value={phone}
+                    onChange={(e) => {
+                      setPhone(e.target.value);
+                      setContactHint(null);
+                      if (formError) {
+                        setFormError(null);
+                      }
+                    }}
+                    placeholder={t('storefront.phonePlaceholder')}
+                    aria-invalid={phone.trim() !== '' && !isValidOptionalPhone(phone)}
+                  />
+                </div>
+
+                {contactHint ? (
+                  <p role="status" className="type-caption text-muted-foreground">
+                    {contactHint}
+                  </p>
+                ) : null}
+              </div>
+            </CheckoutStep>
+
+            {/* 3 — shipping */}
+            {shippingMethods.length > 0 ? (
+              <CheckoutStep
+                index={3}
+                title={t('storefront.checkout.shippingSectionTitle')}
+                done={shippingDone}
+                current={currentStep === 3}
+              >
+                <div className="space-y-2">
+                  {shippingMethods.map((method) => {
+                    const selected = selectedShippingId === method.id;
+                    const cost = computeEffectiveShippingCost(method, effectiveSubtotal);
+                    const unlockedFree =
+                      !method.isPayAtDestination &&
+                      method.freeAboveAmount !== null &&
+                      method.freeAboveAmount !== undefined &&
+                      effectiveSubtotal >= toNumber(method.freeAboveAmount);
+
+                    return (
                       <button
+                        key={method.id}
                         type="button"
+                        aria-pressed={selected}
                         onClick={() => {
                           triggerHaptic('selection');
-                          setSelectedAddressId(addr.id);
+                          setSelectedShippingId(method.id);
                         }}
-                        className="flex min-w-0 flex-1 cursor-pointer items-start gap-2.5 text-start"
+                        className={cn(
+                          'flex w-full cursor-pointer items-start justify-between gap-3 rounded-xl border p-3 text-start transition-colors',
+                          selected
+                            ? 'border-primary bg-primary/5'
+                            : 'border-border bg-background hover:bg-surface-elevated',
+                        )}
                       >
-                        <span
-                          className={cn(
-                            'mt-1 flex size-4 shrink-0 items-center justify-center rounded-full border-2',
-                            selected ? 'border-primary' : 'border-muted-foreground/50',
-                          )}
-                          aria-hidden="true"
-                        >
-                          {selected ? (
-                            <span className="size-2 rounded-full bg-primary" />
-                          ) : null}
-                        </span>
-                        <div className="min-w-0 space-y-0.5">
-                          <div className="flex flex-wrap items-center gap-1.5">
-                            <span className="text-sm font-semibold text-foreground">
-                              {addr.title}
-                            </span>
-                            {addr.isDefault ? (
-                              <Badge variant="success">{t('storefront.addresses.defaultBadge')}</Badge>
+                        <div className="flex min-w-0 items-start gap-2.5">
+                          <span
+                            className={cn(
+                              'mt-1 flex size-4 shrink-0 items-center justify-center rounded-full border-2',
+                              selected ? 'border-primary' : 'border-muted-foreground/50',
+                            )}
+                            aria-hidden="true"
+                          >
+                            {selected ? <span className="size-2 rounded-full bg-primary" /> : null}
+                          </span>
+                          <div className="min-w-0 space-y-0.5">
+                            <p className="text-sm font-semibold text-foreground">{method.name}</p>
+                            {method.estimatedDaysText ? (
+                              <p className="text-xs text-muted-foreground">
+                                {method.estimatedDaysText}
+                              </p>
+                            ) : null}
+                            {method.description ? (
+                              <p className="text-xs text-muted-foreground">{method.description}</p>
+                            ) : null}
+                            {unlockedFree ? (
+                              <p className="text-xs font-medium text-success">
+                                {t('storefront.checkout.freeUnlocked')}
+                              </p>
+                            ) : !method.isPayAtDestination && method.freeAboveAmount ? (
+                              <p className="type-caption text-muted-foreground">
+                                {t('storefront.checkout.freeAboveHint', {
+                                  amount: formatMoney(method.freeAboveAmount, shop.currency, lang),
+                                })}
+                              </p>
                             ) : null}
                           </div>
-                          <p className="text-xs text-foreground">
-                            {addr.recipientName} ·{' '}
-                            <span className="tabular-nums" dir="ltr">
-                              {addr.phone}
-                            </span>
-                          </p>
-                          <p className="text-xs text-muted-foreground">
-                            {addr.province}، {addr.city}، {addr.addressLine}
-                            {addr.plaque
-                              ? `، ${t('storefront.addresses.plaqueShort', { value: addr.plaque })}`
-                              : ''}
-                            {addr.unit
-                              ? `، ${t('storefront.addresses.unitShort', { value: addr.unit })}`
-                              : ''}
-                          </p>
-                          {addr.postalCode ? (
-                            <p className="tabular-nums text-[11px] text-muted-foreground">
-                              {t('orders.postalCodeLabel')}: <span dir="ltr">{addr.postalCode}</span>
-                            </p>
-                          ) : null}
                         </div>
-                      </button>
 
-                      <div className="flex shrink-0 items-center gap-1">
-                        {!addr.isDefault ? (
-                          <Button
-                            type="button"
-                            variant="ghost"
-                            size="icon"
-                            aria-label={t('storefront.addresses.setDefault')}
-                            onClick={() => setDefaultAddressMutation.mutate(addr.id)}
+                        <span className="tabular-nums shrink-0 text-xs font-bold text-primary">
+                          {method.isPayAtDestination
+                            ? t('orders.payAtDestination')
+                            : cost === 0
+                              ? t('orders.shippingFree')
+                              : formatMoney(cost, shop.currency, lang)}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </CheckoutStep>
+            ) : (
+              <li data-step={3} data-step-state="upcoming">
+                <section className="flex items-center gap-2 rounded-xl border border-border bg-surface p-4">
+                  <Truck className="size-4 text-muted-foreground" aria-hidden="true" />
+                  <h2 className="type-title text-start text-foreground">
+                    {t('storefront.checkout.shippingSectionTitle')}
+                  </h2>
+                </section>
+              </li>
+            )}
+
+            {/* 4 — payment */}
+            {showPaymentSection ? (
+              <CheckoutStep
+                index={4}
+                title={t('storefront.checkout.paymentSectionTitle')}
+                done={paymentDone}
+                current={currentStep === 4}
+              >
+                <div className="space-y-2">
+                  {shop.enableCardToCard ? (
+                    <button
+                      type="button"
+                      aria-pressed={selectedPaymentMethod === 'CardToCard'}
+                      onClick={() => {
+                        triggerHaptic('selection');
+                        setSelectedPaymentMethod('CardToCard');
+                      }}
+                      className={cn(
+                        'flex w-full cursor-pointer items-start gap-2.5 rounded-xl border p-3 text-start transition-colors',
+                        selectedPaymentMethod === 'CardToCard'
+                          ? 'border-primary bg-primary/5'
+                          : 'border-border bg-background hover:bg-surface-elevated',
+                      )}
+                    >
+                      <CreditCard className="mt-0.5 size-4 shrink-0 text-primary" aria-hidden="true" />
+                      <div className="min-w-0">
+                        <p className="text-sm font-semibold text-foreground">
+                          {t('orders.paymentMethods.CardToCard')}
+                        </p>
+                        <p className="mt-0.5 text-xs text-muted-foreground">
+                          {t('storefront.checkout.cardToCardDesc')}
+                        </p>
+                      </div>
+                    </button>
+                  ) : null}
+
+                  {shop.enablePayOnDelivery ? (
+                    <button
+                      type="button"
+                      aria-pressed={selectedPaymentMethod === 'PayOnDelivery'}
+                      onClick={() => {
+                        triggerHaptic('selection');
+                        setSelectedPaymentMethod('PayOnDelivery');
+                      }}
+                      className={cn(
+                        'flex w-full cursor-pointer items-start gap-2.5 rounded-xl border p-3 text-start transition-colors',
+                        selectedPaymentMethod === 'PayOnDelivery'
+                          ? 'border-primary bg-primary/5'
+                          : 'border-border bg-background hover:bg-surface-elevated',
+                      )}
+                    >
+                      <Banknote className="mt-0.5 size-4 shrink-0 text-primary" aria-hidden="true" />
+                      <div className="min-w-0">
+                        <p className="text-sm font-semibold text-foreground">
+                          {t('orders.paymentMethods.PayOnDelivery')}
+                        </p>
+                        <p className="mt-0.5 text-xs text-muted-foreground">
+                          {t('storefront.checkout.payOnDeliveryDesc')}
+                        </p>
+                      </div>
+                    </button>
+                  ) : null}
+
+                  {selectedPaymentMethod === 'CardToCard' && shop.cardNumber ? (
+                    <div className="space-y-2 rounded-xl border border-border bg-background p-3">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="min-w-0">
+                          <p className="type-caption text-muted-foreground">
+                            {t('storefront.checkout.cardNumberLabel')}
+                          </p>
+                          <p
+                            className="tabular-nums text-base font-bold tracking-wider text-foreground"
+                            dir="ltr"
                           >
-                            <Star className="size-4 text-muted-foreground" aria-hidden="true" />
-                          </Button>
-                        ) : null}
+                            {formatCardNumberDisplay(shop.cardNumber)}
+                          </p>
+                        </div>
                         <Button
                           type="button"
-                          variant="ghost"
-                          size="icon"
-                          aria-label={t('common.edit')}
-                          onClick={() => setAddressModal({ open: true, editing: addr })}
+                          variant="outline"
+                          size="sm"
+                          onClick={() => void handleCopyCard()}
                         >
-                          <Pencil className="size-4" aria-hidden="true" />
-                        </Button>
-                        <Button
-                          type="button"
-                          variant="ghost"
-                          size="icon"
-                          aria-label={t('common.delete')}
-                          onClick={() => setDeletingAddress(addr)}
-                          className="text-destructive hover:bg-destructive/10"
-                        >
-                          <Trash2 className="size-4" aria-hidden="true" />
+                          {cardCopied ? (
+                            <Check className="size-4 text-success" aria-hidden="true" />
+                          ) : (
+                            <Copy className="size-4" aria-hidden="true" />
+                          )}
+                          <span>
+                            {cardCopied
+                              ? t('storefront.checkout.cardCopied')
+                              : t('storefront.checkout.copyCardNumber')}
+                          </span>
                         </Button>
                       </div>
+
+                      <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
+                        {shop.cardHolderName ? (
+                          <span>
+                            {t('storefront.checkout.cardHolderLabel')}:{' '}
+                            <strong className="text-foreground">{shop.cardHolderName}</strong>
+                          </span>
+                        ) : null}
+                        {shop.bankName ? (
+                          <span>
+                            {t('storefront.checkout.bankNameLabel')}:{' '}
+                            <strong className="text-foreground">{shop.bankName}</strong>
+                          </span>
+                        ) : null}
+                      </div>
                     </div>
-                  </div>
-                );
-              })}
+                  ) : null}
+
+                  {selectedPaymentMethod === 'CardToCard' ? (
+                    <p className="type-caption text-muted-foreground">
+                      {t('storefront.checkout.receiptAfterOrderHint')}
+                    </p>
+                  ) : null}
+                </div>
+              </CheckoutStep>
+            ) : null}
+
+          </ol>
+
+          {/* Advanced — the order note stays collapsed and is never blocked. */}
+          <div className="rounded-xl border border-border bg-surface">
+            <button
+              type="button"
+              id={noteToggleId}
+              aria-expanded={noteOpen}
+              aria-controls={noteRegionId}
+              onClick={() => setNoteOpen((open) => !open)}
+              className="flex min-h-11 w-full cursor-pointer items-center justify-between gap-2 px-4 text-start type-caption text-foreground"
+            >
+              <span>{t('storefront.addresses.advancedToggle')}</span>
+              <ChevronDown
+                className={cn('size-4 shrink-0 transition-transform', noteOpen && 'rotate-180')}
+                aria-hidden="true"
+              />
+            </button>
+
+            <div
+              id={noteRegionId}
+              role="region"
+              aria-labelledby={noteToggleId}
+              hidden={!noteOpen}
+              className="space-y-1.5 border-t border-border px-4 py-3"
+            >
+              <Label htmlFor="checkout-note">{t('storefront.noteLabel')}</Label>
+              <Textarea
+                id="checkout-note"
+                inputMode="text"
+                autoComplete="off"
+                maxLength={2000}
+                value={note}
+                onChange={(e) => setNote(e.target.value)}
+                placeholder={t('storefront.notePlaceholder')}
+              />
             </div>
-          )}
-        </Card>
-      ) : null}
-
-      {/* Shipping Methods */}
-      {shippingMethods.length > 0 ? (
-        <Card className="space-y-3">
-          <div className="flex items-center gap-2">
-            <Truck className="size-4 text-primary" aria-hidden="true" />
-            <h2 className="text-sm font-bold text-foreground">
-              {t('storefront.checkout.shippingSectionTitle')}
-            </h2>
           </div>
 
-          <div className="space-y-2">
-            {shippingMethods.map((method) => {
-              const selected = selectedShippingId === method.id;
-              const cost = computeEffectiveShippingCost(method, effectiveSubtotal);
-              const unlockedFree =
-                !method.isPayAtDestination &&
-                method.freeAboveAmount !== null &&
-                method.freeAboveAmount !== undefined &&
-                effectiveSubtotal >= toNumber(method.freeAboveAmount);
-
-              return (
-                <button
-                  key={method.id}
-                  type="button"
-                  onClick={() => {
-                    triggerHaptic('selection');
-                    setSelectedShippingId(method.id);
-                  }}
-                  className={cn(
-                    'flex w-full cursor-pointer items-start justify-between gap-3 rounded-xl border p-3 text-start transition-colors',
-                    selected
-                      ? 'border-primary bg-primary/5'
-                      : 'border-border bg-background hover:bg-surface-elevated',
-                  )}
-                >
-                  <div className="flex min-w-0 items-start gap-2.5">
-                    <span
-                      className={cn(
-                        'mt-1 flex size-4 shrink-0 items-center justify-center rounded-full border-2',
-                        selected ? 'border-primary' : 'border-muted-foreground/50',
-                      )}
-                      aria-hidden="true"
-                    >
-                      {selected ? <span className="size-2 rounded-full bg-primary" /> : null}
-                    </span>
-                    <div className="min-w-0 space-y-0.5">
-                      <p className="text-sm font-semibold text-foreground">{method.name}</p>
-                      {method.estimatedDaysText ? (
-                        <p className="text-xs text-muted-foreground">{method.estimatedDaysText}</p>
-                      ) : null}
-                      {method.description ? (
-                        <p className="text-xs text-muted-foreground">{method.description}</p>
-                      ) : null}
-                      {unlockedFree ? (
-                        <p className="text-xs font-medium text-success">
-                          {t('storefront.checkout.freeUnlocked')}
-                        </p>
-                      ) : !method.isPayAtDestination && method.freeAboveAmount ? (
-                        <p className="text-[11px] text-muted-foreground">
-                          {t('storefront.checkout.freeAboveHint', {
-                            amount: formatMoney(method.freeAboveAmount, shop.currency, lang),
-                          })}
-                        </p>
-                      ) : null}
-                    </div>
-                  </div>
-
-                  <span className="tabular-nums shrink-0 text-xs font-bold text-primary">
-                    {method.isPayAtDestination
-                      ? t('orders.payAtDestination')
-                      : cost === 0
-                        ? t('orders.shippingFree')
-                        : formatMoney(cost, shop.currency, lang)}
-                  </span>
-                </button>
-              );
-            })}
-          </div>
-        </Card>
-      ) : null}
-
-      {/* Payment Methods */}
-      {isAuthenticated && showPaymentSection ? (
-        <Card className="space-y-3">
-          <div className="flex items-center gap-2">
-            <CreditCard className="size-4 text-primary" aria-hidden="true" />
-            <h2 className="text-sm font-bold text-foreground">
-              {t('storefront.checkout.paymentSectionTitle')}
-            </h2>
-          </div>
-
-          <div className="space-y-2">
-            {shop.enableCardToCard ? (
-              <button
-                type="button"
-                onClick={() => {
-                  triggerHaptic('selection');
-                  setSelectedPaymentMethod('CardToCard');
-                }}
-                className={cn(
-                  'flex w-full cursor-pointer items-start gap-2.5 rounded-xl border p-3 text-start transition-colors',
-                  selectedPaymentMethod === 'CardToCard'
-                    ? 'border-primary bg-primary/5'
-                    : 'border-border bg-background hover:bg-surface-elevated',
-                )}
-              >
-                <CreditCard className="mt-0.5 size-4 shrink-0 text-primary" aria-hidden="true" />
-                <div className="min-w-0">
-                  <p className="text-sm font-semibold text-foreground">
-                    {t('orders.paymentMethods.CardToCard')}
-                  </p>
-                  <p className="mt-0.5 text-xs text-muted-foreground">
-                    {t('storefront.checkout.cardToCardDesc')}
-                  </p>
-                </div>
-              </button>
-            ) : null}
-
-            {shop.enablePayOnDelivery ? (
-              <button
-                type="button"
-                onClick={() => {
-                  triggerHaptic('selection');
-                  setSelectedPaymentMethod('PayOnDelivery');
-                }}
-                className={cn(
-                  'flex w-full cursor-pointer items-start gap-2.5 rounded-xl border p-3 text-start transition-colors',
-                  selectedPaymentMethod === 'PayOnDelivery'
-                    ? 'border-primary bg-primary/5'
-                    : 'border-border bg-background hover:bg-surface-elevated',
-                )}
-              >
-                <Banknote className="mt-0.5 size-4 shrink-0 text-primary" aria-hidden="true" />
-                <div className="min-w-0">
-                  <p className="text-sm font-semibold text-foreground">
-                    {t('orders.paymentMethods.PayOnDelivery')}
-                  </p>
-                  <p className="mt-0.5 text-xs text-muted-foreground">
-                    {t('storefront.checkout.payOnDeliveryDesc')}
-                  </p>
-                </div>
-              </button>
-            ) : null}
-          </div>
-        </Card>
-      ) : null}
-
-      {/* Totals & Auto-Validation */}
-      <Card className="space-y-3">
-        <div className="space-y-2 text-sm">
-          {selectedShipping ? (
-            <>
-              <div className="flex items-center justify-between text-xs">
-                <span className="text-muted-foreground">{t('orders.subtotal')}</span>
-                <span className="tabular-nums font-medium text-foreground">
-                  {formatMoney(effectiveSubtotal, shop.currency, lang)}
-                </span>
-              </div>
-              <div className="flex items-center justify-between text-xs">
-                <span className="text-muted-foreground">{t('orders.shippingCost')}</span>
-                <span className="tabular-nums font-medium text-foreground">
-                  {isPayAtDest
-                    ? t('orders.payAtDestination')
-                    : effectiveShipping === 0
-                      ? t('orders.shippingFree')
-                      : formatMoney(effectiveShipping, shop.currency, lang)}
-                </span>
-              </div>
-            </>
+          {formError ? (
+            <p
+              role="alert"
+              className="rounded-lg border border-destructive/40 bg-destructive/10 px-3 py-2 text-xs text-destructive"
+            >
+              {formError}
+            </p>
           ) : null}
+        </form>
+      ) : (
+        <Card className="space-y-3 border-warning/40">
+          <CardHeader className="mb-0">
+            <CardTitle>{t('storefront.loginToCheckoutTitle')}</CardTitle>
+            <CardDescription>{t('storefront.loginToCheckoutDesc')}</CardDescription>
+          </CardHeader>
+          <Button asChild className="w-full">
+            <Link to="/auth">{t('storefront.goToSignIn')}</Link>
+          </Button>
+        </Card>
+      )}
 
-          <div className="flex items-center justify-between border-t border-border pt-2">
+      {/* Amounts — always `formatMoney` with the shop currency, always tabular. */}
+      <Card className="space-y-3">
+        <div className="flex items-center gap-2">
+          <ShoppingBag className="size-4 text-primary" aria-hidden="true" />
+          <h2 className="type-title text-start text-foreground">
+            {t('storefront.checkout.summaryTitle')}
+          </h2>
+        </div>
+
+        <div className="space-y-2 text-sm">
+          <div className="flex items-center justify-between gap-3">
+            <span className="text-muted-foreground">{t('orders.subtotal')}</span>
+            <span className="tabular-nums font-medium text-foreground">
+              {formatMoney(effectiveSubtotal, shop.currency, lang)}
+            </span>
+          </div>
+          <div className="flex items-center justify-between gap-3">
+            <span className="text-muted-foreground">{t('orders.shippingCost')}</span>
+            <span className="tabular-nums font-medium text-foreground">
+              {isPayAtDest
+                ? t('orders.payAtDestination')
+                : effectiveShipping === 0
+                  ? t('orders.shippingFree')
+                  : formatMoney(effectiveShipping, shop.currency, lang)}
+            </span>
+          </div>
+
+          <div className="flex items-center justify-between gap-3 border-t border-border pt-2">
             <span className="text-muted-foreground">
-              {validation ? t('storefront.verifiedTotal') : t('storefront.subtotal')}
+              {validation ? t('storefront.verifiedTotal') : t('orders.total')}
             </span>
             <span className="tabular-nums text-lg font-bold text-primary">
               {formatMoney(effectiveTotal, shop.currency, lang)}
@@ -811,81 +1139,33 @@ export function StorefrontCartPage() {
         ) : null}
       </Card>
 
-      {/* Checkout form or Sign-in prompt */}
       {isAuthenticated ? (
-        <Card>
-          <CardHeader>
-            <CardTitle>{t('storefront.checkoutTitle')}</CardTitle>
-          </CardHeader>
-
-          <form onSubmit={handleCheckout} className="space-y-3.5" noValidate>
-            {!selectedAddressId ? (
-              <div className="space-y-1.5">
-                <Label htmlFor="checkout-phone">{t('storefront.phoneLabel')}</Label>
-                <Input
-                  id="checkout-phone"
-                  dir="ltr"
-                  type="tel"
-                  inputMode="tel"
-                  value={phone}
-                  onChange={(e) => {
-                    setPhone(e.target.value);
-                    if (formError) {
-                      setFormError(null);
-                    }
-                  }}
-                  placeholder={t('storefront.phonePlaceholder')}
-                />
-              </div>
-            ) : null}
-
-            <div className="space-y-1.5">
-              <Label htmlFor="checkout-note">{t('storefront.noteLabel')}</Label>
-              <Textarea
-                id="checkout-note"
-                maxLength={2000}
-                value={note}
-                onChange={(e) => setNote(e.target.value)}
-                placeholder={t('storefront.notePlaceholder')}
-              />
-            </div>
-
-            {formError ? (
-              <p
-                role="alert"
-                className="rounded-lg border border-destructive/40 bg-destructive/10 px-3 py-2 text-xs text-destructive"
-              >
-                {formError}
-              </p>
-            ) : null}
-
-            <Button
-              type="submit"
-              disabled={
-                placeOrderMutation.isPending || (validation !== null && !validation.isValid)
-              }
-              className="w-full"
-            >
-              <ShoppingBag className="size-4" aria-hidden="true" />
-              <span>
-                {placeOrderMutation.isPending
-                  ? t('storefront.placingOrder')
-                  : t('storefront.placeOrderCta')}
-              </span>
-            </Button>
-          </form>
-        </Card>
-      ) : (
-        <Card className="space-y-3 border-warning/40">
-          <CardHeader className="mb-0">
-            <CardTitle>{t('storefront.loginToCheckoutTitle')}</CardTitle>
-            <CardDescription>{t('storefront.loginToCheckoutDesc')}</CardDescription>
-          </CardHeader>
-          <Button asChild className="w-full">
-            <Link to="/auth">{t('storefront.goToSignIn')}</Link>
+        <StickyActionBar
+          hidden={overlayCount > 0}
+          label={t('storefront.checkoutTitle')}
+          className="bottom-[calc(3.5rem+env(safe-area-inset-bottom))] lg:bottom-0"
+        >
+          <div className="min-w-0">
+            <p className="type-caption text-muted-foreground">{t('orders.total')}</p>
+            <p className="tabular-nums text-base font-bold text-foreground">
+              {formatMoney(effectiveTotal, shop.currency, lang)}
+            </p>
+          </div>
+          <Button
+            type="submit"
+            form={formId}
+            disabled={placeOrderMutation.isPending || (validation !== null && !validation.isValid)}
+            className="shrink-0"
+          >
+            <ShoppingBag className="size-4" aria-hidden="true" />
+            <span>
+              {placeOrderMutation.isPending
+                ? t('storefront.placingOrder')
+                : t('storefront.placeOrderCta')}
+            </span>
           </Button>
-        </Card>
-      )}
+        </StickyActionBar>
+      ) : null}
 
       {addressModal.open ? (
         <CustomerAddressModal

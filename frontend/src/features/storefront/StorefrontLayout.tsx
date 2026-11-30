@@ -102,35 +102,31 @@ function StorefrontShell({ shopSlug }: { shopSlug: string }) {
       </a>
 
       <header className="safe-top sticky top-0 z-20 border-b border-border bg-surface/95 backdrop-blur-sm">
-        <div className="mx-auto flex max-w-6xl items-center justify-between gap-3 px-4 py-2.5">
+        <div className="mx-auto flex max-w-6xl items-center gap-3 px-4 py-2.5">
+          {/*
+           * Minimal brand header (ADR-0004 §3.2): the shop name is the only shop
+           * text in the chrome. The shop address is never rendered, and the icon is
+           * decorative because the name sits next to it.
+           */}
           <Link
             to={shop ? `/s/${shopSlug}` : '/auth'}
-            className="flex min-w-0 items-center gap-2.5"
+            className="flex min-w-0 flex-1 items-center gap-2.5"
           >
-            <div className="flex size-10 shrink-0 items-center justify-center overflow-hidden rounded-xl bg-primary/15 text-primary">
+            <span className="flex size-10 shrink-0 items-center justify-center overflow-hidden rounded-xl bg-primary/15 text-primary">
               {shop?.logoUrl ? (
-                <img
-                  src={shop.logoUrl}
-                  alt={shop.name}
-                  className="size-full object-cover"
-                />
+                <img src={shop.logoUrl} alt="" className="size-full object-cover" />
               ) : (
                 <Store className="size-5" aria-hidden="true" />
               )}
-            </div>
-            <div className="min-w-0">
-              <p className="truncate text-sm font-bold text-foreground">
-                {shop ? shop.name : t('app.name')}
-              </p>
-            </div>
+            </span>
+            <p className="type-display truncate text-foreground">
+              {shop ? shop.name : t('app.name')}
+            </p>
           </Link>
 
-          {/* Desktop header navigation */}
+          {/* Desktop header navigation — the mobile bottom bar owns the same entries. */}
           {shop ? (
-            <nav
-              aria-label="Storefront desktop navigation"
-              className="hidden items-center gap-1 lg:flex"
-            >
+            <nav aria-label={t('storefront.nav.label')} className="hidden items-center gap-1 lg:flex">
               {navItems.map(({ to, end, key, icon: Icon, badge }) => (
                 <NavLink
                   key={to}
@@ -188,7 +184,7 @@ function StorefrontShell({ shopSlug }: { shopSlug: string }) {
       {/* Mobile bottom tab bar */}
       {shop ? (
         <nav
-          aria-label="Storefront navigation"
+          aria-label={t('storefront.nav.label')}
           className="safe-bottom fixed inset-x-0 bottom-0 z-30 border-t border-border bg-surface/95 backdrop-blur-sm lg:hidden"
         >
           <ul className="mx-auto grid max-w-3xl grid-cols-3">

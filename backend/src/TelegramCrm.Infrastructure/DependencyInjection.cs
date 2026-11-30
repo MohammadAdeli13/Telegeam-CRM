@@ -1,6 +1,8 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
 using TelegramCrm.Application.Abstractions;
 using TelegramCrm.Application.Auth;
 using TelegramCrm.Application.Common;
@@ -27,7 +29,15 @@ public static class DependencyInjection
         services.Configure<JwtOptions>(configuration.GetSection(JwtOptions.SectionName));
         services.Configure<TelegramAuthOptions>(configuration.GetSection(TelegramAuthOptions.SectionName));
         services.Configure<FileStorageOptions>(configuration.GetSection(FileStorageOptions.SectionName));
-        services.Configure<TelegramBotOptions>(configuration.GetSection(TelegramBotOptions.SectionName));
+        services.Configure<TelegramBotOptions>(options =>
+        {
+            configuration.GetSection(TelegramBotOptions.SectionName).Bind(options);
+
+            // Deployment overrides (the names the infrastructure contract fixes).
+            ApplyEnvironmentOverride(configuration, "TELEGRAM_BOT_USERNAME", value => options.BotUsername = value);
+            ApplyEnvironmentOverride(configuration, "TELEGRAM_MINIAPP_SHORT_NAME", value => options.MiniAppShortName = value);
+            ApplyEnvironmentOverride(configuration, "TELEGRAM_MINI_APP_BASE_URL", value => options.MiniAppBaseUrl = value);
+        });
         services.Configure<OrderLifecycleOptions>(configuration.GetSection(OrderLifecycleOptions.SectionName));
 
         services.AddHttpContextAccessor();
@@ -61,6 +71,7 @@ public static class DependencyInjection
 
         // Merchant back-office.
         services.AddScoped<MerchantShopService>();
+        services.AddScoped<CurrencyChangeService>();
         services.AddScoped<ShippingMethodService>();
         services.AddScoped<CategoryService>();
         services.AddScoped<ProductService>();
@@ -87,7 +98,18 @@ public static class DependencyInjection
         services.AddScoped<OrderService>();
         services.AddScoped<CustomerAddressService>();
         services.AddScoped<StorefrontService>();
+        services.AddScoped<TmaRedirectService>();
         services.AddScoped<TelegramWebhookService>();
+
+        // Mini App link composition is configuration-only, so one instance serves the whole app.
+        services.AddSingleton(sp =>
+        {
+            var options = sp.GetRequiredService<IOptions<TelegramBotOptions>>().Value;
+            return new MiniAppLinkBuilder(
+                options.BotUsername,
+                options.MiniAppShortName,
+                sp.GetRequiredService<ILogger<MiniAppLinkBuilder>>());
+        });
 
         services.AddScoped<UpdateOrderStatusRequestValidator>();
         services.AddScoped<PaymentDecisionRequestValidator>();
@@ -107,5 +129,17 @@ public static class DependencyInjection
         services.AddScoped<IFileStorageService, LocalFileStorageService>();
 
         return services;
+    }
+
+    private static void ApplyEnvironmentOverride(
+        IConfiguration configuration,
+        string key,
+        Action<string> apply)
+    {
+        var value = configuration[key];
+        if (!string.IsNullOrWhiteSpace(value))
+        {
+            apply(value);
+        }
     }
 }

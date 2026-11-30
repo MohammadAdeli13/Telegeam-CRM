@@ -23,6 +23,10 @@ public sealed class OrderConfiguration : IEntityTypeConfiguration<Order>
         builder.Property(e => e.ShippingAmount).HasPrecision(18, 2).IsRequired().HasDefaultValue(0m);
         builder.Property(e => e.TotalAmount).HasPrecision(18, 2).IsRequired();
 
+        // Snapshot of the shop currency at placement (ADR-0002 §3.1). Inserts must supply it:
+        // there is deliberately no database default, so a forgotten assignment fails fast.
+        builder.Property(e => e.Currency).IsRequired().HasMaxLength(3);
+
         builder.Property(e => e.ShippingMethodNameSnapshot).HasMaxLength(120);
         builder.Property(e => e.IsShippingPayAtDestination).IsRequired().HasDefaultValue(false);
         builder.Property(e => e.RecipientName).HasMaxLength(150);
@@ -78,6 +82,9 @@ public sealed class OrderConfiguration : IEntityTypeConfiguration<Order>
             t.HasCheckConstraint("CK_Orders_SubtotalAmount", "\"SubtotalAmount\" >= 0");
             t.HasCheckConstraint("CK_Orders_ShippingAmount", "\"ShippingAmount\" >= 0");
             t.HasCheckConstraint("CK_Orders_TotalAmount", "\"TotalAmount\" >= 0");
+            t.HasCheckConstraint(
+                "CK_Orders_Currency",
+                "\"Currency\" IN ('IRT','IRR','USD','EUR')");
             t.HasCheckConstraint(
                 "CK_Orders_Status",
                 "\"Status\" IN ('Pending','Confirmed','Preparing','Shipped','Delivered','Cancelled')");

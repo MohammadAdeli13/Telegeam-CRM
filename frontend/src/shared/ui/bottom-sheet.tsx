@@ -1,0 +1,130 @@
+import { X } from 'lucide-react';
+import { useEffect, useId, useState, type ReactNode } from 'react';
+import { useTranslation } from 'react-i18next';
+import { cn } from '@/shared/lib/cn';
+import { Button } from './button';
+import { useOverlayBehaviour } from './overlay-behaviour';
+
+/**
+ * ADR-0004 §3.3.1 — mobile-native bottom sheet.
+ *
+ * Built on the single overlay arbiter (§3.4): scroll lock, Escape, BackButton and
+ * focus save/restore/trap all come from `useOverlayBehaviour`; this component adds
+ * no keydown, scroll-lock or BackButton code of its own (O-1). `MainButton` is never
+ * used — the sheet footer is in-DOM content (O-5).
+ */
+export interface BottomSheetProps {
+  open: boolean;
+  onClose: () => void;
+  title: string;
+  description?: string;
+  children: ReactNode;
+  footer?: ReactNode;
+  /** `'tall'` => `max-h-[85dvh]`, so the footer CTA stays reachable with the keyboard open. */
+  size?: 'auto' | 'tall';
+  /** Default `true`. When `false`, Escape and the backdrop are inert; the close controls stay. */
+  dismissible?: boolean;
+  className?: string;
+}
+
+export function BottomSheet({
+  open,
+  onClose,
+  title,
+  description,
+  children,
+  footer,
+  size = 'auto',
+  dismissible = true,
+  className,
+}: BottomSheetProps) {
+  const { t } = useTranslation();
+  const titleId = useId();
+  const descriptionId = useId();
+  const [entered, setEntered] = useState(false);
+
+  const { containerRef } = useOverlayBehaviour({ open, onClose, dismissible });
+
+  // Entrance motion is a transform/opacity CSS transition only (ADR universal motion
+  // rule). One rAF so the first paint happens at translate-y-full before transitioning.
+  useEffect(() => {
+    if (!open) {
+      setEntered(false);
+      return;
+    }
+    const frame = requestAnimationFrame(() => setEntered(true));
+    return () => cancelAnimationFrame(frame);
+  }, [open]);
+
+  if (!open) {
+    return null;
+  }
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-end justify-center bg-black/55"
+      onClick={(event) => {
+        // Backdrop only: clicks inside the sheet have a different target.
+        if (!dismissible || event.target !== event.currentTarget) {
+          return;
+        }
+        onClose();
+      }}
+    >
+      <div
+        ref={containerRef}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby={titleId}
+        aria-describedby={description ? descriptionId : undefined}
+        tabIndex={-1}
+        className={cn(
+          'safe-bottom relative flex w-full max-w-lg flex-col rounded-t-2xl border-t border-border bg-surface text-foreground shadow-xl transition-[transform,opacity] duration-200 ease-out',
+          entered ? 'translate-y-0 opacity-100' : 'translate-y-full opacity-0',
+          size === 'tall' ? 'max-h-[85dvh]' : 'max-h-[70dvh]',
+          className,
+        )}
+      >
+        {/* Drag handle — a real button, 44 px tall, so the gesture is also a keyboard exit. */}
+        <button
+          type="button"
+          onClick={onClose}
+          aria-label={t('common.close')}
+          className="flex min-h-11 w-full shrink-0 cursor-pointer items-center justify-center"
+        >
+          <span className="h-1 w-10 rounded-full bg-border" aria-hidden="true" />
+        </button>
+
+        <div className="flex items-start gap-3 px-4 pb-2 pe-14">
+          <div className="min-w-0 space-y-0.5">
+            <h2 id={titleId} className="type-title text-start text-foreground">
+              {title}
+            </h2>
+            {description ? (
+              <p id={descriptionId} className="type-caption text-start text-muted-foreground">
+                {description}
+              </p>
+            ) : null}
+          </div>
+        </div>
+
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon"
+          onClick={onClose}
+          aria-label={t('common.close')}
+          className="absolute end-3 top-3"
+        >
+          <X className="size-4" aria-hidden="true" />
+        </Button>
+
+        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 pb-1">{children}</div>
+
+        {footer ? (
+          <div className="mt-1 shrink-0 border-t border-border px-4 pt-3">{footer}</div>
+        ) : null}
+      </div>
+    </div>
+  );
+}

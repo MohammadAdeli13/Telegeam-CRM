@@ -22,7 +22,8 @@ public sealed record MerchantShopDto(
     string? CardHolderName,
     string? BankName,
     DateTimeOffset CreatedAt,
-    DateTimeOffset UpdatedAt);
+    DateTimeOffset UpdatedAt,
+    string? MiniAppUrl);
 
 /// <summary>Request body of <c>PATCH /merchant/shop</c> — every field optional.</summary>
 public sealed record UpdateMerchantShopRequest(
@@ -125,7 +126,9 @@ public sealed record ProductDto(
     bool IsActive,
     string? PrimaryImageUrl,
     DateTimeOffset CreatedAt,
-    DateTimeOffset UpdatedAt);
+    DateTimeOffset UpdatedAt,
+    string ShortId,
+    string? MiniAppProductUrl);
 
 /// <summary>Request body of <c>POST /merchant/products</c>.</summary>
 public sealed record CreateProductRequest(

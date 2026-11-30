@@ -1,6 +1,8 @@
-import { render, screen } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { describe, expect, it } from 'vitest';
+import { MemoryRouter, Outlet, Route, Routes } from 'react-router';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { AppProviders } from '@/app/providers';
 import { useStorefrontCart } from '@/features/storefront/cart-context';
 import {
   addCartItem,
@@ -10,7 +12,44 @@ import {
   removeCartItem,
   setCartItemQuantity,
 } from '@/features/storefront/cart-store';
+import { StorefrontCartPage } from '@/features/storefront/StorefrontCartPage';
 import { StorefrontCartProvider } from '@/features/storefront/StorefrontCartProvider';
+import { apiClient } from '@/shared/api/client';
+import { clearSession, setSession } from '@/shared/api/session';
+import { formatMoney } from '@/shared/lib/format';
+import '@/shared/lib/i18n';
+import { setAppLanguage } from '@/shared/lib/i18n';
+import { requestContact } from '@/shared/lib/telegram';
+
+/**
+ * Wave 2B — staged checkout (`TASKS.md` row 2.4).
+ *
+ * The presentation changed (four ordered steps, sticky submit, collapsed note) but every
+ * request, payload field, `Idempotency-Key` and the `sessionStorage`-only cart stay the
+ * v0.2.1 contract, so the assertions are on the outgoing requests and on the rendered
+ * totals rather than on the old card layout.
+ */
+vi.mock('@/shared/api/client', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/shared/api/client')>();
+  return {
+    ...actual,
+    apiClient: {
+      GET: vi.fn(),
+      POST: vi.fn(),
+      PATCH: vi.fn(),
+      DELETE: vi.fn(),
+    },
+  };
+});
+
+vi.mock('@/shared/lib/telegram', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/shared/lib/telegram')>();
+  return {
+    ...actual,
+    canRequestContact: () => true,
+    requestContact: vi.fn(async () => '+15550000001'),
+  };
+});
 
 const sampleProduct = {
   productId: '00000000-0000-0000-0000-000000000101',
@@ -90,5 +129,331 @@ describe('P4b storefront cart logic and idempotency key lifecycle', () => {
     await user.click(screen.getByRole('button', { name: 'Clear' }));
     expect(screen.getByTestId('count')).toHaveTextContent('0');
     expect(window.sessionStorage.getItem('telegram-crm:cart:noor-gallery')).toBeNull();
+  });
+});
+
+/* ------------------------------------------------------------------------- *
+ * Staged checkout page (Wave 2B)
+ * ------------------------------------------------------------------------- */
+
+const browserTelegramEnv = {
+  inTelegram: false,
+  initDataRaw: null,
+  startParam: null,
+  colorScheme: 'dark' as const,
+  userLanguageCode: null,
+};
+
+const shop = {
+  id: '11111111-1111-1111-1111-111111111111',
+  slug: 'demo-shop',
+  name: 'فروشگاه نمایشی',
+  defaultLanguage: 'fa',
+  currency: 'IRT',
+  logoUrl: null,
+  defaultProductImageUrl: null,
+  requireOrderApproval: false,
+  enableCardToCard: true,
+  enablePayOnDelivery: true,
+  cardNumber: '6037991122334455',
+  cardHolderName: 'سارا محمدی',
+  bankName: 'بانک ملی',
+  paymentExpiryMinutes: 60,
+  miniAppUrl: null,
+};
+
+const sharedPhone = '+15550000001';
+
+const shippingMethods = [
+  {
+    id: 'ship-1',
+    name: 'پست پیشتاز',
+    description: null,
+    price: 50000,
+    freeAboveAmount: 200000,
+    isPayAtDestination: false,
+    estimatedDaysText: '۲ تا ۴ روز کاری',
+    sortOrder: 0,
+    isActive: true,
+  },
+];
+
+const addresses = [
+  {
+    id: 'addr-1',
+    title: 'خانه',
+    recipientName: 'سارا محمدی',
+    phone: sharedPhone,
+    province: 'تهران',
+    city: 'تهران',
+    addressLine: 'خیابان ولیعصر، پلاک ۱۲',
+    plaque: '12',
+    unit: null,
+    postalCode: '1234567890',
+    isDefault: true,
+  },
+];
+
+const cartLine = {
+  productId: '00000000-0000-0000-0000-000000000101',
+  name: 'قهوه اسپرسو',
+  nameEn: null,
+  unitPrice: 120000,
+  stock: 10,
+  imageUrl: null,
+  quantity: 1,
+};
+
+const getMock = vi.mocked(apiClient.GET);
+const postMock = vi.mocked(apiClient.POST);
+const requestContactMock = vi.mocked(requestContact);
+
+function LayoutStub() {
+  return <Outlet context={shop} />;
+}
+
+function signIn() {
+  setSession({
+    accessToken: 'test-access-token',
+    expiresAt: new Date(Date.now() + 3_600_000).toISOString(),
+    user: {
+      id: '22222222-2222-2222-2222-222222222222',
+      telegramUserId: 777,
+      username: null,
+      firstName: 'سارا',
+      lastName: null,
+      languageCode: 'fa',
+    },
+    tenants: [],
+    activeTenant: null,
+  });
+}
+
+function seedCart(items = [cartLine]) {
+  window.sessionStorage.setItem(
+    'telegram-crm:cart:demo-shop',
+    JSON.stringify({ items, idempotencyKey: 'ord-test-key' }),
+  );
+}
+
+function renderCart() {
+  return render(
+    <AppProviders telegram={browserTelegramEnv}>
+      <MemoryRouter initialEntries={['/s/demo-shop/cart']}>
+        <StorefrontCartProvider shopSlug="demo-shop">
+          <Routes>
+            <Route path="/s/:shopSlug" element={<LayoutStub />}>
+              <Route path="cart" element={<StorefrontCartPage />} />
+              <Route path="orders/:orderId" element={<p>order-detail-stub</p>} />
+            </Route>
+          </Routes>
+        </StorefrontCartProvider>
+      </MemoryRouter>
+    </AppProviders>,
+  );
+}
+
+describe('StorefrontCartPage staged checkout (v0.2.5 Wave 2B)', () => {
+  beforeEach(() => {
+    setAppLanguage('fa');
+    clearSession();
+    getMock.mockReset();
+    postMock.mockReset();
+    requestContactMock.mockClear();
+
+    getMock.mockImplementation(async (path) => {
+      if (path === '/api/v1/storefront/{shopSlug}/shipping-methods') {
+        return { data: shippingMethods, response: new Response() } as never;
+      }
+      if (path === '/api/v1/storefront/{shopSlug}/addresses') {
+        return { data: addresses, response: new Response() } as never;
+      }
+      return { data: null, response: new Response() } as never;
+    });
+
+    postMock.mockImplementation(async (path, init) => {
+      if (path === '/api/v1/storefront/{shopSlug}/cart/validate') {
+        const body = (
+          init as {
+            body: { items: { productId: string; quantity: number }[]; shippingMethodId: string };
+          }
+        ).body;
+        const subtotalAmount = body.items.reduce((sum, item) => sum + 120000 * item.quantity, 0);
+        const shippingAmount = subtotalAmount >= 200000 ? 0 : 50000;
+        return {
+          data: {
+            isValid: true,
+            items: body.items.map((item) => ({
+              productId: item.productId,
+              unitPrice: 120000,
+              availableStock: 10,
+              isAvailable: true,
+              issue: null,
+            })),
+            subtotalAmount,
+            shippingAmount,
+            totalAmount: subtotalAmount + shippingAmount,
+            isShippingPayAtDestination: false,
+          },
+          response: new Response(),
+        } as never;
+      }
+      if (path === '/api/v1/storefront/{shopSlug}/orders') {
+        return {
+          data: { id: 'order-1', orderNumber: 1001, status: 'Pending' },
+          response: new Response(),
+        } as never;
+      }
+      return { data: null, response: new Response() } as never;
+    });
+  });
+
+  it('renders the four checkout steps in order, starting with the delivery address', async () => {
+    signIn();
+    seedCart();
+    renderCart();
+
+    const steps = await screen.findByRole('list', { name: 'مراحل تکمیل سفارش' });
+    const headings = within(steps)
+      .getAllByRole('heading', { level: 2 })
+      .map((heading) => heading.textContent);
+
+    expect(headings).toEqual(['آدرس تحویل', 'شماره تماس', 'روش ارسال', 'روش پرداخت']);
+
+    const items = within(steps).getAllByRole('listitem');
+    expect(items[0]).toHaveAttribute('data-step', '1');
+
+    // The saved default address is auto-selected, so step 1 completes and step 2 is next.
+    await waitFor(() => {
+      expect(items[0]).toHaveAttribute('data-step-state', 'done');
+    });
+    expect(items[1]).toHaveAttribute('data-step-state', 'current');
+  });
+
+  it('keeps requestContact as the bold primary action of the contact step', async () => {
+    const user = userEvent.setup();
+    signIn();
+    seedCart();
+    renderCart();
+
+    const steps = await screen.findByRole('list', { name: 'مراحل تکمیل سفارش' });
+    const contactStep = within(steps)
+      .getAllByRole('listitem')
+      .find((item) => item.getAttribute('data-step') === '2') as HTMLElement;
+    expect(contactStep).toBeDefined();
+
+    const shareButton = within(contactStep).getByRole('button', { name: 'شماره من' });
+    expect(shareButton.className).toContain('bg-primary');
+
+    await user.click(shareButton);
+
+    expect(requestContactMock).toHaveBeenCalledTimes(1);
+    expect(within(contactStep).getByLabelText('شماره تماس (اختیاری)')).toHaveValue(sharedPhone);
+    await waitFor(() => {
+      expect(contactStep).toHaveAttribute('data-step-state', 'done');
+    });
+  });
+
+  it('shows the free-shipping threshold hint only while the subtotal is below it', async () => {
+    const user = userEvent.setup();
+    signIn();
+    seedCart();
+    renderCart();
+
+    expect(await screen.findByText(/ارسال رایگان برای خرید بالای/)).toBeInTheDocument();
+    expect(screen.queryByText('شامل ارسال رایگان شد!')).toBeNull();
+
+    await user.click(screen.getByRole('button', { name: 'افزایش تعداد' }));
+
+    await waitFor(() => {
+      expect(screen.getByText('شامل ارسال رایگان شد!')).toBeInTheDocument();
+    });
+    expect(screen.queryByText(/ارسال رایگان برای خرید بالای/)).toBeNull();
+    // 2 × 120 000 = 240 000 ⇒ free shipping ⇒ the total equals the subtotal.
+    expect(
+      screen.getAllByText(formatMoney(240000, shop.currency, 'fa')).length,
+    ).toBeGreaterThanOrEqual(1);
+  });
+
+  it('formats every total with formatMoney and never a raw number', async () => {
+    signIn();
+    seedCart();
+    renderCart();
+
+    await screen.findByRole('heading', { name: 'خلاصه پرداخت' });
+    // The shipping method must be resolved, otherwise the fee preview is 0.
+    await screen.findByText('پست پیشتاز');
+
+    // 1 × 120 000 + 50 000 shipping = 170 000, rendered by the formatter only.
+    expect(
+      screen.getAllByText(formatMoney(170000, shop.currency, 'fa')).length,
+    ).toBeGreaterThanOrEqual(1);
+    expect(screen.queryByText('170000')).toBeNull();
+    expect(screen.queryByText('120000')).toBeNull();
+  });
+
+  it('hides the sticky action bar while a sheet is open (O-9)', async () => {
+    const user = userEvent.setup();
+    signIn();
+    seedCart();
+    renderCart();
+
+    const steps = await screen.findByRole('list', { name: 'مراحل تکمیل سفارش' });
+    expect(screen.getByRole('button', { name: 'ثبت نهایی سفارش' })).toBeInTheDocument();
+
+    const addressStep = within(steps)
+      .getAllByRole('listitem')
+      .find((item) => item.getAttribute('data-step') === '1') as HTMLElement;
+    await user.click(within(addressStep).getByRole('button', { name: 'افزودن آدرس جدید' }));
+
+    expect(await screen.findByRole('dialog')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'ثبت نهایی سفارش' })).toBeNull();
+
+    const closeButtons = screen.getAllByRole('button', { name: 'بستن' });
+    await user.click(closeButtons[0] as HTMLElement);
+
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: 'ثبت نهایی سفارش' })).toBeInTheDocument();
+    });
+  });
+
+  it('places the order with the unchanged payload, the Idempotency-Key header and no localStorage', async () => {
+    const user = userEvent.setup();
+    signIn();
+    seedCart();
+    renderCart();
+
+    const steps = await screen.findByRole('list', { name: 'مراحل تکمیل سفارش' });
+    const contactStep = within(steps)
+      .getAllByRole('listitem')
+      .find((item) => item.getAttribute('data-step') === '2') as HTMLElement;
+
+    await user.click(within(contactStep).getByRole('button', { name: 'شماره من' }));
+
+    await user.click(screen.getByRole('button', { name: 'ثبت نهایی سفارش' }));
+
+    await waitFor(() => {
+      expect(postMock).toHaveBeenCalledWith(
+        '/api/v1/storefront/{shopSlug}/orders',
+        expect.objectContaining({
+          params: {
+            path: { shopSlug: 'demo-shop' },
+            header: { 'Idempotency-Key': 'ord-test-key' },
+          },
+          body: {
+            items: [{ productId: cartLine.productId, quantity: 1 }],
+            note: null,
+            phone: sharedPhone,
+            addressId: 'addr-1',
+            shippingMethodId: 'ship-1',
+            paymentMethod: 'CardToCard',
+          },
+        }),
+      );
+    });
+
+    expect(await screen.findByText('order-detail-stub')).toBeInTheDocument();
+    expect(window.localStorage.length).toBe(0);
+    expect(window.sessionStorage.getItem('telegram-crm:cart:demo-shop')).toBeNull();
   });
 });

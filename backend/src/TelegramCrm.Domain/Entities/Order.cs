@@ -35,6 +35,13 @@ public class Order : Entity, ITenantOwned
 
     public decimal TotalAmount { get; set; }
 
+    /// <summary>
+    /// Currency snapshot of the owning shop taken at order creation (ADR-0002 §3.1). It is
+    /// written exactly once, on insert, and never rewritten — so a later shop currency change
+    /// cannot silently re-label historical amounts.
+    /// </summary>
+    public string Currency { get; set; } = "IRT";
+
     public Guid? ShippingMethodId { get; set; }
 
     public string? ShippingMethodNameSnapshot { get; set; }

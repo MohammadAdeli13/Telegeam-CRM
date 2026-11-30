@@ -221,6 +221,11 @@ namespace TelegramCrm.Infrastructure.Persistence.Migrations
                     b.Property<DateTimeOffset>("CreatedAt")
                         .HasColumnType("timestamp with time zone");
 
+                    b.Property<string>("Currency")
+                        .IsRequired()
+                        .HasMaxLength(3)
+                        .HasColumnType("character varying(3)");
+
                     b.Property<Guid>("CustomerId")
                         .HasColumnType("uuid");
 
@@ -367,6 +372,8 @@ namespace TelegramCrm.Infrastructure.Persistence.Migrations
 
                     b.ToTable("Orders", null, t =>
                         {
+                            t.HasCheckConstraint("CK_Orders_Currency", "\"Currency\" IN ('IRT','IRR','USD','EUR')");
+
                             t.HasCheckConstraint("CK_Orders_PaymentMethod", "\"PaymentMethod\" IN ('None','PayOnDelivery','CardToCard')");
 
                             t.HasCheckConstraint("CK_Orders_PaymentStatus", "\"PaymentStatus\" IN ('NotRequired','AwaitingReceipt','ReceiptSubmitted','Verified','Rejected')");

@@ -1,11 +1,13 @@
 import { zodResolver } from '@hookform/resolvers/zod';
-import { ArrowLeft, ArrowRight, Store } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { ArrowLeft, ArrowRight, ChevronDown, Store } from 'lucide-react';
+import { useEffect, useId, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { useTranslation } from 'react-i18next';
 import { Link, useNavigate } from 'react-router';
 import { z } from 'zod';
+import { buildOpenInTelegramUrl } from '@/app/tma-entry';
 import { apiClient, extractProblemCode, extractProblemMessage } from '@/shared/api/client';
+import { cn } from '@/shared/lib/cn';
 import { getDirection, normalizeLanguage } from '@/shared/lib/i18n';
 import { pushTelegramBackButton, triggerHaptic } from '@/shared/lib/telegram';
 import { Button } from '@/shared/ui/button';
@@ -34,6 +36,10 @@ export function OnboardingPage() {
   const navigate = useNavigate();
   const { session, refreshSessionAfterShopCreated } = useAuth();
   const [serverError, setServerError] = useState<string | null>(null);
+  // ADR-0004 §3.8 — default language and currency are secondary; collapsed by default and never persisted.
+  const [advancedOpen, setAdvancedOpen] = useState(false);
+  const advancedToggleId = useId();
+  const advancedId = useId();
 
   const lang = normalizeLanguage(i18n.language);
   const BackIcon = getDirection(lang) === 'rtl' ? ArrowRight : ArrowLeft;
@@ -64,6 +70,9 @@ export function OnboardingPage() {
   });
 
   const slugPreview = watch('slug')?.trim().toLowerCase() || 'noor-gallery';
+  // Native Mini App address (ADR-0003 §3.2): the only shop link that works —
+  // browsers cannot open `/s/...` under TMA-only enforcement.
+  const shopLinkPreview = buildOpenInTelegramUrl(slugPreview);
 
   const onSubmit = async (values: OnboardingValues) => {
     setServerError(null);
@@ -126,6 +135,9 @@ export function OnboardingPage() {
               <Label htmlFor="shop-name">{t('onboarding.nameLabel')}</Label>
               <Input
                 id="shop-name"
+                type="text"
+                inputMode="text"
+                autoComplete="off"
                 placeholder={t('onboarding.namePlaceholder')}
                 aria-invalid={Boolean(errors.name)}
                 aria-describedby={errors.name ? 'shop-name-error' : undefined}
@@ -143,6 +155,11 @@ export function OnboardingPage() {
               <Input
                 id="shop-slug"
                 dir="ltr"
+                type="text"
+                inputMode="text"
+                autoComplete="off"
+                autoCapitalize="none"
+                spellCheck={false}
                 placeholder={t('onboarding.slugPlaceholder')}
                 aria-invalid={Boolean(errors.slug)}
                 aria-describedby="shop-slug-helper"
@@ -154,28 +171,60 @@ export function OnboardingPage() {
               >
                 {errors.slug ? t('onboarding.validationSlug') : t('onboarding.slugHelper')}
               </p>
-              <p className="truncate text-xs text-primary/90" dir="ltr">
-                {`${window.location.origin}/s/${slugPreview}`}
+              <p className="text-xs text-muted-foreground">{t('onboarding.slugPreviewHint')}</p>
+              <p
+                className="truncate text-xs text-primary/90"
+                dir="ltr"
+                aria-live="polite"
+                aria-atomic="true"
+              >
+                {shopLinkPreview}
               </p>
             </div>
 
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-              <div className="space-y-1.5">
-                <Label htmlFor="shop-lang">{t('onboarding.languageLabel')}</Label>
-                <Select id="shop-lang" {...register('defaultLanguage')}>
-                  <option value="fa">{t('app.persian')}</option>
-                  <option value="en">{t('app.english')}</option>
-                </Select>
-              </div>
+            {/* ADR-0004 §3.8 — default language and currency: collapsed by default, never persisted. */}
+            <div className="rounded-lg border border-border">
+              <button
+                type="button"
+                id={advancedToggleId}
+                aria-expanded={advancedOpen}
+                aria-controls={advancedId}
+                onClick={() => setAdvancedOpen((current) => !current)}
+                className="flex min-h-11 w-full cursor-pointer items-center justify-between gap-2 px-3 text-start text-xs font-medium text-foreground"
+              >
+                <span>{t('merchant.catalog.advancedToggle')}</span>
+                <ChevronDown
+                  className={cn('size-4 shrink-0 transition-transform', advancedOpen && 'rotate-180')}
+                  aria-hidden="true"
+                />
+              </button>
 
-              <div className="space-y-1.5">
-                <Label htmlFor="shop-currency">{t('onboarding.currencyLabel')}</Label>
-                <Select id="shop-currency" {...register('currency')}>
-                  <option value="IRT">{t('currencies.IRT')}</option>
-                  <option value="IRR">{t('currencies.IRR')}</option>
-                  <option value="USD">{t('currencies.USD')}</option>
-                  <option value="EUR">{t('currencies.EUR')}</option>
-                </Select>
+              <div
+                id={advancedId}
+                role="region"
+                aria-labelledby={advancedToggleId}
+                hidden={!advancedOpen}
+                className="space-y-3 border-t border-border px-3 py-3"
+              >
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  <div className="space-y-1.5">
+                    <Label htmlFor="shop-lang">{t('onboarding.languageLabel')}</Label>
+                    <Select id="shop-lang" {...register('defaultLanguage')}>
+                      <option value="fa">{t('app.persian')}</option>
+                      <option value="en">{t('app.english')}</option>
+                    </Select>
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <Label htmlFor="shop-currency">{t('onboarding.currencyLabel')}</Label>
+                    <Select id="shop-currency" {...register('currency')}>
+                      <option value="IRT">{t('currencies.IRT')}</option>
+                      <option value="IRR">{t('currencies.IRR')}</option>
+                      <option value="USD">{t('currencies.USD')}</option>
+                      <option value="EUR">{t('currencies.EUR')}</option>
+                    </Select>
+                  </div>
+                </div>
               </div>
             </div>
 

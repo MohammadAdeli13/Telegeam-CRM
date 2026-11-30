@@ -25,16 +25,6 @@ export function getNextOrderStatuses(currentStatus: string): readonly OrderStatu
   return [];
 }
 
-export function slugifyCategoryName(input: string): string {
-  return input
-    .trim()
-    .toLowerCase()
-    .replace(/[^a-z0-9-]+/g, '-')
-    .replace(/-{2,}/g, '-')
-    .replace(/^-|-$/g, '')
-    .slice(0, 40);
-}
-
 export function isValidJsonText(raw: string): boolean {
   if (!raw.trim()) {
     return false;

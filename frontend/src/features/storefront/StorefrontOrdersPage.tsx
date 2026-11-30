@@ -2,7 +2,7 @@ import { useQuery } from '@tanstack/react-query';
 import { Eye, RefreshCw, ShoppingBag, Truck } from 'lucide-react';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Link, useOutletContext, useParams } from 'react-router';
+import { Link, useParams } from 'react-router';
 import { useAuth } from '@/features/auth/auth-context';
 import { apiClient } from '@/shared/api/client';
 import { formatDate, formatMoney, formatOrderCode, toNumber } from '@/shared/lib/format';
@@ -13,14 +13,10 @@ import { Pagination } from '@/shared/ui/pagination';
 import { PaymentStatusBadge } from '@/shared/ui/payment-badge';
 import { EmptyState, ErrorState, LoadingState } from '@/shared/ui/state-views';
 import { OrderStatusBadge } from '@/shared/ui/status-badge';
-import type { components } from '@/types/api';
-
-type StorefrontShop = components['schemas']['StorefrontShopDto'];
 
 export function StorefrontOrdersPage() {
   const { t, i18n } = useTranslation();
   const { shopSlug = '' } = useParams();
-  const shop = useOutletContext<StorefrontShop>();
   const { status: authStatus } = useAuth();
   const [page, setPage] = useState(1);
 
@@ -98,7 +94,9 @@ export function StorefrontOrdersPage() {
                 <div className="min-w-0 space-y-1">
                   <div className="flex flex-wrap items-center gap-1.5">
                     <span className="tabular-nums text-sm font-bold text-foreground">
-                      #{formatOrderCode(order.id, order.orderNumber, lang)}
+                      {t('orders.orderCode', {
+                        code: formatOrderCode(order.id, order.orderNumber, lang),
+                      })}
                     </span>
                     <OrderStatusBadge status={order.status} />
                     <PaymentStatusBadge status={order.paymentStatus} />
@@ -119,7 +117,7 @@ export function StorefrontOrdersPage() {
 
                 <div className="flex items-center gap-3">
                   <span className="tabular-nums text-sm font-bold text-primary">
-                    {formatMoney(order.totalAmount, shop.currency, lang)}
+                    {formatMoney(order.totalAmount, order.currency, lang)}
                   </span>
                   <Button asChild variant="outline" size="sm">
                     <Link to={`/s/${shopSlug}/orders/${order.id}`}>
