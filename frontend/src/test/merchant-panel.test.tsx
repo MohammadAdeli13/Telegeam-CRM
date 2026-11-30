@@ -5,7 +5,6 @@ import {
   isValidJsonText,
   parseSettingDisplayValue,
   serializeSettingValue,
-  slugifyCategoryName,
 } from '@/features/merchant/merchant-state';
 import '@/shared/lib/i18n';
 import { setAppLanguage } from '@/shared/lib/i18n';
@@ -38,10 +37,6 @@ describe('merchant state machine and settings helpers', () => {
     expect(serializeSettingValue('plain text', { preserveStructuredJson: true })).toBe(
       '"plain text"',
     );
-  });
-
-  it('slugifies category names cleanly', () => {
-    expect(slugifyCategoryName('  Hot Coffee & Tea!  ')).toBe('hot-coffee-tea');
   });
 
   it('renders localized OrderStatusBadge in both FA and EN', () => {

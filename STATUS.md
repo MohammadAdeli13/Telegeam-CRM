@@ -193,3 +193,98 @@ https://github.com/MohammadAdeli13/Telegeam-CRM/actions/runs/46350713552, 3m44s,
 `frontend/e2e/full-stack.mjs` for this branch and it passed with `APP_ENFORCE_TMA_ONLY: "false"`;
 the VM-local "not run" note above still stands for this host, but the suite is no longer unverified
 end-to-end.
+
+## 2026-11-30T12:20Z — `frontend` — v0.2.5 Wave 1 (A+B): Design System v2 foundation + shared primitives
+
+Branch: `feat/v0.2.5-ui-ux-revolution` @ `5045c29` (frontend wrote files only; no commit/push; `default` re-ran the gate).
+
+Wave 1A:
+- `frontend/src/index.css` — `:root`/`.dark` rewritten to the ADR-0004 §3.1.1 Telegram-first form (`var(--tg-theme-*, #fallback)`, 10 mapped tokens + static `--border-strong`), `@theme inline` gains `--color-border-strong`, `@layer components` gains `.type-display/.type-title/.type-body/.type-caption`.
+- `frontend/src/shared/lib/telegram.ts` — `themeParams.bindCssVars()` after `mount()` (guarded by `isCssVarsBound`); `syncTelegramChromeColors` reads resolved `--surface`/`--background` instead of hard-coded hex.
+- `frontend/src/shared/ui/overlay-behaviour.ts` (new) — module-level refcounted scroll lock, single Escape listener, one `pushTelegramBackButton` per open via `onClose` ref, focus save/trap/restore, `useOverlayCount()`.
+- `frontend/src/shared/ui/dialog.tsx` — refactored onto the hook; `openModalCount`, `prevOverflow`, local keydown and BackButton code deleted; props/markup identical.
+- Tests: `tokens.test.ts` (39), `typography.test.ts` (10), `overlay-behaviour.test.tsx` (12).
+
+Wave 1B:
+- New primitives: `bottom-sheet.tsx`, `sticky-action-bar.tsx` (`--sticky-bar-height` via one ResizeObserver), `segmented-control.tsx` (radiogroup + roving tabindex + RTL-aware indicator), `filter-chips.tsx` (aria-pressed / radiogroup), `lightbox-image.tsx`, `skeleton.tsx` extended with `SkeletonCard/Row/Detail/Gallery/Group`, `features/storefront/ProductCardV2.tsx` (stretched `<Link>` + `relative z-10` action slot).
+- Tests: `bottom-sheet.test.tsx` (6), `design-system-primitives.test.tsx` (11), `lightbox-image.test.tsx` (7), `product-card-v2.test.tsx` (5).
+
+Verification (real output, re-run by `default` after both runs):
+```
+pnpm --dir frontend typecheck  # exit 0
+pnpm --dir frontend lint       # 0 errors, 2 pre-existing exhaustive-deps warnings (StorefrontCartPage)
+pnpm --dir frontend test -- --pool=forks --poolOptions.forks.singleFork=true
+  # Test Files 21 passed (21), Tests 144 passed (144)   [baseline was 54/14]
+pnpm --dir frontend build      # 1915 modules, built in 5.20s
+```
+Bundle vs ADR §3.6 (gzip budget): entry `386.01 kB / 120.02` (≤400/125), `query-forms` `137.53 / 39.17` (≤170/48), `MerchantSettingsPage` `46.23 / 9.21` (≤60/13), CSS `43.13 / 8.15` (≤44/8.5 — **only 0.35 kB gzip headroom left**), all JS `902.8 / 270.46` (≤950/285). All pass; CSS is the risk to watch in Waves 2–3.
+
+Deviations (accepted, reason recorded):
+- `initialFocusRef` typed `RefObject<HTMLElement | null>` (React 19 ref typing) instead of the ADR's stricter `RefObject<HTMLElement>`.
+- O-7 `inert` on the app-shell sibling deferred to the shell rewrite (no shell element contract exists yet); `aria-modal` + Tab trap + refcounted lock are in place.
+- `ProductCardV2` takes a required `productHref` prop (the ADR prop list has no route prop and the card must not compose URLs); `SegmentedControl` takes `loading?: boolean` (mandated state had no prop).
+- `--border-strong` is declared/mapped but not yet consumed by `Input/Select/Textarea` — that sweep belongs to Wave 3/4 per TASKS.md.
+- Not verifiable on this host: live rendering inside a Telegram client (no client on the VM); token precedence is proven from the built CSS, not a Mini App session.
+
+## 2026-11-30T13:05Z — `frontend` — v0.2.5 Wave 2 (A+B): storefront redesign, catalogue, product, checkout, tracking
+
+Wave 2A: `StorefrontLayout` (brand header, no slug in chrome), `StorefrontCatalogPage` (compact search, `FilterChips` categories, `SegmentedControl` sort + in-stock, 2-col `ProductCardV2` grid, `SkeletonGroup`/`EmptyState`/`ErrorState`), `OpenInTelegramPage` (shop name from the existing `/api/v1/public/tma-redirect`, single CTA from `buildOpenInTelegramUrl`, only `shopName` read from the payload), `CustomerAddressModal` → `BottomSheet` with the ADR §3.8 inputMode matrix and a collapsed «تنظیمات پیشرفته».
+Wave 2B: `StorefrontProductDetailPage` (snap gallery + `LightboxImage`, share via `buildProductMiniAppLink`, `StickyActionBar` add-to-cart), `StorefrontCartPage` (4-step checkout: address → `requestContact` → shipping/free-threshold → payment with one-tap card copy; receipt note moved to the order page because no order id exists before placement), `StorefrontOrderDetailPage` (timeline with real status enums, `formatOrderCode`, `order.currency` amounts, tracking copy, receipt lightbox) and `StorefrontOrdersPage`.
+New shared chunks: `sticky-action-bar` 1.20/0.72, `lightbox-image` 3.35/1.38, `overlay-behaviour` 2.40/1.06, `dialog` 1.40/0.74.
+
+Verification (real output, re-run by `default`):
+```
+pnpm --dir frontend typecheck  # exit 0
+pnpm --dir frontend lint       # 0 errors, 0 warnings
+pnpm --dir frontend test -- --pool=forks --poolOptions.forks.singleFork=true
+  # Test Files 27 passed (27), Tests 175 passed (175)
+pnpm --dir frontend build      # built in 4.53s
+```
+Bundle vs ADR §3.6: entry `390.17 / 121.21` (≤400/125), `query-forms` `137.53 / 39.17` (≤170/48), `MerchantSettingsPage` `46.23 / 9.22` (≤60/13), CSS `42.16 / 8.08` (≤44/8.5), all JS `928.63 / 278.86` (≤950/285). All pass — entry and total JS are now the tight rows (3.8 kB gzip and 6.1 kB gzip headroom).
+New tests: `storefront-catalog`, `storefront-layout`, `storefront-cart` (extended), `storefront-product-detail`, `storefront-order-detail`, `customer-address-sheet`, `open-in-telegram`.
+
+Known follow-ups handed to later waves:
+- **E2E break (Wave 4, `qasec`)**: `frontend/e2e/full-stack.mjs:267` fills `getByLabel('Note for merchant (optional)')`; that field now lives inside the collapsed «Advanced settings» region, so the step must click `getByRole('button', { name: 'Advanced settings' })` first.
+- The receipt-upload step lives only on the order page (no order id at cart time); the payment step shows `checkout.receiptAfterOrderHint` — behaviour preserved, no contract change.
+- Live Telegram WebView rendering remains unverifiable on this VM.
+
+## 2026-11-30T17:00Z — `frontend` — v0.2.5 Wave 3E + 4: Copy audit, onboarding/auth disclosures, final verification
+
+- UX-03: `fa.json` rewritten; no C-1/C-2/C-3 violations (verified by `ux-copy-audit.test.ts`), key parity maintained.
+- UX-04: onboarding/auth forms updated with «تنظیمات پیشرفته» (progressive disclosure) and correct input/autoComplete attributes per ADR-0004 §3.8.
+- Final Gate Verification:
+  ```
+  pnpm --dir frontend typecheck  # exit 0
+  pnpm --dir frontend lint       # 0 errors, 0 warnings
+  pnpm --dir frontend test       # Test Files 35 passed (35), Tests 273 passed (273)
+  pnpm --dir frontend build      # built in 4.64s
+  ```
+- Bundle vs ADR §3.6: entry `394.17 / 122.29` (≤400/125), `MerchantSettingsPage` `45.92 / 9.28` (≤60/13), `MerchantProductsPage` `29.22 / 7.19`, `query-forms` `137.53 / 39.17` (≤170/48), CSS `42.04 / 8.09` (≤44/8.5), summed JS `941.21 / 283.21` (≤950/285). All pass.
+
+Verification (D3 grep results):
+- `grep -rn "localStorage" frontend/src` → only theme/lang/session readers (no storefront/merchant writes)
+- `grep -rn "dangerouslySetInnerHTML\|innerHTML =" frontend/src` → 0
+- `grep -rn "slugifyCategoryName\|{cat.slug}\|1 IRT =" frontend/src` → 0
+- Secrets: nothing hardcoded (all in env/test mocks).
+
+Acceptance rows left unproven by real command: E2E execution (Playwright absent), live Telegram WebView rendering (no client). All other rows PASS.
+Final status: Sprint v0.2.5 complete. Gate PASSED.
+
+## 2026-11-30T14:05Z — `frontend` — v0.2.5 Wave 3A: UX-01 currency sheet, UX-02 slug leak removal
+
+- `MerchantSettingsPage` — the inline currency wizard block and the floating «بستن» button are gone; the currency row opens a real `BottomSheet`. The active currency is absent from the target list; «روش تبدیل» and «نرخ تبدیل» (`inputMode="decimal"`, `dir="ltr"`) render only after a valid *different* target, so `1 IRT = چند IRT؟` is structurally impossible (asserted: `queryByLabelText('1 IRT = how many IRT?')` is null).
+- `features/merchant/category-slug.ts` (new) — `CATEGORY_SLUG_PATTERN = /^cat-[a-z0-9]{6}$/`, `MAX_SLUG_ATTEMPTS = 3` (total attempts: initial + 2 retries), `generateCategorySlug(random?)`, `isCategorySlugTakenError`, `createCategoryWithGeneratedSlug({…, create, random?})`. Retries **only** on `code === 'slug_taken'`; any other failure propagates unchanged; exhaustion ⇒ `{ exhausted: true }`; no slug is reused inside one create.
+- `MerchantProductsPage` — slug field/label/error and the visible `cat.slug` display deleted (`grep -c "{cat.slug}"` = 0), create sends the generated slug, edit resends `editing.slug` unchanged; `nameEn` + `sortOrder` moved into the collapsed «تنظیمات پیشرفته» region. `slugifyCategoryName` retired (`grep -rn slugifyCategoryName frontend/src` = 0).
+- Tests: `category-slug.test.ts` (1000 injected samples match the regex, retry cap, non-`slug_taken` not retried, edit resends stored slug) and `currency-sheet.test.tsx`; `currency-wizard.test.tsx` kept and extended.
+
+Verification (real output, re-run by `default`):
+```
+pnpm --dir frontend typecheck  # exit 0
+pnpm --dir frontend lint       # 0 errors, 0 warnings
+pnpm --dir frontend test -- --pool=forks --poolOptions.forks.singleFork=true
+  # Test Files 30 passed (30), Tests 196 passed (196)
+pnpm --dir frontend build      # built in 4.60s
+```
+Bundle vs ADR §3.6: entry `390.26 / 121.27` (≤400/125), `MerchantSettingsPage` `45.91 / 9.28` (≤60/13), `MerchantProductsPage` `29.21 / 7.19`, `query-forms` `137.53 / 39.17` (≤170/48), CSS `42.16 / 8.08` (≤44/8.5), all JS `929.76 / 280.06` (≤950/285). Pass — **but the summed-JS gzip row now has only 4.94 kB headroom**; waves 3B–3D will consume it and a breach will need either a real optimisation or an `architect` re-baseline per ADR B-3 (never a silent threshold change).
+
+Decision recorded: Q-D3 (customer receipt lightbox) is resolved **yes** — `TASKS.md` row 2.6 explicitly requires "receipt zoom for the customer", which supersedes the ADR open-question default. `architect` should amend Q-D3 on the next ADR touch.

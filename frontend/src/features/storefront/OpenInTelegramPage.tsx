@@ -1,11 +1,19 @@
-import { AlertTriangle, LogIn, Send, Store } from 'lucide-react';
 import { useQuery } from '@tanstack/react-query';
+import { AlertTriangle, LogIn, Send, Store } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { buildOpenInTelegramUrl, readShopSlugFromPath } from '@/app/tma-entry';
 import { apiClient } from '@/shared/api/client';
-import { Card } from '@/shared/ui/card';
 import { Button } from '@/shared/ui/button';
 
+/**
+ * Brand-led browser entry (TASKS v0.2.5 row 2.7; ADR-0003 §3.8 unchanged).
+ *
+ * The visitor landed outside the Telegram WebView, so nothing from the storefront
+ * tree is mounted. The shop name comes from the existing public redirect lookup
+ * (it is the only field read from the response — no payload object is rendered),
+ * and the single primary CTA is built by `buildOpenInTelegramUrl`, which preserves
+ * the `startapp=shop_<slug>` parameter. The link is never composed here.
+ */
 export function OpenInTelegramPage({
   pathname,
   onRecheck,
@@ -34,46 +42,38 @@ export function OpenInTelegramPage({
   const openUrl = buildOpenInTelegramUrl(shopSlug);
 
   return (
-    <div className="mx-auto flex min-h-dvh w-full max-w-lg flex-col justify-center gap-4 px-4 py-8">
-      <header className="flex items-center gap-2.5">
-        <div className="flex size-11 shrink-0 items-center justify-center rounded-xl bg-primary/15 text-primary">
-          <Store className="size-5" aria-hidden="true" />
+    <div className="mx-auto flex min-h-dvh w-full max-w-lg flex-col justify-center gap-6 px-4 py-8">
+      <header className="space-y-2">
+        <div className="flex items-center gap-2.5">
+          <span className="flex size-11 shrink-0 items-center justify-center rounded-xl bg-primary/15 text-primary">
+            <Store className="size-5" aria-hidden="true" />
+          </span>
+          <p className="type-caption text-muted-foreground">{t('app.name')}</p>
         </div>
-        <div className="min-w-0">
-          <h1 className="truncate text-base font-bold text-foreground">{t('app.name')}</h1>
-          <p className="truncate text-xs text-muted-foreground">{t('app.tagline')}</p>
-        </div>
+
+        <h1 className="type-display text-foreground">{shopName ?? t('app.name')}</h1>
+        <h2 className="type-title text-foreground">{t('openInTelegram.title')}</h2>
+        <p className="type-body text-muted-foreground">{t('openInTelegram.desc')}</p>
       </header>
 
-      <Card className="space-y-4">
-        <div className="space-y-1.5">
-          <h2 className="text-base font-semibold text-foreground">{t('openInTelegram.title')}</h2>
-          <p className="text-sm text-muted-foreground">{t('openInTelegram.desc')}</p>
-        </div>
-
-        {shopName ? (
-          <p className="rounded-lg border border-border bg-background px-3 py-2 text-xs text-foreground">
-            {t('openInTelegram.shopContext', { name: shopName })}
-          </p>
-        ) : null}
-
-        <Button asChild className="w-full">
+      <div className="space-y-3">
+        <Button asChild className="min-h-12 w-full text-base">
           <a href={openUrl} rel="noopener noreferrer">
-            <Send className="size-4" aria-hidden="true" />
+            <Send className="size-5" aria-hidden="true" />
             <span>{t('openInTelegram.button')}</span>
           </a>
         </Button>
 
-        <p className="flex items-start gap-2 text-xs text-muted-foreground">
+        <p className="type-caption flex items-start gap-2 text-muted-foreground">
           <AlertTriangle className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
           <span>{t('openInTelegram.hint')}</span>
         </p>
+      </div>
 
-        <Button type="button" variant="outline" className="w-full" onClick={onRecheck}>
-          <LogIn className="size-4" aria-hidden="true" />
-          <span>{t('openInTelegram.retry')}</span>
-        </Button>
-      </Card>
+      <Button type="button" variant="ghost" className="w-full" onClick={onRecheck}>
+        <LogIn className="size-4" aria-hidden="true" />
+        <span>{t('openInTelegram.retry')}</span>
+      </Button>
     </div>
   );
 }

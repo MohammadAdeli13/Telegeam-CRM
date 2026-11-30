@@ -1,11 +1,9 @@
 import { X } from 'lucide-react';
-import { useEffect, type ReactNode } from 'react';
+import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { cn } from '@/shared/lib/cn';
-import { pushTelegramBackButton } from '@/shared/lib/telegram';
 import { Button } from './button';
-
-let openModalCount = 0;
+import { useOverlayBehaviour } from './overlay-behaviour';
 
 export function ModalDialog({
   open,
@@ -23,33 +21,9 @@ export function ModalDialog({
   className?: string;
 }) {
   const { t } = useTranslation();
-
-  useEffect(() => {
-    if (!open) {
-      return;
-    }
-
-    openModalCount += 1;
-    const prevOverflow = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
-
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
-        onClose();
-      }
-    };
-    window.addEventListener('keydown', handleKeyDown);
-    const removeBackHandler = pushTelegramBackButton(onClose);
-
-    return () => {
-      window.removeEventListener('keydown', handleKeyDown);
-      removeBackHandler();
-      openModalCount = Math.max(0, openModalCount - 1);
-      if (openModalCount === 0) {
-        document.body.style.overflow = prevOverflow;
-      }
-    };
-  }, [open, onClose]);
+  // ADR-0004 §3.4 — scroll lock, Escape, BackButton and focus handling come from the
+  // single overlay arbiter; this component adds no keydown/scroll-lock/BackButton code.
+  const { containerRef } = useOverlayBehaviour({ open, onClose });
 
   if (!open) {
     return null;
@@ -57,6 +31,8 @@ export function ModalDialog({
 
   return (
     <div
+      ref={containerRef}
+      tabIndex={-1}
       className="fixed inset-0 z-50 flex items-end justify-center bg-black/55 p-0 backdrop-blur-xs sm:items-center sm:p-4"
       role="dialog"
       aria-modal="true"

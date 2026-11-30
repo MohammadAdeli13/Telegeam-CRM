@@ -139,6 +139,12 @@ export function initTelegramEnvironment(): TelegramEnvironment {
       if (themeParams.mount.isAvailable()) {
         themeParams.mount();
       }
+      // ADR-0004 D-1: bind Telegram theme params to `--tg-theme-*` CSS variables once.
+      // `bindCssVars()` keeps them in sync on `theme_changed` and only writes the
+      // parameters the client actually sent, so the CSS fallbacks still apply.
+      if (!themeParams.isCssVarsBound() && themeParams.bindCssVars.isAvailable()) {
+        themeParams.bindCssVars();
+      }
     } catch {
       // Non-fatal.
     }
@@ -331,12 +337,26 @@ export function syncTelegramBackButton(visible: boolean, onBack: () => void): ()
   return pushTelegramBackButton(onBack);
 }
 
+/**
+ * ADR-0004 §3.1.3 — syncs the Telegram chrome to the *resolved* semantic tokens so
+ * the WebView header/background never disagree with the page. The bridge accepts a
+ * hex colour only, hence the read; the fallbacks mirror §3.1.1 for the case where
+ * `getComputedStyle` cannot resolve the variable yet (e.g. first paint in jsdom).
+ */
 export function syncTelegramChromeColors(theme: 'dark' | 'light'): void {
   if (typeof window === 'undefined') {
     return;
   }
-  const headerHex = theme === 'dark' ? '#111827' : '#ffffff';
-  const bgHex = theme === 'dark' ? '#0b1120' : '#f8fafc';
+  const read = (name: string, fallback: string): string => {
+    try {
+      const value = getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+      return value || fallback;
+    } catch {
+      return fallback;
+    }
+  };
+  const headerHex = read('--surface', theme === 'dark' ? '#111827' : '#ffffff');
+  const bgHex = read('--background', theme === 'dark' ? '#0b1120' : '#f8fafc');
   try {
     window.Telegram?.WebApp?.setHeaderColor?.(headerHex);
     window.Telegram?.WebApp?.setBackgroundColor?.(bgHex);

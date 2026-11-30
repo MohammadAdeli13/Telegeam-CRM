@@ -32,6 +32,7 @@ import {
   triggerHaptic,
 } from '@/shared/lib/telegram';
 import { Badge } from '@/shared/ui/badge';
+import { BottomSheet } from '@/shared/ui/bottom-sheet';
 import { Button } from '@/shared/ui/button';
 import { Card, CardDescription, CardHeader, CardTitle } from '@/shared/ui/card';
 import { ConfirmDialog } from '@/shared/ui/confirm-dialog';
@@ -579,6 +580,7 @@ export function MerchantSettingsPage() {
                   type="button"
                   variant="outline"
                   size="sm"
+                  aria-haspopup="dialog"
                   onClick={() => setCurrencyWizardOpen(true)}
                 >
                   <ArrowLeftRight className="size-4" aria-hidden="true" />
@@ -673,32 +675,6 @@ export function MerchantSettingsPage() {
           </p>
         )}
       </Card>
-
-      {/* Currency change wizard (owner-only) */}
-      {currencyWizardOpen ? (
-        <div className="space-y-2">
-          <div className="flex justify-end">
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              onClick={() => setCurrencyWizardOpen(false)}
-            >
-              {t('common.close')}
-            </Button>
-          </div>
-          <CurrencyChangeWizard
-            currentCurrency={shopCurrency}
-            role={activeShop?.role ?? null}
-            onReloadShop={() => {
-              void shopQuery.refetch();
-            }}
-            onApplied={(nextCurrency) => {
-              updateActiveTenant({ currency: nextCurrency });
-            }}
-          />
-        </div>
-      ) : null}
 
       {/* Section 2: Branding (Logo & Default Product Image) */}
       <Card className="space-y-4">
@@ -1366,6 +1342,26 @@ export function MerchantSettingsPage() {
           onClose={() => setShippingModal({ open: false, editing: null })}
         />
       ) : null}
+
+      {/* UX-01 — the currency change flow opens as a BottomSheet (ADR-0004 §3.3.1) */}
+      <BottomSheet
+        open={currencyWizardOpen}
+        onClose={() => setCurrencyWizardOpen(false)}
+        title={t('merchant.currencyWizard.title')}
+        description={t('merchant.currencyWizard.desc')}
+        size="tall"
+      >
+        <CurrencyChangeWizard
+          currentCurrency={shopCurrency}
+          role={activeShop?.role ?? null}
+          onReloadShop={() => {
+            void shopQuery.refetch();
+          }}
+          onApplied={(nextCurrency) => {
+            updateActiveTenant({ currency: nextCurrency });
+          }}
+        />
+      </BottomSheet>
 
       {deletingShipping ? (
         <ConfirmDialog

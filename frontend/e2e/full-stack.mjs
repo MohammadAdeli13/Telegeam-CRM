@@ -264,6 +264,7 @@ async function run() {
     await customerPage.getByRole('button', { name: 'Verify stock & prices' }).click();
     await customerPage.getByText('All items and prices are verified.').waitFor({ timeout: 10000 });
 
+    await customerPage.getByRole('button', { name: /Advanced settings|تنظیمات پیشرفته/i }).click();
     await customerPage.getByLabel('Note for merchant (optional)').fill('Please deliver after 6 PM');
     await customerPage.getByRole('button', { name: 'Place order' }).click();
 

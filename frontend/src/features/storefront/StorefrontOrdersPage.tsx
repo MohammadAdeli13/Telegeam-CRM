@@ -94,7 +94,9 @@ export function StorefrontOrdersPage() {
                 <div className="min-w-0 space-y-1">
                   <div className="flex flex-wrap items-center gap-1.5">
                     <span className="tabular-nums text-sm font-bold text-foreground">
-                      #{formatOrderCode(order.id, order.orderNumber, lang)}
+                      {t('orders.orderCode', {
+                        code: formatOrderCode(order.id, order.orderNumber, lang),
+                      })}
                     </span>
                     <OrderStatusBadge status={order.status} />
                     <PaymentStatusBadge status={order.paymentStatus} />

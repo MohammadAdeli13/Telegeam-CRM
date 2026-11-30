@@ -1,11 +1,12 @@
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { Phone } from 'lucide-react';
-import { useState } from 'react';
+import { ChevronDown, Phone } from 'lucide-react';
+import { useId, useState } from 'react';
 import { Controller, useForm } from 'react-hook-form';
 import { useTranslation } from 'react-i18next';
 import { z } from 'zod';
 import { apiClient, extractProblemMessage } from '@/shared/api/client';
+import { cn } from '@/shared/lib/cn';
 import {
   isValidOptionalPhone,
   normalizePhoneToE164,
@@ -16,8 +17,8 @@ import {
   requestContact,
   triggerHaptic,
 } from '@/shared/lib/telegram';
+import { BottomSheet } from '@/shared/ui/bottom-sheet';
 import { Button } from '@/shared/ui/button';
-import { ModalDialog } from '@/shared/ui/dialog';
 import { Input } from '@/shared/ui/input';
 import { Label } from '@/shared/ui/label';
 import { Switch } from '@/shared/ui/switch';
@@ -26,8 +27,13 @@ import type { components } from '@/types/api';
 
 type CustomerAddressDto = components['schemas']['CustomerAddressDto'];
 
+const TITLE_MAX_LENGTH = 60;
+
 const addressFormSchema = z.object({
-  title: z.string().trim().min(1).max(60),
+  // Optional in the UI (ADR-0004 §3.8 puts the address label in «تنظیمات پیشرفته»).
+  // When it is left blank the submit path falls back to the recipient name, so the
+  // request body keeps the same non-empty `title` the API always received.
+  title: z.string().trim().max(TITLE_MAX_LENGTH),
   recipientName: z.string().trim().min(2).max(150),
   phone: z
     .string()
@@ -45,6 +51,15 @@ const addressFormSchema = z.object({
 
 type AddressFormValues = z.infer<typeof addressFormSchema>;
 
+/**
+ * Customer address form (TASKS v0.2.5 row 2.5).
+ *
+ * Rendered inside `BottomSheet` so overlay behaviour (scroll lock, Escape, BackButton,
+ * focus trap/restore) comes from the single arbiter. Only the six primary fields are
+ * visible; the address label, unit, postal code and the default flag sit in a
+ * collapsed «تنظیمات پیشرفته» disclosure whose state is local and never persisted.
+ * Validation rules, field names and the submit payload are unchanged.
+ */
 export function CustomerAddressModal({
   shopSlug,
   editing,
@@ -59,6 +74,11 @@ export function CustomerAddressModal({
   const { t } = useTranslation();
   const queryClient = useQueryClient();
   const [serverError, setServerError] = useState<string | null>(null);
+  const [advancedOpen, setAdvancedOpen] = useState(false);
+
+  const formId = useId();
+  const advancedId = useId();
+  const advancedToggleId = useId();
 
   const {
     register,
@@ -152,48 +172,56 @@ export function CustomerAddressModal({
     triggerHaptic('success');
   };
 
+  const submit = handleSubmit((values) => {
+    // Advanced field left untouched ⇒ derive the label so the sheet is submittable
+    // without opening it (progressive disclosure must never hide a blocking error).
+    const fallbackTitle = values.title.trim() || values.recipientName.trim();
+    mutation.mutate({ ...values, title: fallbackTitle.slice(0, TITLE_MAX_LENGTH) });
+  });
+
   return (
-    <ModalDialog
+    <BottomSheet
       open
-      title={
-        editing ? t('storefront.addresses.editTitle') : t('storefront.addresses.addNew')
-      }
       onClose={onClose}
+      size="tall"
+      title={editing ? t('storefront.addresses.editTitle') : t('storefront.addresses.addNew')}
+      footer={
+        <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+          <Button type="button" variant="outline" onClick={onClose} className="w-full sm:w-auto">
+            {t('common.cancel')}
+          </Button>
+          <Button
+            type="submit"
+            form={formId}
+            disabled={mutation.isPending}
+            className="w-full sm:w-auto"
+          >
+            {mutation.isPending ? t('common.saving') : t('common.save')}
+          </Button>
+        </div>
+      }
     >
       <form
-        onSubmit={(e) => void handleSubmit((vals) => mutation.mutate(vals))(e)}
+        id={formId}
+        onSubmit={(event) => void submit(event)}
         className="space-y-3"
         noValidate
       >
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-          <div className="space-y-1">
-            <Label htmlFor="addr-title">{t('storefront.addresses.titleLabel')}</Label>
-            <Input
-              id="addr-title"
-              placeholder={t('storefront.addresses.titlePlaceholder')}
-              aria-invalid={Boolean(errors.title)}
-              {...register('title')}
-            />
-            {errors.title ? (
-              <p className="text-xs text-destructive">
-                {t('storefront.addresses.validationRequired')}
-              </p>
-            ) : null}
-          </div>
-
-          <div className="space-y-1">
-            <Label htmlFor="addr-recipient">{t('storefront.addresses.recipientLabel')}</Label>
-            <Input
-              id="addr-recipient"
-              aria-invalid={Boolean(errors.recipientName)}
-              {...register('recipientName')}
-            />
-            {errors.recipientName ? (
-              <p className="text-xs text-destructive">
-                {t('storefront.addresses.validationRequired')}
-              </p>
-            ) : null}
-          </div>
+        <div className="space-y-1">
+          <Label htmlFor="addr-recipient">{t('storefront.addresses.recipientLabel')}</Label>
+          <Input
+            id="addr-recipient"
+            type="text"
+            inputMode="text"
+            autoComplete="name"
+            aria-invalid={Boolean(errors.recipientName)}
+            {...register('recipientName')}
+          />
+          {errors.recipientName ? (
+            <p className="type-caption text-destructive">
+              {t('storefront.addresses.validationRequired')}
+            </p>
+          ) : null}
         </div>
 
         <div className="space-y-1">
@@ -204,6 +232,7 @@ export function CustomerAddressModal({
               dir="ltr"
               type="tel"
               inputMode="tel"
+              autoComplete="tel"
               placeholder={t('storefront.phonePlaceholder')}
               aria-invalid={Boolean(errors.phone)}
               {...register('phone')}
@@ -222,7 +251,7 @@ export function CustomerAddressModal({
             ) : null}
           </div>
           {errors.phone ? (
-            <p className="text-xs text-destructive">{t('storefront.phoneInvalid')}</p>
+            <p className="type-caption text-destructive">{t('storefront.phoneInvalid')}</p>
           ) : null}
         </div>
 
@@ -236,7 +265,7 @@ export function CustomerAddressModal({
               {...register('province')}
             />
             {errors.province ? (
-              <p className="text-xs text-destructive">
+              <p className="type-caption text-destructive">
                 {t('storefront.addresses.validationRequired')}
               </p>
             ) : null}
@@ -251,7 +280,7 @@ export function CustomerAddressModal({
               {...register('city')}
             />
             {errors.city ? (
-              <p className="text-xs text-destructive">
+              <p className="type-caption text-destructive">
                 {t('storefront.addresses.validationRequired')}
               </p>
             ) : null}
@@ -262,73 +291,129 @@ export function CustomerAddressModal({
           <Label htmlFor="addr-line">{t('storefront.addresses.addressLineLabel')}</Label>
           <Textarea
             id="addr-line"
+            inputMode="text"
+            autoComplete="address-line1"
             placeholder={t('storefront.addresses.addressLinePlaceholder')}
             aria-invalid={Boolean(errors.addressLine)}
             {...register('addressLine')}
           />
           {errors.addressLine ? (
-            <p className="text-xs text-destructive">
+            <p className="type-caption text-destructive">
               {t('storefront.addresses.validationRequired')}
             </p>
           ) : null}
         </div>
 
-        <div className="grid grid-cols-3 gap-2">
-          <div className="space-y-1">
-            <Label htmlFor="addr-plaque">{t('storefront.addresses.plaqueLabel')}</Label>
-            <Input id="addr-plaque" dir="ltr" {...register('plaque')} />
-          </div>
-          <div className="space-y-1">
-            <Label htmlFor="addr-unit">{t('storefront.addresses.unitLabel')}</Label>
-            <Input id="addr-unit" dir="ltr" {...register('unit')} />
-          </div>
-          <div className="space-y-1">
-            <Label htmlFor="addr-postal">{t('storefront.addresses.postalCodeLabel')}</Label>
-            <Input id="addr-postal" dir="ltr" inputMode="numeric" {...register('postalCode')} />
-          </div>
+        <div className="space-y-1">
+          <Label htmlFor="addr-plaque">{t('storefront.addresses.plaqueLabel')}</Label>
+          <Input
+            id="addr-plaque"
+            dir="ltr"
+            type="text"
+            inputMode="numeric"
+            autoComplete="off"
+            className="max-w-32"
+            {...register('plaque')}
+          />
         </div>
 
-        <div className="flex items-center justify-between gap-2 rounded-lg border border-border bg-background px-3 py-1.5">
-          <Label htmlFor="addr-default-switch" className="cursor-pointer">
-            {t('storefront.addresses.makeDefaultLabel')}
-          </Label>
-          <Controller
-            control={control}
-            name="isDefault"
-            render={({ field }) => (
-              <Switch
-                id="addr-default-switch"
-                checked={field.value}
-                onCheckedChange={field.onChange}
-                ariaLabel={t('storefront.addresses.makeDefaultLabel')}
+        <div className="rounded-lg border border-border">
+          <button
+            type="button"
+            id={advancedToggleId}
+            aria-expanded={advancedOpen}
+            aria-controls={advancedId}
+            onClick={() => setAdvancedOpen((current) => !current)}
+            className="flex min-h-11 w-full cursor-pointer items-center justify-between gap-2 px-3 text-start type-caption text-foreground"
+          >
+            <span>{t('storefront.addresses.advancedToggle')}</span>
+            <ChevronDown
+              className={cn('size-4 shrink-0 transition-transform', advancedOpen && 'rotate-180')}
+              aria-hidden="true"
+            />
+          </button>
+
+          <div
+            id={advancedId}
+            role="region"
+            aria-labelledby={advancedToggleId}
+            hidden={!advancedOpen}
+            className="space-y-3 border-t border-border px-3 py-3"
+          >
+            <div className="space-y-1">
+              <Label htmlFor="addr-title">{t('storefront.addresses.titleLabel')}</Label>
+              <Input
+                id="addr-title"
+                autoComplete="off"
+                maxLength={TITLE_MAX_LENGTH}
+                placeholder={t('storefront.addresses.titlePlaceholder')}
+                aria-invalid={Boolean(errors.title)}
+                {...register('title')}
               />
-            )}
-          />
+              {errors.title ? (
+                <p className="type-caption text-destructive">
+                  {t('storefront.addresses.validationRequired')}
+                </p>
+              ) : null}
+            </div>
+
+            <div className="grid grid-cols-2 gap-3">
+              <div className="space-y-1">
+                <Label htmlFor="addr-unit">{t('storefront.addresses.unitLabel')}</Label>
+                <Input
+                  id="addr-unit"
+                  dir="ltr"
+                  type="text"
+                  inputMode="text"
+                  autoComplete="off"
+                  maxLength={20}
+                  {...register('unit')}
+                />
+              </div>
+
+              <div className="space-y-1">
+                <Label htmlFor="addr-postal">{t('storefront.addresses.postalCodeLabel')}</Label>
+                <Input
+                  id="addr-postal"
+                  dir="ltr"
+                  type="text"
+                  inputMode="numeric"
+                  autoComplete="postal-code"
+                  maxLength={10}
+                  {...register('postalCode')}
+                />
+              </div>
+            </div>
+
+            <div className="flex items-center justify-between gap-2 rounded-lg border border-border bg-background px-3 py-1.5">
+              <Label htmlFor="addr-default-switch" className="cursor-pointer">
+                {t('storefront.addresses.makeDefaultLabel')}
+              </Label>
+              <Controller
+                control={control}
+                name="isDefault"
+                render={({ field }) => (
+                  <Switch
+                    id="addr-default-switch"
+                    checked={field.value}
+                    onCheckedChange={field.onChange}
+                    ariaLabel={t('storefront.addresses.makeDefaultLabel')}
+                  />
+                )}
+              />
+            </div>
+          </div>
         </div>
 
         {serverError ? (
           <p
             role="alert"
-            className="rounded-lg border border-destructive/40 bg-destructive/10 px-3 py-2 text-xs text-destructive"
+            className="type-caption rounded-lg border border-destructive/40 bg-destructive/10 px-3 py-2 text-destructive"
           >
             {serverError}
           </p>
         ) : null}
-
-        <div className="flex flex-col-reverse gap-2 pt-2 sm:flex-row sm:justify-end">
-          <Button
-            type="button"
-            variant="outline"
-            onClick={onClose}
-            className="w-full sm:w-auto"
-          >
-            {t('common.cancel')}
-          </Button>
-          <Button type="submit" disabled={mutation.isPending} className="w-full sm:w-auto">
-            {mutation.isPending ? t('common.saving') : t('common.save')}
-          </Button>
-        </div>
       </form>
-    </ModalDialog>
+    </BottomSheet>
   );
 }
