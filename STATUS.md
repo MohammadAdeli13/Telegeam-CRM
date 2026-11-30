@@ -381,3 +381,50 @@ pnpm --dir frontend test -- --pool=forks --poolOptions.forks.singleFork=true
   # Test Files 35 passed (35), Tests 281 passed (281)
 pnpm --dir frontend build       # 0
 ```
+
+## 2026-11-30T23:56Z — `frontend` + `qasec` + `default` — UI foundation phase 2: token layer, shadcn primitives, token gate (branch `feat/ui-foundation-step2`)
+
+Cut from `chore/ui-foundation-step1` (`3c2773f`). Zero page changes: nothing under `src/features`,
+`src/app`, `src/shared` was touched; `src/index.css` gained only the tokens import and two `@source`
+exclusions.
+
+1. **Token layer** — `frontend/src/styles/tokens.css`: all 19 DESIGN_SPEC §2 rows in `:root` and
+   `.dark` with `--tg-theme-*` fallbacks, 4 radius roles, 8 typography roles as real `text-*`
+   utilities, `@custom-variant dark`. Imported before the legacy `:root`, so v0.2.5 values still win;
+   proven by diffing every winning custom property against a base-commit build: 55 compared,
+   0 changed, 0 removed, 20 added. `src/lib/utils.ts` provides `cn()` with the 8 text roles
+   registered in `extendTailwindMerge` (size + colour no longer collide).
+2. **Primitives** — 8 shadcn-style components + barrel in `frontend/src/components/ui/`
+   (button, input, label, badge, card, tabs, sheet, accordion): cva variants, semantic tokens only,
+   logical direction classes only, 44px hit areas, 16px inputs, `z-40` sheets with safe-area,
+   focus/active/disabled/reduced-motion states. Four Radix packages added
+   (`dialog 1.3.1`, `tabs 1.2.1`, `accordion 1.3.1`, `label 2.1.17`); no duplicate installs.
+3. **Gate** — `frontend/scripts/check-design-tokens.mjs` + `pnpm tokens:check`: dependency-free;
+   ERROR/exit 1 inside `src/components/ui`, WARN only elsewhere (including physical RTL classes),
+   `design-tokens-allow` per-line escape hatch.
+4. **Audit-driven fixes** — qasec's adversarial pass returned REQUEST_CHANGES with 5 blockers, all
+   fixed and mutation-proven: `--color-input` was shadowing `text-input` (`.text-input` compiled to
+   `color:var(--input)`, so `Button size="lg"` shipped 14px grey text) → custom
+   `@utility border-input` + collision guard test; Sheet trigger/close had no 44px hit area;
+   test-fixture classes were being compiled into CSS (`@source not "./test"`, `"../scripts"`,
+   −210 B); the Tabs active-pill background was untested; one token test asserted the inverse of
+   its own name.
+
+Gates (real output, re-run independently by qasec after the fixes):
+```
+pnpm --dir frontend typecheck    # 0
+pnpm --dir frontend lint         # 0
+pnpm --dir frontend tokens:check # 0 errors, 4 pre-existing warnings (src/shared)
+pnpm --dir frontend test         # 38 files, 360 tests passed
+pnpm --dir frontend build        # 0
+```
+Bundle (`gzip -9`, byte counts): entry `121,733 B` (≤125 kB ✓), total JS `283,102 B` (≤285 kB ✓,
+delta ≈0 because no route imports the new layer), CSS `9,042 B` vs the §7 8.5 kB gate
+(**FAIL**: +338 B over 8,704 B / +542 B over 8,500 B; baseline was 8,084 B). The palette itself costs
+~270 B; the floor with all waste removed is ~9.0 kB, so §7 needs an owner decision — raise the CSS
+budget to 9.5 kB or trim legacy CSS in a separate change.
+
+Spec defects recorded, values unchanged: §2's own hexes fail its contrast invariant — `--primary-soft-foreground`
+3.90:1, `--destructive` on `--destructive-soft` 3.95:1, dark `--destructive-foreground` 3.76:1,
+`--muted-foreground` light 4.32:1, `--input` boundary 1.35:1. The legacy cascade masks most of them
+today; `--input` is the one that really ships. No PR opened.
