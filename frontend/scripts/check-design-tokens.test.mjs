@@ -71,15 +71,43 @@ describe('scanText — physical direction classes', () => {
 });
 
 describe('classify', () => {
-  it('treats src/components/ui as strict', () => {
-    expect(STRICT_DIRS).toEqual(['src/components/ui']);
-    expect(classify('src/components/ui/button.tsx', 'colour')).toBe('error');
-    expect(classify('src/components/ui/nested/part.tsx', 'colour')).toBe('error');
+  it('matches the cumulative Chunk 1 strict contract exactly', () => {
+    // EXECUTION_PLAN §5-c — folder entries only where every file is migrated;
+    // `src/shared/ui` stays file-precise (its remaining 11 files belong to C2/C3).
+    expect(STRICT_DIRS).toEqual([
+      'src/components/ui',
+      'src/app',
+      'src/features/auth',
+      'src/shared/lib',
+      'src/shared/api',
+      'src/shared/ui/badge.tsx',
+      'src/shared/ui/button.tsx',
+      'src/shared/ui/card.tsx',
+      'src/shared/ui/dialog.tsx',
+      'src/shared/ui/input.tsx',
+      'src/shared/ui/label.tsx',
+      'src/shared/ui/overlay-behaviour.ts',
+      'src/shared/ui/select.tsx',
+      'src/shared/ui/skeleton.tsx',
+      'src/shared/ui/state-views.tsx',
+      'src/shared/ui/toolbar-controls.tsx',
+    ]);
   });
 
-  it('warns outside the strict directory', () => {
+  it('treats strict folders and file entries as errors', () => {
+    expect(classify('src/components/ui/button.tsx', 'colour')).toBe('error');
+    expect(classify('src/components/ui/nested/part.tsx', 'colour')).toBe('error');
+    expect(classify('src/app/App.tsx', 'colour')).toBe('error');
+    expect(classify('src/features/auth/AuthPage.tsx', 'colour')).toBe('error');
+    expect(classify('src/shared/lib/telegram.ts', 'colour')).toBe('error');
+    expect(classify('src/shared/api/client.ts', 'colour')).toBe('error');
+    expect(classify('src/shared/ui/button.tsx', 'colour')).toBe('error');
+  });
+
+  it('warns outside the strict set', () => {
     expect(classify('src/features/merchant/page.tsx', 'colour')).toBe('warning');
-    expect(classify('src/shared/ui/button.tsx', 'colour')).toBe('warning');
+    // Not migrated yet — C3 owns it.
+    expect(classify('src/shared/ui/bottom-sheet.tsx', 'colour')).toBe('warning');
   });
 
   it('never escalates a direction finding', () => {

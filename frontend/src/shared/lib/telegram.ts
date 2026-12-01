@@ -340,8 +340,9 @@ export function syncTelegramBackButton(visible: boolean, onBack: () => void): ()
 /**
  * ADR-0004 §3.1.3 — syncs the Telegram chrome to the *resolved* semantic tokens so
  * the WebView header/background never disagree with the page. The bridge accepts a
- * hex colour only, hence the read; the fallbacks mirror §3.1.1 for the case where
- * `getComputedStyle` cannot resolve the variable yet (e.g. first paint in jsdom).
+ * hex colour only, hence the read; the fallbacks are the last-known v0.2.5 values,
+ * used solely when `getComputedStyle` cannot resolve the variable (first paint in
+ * jsdom). They cannot be token references: the bridge is a JS API, not CSS.
  */
 export function syncTelegramChromeColors(theme: 'dark' | 'light'): void {
   if (typeof window === 'undefined') {
@@ -355,8 +356,8 @@ export function syncTelegramChromeColors(theme: 'dark' | 'light'): void {
       return fallback;
     }
   };
-  const headerHex = read('--surface', theme === 'dark' ? '#111827' : '#ffffff');
-  const bgHex = read('--background', theme === 'dark' ? '#0b1120' : '#f8fafc');
+  const headerHex = read('--surface', theme === 'dark' ? '#111827' : '#ffffff'); /* design-tokens-allow: setHeaderColor() takes a hex string, not a CSS var — pre-paint fallback only */
+  const bgHex = read('--background', theme === 'dark' ? '#0b1120' : '#f8fafc'); /* design-tokens-allow: setBackgroundColor() takes a hex string, not a CSS var — pre-paint fallback only */
   try {
     window.Telegram?.WebApp?.setHeaderColor?.(headerHex);
     window.Telegram?.WebApp?.setBackgroundColor?.(bgHex);

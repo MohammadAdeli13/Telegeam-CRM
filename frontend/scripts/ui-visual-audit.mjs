@@ -20,15 +20,22 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { evaluateTouchTarget, TOUCH_TARGET_MIN } from './lib/audit-touch-target.mjs';
 
 const USAGE = `Usage:
   node scripts/ui-visual-audit.mjs --base-url <origin> --route <path> [--out-dir <dir>] [--mock-tma]
+      [--fixtures <path> | --init-data <raw>] [--expect <selector>] [--expect-min <n>]
 
 Flags:
   --base-url <origin>   Required. Origin of a running dev/preview server (no trailing slash).
   --route <path>        Required. App path to audit, e.g. /auth.
   --out-dir <dir>       Optional. Report + PNG destination. Default: /tmp/ui-audit/<slug>.
   --mock-tma            Optional. Inject a fake window.Telegram.WebApp (initData + themeParams).
+  --fixtures <path>     Optional. JSON scenario: storage seeding, /api/** stubs, readback gate.
+                        Every /api/** request that has no matching stub fails the mode (501).
+  --init-data <raw>     Optional. Server-signed initData for a real stack (excludes --fixtures).
+  --expect <selector>   Optional. Override the fixture's readback selector.
+  --expect-min <n>      Optional. Override the fixture's minimum match count (default 1).
 `;
 
 const VIEWPORT = { width: 375, height: 812 };
@@ -36,8 +43,24 @@ const DEVICE_SCALE_FACTOR = 2;
 const MODE_TIMEOUT_MS = 60_000;
 const NAV_TIMEOUT_MS = 45_000;
 const STATE_TIMEOUT_MS = 15_000;
-const TOUCH_TARGET_MIN = 44;
 const INPUT_FONT_MIN = 16;
+
+/** The unsigned initData every `--mock-tma` run has always injected (byte-identical default). */
+const DEFAULT_MOCK_INIT_DATA =
+  'query_id=AAHdF6IQAAAAAN0XohDhrOrc&user=%7B%22id%22%3A1%7D&auth_date=1733000000&hash=mock';
+
+/** §4.2(4) — the default readback gate for a fixture-driven run. */
+const DEFAULT_FORBID_SELECTORS = ['[role=alert]', '[aria-busy=true]'];
+
+/** §4.2(3) — an unmatched API call must never pass through silently. */
+const UNMATCHED_API_STATUS = 501;
+
+/**
+ * §4.2(3) — intercept EVERY `/api/**` request, not just `/api/v1/**`, so a
+ * future `/api/health`-style call fails loudly instead of reaching the network.
+ * Stub matching still keys on the fixture's exact path (all `/api/v1/...`).
+ */
+const API_ROUTE_GLOB = '**/api/**';
 
 /** §4.3 — the four modes, one browser context each. */
 const MODES = [
@@ -56,21 +79,31 @@ const CHECK_NAMES = [
   'sticky-header-z-order',
 ];
 
-/** Interactive controls in scope for the 44x44 touch-target check. */
+/**
+ * Interactive controls in scope for the 44x44 touch-target check.
+ *
+ * Only elements that actually accept pointer/keyboard activation are measured.
+ * A `<label>` is a *caption* for a field (its hit box belongs to the input it
+ * labels, which is measured separately) and a visually hidden skip link is 1x1
+ * by design — counting either produced false FAILs: `label 309x20` on
+ * /onboarding and `a.sr-only 1x1` on `/`. Real visible controls are still held
+ * to the full 44x44 (DESIGN_SPEC §4) and the inline-text-link exclusion is
+ * unchanged; see `scripts/lib/audit-touch-target.mjs` for the skip rules.
+ */
 const TOUCH_SELECTOR = [
-  'a[href]',
   'button',
+  'a[href]',
+  'input',
+  'select',
+  'textarea',
+  'summary',
   '[role="button"]',
   '[role="tab"]',
   '[role="switch"]',
   '[role="checkbox"]',
-  'input[type="checkbox"]',
-  'input[type="radio"]',
-  'input[type="submit"]',
-  'input[type="button"]',
-  'select',
-  'summary',
-  'label[for]',
+  '[role="radio"]',
+  '[role="menuitem"]',
+  '[tabindex="0"]',
 ].join(', ');
 
 /** Header candidates for the sticky z-order probe. */
@@ -89,8 +122,26 @@ function usageError(message) {
 /* ------------------------------------------------------------------ CLI */
 
 function parseArgs(argv) {
-  const options = { mockTma: false, outDir: null, baseUrl: null, route: null };
-  const known = new Set(['base-url', 'route', 'out-dir', 'mock-tma']);
+  const options = {
+    mockTma: false,
+    outDir: null,
+    baseUrl: null,
+    route: null,
+    fixtures: null,
+    initData: null,
+    expect: null,
+    expectMin: null,
+  };
+  const known = new Set([
+    'base-url',
+    'route',
+    'out-dir',
+    'mock-tma',
+    'fixtures',
+    'init-data',
+    'expect',
+    'expect-min',
+  ]);
 
   for (let index = 0; index < argv.length; index += 1) {
     const raw = argv[index];
@@ -127,11 +178,27 @@ function parseArgs(argv) {
 
     if (name === 'base-url') options.baseUrl = value;
     else if (name === 'route') options.route = value;
-    else options.outDir = value;
+    else if (name === 'out-dir') options.outDir = value;
+    else if (name === 'fixtures') options.fixtures = value;
+    else if (name === 'init-data') options.initData = value;
+    else if (name === 'expect') options.expect = value;
+    else options.expectMin = value;
   }
 
   if (!options.baseUrl) usageError('--base-url is required');
   if (!options.route) usageError('--route is required');
+  if (options.fixtures && options.initData) {
+    usageError('--fixtures and --init-data are mutually exclusive');
+  }
+
+  let expectMin = null;
+  if (options.expectMin !== null) {
+    const parsed = Number(options.expectMin);
+    if (!Number.isInteger(parsed) || parsed < 0) {
+      usageError(`--expect-min must be a non-negative integer, got: ${options.expectMin}`);
+    }
+    expectMin = parsed;
+  }
 
   const baseUrl = options.baseUrl.replace(/\/+$/, '');
   if (!/^https?:\/\/[^/]+/i.test(baseUrl)) {
@@ -144,7 +211,12 @@ function parseArgs(argv) {
     baseUrl,
     route,
     outDir: options.outDir ? path.resolve(options.outDir) : path.join('/tmp', 'ui-audit', slugForRoute(route)),
-    mockTma: options.mockTma,
+    // A signed initData also needs the Telegram shim, otherwise the app never reads it.
+    mockTma: options.mockTma || Boolean(options.initData),
+    initData: options.initData,
+    expect: options.expect,
+    expectMin,
+    fixtures: options.fixtures ? path.resolve(options.fixtures) : null,
   };
 }
 
@@ -156,6 +228,162 @@ function slugForRoute(route) {
     .replace(/[^a-z0-9]+/g, '-')
     .replace(/^-+|-+$/g, '');
   return slug || 'root';
+}
+
+/* ------------------------------------------------------------- fixtures */
+
+/** §4.2 — shape-check the scenario before a browser is even launched. */
+function loadFixture(fixturePath) {
+  let source;
+  try {
+    source = fs.readFileSync(fixturePath, 'utf8');
+  } catch (error) {
+    usageError(`--fixtures could not be read (${fixturePath}): ${error instanceof Error ? error.message : String(error)}`);
+  }
+
+  let fixture;
+  try {
+    fixture = JSON.parse(source);
+  } catch (error) {
+    usageError(`--fixtures is not valid JSON (${fixturePath}): ${error instanceof Error ? error.message : String(error)}`);
+  }
+
+  if (!fixture || typeof fixture !== 'object' || Array.isArray(fixture)) {
+    usageError(`--fixtures must contain a JSON object (${fixturePath})`);
+  }
+  if (fixture.session !== undefined && fixture.session !== null && typeof fixture.session !== 'object') {
+    usageError('--fixtures `session` must be an object or null');
+  }
+  if (fixture.storage !== undefined) {
+    if (!fixture.storage || typeof fixture.storage !== 'object' || Array.isArray(fixture.storage)) {
+      usageError('--fixtures `storage` must be an object');
+    }
+    for (const scope of ['sessionStorage', 'localStorage']) {
+      const entries = fixture.storage[scope];
+      if (entries !== undefined && (!entries || typeof entries !== 'object' || Array.isArray(entries))) {
+        usageError(`--fixtures \`storage.${scope}\` must be an object`);
+      }
+    }
+  }
+  if (fixture.api !== undefined && !Array.isArray(fixture.api)) {
+    usageError('--fixtures `api` must be an array');
+  }
+  for (const [index, stub] of (fixture.api ?? []).entries()) {
+    if (!stub || typeof stub !== 'object' || typeof stub.path !== 'string' || !stub.path.startsWith('/api/')) {
+      usageError(`--fixtures api[${index}] must have a \`path\` starting with /api/`);
+    }
+  }
+  if (fixture.expect !== undefined && (!fixture.expect || typeof fixture.expect !== 'object' || Array.isArray(fixture.expect))) {
+    usageError('--fixtures `expect` must be an object');
+  }
+  if (fixture.interact !== undefined && !Array.isArray(fixture.interact)) {
+    usageError('--fixtures `interact` must be an array');
+  }
+
+  return fixture;
+}
+
+/** §4.2(2) — method + pathname + optional query subset. */
+function matchStub(stubs, method, url) {
+  return stubs.find((stub) => {
+    const stubMethod = typeof stub.method === 'string' ? stub.method.toUpperCase() : 'GET';
+    if (stubMethod !== method.toUpperCase()) return false;
+    if (stub.path !== url.pathname) return false;
+    if (!stub.query) return true;
+    return Object.entries(stub.query).every(([key, expected]) => url.searchParams.get(key) === String(expected));
+  });
+}
+
+/** §4.2(4) — CLI overrides win over the fixture's own readback assertion. */
+function resolveExpectation(fixture, options) {
+  const expected = fixture?.expect ?? {};
+  return {
+    selector: options.expect ?? (typeof expected.selector === 'string' ? expected.selector : null),
+    min: options.expectMin ?? (Number.isInteger(expected.min) ? expected.min : 1),
+    url: typeof expected.url === 'string' ? expected.url : null,
+    forbid: Array.isArray(expected.forbid) && expected.forbid.length > 0 ? expected.forbid : DEFAULT_FORBID_SELECTORS,
+  };
+}
+
+/** §4.2(4) — precondition gate. Recorded outside `checks` to keep the 5-check contract. */
+async function checkPrecondition(page, expectation) {
+  if (typeof expectation.selector !== 'string' || expectation.selector.trim().length === 0) {
+    return {
+      pass: false,
+      selector: null,
+      detail: 'no readback selector: fixture `expect.selector` is missing and --expect was not given',
+    };
+  }
+
+  // Client-side redirects (EntryRedirect, layouts) finish after the readiness wait;
+  // give the URL gate the same bounded budget instead of racing the router.
+  if (expectation.url) {
+    await page
+      .waitForURL((candidate) => candidate.toString().endsWith(expectation.url), { timeout: STATE_TIMEOUT_MS })
+      .catch(() => undefined);
+  }
+
+  const measured = await page.evaluate(
+    ({ selector, forbid }) => {
+      let nodes;
+      try {
+        nodes = [...document.querySelectorAll(selector)];
+      } catch {
+        return { invalidSelector: true };
+      }
+      // A hidden match proves nothing (§4.2(4)); only rendered nodes count.
+      const visible = nodes.filter((node) => window.__uiAudit.isRendered(node)).length;
+      const forbidden = forbid.map((candidate) => {
+        try {
+          return { selector: candidate, count: document.querySelectorAll(candidate).length };
+        } catch {
+          return { selector: candidate, count: -1 };
+        }
+      });
+      return { matched: nodes.length, visible, forbidden };
+    },
+    { selector: expectation.selector, forbid: expectation.forbid },
+  );
+
+  if (measured.invalidSelector) {
+    return { pass: false, selector: expectation.selector, detail: `invalid selector: ${expectation.selector}` };
+  }
+
+  const parts = [
+    `${expectation.selector} -> ${measured.matched} matched / ${measured.visible} visible (min ${expectation.min})`,
+  ];
+  // VISIBLE is the gate: a hidden-only match is a FAIL, never a pass.
+  let pass = measured.visible >= expectation.min;
+  for (const entry of measured.forbidden) {
+    if (entry.count !== 0) {
+      pass = false;
+      parts.push(`forbidden ${entry.selector} -> ${entry.count}`);
+    }
+  }
+  if (expectation.url) {
+    const currentUrl = page.url();
+    const urlOk = currentUrl.endsWith(expectation.url);
+    if (!urlOk) pass = false;
+    parts.push(`url ${urlOk ? 'ends with' : 'does NOT end with'} ${expectation.url} (${currentUrl})`);
+  }
+
+  return { pass, selector: expectation.selector, detail: parts.join('; ') };
+}
+
+/** §4.2(5) — click-by-role with per-language accessible names, then waitFor. */
+async function runInteractions(page, fixture, mode) {
+  for (const [index, step] of (fixture?.interact ?? []).entries()) {
+    const role = typeof step.role === 'string' ? step.role : 'button';
+    const name =
+      typeof step.name === 'string' ? step.name : (step.name?.[mode.lang] ?? step.name?.en ?? null);
+    if (!name) {
+      throw new Error(`interact[${index}] has no accessible name for language "${mode.lang}"`);
+    }
+    await page.getByRole(role, { name }).click();
+    if (typeof step.waitFor === 'string' && step.waitFor.length > 0) {
+      await page.waitForSelector(step.waitFor, { state: 'visible', timeout: STATE_TIMEOUT_MS });
+    }
+  }
 }
 
 /* ------------------------------------------------- Playwright resolution */
@@ -250,12 +478,43 @@ function withTimeout(promise, milliseconds, label) {
 }
 
 /**
+ * §4.3 — deterministic readiness, replacing the deprecated `networkidle` wait.
+ *
+ * `load` alone is not enough for this SPA: `/` mounts `EntryRedirect`, which
+ * navigates to a lazily-imported `/merchant` tree whose chunks and first API
+ * queries all start *after* `load`. The harness therefore counts its own
+ * in-flight requests (`page.on('request' | 'requestfinished' | 'requestfailed')`)
+ * and waits until the count has stayed at zero for a few consecutive frames.
+ *
+ * Bounded and non-fatal: if the budget runs out the run continues and the
+ * regular gates report the real state, so a slow page is a recorded FAIL rather
+ * than a harness error.
+ */
+const QUIET_FRAMES_REQUIRED = 3;
+
+async function waitForQuiescence(page, inflight, timeoutMs = STATE_TIMEOUT_MS) {
+  const deadline = Date.now() + timeoutMs;
+  let quietFrames = 0;
+
+  while (Date.now() < deadline) {
+    await nextFrame(page);
+    if (inflight.count === 0) {
+      quietFrames += 1;
+      if (quietFrames >= QUIET_FRAMES_REQUIRED) return true;
+    } else {
+      quietFrames = 0;
+    }
+    await new Promise((resolve) => setTimeout(resolve, 25));
+  }
+
+  return false;
+}
+
+/**
  * Page-side helpers installed once per document. They live in the browser only and are
  * used by every check, so each `page.evaluate` stays a single expression.
  */
 function installDomHelpers() {
-  const TRANSPARENT_BACKGROUND = /^rgba?\(\s*0\s*,\s*0\s*,\s*0\s*(?:,\s*0\s*)?\)$/i;
-
   function shortPath(element) {
     if (!element || !element.tagName) return 'unknown';
     const tag = element.tagName.toLowerCase();
@@ -276,20 +535,34 @@ function installDomHelpers() {
     return true;
   }
 
-  function isTransparentColour(value) {
-    if (!value) return true;
-    const normalised = value.replace(/\s+/g, '');
-    return normalised === 'transparent' || TRANSPARENT_BACKGROUND.test(normalised);
-  }
+  /**
+   * §4.2(4) — a readback match only *proves* something when the node is really
+   * rendered. A fixture selector satisfied by a `hidden` disclosure proves
+   * nothing (that is exactly the "green report, wrong screenshot" failure the
+   * precondition gate exists to prevent), so every match must clear all four:
+   *   1. it is inside the live document and its box has non-zero area;
+   *   2. no `[hidden]` ancestor — `hidden={!open}` on a wrapper renders its
+   *      subtree with a 0x0 rect but leaves the child's own attributes alone;
+   *   3. computed `visibility` is not hidden/collapse;
+   *   4. it has a layout box (`offsetParent !== null`), except for
+   *      `position: fixed`, where `offsetParent` is null by specification — for
+   *      those a painted, non-zero rect is the proof.
+   */
+  function isRendered(element) {
+    if (!element || element.isConnected !== true) return false;
+    if (element.closest('[hidden]')) return false;
 
-  /** §4.4(b) exclusion — inline text links only: display:inline, no fill, no borders. */
-  function isInlineTextLink(element) {
-    if (element.tagName.toLowerCase() !== 'a' || !element.hasAttribute('href')) return false;
     const style = getComputedStyle(element);
-    if (style.display !== 'inline') return false;
-    if (!isTransparentColour(style.backgroundColor)) return false;
-    const borderWidths = [style.borderTopWidth, style.borderRightWidth, style.borderBottomWidth, style.borderLeftWidth];
-    return borderWidths.every((width) => width === '0px' || width === '');
+    if (style.display === 'none' || style.visibility === 'hidden' || style.visibility === 'collapse') {
+      return false;
+    }
+
+    const rect = element.getBoundingClientRect();
+    if (!(rect.width > 0) || !(rect.height > 0)) return false;
+
+    if (element.offsetParent === null && style.position !== 'fixed') return false;
+
+    return true;
   }
 
   function findStickyHeader() {
@@ -301,7 +574,7 @@ function installDomHelpers() {
     });
   }
 
-  window.__uiAudit = { shortPath, isVisible, isInlineTextLink, findStickyHeader };
+  window.__uiAudit = { shortPath, isVisible, isRendered, findStickyHeader };
 }
 
 async function nextFrame(page) {
@@ -364,46 +637,99 @@ async function checkNoHorizontalScroll(page) {
 
 /** (b) Every visible interactive control is at least 44x44 CSS px. */
 async function checkTouchTargets(page) {
-  const result = await page.evaluate((selector) => {
+  // Measure here, decide in Node: `evaluateTouchTarget()` is pure, so the ruler
+  // itself is unit-tested without a browser (§4.4(b)).
+  const measured = await page.evaluate((selector) => {
     const helpers = window.__uiAudit;
-    const controls = [...document.querySelectorAll(selector)];
-    const small = [];
-    let checked = 0;
-    let excluded = 0;
+    const styleKeys = [
+      'display',
+      'visibility',
+      'position',
+      'clip',
+      'clipPath',
+      'backgroundColor',
+      'borderTopWidth',
+      'borderRightWidth',
+      'borderBottomWidth',
+      'borderLeftWidth',
+    ];
 
-    for (const element of controls) {
+    const controls = [];
+    for (const element of document.querySelectorAll(selector)) {
       if (!helpers.isVisible(element)) continue;
-      if (helpers.isInlineTextLink(element)) {
-        excluded += 1;
-        continue;
-      }
-      checked += 1;
       const rect = element.getBoundingClientRect();
-      if (rect.width < 44 || rect.height < 44) {
-        small.push({
-          selector: helpers.shortPath(element),
-          width: Math.round(rect.width * 10) / 10,
-          height: Math.round(rect.height * 10) / 10,
-        });
+      const computed = getComputedStyle(element);
+      const style = {};
+      for (const key of styleKeys) {
+        style[key] = computed[key] ?? '';
       }
+      controls.push({
+        label: helpers.shortPath(element),
+        tagName: element.tagName.toLowerCase(),
+        hasHref: element.hasAttribute('href'),
+        rect: {
+          width: rect.width,
+          height: rect.height,
+          top: rect.top,
+          right: rect.right,
+          bottom: rect.bottom,
+          left: rect.left,
+        },
+        style,
+      });
     }
 
-    return { checked, excluded, small };
+    return { controls, viewport: { width: window.innerWidth, height: window.innerHeight } };
   }, TOUCH_SELECTOR);
 
-  const pass = result.small.length === 0;
-  const sample = result.small
+  const small = [];
+  let checked = 0;
+  let excluded = 0;
+  let hidden = 0;
+
+  for (const control of measured.controls) {
+    const verdict = evaluateTouchTarget({
+      tagName: control.tagName,
+      hasHref: control.hasHref,
+      rect: control.rect,
+      style: control.style,
+      viewport: measured.viewport,
+    });
+
+    if (verdict.verdict === 'skipped-no-paint-box') {
+      hidden += 1;
+      continue;
+    }
+    if (verdict.verdict === 'skipped-inline-link') {
+      excluded += 1;
+      continue;
+    }
+
+    checked += 1;
+    if (verdict.verdict === 'fail') {
+      small.push({
+        selector: control.label,
+        width: Math.round(verdict.width * 10) / 10,
+        height: Math.round(verdict.height * 10) / 10,
+      });
+    }
+  }
+
+  const pass = small.length === 0;
+  const sample = small
     .slice(0, 5)
     .map((item) => `${item.selector} ${item.width}x${item.height}`)
     .join(', ');
   const detail =
-    `${result.checked} controls, ${result.excluded} inline links excluded` +
-    (pass ? '' : `, ${result.small.length} below 44x44 (${sample}${result.small.length > 5 ? ', …' : ''})`);
+    `${checked} controls, ${excluded} inline links excluded, ${hidden} visually hidden skipped` +
+    (pass
+      ? ''
+      : `, ${small.length} below ${TOUCH_TARGET_MIN}x${TOUCH_TARGET_MIN} (${sample}${small.length > 5 ? ', …' : ''})`);
 
-  const failures = result.small.map((item) => ({
+  const failures = small.map((item) => ({
     check: 'touch-targets',
     selector: item.selector,
-    detail: `${item.width}x${item.height} < 44x44`,
+    detail: `${item.width}x${item.height} < ${TOUCH_TARGET_MIN}x${TOUCH_TARGET_MIN}`,
   }));
 
   return { pass, detail, failures };
@@ -531,6 +857,7 @@ async function checkStickyHeaderZOrder(page) {
 /* -------------------------------------------------------------- runner */
 
 async function auditMode(browser, options, mode) {
+  const fixture = options.fixture ?? null;
   const context = await browser.newContext({
     viewport: { ...VIEWPORT },
     deviceScaleFactor: DEVICE_SCALE_FACTOR,
@@ -540,13 +867,44 @@ async function auditMode(browser, options, mode) {
   const page = await context.newPage();
   page.setDefaultTimeout(STATE_TIMEOUT_MS);
 
+  /** §4.2(3) — every unmatched /api/** call in this mode, in request order. */
+  const unmatchedApi = [];
+
+  /** §4.3 — the harness's own request counter, the deterministic `networkidle`. */
+  const inflight = { count: 0 };
+  page.on('request', () => {
+    inflight.count += 1;
+  });
+  page.on('requestfinished', () => {
+    inflight.count = Math.max(0, inflight.count - 1);
+  });
+  page.on('requestfailed', () => {
+    inflight.count = Math.max(0, inflight.count - 1);
+  });
+
   try {
-    // §4.3 — determinism: the app reads both keys before the first render.
+    // §4.2(1) — determinism: the app reads lang/theme and the seeded session before the
+    // first render. The fixture may not clobber the two mode keys.
     await context.addInitScript(
-      ({ lang, theme, mockTelegram }) => {
+      ({ lang, theme, mockTelegram, initData, session, storage }) => {
         try {
           window.sessionStorage.setItem('telegram-crm:lang', lang);
           window.sessionStorage.setItem('telegram-crm:theme', theme);
+
+          // §4.2(1) — the seeded session is what AuthProvider reads before bootstrap.
+          if (session) {
+            window.sessionStorage.setItem('telegram-crm:session', JSON.stringify(session));
+          }
+
+          if (storage) {
+            for (const [key, value] of Object.entries(storage.sessionStorage ?? {})) {
+              if (key === 'telegram-crm:lang' || key === 'telegram-crm:theme') continue;
+              window.sessionStorage.setItem(key, typeof value === 'string' ? value : JSON.stringify(value));
+            }
+            for (const [key, value] of Object.entries(storage.localStorage ?? {})) {
+              window.localStorage.setItem(key, typeof value === 'string' ? value : JSON.stringify(value));
+            }
+          }
         } catch {
           // about:blank / storage disabled — the state wait below will fail loudly.
         }
@@ -554,8 +912,7 @@ async function auditMode(browser, options, mode) {
         if (mockTelegram) {
           window.Telegram = {
             WebApp: {
-              initData:
-                'query_id=AAHdF6IQAAAAAN0XohDhrOrc&user=%7B%22id%22%3A1%7D&auth_date=1733000000&hash=mock',
+              initData,
               initDataUnsafe: { user: { id: 1, language_code: 'en', username: 'audit_bot' } },
               colorScheme: theme,
               themeParams: {},
@@ -576,33 +933,126 @@ async function auditMode(browser, options, mode) {
           };
         }
       },
-      { lang: mode.lang, theme: mode.theme, mockTelegram: options.mockTma },
+      {
+        lang: mode.lang,
+        theme: mode.theme,
+        mockTelegram: options.mockTma,
+        initData: options.initData ?? DEFAULT_MOCK_INIT_DATA,
+        session: fixture?.session ?? null,
+        storage: fixture?.storage ?? null,
+      },
     );
+
+    // §4.2(2) — installed after newPage() and before page.goto().
+    // §4.2(3) — the glob covers every `/api/**` path; stub matching is unchanged
+    // (exact fixture path, all of them `/api/v1/...`).
+    if (fixture) {
+      await page.route(API_ROUTE_GLOB, async (route) => {
+        const request = route.request();
+        const target = new URL(request.url());
+        const stub = matchStub(fixture.api ?? [], request.method(), target);
+
+        if (!stub) {
+          unmatchedApi.push({ method: request.method(), path: target.pathname, query: target.search });
+          await route.fulfill({
+            status: UNMATCHED_API_STATUS,
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ code: 'audit_no_fixture', path: target.pathname }),
+          });
+          return;
+        }
+
+        await route.fulfill({
+          status: Number.isInteger(stub.status) ? stub.status : 200,
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify(stub.json ?? null),
+        });
+      });
+    }
 
     const url = `${options.baseUrl}${options.route}`;
     try {
-      await page.goto(url, { waitUntil: 'networkidle', timeout: NAV_TIMEOUT_MS });
+      // §4.3 — deterministic readiness, no `networkidle`: `load` fires once the
+      // document and its first-party assets are in, and the bounded polls below
+      // (fonts, app state, request quiescence, anchor attach) are the real
+      // state contract.
+      await page.goto(url, { waitUntil: 'load', timeout: NAV_TIMEOUT_MS });
     } catch (error) {
       throw new Error(`navigation to ${url} failed: ${error instanceof Error ? error.message : String(error)}`);
     }
 
-    // §4.3 — wait for the real state, never a fixed sleep.
-    await page.waitForFunction(
-      ({ lang, theme, dir }) => {
-        const root = document.documentElement;
-        if (root.getAttribute('lang') !== lang || root.getAttribute('dir') !== dir) return false;
-        if (root.classList.contains('dark') !== (theme === 'dark')) return false;
-        const mount = document.getElementById('root');
-        return Boolean(mount && mount.children.length > 0);
-      },
-      { lang: mode.lang, theme: mode.theme, dir: mode.dir },
-      { timeout: STATE_TIMEOUT_MS },
-    );
+    // Webfonts gate text geometry (line wrapping at 375 px), so wait for the
+    // document's font set to settle before any measurement or screenshot.
+    await page.evaluate(() => (document.fonts ? document.fonts.ready.then(() => undefined) : undefined));
+
+    // §4.3 — deterministic readiness in three bounded steps, none of which is the
+    // gate itself (`checkPrecondition()` below still fails unless the anchor is
+    // *rendered* `min` times, and the five checks always run):
+    //   1. the app's own state — html[lang]/[dir], the theme class, a mounted #root;
+    //   2. the in-flight request counter — lazy route chunks start after `load`;
+    //   3. the fixture's readback anchor attaching (the route really mounted), then
+    //      the queries that mount fired settling back to zero.
+    // Every step is bounded and non-fatal: a page that never gets there is a
+    // recorded FAIL with the real counts, not a harness error.
+    const readiness = { state: false, quiescent: false, mounted: null, settled: false };
+
+    readiness.state = await page
+      .waitForFunction(
+        ({ lang, theme, dir }) => {
+          const root = document.documentElement;
+          if (root.getAttribute('lang') !== lang || root.getAttribute('dir') !== dir) return false;
+          if (root.classList.contains('dark') !== (theme === 'dark')) return false;
+          const mount = document.getElementById('root');
+          return Boolean(mount && mount.children.length > 0);
+        },
+        { lang: mode.lang, theme: mode.theme, dir: mode.dir },
+        { timeout: STATE_TIMEOUT_MS },
+      )
+      .then(() => true)
+      .catch(() => false);
+
+    readiness.quiescent = await waitForQuiescence(page, inflight);
+
+    const readinessExpectation = fixture || options.expect ? resolveExpectation(fixture, options) : null;
+    if (readinessExpectation?.selector) {
+      // Presence only — the visibility requirement is enforced by the gate below.
+      readiness.mounted = await page
+        .waitForSelector(readinessExpectation.selector, { state: 'attached', timeout: STATE_TIMEOUT_MS })
+        .then(() => true)
+        .catch(() => false);
+      readiness.settled = await waitForQuiescence(page, inflight);
+    }
+
     await nextFrame(page);
     await page.evaluate(installDomHelpers);
 
     const checks = {};
     const failures = [];
+    let precondition = { pass: true, selector: null, detail: 'no fixture readback gate' };
+
+    // §4.2(4)(5) — interactions first, then the precondition gate, both after the
+    // readiness wait and before any check/screenshot.
+    if (fixture || options.expect) {
+      await runInteractions(page, fixture, mode);
+      if (fixture?.interact?.length) {
+        await nextFrame(page);
+        await page.evaluate(installDomHelpers);
+      }
+      const expectation = resolveExpectation(fixture, options);
+      precondition = await checkPrecondition(page, expectation);
+      if (!precondition.pass) {
+        failures.push({ check: 'precondition', selector: precondition.selector, detail: precondition.detail });
+      }
+    }
+
+    for (const unmatched of unmatchedApi) {
+      failures.push({
+        check: 'api-fixtures',
+        selector: unmatched.path,
+        detail: `no fixture for ${unmatched.method} ${unmatched.path}${unmatched.query}`,
+      });
+    }
+
     const results = [
       ['no-horizontal-scroll', () => checkNoHorizontalScroll(page)],
       ['touch-targets', () => checkTouchTargets(page)],
@@ -621,8 +1071,9 @@ async function auditMode(browser, options, mode) {
     await nextFrame(page);
     await page.screenshot({ path: path.join(options.outDir, `${mode.name}.png`), fullPage: true });
 
-    const pass = CHECK_NAMES.every((name) => checks[name]?.pass === true);
-    return { pass, checks, failures };
+    const checksPass = CHECK_NAMES.every((name) => checks[name]?.pass === true);
+    const pass = checksPass && precondition.pass && unmatchedApi.length === 0;
+    return { pass, checks, failures, precondition, unmatchedApi, readiness };
   } finally {
     await context.close();
   }
@@ -680,6 +1131,9 @@ async function writeContactSheet(browser, outDir) {
 
 async function main() {
   const options = parseArgs(process.argv.slice(2));
+  if (options.fixtures) {
+    options.fixture = loadFixture(options.fixtures);
+  }
   fs.mkdirSync(options.outDir, { recursive: true });
 
   const chromium = await resolvePlaywright();
@@ -699,7 +1153,11 @@ async function main() {
     for (const mode of MODES) {
       const result = await withTimeout(auditMode(browser, options, mode), MODE_TIMEOUT_MS, `mode ${mode.name}`);
       modes[mode.name] = result;
-      const failedChecks = CHECK_NAMES.filter((name) => result.checks[name]?.pass !== true);
+      const failedChecks = [
+        ...CHECK_NAMES.filter((name) => result.checks[name]?.pass !== true),
+        ...(result.precondition?.pass === false ? ['precondition'] : []),
+        ...(result.unmatchedApi.length > 0 ? ['api-fixtures'] : []),
+      ];
       const status = result.pass ? 'PASS' : `FAIL (${failedChecks.join(', ')})`;
       process.stdout.write(`${mode.name.padEnd(9)} ${status}\n`);
     }

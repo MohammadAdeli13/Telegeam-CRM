@@ -454,3 +454,747 @@ pnpm --dir frontend ui:audit -- --base-url http://127.0.0.1:5173 --route /auth -
   -> /tmp/ui-audit/auth/report.json + 4 PNGs + contact-sheet.png (822x1768)
 ```
 Checks that do not apply to /auth report honestly instead of skipping: input-font-size 'no visible fields' (form inputs sit in a collapsed advanced-settings accordion) and sticky-header-z-order 'no sticky header on this route'. html[dir] was rtl for fa and ltr for en in every run. No PR opened.
+
+## 2026-12-01T11:16Z — `frontend` — Chunk 1 Part A: token cascade (mini-open case), audit harness v2, bundle budget gate
+
+Branch `feat/ui-chunk1-shell-auth` (from `main` @ `67c3652`). Work left in the working tree for `devops`.
+
+### A1. Mini-open case — the v1 palette is not the palette the app ships
+
+`frontend/src/index.css` imports `./styles/tokens.css` (line 13) and then re-declares `:root`
+(line 15) and `.dark` (line 39) later **in the same stylesheet**. Same specificity, later source
+wins, so every name declared in both files resolves to the legacy v0.2.5 value. Ten names collide:
+`--background --foreground --muted --muted-foreground --primary --primary-foreground --border
+--ring --destructive --destructive-foreground`.
+
+**Before** — real computed styles, not a CSS read. Chromium via the audit harness's Playwright
+resolution (`~/.npm/_npx/e41f203b7505f1fb/node_modules/playwright`), `vite preview` of the build
+produced from this commit at `http://127.0.0.1:4173`, route `/auth`, theme forced through
+`sessionStorage['telegram-crm:theme']`, no Telegram host, so the `--tg-theme-*` fallbacks are what
+actually resolves:
+
+```
+light  --primary #0f766e        --destructive-foreground #fff      --background #f8fafc
+       --border #cbd5e1         --muted #f1f5f9                  --primary-foreground #fff
+       .bg-primary button -> background-color rgb(15, 118, 110)
+dark   --primary #14b8a6        --destructive-foreground #450a0a  --background #0b1120
+       --border #263244         --muted #1e293b                  --primary-foreground #042f2e
+       .bg-primary button -> background-color rgb(20, 184, 166)
+```
+
+DESIGN_SPEC v1 §2 (frozen) wants `--primary` `#1A73E8` / `#257AFD` and `--destructive-foreground`
+`#FFFFFF` in both modes. Every one of those names loses to the legacy block.
+
+### A2. Fix — v1 wins, legacy-only names keep working
+
+Deleted from `frontend/src/index.css`: the ten colliding declarations in the legacy root/dark
+blocks and their ten `@theme inline` mappings for the same names. Kept byte-for-byte: `--surface`,
+`--surface-elevated`, `--secondary`, `--secondary-foreground`, `--border-strong`, `--success`,
+`--warning`, `--radius` (+ their `@theme` mappings and the `--tg-theme-*` bridge for the two that
+have a Telegram equivalent), `@layer base`, `.type-*`, `.tabular-nums`, `.safe-*`,
+`.no-scrollbar` and the reduced-motion block. The file header now states the rule: v1 tokens come
+from `tokens.css` and must not be re-declared here; legacy-exclusive names remain until Chunk 5,
+when they become `var(<DESIGN_SPEC token>)` aliases inside `tokens.css`.
+
+**After** — same probe, same server, rebuilt from the edited tree:
+
+```
+light  --primary #1a73e8  --destructive-foreground #fff  --background #f6f6f7
+       --border #e4e5e9   --muted #f1f2f4                --primary-foreground #fff
+       .bg-primary button -> background-color rgb(26, 115, 232)
+dark   --primary #257afd  --destructive-foreground #fff  --background #111113
+       --border #2d2d33   --muted #242429                --primary-foreground #fff
+       .bg-primary button -> background-color rgb(37, 122, 253)
+```
+
+Both v1 values now match DESIGN_SPEC §2 exactly (`#1A73E8` / `#257AFD`; `#FFFFFF` both modes).
+
+**Deliberate consequence, recorded not hidden:** every not-yet-migrated screen
+(`features/merchant`, `features/storefront`) now renders with the v1 accent and the v1
+surface/border hexes — i.e. teal → blue. Measured class usage across those two folders (18 `.tsx`
+files, class-token count): `bg-primary` 13, `text-primary` 48, `border-primary` 9 exact class
+tokens (14 including `border-primary/60`-style opacity modifiers), `border-border` 79 exact (83
+including `/opacity`), `text-foreground` 129, `text-muted-foreground` 138. Those pages were going
+to change in Chunks 4-5 anyway; the palette flip now happens once, in a reviewable place, instead
+of under 25 open files at Chunk 5.
+
+**Test edit (named):** `frontend/src/test/tokens.test.ts`.
+*Before:* all palette rows were parsed out of `index.css` `:root`/`.dark`, and the contrast block
+resolved every ratio from those legacy hexes (it encoded the palette that actually shipped).
+*After:* the ten colliding rows are asserted to be **absent** from `index.css` and present in
+`src/styles/tokens.css` with the exact `var(--tg-theme-*, #hex)` form and the v1 values; the
+legacy-exclusive rows stay asserted against `index.css`; the contrast ratios are recomputed from
+the *winning* declaration (so `foreground`/`muted-foreground`/`primary`/`border`/`ring` figures
+changed) and one explicit debt entry records `--primary-foreground on --primary` dark = `3.98:1`.
+No assertion was deleted without a replacement; 105 tests green.
+
+**Contrast debt found while re-pointing the test (not changed — §2 is frozen):**
+`#FFFFFF` on v1 dark `--primary` `#257AFD` measures **3.98:1**, below the §2 "normal text ≥ 4.5:1"
+invariant (light `#1A73E8` is 4.51:1). The light pair and the whole legacy-exclusive set pass.
+This is the only entry in `TEXT_BELOW_4_5_ALLOWED`, and the test fails if it is silently dropped
+or if the ratio changes — needs an `architect` decision on §2, not a token edit here.
+
+### A3. Audit harness v2 — EXECUTION_PLAN §4, implemented additively
+
+`frontend/scripts/ui-visual-audit.mjs` (+314/−6). New flags `--fixtures <path>`,
+`--init-data <raw>`, `--expect <selector>`, `--expect-min <n>`; every old invocation still runs
+and the 4-mode matrix, the five checks and the 5-key `report.json` top level are untouched.
+Implemented exactly as §4.2 requires: storage seeding + `telegram-crm:session` in the existing
+`context.addInitScript` (mode keys cannot be clobbered), `page.route('**/api/v1/**')` installed
+after `newPage()` and before `goto()`, method + pathname + optional query-subset matching,
+`fulfil(status, JSON, content-type: application/json)`, `expect.selector/min/url/forbid` gate
+recorded in `modes[mode].precondition` **outside** `checks`, `interact[]` click-by-role with
+per-language names then `waitFor`, and unmatched `/api/**` → `501 {code:'audit_no_fixture', path}`
+appended to `modes[mode].unmatchedApi[]` and the mode failed. No new packages; Playwright
+resolution untouched. One small addition beyond the letter of §4.2: when `expect.url` is set the
+gate waits up to the existing 15 s state budget for the URL (`waitForURL`) instead of racing the
+router — otherwise the `/` → `/merchant` redirect is a coin flip.
+
+Fixtures (`frontend/scripts/audit-fixtures/`): `shell-auth-anon.json` (no session, no API),
+`shell-auth-select-shop.json` (2 tenants + activeTenant), `shell-onboarding.json`
+(`tenants: []`, `activeTenant: null`), `root-redirect.json` (activeTenant, `expect.url:
+"/merchant"`). All ids are UUIDs and sessions pass the real `isValidSession()`
+(`src/test/audit-fixtures.test.ts`, 30 tests). **Deviation from §4.3, deliberate:** the table says
+root-redirect stubs nothing, but the redirect lands on the Chunk-4 dashboard, which immediately
+calls three merchant endpoints; under the §4.2(3) fail-loud rule that would make the route red for
+the wrong reason, so the fixture stubs `GET /api/v1/merchant/{products,orders,customers}` with
+zero-row/non-zero-total payloads.
+
+Real runs against `vite preview` of the final build (`--base-url http://127.0.0.1:4173`):
+
+```
+/auth        --fixtures scripts/audit-fixtures/shell-auth-anon.json            exit 0  fa-light/fa-dark/en-light/en-dark PASS
+             precondition: main#main-content form -> 1 (min 1); unmatchedApi []
+/auth        --mock-tma --fixtures …/shell-auth-select-shop.json               exit 0  all 4 PASS
+             precondition: main#main-content button[type=button] -> 2 (min 2); unmatchedApi []
+/onboarding  --mock-tma --fixtures …/shell-onboarding.json                      exit 1  all 4 FAIL (touch-targets)
+             precondition PASS: #shop-name,#shop-slug,#shop-lang,#shop-currency -> 4 (min 4)
+             failure: label.block.text-sm.font-medium 309x20 < 44x44 (2 occurrences)
+/            --mock-tma --fixtures …/root-redirect.json                         exit 1  all 4 FAIL (touch-targets)
+             precondition PASS: main#main-content -> 1 (min 1); url ends with /merchant (http://127.0.0.1:4173/merchant)
+             unmatchedApi []
+             failure: a.sr-only.focus:not-sr-only.focus:fixed 1x1 < 44x44
+```
+
+Both red routes are **pre-existing page defects on screens Part A may not edit**, not harness
+regressions: (1) `OnboardingPage` puts persistent `<Label>`s over two `<Select>`s without a 44px
+box, and the harness counts `label[for]` as an interactive target; (2) `MerchantLayout` ships a
+visually-hidden skip link that the same rule measures as 1×1. Neither is a DESIGN_SPEC violation
+(a text label and an `sr-only` skip link are not §4 44px targets), so the honest fix is either
+`min-h-11 items-center` on the labels / a not-`sr-only`-when-hidden exclusion in the harness
+(Part B, needs `architect` sign-off because it changes a documented check) — until then the two
+routes stay red and are reported red. The precondition gate did its job: auth, URL and API stubs
+all passed, so the failure is a real UI defect, not a wrong page.
+
+**Negative proofs (the gate is not vacuous):**
+
+```
+1) expect.selector deleted from a fixture  -> exit 1
+   fa-light/fa-dark/en-light/en-dark: FAIL (precondition)
+   report: {"check":"precondition","selector":null,
+            "detail":"no readback selector: fixture `expect.selector` is missing and --expect was not given"}
+2) /api/v1/merchant/orders stub deleted    -> exit 1
+   fa-light: FAIL (touch-targets, precondition, api-fixtures)   [same 4 modes]
+   unmatchedApi: [{"method":"GET","path":"/api/v1/merchant/orders","query":"?page=1&pageSize=10&status=Pending"},
+                  {"method":"GET","path":"/api/v1/merchant/orders","query":"?page=1&pageSize=5"}]
+   precondition: forbidden [aria-busy=true] -> 1  (the 501 leaves the queries pending, so the
+   skeleton stays on screen — exactly the "green report, wrong screenshot" mode, now red)
+3) --fixtures + --init-data together       -> exit 2 (usage error, mutual exclusion enforced)
+```
+
+`--init-data` is wired (it implies the Telegram shim and replaces `initData`); proven mechanically
+on `/auth`: with an unsigned raw value the app fired `POST /api/v1/auth/telegram`, failed, and
+rendered `[role=alert] -> 1`. A signed real-stack run (`docker compose` + `e2e/full-stack.mjs`) was
+**not** performed here — no backend or `TELEGRAM_BOT_TOKEN` in this environment.
+
+### A4. `bundle:check` — the §7 gate as automation
+
+`frontend/scripts/check-bundle-budget.mjs` (+204), `"bundle:check"` in `package.json`, constants
+`ENTRY_MAX = 128000`, `TOTAL_JS_MAX = 291840`, `CSS_MAX = 9728` (9.5 kB migration ceiling).
+Entry chunk is read from `dist/index.html` (never a glob guess), total JS = every emitted `.js`,
+CSS = every `.css`. Byte counts come from shelling out to `gzip -9 -c <file>` because GNU gzip
+1.12 compresses the entry ~375 B better than zlib level 9 (zlib fallback exists, with a warning);
+verified against `gzip -9 -c … | wc -c` per artifact — identical. Exit 0 under, exit 1 with a
+per-artifact `FAIL (+N B over)` line when over, exit 2 when `dist/` is missing.
+`src/test/bundle-budget.test.ts` (6 tests) pins the three constants to `125/285/9.5 × 1024` and
+records that Chunk 5's flip to `8,704 B` must be a visible diff.
+
+### A5. Gate evidence (real output, final tree)
+
+```
+pnpm --dir frontend typecheck     # exit 0
+pnpm --dir frontend lint          # exit 0
+pnpm --dir frontend tokens:check  # 0 error(s), 4 warning(s)  — same four pre-existing src/shared lines
+pnpm --dir frontend test          # Test Files 40 passed (40) | Tests 439 passed (439)
+pnpm --dir frontend build         # ✓ built in 4.83s, exit 0
+pnpm --dir frontend bundle:check  # exit 0
+  entry JS    121,731 B <=   128,000 B  PASS (6,269 B headroom)  [index-Dlihfopm.js]
+  total JS    283,042 B <=   291,840 B  PASS (8,798 B headroom)  [31 files]
+  CSS           8,938 B <=     9,728 B  PASS (790 B headroom)    [index-BfBw62KT.css]
+```
+
+CSS dropped 9,060 → 8,938 B with the ten colliding declarations + their `@theme` mappings removed.
+Entry JS moved 121,717 → 121,731 B (+14 B); total JS 283,076 → 283,042 B (−34 B).
+
+Files changed (Part A only):
+
+| File | Δ |
+| :--- | :--- |
+| `frontend/src/index.css` | 171 → 148 lines (+13/−36) |
+| `frontend/src/test/tokens.test.ts` | 370 → 537 lines (+276/−109, rewritten contract) |
+| `frontend/scripts/ui-visual-audit.mjs` | +302/−12 |
+| `frontend/scripts/check-bundle-budget.mjs` | new, 204 lines |
+| `frontend/scripts/audit-fixtures/*.json` | new, 4 files, 157 lines |
+| `frontend/src/test/audit-fixtures.test.ts` | new, 191 lines |
+| `frontend/src/test/bundle-budget.test.ts` | new, 67 lines |
+| `frontend/package.json` | +1 line (`bundle:check`) |
+| `STATUS.md` | this entry (5 tracked files: +787/−157 total) |
+
+---
+
+## 2026-12-01T13:14Z — `frontend` — Chunk 1 Part B: shell/nav/theme-lang + `/auth` + `/onboarding` rebuild (branch `feat/ui-chunk1-shell-auth`)
+
+Part A (token cascade, harness v2, `bundle:check`) is untouched and still passing; this entry builds on it.
+No commit, no push, no PR — `devops` owns git/GitHub.
+
+### B0. Harness correction: `touch-targets` measures only visible interactive controls
+
+Owner-authorised (one correction, to be recorded in EXECUTION_PLAN §4.4). `TOUCH_SELECTOR` in
+`frontend/scripts/ui-visual-audit.mjs` now lists **interactive** elements only
+(`button`, `a[href]`, `input`, `select`, `textarea`, `summary`, `[role=button|tab|switch|checkbox|radio|menuitem]`,
+`[tabindex="0"]`) and drops `label[for]` (a caption, not a hit area). A new `isVisuallyHidden()`
+helper skips `sr-only`/clip/clip-path, ≤1×1 paint boxes and off-screen positioning — geometry is
+still 44×44 for every real visible control, and the inline-text-link exclusion is unchanged.
+
+Before / after (same Part A build, only the script changed — the fix is isolated):
+
+```
+/onboarding  before: "6 controls, 0 inline links excluded, 2 below 44x44
+                      (label.block.text-sm.font-medium 309x20, …)"      -> FAIL (all 4 modes)
+/onboarding  after : "6 controls, 0 inline links excluded, 0 visually hidden skipped" -> PASS
+/            before: "17 controls, 0 inline links excluded, 1 below 44x44
+                      (a.sr-only.focus:not-sr-only.focus:fixed 1x1)"    -> FAIL (all 4 modes)
+/            after : "16 controls, 0 inline links excluded, 1 visually hidden skipped" -> PASS
+```
+
+### B1. The four token-gate warnings are gone — and stay gone once `src/shared` is strict
+
+Documented escape hatch (`design-tokens-allow`, `docs/ui-reference/token-gate-notes.md`), one-line
+reason per line. No new colour token was invented (DESIGN_SPEC §2 frozen), no value changed:
+
+| File:line | Exception | Reason recorded on the line |
+| :--- | :--- | :--- |
+| `src/shared/lib/telegram.ts:359` | `#111827` / `#ffffff` (`--surface` fallback) | `setHeaderColor()` accepts a hex string, not a CSS var — pre-paint fallback only |
+| `src/shared/lib/telegram.ts:360` | `#0b1120` / `#f8fafc` (`--background` fallback) | `setBackgroundColor()` accepts a hex string, not a CSS var — pre-paint fallback only |
+| `src/shared/ui/bottom-sheet.tsx:65` | `bg-black/55` scrim | needs 55% black over any page; §2 defines no scrim token and §2 is frozen |
+| `src/shared/ui/dialog.tsx:36` | `bg-black/55` scrim | same |
+
+Debt noted, not fixed (out of scope): the `--background` fallback still carries the v0.2.5 hexes
+(`#0b1120` / `#f8fafc`) while `tokens.css` now owns that name (`#111113` / `#F6F6F7`); it only fires
+when `getComputedStyle` cannot resolve the variable. The JSDoc was corrected to say so.
+
+### B2. `STRICT_DIRS` = EXECUTION_PLAN §5-c exactly
+
+`src/components/ui`, `src/app`, `src/features/auth`, `src/shared/lib`, `src/shared/api` + the 11
+`src/shared/ui` file entries (badge, button, card, dialog, input, label, overlay-behaviour, select,
+skeleton, state-views, toolbar-controls). Result:
+
+```
+pnpm --dir frontend tokens:check
+✓ design-tokens: every STRICT_DIRS path is token-clean
+0 error(s), 0 warning(s)   (exit 0)
+```
+
+The gate self-test (`frontend/scripts/check-design-tokens.test.mjs`) asserted the old single-entry
+list and was updated to the cumulative contract (assertion narrowed/extended, 4 tests → 5).
+
+### B3. Files changed and why
+
+| File | Why |
+| :--- | :--- |
+| `src/features/auth/AuthPage.tsx` | Full rebuild on the §4 shell (h-14 sticky bar, `px-4`, `space-y-4`/`gap-4`), §3 type roles, one-row toolbar; fixes defects (a)(b)(c); loading/empty/error come from `state-views`; logic/handlers untouched |
+| `src/features/auth/OnboardingPage.tsx` | Same visual system; persistent labels, 16 px inputs, single blue CTA, localized server error + `data-error-detail`; schema/API/BackButton untouched |
+| `src/features/auth/AuthProvider.tsx` | Stores `{ code, detail }` instead of an English string (defect c); no other behaviour change |
+| `src/features/auth/auth-context.ts` | `errorMessage: string` → `authError: { code: 'sign_in'\|'switch_shop'\|'tma_required'; detail }` |
+| `src/shared/ui/{button,card,input,label,select,badge,skeleton,state-views,toolbar-controls}.tsx` | Token + §3 type migration of the C1-owned shell primitives (`--surface`→`--card`, `--surface-elevated`→`--muted`, `--secondary`→`--muted`, `--success`/`--warning`→ soft/foreground pairs); geometry (44 px, 12 px radius) preserved. `ErrorState` gained the `detail` → `data-error-detail` slot |
+| `src/shared/ui/{bottom-sheet,dialog}.tsx` | Only the two scrim lines (escape hatch); `bottom-sheet` is C3-owned, no restyle |
+| `src/shared/lib/telegram.ts` | Two escape-hatch comments + honest JSDoc |
+| `src/shared/lib/cn.ts` | Now re-exports the v1 merge (`src/lib/utils.ts`) so `cn('text-caption','text-muted-foreground')` keeps both classes — a plain `twMerge` drops one |
+| `src/features/storefront/OpenInTelegramPage.tsx` | Appearance only (§3 roles, neutral mark, single blue CTA, RTL icon); query/URL logic untouched |
+| `src/locales/{en,fa}.json` | `auth.errors.{sign_in,switch_shop,tma_required}`, `auth.emptyShops`; removed the now-unused `auth.failed` / `auth.tmaRequired`. Parity test green |
+| `src/test/auth-page-defects.test.tsx` | **new**, 5 tests locking defects (a)(b)(c) + onboarding error localization |
+| `src/test/entry-redirect.test.tsx` | One line: `errorMessage: null` → `authError: null` in the context mock (type contract change only; no assertion touched) |
+| `scripts/ui-visual-audit.mjs` | B0 touch-target correction |
+| `scripts/check-design-tokens.mjs` | `STRICT_DIRS` (§5-c) + accurate success message |
+| `scripts/check-design-tokens.test.mjs` | Contract assertions follow §5-c |
+
+Not touched: `TmaOnlyGate.tsx` (byte-identical — it renders no markup, its entire appearance is
+`OpenInTelegramPage`), `EntryRedirect.tsx`, `src/shared/api/*`, `src/*/merchant/**`,
+`src/*/storefront/**` (other than `OpenInTelegramPage`), `src/styles/tokens.css`, `index.css`.
+
+### B4. The three owner-reported defects — before/after
+
+**(a) English subtitle truncated at 375 px.**
+Before: `AuthPage.tsx:102` — `className="truncate text-xs text-muted-foreground"` (nowrap + ellipsis,
+so "Manage your Telegram shop …" was the maximum possible render).
+After: `AuthPage.tsx` header renders it with `line-clamp-2`, header locked to `h-14`, logo 36 px,
+toolbar 2×44 px. Measured in Chromium at 375×812 (both languages):
+
+```
+en: tagline "Manage your Telegram shop and orders" width 186px, lineHeight 16.8,
+    clientHeight 34 / scrollHeight 34, lineCount 2.02, clipped=false, headerHeight 56
+fa: tagline "فروشگاه و سفارشهایتان، یکجا" width 151px, clientHeight 17 / scrollHeight 17,
+    lineCount 1.01, clipped=false, headerHeight 56
+horizontalOverflow: false (both)
+```
+
+**(b) Sign-in CTA icon must mirror in Persian.**
+Before: `AuthPage.tsx:231` — `<LogIn className="size-4" />` (no `rtl:` variant).
+After: `<LogIn className="size-4 rtl:rotate-180" />`; verified against computed style (Tailwind v4
+emits `rtl\:rotate-180:where(:dir(rtl),…) { rotate: 180deg }`, confirmed in `dist/assets/index-*.css`):
+
+```
+en: ctaIcon cls "lucide lucide-log-in size-4 rtl:rotate-180"  rotate: none
+fa: ctaIcon cls "lucide lucide-log-in size-4 rtl:rotate-180"  rotate: 180deg
+```
+
+**(c) Authentication errors must be localized.**
+Before: `AuthProvider.tsx:60/89` stored `extractProblemMessage(error, 'Authentication failed.')` and
+`AuthPage.tsx:216-222` printed it inside `role="alert"` — an English backend string in the Persian UI.
+After: the provider stores `{ code, detail }`; the page renders `t('auth.errors.<code>')` and puts the
+raw string in `data-error-detail`. Measured with a real 401 (`{"code":"telegram_auth_required",
+"detail":"initData hash is invalid"}`):
+
+```
+fa alert text : "ورود با تلگرام انجام نشد. مینیاپ را از داخل تلگرام باز کنید و دوباره تلاش کنید."
+fa data-detail: "initData hash is invalid"        (attribute only, not visible)
+en alert text : "Sign-in with Telegram failed. Open the Mini App from Telegram and try again."
+```
+
+Because the stored value is a code, switching language re-translates the banner (locked by a test).
+
+### B5. Gates (real output, final tree)
+
+```
+pnpm --dir frontend typecheck     # exit 0
+pnpm --dir frontend lint          # exit 0
+pnpm --dir frontend tokens:check  # ✓ design-tokens: every STRICT_DIRS path is token-clean   (exit 0, no finding lines)
+                                  # → superseded by §B-R/R4: that pass came from 4 escapes incl. one in C3-owned
+                                  #   bottom-sheet.tsx, which was reverted. Current truth: 0 error(s), 1 warning(s).
+pnpm --dir frontend test          # Test Files 41 passed (41) | Tests 445 passed (445)
+pnpm --dir frontend build         # ✓ built in 5.50s, exit 0
+pnpm --dir frontend bundle:check  # exit 0
+  entry JS    123,083 B <=   128,000 B  PASS (4,917 B headroom)  [index-FQHLYLsy.js]
+  total JS    285,480 B <=   291,840 B  PASS (6,360 B headroom)  [33 files]
+  CSS           8,983 B <=     9,728 B  PASS (745 B headroom)    [index-BwOp1ZtA.css 8983 B]
+```
+
+Bundle deltas vs the Part A baseline: entry 121,731 → **123,083 B** (+1,352), total 283,042 →
+**285,480 B** (+2,438, 31→33 chunks), CSS 8,938 → **8,983 B** (+45). `OnboardingPage` was **not**
+lazy-loaded — entry never approached 128,000 B (owner-approved escape hatch unused).
+
+### B6. `ui:audit` matrix (preview `http://localhost:4173`, artifacts under `/tmp/ui-audit/chunk1/…`)
+
+| Route | Fixture | fa-light | fa-dark | en-light | en-dark | Marker relied on (from `report.json`) |
+| :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+| `/auth` | `shell-auth-anon.json` | PASS | PASS | PASS | PASS | `main#main-content form -> 1 (min 1)` |
+| `/auth` | `shell-auth-select-shop.json --mock-tma` | PASS | PASS | PASS | PASS | `main#main-content button[type="button"] -> 2 (min 2)` |
+| `/onboarding` | `shell-onboarding.json --mock-tma` | PASS | PASS | PASS | PASS | `#shop-name, #shop-slug, #shop-lang, #shop-currency -> 4 (min 4)` |
+| `/` | `root-redirect.json --mock-tma` | PASS | PASS | PASS | PASS | `main#main-content -> 1; url ends with /merchant` |
+
+`unmatchedApi: []` and `precondition.pass: true` in all 16 mode records; every mode is 5/5 checks
+(e.g. `/onboarding` fa-light: `scrollWidth 375 <= 375; 360px: 360 <= 360`, `6 controls, 0 below
+44x44`, `2 fields, min 16px`, `dir=rtl`, `3/3 points inside header`). Content is real, not an
+Unauthorized/skeleton state: text probe of the shop picker returns
+`گالری نور | Active | noor-gallery | owner` and `Bazaar Lane | bazaar-lane | manager` in 341×62 rows.
+
+Negative proofs re-run after the changes (both still red, exit 1):
+
+```
+fixtures /tmp/neg-no-selector.json      -> 4× FAIL (precondition), exit 1
+   detail: "no readback selector: fixture `expect.selector` is missing and --expect was not given"
+fixtures /tmp/neg-unmatched-api.json    -> 4× FAIL (precondition, api-fixtures), exit 1
+   (the deleted GET /api/v1/merchant/orders stub returns 501 audit_no_fixture)
+```
+
+### B7. Vision self-review (skills rule 3)
+
+`vision_model: primary (custom / deepseek-v4.1-flash-1017-free)`; inputs downscaled to 800 px wide
+JPEG (q≈5) via ffmpeg before every call.
+
+| Sheet | Verdict |
+| :--- | :--- |
+| `auth-anon` (4 modes) | **clean** — subtitle wraps to 2 lines in en, no clipping anywhere; RTL fully mirrored (mark at the leading edge, toolbar controls on the touched edge, chevron trailing); dark theme deliberate; only nit: the light-mode subtitle is the faintest text on the sheet — computed 6.32:1 on `--card` (the bar surface) / 5.85:1 on `--background`, both ≥ 4.5:1 |
+| `onboarding` (4 modes) | **clean** — no clipped labels/helper text, equal field heights, LTR slug correct inside RTL, submit is the only blue element, dark contrast fine |
+| `auth-select-shop` | `visual_review: skipped (auxiliary.vision unavailable)` — provider timed out 420 s and quarantined the route for 600 s; review resumed afterwards on the next sheet. Verified instead by geometry/text probe (rows 341×62, slug `dir=ltr` at the row's start edge in both directions) |
+| `root` (`/` → `/merchant`, C4 surface) | not reviewed visually — same timeout window; page belongs to Chunk 4 and only inherits the primitive token migration. **Residual, logged.** |
+
+No fix-verify round was triggered: the two reviews returned no blocking defects.
+
+### B8. Deviations, unverified items
+
+- **Per-file `bundle:check` checkpoints were not taken.** `AuthPage`, `AuthProvider` and
+  `auth-context` share one contract (the error model), so intermediate trees do not compile; the first
+  build after the rebuild was already the combined tree. Measured instead: Part A baseline → final
+  (numbers above), with 4,906 B entry headroom. Flagged because the brief asked for four checkpoints.
+- `entry-redirect.test.tsx` mock edited (one line, named in B3) — the alternative was an optional
+  context field with dead state.
+- Vision could not review 2 of 4 sheets (provider timeouts, see B7); no image was retried more than
+  twice per the skill's cap.
+- Real-stack smoke (`docker compose` + `e2e/full-stack.mjs` + `--init-data <signed>`) was **not** run
+  here: no backend/`TELEGRAM_BOT_TOKEN` in this environment. Fixtures are the only evidence.
+- `contact-sheet.png` (×4) sits under `/tmp/ui-audit/chunk1/<route>/` and is **not** sent to Telegram
+  from this CLI session — the owner's visual approval step is still open.
+
+### B9. Owner review fix — `/onboarding` slug helper overhung the card edge (same entry, 2026-12-01T14:30Z)
+
+Owner review of `/tmp/verify/c1/onboarding/fa-light.png` (375 px) flagged the second helper line under
+the slug field (`onboarding.slugPreviewHint`). Measured cause (Chromium 375×812, both languages): the
+`<Card>` here is `@/components/ui/card`, whose `Card` carries **no body padding** (only `CardHeader`
+has `p-4`), and the `<form>` had no padding either — so the whole form body, helper paragraphs
+included, sat flush on the card border with a **0 px gutter**:
+
+```
+before: card border box 16..359 (padL/R 0px) | form 17..358 | helper#shop-slug-helper 17..358 w=341
+        helper "…بفرستید." box 17..358, ink 24..358 (fa, single line)   ← text ran onto the card edge
+        CardHeader title 33..342 (already inside p-4)                   ← the two grids disagreed
+after : form 17..358 padL/R=16px → input#shop-slug, #shop-slug-helper and the preview-hint all 33..342
+        fa: helper 33..342, scrollWidth 309 == clientWidth 309, 2 lines, ink ends at the card gutter
+        en: helper 33..342, scrollWidth 309 == clientWidth 309, 2 lines
+        doc scrollWidth 375 == viewport 375 (no horizontal overflow, both)
+```
+
+Honest scope of the defect: no glyph was ever sliced before the fix (`scrollWidth == clientWidth` in
+both languages); what was real and measurable is the **flush-to-the-card-border run** (1 px from the
+border, on a different alignment grid than the card title), which is what reads as "cut off at the
+card's edge" at 375 px. Fixed at the cause, per DESIGN_SPEC §4 ("Inner card padding: `p-4`") and §6.7
+(`bg-card p-4 space-y-4`), not by clipping workarounds.
+
+Diff (2 files' worth of classes, 1 file; no string, no logic, no field order/size/heights changed):
+
+```diff
+  frontend/src/features/auth/OnboardingPage.tsx
+- <form onSubmit={…} className="space-y-4" noValidate>
++ <form onSubmit={…} className="space-y-4 px-4 pb-4" noValidate>
+-                   'mt-1.5 text-caption',                       // #shop-slug-helper
++                   'mt-1.5 break-words text-caption',
+- <p className="mt-1 text-caption text-muted-foreground">        // onboarding.slugPreviewHint
++ <p className="mt-1 break-words text-caption text-muted-foreground">
+```
+
+Same-pattern sweep of every helper/hint `<p>` on `/onboarding` + `/auth` (grep `truncate`,
+`line-clamp`, `whitespace-nowrap`, then `scrollWidth/Height` vs `clientWidth/Height` per element):
+only three truncated elements remain and all are intentional — the URL preview chip (`truncate`,
+`dir="ltr"`, ellipsis on a long `t.me/...` link, not prose), the `/auth` header tagline (`line-clamp-2`,
+`clientHeight 34 / scrollHeight 34` in en and `17/17` in fa ⇒ **no** clamp applied; locked by
+`auth-page-defects.test.tsx`), and the shop-list `name`/`slug` spans (`truncate` inside a 341 px row,
+`scrollWidth == clientWidth`). No other genuine clipping found.
+
+Gates re-run on the final tree (all real output):
+
+```
+pnpm --dir frontend typecheck     # exit 0
+pnpm --dir frontend lint          # exit 0
+pnpm --dir frontend tokens:check  # ✓ design-tokens: every STRICT_DIRS path is token-clean   (exit 0)
+                                  # → superseded by §B-R/R4: 0 error(s), 1 warning(s) after the bottom-sheet revert.
+pnpm --dir frontend test          # Test Files 41 passed (41) | Tests 445 passed (445)
+pnpm --dir frontend build         # ✓ built in 4.73s, exit 0
+pnpm --dir frontend bundle:check  # exit 0
+  entry JS    123,108 B <=   128,000 B  PASS (4,892 B headroom)  [index-CPZxVURc.js]
+  total JS    285,528 B <=   291,840 B  PASS (6,312 B headroom)  [33 files]
+  CSS           9,006 B <=     9,728 B  PASS (722 B headroom)    [index-DsIH5F-D.css]
+```
+
+Bundle deltas vs B5: entry 123,083 → **123,108 B** (+25), total 285,480 → **285,528 B** (+48), CSS
+8,983 → **9,006 B** (+23) — the three new utilities (`px-4`, `pb-4`, `break-words`). Test count is
+unchanged (no test added or edited for this fix).
+
+`ui:audit` re-run on a fresh `preview` of the new `dist` (`http://localhost:4173`, artifacts under
+`/tmp/verify/c1/<route>/`, `generatedAt` 14:26:17Z / 14:26:30Z / 14:26:44Z / 14:26:58Z):
+
+| Route | Fixture | fa-light | fa-dark | en-light | en-dark | `failures` / `unmatchedApi` |
+| :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+| `/auth` | `shell-auth-anon.json` | PASS | PASS | PASS | PASS | `[]` / `[]` |
+| `/auth` | `shell-auth-select-shop.json --mock-tma` | PASS | PASS | PASS | PASS | `[]` / `[]` |
+| `/onboarding` | `shell-onboarding.json --mock-tma` | PASS | PASS | PASS | PASS | `[]` / `[]` |
+| `/` | `root-redirect.json --mock-tma` | PASS | PASS | PASS | PASS | `[]` / `[]` |
+
+16/16 mode records pass 5/5 checks with `precondition.pass: true`; `/onboarding` fa-light now reads
+`scrollWidth 375 <= 375; 360px: 360 <= 360`, `6 controls, 0 inline links excluded`, `2 fields, min
+16px`, `dir=rtl`, `3/3 points inside header`.
+
+Vision re-check of the regenerated `/onboarding` fa-light + en-light PNGs (ffmpeg → 800 px wide JPEG
+q≈4, one round): **clean**. fa → the slug block renders 3 helper lines (1 + 2) inside the card's
+padding, the last line is `بفرستید.` — the grammatical end of the sentence — and no element touches
+or is clipped by the card border. en → 2 + 2 lines, second block ends "… share it with your
+customers." with its period, nothing clipped. Only ellipsis on the page is the intentional URL chip.
+
+Observation logged, **not** fixed (out of this fix's scope): `/auth` uses the same unpadded
+`@/components/ui/card`, so its body (alert banner, CTA, advanced-settings cards) is still flush to the
+card border. No helper text there clips, so no change was made; it should ride with the next pass that
+unifies the two `Card` variants.
+
+### B-R. Remediation after the `qasec` review — R1, R2, R3, R4, R5, R6 (2026-12-01T16:20Z)
+
+Scope: exactly the six findings the review listed; no other product or contract change, no commit/push/PR.
+Artifacts: `/tmp/remediation/<route>/` (+ `/tmp/remediation/neg-*/`), preview `http://127.0.0.1:4188`
+serving the freshly built `dist` (`index-CPZxVURc.js` / `index-DsIH5F-D.css`), killed after the run.
+
+**R1 (H1) — the readback gate was satisfied by HIDDEN nodes. Fixed on both sides.**
+
+Harness: `checkPrecondition()` now counts *rendered* matches, using a new page helper `isRendered()`:
+`isConnected`, no `[hidden]` ancestor, computed `display`/`visibility` not none/hidden/collapse,
+non-zero rect area, and `offsetParent !== null` (a `position: fixed` node is exempt from the last test,
+where the non-zero painted rect is the proof). Detail string is now
+`<selector> -> N matched / M visible (min K)` and the gate is **`visible >= min`**; selector/URL/forbid
+semantics unchanged.
+
+Fixtures: `shell-auth-anon.json` → `main#main-content h2#auth-entry, main#main-content button[aria-expanded]`,
+`min: 2` (the old `main#main-content form` exists only inside `hidden={!advancedOpen}`; the disclosure is
+deliberately **not** expanded, so the photographed state stays the shipped anon state).
+`shell-onboarding.json` → `#shop-name, #shop-slug`, `min: 2` (`#shop-lang/#shop-currency` remain collapsed
+by design, ADR-0004 §3.8, so they are no longer part of the readback assertion).
+
+Same harness, the two old selectors now fail with qa's exact numbers (exit 1):
+
+```
+/auth        'main#main-content form -> 1 matched / 0 visible (min 1)'                                   FAIL  (/tmp/remediation/neg-hidden-auth)
+/onboarding  '#shop-name, #shop-slug, #shop-lang, #shop-currency -> 4 matched / 2 visible (min 4)'        FAIL  (/tmp/remediation/neg-hidden-onboarding)
+/auth        'main#main-content h2#auth-entry, main#main-content button[aria-expanded] -> 2 matched / 2 visible (min 2)'   PASS
+/onboarding  '#shop-name, #shop-slug -> 2 matched / 2 visible (min 2)'                                    PASS
+```
+
+**R2 (H2) — the 44×44 ruler could exempt a visible control.** The skip policy left the DOM and became a
+pure module, `scripts/lib/audit-touch-target.mjs` (`TOUCH_TARGET_MIN`, `hasNoPaintBox({rect,style,viewport})`,
+`isInlineTextLink({tagName,hasHref,style})`, `evaluateTouchTarget(...)`). `checkTouchTargets()` now measures
+in the page (rect + 10 computed style values) and decides in Node, so the ruler is unit-testable without a
+browser. The blanket `clipPath !== 'none'` rule is **deleted**: a skip now requires a ≤1×1 box,
+`display`/`visibility` none, an `inset(50%)` sr-only clip-path, a zero-area legacy `clip: rect(0 0 0 0)`, or
+fully off-canvas positioning. `label[for]` stays **out** of `TOUCH_SELECTOR` (EXECUTION_PLAN §4.4) and the
+inline-text-link exclusion is byte-identical in behaviour. New node-only test
+`scripts/ui-visual-audit.test.mjs` (9 tests, no new dependency):
+
+```
+✓ hasNoPaintBox > does NOT skip a 100x100 visible button with clip-path: circle()
+✓ hasNoPaintBox > measures a rounded/clipped pill that is big enough
+✓ hasNoPaintBox > skips an sr-only 1x1 inset(50%) affordance
+✓ hasNoPaintBox > skips unrendered and fully off-canvas boxes
+✓ isInlineTextLink > still excludes an inline prose link with no fill and no borders
+✓ isInlineTextLink > does not exclude a link that is a filled block
+✓ evaluateTouchTarget > FAILS a real 40x40 button
+✓ evaluateTouchTarget > FAILS a wide-but-short button and a tall-but-narrow one
+✓ evaluateTouchTarget > passes exactly at the minimum, and the minimum is the mandated 44
+   Test Files 1 passed (1) | Tests 9 passed (9)
+```
+
+`/onboarding` and `/` still PASS for the right reason and the detail keeps the skip counts —
+`/` fa-light: `16 controls, 0 inline links excluded, 1 visually hidden skipped` (the `a.sr-only` skip link;
+previously counted via the 1×1 branch, now via "no paint box").
+
+**R3 (M3)** — `API_ROUTE_GLOB = '**/api/**'` replaces `'**/api/v1/**'`; stub matching still keys on the
+fixture's exact path (all `/api/v1/...`). Glob verified in the same Playwright build
+(`/tmp/remediation/glob-check.mjs`): `/api/health`, `/api/metrics/summary` and `/api/v1/merchant/products`
+are intercepted and answered `501 {"code":"audit_no_fixture"}`; `/apix/v1/merchant/orders` (no `/api/`
+segment) passes through — i.e. nothing under `/api` can reach the network silently any more.
+
+**R4 (M1)** — `git checkout -- frontend/src/shared/ui/bottom-sheet.tsx`; `git diff main -- <path>` is now
+empty and the file is C3-owned again. The three Chunk 1-owned escapes stay (`telegram.ts` ×2, `dialog.tsx` ×1).
+`tokens:check` therefore reports, truthfully:
+
+```
+[WARNING] src/shared/ui/bottom-sheet.tsx:65  className="fixed inset-0 z-50 flex items-end justify-center bg-black/55"
+0 error(s), 1 warning(s)          exit 0
+```
+
+One warning, C3-owned, **deferred to Chunk 3** — this is the correct ownership, and it is no longer reported
+as "0/0".
+
+**R5 (L4)** — `waitUntil: 'networkidle'` is gone. Readiness is `load` plus bounded, non-fatal polls:
+`document.fonts.ready` → app state (`html[lang]`/`[dir]`, theme class, mounted `#root`) → the harness's own
+in-flight request counter reaching a sustained zero (`page.on('request'|'requestfinished'|'requestfailed')`,
+3 consecutive quiet frames) → the fixture's readback anchor attaching (`state: 'attached'`, presence only) →
+a second quiescence for the queries that mount fired. Each mode records
+`readiness: {state, quiescent, mounted, settled}`. Registering the one honest mis-step: the first
+`load`-only attempt measured `/`'s Suspense fallback and reported `main#main-content -> 0 matched / 0 visible`
+(`/tmp/remediation/root` run 1). The gate failed closed rather than green, and the anchor-attach +
+second-quiescence steps fixed it; the re-run photographs real KPIs (۷ / ۷ / ۱۲ / ۳) with no skeleton rows.
+
+**R6 (M4)** — `src/test/auth-page-defects.test.tsx` defect (a) now asserts the subtitle's full text equals
+`i18n.t('app.tagline')` character-for-character and that it carries neither `truncate` nor `line-clamp-1`
+(`toHaveClass` + a `className` regex), in both languages; a comment records that pixel geometry is proven by
+the harness (whose precondition now only counts rendered nodes).
+
+Gates (final tree — `scripts/ui-visual-audit.mjs` mtime 16:22:58Z; the matrix and all four negative runs
+below postdate it, and the matrix was executed twice, 16:05Z and 16:23Z, with identical records):
+
+```
+pnpm --dir frontend typecheck     # exit 0
+pnpm --dir frontend lint          # exit 0 (eslint ., no output)
+pnpm --dir frontend tokens:check  # 0 error(s), 1 warning(s)   exit 0   [bottom-sheet.tsx:65, C3]
+pnpm --dir frontend test          # Test Files 42 passed (42) | Tests 454 passed (454)   (was 41/445)
+pnpm --dir frontend build         # ✓ built in 4.88s, exit 0
+pnpm --dir frontend bundle:check  # exit 0
+  entry JS    123,108 B <=   128,000 B  PASS (4,892 B headroom)  [index-CPZxVURc.js]
+  total JS    285,528 B <=   291,840 B  PASS (6,312 B headroom)  [33 files]
+  CSS           9,006 B <=     9,728 B  PASS (722 B headroom)    [index-DsIH5F-D.css 9006 B]
+```
+
+`ui:audit` matrix — 16/16 PASS, `precondition.pass: true`, `unmatchedApi: []`, 5/5 checks per mode:
+
+| Route | Fixture (flags) | matched / visible | fa-light | fa-dark | en-light | en-dark |
+| :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+| `/auth` | `shell-auth-anon.json` (no `--mock-tma`) | 2 / 2 (min 2) | PASS | PASS | PASS | PASS |
+| `/auth` | `shell-auth-select-shop.json` (no `--mock-tma`) | 2 / 2 (min 2) | PASS | PASS | PASS | PASS |
+| `/onboarding` | `shell-onboarding.json` (no `--mock-tma`) | 2 / 2 (min 2) | PASS | PASS | PASS | PASS |
+| `/` | `root-redirect.json --mock-tma` | 1 / 1 (min 1) + url `/merchant` | PASS | PASS | PASS | PASS |
+
+Per-route check details (identical across the four modes except `dir`): `/auth` `3 controls, 0 inline links
+excluded, 0 visually hidden skipped` · `no visible fields` · `3/3 points inside header`; `/auth`
+select-shop `6 controls`; `/onboarding` `6 controls`, `2 fields, min 16px`; `/` `16 controls, 0 inline links
+excluded, 1 visually hidden skipped`, `no visible fields`. `readiness` = `{state:true, quiescent:true,
+mounted:true, settled:true}` in all 16 records.
+
+Operator note (found while re-running, not a defect): `/` needs `--mock-tma` — `/merchant` sits behind
+`TmaOnlyGate`, so without the shim the route renders `OpenInTelegramPage` (no `main#main-content`) and the
+gate fails closed at `0 matched / 0 visible`. The `/auth` and `/onboarding` routes are outside the gate and
+do not need the flag.
+
+Negative proofs, both re-run on the final harness (exit 1):
+
+```
+fixtures expect.selector deleted        -> 4× FAIL (precondition), exit 1
+   "no readback selector: fixture `expect.selector` is missing and --expect was not given"
+products stub removed (root-redirect)   -> 4× FAIL (api-fixtures), exit 1
+   unmatchedApi: [{"method":"GET","path":"/api/v1/merchant/products","query":"?page=1&pageSize=1"}]
+   failure: "no fixture for GET /api/v1/merchant/products?page=1&pageSize=1"
+```
+
+Still unverified in this environment (unchanged): the real-stack run (`docker compose` + signed
+`--init-data`) — no backend/`TELEGRAM_BOT_TOKEN`; and `ar` (that locale does not exist; the app ships
+`fa`/`en` only).
+
+---
+
+## 2026-12-01T15:25Z — `qasec` — independent gate audit of Chunk 1 working tree (`feat/ui-chunk1-shell-auth`, uncommitted)
+
+Scope: whole Chunk 1 working tree vs `EXECUTION_PLAN.md` §2/§4/§5/§11, `DESIGN_SPEC.md`,
+`docs/requests/ui-foundation-step3.md` §4.4/§4.5. No product code touched by this audit; no commit/push.
+
+Verdict: **REQUEST_CHANGES** — 0 `CRITICAL`, 2 `HIGH`, 5 `MEDIUM`, 5 `LOW`. Gates all green, defects (a)(b)(c)
+verified live, protected files byte-identical; the blocking items are (H1) an out-of-scope C3-owned file edit and
+(H2) the two precondition selectors that assert *hidden* DOM nodes (`/auth` anon form, `/onboarding` lang/currency),
+so two of the four audit runs prove less than the report claims.
+
+```
+typecheck exit 0 | lint exit 0 | tokens:check "every STRICT_DIRS path is token-clean" exit 0
+test 41 files / 445 tests passed (run twice, identical) | build exit 0
+bundle:check entry 123,108 / 128,000 B; total 285,528 / 291,840 B; CSS 9,006 / 9,728 B -> exit 0
+ui:audit 4 routes x 4 modes = 16/16 PASS, precondition.pass true, unmatchedApi [] (127.0.0.1:4173, dist sha-matched)
+negative proofs: no expect.selector -> exit 1 (precondition); products stub removed -> exit 1 (unmatchedApi [GET /api/v1/merchant/products])
+```
+Protected-file diff: `app/EntryRedirect.tsx`, `app/TmaOnlyGate.tsx`, `app/router.tsx`, `shared/api/session.ts`,
+`features/storefront/cart-store.ts`, `styles/tokens.css` = zero diff each. 401 single-flight + `telegram_auth_required`
+short-circuit live in `shared/api/client.ts:52-100` (zero diff), not in `session.ts`. `localStorage.setItem`: 0 hits in
+`src/` before and after. `STRICT_DIRS`: 16 entries, exact match with §5-c, same order.
+Out-of-scope note: `docs/ui-reference/EXECUTION_PLAN.md` gained a §4.4 change-log entry at 14:57:41Z, i.e. **after**
+the four audits and after this chunk's STATUS entries — reviewed and consistent with the code, authorship not verifiable
+from the tree.
+
+---
+
+## 2026-12-01T17:20Z — `qasec` — re-review (final verdict) of Chunk 1 after remediation §B-R
+
+Scope: the six remediation items R1-R6, verified on the tree (code + behaviour), plus the full gate set and the
+4-route × 4-mode matrix. No commit/push/PR, no product-code edit, no harness edit. Artifacts `/tmp/qasec2/…`;
+preview built by this audit on `127.0.0.1:4173` serving the freshly built `dist` (`index-CPZxVURc.js` /
+`index-DsIH5F-D.css`, `dist/index.html` sha256 = served bytes).
+
+Verdict: **APPROVE / SHIP** — 0 `CRITICAL`, 0 `HIGH`, 4 `MEDIUM` (2 new, 2 carried: M2, M5), 6 `LOW`. All six
+remediation items are verified closed by independent execution, and the readback gate is now strictly stronger than the
+one my first review rejected (the old selectors fail with `visible < min`, exit 1).
+
+```
+typecheck exit 0 | lint exit 0 | tokens:check 0 error(s), 1 warning(s) [bottom-sheet.tsx:65, C3-owned, deferred]
+test 42 files / 454 tests passed (22.19s) | build exit 0 (4.47s)
+bundle:check entry 123,108 / 128,000 B; total 285,528 / 291,840 B; CSS 9,006 / 9,728 B -> exit 0
+ui:audit 16/16 PASS (auth 2/2, auth-select-shop 2/2, onboarding 2/2, / 1/1 + url /merchant), unmatchedApi [], readiness all true
+R1 old selectors -> exit 1: "main#main-content form -> 1 matched / 0 visible (min 1)";
+                             "#shop-name,#shop-slug,#shop-lang,#shop-currency -> 4 matched / 2 visible (min 4)"
+R2 ruler unit tests 9/9 pass; mutation A (blanket clip-path) -> 2 tests fail; mutation B (min 44->40) -> 3 tests fail
+R3 glob '**/api/**' intercepts /api/health + /api/metrics/summary -> 501 audit_no_fixture; /apix/... passes through (404)
+R4 bottom-sheet.tsx zero diff; git diff --numstat on 9 protected files (incl. client.ts, tokens.css, openapi.json) empty
+R5 zero `networkidle`; readiness = load + fonts.ready + state waitForFunction + own request counter (3 quiet frames)
+   + anchor attach + second quiescence -> readiness all true in 16/16
+R6 subtitle asserts full locale string + no truncate/line-clamp-1 in both languages
+```
+
+Open (non-blocking): (M-new-1) EXECUTION_PLAN §5-d/§4.4 were **not** amended for this remediation — §5-d still names
+`main#main-content form` ≥1, the four onboarding ids and `--mock-tma` for two routes, and §4.4 has no change-log row for
+the visible-vs-matched gate, the skip-policy module or the widened glob; (M-new-2) `#shop-lang`/`#shop-currency` are now
+asserted nowhere, so their 16px/44px compliance has no gate (a second `interact` run expanding the disclosure is the
+honest fix). LOW: EN bottom-nav `Customers` is ellipsised at 375 px (69 px text in 67 px box — `MerchantLayout.tsx`
+unchanged by this chunk, C4 surface); `bundle-budget.test.ts` proves its failure path with substring assertions;
+`isVisible()` drops controls inside `[aria-hidden="true"]` before the ruler without counting them in either skip bucket
+(pre-existing on `main`). Still unresolved from the first review: M2 (contract doc untracked / amended post-audit),
+M5 (3 remaining `design-tokens-allow` escapes), L1 (`entry-redirect.test.tsx` edited), L2 (new test files not in the
+plan's list), L5 (`/auth` and `/onboarding` Card variants still differ). Still not executable here: the real-stack smoke
+(gate 9) — no backend and no `TELEGRAM_BOT_TOKEN` — recorded as a **documented gap, not a pass**.
+
+## 2026-12-01T17:30Z — `architect` — doc sync for `qasec` M-new-1 (docs only, no code touched)
+
+Scope: `docs/ui-reference/EXECUTION_PLAN.md` (untracked, 876 → 881 lines) only. `frontend/` untouched by this
+change; nothing committed, no branch/PR action. Closes M-new-1 (both loci) and the doc half of M-new-2.
+
+- **§5-d `/auth` (first visit)** — marker is now `main#main-content h2#auth-entry, main#main-content button[aria-expanded]`,
+  `min: 2`, detail `2 matched / 2 visible (min 2)`; records that `--mock-tma` stays deliberately omitted and why the old
+  `main#main-content form` was retired (`hidden={!advancedOpen}`).
+- **§5-d `/onboarding`** — marker is now `#shop-name, #shop-slug`, `min: 2`, detail `2 matched / 2 visible (min 2)`;
+  `#shop-lang` / `#shop-currency` noted as collapsed by ADR-0004 §3.8, with the `interact` second run named as the
+  intended coverage and flagged **not part of the gate** (open item).
+- **§5-d, new paragraph under the table** — every precondition counts rendered matches only (`N matched / M visible
+  (min K)`, fails when `visible < min`); selector/URL/forbid/min semantics unchanged.
+- **§4.4** — intro "Both changes" → "All five changes" (now also names `scripts/lib/audit-touch-target.mjs`), plus three
+  appended rows: (3) rendered-match gate, (4) skip policy moved to the pure module with 9 unit tests and the blanket
+  `clip-path` exemption removed (`label[for]` still out, inline text links still excluded), (5) glob `**/api/v1/**` →
+  `**/api/**` with fail-loud `501 audit_no_fixture` while fixture matching still keys on the `/api/v1/...` paths.
+
+Verified against the tree before writing: `audit-fixtures/shell-auth-anon.json` + `shell-onboarding.json` both `min: 2`
+with those exact selectors; `ui-visual-audit.mjs:353-356` (`visible >= min`); `audit-touch-target.mjs` no-paint-box
+rules; `ui-visual-audit.test.mjs` 9/9; `API_ROUTE_GLOB = '**/api/**'`. Every §5-d row still has 5 cells and every §4.4
+row 4 cells (parsed, not eyeballed).
+
+Open for the next doc tick (not in M-new-1's scope, flagged not fixed): §4.2 item 2 (line 216) still shows
+`page.route('**/api/v1/**')`, §4.2 item 4 (line 220) still shows `querySelectorAll(...).length >= expect.min`, and
+C1-A1 (line 340) still says "intercepts `/api/v1/**`" — same remediation, three more loci.
+
+**Closed by `default` minutes later (2026-12-01T17:4xZ), doc-only:** the same three loci were synced to the shipped
+harness — §4.2 item 2 now documents `page.route('**/api/**')` with fixture matching on each stub's `/api/**`… (all
+`/api/v1/...`) path; §4.2 item 4 now documents the rendered-match rule (no `[hidden]` ancestor, not
+`display/visibility` hidden, non-zero area, `offsetParent` check, `visible >= min`, detail `N matched / M visible
+(min K)`); C1-A1 now says "intercepts every `/api/**`". Remaining stale-by-design mention: §2.1 line ~144 describes
+the step-3 harness ("No API mocking … every page hits the real `/api/v1/**`") as historical ground truth, which is
+correct for that revision and is superseded by §4.2.
+
+## 2026-12-01T17:45Z — `default` — Chunk 1: onboarding `interact` coverage run + owner sign-off
+
+Owner approved all five contact sheets visually and asked for one addition before the PR: a second
+`/onboarding` run that expands the advanced disclosure, so `#shop-lang` / `#shop-currency` are actually
+gated and the harness `interact` capability is proven inside Chunk 1 rather than first exercised in Chunk 5.
+
+- New fixture `frontend/scripts/audit-fixtures/onboarding-advanced.json` (session from `shell-onboarding`,
+  `interact: [{role: button, name: {fa: "تنظیمات پیشرفته", en: "Advanced settings"}, waitFor: "#shop-lang"}]`,
+  `expect: {selector: "#shop-name, #shop-slug, #shop-lang, #shop-currency", min: 4}`).
+- Run: `node scripts/ui-visual-audit.mjs --base-url http://localhost:4173 --route /onboarding --mock-tma
+  --fixtures scripts/audit-fixtures/onboarding-advanced.json --out-dir /tmp/final2/onboarding-advanced`
+  → **exit 0**, all four modes PASS, precondition `4 matched / 4 visible (min 4)`, `unmatchedApi: []`.
+  Artifact: `/tmp/final2/onboarding-advanced/contact-sheet.png` (owner-reviewed: expanded state clean,
+  language = «فارسی», currency = «تومان», no clipping or contrast regression).
+- Re-ran after adding the fixture: `test` 42 files / **461 tests** (fixture validation covers the new file),
+  `lint` 0, `tokens:check` 0 errors / 1 warning (C3-owned `bottom-sheet.tsx`, unchanged).
+- `EXECUTION_PLAN.md` updated: §4.3 fixture inventory + §5-d row for the advanced run (the earlier
+  "not part of the gate yet" note is retired), plus the three §4.2/C1-A1 loci synced to the shipped harness.
+
+Owner-noted, deliberately NOT changed now (recorded for the Chunk 2/4 copy pass): on `/auth`'s shop picker the
+`owner` / `manager` role chips render the raw English role name in `fa` (`t(\`roles.${shop.role}\`, {defaultValue:
+shop.role})` has no fa entries) — a one-key-per-role i18n addition, non-blocking and outside this chunk's
+"no copy change" rule.

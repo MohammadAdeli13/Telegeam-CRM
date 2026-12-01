@@ -2,16 +2,20 @@ import { cva, type VariantProps } from 'class-variance-authority';
 import type { HTMLAttributes } from 'react';
 import { cn } from '@/shared/lib/cn';
 
+/**
+ * DESIGN_SPEC §2 — each variant is a *soft* tint paired with its own foreground
+ * token, so contrast holds in both themes and status is never colour-alone.
+ */
 const badgeVariants = cva(
-  'inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-xs font-medium',
+  'inline-flex items-center gap-1 rounded-badge border px-2.5 py-0.5 text-caption font-medium',
   {
     variants: {
       variant: {
-        default: 'border-transparent bg-primary/15 text-primary',
-        secondary: 'border-border bg-surface-elevated text-foreground',
-        success: 'border-success/30 bg-success/15 text-success',
-        warning: 'border-warning/30 bg-warning/15 text-warning',
-        destructive: 'border-destructive/30 bg-destructive/15 text-destructive',
+        default: 'border-transparent bg-primary-soft text-primary-soft-foreground',
+        secondary: 'border-border bg-muted text-foreground',
+        success: 'border-transparent bg-success-soft text-success-foreground',
+        warning: 'border-transparent bg-warning-soft text-warning-foreground',
+        destructive: 'border-transparent bg-destructive-soft text-destructive-soft-foreground',
       },
     },
     defaultVariants: {

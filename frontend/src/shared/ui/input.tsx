@@ -3,11 +3,19 @@ import { cn } from '@/shared/lib/cn';
 
 export type InputProps = InputHTMLAttributes<HTMLInputElement>;
 
+/**
+ * DESIGN_SPEC §3/§4/§6.7 — 16px type (`text-base`) prevents WebView auto-zoom,
+ * `min-h-11` is the 44px target, `border-input` is the ≥ 3:1 control boundary,
+ * and the focus ring is the shared `--ring` contract.
+ */
 export function Input({ className, ...props }: InputProps) {
   return (
     <input
       className={cn(
-        'flex min-h-11 w-full rounded-lg border border-border bg-background px-3 py-2 text-base text-foreground placeholder:text-muted-foreground focus-visible:outline-2 focus-visible:outline-ring disabled:cursor-not-allowed disabled:opacity-50',
+        'flex min-h-11 w-full rounded-control border border-input bg-background px-3 py-2 text-base text-foreground',
+        'transition-colors duration-150 placeholder:text-muted-foreground motion-reduce:transition-none',
+        'focus-visible:border-ring focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background',
+        'aria-invalid:border-destructive disabled:cursor-not-allowed disabled:opacity-50',
         className,
       )}
       {...props}

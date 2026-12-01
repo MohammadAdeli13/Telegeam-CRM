@@ -1,0 +1,11 @@
+{
+  "name": "shell-auth-anon",
+  "session": null,
+  "api": [],
+  "expect": {
+    "selector": "main#main-content h2#auth-entry, main#main-content button[aria-expanded]",
+    "min": 2,
+    "url": null,
+    "forbid": ["[role=alert]", "[aria-busy=true]"]
+  }
+}
