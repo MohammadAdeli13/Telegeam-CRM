@@ -12,13 +12,18 @@ import {
   setSession,
   type StoredSession,
 } from '@/shared/api/session';
-import i18n, {
+import {
   hasExplicitLanguagePreference,
   normalizeLanguage,
   setAppLanguage,
 } from '@/shared/lib/i18n';
 import type { TelegramEnvironment } from '@/shared/lib/telegram';
-import { AuthContext, type ActiveTenantPatch, type AuthStatus } from './auth-context';
+import {
+  AuthContext,
+  type ActiveTenantPatch,
+  type AuthErrorState,
+  type AuthStatus,
+} from './auth-context';
 
 export function AuthProvider({
   telegram,
@@ -35,7 +40,7 @@ export function AuthProvider({
     }
     return telegram.initDataRaw ? 'bootstrapping' : 'unauthenticated';
   });
-  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [authError, setAuthError] = useState<AuthErrorState | null>(null);
   const lastInitDataRef = useRef<string | null>(telegram.initDataRaw);
   const bootstrappedRef = useRef(false);
 
@@ -46,7 +51,7 @@ export function AuthProvider({
         return null;
       }
       lastInitDataRef.current = trimmed;
-      setErrorMessage(null);
+      setAuthError(null);
       setStatus('bootstrapping');
 
       const { data, error } = await apiClient.POST('/api/v1/auth/telegram', {
@@ -57,7 +62,8 @@ export function AuthProvider({
         clearSession();
         setSessionState(null);
         setStatus('unauthenticated');
-        setErrorMessage(extractProblemMessage(error, 'Authentication failed.'));
+        // Chunk 1 defect (c) — store a code, not the raw English problem detail.
+        setAuthError({ code: 'sign_in', detail: extractProblemMessage(error, '') || null });
         return null;
       }
 
@@ -80,13 +86,13 @@ export function AuthProvider({
 
   const switchTenant = useCallback(
     async (tenantId: string): Promise<StoredSession | null> => {
-      setErrorMessage(null);
+      setAuthError(null);
       const { data, error } = await apiClient.POST('/api/v1/auth/switch-tenant', {
         body: { tenantId },
       });
 
       if (error || !data) {
-        setErrorMessage(extractProblemMessage(error, 'Could not switch shop.'));
+        setAuthError({ code: 'switch_shop', detail: extractProblemMessage(error, '') || null });
         return null;
       }
 
@@ -118,7 +124,7 @@ export function AuthProvider({
     clearSession();
     setSessionState(null);
     setStatus('unauthenticated');
-    setErrorMessage(null);
+    setAuthError(null);
     queryClient.clear();
   }, [queryClient]);
 
@@ -144,7 +150,7 @@ export function AuthProvider({
       onTmaAuthRequired: () => {
         // The gate rejected a non-Telegram identity. Retrying is pointless and
         // unrelated state must survive; surface a translated explanation only.
-        setErrorMessage(i18n.t('auth.tmaRequired'));
+        setAuthError({ code: 'tma_required', detail: null });
       },
     });
 
@@ -173,7 +179,7 @@ export function AuthProvider({
       status,
       session,
       telegram,
-      errorMessage,
+      authError,
       signInWithInitData,
       switchTenant,
       refreshSessionAfterShopCreated: switchTenant,
@@ -184,7 +190,7 @@ export function AuthProvider({
       status,
       session,
       telegram,
-      errorMessage,
+      authError,
       signInWithInitData,
       switchTenant,
       updateActiveTenant,

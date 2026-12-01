@@ -3,20 +3,33 @@ import { cva, type VariantProps } from 'class-variance-authority';
 import type { ButtonHTMLAttributes } from 'react';
 import { cn } from '@/shared/lib/cn';
 
+/**
+ * DESIGN_SPEC v1 shell button.
+ *
+ * Geometry is unchanged from v0.2.5 (`min-h-11` 44px target, 12px control radius,
+ * `active:scale-[0.98]`); only the colour and type layer moved onto `tokens.css`:
+ * `--surface` → `--card`, `--surface-elevated` → `--muted`, `--secondary` →
+ * `--muted`, and the §3 type roles replace the ad-hoc text sizes.
+ */
 const buttonVariants = cva(
-  'inline-flex min-h-11 cursor-pointer items-center justify-center gap-2 rounded-lg text-sm font-medium transition-colors duration-150 active:scale-[0.98] disabled:pointer-events-none disabled:opacity-50',
+  [
+    'inline-flex min-h-11 cursor-pointer items-center justify-center gap-2 rounded-control text-body font-medium',
+    'transition-colors duration-150 active:scale-[0.98] motion-reduce:transition-none',
+    'disabled:pointer-events-none disabled:opacity-50',
+    'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background',
+  ].join(' '),
   {
     variants: {
       variant: {
-        default: 'bg-primary text-primary-foreground hover:opacity-90',
-        secondary: 'bg-secondary text-secondary-foreground hover:opacity-90',
-        outline: 'border border-border bg-surface text-foreground hover:bg-surface-elevated',
-        ghost: 'text-foreground hover:bg-surface-elevated',
-        destructive: 'bg-destructive text-destructive-foreground hover:opacity-90',
+        default: 'bg-primary text-primary-foreground hover:bg-primary/90',
+        secondary: 'bg-muted text-foreground hover:bg-muted/80',
+        outline: 'border border-border bg-card text-foreground hover:bg-muted',
+        ghost: 'text-foreground hover:bg-muted',
+        destructive: 'bg-destructive text-destructive-foreground hover:bg-destructive/90',
       },
       size: {
         default: 'px-4 py-2.5',
-        sm: 'min-h-11 px-3 py-2 text-xs',
+        sm: 'min-h-11 px-3 py-2 text-caption',
         icon: 'size-11 p-0',
       },
     },

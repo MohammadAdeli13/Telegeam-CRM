@@ -6,30 +6,27 @@
    lint and run. Paths are relative to this file. */
 @source not "./test";
 @source not "../scripts";
-/* DESIGN_SPEC v1 token layer. Imported BEFORE the legacy blocks below: same
-   specificity + later source keeps v0.2.5 values winning for every name they
-   declare; the new names (--card, --primary-soft, --input, type/radius roles)
-   are purely additive. */
+/* DESIGN_SPEC v1 token layer. `./styles/tokens.css` is the source of truth for every
+   v1 name (--background, --foreground, --muted, --muted-foreground, --primary,
+   --primary-foreground, --border, --ring, --destructive, --destructive-foreground,
+   --card, …) and those names MUST NOT be re-declared in this file — a later
+   declaration here wins the cascade and silently restores the v0.2.5 palette.
+   The legacy root and dark blocks below now declare only names that tokens.css
+   does not define (`--surface`, `--surface-elevated`, `--secondary`,
+   `--secondary-foreground`, `--border-strong`, `--success`, `--warning`, `--radius`).
+   Those legacy-exclusive names remain until Chunk 5, when they become
+   `var(<DESIGN_SPEC token>)` aliases in tokens.css. */
 @import './styles/tokens.css';
 
 :root {
-  /* Telegram-first semantic tokens (ADR-0004 §3.1). Telegram always wins. */
-  --background:          var(--tg-theme-bg-color,              #f8fafc);
-  --foreground:          var(--tg-theme-text-color,             #0f172a);
+  /* Legacy-exclusive semantic tokens (ADR-0004 §3.1). Telegram still wins for the
+     two names that have a Telegram equivalent. */
   --surface:             var(--tg-theme-secondary-bg-color,     #ffffff);
   --surface-elevated:    var(--tg-theme-section-bg-color,       #f1f5f9);
-  --primary:             var(--tg-theme-button-color,           #0f766e);
-  --primary-foreground:  var(--tg-theme-button-text-color,      #ffffff);
-  --destructive:         var(--tg-theme-destructive-text-color, #b91c1c);
-  --muted-foreground:    var(--tg-theme-hint-color,             #475569);
-  --border:              var(--tg-theme-section-separator-color,#cbd5e1);
-  --ring:                var(--tg-theme-link-color,             #0d9488);
 
   /* Static tokens — no Telegram equivalent exists. */
-  --muted:               #f1f5f9;
   --secondary:           #e2e8f0;
   --secondary-foreground:#0f172a;
-  --destructive-foreground: #ffffff;
   --border-strong:       #64748b;   /* NEW — interactive control boundary, >= 3:1 */
   --success:             #166534;
   --warning:             #92400e;
@@ -37,42 +34,22 @@
 }
 
 .dark {
-  --background:          var(--tg-theme-bg-color,              #0b1120);
-  --foreground:          var(--tg-theme-text-color,             #f1f5f9);
   --surface:             var(--tg-theme-secondary-bg-color,     #111827);
   --surface-elevated:    var(--tg-theme-section-bg-color,       #1e293b);
-  --primary:             var(--tg-theme-button-color,           #14b8a6);
-  --primary-foreground:  var(--tg-theme-button-text-color,      #042f2e);
-  --destructive:         var(--tg-theme-destructive-text-color, #f87171);
-  --muted-foreground:    var(--tg-theme-hint-color,             #94a3b8);
-  --border:              var(--tg-theme-section-separator-color,#263244);
-  --ring:                var(--tg-theme-link-color,             #2dd4bf);
 
-  --muted:               #1e293b;
   --secondary:           #1e293b;
   --secondary-foreground:#e2e8f0;
-  --destructive-foreground: #450a0a;
   --border-strong:       #7c8ba1;
   --success:             #4ade80;
   --warning:             #fbbf24;
 }
 
 @theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
   --color-surface: var(--surface);
   --color-surface-elevated: var(--surface-elevated);
-  --color-primary: var(--primary);
-  --color-primary-foreground: var(--primary-foreground);
   --color-secondary: var(--secondary);
   --color-secondary-foreground: var(--secondary-foreground);
-  --color-muted: var(--muted);
-  --color-muted-foreground: var(--muted-foreground);
-  --color-border: var(--border);
   --color-border-strong: var(--border-strong);
-  --color-ring: var(--ring);
-  --color-destructive: var(--destructive);
-  --color-destructive-foreground: var(--destructive-foreground);
   --color-success: var(--success);
   --color-warning: var(--warning);
   --radius-lg: var(--radius);

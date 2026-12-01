@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { cn } from '@/shared/lib/cn';
 
 export function Skeleton({ className, ...props }: HTMLAttributes<HTMLDivElement>) {
-  return <div className={cn('animate-pulse rounded-lg bg-surface-elevated', className)} {...props} />;
+  return <div className={cn('animate-pulse rounded-badge bg-muted', className)} {...props} />;
 }
 
 /**
@@ -19,7 +19,7 @@ export function SkeletonCard({ className }: { className?: string }) {
   return (
     <div
       aria-hidden="true"
-      className={cn('overflow-hidden rounded-xl border border-border bg-surface', className)}
+      className={cn('overflow-hidden rounded-card border border-border bg-card', className)}
     >
       <Skeleton aria-hidden="true" className="aspect-[4/5] w-full rounded-none" />
       <div className="space-y-1.5 p-3">
@@ -35,7 +35,7 @@ export function SkeletonRow({ className }: { className?: string }) {
     <div
       aria-hidden="true"
       className={cn(
-        'flex items-center gap-3 rounded-xl border border-border bg-surface p-3',
+        'flex items-center gap-3 rounded-card border border-border bg-card p-3',
         className,
       )}
     >

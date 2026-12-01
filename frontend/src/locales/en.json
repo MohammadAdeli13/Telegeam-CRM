@@ -52,12 +52,16 @@
     "devSignInCta": "Sign in with initData",
     "selectShopTitle": "Choose a shop",
     "selectShopDesc": "Select which shop you want to manage.",
+    "emptyShops": "You do not own a shop yet. Create your first one to get started.",
     "activeBadge": "Active",
     "backToDashboard": "Back to dashboard",
     "createNewShop": "Create a new shop",
     "signOut": "Sign out",
-    "failed": "Authentication failed.",
-    "tmaRequired": "Open this Mini App from inside Telegram to access this section."
+    "errors": {
+      "sign_in": "Sign-in with Telegram failed. Open the Mini App from Telegram and try again.",
+      "switch_shop": "Could not switch shop. Please try again.",
+      "tma_required": "Open this Mini App from inside Telegram to access this section."
+    }
   },
   "onboarding": {
     "title": "Create your shop",

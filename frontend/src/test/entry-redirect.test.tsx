@@ -65,7 +65,7 @@ function setAuth(options: {
     status,
     session: stored,
     telegram,
-    errorMessage: null,
+    authError: null,
     signInWithInitData: vi.fn(),
     switchTenant: vi.fn(),
     refreshSessionAfterShopCreated: vi.fn(),

@@ -23,7 +23,29 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
-export const STRICT_DIRS = ['src/components/ui'];
+/**
+ * Paths where a colour hit is an ERROR (exit 1). Folder entries only where every
+ * file inside is migrated; `src/shared/ui` stays file-precise because the
+ * remaining 11 files belong to Chunks 2-3 (EXECUTION_PLAN §5-c).
+ */
+export const STRICT_DIRS = [
+  'src/components/ui', // baseline from step 3
+  'src/app', // fully migrated in Chunk 1 (7 files)
+  'src/features/auth', // fully migrated in Chunk 1 (4 files)
+  'src/shared/lib', // ThemeProvider/i18n/telegram/format — no colour literals allowed
+  'src/shared/api', // client/session/uploads
+  'src/shared/ui/badge.tsx',
+  'src/shared/ui/button.tsx',
+  'src/shared/ui/card.tsx',
+  'src/shared/ui/dialog.tsx',
+  'src/shared/ui/input.tsx',
+  'src/shared/ui/label.tsx',
+  'src/shared/ui/overlay-behaviour.ts',
+  'src/shared/ui/select.tsx',
+  'src/shared/ui/skeleton.tsx',
+  'src/shared/ui/state-views.tsx',
+  'src/shared/ui/toolbar-controls.tsx',
+];
 
 export const ALLOW = 'design-tokens-allow';
 
@@ -154,7 +176,7 @@ function main() {
   }
 
   if (errors.length === 0 && warnings.length === 0) {
-    process.stdout.write('✓ design-tokens: src/components/ui is token-clean\n');
+    process.stdout.write('✓ design-tokens: every STRICT_DIRS path is token-clean\n');
     process.exit(0);
   }
 

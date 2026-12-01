@@ -33,7 +33,7 @@ export function ModalDialog({
     <div
       ref={containerRef}
       tabIndex={-1}
-      className="fixed inset-0 z-50 flex items-end justify-center bg-black/55 p-0 backdrop-blur-xs sm:items-center sm:p-4"
+      className="fixed inset-0 z-50 flex items-end justify-center bg-black/55 p-0 backdrop-blur-xs sm:items-center sm:p-4" /* design-tokens-allow: modal scrim needs 55% black over any page; DESIGN_SPEC §2 defines no scrim token and §2 is frozen */
       role="dialog"
       aria-modal="true"
       aria-label={title}

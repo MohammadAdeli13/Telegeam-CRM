@@ -6,14 +6,14 @@ import { useTranslation } from 'react-i18next';
 import { Link, useNavigate } from 'react-router';
 import { z } from 'zod';
 import { buildOpenInTelegramUrl } from '@/app/tma-entry';
+import { Button } from '@/components/ui/button';
+import { Card, CardHeader } from '@/components/ui/card';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
 import { apiClient, extractProblemCode, extractProblemMessage } from '@/shared/api/client';
 import { cn } from '@/shared/lib/cn';
 import { getDirection, normalizeLanguage } from '@/shared/lib/i18n';
 import { pushTelegramBackButton, triggerHaptic } from '@/shared/lib/telegram';
-import { Button } from '@/shared/ui/button';
-import { Card, CardDescription, CardHeader, CardTitle } from '@/shared/ui/card';
-import { Input } from '@/shared/ui/input';
-import { Label } from '@/shared/ui/label';
 import { Select } from '@/shared/ui/select';
 import { ToolbarControls } from '@/shared/ui/toolbar-controls';
 import { useAuth } from './auth-context';
@@ -31,11 +31,22 @@ const onboardingSchema = z.object({
 
 type OnboardingValues = z.infer<typeof onboardingSchema>;
 
+/**
+ * `/onboarding` — DESIGN_SPEC v1 rebuild (Chunk 1).
+ *
+ * Logic is byte-identical to v0.2.5 (same schema, same `POST /api/v1/merchants`,
+ * same BackButton registration, same progressive disclosure). Appearance only,
+ * plus one defect-class fix shared with `/auth`: a failed create stores the raw
+ * problem detail in `data-error-detail` and shows localized copy, so an English
+ * backend string can never appear in the Persian UI.
+ */
 export function OnboardingPage() {
   const { t, i18n } = useTranslation();
   const navigate = useNavigate();
   const { session, refreshSessionAfterShopCreated } = useAuth();
-  const [serverError, setServerError] = useState<string | null>(null);
+  const [serverError, setServerError] = useState<{ message: string; detail: string | null } | null>(
+    null,
+  );
   // ADR-0004 §3.8 — default language and currency are secondary; collapsed by default and never persisted.
   const [advancedOpen, setAdvancedOpen] = useState(false);
   const advancedToggleId = useId();
@@ -88,11 +99,10 @@ export function OnboardingPage() {
     if (error || !data) {
       triggerHaptic('error');
       const code = extractProblemCode(error);
-      setServerError(
-        code === 'slug_taken'
-          ? t('onboarding.slugTaken')
-          : extractProblemMessage(error, t('app.errorGeneric')),
-      );
+      setServerError({
+        message: code === 'slug_taken' ? t('onboarding.slugTaken') : t('app.errorGeneric'),
+        detail: extractProblemMessage(error, '') || null,
+      });
       return;
     }
 
@@ -104,34 +114,44 @@ export function OnboardingPage() {
   };
 
   return (
-    <div className="mx-auto flex min-h-dvh w-full max-w-lg flex-col px-4 py-4">
-      <header className="mb-6 flex items-center justify-between gap-2">
-        <div className="flex min-w-0 items-center gap-2.5">
+    <div className="mx-auto flex min-h-dvh w-full max-w-lg flex-col">
+      <header className="sticky top-0 z-30 flex h-14 items-center justify-between gap-2 border-b border-border bg-card px-4">
+        <div className="flex min-w-0 items-center gap-2">
           {canGoBack ? (
-            <Button asChild variant="ghost" size="icon" aria-label={t('onboarding.backToShops')}>
+            <Button
+              asChild
+              variant="ghost"
+              size="icon"
+              aria-label={t('onboarding.backToShops')}
+              className="shrink-0"
+            >
               <Link to="/auth">
-                <BackIcon className="size-4" aria-hidden="true" />
+                <BackIcon className="size-4" strokeWidth={1.75} aria-hidden="true" />
               </Link>
             </Button>
           ) : (
-            <div className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-primary/15 text-primary">
-              <Store className="size-5" aria-hidden="true" />
-            </div>
+            <span className="flex size-9 shrink-0 items-center justify-center rounded-control bg-muted text-muted-foreground">
+              <Store className="size-5" strokeWidth={1.75} aria-hidden="true" />
+            </span>
           )}
-          <h1 className="truncate text-base font-bold text-foreground">{t('app.name')}</h1>
+          <h1 className="truncate text-card-title text-foreground">{t('app.name')}</h1>
         </div>
         <ToolbarControls />
       </header>
 
-      <main id="main-content" className="flex-1">
+      <main id="main-content" className="flex-1 px-4 py-4">
         <Card>
           <CardHeader>
-            <CardTitle>{t('onboarding.title')}</CardTitle>
-            <CardDescription>{t('onboarding.subtitle')}</CardDescription>
+            <h2 className="text-section-title text-foreground">{t('onboarding.title')}</h2>
+            <p className="text-caption text-muted-foreground">{t('onboarding.subtitle')}</p>
           </CardHeader>
 
-          <form onSubmit={(e) => void handleSubmit(onSubmit)(e)} className="space-y-4" noValidate>
-            <div className="space-y-1.5">
+          <form
+            onSubmit={(e) => void handleSubmit(onSubmit)(e)}
+            className="space-y-4 px-4 pb-4"
+            noValidate
+          >
+            <div>
               <Label htmlFor="shop-name">{t('onboarding.nameLabel')}</Label>
               <Input
                 id="shop-name"
@@ -144,13 +164,13 @@ export function OnboardingPage() {
                 {...register('name')}
               />
               {errors.name ? (
-                <p id="shop-name-error" className="text-xs text-destructive">
+                <p id="shop-name-error" className="mt-1.5 text-caption text-destructive-soft-foreground">
                   {t('onboarding.validationName')}
                 </p>
               ) : null}
             </div>
 
-            <div className="space-y-1.5">
+            <div>
               <Label htmlFor="shop-slug">{t('onboarding.slugLabel')}</Label>
               <Input
                 id="shop-slug"
@@ -167,13 +187,18 @@ export function OnboardingPage() {
               />
               <p
                 id="shop-slug-helper"
-                className={errors.slug ? 'text-xs text-destructive' : 'text-xs text-muted-foreground'}
+                className={cn(
+                  'mt-1.5 break-words text-caption',
+                  errors.slug ? 'text-destructive-soft-foreground' : 'text-muted-foreground',
+                )}
               >
                 {errors.slug ? t('onboarding.validationSlug') : t('onboarding.slugHelper')}
               </p>
-              <p className="text-xs text-muted-foreground">{t('onboarding.slugPreviewHint')}</p>
+              <p className="mt-1 break-words text-caption text-muted-foreground">
+                {t('onboarding.slugPreviewHint')}
+              </p>
               <p
-                className="truncate text-xs text-primary/90"
+                className="mt-1 truncate rounded-badge bg-muted px-2 py-1 text-caption text-foreground"
                 dir="ltr"
                 aria-live="polite"
                 aria-atomic="true"
@@ -183,18 +208,22 @@ export function OnboardingPage() {
             </div>
 
             {/* ADR-0004 §3.8 — default language and currency: collapsed by default, never persisted. */}
-            <div className="rounded-lg border border-border">
+            <div className="rounded-control border border-border">
               <button
                 type="button"
                 id={advancedToggleId}
                 aria-expanded={advancedOpen}
                 aria-controls={advancedId}
                 onClick={() => setAdvancedOpen((current) => !current)}
-                className="flex min-h-11 w-full cursor-pointer items-center justify-between gap-2 px-3 text-start text-xs font-medium text-foreground"
+                className="flex min-h-11 w-full cursor-pointer items-center justify-between gap-2 rounded-control px-3 text-start text-caption text-foreground transition-colors duration-150 hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-card motion-reduce:transition-none"
               >
                 <span>{t('merchant.catalog.advancedToggle')}</span>
                 <ChevronDown
-                  className={cn('size-4 shrink-0 transition-transform', advancedOpen && 'rotate-180')}
+                  className={cn(
+                    'size-4 shrink-0 transition-transform',
+                    advancedOpen && 'rotate-180',
+                  )}
+                  strokeWidth={1.75}
                   aria-hidden="true"
                 />
               </button>
@@ -204,26 +233,24 @@ export function OnboardingPage() {
                 role="region"
                 aria-labelledby={advancedToggleId}
                 hidden={!advancedOpen}
-                className="space-y-3 border-t border-border px-3 py-3"
+                className="grid grid-cols-1 gap-3 border-t border-border px-3 py-3 sm:grid-cols-2"
               >
-                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                  <div className="space-y-1.5">
-                    <Label htmlFor="shop-lang">{t('onboarding.languageLabel')}</Label>
-                    <Select id="shop-lang" {...register('defaultLanguage')}>
-                      <option value="fa">{t('app.persian')}</option>
-                      <option value="en">{t('app.english')}</option>
-                    </Select>
-                  </div>
+                <div>
+                  <Label htmlFor="shop-lang">{t('onboarding.languageLabel')}</Label>
+                  <Select id="shop-lang" {...register('defaultLanguage')}>
+                    <option value="fa">{t('app.persian')}</option>
+                    <option value="en">{t('app.english')}</option>
+                  </Select>
+                </div>
 
-                  <div className="space-y-1.5">
-                    <Label htmlFor="shop-currency">{t('onboarding.currencyLabel')}</Label>
-                    <Select id="shop-currency" {...register('currency')}>
-                      <option value="IRT">{t('currencies.IRT')}</option>
-                      <option value="IRR">{t('currencies.IRR')}</option>
-                      <option value="USD">{t('currencies.USD')}</option>
-                      <option value="EUR">{t('currencies.EUR')}</option>
-                    </Select>
-                  </div>
+                <div>
+                  <Label htmlFor="shop-currency">{t('onboarding.currencyLabel')}</Label>
+                  <Select id="shop-currency" {...register('currency')}>
+                    <option value="IRT">{t('currencies.IRT')}</option>
+                    <option value="IRR">{t('currencies.IRR')}</option>
+                    <option value="USD">{t('currencies.USD')}</option>
+                    <option value="EUR">{t('currencies.EUR')}</option>
+                  </Select>
                 </div>
               </div>
             </div>
@@ -231,13 +258,14 @@ export function OnboardingPage() {
             {serverError ? (
               <p
                 role="alert"
-                className="rounded-lg border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive"
+                data-error-detail={serverError.detail ?? undefined}
+                className="rounded-control border border-destructive-soft bg-destructive-soft px-3 py-2 text-body text-destructive-soft-foreground"
               >
-                {serverError}
+                {serverError.message}
               </p>
             ) : null}
 
-            <Button type="submit" disabled={isSubmitting} className="w-full">
+            <Button type="submit" size="lg" disabled={isSubmitting} className="w-full">
               {isSubmitting ? t('onboarding.submitting') : t('onboarding.submit')}
             </Button>
           </form>
