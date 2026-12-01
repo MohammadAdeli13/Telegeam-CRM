@@ -1,4 +1,16 @@
 @import "tailwindcss";
+/* Tailwind auto-detects every source file under the project root. Tests and
+   build scripts are not shipped, yet their fixture class strings (`.bg-black`,
+   `.text-white`, `.shadow-sm`, `.ml-2`, `.text-right`, …) were being compiled
+   into dist CSS. Excluded from content scanning only — they still typecheck,
+   lint and run. Paths are relative to this file. */
+@source not "./test";
+@source not "../scripts";
+/* DESIGN_SPEC v1 token layer. Imported BEFORE the legacy blocks below: same
+   specificity + later source keeps v0.2.5 values winning for every name they
+   declare; the new names (--card, --primary-soft, --input, type/radius roles)
+   are purely additive. */
+@import './styles/tokens.css';
 
 :root {
   /* Telegram-first semantic tokens (ADR-0004 §3.1). Telegram always wins. */
