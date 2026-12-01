@@ -1198,3 +1198,211 @@ Owner-noted, deliberately NOT changed now (recorded for the Chunk 2/4 copy pass)
 `owner` / `manager` role chips render the raw English role name in `fa` (`t(\`roles.${shop.role}\`, {defaultValue:
 shop.role})` has no fa entries) — a one-key-per-role i18n addition, non-blocking and outside this chunk's
 "no copy change" rule.
+
+## 2026-12-01T18:20Z — `default` — Chunk 1 landed on `main` (PR #19); Chunk 2 branch opened
+
+Merge summary (verified before writing):
+- PR #19 `feat/ui-chunk1-shell-auth` → `main`, merge commit `74314a7` ("Merge pull request #19 from MohammadAdeli13/feat/ui-chunk1-shell-auth").
+- Chunk 1 content commit `dc97df0` — token cascade fix, audit harness v2, app shell + `/auth` + `/onboarding` rebuild.
+- `main` at `74314a7` is up to date with `origin/main`; working tree clean at branch time.
+
+Chunk 2 starts on branch `feat/ui-chunk2-storefront-catalog` (created from `74314a7` by `devops`).
+Scope = `docs/ui-reference/EXECUTION_PLAN.md` §Chunk 2 + §7 only: StorefrontLayout / StorefrontCartProvider /
+cart-context / cart-store, StorefrontCatalogPage, ProductCardV2, StorefrontProductDetailPage, five `shared/ui`
+files (filter-chips, lightbox-image, pagination, segmented-control, sticky-action-bar), four storefront audit
+fixtures, and 12 new `STRICT_DIRS` entries. Chunk 3–5 files stay untouched.
+
+Baseline gates on `main` (measured, before any Chunk 2 edit): bundle entry 123,108 B / 128,000 B, total JS
+285,528 B / 291,840 B (+6,312 B headroom), CSS 9,006 B / 9,728 B (+722 B headroom); `tokens:check` 0 errors /
+1 warning (`src/shared/ui/bottom-sheet.tsx:65`, Chunk 3-owned); tests 42 files / 461 tests.
+
+## 2026-12-01T18:58Z — `frontend` — Chunk 2 Part 1: storefront shell + cart store + 5 shared primitives
+
+Scope = the 9 Part-1 files of `EXECUTION_PLAN.md` §Chunk 2 (no catalog/PDP/ProductCardV2, no Chunk 3-5 file).
+Part 2 files untouched; no Git operation performed (devops owns commits/branch/PR).
+
+Files (lines, final):
+- `src/features/storefront/cart-store.ts` 209 (migration guard; exports + `{ items, idempotencyKey }` contract unchanged)
+- `src/features/storefront/cart-context.ts` 38 (+`hydrated`, +`clear` alias)
+- `src/features/storefront/StorefrontCartProvider.tsx` 127 (write-on-mutation only; no storage write on read)
+- `src/features/storefront/StorefrontLayout.tsx` 403 (header per `storefront-header.ref.tsx`, menu overlay, `?q=` search, 404 screen)
+- `src/shared/ui/{filter-chips,lightbox-image,pagination,segmented-control,sticky-action-bar}.tsx` 131/254/76/158/131
+- i18n: `storefront.cartAriaLabel|menuTitle|openMenu`, `common.rangeOf|imageNumber` in fa **and** en (parity test green)
+- `scripts/check-design-tokens.mjs` +9 STRICT_DIRS entries (and its pinned-list test updated to match)
+
+Per-file `bundle:check` trail (entry / total JS / CSS, gzip -9):
+baseline 123,108 / 285,528 / 9,006 → cart-store 123,107/285,707/9,006 → cart-context+provider 123,108/285,792/9,006
+→ filter-chips 123,109/285,866/9,018 → segmented-control 123,104/285,861/9,011 → pagination 123,111/285,918/9,011
+→ sticky-action-bar 123,109/285,898/8,993 → lightbox-image 123,098/286,045/8,993 → layout+i18n 123,238/287,361/9,032
+→ final (after polish) 123,253/**287,326**/9,032. Delta vs baseline: entry +145 B, total **+1,798 B**, CSS +26 B.
+
+Gates (real output): `typecheck` 0, `lint` 0, `tokens:check` 0 errors / 1 warning (C3-owned
+`bottom-sheet.tsx:65`, unchanged), `test` **42 files / 462 tests passed**, `build` 0,
+`bundle:check` 0 (entry 123,253/128,000; total 287,326/291,840 → 4,514 B headroom; CSS 9,032/9,728 → 696 B).
+
+Deviation (measured, owner decision needed): the brief asked for the menu `Sheet` and the lightbox on
+**Radix Dialog**. `@radix-ui/react-dialog` is declared but referenced by no runtime import today, so adopting it
+costs +12,364 B total JS (298,262 B vs the 291,840 B ceiling, +6,422 B over) — it breaks the DESIGN_SPEC §7 hard
+gate. Both components therefore use the repo's existing dialog on the single overlay arbiter
+(`ModalDialog` / `useOverlayBehaviour`): same `role="dialog"` + `aria-modal` + focus trap + Escape + one
+Telegram BackButton entry + z-50, at 0 additional bytes. Reverting to Radix requires an owner decision to raise
+`TOTAL_JS_MAX` (or free ~13 kB elsewhere first).
+
+Test edits (both listed with reason): `src/test/storefront-layout.test.tsx` — brand assertion `.type-display` →
+`text-card-title` (DESIGN_SPEC §3 role), toolbar controls now asserted inside the menu overlay (one row, no second
+toolbar), plus a new `?q=` submit test; `scripts/check-design-tokens.test.mjs` — pinned STRICT_DIRS list extended
+to the 9 new entries (the test exists to force that diff to be reviewed).
+
+Handoff to Part 2: (a) `ui:audit` + `contact-sheet.png` were NOT run — no storefront fixture exists yet
+(`scripts/audit-fixtures/storefront-*.json` is a Part-2 deliverable), so the visual gate belongs to Part 2;
+(b) port these `cart-store` migration cases into `test/storefront-cart-store.test.ts` — they were verified green in a
+throwaway run (5/5) and then deleted so Part 2 owns that file: legacy `{title,price,qty}` mapping, malformed
+JSON/non-object/`items:"nope"` → empty state, duplicate `productId` dedupe (first wins), quantity 0 dropped,
+`saveCartState(empty)` removes the key, `cartStorageKey` lowercases the slug.
+
+## 2026-12-01T20:10Z — `frontend` — Chunk 2 Part 2: storefront catalog (PLP) + product detail (PDP)
+
+Scope = `EXECUTION_PLAN.md` §Chunk 2 Part 2: StorefrontCatalogPage, ProductCardV2, StorefrontProductDetailPage,
+the four `scripts/audit-fixtures/storefront-*.json` fixtures, the 3 remaining `STRICT_DIRS` entries (+ its pinned
+test), and the new catalog/PDP i18n copy. Part 1 files were read only; no Chunk 3-5 file touched; no Git operation
+(devops owns commit/branch/PR). No npm package added.
+
+Files (final lines): `ProductCardV2.tsx` 194 · `StorefrontCatalogPage.tsx` 268 · `StorefrontProductDetailPage.tsx`
+459 · `audit-fixtures/{storefront-catalog,storefront-product-detail,storefront-catalog-empty,storefront-catalog-404}.json`
+(6,840 / 3,022 / 2,293 / 1,387 B) · `check-design-tokens.mjs` 12 Chunk-2 entries · i18n +12 keys per locale (parity green).
+
+Per-file `bundle:check` trail (entry / total JS / CSS, gzip -9), measured after each file:
+start of Part 2 **123,258 / 287,334 / 9,032**
+→ ProductCardV2 123,786 / 287,814 / 8,982 (legacy `bg-surface`/`shadow-xs`/`text-sm` classes retired)
+→ StorefrontCatalogPage 123,784 / 288,117 / 8,982
+→ PDP with `components/ui/accordion` (Radix) **123,814 / 296,186 / 9,034 — FAIL, +4,346 B over 291,840**
+→ PDP with native `<details>` disclosure 123,758 / 288,326 / 9,048
+→ final (sticky-bar offset + external `StorefrontLayout` `min-h-11`) **123,751 / 288,385 / 9,048**.
+Delta vs Part-2 start: entry +493 B, total **+1,051 B**, CSS +16 B.
+
+Gates (real output, after the last edit; the build hashes below are the same build the audits ran against —
+`index-CXecK808.js`, `index-DFp3Z5rY.css`): `typecheck` exit 0 · `lint` exit 0 · `tokens:check` exit 0 —
+**0 error(s), 1 warning(s)** (`src/shared/ui/bottom-sheet.tsx:65`, Chunk 3-owned) · `test` exit 0 —
+**42 files / 490 tests passed** · `build` exit 0 · `bundle:check` exit 0 — entry 123,751/128,000 (4,249 B),
+total 288,385/291,840 (3,455 B), CSS 9,048/9,728 (680 B).
+
+`ui:audit` (built app via `vite preview` on 127.0.0.1:4173, never `vite dev`) — **4 routes × 4 modes = 16/16 PASS**,
+`unmatchedApi: []` in every mode:
+| route | fixture | precondition detail (all 4 modes) | contact sheet |
+| :--- | :--- | :--- | :--- |
+| `/s/noor-gallery` | storefront-catalog | `main article -> 8 matched / 8 visible (min 6)` | /tmp/ui-audit/c2-catalog/contact-sheet.png |
+| `/s/noor-gallery/products/33333333-3333-4333-8333-333333333333` | storefront-product-detail | `[data-testid="product-gallery-track"], main h1 -> 2 matched / 2 visible (min 2)` | /tmp/ui-audit/c2-pdp/contact-sheet.png |
+| `/s/noor-gallery` | storefront-catalog-empty | `[data-testid="catalog-empty"] -> 1 matched / 1 visible (min 1)` | /tmp/ui-audit/c2-catalog-empty/contact-sheet.png |
+| `/s/noor-gallery` | storefront-catalog-404 | `[data-testid="shop-not-found"] -> 1 matched / 1 visible (min 1)` | /tmp/ui-audit/c2-catalog-404/contact-sheet.png |
+
+Fixture data: catalog shop `noor-gallery` («گالری نور», defaultLanguage fa, IRR), 4 categories, 8 product summaries
+(`total: 8`, `pageSize: 8` — one `stock: 0`, one `primaryImageUrl: null`) + the PDP detail stub; PDP fixture has 3
+gallery images. Every image URL is the 68-byte 1×1 PNG data URI from `e2e/full-stack.mjs`; no network.
+Two fixture facts worth recording: (1) with `--mock-tma` the app always exchanges the injected `initData` for a
+session, so all four fixtures stub `POST /api/v1/auth/telegram` (they still seed **no** `session` — the public-route
+proof stands); (2) the empty/404 audit commands as written in the plan omit `--mock-tma` — without it the app resolves
+`GET /api/v1/public/tma-redirect` (unmatched → 501) and the storefront never mounts (`precondition 0/1`), so all four
+runs were executed with `--mock-tma`. The pagination footer reads `1–8 of 8` (fa `۱–۸ از ۸`) — verified from the DOM:
+`shared/ui/pagination` returns `null` for a single page by design, so the page renders the same `common.rangeOf`
+string itself when `total <= pageSize` and hands multi-page ranges to `Pagination`.
+
+Deviation (measured, owner decision needed): §Chunk 2 Part 2 asks for the attributes block inside
+`components/ui` Accordion. Importing it into the PDP is the first runtime use of `@radix-ui/react-accordion` and adds
+**+25.0 kB raw / +8.1 kB gzip to the PDP chunk** — total JS 296,186 B, **+4,346 B over** the 291,840 B ceiling and
++5,686 B over this chunk's 290,500 B stop line. The block therefore uses the normative template's own
+`<details>/<summary>` disclosure with the accordion's type/chevron grammar (44 px `min-h-11` summary rows, no extra
+JS). Reverting to the primitive needs the ceiling raised or ~8 kB freed elsewhere first.
+
+Cross-part event (not my edit): `StorefrontLayout.tsx` gained `min-h-11` on the header brand link at 19:49:56Z from
+outside this session; before it, all 16 mode-runs failed `touch-targets` on `a.flex.min-w-0.items-center 96x36`
+(after it: 44 px, PASS). No layout file was modified from this session.
+
+Test edits (reason): `scripts/check-design-tokens.test.mjs` only — pinned `STRICT_DIRS` list extended to the 12
+Chunk-2 entries (`storefront-catalog-page`, `product-detail-page`, `product-card-v2` added, order aligned with
+§Chunk 2(c)); the test exists to force that diff to be reviewed. `product-card-v2.test.tsx` untouched — the public
+prop API is unchanged. New data-testids: `catalog-empty` (PLP), `product-not-found` (PDP), plus the existing
+`product-gallery-track` / `product-gallery-slide` / `product-share-link`.
+
+Visual review (vision, 2 rounds): round 1 found the PDP sticky bar sitting at `bottom-0` under the tab bar (CTA row
+covered) → restored `bottom-[calc(3.5rem+safe-area)] lg:bottom-0`; round 2 (viewport screenshots, not stitched)
+confirms stepper + CTA visible, last disclosure row clear of the bar, empty/404 cards complete in 4 modes.
+Residual: none open; JS headroom is now 3,455 B total / 4,249 B entry — the next chunk must budget accordingly.
+
+## 2026-12-01T20:47Z — `qasec` — Chunk 2 independent verification (storefront catalog + PDP)
+
+Verdict: **APPROVE** (ship-able) with one documented gap: gate 9 (real-stack smoke) **NOT run** — no `.env` /
+`TELEGRAM_BOT_TOKEN` / signed `initData` on this host. Nothing committed, pushed or PR'd from this session; no
+product file edited outside the two plants below (both restored byte-identical, sha256 verified).
+
+Gates on the final tree (`feat/ui-chunk2-storefront-catalog`, uncommitted), all real output:
+- `typecheck` exit 0 · `lint` exit 0 · `tokens:check` exit 0 — **0 error(s), 1 warning(s)** (`src/shared/ui/bottom-sheet.tsx:65`, Chunk 3-owned; C2-A8 as literally written asks for 0 warnings, see findings).
+- `test` exit 0 — **44 files / 515 tests** (42/490 pre-existing + `storefront-catalog-empty.test.tsx` 5 + `storefront-cart-store.test.ts` 20, both authored here).
+- `build` exit 0; `bundle:check` exit 0 — entry **123,751/128,000**, total JS **288,385/291,840** (33 files), CSS **9,048/9,728**; `index-CXecK808.js` / `index-DFp3Z5rY.css`. Two consecutive builds produced byte-identical assets (sha256 diff empty), so the audits below ran against this exact tree.
+- `ui:audit` on a produced build (`vite preview --host 127.0.0.1 --port 4173`, never `vite dev`) — **24/24 mode-runs PASS**, `unmatchedApi: []` in every mode, `precondition.pass: true` everywhere:
+  catalog `main article -> 8 matched / 8 visible (min 6)`; PDP `[data-testid="product-gallery-track"], main h1 -> 2/2 (min 2)`;
+  catalog-empty `[data-testid="catalog-empty"] -> 1/1`; catalog-404 `[data-testid="shop-not-found"] -> 1/1`;
+  Chunk-1 regression `/auth` (shell-auth-anon, **no** `--mock-tma`) `2/2` and `/onboarding` (onboarding-advanced) `4/4`.
+  `no-horizontal-scroll` reads `375px: scrollWidth 375 <= 375; 360px: scrollWidth 360 <= 360` in all 24 runs; touch-targets 0 violations (catalog 30 controls, PDP 18); `direction-and-images` 0 broken images; `sticky-header-z-order` 3/3 points inside header.
+- Gate 8 (honest failure): throwaway copy of `storefront-catalog.json` with the `/products` stub deleted → **exit 1**, `precondition: main article -> 0 matched / 0 visible (min 6); forbidden [role=alert] -> 1`, `unmatchedApi` = 2× `GET /api/v1/storefront/noor-gallery/products?page=1&pageSize=20&sortBy=newest`. Copy deleted.
+- Red-proof of the layering tests: planted (a) `isolate` removed from the `<article>`, (b) stretched link `z-10`→`z-0` → `product-card-v2.test.tsx` **2 failed | 9 passed (exit 1)** with `expected 0 to be greater than 0` and `expected [...] to include 'isolate'`; restored (sha256 identical) → **11 passed**. Same method on the new files (missing `data-testid="catalog-empty"`, non-lowercased cart key) → **3 failed | 22 passed**, restored → **25 passed**.
+- `STRICT_DIRS`: 28 entries = 16 Chunk-1 + 12 Chunk-2, programmatically diffed against `EXECUTION_PLAN` §Chunk 2(c) → **12/12 identical, same order, 0 folder entries** for `src/features/storefront` / `src/shared/ui`.
+- Budget deviations measured independently in an **out-of-tree spike** (copy of `frontend/` + symlinked `node_modules`; baseline reproduced exactly 123,751/288,385/9,048): Radix `react-dialog` menu overlay → total **300,580 B (+12,195 B, +8,740 over ceiling, exit 1)**; Radix `react-accordion` in the PDP → total **296,047 B (+7,662 B, +4,207 over, exit 1)**. Both claimed magnitudes (+12.4 kB / +8.1 kB gzip) hold, so both deviations are forced by the §7 hard gate rather than stylistic.
+- Visual sign-off: contact sheets downscaled to ≤800 px wide JPEG (ffmpeg) before `vision_analyze`; 3 calls, primary route. PDP "specifications row hidden behind the sticky bar" was **refuted by measurement** at max scroll in a real browser: sticky-bar top 639 / bottom 756, last disclosure bottom **587 → 52 px clearance**; the 117 px bar's bottom sits at 756 vs tab-bar top 747 (9 px background-on-background overlap, CTA content ends ≈744, nothing clipped). Vision's `۳ / ۱` reading is a misread of the DOM's `۱ / ۳` (single AN/CS bidi run); it also misread the catalog footer `۱–۸ از ۸`.
+
+Findings (none blocking): (a) `ProductCardV2` sets `pointer-events-none` on the stretched link when `outOfStock`, so a sold-out card cannot be opened by touch — documented intent in the file, but it means shoppers cannot read a sold-out PDP; owner should confirm. (b) `--sticky-bar-height` publishes 96 px while the PDP bar measures 117 px; nothing consumes it in C2 — fix before a Chunk 3 consumer relies on it. (c) C2-A8 literally requires `0 warnings`; the tree has the Chunk 3-owned `bottom-sheet.tsx:65` warning, so A8 is met in spirit (no strict-path warning) and not to the letter. (d) The `frontend` entries quote stale line counts (`StorefrontLayout` 403 vs 409, `StorefrontProductDetailPage` 459 vs 496, `StorefrontCatalogPage` 268 vs 288, `ProductCardV2` 194 vs 192) — evidence drift only.
+
+Headroom left for Chunks 3–5: **entry 4,249 B · total JS 3,455 B · CSS 680 B**. Full report:
+`/tmp/qasec-c2/{catalog,pdp,catalog-empty,catalog-404,reg-auth,reg-onboarding}/report.json` · `catalog-broken/report.json` · `measure-overlap.mjs`.
+
+## 2026-12-01T21:05Z — `default` — Chunk 2: `qasec` APPROVE + post-verdict fix (M2) and final re-verification
+
+`qasec` returned **APPROVE** (0 critical / 0 high; M1–M3 + L1–L3 non-blocking) on the tree as built by `frontend`,
+with gate 9 (real-stack smoke) recorded as a **documented gap** — no `.env` / `TELEGRAM_BOT_TOKEN` on this host, so
+docker compose + `e2e/full-stack.mjs` + `--init-data` cannot run. Its numbers: 44 files / 515 tests, tokens 0/1,
+audit 24/24 mode-runs PASS (4 C2 routes + the two Chunk 1 regression routes).
+
+Findings addressed by `default` before hand-off:
+- **M2 fixed** — `src/shared/ui/sticky-action-bar.tsx` published `--sticky-bar-height` from `contentRect`
+  (padding-excluded: 96 px for a 117 px bar). It now publishes the border-box height and falls back to the observer
+  payload when `getBoundingClientRect()` is 0 (jsdom). No consumer yet, so no visual delta.
+- **L2 corrected by supersession** — the line counts quoted in the `frontend` entry are stale; the authoritative
+  sizes are whatever `git diff --stat` reports now.
+
+Re-verified after the fix (real command output, not carried over):
+- `typecheck` 0 · `lint` 0 · `tokens:check` 0 errors / 1 warning (`src/shared/ui/bottom-sheet.tsx:65`, Chunk 3-owned)
+- `test` 0 — **44 files / 515 tests passed**
+- `build` 0 — `index-DEj1-KmJ.js` / `index-DFp3Z5rY.css`
+- `bundle:check` 0 — entry **123,756/128,000** (4,244 B) · total JS **288,425/291,840** (3,415 B) · CSS
+  **9,048/9,728** (680 B)
+- `ui:audit` on that build (`vite preview --host 127.0.0.1 --port 4173`, never `vite dev`) — **16/16 mode-runs PASS**,
+  `unmatchedApi: []`, `precondition.pass: true`; artefacts in `/tmp/final-c2/{catalog,pdp,catalog-empty,catalog-404}`.
+
+Open for the owner before the PR: M1 (an out-of-stock card's stretched link is `pointer-events-none`, so touch users
+cannot open its PDP; keyboard users can) and the two budget-forced deviations (menu = repo `ModalDialog`, PDP
+attributes = native `<details>`; adopting Radix costs +12.2 kB / +7.7 kB gzip and breaks §7).
+
+## 2026-12-01T21:35Z — `default` — Chunk 2: owner sign-off + M1 fix + C2-A8 wording; ready for PR
+
+Owner approved both contact sheets (catalog + PDP: layout, dark contrast, RTL, sticky buy bar above the tab bar) and
+decided the three open items:
+
+1. **Budget deviations accepted, §7 ceiling unchanged** — menu stays on the repo `ModalDialog` (Radix `Sheet` =
+   +12.2 kB gzip) and the PDP attribute list stays on native `<details>` (Radix `Accordion` = +7.7 kB gzip). Both are
+   documented in `STATUS.md` and must be repeated in the PR body.
+2. **M1 fixed (owner: a sold-out card must still open)** — `ProductCardV2.tsx` dropped `inactive` from the stretched
+   link's `pointer-events-none` condition: only `disabled` removes the link from hit-testing, so a touch user opens a
+   sold-out PDP exactly like a keyboard user; the add-to-cart control stays disabled. New regression test in
+   `test/product-card-v2.test.tsx` ("keeps a sold-out card openable; only the add control is disabled").
+3. **C2-A8 wording corrected** in `EXECUTION_PLAN.md`: `tokens:check` = 0 errors **and 0 warnings in the strict
+   paths**, with the single remaining warning (`src/shared/ui/bottom-sheet.tsx:65`) explicitly Chunk 3-owned.
+
+Re-verified after both edits (real output):
+- `typecheck` 0 · `lint` 0 · `tokens:check` 0 errors / 1 warning (bottom-sheet, C3) · `test` 0 — **44 files / 516 tests**
+- `build` 0 — `index-Z_Zlo_im.js` / `index-DFp3Z5rY.css`
+- `bundle:check` 0 — entry **123,756/128,000** (4,244 B) · total JS **288,384/291,840** (3,456 B) · CSS
+  **9,048/9,728** (680 B)
+- `ui:audit` 8/8 mode-runs PASS on that build (`/tmp/final-c2b/{catalog,pdp}`), `unmatchedApi: []`,
+  `main article` 8/8 visible, PDP gallery+h1 2/2 visible.
+
+Next: `devops` commits the chunk on `feat/ui-chunk2-storefront-catalog`, pushes, and opens the PR to `main`
+(no merge until CI is green and the owner signs off).

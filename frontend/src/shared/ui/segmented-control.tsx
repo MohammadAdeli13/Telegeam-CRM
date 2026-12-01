@@ -5,8 +5,23 @@ import { triggerHaptic } from '@/shared/lib/telegram';
 import { Skeleton } from './skeleton';
 
 /**
- * ADR-0004 §3.3.4 — 2–4 mutually exclusive views (merchant tabs, `sortBy`,
- * payment method). Roving tabindex, direction-aware arrow keys, CSS-only indicator.
+ * 2–4 mutually exclusive views (DESIGN_SPEC §6.3 segmented filter tabs;
+ * ADR-0004 §3.3.4): catalog sort order, merchant sub-views, payment method.
+ *
+ * Semantics — **radiogroup**, deliberately, not `tablist`:
+ * a segmented control picks a value for the surrounding view, it does not swap a
+ * `tabpanel` beside it. `role="radio"` + `aria-checked` is what a screen reader
+ * announces as "one of N, this one selected", and it keeps the roving tabindex
+ * contract (one tab stop for the group, arrow keys move + select) without
+ * inventing a panel id that does not exist.
+ *
+ * Contract:
+ *  - outer pill: `rounded-xl border border-border bg-card p-1` (§6.3);
+ *  - active segment: `bg-primary-soft text-primary-soft-foreground rounded-lg
+ *    font-semibold` — a fill, not a sliding `transform` indicator, so there is no
+ *    direction-dependent sign and nothing to mirror in RTL;
+ *  - arrow keys are direction-aware (in RTL, ArrowLeft is "forward");
+ *  - `md` is the 44 px touch size; `sm` (`min-h-9`) is only for dense desktop rows.
  */
 export interface SegmentedControlOption<T extends string> {
   value: T;
@@ -23,10 +38,7 @@ export interface SegmentedControlProps<T extends string> {
   /** `'md'` (default) is the 44 px touch size and the mobile default. */
   size?: 'sm' | 'md';
   className?: string;
-  /**
-   * Additive to the ADR props: §3.3.4 lists a `loading` state but no prop to drive it,
-   * so the caller flips this boolean and gets a same-height `Skeleton`.
-   */
+  /** Same-height skeleton while the option set is still loading. */
   loading?: boolean;
 }
 
@@ -45,9 +57,6 @@ export function SegmentedControl<T extends string>({
   const total = options.length;
   const selectedIndex = options.findIndex((option) => option.value === value);
   const resolvedIndex = selectedIndex >= 0 ? selectedIndex : 0;
-
-  // The indicator's transform is the only place a sign depends on direction (§3.3.4).
-  const step = direction === 'rtl' ? -1 : 1;
 
   const select = (index: number) => {
     const option = options[index];
@@ -109,21 +118,10 @@ export function SegmentedControl<T extends string>({
       aria-label={ariaLabel}
       onKeyDown={handleKeyDown}
       className={cn(
-        'no-scrollbar relative flex snap-x overflow-x-auto rounded-xl border border-border-strong bg-surface p-1',
+        'no-scrollbar flex snap-x gap-1 overflow-x-auto rounded-xl border border-border bg-card p-1',
         className,
       )}
     >
-      {total > 0 ? (
-        <span
-          aria-hidden="true"
-          className="pointer-events-none absolute inset-y-1 start-1 rounded-lg bg-primary shadow-xs transition-transform duration-200 ease-out"
-          style={{
-            width: `calc((100% - 0.5rem) / ${total})`,
-            transform: `translateX(${step * resolvedIndex * 100}%)`,
-          }}
-        />
-      ) : null}
-
       {options.map((option, index) => {
         const isSelected = index === resolvedIndex;
         const isTabStop = selectedIndex >= 0 ? index === selectedIndex : index === resolvedIndex;
@@ -142,9 +140,13 @@ export function SegmentedControl<T extends string>({
             tabIndex={isTabStop ? 0 : -1}
             onClick={() => select(index)}
             className={cn(
-              'relative z-10 flex flex-1 basis-0 cursor-pointer snap-start items-center justify-center whitespace-nowrap rounded-lg px-3 text-sm font-medium transition-colors duration-150 disabled:cursor-not-allowed disabled:opacity-50',
-              size === 'sm' ? 'min-h-9' : 'min-h-11',
-              isSelected ? 'text-primary-foreground' : 'text-foreground',
+              'flex flex-1 basis-0 cursor-pointer snap-start items-center justify-center whitespace-nowrap rounded-lg px-3 transition-colors duration-150 motion-reduce:transition-none',
+              'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-card',
+              'disabled:cursor-not-allowed disabled:opacity-50',
+              size === 'sm' ? 'min-h-9 text-caption' : 'min-h-11 text-body',
+              isSelected
+                ? 'bg-primary-soft font-semibold text-primary-soft-foreground'
+                : 'font-medium text-muted-foreground hover:bg-muted hover:text-foreground',
             )}
           >
             {option.label}

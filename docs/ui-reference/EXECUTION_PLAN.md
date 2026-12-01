@@ -424,7 +424,7 @@ Also exercise the real stack once: `--base-url http://localhost:8080 … --init-
 | C2-A5 | No broken images, prices `tabular-nums`, order-code/SKU LTR-isolated | harness `direction-and-images`; `test/typography.test.ts` |
 | C2-A6 | Sticky add-to-cart bar clears `safe-area-inset-bottom`, content keeps `pb-24` | harness `no-horizontal-scroll` + visual review |
 | C2-A7 | Shop 404 renders a real not-found screen, not an error card | add fixture variant `storefront-catalog-404.json`, assert `[role=alert]` 0 |
-| C2-A8 | `tokens:check` 0 errors **0 warnings** including the 12 new strict entries | `pnpm --dir frontend tokens:check` |
+| C2-A8 | `tokens:check` 0 errors **and 0 warnings in the strict paths** including the 12 new entries (the one remaining warning, `src/shared/ui/bottom-sheet.tsx:65`, is Chunk 3-owned and out of this chunk's scope) | `pnpm --dir frontend tokens:check` |
 
 New tests to add: `test/storefront-catalog-empty.test.tsx` (empty + 404 branches), `test/storefront-cart-store.test.ts` (persistence/migration of the cart key, idempotency key stability) — moved out of `storefront-cart.test.tsx` so the store is covered independently of the page.
 

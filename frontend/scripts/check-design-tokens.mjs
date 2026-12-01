@@ -45,6 +45,22 @@ export const STRICT_DIRS = [
   'src/shared/ui/skeleton.tsx',
   'src/shared/ui/state-views.tsx',
   'src/shared/ui/toolbar-controls.tsx',
+  // Chunk 2 — storefront shell, catalog/PDP and the five shared primitives whose
+  // first visual use is here (EXECUTION_PLAN §Chunk 2(c), 12 file entries, no
+  // folder entry: `src/features/storefront` and `src/shared/ui` still hold
+  // Chunk 3-5 files).
+  'src/features/storefront/StorefrontLayout.tsx',
+  'src/features/storefront/StorefrontCatalogPage.tsx',
+  'src/features/storefront/StorefrontProductDetailPage.tsx',
+  'src/features/storefront/ProductCardV2.tsx',
+  'src/features/storefront/StorefrontCartProvider.tsx',
+  'src/features/storefront/cart-context.ts',
+  'src/features/storefront/cart-store.ts',
+  'src/shared/ui/filter-chips.tsx',
+  'src/shared/ui/lightbox-image.tsx',
+  'src/shared/ui/pagination.tsx',
+  'src/shared/ui/segmented-control.tsx',
+  'src/shared/ui/sticky-action-bar.tsx',
 ];
 
 export const ALLOW = 'design-tokens-allow';

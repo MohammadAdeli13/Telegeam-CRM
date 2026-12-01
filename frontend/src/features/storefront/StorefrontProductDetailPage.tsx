@@ -2,6 +2,7 @@ import { useQuery } from '@tanstack/react-query';
 import {
   ArrowLeft,
   ArrowRight,
+  ChevronDown,
   Minus,
   Package,
   Plus,
@@ -18,7 +19,6 @@ import { getDirection, normalizeLanguage } from '@/shared/lib/i18n';
 import { isInsideTelegram, shareProduct, triggerHaptic } from '@/shared/lib/telegram';
 import { Badge } from '@/shared/ui/badge';
 import { Button } from '@/shared/ui/button';
-import { Card } from '@/shared/ui/card';
 import { LightboxImage } from '@/shared/ui/lightbox-image';
 import { useOverlayCount } from '@/shared/ui/overlay-behaviour';
 import { SkeletonGroup } from '@/shared/ui/skeleton';
@@ -38,13 +38,22 @@ interface GallerySlide {
 }
 
 /**
- * TASKS v0.2.5 row 2.3 — product detail.
+ * Product detail (PDP) — `templates/product-detail.ref.tsx` + DESIGN_SPEC §4/§5.
  *
- * Presentation only: the query, the cart context contract and the stock clamp rules are
- * the v0.2.1 ones. What is new is the full-bleed `scroll-snap` gallery (one image per
- * viewport, no direction-dependent maths), the `LightboxImage` zoom target, the native
- * share action built from `buildProductMiniAppLink`, and the `StickyActionBar` primary
- * action. The bar renders `null` while an overlay is open (ADR-0004 §3.4 O-9).
+ * Stacked mobile column, in this order: gallery → title → price → availability →
+ * share → attributes disclosure → sticky add-to-cart bar. The two-column split is
+ * desktop-only (`lg:`), so the 360–375 px WebView always sees one column.
+ *
+ * Behaviour is unchanged from v0.2.1: the query, the cart context contract and
+ * the stock clamp rules are the same; only the presentation moved onto the token
+ * layer. The bar renders `null` while an overlay is open (ADR-0004 §3.4 O-9), and
+ * the page keeps `pb-24` so the fixed bar never covers the last accordion row.
+ *
+ * The share control is a real `<a>` whose `href` *is* the product Mini App link,
+ * so a user without JS still lands on the product. Inside Telegram the tap opens
+ * Telegram's share sheet; elsewhere the native share sheet is used when
+ * available, then the clipboard, and the outcome is announced through an
+ * aria-live `role="status"` line — never a raw server string, never `role="alert"`.
  */
 export function StorefrontProductDetailPage() {
   const { t, i18n } = useTranslation();
@@ -57,6 +66,7 @@ export function StorefrontProductDetailPage() {
   const [lightboxOpen, setLightboxOpen] = useState(false);
   const [stagedQuantity, setStagedQuantity] = useState(1);
   const [justAdded, setJustAdded] = useState(false);
+  const [shareStatus, setShareStatus] = useState<'idle' | 'copied' | 'failed'>('idle');
 
   const lang = normalizeLanguage(i18n.language);
   const isRtl = getDirection(lang) === 'rtl';
@@ -90,18 +100,22 @@ export function StorefrontProductDetailPage() {
 
   const product = productQuery.data;
   if (!product) {
+    // A deliberate not-found screen: no `role="alert"` — this is a normal result,
+    // not a failure the shopper should be alarmed about.
     return (
-      <div className="mx-auto max-w-lg py-6">
-        <ErrorState
-          title={t('storefront.productNotFoundTitle')}
-          message={t('storefront.productNotFoundDesc')}
-          action={
-            <Button asChild variant="outline">
-              <Link to={`/s/${shopSlug}`}>{t('storefront.backToCatalog')}</Link>
-            </Button>
-          }
-        />
-      </div>
+      <section
+        data-testid="product-not-found"
+        className="mx-auto flex max-w-md flex-col items-center gap-3 py-10 text-center"
+      >
+        <span className="grid size-12 place-items-center rounded-2xl bg-muted text-muted-foreground">
+          <Package className="size-6" strokeWidth={1.75} aria-hidden="true" />
+        </span>
+        <h1 className="text-page-title text-foreground">{t('storefront.productNotFoundTitle')}</h1>
+        <p className="text-body text-muted-foreground">{t('storefront.productNotFoundDesc')}</p>
+        <Button asChild variant="outline">
+          <Link to={`/s/${shopSlug}`}>{t('storefront.backToCatalog')}</Link>
+        </Button>
+      </section>
     );
   }
 
@@ -190,28 +204,41 @@ export function StorefrontProductDetailPage() {
   const shareLink = buildProductMiniAppLink(shopSlug, product.shortId);
 
   /**
-   * The share control is a real `<a>` whose `href` *is* the product Mini App link, so a
-   * user without JS still lands on the product. Inside Telegram the tap is redirected to
-   * Telegram's own share sheet; elsewhere the native share sheet is used when the browser
-   * exposes it. No `t.me` URL is composed here — `buildProductMiniAppLink` owns the shape.
+   * Share chain: Telegram share sheet → native share sheet → clipboard. Every
+   * branch ends in a localised confirmation; the URL itself is composed only by
+   * `buildProductMiniAppLink`.
    */
-  const handleShare = (event: MouseEvent<HTMLAnchorElement>) => {
+  const handleShare = async (event: MouseEvent<HTMLAnchorElement>) => {
     triggerHaptic('light');
+    setShareStatus('idle');
+
     if (isInsideTelegram()) {
       event.preventDefault();
       shareProduct(shareLink, title);
       return;
     }
+
     if (typeof navigator.share === 'function') {
       event.preventDefault();
-      void navigator.share({ title, url: shareLink }).catch(() => undefined);
+      try {
+        await navigator.share({ title, url: shareLink });
+        return;
+      } catch {
+        // User dismissed the sheet or the API rejected the call — fall through to copy.
+      }
+    }
+
+    event.preventDefault();
+    try {
+      await navigator.clipboard.writeText(shareLink);
+      setShareStatus('copied');
+    } catch {
+      setShareStatus('failed');
     }
   };
 
-  const lineTotal = price * Math.max(quantity, 1);
-
   return (
-    <div className="mx-auto max-w-4xl space-y-4">
+    <div className="space-y-4 pb-24">
       <div className="flex items-center justify-between gap-2">
         <Button asChild variant="ghost" size="sm" className="px-2">
           <Link to={`/s/${shopSlug}`}>
@@ -223,7 +250,9 @@ export function StorefrontProductDetailPage() {
         <Button asChild variant="outline" size="sm">
           <a
             href={shareLink}
-            onClick={handleShare}
+            onClick={(event) => {
+              void handleShare(event);
+            }}
             aria-label={t('storefront.shareProduct')}
             data-testid="product-share-link"
           >
@@ -233,186 +262,226 @@ export function StorefrontProductDetailPage() {
         </Button>
       </div>
 
-      <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-        {/* Full-bleed on phones (the layout gutter is cancelled), inside the column on md+. */}
-        <div className="space-y-2.5">
-          {slides.length > 0 ? (
-            <Card className="-mx-4 overflow-hidden rounded-none p-0 sm:rounded-xl md:mx-0">
-              <div
-                role="group"
-                aria-label={t('storefront.galleryLabel')}
-                tabIndex={0}
-                data-testid="product-gallery-track"
-                onScroll={handleScroll}
-                className="no-scrollbar flex snap-x snap-mandatory touch-pan-x overflow-x-auto overscroll-x-contain"
-              >
-                {slides.map((slide, index) => (
-                  <div key={slide.id} className="w-full shrink-0 snap-center">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        triggerHaptic('selection');
-                        setActiveSlide(index);
-                        setLightboxOpen(true);
-                      }}
-                      aria-label={t('storefront.galleryOpenImage', {
-                        index: formatNumber(index + 1, lang),
-                      })}
-                      data-testid="product-gallery-slide"
-                      className="block aspect-[4/5] w-full cursor-pointer bg-surface-elevated"
-                    >
-                      <img
-                        src={slide.url}
-                        alt={slide.alt}
-                        loading={index === 0 ? 'eager' : 'lazy'}
-                        draggable={false}
-                        className="size-full object-cover"
-                      />
-                    </button>
-                  </div>
-                ))}
-              </div>
-            </Card>
-          ) : (
-            <Card className="flex aspect-[4/5] items-center justify-center bg-surface-elevated">
-              <div className="flex flex-col items-center justify-center gap-2 text-muted-foreground">
-                <Package className="size-10 opacity-60" aria-hidden="true" />
-                <span className="type-caption opacity-70">{t('storefront.noImagePlaceholder')}</span>
-              </div>
-            </Card>
-          )}
-
-          {slides.length > 1 ? (
-            <p
-              aria-live="polite"
-              className="tabular-nums text-center type-caption text-muted-foreground"
+      {/* Gallery: one snapped slide per image, each a 44 px button opening the lightbox. */}
+      <div className="space-y-2">
+        {slides.length > 0 ? (
+          <div className="overflow-hidden rounded-2xl border border-border bg-muted">
+            <div
+              role="group"
+              aria-label={t('storefront.galleryLabel')}
+              tabIndex={0}
+              data-testid="product-gallery-track"
+              onScroll={handleScroll}
+              className="no-scrollbar flex snap-x snap-mandatory touch-pan-x overflow-x-auto overscroll-x-contain"
             >
-              {formatNumber(activeSlide + 1, lang)} / {formatNumber(slides.length, lang)}
-            </p>
-          ) : null}
+              {slides.map((slide, index) => (
+                <div key={slide.id} className="w-full shrink-0 snap-center">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      triggerHaptic('selection');
+                      setActiveSlide(index);
+                      setLightboxOpen(true);
+                    }}
+                    aria-label={t('storefront.galleryOpenImage', {
+                      index: formatNumber(index + 1, lang),
+                    })}
+                    data-testid="product-gallery-slide"
+                    className="block aspect-[4/5] w-full cursor-pointer bg-muted"
+                  >
+                    <img
+                      src={slide.url}
+                      alt={slide.alt}
+                      loading={index === 0 ? 'eager' : 'lazy'}
+                      draggable={false}
+                      className="size-full object-cover"
+                    />
+                  </button>
+                </div>
+              ))}
+            </div>
+          </div>
+        ) : (
+          <div className="flex aspect-[4/5] items-center justify-center rounded-2xl border border-border bg-muted">
+            <div className="flex flex-col items-center justify-center gap-2 text-muted-foreground">
+              <Package className="size-6" strokeWidth={1.75} aria-hidden="true" />
+              <span className="text-caption">{t('storefront.noImagePlaceholder')}</span>
+            </div>
+          </div>
+        )}
+
+        {slides.length > 1 ? (
+          <p
+            aria-live="polite"
+            className="text-center text-caption tabular-nums text-muted-foreground"
+          >
+            {formatNumber(activeSlide + 1, lang)} / {formatNumber(slides.length, lang)}
+          </p>
+        ) : null}
+      </div>
+
+      {/* Buy box: title → price → availability → confirmation. */}
+      <div className="space-y-3">
+        <div className="space-y-1">
+          <h1 className="text-page-title text-foreground">{title}</h1>
+          <p className="text-kpi tabular-nums text-foreground">
+            {formatMoney(price, shop.currency, lang)}
+          </p>
         </div>
 
-        {/* Details */}
-        <Card className="flex flex-col justify-between gap-4">
-          <div className="space-y-3">
-            <div className="space-y-1">
-              <h1 className="type-title text-start text-foreground">{title}</h1>
-              <p className="tabular-nums text-xl font-bold text-primary">
-                {formatMoney(price, shop.currency, lang)}
-              </p>
-            </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <Badge variant={outOfStock ? 'destructive' : 'success'}>
+            {outOfStock
+              ? t('storefront.outOfStock')
+              : t('storefront.inStock', { count: formatNumber(stock, lang) })}
+          </Badge>
+          {inCartQty > 0 ? (
+            <Badge variant="default">
+              {t('storefront.inCart', { count: formatNumber(inCartQty, lang) })}
+            </Badge>
+          ) : null}
+          <span
+            dir="ltr"
+            className="inline-block text-caption tabular-nums text-muted-foreground [unicode-bidi:isolate]"
+          >
+            #{product.shortId}
+          </span>
+        </div>
 
-            <div className="flex flex-wrap items-center gap-2">
-              <Badge variant={outOfStock ? 'destructive' : 'success'}>
+        {justAdded ? (
+          <p role="status" aria-live="polite" className="text-caption text-success-foreground">
+            {t('storefront.addedToCart')}
+          </p>
+        ) : null}
+        {shareStatus !== 'idle' ? (
+          <p role="status" aria-live="polite" className="text-caption text-muted-foreground">
+            {shareStatus === 'copied' ? t('storefront.shareCopied') : t('storefront.shareFailed')}
+          </p>
+        ) : null}
+
+        {outOfStock ? (
+          <div className="rounded-2xl border border-border bg-muted p-4">
+            <p className="text-card-title text-foreground">{t('storefront.outOfStock')}</p>
+            <p className="text-body text-muted-foreground">{t('storefront.outOfStockDesc')}</p>
+          </div>
+        ) : null}
+
+        {/* Attributes disclosure — last block, per the reference layout. Native
+            `<details>/<summary>` (the template's own choice): a 44 px disclosure row
+            with the same type/chevron grammar as the token-layer accordion, at 0 kB
+            of extra JS — the Radix `components/ui/accordion` copy measured +8.1 kB
+            gzip in this chunk and broke the DESIGN_SPEC §7 total-JS ceiling. */}
+        <div className="divide-y divide-border overflow-hidden rounded-2xl border border-border bg-card px-4">
+          {product.description ? (
+            <details className="group" open>
+              <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-2 py-3 text-start text-card-title text-foreground">
+                {t('storefront.productDetails')}
+                <ChevronDown
+                  className="size-4 shrink-0 text-muted-foreground transition-transform duration-[250ms] ease-out group-open:rotate-180 motion-reduce:transition-none"
+                  strokeWidth={1.75}
+                  aria-hidden="true"
+                />
+              </summary>
+              <p className="pb-3 whitespace-pre-line text-body leading-[1.65] text-muted-foreground">
+                {product.description}
+              </p>
+            </details>
+          ) : null}
+
+          <details className="group">
+            <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-2 py-3 text-start text-card-title text-foreground">
+              {t('storefront.specifications')}
+              <ChevronDown
+                className="size-4 shrink-0 text-muted-foreground transition-transform duration-[250ms] ease-out group-open:rotate-180 motion-reduce:transition-none"
+                strokeWidth={1.75}
+                aria-hidden="true"
+              />
+            </summary>
+            <dl className="grid grid-cols-[88px_1fr] gap-y-2.5 pb-3 text-body">
+              <dt className="text-muted-foreground">{t('storefront.skuLabel')}</dt>
+              <dd className="text-foreground">
+                <span dir="ltr" className="inline-block tabular-nums [unicode-bidi:isolate]">
+                  #{product.shortId}
+                </span>
+              </dd>
+              <dt className="text-muted-foreground">{t('common.status')}</dt>
+              <dd className="text-foreground">
                 {outOfStock
                   ? t('storefront.outOfStock')
                   : t('storefront.inStock', { count: formatNumber(stock, lang) })}
-              </Badge>
-              {inCartQty > 0 ? (
-                <Badge variant="default">
-                  {t('storefront.inCart', { count: formatNumber(inCartQty, lang) })}
-                </Badge>
-              ) : null}
-            </div>
-
-            {/* Confirmation is announced, not only implied by the bar switching to «سبد خرید». */}
-            <p role="status" aria-live="polite" className="type-caption text-success">
-              {justAdded ? t('storefront.addedToCart') : ''}
-            </p>
-
-            {product.description ? (
-              <div className="space-y-1 border-t border-border pt-3">
-                <h2 className="type-caption font-semibold text-muted-foreground">
-                  {t('storefront.productDetails')}
-                </h2>
-                <p className="whitespace-pre-line text-sm text-foreground">{product.description}</p>
-              </div>
-            ) : null}
-          </div>
-
-          {outOfStock ? null : (
-            <div className="space-y-2 border-t border-border pt-3">
-              <div className="flex items-center justify-between gap-3">
-                <label htmlFor="product-quantity" className="text-sm font-medium text-foreground">
-                  {t('storefront.quantityLabel')}
-                </label>
-                <div className="flex items-center gap-1 rounded-lg border border-border-strong bg-background p-0.5">
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="icon"
-                    aria-label={t('storefront.decreaseQty')}
-                    disabled={quantity <= 1}
-                    onClick={() => handleStep(-1)}
-                  >
-                    <Minus className="size-4" aria-hidden="true" />
-                  </Button>
-                  <output
-                    id="product-quantity"
-                    className="tabular-nums min-w-8 text-center text-sm font-bold text-foreground"
-                  >
-                    {formatNumber(quantity, lang)}
-                  </output>
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="icon"
-                    aria-label={t('storefront.increaseQty')}
-                    disabled={atLineCap || quantity >= Math.min(stock, MAX_PER_LINE)}
-                    onClick={() => handleStep(1)}
-                  >
-                    <Plus className="size-4" aria-hidden="true" />
-                  </Button>
-                </div>
-              </div>
-
-              <div className="flex items-center justify-between gap-2 text-sm">
-                <span className="text-muted-foreground">{t('orders.total')}</span>
-                <span className="tabular-nums font-bold text-foreground">
-                  {formatMoney(lineTotal, shop.currency, lang)}
-                </span>
-              </div>
-            </div>
-          )}
-        </Card>
+              </dd>
+            </dl>
+          </details>
+        </div>
       </div>
 
       <StickyActionBar
         hidden={overlayCount > 0}
-        label={t('common.actions')}
         className="bottom-[calc(3.5rem+env(safe-area-inset-bottom))] lg:bottom-0"
       >
-        <div className="min-w-0">
-          <p className="type-caption text-muted-foreground">{title}</p>
-          <p className="tabular-nums text-base font-bold text-foreground">
-            {formatMoney(lineTotal, shop.currency, lang)}
-          </p>
-        </div>
+        <div className="flex w-full flex-col gap-2">
+          <div className="flex items-center justify-between gap-3">
+            <p className="min-w-0 truncate text-caption tabular-nums text-muted-foreground">
+              {formatMoney(price, shop.currency, lang)}
+            </p>
 
-        {outOfStock ? (
-          <Button type="button" variant="secondary" disabled className="shrink-0">
-            {t('storefront.outOfStockButton')}
-          </Button>
-        ) : inCartQty > 0 ? (
-          <Button asChild className="shrink-0">
-            <Link to={`/s/${shopSlug}/cart`}>
+            {outOfStock ? null : (
+              <div className="flex shrink-0 items-center rounded-full bg-muted">
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon"
+                  aria-label={t('storefront.decreaseQty')}
+                  disabled={quantity <= 1}
+                  onClick={() => handleStep(-1)}
+                >
+                  <Minus className="size-4" aria-hidden="true" />
+                </Button>
+                <output
+                  aria-live="polite"
+                  className="min-w-6 text-center text-body font-bold tabular-nums text-foreground"
+                >
+                  {formatNumber(quantity, lang)}
+                </output>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon"
+                  aria-label={t('storefront.increaseQty')}
+                  disabled={atLineCap || quantity >= Math.min(stock, MAX_PER_LINE)}
+                  onClick={() => handleStep(1)}
+                >
+                  <Plus className="size-4" aria-hidden="true" />
+                </Button>
+              </div>
+            )}
+          </div>
+
+          {outOfStock ? (
+            <Button type="button" variant="secondary" disabled className="w-full">
+              {t('storefront.outOfStockButton')}
+            </Button>
+          ) : inCartQty > 0 ? (
+            <Button asChild className="w-full">
+              <Link to={`/s/${shopSlug}/cart`}>
+                <ShoppingCart className="size-4" aria-hidden="true" />
+                <span>
+                  {t('storefront.viewCart')} ({formatNumber(inCartQty, lang)})
+                </span>
+              </Link>
+            </Button>
+          ) : (
+            <Button
+              type="button"
+              onClick={handleAdd}
+              disabled={remainingAddable <= 0}
+              className="w-full"
+            >
               <ShoppingCart className="size-4" aria-hidden="true" />
-              <span>
-                {t('storefront.viewCart')} ({formatNumber(inCartQty, lang)})
-              </span>
-            </Link>
-          </Button>
-        ) : (
-          <Button
-            type="button"
-            onClick={handleAdd}
-            disabled={remainingAddable <= 0}
-            className="shrink-0"
-          >
-            <ShoppingCart className="size-4" aria-hidden="true" />
-            <span>{t('storefront.addToCart')}</span>
-          </Button>
-        )}
+              <span>{t('storefront.addToCart')}</span>
+            </Button>
+          )}
+        </div>
       </StickyActionBar>
 
       <LightboxImage

@@ -4,13 +4,19 @@ import { formatNumber } from '@/shared/lib/format';
 import { triggerHaptic } from '@/shared/lib/telegram';
 
 /**
- * ADR-0004 §3.3.5 — horizontal filter chips.
+ * Horizontal chip strip (DESIGN_SPEC §6.3 filter row; ADR-0004 §3.3.5).
  *
- * `multi` renders `<button aria-pressed>`; `single` renders a `role="radiogroup"` of
- * `role="radio"` chips. The scroll container is a labelled `role="group"` that is
- * keyboard-focusable so a keyboard user can scroll it. Chips are ≥ 44 px tall and
- * scroll with `snap-x`/`no-scrollbar`, never wrap; order follows the document
- * direction so Persian reads RTL naturally.
+ * `multi` renders `<button aria-pressed>` chips; `single` renders a
+ * `role="radiogroup"` of `role="radio"` chips. The scroll container is a labelled
+ * `role="group"` that is keyboard-focusable so a keyboard user can pan it.
+ *
+ * Contract:
+ *  - active chip = `bg-primary-soft text-primary-soft-foreground` (§2/§6.3);
+ *    inactive = `border-border bg-card`, hover `bg-muted`.
+ *  - every chip is a ≥ 44 px target (`min-h-11`) and never wraps
+ *    (`no-scrollbar`, `shrink-0`).
+ *  - logical spacing only (`px-*`, `gap-*`, `snap-start`), so the strip mirrors
+ *    under `dir="rtl"` with no per-chip overrides.
  */
 export interface FilterChipOption<T extends string> {
   value: T;
@@ -31,14 +37,14 @@ export interface FilterChipsProps<T extends string> {
 }
 
 const CHIP_BASE =
-  'inline-flex min-h-11 shrink-0 cursor-pointer snap-start items-center gap-1.5 rounded-full border px-3 text-sm font-medium transition-colors duration-150';
+  'inline-flex min-h-11 shrink-0 cursor-pointer snap-start items-center gap-1.5 rounded-full border px-3 text-body font-medium transition-colors duration-150 motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background';
 
 function chipClassName(active: boolean, disabled?: boolean): string {
   return cn(
     CHIP_BASE,
     active
-      ? 'border-primary bg-primary text-primary-foreground'
-      : 'border-border-strong bg-surface text-foreground hover:bg-surface-elevated',
+      ? 'border-primary-soft bg-primary-soft font-semibold text-primary-soft-foreground'
+      : 'border-border bg-card text-foreground hover:bg-muted',
     disabled && 'pointer-events-none opacity-50',
   );
 }
@@ -53,7 +59,7 @@ export function FilterChips<T extends string>({
 }: FilterChipsProps<T>) {
   const { t, i18n } = useTranslation();
 
-  // §3.3.5 empty state: renders nothing.
+  // Empty state: renders nothing (§3.3.5).
   if (options.length === 0) {
     return null;
   }
@@ -76,7 +82,7 @@ export function FilterChips<T extends string>({
       role="group"
       aria-label={ariaLabel}
       tabIndex={0}
-      className="no-scrollbar flex snap-x items-center gap-2 overflow-x-auto pb-1"
+      className="no-scrollbar flex snap-x items-center gap-2 overflow-x-auto pb-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
     >
       <div
         role={isSingle ? 'radiogroup' : undefined}
@@ -112,7 +118,7 @@ export function FilterChips<T extends string>({
             >
               <span>{option.label}</span>
               {option.count !== undefined ? (
-                <span className="tabular-nums text-xs opacity-70">
+                <span className="tabular-nums text-caption opacity-70">
                   {formatNumber(option.count, i18n.language)}
                 </span>
               ) : null}

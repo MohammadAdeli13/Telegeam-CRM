@@ -1,22 +1,21 @@
 import { useQuery } from '@tanstack/react-query';
-import { Package, Search } from 'lucide-react';
+import { SearchX } from 'lucide-react';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { useOutletContext, useParams } from 'react-router';
+import { useNavigate, useOutletContext, useParams, useSearchParams } from 'react-router';
 import { ProductCardV2 } from '@/features/storefront/ProductCardV2';
 import { apiClient } from '@/shared/api/client';
-import { toNumber } from '@/shared/lib/format';
+import { formatNumber, toNumber } from '@/shared/lib/format';
 import { normalizeLanguage } from '@/shared/lib/i18n';
+import { Button } from '@/shared/ui/button';
 import { FilterChips } from '@/shared/ui/filter-chips';
-import { Input } from '@/shared/ui/input';
-import { Label } from '@/shared/ui/label';
 import { Pagination } from '@/shared/ui/pagination';
 import {
   SegmentedControl,
   type SegmentedControlOption,
 } from '@/shared/ui/segmented-control';
 import { SkeletonGroup } from '@/shared/ui/skeleton';
-import { EmptyState, ErrorState } from '@/shared/ui/state-views';
+import { ErrorState } from '@/shared/ui/state-views';
 import type { components } from '@/types/api';
 import { useStorefrontCart } from './cart-context';
 
@@ -26,23 +25,38 @@ type SortBy = 'newest' | 'price_asc' | 'price_desc';
 
 const STOCK_FILTER = 'in-stock';
 
+/** Page size requested from the API; the footer renders the response's own range. */
+const PAGE_SIZE = 20;
+
 /**
- * Storefront catalogue (ADR-0004 §3.3 area; TASKS v0.2.5 row 2.2).
+ * Storefront shop window (PLP) — DESIGN_SPEC §4 (mobile-first, 360–375 px),
+ * §6.3 (filter chips + segmented sort) and §6.8 (product card grid).
  *
- * Filter semantics are unchanged from v0.2.1: one category at a time (`categoryId`),
- * `sortBy` in `newest | price_asc | price_desc`, `inStockOnly` as an optional boolean,
- * and every filter change resets the page to 1. The chrome is rebuilt on the W1
- * primitives — `FilterChips` for categories, `SegmentedControl` for the sort order,
- * `ProductCardV2` for the grid, `SkeletonGroup` for loading.
+ * State ownership:
+ *  - server data  → TanStack Query (`categories`, `products`), never copied into
+ *    component state;
+ *  - URL state    → `?q=` is owned by the layout's header search and read here;
+ *    this page deliberately renders no second search field;
+ *  - local UI     → category, page, sort order and the in-stock toggle.
+ *
+ * Filter semantics are unchanged from v0.2.1: one category at a time
+ * (`categoryId`), `sortBy` in `newest | price_asc | price_desc`, `inStockOnly`
+ * as an optional boolean, and every filter change resets the page to 1.
+ *
+ * The empty branch is a designed card with `data-testid="catalog-empty"` — a
+ * state a shopper can reason about and recover from, not an `ErrorState`
+ * (`role="alert"` is reserved for real failures, acceptance C2-A7).
  */
 export function StorefrontCatalogPage() {
   const { t, i18n } = useTranslation();
   const { shopSlug = '' } = useParams();
   const shop = useOutletContext<StorefrontShop>();
   const { addItem, setQuantity, getQuantity } = useStorefrontCart();
+  const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
+  const searchTerm = (searchParams.get('q') ?? '').trim();
 
   const [selectedCategoryId, setSelectedCategoryId] = useState<string | undefined>(undefined);
-  const [searchTerm, setSearchTerm] = useState('');
   const [page, setPage] = useState(1);
   const [sortBy, setSortBy] = useState<SortBy>('newest');
   const [inStockOnly, setInStockOnly] = useState(false);
@@ -68,7 +82,7 @@ export function StorefrontCatalogPage() {
       shopSlug,
       page,
       selectedCategoryId ?? 'all',
-      searchTerm.trim(),
+      searchTerm,
       sortBy,
       inStockOnly,
     ],
@@ -78,9 +92,9 @@ export function StorefrontCatalogPage() {
           path: { shopSlug },
           query: {
             categoryId: selectedCategoryId,
-            q: searchTerm.trim() || undefined,
+            q: searchTerm || undefined,
             page,
-            pageSize: 20,
+            pageSize: PAGE_SIZE,
             sortBy,
             inStockOnly: inStockOnly || undefined,
           },
@@ -109,31 +123,32 @@ export function StorefrontCatalogPage() {
   // page that was fetched before the toggle can never render a sold-out card.
   const visibleItems = inStockOnly ? items.filter((item) => toNumber(item.stock) > 0) : items;
 
+  const total = toNumber(productsQuery.data?.total, 0);
+  const pageNumber = toNumber(productsQuery.data?.page, 1);
+  const pageSize = toNumber(productsQuery.data?.pageSize, PAGE_SIZE);
+  const rangeFrom = total === 0 ? 0 : (pageNumber - 1) * pageSize + 1;
+  const rangeTo = Math.min(pageNumber * pageSize, total);
+  const hasFilters = Boolean(searchTerm || selectedCategoryId || inStockOnly);
+
+  const clearFilters = () => {
+    setSelectedCategoryId(undefined);
+    setInStockOnly(false);
+    setPage(1);
+    if (searchTerm) {
+      void navigate({ pathname: `/s/${shopSlug}`, search: '' }, { replace: true });
+    } else {
+      // Nothing was filtered (an empty shop, not an over-filtered one): keep the
+      // control meaningful by re-reading the catalogue instead of doing nothing.
+      void productsQuery.refetch();
+    }
+  };
+
   return (
-    <div className="space-y-3">
-      <div className="space-y-1.5">
-        <Label htmlFor="storefront-search" className="sr-only">
-          {t('storefront.searchLabel')}
-        </Label>
-        <div className="relative">
-          <Search
-            className="pointer-events-none absolute start-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground"
-            aria-hidden="true"
-          />
-          <Input
-            id="storefront-search"
-            type="search"
-            inputMode="search"
-            value={searchTerm}
-            onChange={(event) => {
-              setSearchTerm(event.target.value);
-              setPage(1);
-            }}
-            placeholder={t('storefront.searchPlaceholder')}
-            className="ps-9"
-          />
-        </div>
-      </div>
+    <div className="space-y-3 pb-2">
+      <header className="space-y-1">
+        <h1 className="text-page-title text-foreground">{shop.name}</h1>
+        <p className="text-body text-muted-foreground">{t('storefront.catalogLede')}</p>
+      </header>
 
       {categoryOptions.length > 0 ? (
         <FilterChips
@@ -162,25 +177,51 @@ export function StorefrontCatalogPage() {
         }}
       />
 
-      <FilterChips
-        ariaLabel={t('storefront.stockFilterLabel')}
-        options={[{ value: STOCK_FILTER, label: t('storefront.inStockOnlyLabel') }]}
-        selected={inStockOnly ? [STOCK_FILTER] : []}
-        onToggle={() => {
-          setInStockOnly((current) => !current);
-          setPage(1);
-        }}
-      />
+      <div className="flex items-center justify-between gap-2">
+        <p aria-live="polite" className="text-caption tabular-nums text-muted-foreground">
+          {productsQuery.isSuccess && total > 0
+            ? searchTerm
+              ? t('storefront.searchResultsFor', {
+                  total: formatNumber(total, lang),
+                  term: searchTerm,
+                })
+              : t('storefront.resultCount', { total: formatNumber(total, lang) })
+            : ''}
+        </p>
+
+        <FilterChips
+          ariaLabel={t('storefront.stockFilterLabel')}
+          options={[{ value: STOCK_FILTER, label: t('storefront.inStockOnlyLabel') }]}
+          selected={inStockOnly ? [STOCK_FILTER] : []}
+          onToggle={() => {
+            setInStockOnly((current) => !current);
+            setPage(1);
+          }}
+        />
+      </div>
 
       {productsQuery.isLoading ? (
         <SkeletonGroup variant="card" count={6} />
       ) : productsQuery.isError ? (
         <ErrorState onRetry={() => void productsQuery.refetch()} />
       ) : visibleItems.length === 0 ? (
-        <EmptyState
-          icon={<Package className="size-6" aria-hidden="true" />}
-          description={t('storefront.emptyProducts')}
-        />
+        <section
+          data-testid="catalog-empty"
+          className="flex flex-col items-center gap-3 rounded-2xl border border-border bg-card px-4 py-10 text-center"
+        >
+          <span className="grid size-12 place-items-center rounded-full bg-muted text-muted-foreground">
+            <SearchX className="size-6" strokeWidth={1.75} aria-hidden="true" />
+          </span>
+          <div className="space-y-1">
+            <h2 className="text-section-title text-foreground">
+              {hasFilters ? t('storefront.catalogEmptyTitle') : t('storefront.emptyProducts')}
+            </h2>
+            <p className="text-body text-muted-foreground">{t('storefront.catalogEmptyBody')}</p>
+          </div>
+          <Button type="button" variant="outline" onClick={clearFilters}>
+            {t('storefront.clearFilters')}
+          </Button>
+        </section>
       ) : (
         <>
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
@@ -222,12 +263,24 @@ export function StorefrontCatalogPage() {
             })}
           </div>
 
-          <Pagination
-            page={toNumber(productsQuery.data?.page, 1)}
-            pageSize={toNumber(productsQuery.data?.pageSize, 20)}
-            total={toNumber(productsQuery.data?.total, 0)}
-            onPageChange={setPage}
-          />
+          {total > pageSize ? (
+            <Pagination
+              page={pageNumber}
+              pageSize={pageSize}
+              total={total}
+              onPageChange={setPage}
+            />
+          ) : (
+            // A single page keeps the same footer grammar (`1–8 of 8`) without two
+            // dead arrow buttons; `Pagination` itself renders null for one page.
+            <p className="text-caption tabular-nums text-muted-foreground">
+              {t('common.rangeOf', {
+                from: formatNumber(rangeFrom, lang),
+                to: formatNumber(rangeTo, lang),
+                total: formatNumber(total, lang),
+              })}
+            </p>
+          )}
         </>
       )}
     </div>
