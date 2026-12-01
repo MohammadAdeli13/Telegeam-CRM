@@ -1406,3 +1406,18 @@ Re-verified after both edits (real output):
 
 Next: `devops` commits the chunk on `feat/ui-chunk2-storefront-catalog`, pushes, and opens the PR to `main`
 (no merge until CI is green and the owner signs off).
+
+## 2026-12-01T22:05Z — `default` — Chunk 2: CI e2e drift fixed (menu-hosted language toggle)
+
+PR #20 opened; every CI job passed except `e2e`, which failed at `frontend/e2e/full-stack.mjs:241` looking for a
+`تغییر زبان` button on the storefront page. Chunk 2 moved the language/theme controls into the header menu dialog, so
+that button no longer renders outside the overlay — a test-contract drift, not a product regression.
+
+Fix (`qasec`, reviewed by `default`): the step now asserts the toggle is absent outside the dialog, opens the menu
+(`باز کردن منو`), clicks the toggle inside `role=dialog` named `منو`, closes via Escape and waits for the dialog to
+detach, then keeps the original lang/dir/overflow assertions unchanged.
+
+Verified against a built app + `vite preview` with the catalog fixture (Playwright probe): toggle count outside the
+dialog = 0; after the sequence `lang=en`, `dir=ltr`, `scrollWidth == innerWidth == 375`. `node --check` on the suite and
+`eslint` exit 0. The docker-backed run (`docker compose` + `e2e/full-stack.mjs`) still cannot run on this host (no
+`TELEGRAM_BOT_TOKEN`), so CI remains the proof.

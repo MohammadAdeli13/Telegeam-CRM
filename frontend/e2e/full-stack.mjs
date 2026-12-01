@@ -237,8 +237,25 @@ async function run() {
     });
     assert.equal(imgLoaded, true, 'Product image did not load in storefront');
 
-    // Toggle to English LTR & verify bilingual text + zero overflow
-    await customerPage.getByRole('button', { name: 'تغییر زبان' }).click();
+    // Toggle to English LTR & verify bilingual text + zero overflow.
+    // Since Chunk 2 the language/theme controls live inside the header menu dialog, so the
+    // toggle only exists once the header menu trigger has opened it.
+    assert.equal(
+      await customerPage.getByRole('button', { name: 'تغییر زبان' }).count(),
+      0,
+      'The language toggle must not render outside the header menu dialog',
+    );
+    await customerPage.getByRole('button', { name: 'باز کردن منو' }).click();
+    await customerPage
+      .getByRole('dialog', { name: 'منو' })
+      .waitFor({ state: 'visible', timeout: 5000 });
+    await customerPage.getByRole('dialog').getByRole('button', { name: 'تغییر زبان' }).click();
+
+    // The toggle re-renders the page in English, so the dialog's own title and labels are
+    // translated from here on: close it through the overlay's locale-independent Escape
+    // handler and assert closure by role alone (never by the 'منو' name, now 'Menu').
+    await customerPage.keyboard.press('Escape');
+    await customerPage.getByRole('dialog').waitFor({ state: 'detached', timeout: 5000 });
     await customerPage.getByText('Espresso Roast').waitFor({ timeout: 5000 });
     const ltrCheck = await customerPage.evaluate(() => ({
       dir: document.documentElement.dir,
