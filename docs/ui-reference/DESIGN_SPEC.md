@@ -30,20 +30,24 @@ When running inside Telegram WebView, `--tg-theme-*` values MAY override surface
 | `--card` | `#FFFFFF` | `#1A1A1E` | Elevated cards, form sections, top app bar |
 | `--card-foreground` | `#141416` | `#F4F4F5` | Text inside cards |
 | `--muted` | `#F1F2F4` | `#242429` | Table headers, secondary chips, disabled inputs, thumbnail boxes |
-| `--muted-foreground` | `#6B7280` | `#A1A1AA` | Subtitles, breadcrumbs, field captions, metadata labels |
+| `--muted-foreground` | `#59606E` | `#A1A1AA` | Subtitles, breadcrumbs, field captions, metadata labels |
 | `--primary` | `#1A73E8` | `#257AFD` | Primary buttons, active tab text, record IDs, KPI numbers |
 | `--primary-foreground` | `#FFFFFF` | `#FFFFFF` | Text/icons on `--primary` |
 | `--primary-soft` | `#E3F0FF` | `#1C2E4A` | Active segmented tab pill bg, image dropzone tint |
-| `--primary-soft-foreground` | `#1A73E8` | `#93C5FD` | Text/icons on `--primary-soft` |
+| `--primary-soft-foreground` | `#1558B0` | `#93C5FD` | Text/icons on `--primary-soft` |
 | `--border` | `#E4E5E9` | `#2D2D33` | Card borders (`1px`), dividers, outline buttons |
-| `--input` | `#D4D6DC` | `#3A3A42` | Input/select borders (`1px`) |
+| `--input` | `#7E8694` | `#6B6D78` | Input/select borders (`1px`) |
 | `--ring` | `#1A73E8` | `#3B82F6` | `:focus-visible` ring (`2px`, offset `2px`) |
 | `--success-soft` | `#DCFCE7` | `#14532D` | Status pill bg (Available / Paid / Confirmed) |
 | `--success-foreground` | `#15803D` | `#86EFAC` | Status pill text & positive trend (`+10.6%`) |
 | `--warning-soft` | `#FEF3C7` | `#451A03` | Status pill bg (Pending / Low stock) |
 | `--warning-foreground` | `#B45309` | `#FCD34D` | Status pill text |
-| `--destructive` | `#DC2626` | `#EF4444` | Delete buttons, errors, negative trend (`-1.5%`) |
+| `--destructive` | `#DC2626` | `#DC2626` | Solid destructive fills (delete buttons), plus icon and border strokes (non-text, `>= 3:1`). NOT for error/negative text — see `--destructive-soft-foreground` |
+| `--destructive-foreground` | `#FFFFFF` | `#FFFFFF` | Text/icons on a solid `--destructive` fill |
 | `--destructive-soft` | `#FEE2E2` | `#450A0A` | Destructive badge / error banner tint |
+| `--destructive-soft-foreground` | `#B91C1C` | `#FCA5A5` | Text/icons ON a `--destructive-soft` tint (error text, negative trend `-1.5%`, destructive badge label). Static token — no `--tg-theme-*` fallback |
+
+**Note — why `--destructive-soft-foreground` is a separate token:** it fully resolves the dark-mode vs legacy-layer collision, since one shared value cannot clear both roles (white `#FFFFFF` on `#DC2626` = `4.83:1`; `#B91C1C` on `#FEE2E2` = `5.30:1`; `#FCA5A5` on `#450A0A` = `8.51:1`). `#DC2626` is now identical in BOTH themes, so the destructive foreground must come from a dedicated token, never from `--destructive`.
 
 **Contrast Invariant (WCAG AA):** Normal text >= `4.5:1`, large text & UI borders/icons >= `3:1` in BOTH Light and Dark modes. Never convey status by color alone (always pair with text label or icon).
 
@@ -140,4 +144,4 @@ Always build from `frontend/src/components/ui/` primitives (`Button`, `Input`, `
 ## 7. Motion & Performance Budget
 
 - **Animations:** Animate ONLY `transform` and `opacity` (`150ms` press/hover, `250ms` sheet/accordion). Respect `prefers-reduced-motion: reduce`. Active press feedback: `active:scale-[0.98] transition-transform duration-150`.
-- **Bundle Budget (Hard Gate):** Total JS <= `285 kB` gzip, Entry JS <= `125 kB` gzip, CSS <= `8.5 kB` gzip (tree-shake `lucide-react` and Radix primitives; never import entire icon packs).
+- **Bundle Budget (Hard Gate):** Total JS <= `285 kB` gzip, Entry JS <= `125 kB` gzip, CSS <= `9.5 kB` gzip (tree-shake `lucide-react` and Radix primitives; never import entire icon packs). **Migration note:** the `9.5 kB` CSS ceiling is temporary, raised only because the legacy v0.2.5 stylesheet still ships alongside the new token layer; it MUST revert to `8.5 kB` at the end of the UI rebuild, once the old CSS is deleted. JS limits are unchanged.

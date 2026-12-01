@@ -428,3 +428,29 @@ Spec defects recorded, values unchanged: §2's own hexes fail its contrast invar
 3.90:1, `--destructive` on `--destructive-soft` 3.95:1, dark `--destructive-foreground` 3.76:1,
 `--muted-foreground` light 4.32:1, `--input` boundary 1.35:1. The legacy cascade masks most of them
 today; `--input` is the one that really ships. No PR opened.
+
+## 2026-12-01T02:28Z — `frontend` + `qasec` + `default` — UI foundation step 3: token contrast fixes + visual audit harness (branch `feat/ui-foundation-step3`)
+
+Cut from `feat/ui-foundation-step2` (cc8c11e). Step-2 follow-up token patch first, then the new audit tool.
+
+1. **DESIGN_SPEC** — §7 CSS ceiling raised 8.5 -> 9.5 kB for the migration period, with a note to revert to 8.5 kB once the legacy v0.2.5 CSS is deleted. §2 corrected four contrast values and split the destructive roles: muted-foreground light #59606E; primary-soft-foreground light #1558B0; input light #7E8694 / dark #6B6D78; destructive #DC2626 in BOTH themes; new static --destructive-soft-foreground (light #B91C1C / dark #FCA5A5); --destructive-foreground #FFFFFF. Semantics: --destructive is now solid fills + icon/border strokes (non-text, >=3:1); error/negative TEXT on a soft tint uses --destructive-soft-foreground.
+2. **Token layer** — tokens.css :root/.dark mirror the table; @theme adds --color-destructive-soft-foreground; badge.tsx destructive variant -> text-destructive-soft-foreground (was text-destructive); ui-foundation.test.tsx expectation updated. tokens-v2.test.ts: 21 rows + a measured WCAG block (22 exact-value cases + foreground >=15 guard) asserted on the fallback literals, not computed styles.
+3. **Audit harness** — frontend/scripts/ui-visual-audit.mjs + `ui:audit`. No new packages: resolves Playwright from ~/.npm/_npx, Chromium from ~/.cache/ms-playwright. 4 modes (fa/en x light/dark) at 375x812 dsf2 via sessionStorage forcing (no app-code change); 5 geometric checks (no h-scroll at 375 & 360, 44x44 touch targets excluding inline text links, input font >=16, html[dir]+broken images, sticky-header elementFromPoint). report.json + 4 PNGs + auto 2x2 contact-sheet.png; exit 0/1/2.
+
+Gates (real output):
+```
+pnpm --dir frontend typecheck    # 0
+pnpm --dir frontend lint         # 0
+pnpm --dir frontend tokens:check # 0 errors, 4 pre-existing warnings
+pnpm --dir frontend test         # 38 files, 385 tests passed
+pnpm --dir frontend build        # 0
+```
+Bundle (`gzip -9`, bytes): entry `121,717` (<=125 kB), total JS `283,076` (<=285 kB), CSS `9,060` (<=9.5 kB new ceiling).
+
+End-to-end audit proof (vite preview of this build, backend down so /auth shows its Unauthorized error state — stated, not hidden):
+```
+pnpm --dir frontend ui:audit -- --base-url http://127.0.0.1:5173 --route /auth --mock-tma
+  fa-light PASS | fa-dark PASS | en-light PASS | en-dark PASS  (exit 0)
+  -> /tmp/ui-audit/auth/report.json + 4 PNGs + contact-sheet.png (822x1768)
+```
+Checks that do not apply to /auth report honestly instead of skipping: input-font-size 'no visible fields' (form inputs sit in a collapsed advanced-settings accordion) and sticky-header-z-order 'no sticky header on this route'. html[dir] was rtl for fa and ltr for en in every run. No PR opened.

@@ -27,7 +27,7 @@
   --card:                         var(--tg-theme-secondary-bg-color, #FFFFFF);
   --card-foreground:              var(--tg-theme-text-color, #141416);
   --muted:                        var(--tg-theme-section-bg-color, #F1F2F4);
-  --muted-foreground:             var(--tg-theme-hint-color, #6B7280);
+  --muted-foreground:             var(--tg-theme-hint-color, #59606E);
   --primary:                      var(--tg-theme-button-color, #1A73E8);
   --primary-foreground:           var(--tg-theme-button-text-color, #FFFFFF);
   --border:                       var(--tg-theme-section-separator-color, #E4E5E9);
@@ -36,17 +36,14 @@
 
   /* Static tokens — no Telegram equivalent exists; hexes are the spec values. */
   --primary-soft:                 #E3F0FF;
-  --primary-soft-foreground:      #1A73E8;
-  --input:                        #D4D6DC;
+  --primary-soft-foreground:      #1558B0;
+  --input:                        #7E8694;
   --success-soft:                 #DCFCE7;
   --success-foreground:           #15803D;
   --warning-soft:                 #FEF3C7;
   --warning-foreground:           #B45309;
   --destructive-soft:             #FEE2E2;
-
-  /* Derived token (not in the §2 table): the pair a solid destructive button
-     needs. `--destructive` is a text/icon colour, so it cannot serve as a
-     foreground for itself. */
+  --destructive-soft-foreground:  #B91C1C;
   --destructive-foreground:       #FFFFFF;
 }
 
@@ -61,16 +58,17 @@
   --primary-foreground:           var(--tg-theme-button-text-color, #FFFFFF);
   --border:                       var(--tg-theme-section-separator-color, #2D2D33);
   --ring:                         var(--tg-theme-link-color, #3B82F6);
-  --destructive:                  var(--tg-theme-destructive-text-color, #EF4444);
+  --destructive:                  var(--tg-theme-destructive-text-color, #DC2626);
 
   --primary-soft:                 #1C2E4A;
   --primary-soft-foreground:      #93C5FD;
-  --input:                        #3A3A42;
+  --input:                        #6B6D78;
   --success-soft:                 #14532D;
   --success-foreground:           #86EFAC;
   --warning-soft:                 #451A03;
   --warning-foreground:           #FCD34D;
   --destructive-soft:             #450A0A;
+  --destructive-soft-foreground:  #FCA5A5;
   --destructive-foreground:       #FFFFFF;
 }
 
@@ -93,6 +91,7 @@
   --color-warning-foreground:        var(--warning-foreground);
   --color-destructive:               var(--destructive);
   --color-destructive-soft:          var(--destructive-soft);
+  --color-destructive-soft-foreground: var(--destructive-soft-foreground);
   --color-destructive-foreground:    var(--destructive-foreground);
 }
 

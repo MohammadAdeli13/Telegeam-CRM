@@ -9,7 +9,7 @@ const badgeVariants = cva('inline-flex items-center gap-1 rounded-badge px-2 py-
       default: 'bg-primary-soft text-primary-soft-foreground',
       success: 'bg-success-soft text-success-foreground',
       warning: 'bg-warning-soft text-warning-foreground',
-      destructive: 'bg-destructive-soft text-destructive',
+      destructive: 'bg-destructive-soft text-destructive-soft-foreground',
       outline: 'border border-border bg-card text-foreground',
     },
   },
