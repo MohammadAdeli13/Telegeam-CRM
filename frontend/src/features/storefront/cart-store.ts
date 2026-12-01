@@ -15,6 +15,11 @@ export interface PersistedCartState {
 
 const E164_PHONE_REGEX = /^\+[1-9]\d{6,14}$/;
 
+/** Hard ceiling per line, shared by every mutation helper (stock can exceed it). */
+const MAX_LINE_QUANTITY = 1000;
+
+type UnknownRecord = Record<string, unknown>;
+
 export function isValidOptionalE164Phone(raw: string): boolean {
   const trimmed = raw.trim();
   if (!trimmed) {
@@ -30,7 +35,7 @@ export function generateIdempotencyKey(): string {
   return `ord-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}`;
 }
 
-function cartStorageKey(shopSlug: string): string {
+export function cartStorageKey(shopSlug: string): string {
   return `telegram-crm:cart:${shopSlug.toLowerCase()}`;
 }
 
@@ -38,6 +43,67 @@ export function createEmptyCartState(): PersistedCartState {
   return {
     items: [],
     idempotencyKey: generateIdempotencyKey(),
+  };
+}
+
+function isRecord(value: unknown): value is UnknownRecord {
+  return Boolean(value) && typeof value === 'object' && !Array.isArray(value);
+}
+
+function readFiniteNumber(value: unknown): number | null {
+  return typeof value === 'number' && Number.isFinite(value) ? value : null;
+}
+
+function readOptionalString(value: unknown): string | null {
+  return typeof value === 'string' && value.length > 0 ? value : null;
+}
+
+/**
+ * Migration guard for a persisted line.
+ *
+ * The stored shape has never carried a version field (and must not start now:
+ * `test/storefront-cart.test.tsx` pins the exact `{ items, idempotencyKey }`
+ * payload), so legacy and malformed rows are normalised on read instead:
+ *
+ *  - v0.2.x drafts used `price` / `qty` / `title`; map them onto the current keys.
+ *  - unknown keys are dropped, so a stale payload can never leak extra fields
+ *    into the checkout request body.
+ *  - a non-positive or non-numeric quantity invalidates the line (it can never be
+ *    ordered); `stock` defaults to the line quantity so a legacy row still counts.
+ *
+ * Returns `null` for a row that cannot be repaired.
+ */
+function migrateCartItem(raw: unknown): CartItem | null {
+  if (!isRecord(raw)) {
+    return null;
+  }
+
+  const productId = readOptionalString(raw.productId);
+  const name = readOptionalString(raw.name) ?? readOptionalString(raw.title);
+  if (!productId || !name) {
+    return null;
+  }
+
+  const unitPrice = readFiniteNumber(raw.unitPrice) ?? readFiniteNumber(raw.price);
+  const rawQuantity = readFiniteNumber(raw.quantity) ?? readFiniteNumber(raw.qty);
+  if (unitPrice === null || unitPrice < 0 || rawQuantity === null || rawQuantity <= 0) {
+    return null;
+  }
+
+  const rawStock = readFiniteNumber(raw.stock);
+  const quantity = Math.min(Math.trunc(rawQuantity), MAX_LINE_QUANTITY);
+  if (quantity <= 0) {
+    return null;
+  }
+
+  return {
+    productId,
+    name,
+    nameEn: readOptionalString(raw.nameEn),
+    unitPrice,
+    stock: rawStock !== null && rawStock >= 0 ? rawStock : quantity,
+    imageUrl: readOptionalString(raw.imageUrl),
+    quantity,
   };
 }
 
@@ -51,27 +117,25 @@ export function loadCartState(shopSlug: string): PersistedCartState {
       return createEmptyCartState();
     }
     const parsed: unknown = JSON.parse(raw);
-    if (!parsed || typeof parsed !== 'object') {
+    if (!isRecord(parsed) || !Array.isArray(parsed.items)) {
       return createEmptyCartState();
     }
-    const obj = parsed as Record<string, unknown>;
-    if (!Array.isArray(obj.items) || typeof obj.idempotencyKey !== 'string') {
-      return createEmptyCartState();
+
+    const seen = new Set<string>();
+    const items: CartItem[] = [];
+    for (const row of parsed.items) {
+      const item = migrateCartItem(row);
+      if (!item || seen.has(item.productId)) {
+        continue;
+      }
+      seen.add(item.productId);
+      items.push(item);
     }
-    const validItems = obj.items.filter(
-      (item): item is CartItem =>
-        Boolean(item) &&
-        typeof item === 'object' &&
-        typeof (item as CartItem).productId === 'string' &&
-        typeof (item as CartItem).name === 'string' &&
-        typeof (item as CartItem).unitPrice === 'number' &&
-        typeof (item as CartItem).stock === 'number' &&
-        typeof (item as CartItem).quantity === 'number' &&
-        (item as CartItem).quantity > 0,
-    );
+
+    const storedKey = readOptionalString(parsed.idempotencyKey);
     return {
-      items: validItems,
-      idempotencyKey: obj.idempotencyKey || generateIdempotencyKey(),
+      items,
+      idempotencyKey: storedKey ?? generateIdempotencyKey(),
     };
   } catch {
     return createEmptyCartState();
@@ -103,10 +167,10 @@ export function addCartItem(
   }
   const existing = items.find((item) => item.productId === incoming.productId);
   if (!existing) {
-    const clamped = Math.min(delta, incoming.stock, 1000);
+    const clamped = Math.min(delta, incoming.stock, MAX_LINE_QUANTITY);
     return [...items, { ...incoming, quantity: clamped }];
   }
-  const maxAllowed = Math.min(incoming.stock, 1000);
+  const maxAllowed = Math.min(incoming.stock, MAX_LINE_QUANTITY);
   const nextQty = Math.min(existing.quantity + delta, maxAllowed);
   return items.map((item) =>
     item.productId === incoming.productId
@@ -127,7 +191,7 @@ export function setCartItemQuantity(
     if (item.productId !== productId) {
       return item;
     }
-    const maxAllowed = Math.max(1, Math.min(item.stock > 0 ? item.stock : nextQuantity, 1000));
+    const maxAllowed = Math.max(1, Math.min(item.stock > 0 ? item.stock : nextQuantity, MAX_LINE_QUANTITY));
     return { ...item, quantity: Math.min(nextQuantity, maxAllowed) };
   });
 }

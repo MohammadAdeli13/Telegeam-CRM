@@ -278,6 +278,16 @@ describe('ProductCardV2 layering contract', () => {
     expect(effectivePointerEvents(disabled.link)).toBe('none');
   });
 
+  it('keeps a sold-out card openable; only the add control is disabled', () => {
+    // Owner decision (Chunk 2): a sold-out product must still open its PDP, exactly
+    // like a keyboard user can — the touch link stays a live hit target.
+    const soldOut = renderLayeringCard({ product: { ...imageProduct, stock: 0 } });
+    expect(effectivePointerEvents(soldOut.link)).toBe('auto');
+
+    const addButton = screen.getByRole('button', { name: `${ADD_LABEL} ${imageProduct.name}` });
+    expect(addButton).toBeDisabled();
+  });
+
   it('quick-add and the stepper fire their handlers without navigating', async () => {
     const user = userEvent.setup();
     const onAdd = vi.fn();

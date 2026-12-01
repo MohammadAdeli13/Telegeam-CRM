@@ -71,9 +71,10 @@ describe('scanText — physical direction classes', () => {
 });
 
 describe('classify', () => {
-  it('matches the cumulative Chunk 1 strict contract exactly', () => {
-    // EXECUTION_PLAN §5-c — folder entries only where every file is migrated;
-    // `src/shared/ui` stays file-precise (its remaining 11 files belong to C2/C3).
+  it('matches the cumulative Chunk 2 strict contract exactly', () => {
+    // EXECUTION_PLAN §Chunk 2(c) — 12 file entries, no folder entry: folder
+    // entries only where every file is migrated, and `src/features/storefront` /
+    // `src/shared/ui` still hold Chunk 3-5 files.
     expect(STRICT_DIRS).toEqual([
       'src/components/ui',
       'src/app',
@@ -91,6 +92,18 @@ describe('classify', () => {
       'src/shared/ui/skeleton.tsx',
       'src/shared/ui/state-views.tsx',
       'src/shared/ui/toolbar-controls.tsx',
+      'src/features/storefront/StorefrontLayout.tsx',
+      'src/features/storefront/StorefrontCatalogPage.tsx',
+      'src/features/storefront/StorefrontProductDetailPage.tsx',
+      'src/features/storefront/ProductCardV2.tsx',
+      'src/features/storefront/StorefrontCartProvider.tsx',
+      'src/features/storefront/cart-context.ts',
+      'src/features/storefront/cart-store.ts',
+      'src/shared/ui/filter-chips.tsx',
+      'src/shared/ui/lightbox-image.tsx',
+      'src/shared/ui/pagination.tsx',
+      'src/shared/ui/segmented-control.tsx',
+      'src/shared/ui/sticky-action-bar.tsx',
     ]);
   });
 

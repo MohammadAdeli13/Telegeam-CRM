@@ -8,41 +8,28 @@ import { Badge } from '@/shared/ui/badge';
 import { Button } from '@/shared/ui/button';
 
 /**
- * ADR-0004 §3.3.7 — two-column mobile catalogue card (4:5 image, stock badge,
- * Persian price, `+` that morphs into a `- / count / +` stepper).
+ * Storefront product card — DESIGN_SPEC §6.8 (Saleor minimalism), the visual
+ * contract of `templates/product-card.ref.tsx`.
  *
- * The whole card is one `<Link>`: an invisible overlay link covers the card body
- * (a stretched link) so there is no `div onClick` and no nested interactive element.
+ * Structure, top → bottom: media tile (`aspect-[4/5]`, `bg-muted`) with the
+ * stock badge → info footer (`p-3`, 2-line title, price, action slot).
  *
- * Layering, bottom → top, inside the card:
- *   1. body copy and media wrapper — the wrapper stays `relative` with `z-index: auto`
- *      (it only anchors the badge, it is NOT a stacking context) and is
- *      `pointer-events-none`, as is its `<img>`; taps fall straight through to the link.
- *   2. the overlay link at `z-10`. It must outrank the wrapper explicitly: a positioned
- *      `z-auto` sibling paints in the same stacking layer but later in DOM order, so a
- *      `z-0` link loses to the image and the image swallows the tap.
- *   3. the action slot at `z-20`, above the link, so quick-add and the stepper steps
- *      stay hit-testable and never navigate.
+ * Layering inside the card (`isolate` scopes the whole scale, DESIGN_SPEC §5):
+ *  1. media + `<img>` + stock badge are `pointer-events-none`, so the tile can
+ *     never swallow the tap regardless of paint order;
+ *  2. the stretched `<Link className="absolute inset-0 z-10">` is the single hit
+ *     target for "open product", and it sits above the media. It is
+ *     `pointer-events-none` only when the card itself is `disabled`; a sold-out
+ *     product stays fully openable (the PDP explains availability), and only its
+ *     add-to-cart control is disabled;
+ *  3. the action slot is `relative z-20`, so quick-add / the quantity stepper win
+ *     over the link and never navigate.
  *
- * The card root (`<article>`) is `isolate` (`isolation: isolate`), i.e. the card is its
- * own stacking context. That scopes the whole internal scale — media wrapper `z-auto`,
- * overlay link `z-10`, action slot `z-20` — to the card, so no internal z-index can
- * escape into the page's root stacking context. Without the isolation the action slot's
- * `z-20` would tie with the storefront's `sticky top-0 z-20` header, and being later in
- * DOM order the quick-add / stepper would paint over the header while scrolling. With it,
- * page chrome is guaranteed above every card: sticky header `z-20`, bottom nav `z-30`,
- * bottom sheets `z-50`.
+ * The action slot has a fixed `h-11`, so morphing the quick-add button into the
+ * `- / qty / +` stepper never shifts the price or the grid row.
  *
- * The stock badge is decorative and `pointer-events-none`, so it can never become the
- * hit target regardless of its paint order. When `disabled`, the link is
- * `pointer-events-none` and stops intercepting taps entirely.
- *
- * The action slot has a fixed height, so morphing the button into the stepper never
- * shifts the layout vertically.
- *
- * Deviation from the ADR prop list: `productHref` is an extra required prop. The ADR
- * contract has no route/slug prop and this component must not compose URLs itself
- * (the route shape belongs to the page), so the caller passes the resolved href.
+ * Price stays `text-foreground`: brand blue is reserved for Tier-1 moments
+ * (DESIGN_SPEC §1) and the price is not one of them.
  */
 export interface ProductCardV2Props {
   product: {
@@ -103,39 +90,37 @@ export function ProductCardV2({
     <article
       aria-disabled={disabled || undefined}
       className={cn(
-        'isolate relative flex h-full flex-col overflow-hidden rounded-xl border border-border bg-surface text-foreground shadow-xs',
+        'isolate relative flex h-full flex-col overflow-hidden rounded-2xl border border-border bg-card text-foreground',
         disabled && 'opacity-60',
       )}
     >
-      {/* Stretched link: painted above the media (z-0 layer) but below the action slot. */}
+      {/* Stretched link: above the media (`z-10`), below the action slot (`z-20`). */}
       <Link
         to={productHref}
         aria-label={product.name}
-        className={cn(
-          'absolute inset-0 z-10 rounded-xl',
-          disabled && 'pointer-events-none',
-        )}
+        className={cn('absolute inset-0 z-10 rounded-2xl', disabled && 'pointer-events-none')}
       />
 
-      {/* `relative` + `z-auto`: anchors the badge without creating a stacking context. */}
-      <div className="pointer-events-none relative aspect-[4/5] w-full overflow-hidden bg-surface-elevated">
+      {/* Media tile — decorative only, never the hit target. */}
+      <div className="pointer-events-none relative aspect-[4/5] w-full overflow-hidden bg-muted">
         {product.imageUrl ? (
           <img
             src={product.imageUrl}
             alt={product.name}
             loading="lazy"
-            className="pointer-events-none size-full object-cover transition-transform duration-200 ease-out"
+            decoding="async"
+            className="pointer-events-none size-full object-cover"
           />
         ) : (
-          <div className="flex size-full flex-col items-center justify-center gap-1.5 bg-surface-elevated text-muted-foreground">
-            <Package className="size-7 opacity-60" aria-hidden="true" />
-            <span className="type-caption opacity-70">{t('storefront.noImagePlaceholder')}</span>
+          <div className="flex size-full flex-col items-center justify-center gap-1.5 text-muted-foreground">
+            <Package className="size-6" strokeWidth={1.75} aria-hidden="true" />
+            <span className="text-caption">{t('storefront.noImagePlaceholder')}</span>
           </div>
         )}
 
         <Badge
           variant={outOfStock ? 'destructive' : 'success'}
-          className="pointer-events-none absolute start-2 top-2 z-10 shadow-xs"
+          className="pointer-events-none absolute start-2 top-2 z-10"
         >
           {outOfStock
             ? t('storefront.outOfStock')
@@ -143,69 +128,65 @@ export function ProductCardV2({
         </Badge>
       </div>
 
-      <div className="flex flex-1 flex-col gap-1 p-3">
-        <h3 className="line-clamp-2 min-h-10 text-sm leading-5 font-semibold text-foreground">
-          {product.name}
-        </h3>
+      {/* Info footer. `mt-auto` on the price keeps prices aligned across a row. */}
+      <div className="flex flex-1 flex-col gap-1.5 p-3">
+        <h3 className="line-clamp-2 text-card-title text-foreground">{product.name}</h3>
 
-        <div className="mt-auto flex flex-wrap items-center justify-between gap-2 pt-1">
-          <p className="tabular-nums text-sm font-bold text-primary">
-            {formatMoney(product.price, product.currency, language)}
-          </p>
+        <p className="mt-auto text-body font-bold tabular-nums text-foreground">
+          {formatMoney(product.price, product.currency, language)}
+        </p>
 
-          {/* Fixed-height action slot above the stretched link (z-20): quick-add (44×44)
-              or the stepper, no vertical shift and no accidental navigation. */}
-          <div className="relative z-20 flex h-11 min-w-11 shrink-0 items-center justify-end">
-            {outOfStock ? (
+        {/* Action slot (z-20 beats the stretched link): quick-add or the stepper. */}
+        <div className="relative z-20 flex h-11 min-w-11 items-center justify-end">
+          {outOfStock ? (
+            <Button
+              type="button"
+              variant="secondary"
+              size="icon"
+              disabled
+              aria-label={`${t('storefront.addToCart')} ${product.name}`}
+            >
+              <Plus className="size-4" aria-hidden="true" />
+            </Button>
+          ) : inCart ? (
+            <div className="flex items-center rounded-full bg-muted">
               <Button
                 type="button"
-                variant="secondary"
+                variant="ghost"
                 size="icon"
-                disabled
-                aria-label={`${t('storefront.addToCart')} ${product.name}`}
+                onClick={handleDecrement}
+                aria-label={`${t('storefront.decreaseQty')} ${product.name}`}
+              >
+                <Minus className="size-4" aria-hidden="true" />
+              </Button>
+              <span
+                aria-live="polite"
+                className="min-w-6 text-center text-body font-bold tabular-nums text-foreground"
+              >
+                {formatNumber(quantity, language)}
+              </span>
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                onClick={handleIncrement}
+                disabled={atMax || inactive}
+                aria-label={`${t('storefront.increaseQty')} ${product.name}`}
               >
                 <Plus className="size-4" aria-hidden="true" />
               </Button>
-            ) : inCart ? (
-              <div className="flex items-center gap-0.5 rounded-full border border-border-strong bg-surface p-0.5">
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="icon"
-                  onClick={handleDecrement}
-                  aria-label={`${t('storefront.decreaseQty')} ${product.name}`}
-                >
-                  <Minus className="size-4" aria-hidden="true" />
-                </Button>
-                <span
-                  aria-live="polite"
-                  className="tabular-nums min-w-6 text-center text-sm font-bold text-foreground"
-                >
-                  {formatNumber(quantity, language)}
-                </span>
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="icon"
-                  onClick={handleIncrement}
-                  disabled={atMax || inactive}
-                  aria-label={`${t('storefront.increaseQty')} ${product.name}`}
-                >
-                  <Plus className="size-4" aria-hidden="true" />
-                </Button>
-              </div>
-            ) : (
-              <Button
-                type="button"
-                size="icon"
-                onClick={handleAdd}
-                disabled={inactive}
-                aria-label={`${t('storefront.addToCart')} ${product.name}`}
-              >
-                <Plus className="size-4" aria-hidden="true" />
-              </Button>
-            )}
-          </div>
+            </div>
+          ) : (
+            <Button
+              type="button"
+              size="icon"
+              onClick={handleAdd}
+              disabled={inactive}
+              aria-label={`${t('storefront.addToCart')} ${product.name}`}
+            >
+              <Plus className="size-4" aria-hidden="true" />
+            </Button>
+          )}
         </div>
       </div>
     </article>

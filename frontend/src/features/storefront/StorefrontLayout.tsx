@@ -1,8 +1,16 @@
 import { useQuery } from '@tanstack/react-query';
-import { ShoppingBag, ShoppingCart, Store } from 'lucide-react';
-import { useEffect } from 'react';
+import { Menu, PackageSearch, Search, ShoppingBag, ShoppingCart, Store, X } from 'lucide-react';
+import { useEffect, useState, type FormEvent } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Link, NavLink, Outlet, useLocation, useNavigate, useParams } from 'react-router';
+import {
+  Link,
+  NavLink,
+  Outlet,
+  useLocation,
+  useNavigate,
+  useParams,
+  useSearchParams,
+} from 'react-router';
 import { apiClient } from '@/shared/api/client';
 import { cn } from '@/shared/lib/cn';
 import { formatNumber } from '@/shared/lib/format';
@@ -13,11 +21,30 @@ import {
 } from '@/shared/lib/i18n';
 import { syncTelegramBackButton } from '@/shared/lib/telegram';
 import { Button } from '@/shared/ui/button';
+import { ModalDialog } from '@/shared/ui/dialog';
 import { ErrorState, LoadingState } from '@/shared/ui/state-views';
 import { ToolbarControls } from '@/shared/ui/toolbar-controls';
 import { useStorefrontCart } from './cart-context';
 import { StorefrontCartProvider } from './StorefrontCartProvider';
 
+/**
+ * Storefront chrome (DESIGN_SPEC §4 fixed bars, §5 sticky chrome = `z-30`).
+ *
+ * One row, exactly like `templates/storefront-header.ref.tsx`: logo + shop name
+ * (start) · inline search that collapses to an icon button below `md` (middle) ·
+ * cart with a live badge + menu trigger (end). There is never a second toolbar;
+ * navigation and the theme/language controls live in the menu overlay, and the
+ * mobile bottom tab bar stays the primary navigation on 360–375 px.
+ *
+ * Search is a URL concern only: submitting navigates to `/s/<slug>?q=<term>` and
+ * the catalog page owns the query. Nothing is filtered in the layout.
+ *
+ * The menu overlay is `ModalDialog` — the repo's existing dialog built on the
+ * single overlay arbiter (`useOverlayBehaviour`). It is deliberately not the
+ * Radix `components/ui/sheet`: that primitive is not referenced by any runtime
+ * import today, so adopting it adds ~12.4 kB gzip to total JS and breaks the
+ * DESIGN_SPEC §7 budget (measured 298,262 B vs the 291,840 B ceiling).
+ */
 export function StorefrontLayout() {
   const { shopSlug = '' } = useParams();
   return (
@@ -33,6 +60,22 @@ function StorefrontShell({ shopSlug }: { shopSlug: string }) {
   const navigate = useNavigate();
   const { totalCount } = useStorefrontCart();
   const lang = normalizeLanguage(i18n.language);
+
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [searchParams] = useSearchParams();
+  const queryParam = searchParams.get('q') ?? '';
+  const [searchTerm, setSearchTerm] = useState(queryParam);
+
+  // The URL is the source of truth for the search term (the catalog reads `?q=`).
+  useEffect(() => {
+    setSearchTerm(queryParam);
+  }, [queryParam]);
+
+  // Navigating always dismisses the menu overlay.
+  useEffect(() => {
+    setMenuOpen(false);
+  }, [location.pathname]);
 
   const shopQuery = useQuery({
     queryKey: ['storefront-shop', shopSlug],
@@ -89,8 +132,21 @@ function StorefrontShell({ shopSlug }: { shopSlug: string }) {
   ] as const;
 
   const shop = shopQuery.data;
-  const formatBadge = (count: number) =>
-    count > 99 ? `${formatNumber(99, lang)}+` : formatNumber(count, lang);
+  const cartLabel =
+    totalCount > 0
+      ? t('storefront.cartAriaLabel', { count: totalCount })
+      : t('storefront.nav.cart');
+  const formatBadge = (count: number) => (count > 99 ? '99+' : formatNumber(count, lang));
+
+  const handleSearchSubmit = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const term = searchTerm.trim();
+    setSearchOpen(false);
+    void navigate({
+      pathname: `/s/${shopSlug}`,
+      search: term ? `?q=${encodeURIComponent(term)}` : '',
+    });
+  };
 
   return (
     <div className="flex min-h-dvh flex-col bg-background text-foreground">
@@ -101,93 +157,184 @@ function StorefrontShell({ shopSlug }: { shopSlug: string }) {
         {t('app.skipToContent')}
       </a>
 
-      <header className="safe-top sticky top-0 z-20 border-b border-border bg-surface/95 backdrop-blur-sm">
-        <div className="mx-auto flex max-w-6xl items-center gap-3 px-4 py-2.5">
-          {/*
-           * Minimal brand header (ADR-0004 §3.2): the shop name is the only shop
-           * text in the chrome. The shop address is never rendered, and the icon is
-           * decorative because the name sits next to it.
-           */}
-          <Link
-            to={shop ? `/s/${shopSlug}` : '/auth'}
-            className="flex min-w-0 flex-1 items-center gap-2.5"
-          >
-            <span className="flex size-10 shrink-0 items-center justify-center overflow-hidden rounded-xl bg-primary/15 text-primary">
-              {shop?.logoUrl ? (
-                <img src={shop.logoUrl} alt="" className="size-full object-cover" />
-              ) : (
-                <Store className="size-5" aria-hidden="true" />
-              )}
-            </span>
-            <p className="type-display truncate text-foreground">
-              {shop ? shop.name : t('app.name')}
-            </p>
-          </Link>
-
-          {/* Desktop header navigation — the mobile bottom bar owns the same entries. */}
-          {shop ? (
-            <nav aria-label={t('storefront.nav.label')} className="hidden items-center gap-1 lg:flex">
-              {navItems.map(({ to, end, key, icon: Icon, badge }) => (
-                <NavLink
-                  key={to}
-                  to={to}
-                  end={end}
-                  className={({ isActive }) =>
-                    cn(
-                      'inline-flex min-h-11 items-center gap-2 rounded-lg px-3.5 py-2 text-sm font-medium transition-colors',
-                      isActive
-                        ? 'bg-primary/15 text-primary'
-                        : 'text-muted-foreground hover:bg-surface-elevated hover:text-foreground',
-                    )
-                  }
+      {/* §5 sticky chrome. One row: brand · search · cart · menu. */}
+      <header className="safe-top sticky top-0 z-30 border-b border-border bg-card">
+        <div className="mx-auto flex h-14 w-full max-w-md items-center justify-between gap-2 px-4 lg:max-w-3xl">
+          {searchOpen ? (
+            <div className="flex min-w-0 flex-1 items-center gap-1">
+              <form role="search" onSubmit={handleSearchSubmit} className="min-w-0 flex-1">
+                <label className="relative block">
+                  <span className="sr-only">{t('storefront.searchLabel')}</span>
+                  <Search
+                    className="pointer-events-none absolute inset-y-0 start-3 my-auto size-4 text-muted-foreground"
+                    strokeWidth={1.75}
+                    aria-hidden="true"
+                  />
+                  <input
+                    type="search"
+                    name="q"
+                    autoFocus
+                    autoComplete="off"
+                    value={searchTerm}
+                    onChange={(event) => {
+                      setSearchTerm(event.target.value);
+                    }}
+                    placeholder={t('storefront.searchPlaceholder')}
+                    className="h-11 w-full rounded-xl border border-transparent bg-muted ps-10 pe-4 text-input text-foreground transition-colors placeholder:text-muted-foreground focus-visible:border-ring focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-card"
+                  />
+                </label>
+              </form>
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                aria-label={t('common.close')}
+                onClick={() => {
+                  setSearchOpen(false);
+                }}
+              >
+                <X className="size-5" strokeWidth={1.75} aria-hidden="true" />
+              </Button>
+            </div>
+          ) : (
+            <>
+              {/* Brand: initial tile + single-line name; the initial is decorative. */}
+              <Link
+                to={shop ? `/s/${shopSlug}` : '/auth'}
+                className="flex min-h-11 min-w-0 items-center gap-2"
+              >
+                <span
+                  aria-hidden="true"
+                  className="grid size-9 shrink-0 place-items-center overflow-hidden rounded-lg bg-primary text-body font-bold text-primary-foreground"
                 >
-                  <Icon className="size-4" aria-hidden="true" />
-                  <span>{t(key)}</span>
-                  {badge > 0 ? (
-                    <span className="tabular-nums inline-flex min-w-5 items-center justify-center rounded-full bg-primary px-1.5 py-0.5 text-[11px] font-bold text-primary-foreground">
-                      {formatBadge(badge)}
+                  {shop?.logoUrl ? (
+                    <img src={shop.logoUrl} alt="" className="size-full object-cover" />
+                  ) : (
+                    <span>{shop ? shop.name.slice(0, 1) : <Store className="size-5" strokeWidth={1.75} />}</span>
+                  )}
+                </span>
+                <span className="truncate text-card-title text-foreground">
+                  {shop ? shop.name : t('app.name')}
+                </span>
+              </Link>
+
+              {/* Inline search — desktop/tablet only; 16px input, 44px tall. */}
+              <form
+                role="search"
+                onSubmit={handleSearchSubmit}
+                className="hidden min-w-0 flex-1 justify-center md:flex"
+              >
+                <label className="relative block w-full max-w-sm">
+                  <span className="sr-only">{t('storefront.searchLabel')}</span>
+                  <Search
+                    className="pointer-events-none absolute inset-y-0 start-3 my-auto size-4 text-muted-foreground"
+                    strokeWidth={1.75}
+                    aria-hidden="true"
+                  />
+                  <input
+                    type="search"
+                    name="q"
+                    autoComplete="off"
+                    value={searchTerm}
+                    onChange={(event) => {
+                      setSearchTerm(event.target.value);
+                    }}
+                    placeholder={t('storefront.searchPlaceholder')}
+                    className="h-11 w-full rounded-xl border border-transparent bg-muted ps-10 pe-4 text-input text-foreground transition-colors placeholder:text-muted-foreground focus-visible:border-ring focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-card"
+                  />
+                </label>
+              </form>
+
+              <div className="flex shrink-0 items-center gap-1">
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon"
+                  aria-label={t('common.search')}
+                  aria-expanded={searchOpen}
+                  onClick={() => {
+                    setSearchOpen(true);
+                  }}
+                  className="md:hidden"
+                >
+                  <Search className="size-5" strokeWidth={1.75} aria-hidden="true" />
+                </Button>
+
+                <Link
+                  to={`/s/${shopSlug}/cart`}
+                  aria-label={cartLabel}
+                  className="relative inline-flex size-11 items-center justify-center rounded-xl text-foreground transition-colors duration-150 hover:bg-muted motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-card"
+                >
+                  <ShoppingCart className="size-5" strokeWidth={1.75} aria-hidden="true" />
+                  {totalCount > 0 ? (
+                    <span
+                      aria-hidden="true"
+                      className="absolute -end-0.5 -top-0.5 grid min-w-5 place-items-center rounded-full bg-primary px-1 text-[10px] font-medium leading-none tabular-nums text-primary-foreground"
+                    >
+                      {formatBadge(totalCount)}
                     </span>
                   ) : null}
-                </NavLink>
-              ))}
-            </nav>
-          ) : null}
+                </Link>
 
-          <div className="shrink-0">
-            <ToolbarControls />
-          </div>
+                {/* The badge itself is decorative; this is what announces a change. */}
+                <span className="sr-only" aria-live="polite">
+                  {totalCount > 0 ? cartLabel : ''}
+                </span>
+
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon"
+                  aria-label={t('storefront.openMenu')}
+                  aria-haspopup="dialog"
+                  aria-expanded={menuOpen}
+                  onClick={() => {
+                    setMenuOpen(true);
+                  }}
+                >
+                  <Menu className="size-5" strokeWidth={1.75} aria-hidden="true" />
+                </Button>
+              </div>
+            </>
+          )}
         </div>
       </header>
 
-      <main id="main-content" className="mx-auto w-full max-w-6xl flex-1 px-4 pt-4 pb-28 lg:pb-10">
+      <main
+        id="main-content"
+        className="mx-auto w-full max-w-md flex-1 px-4 pt-4 pb-28 lg:max-w-3xl lg:pb-10"
+      >
         {shopQuery.isLoading ? (
           <LoadingState rows={3} />
         ) : shopQuery.isError ? (
           <ErrorState onRetry={() => void shopQuery.refetch()} />
         ) : shop === null ? (
-          <div className="mx-auto max-w-lg py-6">
-            <ErrorState
-              title={t('storefront.shopNotFoundTitle')}
-              message={t('storefront.shopNotFoundDesc')}
-              action={
-                <Button asChild>
-                  <Link to="/auth">{t('storefront.backHome')}</Link>
-                </Button>
-              }
-            />
-          </div>
+          // C2-A7: a real not-found screen — no error card, no role="alert".
+          <section
+            data-testid="shop-not-found"
+            className="mx-auto flex max-w-md flex-col items-center gap-3 py-10 text-center"
+          >
+            <span className="grid size-12 place-items-center rounded-2xl bg-muted text-muted-foreground">
+              <PackageSearch className="size-6" strokeWidth={1.75} aria-hidden="true" />
+            </span>
+            <h1 className="text-page-title text-foreground">{t('storefront.shopNotFoundTitle')}</h1>
+            <p className="text-body text-muted-foreground">{t('storefront.shopNotFoundDesc')}</p>
+            <Button asChild>
+              <Link to="/auth">{t('storefront.backHome')}</Link>
+            </Button>
+          </section>
         ) : shop ? (
           <Outlet context={shop} />
         ) : null}
       </main>
 
-      {/* Mobile bottom tab bar */}
+      {/* Mobile bottom tab bar — the primary navigation on 360–375 px. */}
       {shop ? (
         <nav
           aria-label={t('storefront.nav.label')}
-          className="safe-bottom fixed inset-x-0 bottom-0 z-30 border-t border-border bg-surface/95 backdrop-blur-sm lg:hidden"
+          className="safe-bottom fixed inset-x-0 bottom-0 z-30 border-t border-border bg-card lg:hidden"
         >
-          <ul className="mx-auto grid max-w-3xl grid-cols-3">
+          <ul className="mx-auto grid max-w-md grid-cols-3">
             {navItems.map(({ to, end, key, icon: Icon, badge }) => (
               <li key={to}>
                 <NavLink
@@ -195,15 +342,18 @@ function StorefrontShell({ shopSlug }: { shopSlug: string }) {
                   end={end}
                   className={({ isActive }) =>
                     cn(
-                      'relative flex min-h-14 flex-col items-center justify-center gap-1 px-2 py-1.5 text-xs font-medium transition-colors',
+                      'relative flex min-h-14 flex-col items-center justify-center gap-1 px-2 py-1.5 text-caption font-medium transition-colors duration-150 motion-reduce:transition-none',
                       isActive ? 'text-primary' : 'text-muted-foreground hover:text-foreground',
                     )
                   }
                 >
                   <span className="relative">
-                    <Icon className="size-5" aria-hidden="true" />
+                    <Icon className="size-5" strokeWidth={1.75} aria-hidden="true" />
                     {badge > 0 ? (
-                      <span className="tabular-nums absolute -top-1.5 -end-2.5 flex min-w-4.5 items-center justify-center rounded-full bg-primary px-1 text-[10px] font-bold text-primary-foreground">
+                      <span
+                        aria-hidden="true"
+                        className="absolute -end-2.5 -top-1.5 flex min-w-5 items-center justify-center rounded-full bg-primary px-1 text-[10px] font-bold leading-none tabular-nums text-primary-foreground"
+                      >
                         {formatBadge(badge)}
                       </span>
                     ) : null}
@@ -215,6 +365,45 @@ function StorefrontShell({ shopSlug }: { shopSlug: string }) {
           </ul>
         </nav>
       ) : null}
+
+      <ModalDialog
+        open={menuOpen}
+        onClose={() => {
+          setMenuOpen(false);
+        }}
+        title={t('storefront.menuTitle')}
+        description={shop?.name}
+      >
+        <nav aria-label={t('storefront.nav.label')} className="flex flex-col gap-1">
+          {navItems.map(({ to, end, key, icon: Icon, badge }) => (
+            <NavLink
+              key={to}
+              to={to}
+              end={end}
+              onClick={() => {
+                setMenuOpen(false);
+              }}
+              className={({ isActive }) =>
+                cn(
+                  'flex min-h-11 items-center gap-3 rounded-xl px-3 text-body font-medium transition-colors duration-150 motion-reduce:transition-none',
+                  isActive ? 'bg-primary-soft text-primary-soft-foreground' : 'text-foreground hover:bg-muted',
+                )
+              }
+            >
+              <Icon className="size-5" strokeWidth={1.75} aria-hidden="true" />
+              <span className="flex-1">{t(key)}</span>
+              {badge > 0 ? (
+                <span className="tabular-nums text-caption font-semibold">{formatBadge(badge)}</span>
+              ) : null}
+            </NavLink>
+          ))}
+        </nav>
+
+        <div className="mt-3 flex items-center justify-between gap-3 border-t border-border pt-3">
+          <span className="text-caption text-muted-foreground">{t('app.themeToggle')}</span>
+          <ToolbarControls />
+        </div>
+      </ModalDialog>
     </div>
   );
 }
