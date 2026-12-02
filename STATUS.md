@@ -1689,5 +1689,53 @@ Owner visual approval was given for all three contact sheets: Cart, Orders, and 
 The stored PR body was verified as an exact match to `/home/ubuntu/.hermes/cache/scratch/c3-pr-body.md`, including the final bundle numbers and the corrected `vision_model` fallback label.
 Rollback: close PR #21 unmerged or revert the branch commits; no deployment or infrastructure changes were made.
 
+## 2026-12-02T08:54:00Z — `frontend` — Chunk 3 CI e2e regression: order-detail accessible name restored to `#`-form
+
+CI job `e2e` on PR #21 failed at `frontend/e2e/full-stack.mjs:305-306` (`getByRole('heading', { name: /^Order #\d+$/,
+level: 1 })` timeout). Root cause was a real regression from the RTL fix, not test drift: `aria-label` on the `h1`
+was built as `[orderNumberLabel, orderCode].join(' ')` — label word + bare digits, no `#`. Since `aria-label`
+replaces the element text in the accessible-name computation, the name became `Order 1001` while the visible text
+stayed `Order #1001`.
+
+**Fix (1 line, `src/features/storefront/StorefrontOrderDetailPage.tsx:296`):**
+`const orderNumberAccessibleName = t('orders.orderNumber', { id: orderCode });` — reuses the existing key, no new
+i18n entry, no `locales/*.json` edit, no other file touched. Visible markup unchanged: `innerHTML` on the built app
+is still `… <span dir="ltr" class="inline-block [unicode-bidi:isolate]">#۱۰۲۴</span>`, `textContent` `سفارش #۱۰۲۴`,
+`tabular-nums` still on the `h1`.
+
+**Regression test (strictly additive, `src/test/storefront-order-detail.test.tsx:217`):**
+`expect(screen.getByRole('heading', { level: 1, name: `سفارش #${code}` })).toBe(heading);`. Red/green proven:
+with the old construction restored the file fails with `Unable to find an accessible element with the role "heading"
+and name "سفارش #۱۰۰۱"` (1 failed / 5 passed); with the fix, 6/6 pass.
+
+**DOM evidence (throwaway Playwright probe against the BUILT app + `vite preview`, deleted after the run):**
+fa — `aria-label` `سفارش #۱۰۲۴`, CDP/Playwright accessible name `سفارش #۱۰۲۴`, `textContent` `سفارش #۱۰۲۴`;
+en — `aria-label` `Order #1024`, accessible name `Order #1024`, `textContent` `Order #1024`; the e2e locator
+`/^Order #\d+$/` resolves in en and `/^سفارش #[\d۰-۹]+$/` in fa. The same probe against a `git archive HEAD` build
+reproduces the CI failure exactly (name `سفارش ۱۰۲۴` / `Order 1024`, locator FAILED). Pixel check: gap between the
+`#` ink rect and the first digit rect is **0.00 px** in both locales vs a 6 px reference space, so the owner-approved
+visible rendering (`#` glued, zero gap, inside the LTR isolate) is intact.
+
+**Gates (real output, on the final tree):** `typecheck` exit 0 · `lint` exit 0 · `tokens:check`
+`0 error(s), 0 warning(s)` · `test` **46 files / 552 tests** · `build` exit 0 · `bundle:check` entry
+**123,779/128,000** (4,221 B), total JS **289,539/291,840** (2,301 B), CSS **9,009/9,728** (719 B).
+Bundle honesty: total JS is **+19 B** vs the 289,520 B recorded for the previous tree and therefore 19 B above the
+figure quoted in `c3-ci-fix.md`. Measured apportionment against a `git archive HEAD` build: the detail chunk
+**shrank** 5,357 → 5,332 B (−25 B); the +19 B is cross-chunk gzip wobble spread over otherwise unchanged chunks
+(±1–5 B each, e.g. `index` +2, `MerchantLayout` +4). Deterministic: two consecutive builds both give 289,539 B and
+the same asset hashes.
+
+**`ui:audit` (built app + `vite preview --host 127.0.0.1 --port 4173 --strictPort`, detail route, 4 modes):**
+`fa-light PASS · fa-dark PASS · en-light PASS · en-dark PASS`, every mode `unmatchedApi: []`,
+`precondition 7 matched / 7 visible (min 5)` → `/tmp/ui-audit/c3-order-detail-ci/contact-sheet.png`
+(fresh). `vision_model: fallback (openrouter / nvidia/nemotron-3.5-super-vl:free)` — `auxiliary.vision`
+`gemini-4-hydrogen` answered `503` and the router served `fallback_chain[6]`. One round of self-review: it reported
+a space between `#` and the digits in fa; the 0.00 px measurement above refutes it, and its "Persian cart button in
+en" claim was the shop name `گالری نور` in the merchant-data header slot, not UI chrome. No fix round needed.
+
+Not committed / not pushed — `devops` ships it. Working tree: 3 modified paths — the page, its test, and this
+STATUS.md entry.
+
+
 
 

@@ -287,10 +287,15 @@ export function StorefrontOrderDetailPage() {
   // belongs to the code and not to the label word. Strip it here (no new i18n key) so the
   // hash can live *inside* the LTR isolate together with the digits — that is the only
   // thing that keeps `#` attached to the number on the correct side in RTL.
+  //
+  // The accessible name is a separate concern: an `aria-label` replaces the element text
+  // in the accessible-name computation, so anything stripped from the visible label must
+  // be restored there. `orders.orderNumber` with the real code keeps the hash glued to the
+  // digits in both locales — the name the e2e locator and screen readers use.
   const orderNumberLabel = t('orders.orderNumber', { id: '' })
     .replace(/#\s*$/, '')
     .trim();
-  const orderNumberAccessibleName = [orderNumberLabel, orderCode].filter(Boolean).join(' ');
+  const orderNumberAccessibleName = t('orders.orderNumber', { id: orderCode });
   const isCardToCard = order.paymentMethod === 'CardToCard';
   const needsReceipt =
     isCardToCard &&
