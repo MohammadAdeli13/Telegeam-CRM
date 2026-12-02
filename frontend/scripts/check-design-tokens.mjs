@@ -40,6 +40,15 @@ export const STRICT_DIRS = [
   // folder, not a hand-maintained file list (7 + 16 per-file entries retired).
   'src/features/storefront',
   'src/shared/ui',
+  // Chunk 4 — the five in-scope merchant files, one per-file entry each. The
+  // folder itself must stay open: MerchantProductsPage, MerchantSettingsPage,
+  // CurrencyChangeWizard, ShippingMethodModal, category-slug.ts and
+  // currency-wizard-rules.ts belong to Chunk 5.
+  'src/features/merchant/MerchantLayout.tsx',
+  'src/features/merchant/MerchantDashboardPage.tsx',
+  'src/features/merchant/MerchantOrdersPage.tsx',
+  'src/features/merchant/MerchantCustomersPage.tsx',
+  'src/features/merchant/merchant-state.ts',
 ];
 
 export const ALLOW = 'design-tokens-allow';

@@ -20,9 +20,12 @@ import { ToolbarControls } from '@/shared/ui/toolbar-controls';
  * TASKS.md row 3.1 (shell) — grouped, mobile-first merchant shell.
  *
  * The chrome carries the shop *name* only: the shop address is never printed in the
- * header, the sidebar or the tab bar. Active route affordances come from
- * `NavLink`'s own `aria-current="page"`; groups exist for the desktop sidebar, while
+ * header, the sidebar or the tab bar. Groups exist for the desktop sidebar, while
  * the bottom bar stays a single flat five-item row.
+ *
+ * ADR chunk 4 §4.2 L1 — both surfaces render their links through ONE
+ * `MerchantNavLink`, so the active-state affordance (`aria-current="page"`, emitted
+ * by `NavLink` itself) can never drift between desktop and mobile again.
  */
 
 interface NavItem {
@@ -65,13 +68,58 @@ const NAV_GROUPS: NavGroup[] = [
 
 const NAV_ITEMS = NAV_GROUPS.flatMap((group) => group.items);
 
-const desktopLinkClass = ({ isActive }: { isActive: boolean }) =>
-  cn(
-    'flex min-h-11 items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium transition-colors',
-    isActive
-      ? 'bg-primary/15 text-primary'
-      : 'text-muted-foreground hover:bg-surface-elevated hover:text-foreground',
+type NavVariant = 'desktop' | 'mobile';
+
+const NAV_LINK_CLASS: Record<NavVariant, ({ isActive }: { isActive: boolean }) => string> = {
+  desktop: ({ isActive }) =>
+    cn(
+      'flex min-h-11 items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium transition-colors',
+      isActive
+        ? 'bg-primary/15 text-primary'
+        : 'text-muted-foreground hover:bg-surface-elevated hover:text-foreground',
+    ),
+  mobile: ({ isActive }) =>
+    cn(
+      'relative flex min-h-14 flex-col items-center justify-center gap-1 px-1 py-1.5 transition-colors',
+      isActive ? 'text-primary' : 'text-muted-foreground hover:text-foreground',
+    ),
+};
+
+interface MerchantNavLinkProps {
+  item: NavItem;
+  variant: NavVariant;
+}
+
+/** The one nav-link renderer mapped into both shells (L1). */
+function MerchantNavLink({ item, variant }: MerchantNavLinkProps) {
+  const { t } = useTranslation();
+  const { to, end, icon: Icon } = item;
+  const label = t(item.key);
+
+  return (
+    <NavLink to={to} end={end} className={NAV_LINK_CLASS[variant]}>
+      {variant === 'desktop' ? (
+        <>
+          <Icon className="size-4 shrink-0" aria-hidden="true" />
+          <span>{label}</span>
+        </>
+      ) : (
+        ({ isActive }) => (
+          <>
+            {isActive ? (
+              <span
+                className="absolute inset-x-4 top-0 h-0.5 rounded-full bg-primary"
+                aria-hidden="true"
+              />
+            ) : null}
+            <Icon className="size-5" aria-hidden="true" />
+            <span className="type-caption w-full truncate text-center">{label}</span>
+          </>
+        )
+      )}
+    </NavLink>
   );
+}
 
 export function MerchantLayout() {
   const { t } = useTranslation();
@@ -127,11 +175,8 @@ export function MerchantLayout() {
           {NAV_GROUPS.map((group) => (
             <div key={group.key} className="space-y-1">
               <p className="type-caption px-3 text-muted-foreground">{t(group.key)}</p>
-              {group.items.map(({ to, end, key, icon: Icon }) => (
-                <NavLink key={to} to={to} end={end} className={desktopLinkClass}>
-                  <Icon className="size-4 shrink-0" aria-hidden="true" />
-                  <span>{t(key)}</span>
-                </NavLink>
+              {group.items.map((item) => (
+                <MerchantNavLink key={item.to} item={item} variant="desktop" />
               ))}
             </div>
           ))}
@@ -198,37 +243,15 @@ export function MerchantLayout() {
         </main>
       </div>
 
-      {/* Mobile bottom tab bar */}
+      {/* Mobile bottom tab bar — exactly five destinations, safe-area padded */}
       <nav
         aria-label={t('merchant.nav.ariaLabelMobile')}
         className="safe-bottom fixed inset-x-0 bottom-0 z-30 border-t border-border bg-surface/95 backdrop-blur-sm lg:hidden"
       >
         <ul className="grid grid-cols-5">
-          {NAV_ITEMS.map(({ to, end, key, icon: Icon }) => (
-            <li key={to}>
-              <NavLink
-                to={to}
-                end={end}
-                className={({ isActive }) =>
-                  cn(
-                    'relative flex min-h-14 flex-col items-center justify-center gap-1 px-1 py-1.5 transition-colors',
-                    isActive ? 'text-primary' : 'text-muted-foreground hover:text-foreground',
-                  )
-                }
-              >
-                {({ isActive }) => (
-                  <>
-                    {isActive ? (
-                      <span
-                        className="absolute inset-x-4 top-0 h-0.5 rounded-full bg-primary"
-                        aria-hidden="true"
-                      />
-                    ) : null}
-                    <Icon className="size-5" aria-hidden="true" />
-                    <span className="type-caption w-full truncate text-center">{t(key)}</span>
-                  </>
-                )}
-              </NavLink>
+          {NAV_ITEMS.map((item) => (
+            <li key={item.to}>
+              <MerchantNavLink item={item} variant="mobile" />
             </li>
           ))}
         </ul>

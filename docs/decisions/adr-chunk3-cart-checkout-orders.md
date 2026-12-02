@@ -383,9 +383,23 @@ The rule this establishes: **a bundle delta must always name its baseline.** "+1
 "−1,327 B" describe the same edit; only the compression unit and the baseline build
 (a clean `git archive HEAD`, not a dirty working tree) make the number falsifiable.
 
-**Chunk 4 headroom (operative).** Chunk 4 inherits **2,365 B** of total-JS headroom, not
-the ≈5.2 kB this ADR originally advertised. **Chunk 4 planning must budget against
-2,365 B** — any route estimate above that is a hard-ceiling failure, not a warning.
+**Chunk 4 headroom (operative) — superseded 2026-12-02.** The 2,365 B figure below was
+correct at the end of Chunk 3, but the post-merge CI e2e fix (`c26e97a`, the order-detail
+`h1` accessible-name restoration + regression pin) consumed a further **64 B**. The
+measured value at `main` @ `8ab79b92` (PR #21 merge) is:
+
+| Asset | Measured (gzip -9) | Hard max | Headroom |
+| :--- | --: | --: | --: |
+| entry `index-*.js` | 123,779 B | 128,000 B | 4,221 B |
+| **total JS** | **289,539 B** | **291,840 B** | **2,301 B** |
+| CSS | 9,009 B | 9,728 B | 719 B |
+
+**Chunk 4 planning budgets against 2,301 B, not 2,365 B.** The authoritative per-file
+allocation, the shrink levers (L1–L6) and the measurement protocol live in
+`docs/decisions/adr-chunk4-merchant-panel.md` §4, whose allocation sums to +2,150 B and
+leaves **151 B unallocated** as CI contingency. Any route estimate above 2,301 B is a
+hard-ceiling failure, not a warning. The rest of this section is the historical ledger
+only.
 
 `frontend` must run `bundle:check` **after each page**, not at the end (a single page can
 be reverted cheaply; the aggregate cannot). CSS stays at 9,048 B (no CSS added).
@@ -663,7 +677,9 @@ than the eyeball review.
 - 59 legacy alias occurrences retired before Chunk 5 deletes `index.css`, so the CSS
   deletion becomes a pure deletion (EXECUTION_PLAN R3 mitigation).
 - **Measured, not projected:** ≈ −1.8 kB gzip was expected; the outcome is **+1,091 B** total JS
-  (288,384 → 289,475 B) and Chunk 4 inherits **2,365 B** headroom, not ~5.2 kB. See §7.6 — a raw-byte win
+  (288,384 → 289,475 B) and Chunk 4 inherits **2,365 B** headroom, not ~5.2 kB — **superseded
+  2026-12-02 to 2,301 B at `main` @ `8ab79b92`; the operative Chunk 4 allocation is
+  `adr-chunk4-merchant-panel.md` §4.1.** See §7.6 — a raw-byte win
   does not convert to gzip bytes, and the extracted `confirm-dialog` chunk costs 599 B.
 - Three routes get the same overlay/typography/error contracts as Chunks 1–2, so a later
   "add a sheet" or "add a form field" is copy-paste, not spelunking.

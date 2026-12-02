@@ -6,16 +6,24 @@ import { AppProviders } from '@/app/providers';
 import { MerchantOrdersPage } from '@/features/merchant/MerchantOrdersPage';
 import { apiClient } from '@/shared/api/client';
 import { clearSession, setSession, type StoredSession } from '@/shared/api/session';
-import { formatMoney, formatOrderCode } from '@/shared/lib/format';
 import '@/shared/lib/i18n';
 import { setAppLanguage } from '@/shared/lib/i18n';
 
 /**
- * TASKS.md row 3.10 — merchant orders: receipt review, two status axes, filters.
+ * TASKS.md C4-5..C4-9 (chunk-4 wave C4-B) — merchant orders LIST surface.
+ *
+ * Covers the status tab strip (real `role="tab"` semantics, per-status counts
+ * from the six cached `pageSize=1` queries, "All" from the unfiltered list
+ * total, RTL arrow navigation with roving tabIndex), the two chip filter axes,
+ * and the list-level states (skeleton, error + retry, filtered empty state).
+ *
+ * The expanded-row detail grid, receipt lightbox, payment decisions and the
+ * optimistic status transitions live in `merchant-orders-detail.test.tsx`.
  *
  * Layout is never asserted (jsdom has no layout engine); the 360 px contract is
- * asserted through the chip container's roles and its `snap-x`/`overflow-x-auto`
- * classes, which is what actually produces the horizontal scroll on a narrow screen.
+ * asserted through the strip containers' roles and their `snap-x`/
+ * `overflow-x-auto` classes, which is what actually produces the horizontal
+ * scroll on a narrow screen.
  */
 
 const { hapticMock, clipboardMock } = vi.hoisted(() => ({
@@ -102,64 +110,45 @@ const orderSummary = {
   rowVersion: '1',
 };
 
-const orderDetail = {
-  ...orderSummary,
-  shippingMethodNameSnapshot: 'پست پیشتاز',
-  isShippingPayAtDestination: false,
-  recipientName: 'سارا محمدی',
-  recipientPhone: '09121234567',
-  shippingProvince: 'تهران',
-  shippingAddressSnapshot: 'خیابان ولیعصر، پلاک ۱۲',
-  shippingPostalCode: '1234567890',
-  receiptUrl: '/receipts/1042.jpg',
-  receiptSubmittedAt: '2026-11-29T10:00:00Z',
-  paymentVerifiedAt: null,
-  paymentRejectionReason: null,
-  paymentExpiresAt: null,
-  shippedAt: null,
-  items: [
-    {
-      id: '00000000-0000-0000-0000-0000000000b1',
-      productId: '00000000-0000-0000-0000-0000000000b2',
-      productNameSnapshot: 'کفش چرم',
-      unitPrice: 850_000,
-      quantity: 1,
-      lineTotal: 850_000,
-    },
-  ],
-  statusHistory: [
-    {
-      id: '00000000-0000-0000-0000-0000000000c1',
-      fromStatus: null,
-      toStatus: 'Pending',
-      actorUserId: null,
-      actorRole: 'Customer',
-      reason: null,
-      occurredAt: '2026-11-29T09:30:00Z',
-    },
-  ],
-};
-
 const getMock = vi.mocked(apiClient.GET);
-const postMock = vi.mocked(apiClient.POST);
 
 function page<T>(items: T[], total: number) {
   return { items, total, page: 1, pageSize: 20 };
 }
+
+/** Query options the page sends to `GET /api/v1/merchant/orders`. */
+type OrdersQueryOptions = { params?: { query?: { pageSize?: number; status?: string } } };
+
+/** Per-status totals served to the six `pageSize=1` count queries (C4-A3). */
+const COUNTS: Record<string, number> = {
+  Pending: 3,
+  Confirmed: 5,
+  Preparing: 2,
+  Shipped: 4,
+  Delivered: 8,
+  Cancelled: 1,
+};
 
 function mockApi() {
   getMock.mockImplementation(async (path) => {
     if (path === '/api/v1/merchant/orders') {
       return { data: page([orderSummary], 1), response: new Response() } as never;
     }
-    if (path === '/api/v1/merchant/orders/{id}') {
-      return { data: orderDetail, response: new Response() } as never;
+    return { data: null, response: new Response() } as never;
+  });
+}
+
+function mockApiWithCounts() {
+  getMock.mockImplementation(async (path, options) => {
+    if (path === '/api/v1/merchant/orders') {
+      const query = (options as unknown as OrdersQueryOptions | undefined)?.params?.query;
+      if (query?.pageSize === 1 && query.status) {
+        return { data: page([], COUNTS[query.status] ?? 0), response: new Response() } as never;
+      }
+      return { data: page([orderSummary], 7), response: new Response() } as never;
     }
     return { data: null, response: new Response() } as never;
   });
-  postMock.mockImplementation(
-    async () => ({ data: orderDetail, response: new Response() }) as never,
-  );
 }
 
 function renderPage() {
@@ -172,115 +161,106 @@ function renderPage() {
   );
 }
 
-/** Opens the detail modal of the only order in the fixture. */
-async function openDetail(user: ReturnType<typeof userEvent.setup>) {
-  await user.click(await screen.findByRole('button', { name: 'جزئیات' }));
-  await screen.findByRole('button', { name: 'مشاهده تصویر فیش در اندازه کامل' });
-}
-
-describe('MerchantOrdersPage (v0.2.5 Wave 3C)', () => {
+describe('MerchantOrdersPage (chunk-4 wave C4-B)', () => {
   beforeEach(() => {
     setAppLanguage('fa');
     clearSession();
     setSession(session);
     getMock.mockReset();
-    postMock.mockReset();
     hapticMock.mockReset();
     clipboardMock.mockReset();
     clipboardMock.mockResolvedValue(true);
   });
 
-  it('opens the receipt in the lightbox with a counter and closes it on Escape', async () => {
-    const user = userEvent.setup();
-    mockApi();
+  it('renders the status tabs with real counts and full tab semantics', async () => {
+    mockApiWithCounts();
     renderPage();
-    await openDetail(user);
 
-    await user.click(
-      screen.getByRole('button', { name: 'مشاهده تصویر فیش در اندازه کامل' }),
-    );
+    // Await the data first: the counts render only once their queries resolve.
+    await screen.findByText('#۱۰۴۲');
+    const tablist = await screen.findByRole('tablist', { name: 'فیلتر وضعیت پردازش سفارش' });
+    expect(tablist).toHaveClass('overflow-x-auto', 'no-scrollbar');
+    const tabs = within(tablist).getAllByRole('tab');
+    expect(tabs).toHaveLength(7);
 
-    const lightbox = await screen.findByRole('dialog', { name: 'تصویر فیش واریزی' });
-    expect(lightbox).toHaveAttribute('aria-modal', 'true');
+    // "All" is selected by default; its count is the unfiltered list's total.
+    const allTab = within(tablist).getByRole('tab', { name: 'همه ۷' });
+    expect(allTab).toHaveAttribute('aria-selected', 'true');
+    expect(allTab).toHaveAttribute('tabindex', '0');
 
-    const counter = screen.getByText('1 / 1');
-    expect(counter).toHaveAttribute('aria-live', 'polite');
-    expect(counter).toHaveClass('tabular-nums');
+    // Per-status counts come from the six real count queries (Persian digits).
+    const pendingTab = within(tablist).getByRole('tab', { name: 'در انتظار تأیید ۳' });
+    expect(pendingTab).toHaveAttribute('aria-selected', 'false');
+    expect(pendingTab).toHaveAttribute('tabindex', '-1');
+    expect(within(tablist).getByRole('tab', { name: 'تأیید شده ۵' })).toBeInTheDocument();
+    expect(within(tablist).getByRole('tab', { name: 'در حال آماده‌سازی ۲' })).toBeInTheDocument();
+    expect(within(tablist).getByRole('tab', { name: 'ارسال شده ۴' })).toBeInTheDocument();
+    expect(within(tablist).getByRole('tab', { name: 'تحویل شده ۸' })).toBeInTheDocument();
+    expect(within(tablist).getByRole('tab', { name: 'لغو شده ۱' })).toBeInTheDocument();
 
-    expect(within(lightbox).getByAltText('تصویر فیش واریزی')).toHaveAttribute(
-      'src',
-      '/receipts/1042.jpg',
-    );
+    // The single tabpanel carries the strip's own label (the tabs hold the state).
+    const panel = screen.getByRole('tabpanel');
+    expect(panel).toHaveAttribute('aria-label', 'فیلتر وضعیت پردازش سفارش');
+  });
 
-    await user.keyboard('{Escape}');
+  it('drives the server query from tab selection and moves selection with RTL arrows', async () => {
+    const user = userEvent.setup();
+    mockApiWithCounts();
+    renderPage();
+
+    const tablist = await screen.findByRole('tablist', { name: 'فیلتر وضعیت پردازش سفارش' });
+    await screen.findByText('#۱۰۴۲');
+
+    await user.click(within(tablist).getByRole('tab', { name: 'در انتظار تأیید ۳' }));
     await waitFor(() => {
-      expect(screen.queryByRole('dialog', { name: 'تصویر فیش واریزی' })).toBeNull();
-    });
-  });
-
-  it('renders a bank-verification banner with the formatted amount and order number', async () => {
-    const user = userEvent.setup();
-    mockApi();
-    renderPage();
-    await openDetail(user);
-
-    const banner = screen.getByRole('status');
-    expect(banner).toHaveTextContent(formatMoney(900_000, 'IRT', 'fa'));
-    expect(banner).toHaveTextContent(`#${formatOrderCode(ORDER_ID, 1042, 'fa')}`);
-    expect(banner).toHaveTextContent('مبلغ واریز');
-    expect(banner).toHaveTextContent('زمان ارسال فیش');
-
-    const amount = within(banner).getByText(formatMoney(900_000, 'IRT', 'fa'));
-    expect(amount).toHaveClass('tabular-nums');
-  });
-
-  it('keeps fulfilment and payment status on two separately labelled axes', async () => {
-    const user = userEvent.setup();
-    mockApi();
-    renderPage();
-    await openDetail(user);
-
-    expect(screen.getAllByText('وضعیت پردازش').length).toBeGreaterThanOrEqual(1);
-    expect(screen.getAllByText('وضعیت پرداخت').length).toBeGreaterThanOrEqual(1);
-    // "در انتظار تأیید" is the fulfilment status, the receipt text is the payment status.
-    expect(screen.getAllByText('در انتظار تأیید').length).toBeGreaterThanOrEqual(1);
-    expect(
-      screen.getAllByText('فیش ارسال‌شده (در انتظار بررسی)').length,
-    ).toBeGreaterThanOrEqual(1);
-  });
-
-  it('approves the payment through the existing handler with approve=true and no reason', async () => {
-    const user = userEvent.setup();
-    mockApi();
-    renderPage();
-    await openDetail(user);
-
-    await user.click(screen.getByRole('button', { name: 'تأیید پرداخت' }));
-
-    await waitFor(() => {
-      expect(postMock).toHaveBeenCalledWith('/api/v1/merchant/orders/{id}/payment-decision', {
-        params: { path: { id: ORDER_ID } },
-        body: { approve: true, reason: null },
+      expect(getMock).toHaveBeenCalledWith('/api/v1/merchant/orders', {
+        params: { query: { page: 1, pageSize: 20, status: 'Pending' } },
       });
     });
-    expect(hapticMock).toHaveBeenCalledWith('success');
-  });
+    const pendingTab = within(tablist).getByRole('tab', { name: 'در انتظار تأیید ۳' });
+    expect(pendingTab).toHaveAttribute('aria-selected', 'true');
+    expect(pendingTab).toHaveAttribute('tabindex', '0');
+    expect(screen.getByRole('tabpanel', { name: 'فیلتر وضعیت پردازش سفارش' })).toBeInTheDocument();
+    // The "All" tab keeps the unfiltered total while a status tab is active.
+    expect(within(tablist).getByRole('tab', { name: 'همه ۷' })).toBeInTheDocument();
 
-  it('rejects the receipt through the reason flow with approve=false', async () => {
-    const user = userEvent.setup();
-    mockApi();
-    renderPage();
-    await openDetail(user);
-
-    await user.type(screen.getByLabelText('دلیل رد فیش (اختیاری)'), 'مبلغ ناقص است');
-    await user.click(screen.getByRole('button', { name: 'رد فیش' }));
-
+    // Persian is RTL: ArrowLeft is "forward", and focus moves with activation.
+    await user.keyboard('{ArrowLeft}');
+    const confirmedTab = within(tablist).getByRole('tab', { name: 'تأیید شده ۵' });
+    expect(confirmedTab).toHaveAttribute('aria-selected', 'true');
+    expect(confirmedTab).toHaveAttribute('tabindex', '0');
+    expect(pendingTab).toHaveAttribute('aria-selected', 'false');
     await waitFor(() => {
-      expect(postMock).toHaveBeenCalledWith('/api/v1/merchant/orders/{id}/payment-decision', {
-        params: { path: { id: ORDER_ID } },
-        body: { approve: false, reason: 'مبلغ ناقص است' },
+      expect(getMock).toHaveBeenCalledWith('/api/v1/merchant/orders', {
+        params: { query: { page: 1, pageSize: 20, status: 'Confirmed' } },
       });
     });
+
+    // ArrowRight walks back to the previous tab.
+    await user.keyboard('{ArrowRight}');
+    expect(pendingTab).toHaveAttribute('aria-selected', 'true');
+  });
+
+  it('renders a failed count query without a number and never blocks the list', async () => {
+    getMock.mockImplementation(async (path, options) => {
+      if (path === '/api/v1/merchant/orders') {
+        const query = (options as unknown as OrdersQueryOptions | undefined)?.params?.query;
+        if (query?.pageSize === 1) {
+          throw new Error('count endpoint down');
+        }
+        return { data: page([orderSummary], 7), response: new Response() } as never;
+      }
+      return { data: null, response: new Response() } as never;
+    });
+    renderPage();
+
+    const tablist = await screen.findByRole('tablist', { name: 'فیلتر وضعیت پردازش سفارش' });
+    // The tab renders its label only — never a fabricated zero (C4-A3).
+    const pendingTab = await within(tablist).findByRole('tab', { name: 'در انتظار تأیید' });
+    expect(pendingTab.textContent).toBe('در انتظار تأیید');
+
+    // And the list is unaffected by the failed count query.
+    expect(await screen.findByText('#۱۰۴۲')).toBeInTheDocument();
   });
 
   it('puts the status and payment filters in snapping chip rows that scroll at 360 px', async () => {
@@ -316,63 +296,69 @@ describe('MerchantOrdersPage (v0.2.5 Wave 3C)', () => {
     });
   });
 
-  it('labels the creation row "order placed" when the API omits fromStatus', async () => {
+  it('keeps fulfilment and payment status on two separately labelled row axes', async () => {
+    mockApi();
+    renderPage();
+    await screen.findByText('#۱۰۴۲');
+
+    expect(screen.getAllByText('وضعیت پردازش').length).toBeGreaterThanOrEqual(1);
+    expect(screen.getAllByText('وضعیت پرداخت').length).toBeGreaterThanOrEqual(1);
+    // "در انتظار تأیید" is the fulfilment status, the receipt text is the payment status.
+    expect(screen.getAllByText('در انتظار تأیید').length).toBeGreaterThanOrEqual(1);
+    expect(
+      screen.getAllByText('فیش ارسال‌شده (در انتظار بررسی)').length,
+    ).toBeGreaterThanOrEqual(1);
+  });
+
+  it('renders EmptyState when a status tab matches no orders', async () => {
     const user = userEvent.setup();
-
-    // The API serialises with `DefaultIgnoreCondition = WhenWritingNull`, so the creation
-    // row arrives with no `fromStatus` key at all (undefined — not the explicit `null` the
-    // generated DTO type declares). The auto-confirm row keeps its `reason`.
-    const detailWithOmittedFromStatus = {
-      ...orderDetail,
-      status: 'Confirmed',
-      statusHistory: [
-        {
-          id: '00000000-0000-0000-0000-0000000000c1',
-          toStatus: 'Pending',
-          actorUserId: null,
-          actorRole: 'Customer',
-          reason: null,
-          occurredAt: '2026-11-29T09:30:00Z',
-        },
-        {
-          id: '00000000-0000-0000-0000-0000000000c2',
-          fromStatus: 'Pending',
-          toStatus: 'Confirmed',
-          actorUserId: null,
-          actorRole: 'MerchantOwner',
-          reason: 'auto_confirmed',
-          occurredAt: '2026-11-29T09:31:00Z',
-        },
-      ],
-    };
-
-    getMock.mockImplementation(async (path) => {
+    // The payment chips are derived from the page's own rows, so they can never
+    // select themselves into an empty set; the empty-filter case that really
+    // occurs is a status tab whose server page is empty (C4-A3).
+    getMock.mockImplementation(async (path, options) => {
       if (path === '/api/v1/merchant/orders') {
-        return {
-          data: page([{ ...orderSummary, status: 'Confirmed' }], 1),
-          response: new Response(),
-        } as never;
-      }
-      if (path === '/api/v1/merchant/orders/{id}') {
-        return { data: detailWithOmittedFromStatus, response: new Response() } as never;
+        const query = (options as unknown as OrdersQueryOptions | undefined)?.params?.query;
+        if (query?.pageSize === 1 && query.status) {
+          // A real server zero for Delivered — the tab shows ۰, not a blank.
+          const total = query.status === 'Delivered' ? 0 : (COUNTS[query.status] ?? 0);
+          return { data: page([], total), response: new Response() } as never;
+        }
+        if (query?.status === 'Delivered') {
+          return { data: page([], 0), response: new Response() } as never;
+        }
+        return { data: page([orderSummary], 2), response: new Response() } as never;
       }
       return { data: null, response: new Response() } as never;
     });
-
     renderPage();
-    await openDetail(user);
 
-    const timelineTitle = screen.getByRole('heading', { level: 3, name: 'تاریخچه وضعیت' });
-    const timeline = timelineTitle.nextElementSibling;
-    expect(timeline?.tagName).toBe('OL');
+    const tablist = await screen.findByRole('tablist', { name: 'فیلتر وضعیت پردازش سفارش' });
+    await screen.findByText('#۱۰۴۲');
+    await user.click(within(tablist).getByRole('tab', { name: 'تحویل شده ۰' }));
 
-    const rows = within(timeline as HTMLElement).getAllByRole('listitem');
-    expect(rows).toHaveLength(2);
+    expect(await screen.findByText('چیزی پیدا نشد')).toBeInTheDocument();
+    expect(screen.getByText('سفارشی با این فیلتر پیدا نشد.')).toBeInTheDocument();
+    expect(screen.queryByText('#۱۰۴۲')).toBeNull();
+  });
 
-    // Creation row: no previous status ⇒ the explanatory note must still render.
-    // Auto-confirm row: reason path unchanged.
-    const rowNotes = rows.map((row) => row.querySelector('p')?.textContent ?? null);
-    expect(rowNotes).toEqual(['سفارش ثبت شد', 'سفارش خودکار تأیید شد']);
+  it('renders ErrorState with retry when the list query fails', async () => {
+    const user = userEvent.setup();
+    getMock.mockImplementation(async (path) => {
+      if (path === '/api/v1/merchant/orders') {
+        throw new Error('list endpoint down');
+      }
+      return { data: null, response: new Response() } as never;
+    });
+    renderPage();
+
+    // The app retries once before surfacing the error, hence the wider timeout.
+    const retry = await screen.findByRole('button', { name: 'تلاش مجدد' }, { timeout: 3000 });
+    const callsBeforeRetry = getMock.mock.calls.length;
+    await user.click(retry);
+
+    await waitFor(() => {
+      expect(getMock.mock.calls.length).toBeGreaterThan(callsBeforeRetry);
+    });
   });
 
   it('renders an announced skeleton group while the list loads', () => {

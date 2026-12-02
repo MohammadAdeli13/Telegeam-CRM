@@ -1,0 +1,189 @@
+{
+  "name": "merchant-dashboard",
+  "session": {
+    "accessToken": "audit-token-merchant-dashboard",
+    "expiresAt": "2027-01-01T00:00:00.000Z",
+    "user": {
+      "id": "11111111-1111-4111-8111-111111111111",
+      "telegramUserId": 100000001,
+      "firstName": "Noor",
+      "lastName": "Merchant",
+      "username": "audit_bot",
+      "languageCode": "fa"
+    },
+    "tenants": [
+      {
+        "id": "22222222-2222-4222-8222-222222222222",
+        "slug": "noor-gallery",
+        "name": "گالری نور",
+        "role": "owner",
+        "defaultLanguage": "fa",
+        "currency": "IRR",
+        "logoUrl": null,
+        "defaultProductImageUrl": null,
+        "miniAppUrl": "https://t.me/audit_bot/noor-gallery"
+      }
+    ],
+    "activeTenant": {
+      "id": "22222222-2222-4222-8222-222222222222",
+      "slug": "noor-gallery",
+      "name": "گالری نور",
+      "role": "owner",
+      "defaultLanguage": "fa",
+      "currency": "IRR",
+      "logoUrl": null,
+      "defaultProductImageUrl": null,
+      "miniAppUrl": "https://t.me/audit_bot/noor-gallery"
+    }
+  },
+  "api": [
+    {
+      "method": "GET",
+      "path": "/api/v1/merchant/products",
+      "query": { "page": 1, "pageSize": 1 },
+      "status": 200,
+      "json": { "items": [], "total": 12, "page": 1, "pageSize": 1 }
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/merchant/customers",
+      "query": { "page": 1, "pageSize": 1 },
+      "status": 200,
+      "json": { "items": [], "total": 7, "page": 1, "pageSize": 1 }
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/merchant/orders",
+      "query": { "page": 1, "pageSize": 1 },
+      "status": 200,
+      "json": { "items": [], "total": 441, "page": 1, "pageSize": 1 }
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/merchant/orders",
+      "query": { "page": 1, "pageSize": 10, "status": "Pending" },
+      "status": 200,
+      "json": {
+        "items": [
+          {
+            "id": "44444444-4444-4444-8444-444444444401",
+            "orderNumber": 1042,
+            "customerId": "55555555-5555-4555-8555-555555555551",
+            "customerDisplayName": "سارا محمدی",
+            "status": "Pending",
+            "subtotalAmount": 850000,
+            "shippingAmount": 50000,
+            "totalAmount": 900000,
+            "currency": "IRR",
+            "paymentMethod": "CardToCard",
+            "paymentStatus": "ReceiptSubmitted",
+            "shippingCity": "تهران",
+            "carrierName": null,
+            "trackingCode": null,
+            "note": "لطفاً قبل از ارسال تماس بگیرید.",
+            "placedAt": "2026-11-29T09:30:00.000Z",
+            "rowVersion": 1
+          },
+          {
+            "id": "44444444-4444-4444-8444-444444444402",
+            "orderNumber": 1041,
+            "customerId": "55555555-5555-4555-8555-555555555552",
+            "customerDisplayName": "رضا کریمی",
+            "status": "Pending",
+            "subtotalAmount": 2100000,
+            "shippingAmount": 0,
+            "totalAmount": 2100000,
+            "currency": "IRR",
+            "paymentMethod": "PayOnDelivery",
+            "paymentStatus": "NotRequired",
+            "shippingCity": "شیراز",
+            "carrierName": null,
+            "trackingCode": null,
+            "note": null,
+            "placedAt": "2026-11-28T18:12:00.000Z",
+            "rowVersion": 1
+          }
+        ],
+        "total": 12,
+        "page": 1,
+        "pageSize": 10
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/merchant/orders",
+      "query": { "page": 1, "pageSize": 5 },
+      "status": 200,
+      "json": {
+        "items": [
+          {
+            "id": "44444444-4444-4444-8444-444444444403",
+            "orderNumber": 1040,
+            "customerId": "55555555-5555-4555-8555-555555555553",
+            "customerDisplayName": "مریم احمدی",
+            "status": "Shipped",
+            "subtotalAmount": 1200000,
+            "shippingAmount": 80000,
+            "totalAmount": 1280000,
+            "currency": "IRR",
+            "paymentMethod": "CardToCard",
+            "paymentStatus": "Verified",
+            "shippingCity": "تهران",
+            "carrierName": "پست پیشتاز",
+            "trackingCode": "IR-99887766",
+            "note": null,
+            "placedAt": "2026-11-27T11:05:00.000Z",
+            "rowVersion": 2
+          },
+          {
+            "id": "44444444-4444-4444-8444-444444444404",
+            "orderNumber": 1039,
+            "customerId": "55555555-5555-4555-8555-555555555551",
+            "customerDisplayName": "سارا محمدی",
+            "status": "Delivered",
+            "subtotalAmount": 3200000,
+            "shippingAmount": 0,
+            "totalAmount": 3200000,
+            "currency": "IRR",
+            "paymentMethod": "CardToCard",
+            "paymentStatus": "Verified",
+            "shippingCity": "تهران",
+            "carrierName": "تیپاکس",
+            "trackingCode": "IR-11223344",
+            "note": null,
+            "placedAt": "2026-11-25T08:40:00.000Z",
+            "rowVersion": 3
+          },
+          {
+            "id": "44444444-4444-4444-8444-444444444405",
+            "orderNumber": 1038,
+            "customerId": "55555555-5555-4555-8555-555555555552",
+            "customerDisplayName": "رضا کریمی",
+            "status": "Confirmed",
+            "subtotalAmount": 560000,
+            "shippingAmount": 50000,
+            "totalAmount": 610000,
+            "currency": "IRR",
+            "paymentMethod": "PayOnDelivery",
+            "paymentStatus": "NotRequired",
+            "shippingCity": "اصفهان",
+            "carrierName": null,
+            "trackingCode": null,
+            "note": null,
+            "placedAt": "2026-11-24T20:22:00.000Z",
+            "rowVersion": 1
+          }
+        ],
+        "total": 441,
+        "page": 1,
+        "pageSize": 5
+      }
+    }
+  ],
+  "expect": {
+    "selector": "main ul > li",
+    "min": 4,
+    "url": null,
+    "forbid": ["[role=alert]", "[aria-busy=true]"]
+  }
+}

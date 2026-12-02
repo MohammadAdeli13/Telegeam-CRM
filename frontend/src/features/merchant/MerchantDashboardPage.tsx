@@ -37,11 +37,15 @@ import type { components } from '@/types/api';
 type OrderSummary = components['schemas']['OrderSummaryDto'];
 
 /**
- * ADR-0004 §3.3.2 / TASKS.md row 3.8 — merchant dashboard.
+ * ADR-0004 §3.3.2 / TASKS.md row 3.8 / chunk-4 ADR §6.1 — merchant dashboard.
  *
- * Three jobs, in this order: the numbers the owner checks daily (KPI cards), the
- * work that is actually waiting ("نیازمند اقدام فوری"), and the one link the shop
- * cannot run without. The shop link is always composed locally through
+ * One reading order: header, KPI grid (2-up base, 4-up only at `lg`), the work that
+ * is actually waiting ("نیازمند اقدام فوری"), then recent orders and the one link
+ * the shop cannot run without. Query-identical (chunk-4 lever L4): the grid still
+ * reads the existing list totals and the urgent block still inspects the one cached
+ * `Pending` page — no new endpoint, no new query, and the five data-less reference
+ * blocks (sales-target ring, chart, promo, growth map, per-product deltas) stay
+ * unbuilt instead of being faked. The shop link is always composed locally through
  * `buildOpenInTelegramUrl`; the shop address itself is never rendered as chrome.
  */
 
@@ -245,12 +249,12 @@ export function MerchantDashboardPage() {
         </span>
         <span className="min-w-0 flex-1">
           <span className="flex flex-wrap items-center gap-1.5">
-            <span className="tabular-nums text-sm font-semibold text-foreground">
+            <span className="tabular-nums text-sm font-semibold text-primary">
               #{formatOrderCode(order.id, order.orderNumber, lang)}
             </span>
             {kind === 'receipt' ? <PaymentStatusBadge status={order.paymentStatus} /> : null}
           </span>
-          <span className="type-caption mt-0.5 block truncate text-muted-foreground">
+          <span className="type-caption tabular-nums mt-0.5 block truncate text-muted-foreground">
             {order.customerDisplayName ?? t('orders.guestCustomer')} ·{' '}
             {formatMoney(order.totalAmount, order.currency, lang)} ·{' '}
             {formatDate(order.placedAt, lang)}
@@ -284,7 +288,8 @@ export function MerchantDashboardPage() {
                   <p className="type-caption text-muted-foreground">{label}</p>
                   <Icon className={cn('size-4 shrink-0', accent)} aria-hidden="true" />
                 </div>
-                <p className="type-display tabular-nums mt-2 text-foreground">{value}</p>
+                {/* Tier-1 (DESIGN_SPEC §1): the KPI figure is the one blue moment. */}
+                <p className="type-display tabular-nums mt-2 text-primary">{value}</p>
               </Card>
             </Link>
           </li>
@@ -357,18 +362,19 @@ export function MerchantDashboardPage() {
                   >
                     <span className="min-w-0">
                       <span className="flex flex-wrap items-center gap-1.5">
-                        <span className="tabular-nums text-sm font-semibold text-foreground">
+                        <span className="tabular-nums text-sm font-semibold text-primary">
                           #{formatOrderCode(order.id, order.orderNumber, lang)}
                         </span>
                         <PaymentStatusBadge status={order.paymentStatus} />
                       </span>
-                      <span className="type-caption mt-0.5 block truncate text-muted-foreground">
+                      <span className="type-caption tabular-nums mt-0.5 block truncate text-muted-foreground">
                         {order.customerDisplayName ?? t('orders.guestCustomer')} ·{' '}
                         {formatDate(order.placedAt, lang)}
                         {order.shippingCity ? ` · ${order.shippingCity}` : ''}
                       </span>
                     </span>
-                    <span className="tabular-nums shrink-0 text-sm font-bold text-primary">
+                    {/* Row money is shell-neutral: brand blue stays on tier-1 only. */}
+                    <span className="tabular-nums shrink-0 text-sm font-bold text-foreground">
                       {formatMoney(order.totalAmount, order.currency, lang)}
                     </span>
                   </Link>
