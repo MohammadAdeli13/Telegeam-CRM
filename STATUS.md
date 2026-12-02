@@ -2156,3 +2156,19 @@ files / 592 tests**, the real vitest output on the final tree).
 commit, push and a PR to `main` — **no merge**. PR body must carry: the measured budget table, the §4.1
 re-allocation (orders 5,636→6,016 / customers 5,397→5,017, aggregate 16,255 intact), the deferred decisions
 D-C4-1/2/3, every named test retarget, the gate + ui:audit evidence, and the qasec APPROVE verdict.
+
+## 2026-12-02T18:05:00Z — `default` — Chunk 4 delivered: PR #22 opened, all 7 CI jobs green
+
+**PR:** https://github.com/MohammadAdeli13/Telegeam-CRM/pull/22 — "Chunk 4 — Merchant panel: shell, dashboard,
+orders, customers (Design System v2)", base `main` ← `feat/ui-chunk4-merchant-panel`, **1 commit** `e4b2fb9`,
+19 files, +3,874/−1,162, **OPEN, mergeable clean, not merged** (merge is owner-only).
+
+**CI on the PR head (`e4b2fb9`), every job completed successfully:** `frontend-build` ✅ · `lint` ✅ ·
+`backend-build` ✅ · `contract-check` ✅ · `compose-config` ✅ · `e2e` ✅ · `ci-status` ✅. Note: the PR was opened
+via the API and the `pull_request/opened` event never delivered a workflow run; `devops` re-triggered CI the
+non-destructive way (close + reopen → `pull_request/reopened`), which produced the seven green jobs — recorded in
+the `github` skill's CI-troubleshooting notes.
+
+**Owner-approved polish notes carried to the next chunk (non-blocking):** (1) Orders — the status chip row
+duplicates the count-bearing tab strip; collapse to one control. (2) EN bottom-nav "Customers" label truncates
+at 375 px.
