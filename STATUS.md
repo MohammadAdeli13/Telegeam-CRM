@@ -1681,5 +1681,13 @@ report, not by the model's prose.**
 4/4 modes PASS, `unmatchedApi: []`, `precondition 7 matched / 7 visible (min 5)` →
 `/tmp/ui-audit/c3-order-detail-fix/contact-sheet.png`. Working tree still exactly 20 paths.
 
+## 2026-12-02T08:11:34Z — `devops` — Chunk 3 delivery: PR #21 opened
+
+UI commit: `0e975daeb047b906bed7e06c6bd9b4464fae38e5`.
+PR: #21 — https://github.com/MohammadAdeli13/Telegeam-CRM/pull/21 (base `main`, head `feat/ui-chunk3-cart-checkout-orders`; no merge).
+Owner visual approval was given for all three contact sheets: Cart, Orders, and Order Detail.
+The stored PR body was verified as an exact match to `/home/ubuntu/.hermes/cache/scratch/c3-pr-body.md`, including the final bundle numbers and the corrected `vision_model` fallback label.
+Rollback: close PR #21 unmerged or revert the branch commits; no deployment or infrastructure changes were made.
+
 
 
