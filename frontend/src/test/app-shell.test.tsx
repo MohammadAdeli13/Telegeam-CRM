@@ -124,7 +124,7 @@ describe('Merchant shell navigation (v0.2.5 Wave 3B)', () => {
 
     const header = screen.getByRole('banner');
     expect(header.className).toContain('safe-top');
-    expect(header.querySelector('.type-title')).not.toBeNull();
+    expect(header.querySelector('.text-section-title')).not.toBeNull();
     expect(header.textContent).toContain('نور گالری');
     // The shell carries the shop name only — never the shop address.
     expect(document.body.textContent).not.toContain('noor-gallery');

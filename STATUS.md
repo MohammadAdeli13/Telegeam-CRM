@@ -2172,3 +2172,166 @@ the `github` skill's CI-troubleshooting notes.
 **Owner-approved polish notes carried to the next chunk (non-blocking):** (1) Orders — the status chip row
 duplicates the count-bearing tab strip; collapse to one control. (2) EN bottom-nav "Customers" label truncates
 at 375 px.
+
+## 2026-12-02T20:10:00Z — `default` — Chunk 5 Gate 1 ratified + wave C5-A (settings + CSS bridge) green
+
+**Gate 1 (direct, no `architect` run, per the skill's Execution & Gate Efficiency rule):**
+`docs/requests/chunk5-merchant-products-settings.md` + `docs/decisions/adr-chunk5-merchant-products-settings.md`
+ratified; `TASKS.md` gained the Chunk-5 wave/ledger block; branch
+`feat/ui-chunk5-merchant-products-settings` cut from clean `main` @ `50c0ed0` by `devops` (no commit, no push).
+
+**Bundle strategy decided at Gate 1 from measurement, not projection.** Baseline `50c0ed0`: entry 123,782 /
+total **290,812** (1,028 B headroom) / CSS 9,009. Three throwaway builds (tree reverted byte-exact each time)
+proved the plan's "alias the legacy names" end state **cannot** pass C5-A5: alias-only = **8,951 B**,
+alias+sweep = 8,892 B, sweep + full legacy deletion = **8,718 B** (the measured floor, 14 B over the 8.5 kB
+invariant). Recorded in ADR §4.4. Consequences ratified: the alias layer is a **bridge**, wave B must run the
+class-token-only sweep of the 14 residual files (135 occurrences, named in ADR §4.2 L4) and then delete the
+bridge; `.type-*` keeps **legacy metrics** (mapping it to the §3 roles would re-typeset 38 call sites in
+files this chunk may not restyle). JS spend cap **+600 B** (settings +0, products +600) with 428 B reserve.
+
+**Wave C5-A delivered by `frontend`** (`MerchantSettingsPage.tsx` 1,219 lines rewritten, `ShippingMethodModal.tsx`
+on `BottomSheet` + `ConfirmDialog`, CSS bridge in `index.css`/`tokens.css`, `merchant-settings.json` fixture,
+tests): settings page rebuilt on §6.7 form cards with `#settings-shop-name` intact, checkout settings, shipping
+list + sheet, shop-info key/value editor and the currency sheet (preview → confirm → irreversible ack) all
+preserved; every query key and API call byte-identical (`['merchant', tenantKey, …]`, 2 shop-profile +
+storefront-shop invalidations kept).
+
+**Combined gate re-run by `default` on the final tree (one command, exit 0):**
+`typecheck && lint && tokens:check && test -- --reporter=dot && build && bundle:check` —
+`tokens:check` 0 error(s) 0 warning(s) · **533 tests / 49 files passed** · build green ·
+entry **123,804** (4,196 B) · total **290,882** ≤ 291,840 (**958 B** headroom, +70 B vs baseline) ·
+CSS **8,964** (764 B) · `MerchantSettingsPage` **9,63x B** vs its 9,321 B surface cap.
+
+**Surface-cap variance ratified (`default`, ADR §4.1 escape hatch):** settings +318 B is covered by the
+aggregate slack — the two chunk-5 surfaces total 16,86x B against the 17,186 B aggregate cap, so the products
+surface keeps its full 7,865 B allocation. Total JS authority untouched.
+
+**Visual gate (independent):** fresh `build` + `vite preview` 127.0.0.1:4173 → `ui:audit` 4/4 modes PASS on
+`/merchant/settings` (`/tmp/c5-orch/settings`, `report.json` + 4 PNGs + contact sheet). Contact-sheet review
+(2×2, sampled bands): no clipping, no overlap, RTL order correct (shop switcher right, language toggle left),
+numbers LTR-isolated, all six cards render. Canary before/after on 3 untouched routes confirmed the CSS bridge
+changed no type metrics and only the four documented colour deltas.
+
+**Deviations (recorded, not hidden):** `tokens.test.ts` retired (537 lines, legacy `index.css` contract);
+`tokens-v2.test.ts` +84 lines (alias/bridge table); `typography.test.ts` re-pointed at `styles/tokens.css`;
+new `design-token-aliases.test.ts` + `css-layer-cleanup.test.ts`; `common.discard` added to both locales
+(the `Discard/Save` pair, C5-A7) — the only i18n change; 9 placeholder keys and `settings.storefrontLinkUnavailable`
+stopped being used (placeholders intentionally dropped, the "unavailable" copy is obsolete now that the link is
+built by `buildOpenInTelegramUrl(shopSlug)`); `--secondary-foreground`, `--success`, `--warning`,
+`--border-strong` resolve to their v1 tokens (documented deltas).
+
+## 2026-12-02T21:35:00Z — `default` — Chunk 5 wave C5-B1 (products) green
+
+**`MerchantProductsPage.tsx` rebuilt** (1,600 lines) on the wave-A shell: tabs with both counts, `input[type=search]`
++ `merchant.catalog.searchProducts`, `FilterChips` status/category filter, `Card > ul.divide-y > li` rows with a
+40×40 thumb (`primaryImageUrl ?? shop default`, `bg-muted` fallback), `truncate` name, LTR-isolated price, stock
+soft/foreground badge, and a 44 px (`size-11`) action row — stock adjust, images, edit, copy link, share (Telegram),
+delete with confirm. Add/edit product, category create/rename (slug via `category-slug.ts`, 3-attempt cap,
+`slug_taken`-only retry, stored slug on edit), stock sheet (`{delta, reason}` unchanged, `insufficient_stock`
+localized), image manager 3-up (upload / set-primary / delete / altText PATCH), collapsed advanced disclosure,
+`PATCH` without `stock` vs `POST` with `stock`, persistent Labels, `aria-describedby` + `aria-invalid`,
+`Discard`/`Save`. **Contract id `#product-name`** now exists on both the create and edit forms.
+
+**Combined gate re-run by `default` (one command, exit 0):** `tokens:check` 0/0 · **559 tests / 49 files** ·
+build green · entry **123,796** (4,204 B) · total **291,093** ≤ 291,840 (**747 B** headroom, ≤ the 291,412 stop
+line) · CSS **8,881** · `MerchantProductsPage` **7,458 B** vs its 7,865 B cap (−407) ·
+`MerchantSettingsPage` 9,641 B (ratified variance).
+
+**Visual gate (independent, fresh build + `vite preview` 127.0.0.1:4173):** `ui:audit` 4/4 modes PASS on all
+three product fixtures — `/tmp/c5-orch/products`, `/tmp/c5-orch/create`, `/tmp/c5-orch/edit` (`precondition.pass`
+true, `unmatchedApi: []` everywhere). Contact-sheet + row-band review: no overlap, no clipped name/price, tabs and
+six-card layout intact in both directions. Two vision findings were checked and cleared in code: the thumbnails are
+the fixtures' 1×1 data-URI PNGs (a flat pixel by design, same technique as Chunks 2–4), and the chip strip's edge
+cut is `FilterChips`' `overflow-x-auto no-scrollbar` scroll affordance. Icon actions are `size-11` = 44 px.
+
+**Tests:** `category-form.test.tsx` +204 lines (5 new cases: create sends stock through `#product-name`, edit
+prefills and never sends stock on PATCH, disclosure submits nameEn/description, stock body unchanged +
+`insufficient_stock` copy, image manager 3-up / set-primary / altText). No existing case retired. Three new
+fixtures (`merchant-products`, `merchant-product-create`, `merchant-product-edit`) validated by
+`audit-fixtures.test.ts` (frozen DTO keys, `/api/v1/**` only, UUIDv4, no password, explicit `activeTenant`).
+
+**Next:** wave C5-B2 = class-token sweep (14 files / 135 occurrences) + bridge deletion + measured CSS floor +
+`STRICT_DIRS` collapse + conditional `CSS_MAX` flip.
+
+## 2026-12-02T22:55:00Z — `default` — Chunk 5 wave C5-B2 (migration close-out) green
+
+**Sweep + close-out:** the class-token sweep ran over the 14 residual files (135 occurrences, 13 mappings + the
+`border-success`/`border-warning` siblings). Verified diff-surgically: every swept hunk is `±N/±N` balanced and
+contains only a class string — no markup, logic, copy or prop changed. The wave-A bridge (eight aliases, seven
+`@theme` colour mappings, the four `.type-*` classes) is **deleted**; `grep` finds no legacy token outside
+`src/test/**`, `src/locales/**` and the two Gate-1 docs. `STRICT_DIRS` is now exactly
+`src/components/ui`, `src/app`, `src/features`, `src/shared` (the six per-file merchant entries and the `shared/ui`
+entries retired) and `check-design-tokens.test.mjs` still pins the array + classification.
+
+**CSS ceiling reached and flipped:** CSS **9,009 → 8,645 B** (−364) against the new **`CSS_MAX = 8,704`**, i.e.
+59 B of headroom under the 8.5 kB invariant. The Gate-1 floor estimate was 8,718 B; the rebuilt pages' own trims
+beat it by 73 B. `bundle-budget.test.ts` pins the new constant; `ENTRY_MAX`/`TOTAL_JS_MAX` untouched.
+
+**One ratified remnant (D-C5-7):** deleting `--radius-lg: var(--radius)` silently re-resolved all 49 `rounded-lg`
+call sites from 12 px to Tailwind's 8 px default (measured `--radius-lg:.5rem` in dist) — a design change nobody
+approved. Restored as `--radius-lg: var(--radius-control)` (12 px, documented in tokens.css and pinned by three
+tests). Cost: **0 gzip bytes** (`@theme inline` emits no property), so the CSS flip still holds. A dedicated
+radius pass will migrate the class names to `rounded-control`/`rounded-card`.
+
+**Combined gate re-run by `default` on the final tree (one command, exit 0):** `tokens:check` 0/0 ·
+**551 tests / 49 files** · build green · entry **123,787** (4,213 B) · total **291,014** ≤ 291,840 (**826 B**
+headroom) · CSS **8,645** ≤ 8,704.
+
+**Visual gate (independent, fresh build + `preview`):** 4/4 modes PASS on five routes —
+`/tmp/c5-final/{products,settings,orders,dashboard,catalog}` (20 mode runs, all `precondition.pass` true,
+`unmatchedApi: []`). Vision self-review of the product list and the swept orders screen after the type-metric
+migration: no clipped text, no icon collisions, rows still balanced; the only false positives were the documented
+ones (1×1 fixture thumbnails, FilterChips edge cut). `tabular-nums` now comes from Tailwind's core utility — its
+compiled rule carries the same `font-variant-numeric` declaration (verified in `dist/assets/*.css`).
+
+**Test accounting:** 551 vs 559 at wave B1 — `tokens.test.ts` (537 lines, legacy `index.css :root` contract) is
+retired; `typography.test.ts` now asserts the §3 role metrics **and** the role ordering **and** the absence of both
+scales; `design-token-aliases.test.ts` asserts the bridge is gone and D-C5-7 is the only mapping; `css-layer-cleanup`
+gained the alias/@theme assertions. No assertion was weakened; every retirement is named above and in the PR body.
+
+**Next:** `qasec` non-redundant review (diff/a11y/security/assertions/contact sheets, no gate re-runs) → owner
+approval with the contact sheets → `devops` ships (commit, push, PR to `main`, no merge).
+
+## 2026-12-02T23:35:00Z — `qasec` (via `default`) — Chunk 5 Gate 4: REQUEST_CHANGES → evidence closed
+
+**qasec verdict on the delivered tree:** REQUEST_CHANGES — one **blocking evidence gap**, no code defect:
+the create/edit 4-mode reports were generated at 21:47/21:49Z, i.e. before the 22:00:38 sweep and the 22:37:48
+`tokens.css` edit, so the two screens C5-A1 names separately had no run on the final build. qasec's own words:
+"the chunk itself is clean — the sweep is provably class-string-only, the token layer is a single layer, the two
+rewrites keep every API body and query key, the budget numbers are real, and scope discipline held."
+
+**Blocking item closed:** create + edit re-run on the final build — `/tmp/c5-ship/create` (23:35:43Z, pre
+`[role=dialog]:has(#product-name) label[for]` → 7 matched / 5 visible, min 4) and `/tmp/c5-ship/edit`
+(23:36:49Z, pre `#product-name:required:valid` → 1/1). 4/4 modes, 20/20 checks, `unmatchedApi: []` each.
+The full final matrix is now **6 routes × 4 modes = 24/24** (`products`, `settings`, `create`, `edit` + `cart` and
+`order-detail` added to cover D-C5-9's tint substitutions): all `pass: true`, 120 checks, zero failures.
+
+**Non-blocking items closed in a 13-minute fix round (`frontend`):** M5 — `freeAboveAmount` now renders an inline
+`role=status` error wired by `aria-describedby` (typing `abc` no longer blocks silently) plus a new
+`shipping-sheet-validation.test.tsx`; L1 — `aria-controls="settings-advanced-rows"` on the advanced disclosure;
+L2 — the custom-key delete label can no longer be blank after trim; M1 — five contrast guards restored in
+`tokens-v2.test.ts` (`primary-foreground/primary`, `primary/card`, `ring/card`, `border/background` at the pinned
+1.17/1.38); M2 — `bundle-budget.test.ts` now asserts the built CSS still carries a `.tabular-nums` rule with
+`font-variant-numeric`, so a Tailwind change cannot silently drop tabular figures.
+
+**Final numbers (orchestrator, combined gate exit 0 on the final tree):** `tokens:check` **0 error(s) 0 warning(s)** ·
+**561 tests / 50 files** · entry **123,864 B** (4,136 B) · total **291,198 B** ≤ 291,840 (**642 B**) ·
+CSS **8,645 B** ≤ **8,704** (59 B) · `MerchantProductsPage` 7,458 B / `MerchantSettingsPage` 9,641 B.
+
+**Docs corrected after qasec's findings (no code impact):** ADR §4.2 L4 — the sweep is **11 changed files**, not
+the 14 the pre-sweep grep listed (three files already used v1 tokens at `50c0ed0`), plus the five
+`/opacity → -soft/-foreground` substitutions that went beyond the 13-name map; §6 — the `data-error-detail` rule is
+now stated as the **target**, not as delivered, with **D-C5-8** recording the pre-existing raw-detail rendering in
+both pages (React-escaped, `shared/api/client.ts` unchanged, fix belongs to an error-copy pass); **D-C5-9** records
+the tint substitutions and their contrast improvement (≈2.2:1 → ≈5.9:1); the `rounded-lg` count is corrected 49 → **51**.
+
+**Still deferred and recorded:** D-C5-1/2/3 (Chunk-4 polish), D-C5-4 (no account-security surface), D-C5-5
+(`shared/ui` wrapper deletion), D-C5-6 (draw.io diagram), D-C5-7 (`--radius-lg` remnant, 0 byte), D-C5-8/D-C5-9.
+
+**qasec final confirmation (23:41Z): `APPROVE`.** All six requested items verified closed against the diff —
+blocking evidence (`/tmp/c5-ship/create` 23:35:43Z, `/tmp/c5-ship/edit` 23:36:49Z on the 23:33 build whose served
+asset hashes match `dist/assets`), M5 (`ShippingMethodModal.tsx:249-261` + new `shipping-sheet-validation.test.tsx`),
+L1 (`MerchantSettingsPage.tsx:1038` → target `:1051`), L2 (`:1120`, `row.key.trim() || #<index>`), M1
+(`tokens-v2.test.ts:311-326`, 9 rows / 5 guard groups, floors retained), M2 (`bundle-budget.test.ts:70-129`, asserts
+the built `.tabular-nums` rule carries `font-variant-numeric` + `--tw-numeric-spacing`). Fix-round blast radius
+confirmed to the six expected files. "NEW BLOCKING: none."

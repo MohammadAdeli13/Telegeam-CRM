@@ -236,6 +236,7 @@
       "estimatedDaysPlaceholder": "e.g. 2-4 business days",
       "payAtDestinationLabel": "Pay at destination (customer pays carrier directly)",
       "sortOrderLabel": "Sort order",
+      "validationFreeAbove": "Free-above amount must be a valid non-negative number.",
       "activeLabel": "Active in storefront"
     },
     "checkoutSettings": {
@@ -506,6 +507,7 @@
     "save": "Save",
     "saving": "Saving...",
     "cancel": "Cancel",
+    "discard": "Discard",
     "close": "Close",
     "create": "Create",
     "edit": "Edit",

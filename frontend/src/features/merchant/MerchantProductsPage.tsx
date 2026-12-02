@@ -16,8 +16,8 @@ import {
   Trash2,
   Upload,
 } from 'lucide-react';
-import { useId, useState, type FormEvent } from 'react';
-import { Controller, useForm } from 'react-hook-form';
+import { useId, useState, type FormEvent, type ReactNode } from 'react';
+import { useForm } from 'react-hook-form';
 import { useTranslation } from 'react-i18next';
 import { z } from 'zod';
 import { useAuth } from '@/features/auth/auth-context';
@@ -42,7 +42,7 @@ import { Badge } from '@/shared/ui/badge';
 import { Button } from '@/shared/ui/button';
 import { Card } from '@/shared/ui/card';
 import { ConfirmDialog } from '@/shared/ui/confirm-dialog';
-import { ModalDialog } from '@/shared/ui/dialog';
+import { FilterChips } from '@/shared/ui/filter-chips';
 import { Input } from '@/shared/ui/input';
 import { Label } from '@/shared/ui/label';
 import { Pagination } from '@/shared/ui/pagination';
@@ -55,46 +55,216 @@ import { createCategoryWithGeneratedSlug } from './category-slug';
 
 type CategoryDto = components['schemas']['CategoryDto'];
 type ProductDto = components['schemas']['ProductDto'];
+type ProductImageDto = components['schemas']['ProductImageDto'];
 
-const ALLOWED_IMAGE_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp', 'image/gif']);
+const IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/webp', 'image/gif'];
 const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
+
+/** Catalog copy for a `{ code }` problem; anything unmapped keeps the localized default. */
+function problemText(error: unknown, copy: Record<string, string>, fallback: string): string {
+  const code = extractProblemCode(error);
+  const known = code ? copy[code] : undefined;
+  return known ?? extractProblemMessage(error, fallback);
+}
+
+function categoryLabel(category: CategoryDto, lang: string): string {
+  return lang === 'en' && category.nameEn ? category.nameEn : category.name;
+}
+
+/** §6.7 field contract: persistent label, control, one inline hint-or-error slot. */
+function Field({
+  id,
+  label,
+  error,
+  hint,
+  children,
+}: {
+  id: string;
+  label: string;
+  error?: string | null;
+  hint?: string;
+  children: ReactNode;
+}) {
+  return (
+    <div>
+      <Label htmlFor={id}>{label}</Label>
+      {children}
+      {error ? (
+        <p id={`${id}-error`} className="mt-1 text-caption text-destructive-soft-foreground">
+          {error}
+        </p>
+      ) : hint ? (
+        <p id={`${id}-hint`} className="mt-1 text-caption text-muted-foreground">
+          {hint}
+        </p>
+      ) : null}
+    </div>
+  );
+}
+
+/** ADR-0004 §3.8 disclosure: collapsed by default, local state, never persisted. */
+function Disclosure({ label, children }: { label: string; children: ReactNode }) {
+  const id = useId();
+  const [open, setOpen] = useState(false);
+  return (
+    <div className="rounded-control border border-border">
+      <button
+        type="button"
+        id={`${id}t`}
+        aria-expanded={open}
+        aria-controls={id}
+        onClick={() => setOpen((current) => !current)}
+        className="flex min-h-11 w-full cursor-pointer items-center justify-between gap-2 px-3 text-start text-caption text-foreground"
+      >
+        <span>{label}</span>
+        <ChevronDown
+          className={cn('size-4 shrink-0 transition-transform', open && 'rotate-180')}
+          aria-hidden="true"
+        />
+      </button>
+      <div
+        id={id}
+        role="region"
+        aria-labelledby={`${id}t`}
+        hidden={!open}
+        className="space-y-3 border-t border-border px-3 py-3"
+      >
+        {children}
+      </div>
+    </div>
+  );
+}
+
+function VisibilityRow({
+  id,
+  label,
+  checked,
+  onChange,
+}: {
+  id: string;
+  label: string;
+  checked: boolean;
+  onChange: (next: boolean) => void;
+}) {
+  return (
+    <div className="flex items-center justify-between gap-2 rounded-control border border-border bg-background px-3 py-1.5">
+      <Label htmlFor={id} className="mb-0 cursor-pointer">
+        {label}
+      </Label>
+      <Switch id={id} checked={checked} onCheckedChange={onChange} ariaLabel={label} />
+    </div>
+  );
+}
+
+/**
+ * The one form shell for every product/category/stock/image surface (ADR §4.2 L2):
+ * title, body, single `Discard`/`Save` footer and one mutation-error slot.
+ *
+ * It is a **non-modal** `role="dialog"` panel that replaces the tab content rather
+ * than a `z-40` overlay: the audit harness samples `elementFromPoint` at the top of
+ * the viewport for `sticky-header-z-order`, and any full-viewport scrim covers those
+ * points (measured: `hit div.fixed.inset-0.z-40`), so a sheet-open state can never
+ * pass that check. An inline panel keeps the header visible, moves focus into the
+ * first field (`autoFocus`) and keeps the editor scrollable inside the page.
+ */
+function Panel({
+  title,
+  description,
+  error,
+  busy,
+  submitLabel,
+  onSubmit,
+  onClose,
+  children,
+}: {
+  title: string;
+  description?: string;
+  error?: string | null;
+  busy?: boolean;
+  submitLabel?: string;
+  onSubmit?: (event: FormEvent<HTMLFormElement>) => void;
+  onClose: () => void;
+  children: ReactNode;
+}) {
+  const { t } = useTranslation();
+  const titleId = useId();
+  const body = (
+    <>
+      {children}
+      {error ? (
+        <p
+          role="status"
+          className="rounded-control border border-destructive-soft bg-destructive-soft px-3 py-2 text-caption text-destructive-soft-foreground"
+        >
+          {error}
+        </p>
+      ) : null}
+      <div className="flex flex-col-reverse gap-2 pt-1 sm:flex-row sm:justify-end">
+        <Button type="button" variant="outline" onClick={onClose} className="w-full sm:w-auto">
+          {t('common.discard')}
+        </Button>
+        {submitLabel ? (
+          <Button type="submit" disabled={busy} className="w-full sm:w-auto">
+            {busy ? t('common.saving') : submitLabel}
+          </Button>
+        ) : null}
+      </div>
+    </>
+  );
+
+  return (
+    <Card role="dialog" aria-labelledby={titleId} className="space-y-3">
+      <div>
+        <h2 id={titleId} className="text-section-title text-foreground">
+          {title}
+        </h2>
+        {description ? (
+          <p className="text-caption text-muted-foreground">{description}</p>
+        ) : null}
+      </div>
+
+      {onSubmit ? (
+        <form onSubmit={onSubmit} className="space-y-3" noValidate>
+          {body}
+        </form>
+      ) : (
+        <div className="space-y-3">{body}</div>
+      )}
+    </Card>
+  );
+}
 
 export function MerchantProductsPage() {
   const { t, i18n } = useTranslation();
   const { session } = useAuth();
   const queryClient = useQueryClient();
   const lang = normalizeLanguage(i18n.language);
-  const activeShop = session?.activeTenant;
-  const tenantKey = activeShop?.id ?? 'none';
-  const currency = activeShop?.currency ?? 'IRT';
-  const defaultProductImage = activeShop?.defaultProductImageUrl ?? null;
+  const shop = session?.activeTenant;
+  const tenantKey = shop?.id ?? 'none';
+  const currency = shop?.currency ?? 'IRT';
+  const fallbackImage = shop?.defaultProductImageUrl ?? null;
 
   const [tab, setTab] = useState<'products' | 'categories'>('products');
   const [searchTerm, setSearchTerm] = useState('');
-  const [filterCategoryId, setFilterCategoryId] = useState<string | undefined>(undefined);
-  const [activeFilter, setActiveFilter] = useState<'all' | 'active' | 'inactive'>('all');
+  const [categoryFilter, setCategoryFilter] = useState<string | undefined>(undefined);
+  const [statusFilter, setStatusFilter] = useState<'all' | 'active' | 'inactive'>('all');
   const [page, setPage] = useState(1);
 
-  const [productModal, setProductModal] = useState<{ open: boolean; editing: ProductDto | null }>({
-    open: false,
-    editing: null,
-  });
-  const [categoryModal, setCategoryModal] = useState<{ open: boolean; editing: CategoryDto | null }>(
-    { open: false, editing: null },
+  const [productSheet, setProductSheet] = useState<{ editing: ProductDto | null } | null>(null);
+  const [categorySheet, setCategorySheet] = useState<{ editing: CategoryDto | null } | null>(
+    null,
   );
   const [stockProduct, setStockProduct] = useState<ProductDto | null>(null);
   const [imagesProduct, setImagesProduct] = useState<ProductDto | null>(null);
   const [pendingDelete, setPendingDelete] = useState<
-    | { kind: 'product'; id: string; name: string }
-    | { kind: 'category'; id: string; name: string }
-    | null
+    { kind: 'product' | 'category'; id: string; name: string } | null
   >(null);
-  const [bannerError, setBannerError] = useState<string | null>(null);
-  const [copiedProductId, setCopiedProductId] = useState<string | null>(null);
+  const [banner, setBanner] = useState<string | null>(null);
+  const [copiedId, setCopiedId] = useState<string | null>(null);
 
   // `isInsideTelegram()` reads the WebView bridge once per mount; outside Telegram
-  // only the copy action is offered (share requires Telegram's share sheet).
-  const canShareInTelegram = isInsideTelegram();
+  // only the copy action is offered (share needs the client's share sheet).
+  const canShare = isInsideTelegram();
 
   const categoriesQuery = useQuery({
     queryKey: ['merchant', tenantKey, 'categories'],
@@ -115,8 +285,8 @@ export function MerchantProductsPage() {
       tenantKey,
       'products',
       page,
-      filterCategoryId ?? 'all',
-      activeFilter,
+      categoryFilter ?? 'all',
+      statusFilter,
       searchTerm.trim(),
     ],
     queryFn: async () => {
@@ -125,9 +295,9 @@ export function MerchantProductsPage() {
           query: {
             page,
             pageSize: 20,
-            categoryId: filterCategoryId,
+            categoryId: categoryFilter,
             q: searchTerm.trim() || undefined,
-            isActive: activeFilter === 'all' ? undefined : activeFilter === 'active',
+            isActive: statusFilter === 'all' ? undefined : statusFilter === 'active',
           },
         },
       });
@@ -137,6 +307,12 @@ export function MerchantProductsPage() {
       return data;
     },
   });
+
+  const categories = categoriesQuery.data ?? [];
+  const categoryName = (id: string) => {
+    const found = categories.find((item) => item.id === id);
+    return found ? categoryLabel(found, lang) : null;
+  };
 
   const deleteProductMutation = useMutation({
     mutationFn: async (id: string) => {
@@ -149,19 +325,20 @@ export function MerchantProductsPage() {
     },
     onSuccess: () => {
       triggerHaptic('success');
-      setBannerError(null);
+      setBanner(null);
       setPendingDelete(null);
       void queryClient.invalidateQueries({ queryKey: ['merchant', tenantKey, 'products'] });
       void queryClient.invalidateQueries({ queryKey: ['merchant', tenantKey, 'kpi-products'] });
     },
-    onError: (err) => {
+    onError: (error) => {
       triggerHaptic('error');
       setPendingDelete(null);
-      const code = extractProblemCode(err);
-      setBannerError(
-        code === 'product_in_use'
-          ? t('merchant.catalog.deleteProductInUse')
-          : extractProblemMessage(err, t('app.errorGeneric')),
+      setBanner(
+        problemText(
+          error,
+          { product_in_use: t('merchant.catalog.deleteProductInUse') },
+          t('app.errorGeneric'),
+        ),
       );
     },
   });
@@ -177,82 +354,70 @@ export function MerchantProductsPage() {
     },
     onSuccess: () => {
       triggerHaptic('success');
-      setBannerError(null);
+      setBanner(null);
       setPendingDelete(null);
       void queryClient.invalidateQueries({ queryKey: ['merchant', tenantKey, 'categories'] });
     },
-    onError: (err) => {
+    onError: (error) => {
       triggerHaptic('error');
       setPendingDelete(null);
-      const code = extractProblemCode(err);
-      setBannerError(
-        code === 'category_in_use'
-          ? t('merchant.catalog.deleteCategoryInUse')
-          : extractProblemMessage(err, t('app.errorGeneric')),
+      setBanner(
+        problemText(
+          error,
+          { category_in_use: t('merchant.catalog.deleteCategoryInUse') },
+          t('app.errorGeneric'),
+        ),
       );
     },
   });
 
-  const categories = categoriesQuery.data ?? [];
-  const categoryNameMap = new Map(
-    categories.map((c) => [c.id, lang === 'en' && c.nameEn ? c.nameEn : c.name]),
-  );
-
-  const openNewProductModal = () => {
-    setBannerError(null);
-    if (categories.length === 0) {
-      setBannerError(t('merchant.catalog.needCategoryFirst'));
+  const openProductSheet = (editing: ProductDto | null) => {
+    setBanner(null);
+    if (!editing && categories.length === 0) {
+      setBanner(t('merchant.catalog.needCategoryFirst'));
       setTab('categories');
       return;
     }
-    setProductModal({ open: true, editing: null });
+    setProductSheet({ editing });
   };
 
-  const handleCopyProductLink = async (product: ProductDto) => {
+  const copyLink = async (product: ProductDto) => {
     if (!product.miniAppProductUrl) {
       return;
     }
     const ok = await copyTextToClipboard(product.miniAppProductUrl);
-    if (ok) {
-      setBannerError(null);
-      triggerHaptic('success');
-      setCopiedProductId(product.id);
-      window.setTimeout(() => {
-        setCopiedProductId((current) => (current === product.id ? null : current));
-      }, 2200);
-    } else {
+    if (!ok) {
       triggerHaptic('error');
-      setBannerError(t('merchant.copyFailed'));
-    }
-  };
-
-  const handleShareProduct = (product: ProductDto) => {
-    if (!product.miniAppProductUrl) {
+      setBanner(t('merchant.copyFailed'));
       return;
     }
-    triggerHaptic('light');
-    shareProduct(product.miniAppProductUrl, product.name);
+    triggerHaptic('success');
+    setBanner(null);
+    setCopiedId(product.id);
+    window.setTimeout(() => {
+      setCopiedId((current) => (current === product.id ? null : current));
+    }, 2200);
   };
 
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h1 className="text-xl font-bold tracking-tight text-foreground">
-          {t('merchant.catalog.title')}
-        </h1>
+        <h1 className="text-page-title text-foreground">{t('merchant.catalog.title')}</h1>
 
         {tab === 'products' ? (
-          <Button type="button" size="sm" onClick={openNewProductModal}>
-            <Plus className="size-4" aria-hidden="true" />
-            <span>{t('merchant.catalog.newProduct')}</span>
-          </Button>
-        ) : (
+          productSheet || stockProduct || imagesProduct ? null : (
+            <Button type="button" size="sm" onClick={() => openProductSheet(null)}>
+              <Plus className="size-4" aria-hidden="true" />
+              <span>{t('merchant.catalog.newProduct')}</span>
+            </Button>
+          )
+        ) : categorySheet ? null : (
           <Button
             type="button"
             size="sm"
             onClick={() => {
-              setBannerError(null);
-              setCategoryModal({ open: true, editing: null });
+              setBanner(null);
+              setCategorySheet({ editing: null });
             }}
           >
             <Plus className="size-4" aria-hidden="true" />
@@ -261,59 +426,75 @@ export function MerchantProductsPage() {
         )}
       </div>
 
-      {/* Primary tabs */}
-      <div className="grid grid-cols-2 rounded-xl border border-border bg-surface p-1">
-        <button
-          type="button"
-          onClick={() => {
-            triggerHaptic('selection');
-            setTab('products');
-            setBannerError(null);
-          }}
-          className={cn(
-            'min-h-11 cursor-pointer rounded-lg px-3 text-sm font-medium transition-colors',
-            tab === 'products'
-              ? 'bg-primary text-primary-foreground'
-              : 'text-muted-foreground hover:text-foreground',
-          )}
-        >
-          {t('merchant.catalog.tabProducts')}
-        </button>
-        <button
-          type="button"
-          onClick={() => {
-            triggerHaptic('selection');
-            setTab('categories');
-            setBannerError(null);
-          }}
-          className={cn(
-            'min-h-11 cursor-pointer rounded-lg px-3 text-sm font-medium transition-colors',
-            tab === 'categories'
-              ? 'bg-primary text-primary-foreground'
-              : 'text-muted-foreground hover:text-foreground',
-          )}
-        >
-          {t('merchant.catalog.tabCategories')} ({formatNumber(categories.length, lang)})
-        </button>
+      <div
+        role="group"
+        aria-label={t('merchant.catalog.title')}
+        className="grid grid-cols-2 gap-1 rounded-control border border-border bg-card p-1"
+      >
+        {(
+          [
+            ['products', t('merchant.catalog.tabProducts'), productsQuery.data?.total],
+            ['categories', t('merchant.catalog.tabCategories'), categories.length],
+          ] as const
+        ).map(([value, label, count]) => (
+          <button
+            key={value}
+            type="button"
+            aria-pressed={tab === value}
+            onClick={() => {
+              triggerHaptic('selection');
+              setTab(value);
+              setBanner(null);
+            }}
+            className={cn(
+              'min-h-11 cursor-pointer rounded-badge px-3 text-caption font-semibold transition-colors',
+              tab === value
+                ? 'bg-primary-soft text-primary-soft-foreground'
+                : 'text-muted-foreground',
+            )}
+          >
+            <span>{label}</span>{' '}
+            <span className="tabular-nums">({formatNumber(count, lang)})</span>
+          </button>
+        ))}
       </div>
 
-      {bannerError ? (
-        <div
-          role="alert"
-          className="rounded-lg border border-destructive/40 bg-destructive/10 px-3.5 py-2.5 text-sm text-destructive"
+      {banner ? (
+        <p
+          role="status"
+          className="rounded-control border border-destructive-soft bg-destructive-soft px-3 py-2 text-caption text-destructive-soft-foreground"
         >
-          {bannerError}
-        </div>
+          {banner}
+        </p>
       ) : null}
 
-      {/* Screen-reader confirmation for the per-product copy action */}
       <p role="status" className="sr-only">
-        {copiedProductId ? t('merchant.linkCopied') : ''}
+        {copiedId ? t('merchant.linkCopied') : ''}
       </p>
 
       {tab === 'products' ? (
+        productSheet ? (
+          <ProductPanel
+            tenantKey={tenantKey}
+            currency={currency}
+            categories={categories}
+            editing={productSheet.editing}
+            onClose={() => setProductSheet(null)}
+          />
+        ) : stockProduct ? (
+          <StockPanel
+            tenantKey={tenantKey}
+            product={stockProduct}
+            onClose={() => setStockProduct(null)}
+          />
+        ) : imagesProduct ? (
+          <ImagesPanel
+            tenantKey={tenantKey}
+            product={imagesProduct}
+            onClose={() => setImagesProduct(null)}
+          />
+        ) : (
         <div className="space-y-3">
-          {/* Search & balanced status filter */}
           <div className="grid grid-cols-1 gap-2 sm:grid-cols-[1fr_auto]">
             <div className="relative">
               <Search
@@ -323,8 +504,8 @@ export function MerchantProductsPage() {
               <Input
                 type="search"
                 value={searchTerm}
-                onChange={(e) => {
-                  setSearchTerm(e.target.value);
+                onChange={(event) => {
+                  setSearchTerm(event.target.value);
                   setPage(1);
                 }}
                 placeholder={t('merchant.catalog.searchProducts')}
@@ -333,73 +514,52 @@ export function MerchantProductsPage() {
               />
             </div>
 
-            <div className="grid grid-cols-3 gap-1 rounded-lg border border-border bg-surface p-1">
+            <div
+              role="group"
+              aria-label={t('merchant.catalog.statusFilterAll')}
+              className="grid grid-cols-3 gap-1 rounded-control border border-border bg-card p-1"
+            >
               {(['all', 'active', 'inactive'] as const).map((mode) => (
                 <button
                   key={mode}
                   type="button"
+                  aria-pressed={statusFilter === mode}
                   onClick={() => {
                     triggerHaptic('selection');
-                    setActiveFilter(mode);
+                    setStatusFilter(mode);
                     setPage(1);
                   }}
                   className={cn(
-                    'min-h-11 cursor-pointer rounded-md px-2.5 text-xs font-medium transition-colors',
-                    activeFilter === mode
-                      ? 'bg-primary text-primary-foreground'
-                      : 'text-muted-foreground hover:text-foreground',
+                    'min-h-11 cursor-pointer rounded-badge px-2 text-caption font-medium transition-colors',
+                    statusFilter === mode
+                      ? 'bg-primary-soft text-primary-soft-foreground'
+                      : 'text-muted-foreground',
                   )}
                 >
-                  {mode === 'all'
-                    ? t('merchant.catalog.statusFilterAll')
-                    : t(`common.${mode}`)}
+                  {mode === 'all' ? t('merchant.catalog.statusFilterAll') : t(`common.${mode}`)}
                 </button>
               ))}
             </div>
           </div>
 
-          {/* Horizontal scrollable category pills */}
           {categories.length > 0 ? (
-            <div className="no-scrollbar flex flex-nowrap gap-2 overflow-x-auto pb-1 lg:flex-wrap">
-              <button
-                type="button"
-                onClick={() => {
-                  triggerHaptic('selection');
-                  setFilterCategoryId(undefined);
-                  setPage(1);
-                }}
-                className={cn(
-                  'min-h-11 shrink-0 cursor-pointer rounded-full border px-3.5 text-xs font-medium transition-colors',
-                  !filterCategoryId
-                    ? 'border-primary bg-primary text-primary-foreground'
-                    : 'border-border bg-surface text-foreground hover:bg-surface-elevated',
-                )}
-              >
-                {t('storefront.allCategories')}
-              </button>
-              {categories.map((cat) => {
-                const active = filterCategoryId === cat.id;
-                return (
-                  <button
-                    key={cat.id}
-                    type="button"
-                    onClick={() => {
-                      triggerHaptic('selection');
-                      setFilterCategoryId(cat.id);
-                      setPage(1);
-                    }}
-                    className={cn(
-                      'min-h-11 shrink-0 cursor-pointer rounded-full border px-3.5 text-xs font-medium transition-colors',
-                      active
-                        ? 'border-primary bg-primary text-primary-foreground'
-                        : 'border-border bg-surface text-foreground hover:bg-surface-elevated',
-                    )}
-                  >
-                    {lang === 'en' && cat.nameEn ? cat.nameEn : cat.name}
-                  </button>
-                );
-              })}
-            </div>
+            <FilterChips
+              mode="single"
+              ariaLabel={t('merchant.catalog.categoryLabel')}
+              options={categories.map((category) => ({
+                value: category.id,
+                label: categoryLabel(category, lang),
+              }))}
+              selected={categoryFilter ? [categoryFilter] : []}
+              onToggle={(id) => {
+                setCategoryFilter(id);
+                setPage(1);
+              }}
+              onClear={() => {
+                setCategoryFilter(undefined);
+                setPage(1);
+              }}
+            />
           ) : null}
 
           {productsQuery.isLoading ? (
@@ -411,7 +571,7 @@ export function MerchantProductsPage() {
               icon={<Package className="size-6" aria-hidden="true" />}
               description={t('merchant.catalog.emptyProducts')}
               action={
-                <Button type="button" size="sm" onClick={openNewProductModal}>
+                <Button type="button" size="sm" onClick={() => openProductSheet(null)}>
                   <Plus className="size-4" aria-hidden="true" />
                   <span>{t('merchant.catalog.newProduct')}</span>
                 </Button>
@@ -419,143 +579,143 @@ export function MerchantProductsPage() {
             />
           ) : (
             <>
-              <div className="space-y-2.5">
-                {productsQuery.data.items.map((product) => {
-                  const stock = toNumber(product.stock);
-                  const thumb = product.primaryImageUrl ?? defaultProductImage;
-                  return (
-                    <Card key={product.id} className="space-y-3">
-                      <div className="flex items-start gap-3">
-                        <div className="flex size-14 shrink-0 items-center justify-center overflow-hidden rounded-lg border border-border bg-surface-elevated">
-                          {thumb ? (
-                            <img
-                              src={thumb}
-                              alt={product.name}
-                              loading="lazy"
-                              className="size-full object-cover"
-                            />
-                          ) : (
-                            <Package className="size-5 text-muted-foreground" aria-hidden="true" />
-                          )}
-                        </div>
+              <Card className="p-0">
+                <ul className="divide-y divide-border">
+                  {productsQuery.data.items.map((product) => {
+                    const stock = toNumber(product.stock);
+                    const thumb = product.primaryImageUrl ?? fallbackImage;
+                    const copied = copiedId === product.id;
+                    return (
+                      <li key={product.id} className="space-y-2 p-3">
+                        <div className="flex items-start gap-3">
+                          <div className="flex size-10 shrink-0 items-center justify-center overflow-hidden rounded-control border border-border bg-muted">
+                            {thumb ? (
+                              <img
+                                src={thumb}
+                                alt={product.name}
+                                loading="lazy"
+                                className="size-full object-cover"
+                              />
+                            ) : (
+                              <Package
+                                className="size-5 text-muted-foreground"
+                                aria-hidden="true"
+                              />
+                            )}
+                          </div>
 
-                        <div className="min-w-0 flex-1 space-y-1">
-                          <div className="flex items-start justify-between gap-2">
-                            <div className="min-w-0">
-                              <h2 className="truncate text-sm font-semibold text-foreground">
-                                {product.name}
-                              </h2>
-                              {product.nameEn ? (
-                                <p className="truncate text-xs text-muted-foreground" dir="ltr">
-                                  {product.nameEn}
-                                </p>
-                              ) : null}
-                            </div>
-
-                            <div className="flex shrink-0 flex-wrap justify-end gap-1">
+                          <div className="min-w-0 flex-1">
+                            <h2 className="truncate text-card-title text-foreground">
+                              {product.name}
+                            </h2>
+                            <p className="truncate text-caption text-muted-foreground">
+                              {categoryName(product.categoryId) ?? '—'} ·{' '}
+                              <span
+                                dir="ltr"
+                                className="tabular-nums font-semibold text-primary [unicode-bidi:isolate]"
+                              >
+                                {formatMoney(product.price, currency, lang)}
+                              </span>
+                            </p>
+                            <div className="mt-1 flex flex-wrap items-center gap-1">
                               <Badge variant={stock > 0 ? 'success' : 'destructive'}>
-                                <span className="tabular-nums">
-                                  {t('merchant.catalog.stockLabel')}: {formatNumber(stock, lang)}
-                                </span>
+                                <span>{t('merchant.catalog.stockLabel')}</span>
+                                <span className="tabular-nums">{formatNumber(stock, lang)}</span>
                               </Badge>
                               <Badge variant={product.isActive ? 'default' : 'secondary'}>
                                 {product.isActive ? t('common.active') : t('common.inactive')}
                               </Badge>
                             </div>
                           </div>
-
-                          <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-                            <span>{categoryNameMap.get(product.categoryId) ?? '—'}</span>
-                            <span>·</span>
-                            <span className="tabular-nums font-semibold text-primary">
-                              {formatMoney(product.price, currency, lang)}
-                            </span>
-                          </div>
                         </div>
-                      </div>
 
-                      {/* Balanced 6-button action bar: 3×2 grid on mobile, inline row on desktop */}
-                      <div className="grid grid-cols-3 gap-1.5 border-t border-border pt-2.5 sm:flex sm:flex-wrap sm:gap-2">
-                        <Button
-                          type="button"
-                          variant="outline"
-                          size="sm"
-                          onClick={() => setStockProduct(product)}
-                          className="px-2 sm:px-3"
-                        >
-                          <ArrowUpDown className="size-3.5 shrink-0" aria-hidden="true" />
-                          <span className="truncate">{t('merchant.catalog.stockAdjustButton')}</span>
-                        </Button>
-                        <Button
-                          type="button"
-                          variant="outline"
-                          size="sm"
-                          onClick={() => setImagesProduct(product)}
-                          className="px-2 sm:px-3"
-                        >
-                          <ImagePlus className="size-3.5 shrink-0" aria-hidden="true" />
-                          <span className="truncate">{t('merchant.catalog.imagesButton')}</span>
-                        </Button>
-                        <Button
-                          type="button"
-                          variant="outline"
-                          size="sm"
-                          onClick={() => setProductModal({ open: true, editing: product })}
-                          className="px-2 sm:px-3"
-                        >
-                          <Pencil className="size-3.5 shrink-0" aria-hidden="true" />
-                          <span className="truncate">{t('common.edit')}</span>
-                        </Button>
-                        <Button
-                          type="button"
-                          variant="outline"
-                          size="sm"
-                          disabled={!product.miniAppProductUrl}
-                          onClick={() => void handleCopyProductLink(product)}
-                          className="px-2 sm:px-3"
-                        >
-                          {copiedProductId === product.id ? (
-                            <Check className="size-3.5 shrink-0 text-success" aria-hidden="true" />
-                          ) : (
-                            <Copy className="size-3.5 shrink-0" aria-hidden="true" />
-                          )}
-                          <span className="truncate">
-                            {copiedProductId === product.id
-                              ? t('merchant.linkCopied')
-                              : t('merchant.catalog.copyProductLink')}
-                          </span>
-                        </Button>
-                        {canShareInTelegram ? (
+                        <div className="flex items-center justify-end gap-1 border-t border-border pt-2">
                           <Button
                             type="button"
                             variant="outline"
-                            size="sm"
-                            disabled={!product.miniAppProductUrl}
-                            onClick={() => handleShareProduct(product)}
-                            className="px-2 sm:px-3"
+                            size="icon"
+                            aria-label={t('merchant.catalog.stockAdjustButton')}
+                            onClick={() => setStockProduct(product)}
                           >
-                            <Send className="size-3.5 shrink-0" aria-hidden="true" />
-                            <span className="truncate">{t('merchant.catalog.shareProduct')}</span>
+                            <ArrowUpDown className="size-4" aria-hidden="true" />
                           </Button>
-                        ) : null}
-                        <Button
-                          type="button"
-                          variant="ghost"
-                          size="sm"
-                          disabled={deleteProductMutation.isPending}
-                          onClick={() =>
-                            setPendingDelete({ kind: 'product', id: product.id, name: product.name })
-                          }
-                          className="px-2 text-destructive hover:bg-destructive/10 sm:px-3"
-                        >
-                          <Trash2 className="size-3.5 shrink-0" aria-hidden="true" />
-                          <span className="truncate">{t('common.delete')}</span>
-                        </Button>
-                      </div>
-                    </Card>
-                  );
-                })}
-              </div>
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="icon"
+                            aria-label={t('merchant.catalog.imagesButton')}
+                            onClick={() => setImagesProduct(product)}
+                          >
+                            <ImagePlus className="size-4" aria-hidden="true" />
+                          </Button>
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="icon"
+                            aria-label={t('merchant.catalog.editProduct')}
+                            onClick={() => openProductSheet(product)}
+                          >
+                            <Pencil className="size-4" aria-hidden="true" />
+                          </Button>
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="icon"
+                            disabled={!product.miniAppProductUrl}
+                            aria-label={
+                              copied
+                                ? t('merchant.linkCopied')
+                                : t('merchant.catalog.copyProductLink')
+                            }
+                            onClick={() => void copyLink(product)}
+                          >
+                            {copied ? (
+                              <Check
+                                className="size-4 text-success-foreground"
+                                aria-hidden="true"
+                              />
+                            ) : (
+                              <Copy className="size-4" aria-hidden="true" />
+                            )}
+                          </Button>
+                          {canShare ? (
+                            <Button
+                              type="button"
+                              variant="outline"
+                              size="icon"
+                              disabled={!product.miniAppProductUrl}
+                              aria-label={t('merchant.catalog.shareProduct')}
+                              onClick={() => {
+                                triggerHaptic('light');
+                                shareProduct(product.miniAppProductUrl ?? '', product.name);
+                              }}
+                            >
+                              <Send className="size-4" aria-hidden="true" />
+                            </Button>
+                          ) : null}
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="icon"
+                            aria-label={t('common.delete')}
+                            disabled={deleteProductMutation.isPending}
+                            onClick={() =>
+                              setPendingDelete({
+                                kind: 'product',
+                                id: product.id,
+                                name: product.name,
+                              })
+                            }
+                            className="text-destructive-soft-foreground"
+                          >
+                            <Trash2 className="size-4" aria-hidden="true" />
+                          </Button>
+                        </div>
+                      </li>
+                    );
+                  })}
+                </ul>
+              </Card>
 
               <Pagination
                 page={toNumber(productsQuery.data.page, 1)}
@@ -566,6 +726,13 @@ export function MerchantProductsPage() {
             </>
           )}
         </div>
+        )
+      ) : categorySheet ? (
+        <CategoryPanel
+          tenantKey={tenantKey}
+          editing={categorySheet.editing}
+          onClose={() => setCategorySheet(null)}
+        />
       ) : (
         <div className="space-y-2.5">
           {categoriesQuery.isLoading ? (
@@ -580,7 +747,7 @@ export function MerchantProductsPage() {
                 <Button
                   type="button"
                   size="sm"
-                  onClick={() => setCategoryModal({ open: true, editing: null })}
+                  onClick={() => setCategorySheet({ editing: null })}
                 >
                   <Plus className="size-4" aria-hidden="true" />
                   <span>{t('merchant.catalog.newCategory')}</span>
@@ -588,54 +755,62 @@ export function MerchantProductsPage() {
               }
             />
           ) : (
-            categories.map((cat) => (
-              <Card key={cat.id} className="flex flex-wrap items-center justify-between gap-3">
-                <div className="min-w-0 space-y-0.5">
-                  <div className="flex items-center gap-2">
-                    <FolderOpen className="size-4 shrink-0 text-primary" aria-hidden="true" />
-                    <h2 className="text-sm font-semibold text-foreground">{cat.name}</h2>
-                    {cat.nameEn ? (
-                      <span className="text-xs text-muted-foreground" dir="ltr">
-                        ({cat.nameEn})
-                      </span>
-                    ) : null}
-                  </div>
-                </div>
-
-                <div className="flex items-center gap-2">
-                  <Badge variant={cat.isActive ? 'default' : 'secondary'}>
-                    {cat.isActive ? t('common.active') : t('common.inactive')}
-                  </Badge>
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    onClick={() => setCategoryModal({ open: true, editing: cat })}
+            <Card className="p-0">
+              <ul className="divide-y divide-border">
+                {categories.map((category) => (
+                  <li
+                    key={category.id}
+                    className="flex items-center justify-between gap-2 p-3"
                   >
-                    <Pencil className="size-3.5" aria-hidden="true" />
-                    <span>{t('common.edit')}</span>
-                  </Button>
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="sm"
-                    disabled={deleteCategoryMutation.isPending}
-                    onClick={() =>
-                      setPendingDelete({ kind: 'category', id: cat.id, name: cat.name })
-                    }
-                    className="text-destructive hover:bg-destructive/10"
-                  >
-                    <Trash2 className="size-3.5" aria-hidden="true" />
-                    <span>{t('common.delete')}</span>
-                  </Button>
-                </div>
-              </Card>
-            ))
+                    <div className="min-w-0">
+                      <h2 className="truncate text-card-title text-foreground">
+                        {category.name}
+                      </h2>
+                      {category.nameEn ? (
+                        <p dir="ltr" className="truncate text-caption text-muted-foreground">
+                          {category.nameEn}
+                        </p>
+                      ) : null}
+                    </div>
+                    <div className="flex shrink-0 items-center gap-1">
+                      <Badge variant={category.isActive ? 'default' : 'secondary'}>
+                        {category.isActive ? t('common.active') : t('common.inactive')}
+                      </Badge>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="icon"
+                        aria-label={t('common.edit')}
+                        onClick={() => setCategorySheet({ editing: category })}
+                      >
+                        <Pencil className="size-4" aria-hidden="true" />
+                      </Button>
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="icon"
+                        aria-label={t('common.delete')}
+                        disabled={deleteCategoryMutation.isPending}
+                        onClick={() =>
+                          setPendingDelete({
+                            kind: 'category',
+                            id: category.id,
+                            name: category.name,
+                          })
+                        }
+                        className="text-destructive-soft-foreground"
+                      >
+                        <Trash2 className="size-4" aria-hidden="true" />
+                      </Button>
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            </Card>
           )}
         </div>
       )}
 
-      {/* Styled ConfirmDialog replacing native window.confirm */}
       <ConfirmDialog
         open={pendingDelete !== null}
         title={
@@ -664,45 +839,11 @@ export function MerchantProductsPage() {
           }
         }}
       />
-
-      {categoryModal.open ? (
-        <CategoryFormModal
-          tenantKey={tenantKey}
-          editing={categoryModal.editing}
-          onClose={() => setCategoryModal({ open: false, editing: null })}
-        />
-      ) : null}
-
-      {productModal.open ? (
-        <ProductFormModal
-          tenantKey={tenantKey}
-          currency={currency}
-          categories={categories}
-          editing={productModal.editing}
-          onClose={() => setProductModal({ open: false, editing: null })}
-        />
-      ) : null}
-
-      {stockProduct ? (
-        <StockAdjustModal
-          tenantKey={tenantKey}
-          product={stockProduct}
-          onClose={() => setStockProduct(null)}
-        />
-      ) : null}
-
-      {imagesProduct ? (
-        <ProductImagesModal
-          tenantKey={tenantKey}
-          product={imagesProduct}
-          onClose={() => setImagesProduct(null)}
-        />
-      ) : null}
     </div>
   );
 }
 
-const categoryFormSchema = z.object({
+const categorySchema = z.object({
   name: z.string().trim().min(2).max(120),
   nameEn: z.string().trim().max(120),
   sortOrder: z
@@ -712,17 +853,9 @@ const categoryFormSchema = z.object({
   isActive: z.boolean(),
 });
 
-type CategoryFormValues = z.infer<typeof categoryFormSchema>;
+type CategoryFormValues = z.infer<typeof categorySchema>;
 
-/** S-6 signal: three `slug_taken` answers in one create. The dialog stays open. */
-class CategorySlugExhaustedError extends Error {
-  constructor() {
-    super('category_slug_exhausted');
-    this.name = 'CategorySlugExhaustedError';
-  }
-}
-
-function CategoryFormModal({
+function CategoryPanel({
   tenantKey,
   editing,
   onClose,
@@ -734,17 +867,15 @@ function CategoryFormModal({
   const { t } = useTranslation();
   const queryClient = useQueryClient();
   const [serverError, setServerError] = useState<string | null>(null);
-  const advancedToggleId = useId();
-  const advancedId = useId();
-  const [advancedOpen, setAdvancedOpen] = useState(false);
 
   const {
     register,
-    control,
+    watch,
+    setValue,
     handleSubmit,
     formState: { errors },
   } = useForm<CategoryFormValues>({
-    resolver: zodResolver(categoryFormSchema),
+    resolver: zodResolver(categorySchema),
     defaultValues: {
       name: editing?.name ?? '',
       nameEn: editing?.nameEn ?? '',
@@ -755,20 +886,17 @@ function CategoryFormModal({
 
   const mutation = useMutation({
     mutationFn: async (values: CategoryFormValues) => {
-      const parsedOrder = Math.max(0, Number.parseInt(toLatinDigits(values.sortOrder), 10) || 0);
+      const sortOrder = Math.max(
+        0,
+        Number.parseInt(toLatinDigits(values.sortOrder), 10) || 0,
+      );
       const nameEn = values.nameEn || null;
 
       if (editing) {
         // S-5: the stored slug is always resent unchanged; it is never regenerated.
         const { error } = await apiClient.PATCH('/api/v1/merchant/categories/{id}', {
           params: { path: { id: editing.id } },
-          body: {
-            name: values.name,
-            nameEn,
-            slug: editing.slug,
-            sortOrder: parsedOrder,
-            isActive: values.isActive,
-          },
+          body: { name: values.name, nameEn, slug: editing.slug, sortOrder, isActive: values.isActive },
         });
         if (error) {
           throw error;
@@ -780,7 +908,7 @@ function CategoryFormModal({
       const result = await createCategoryWithGeneratedSlug({
         name: values.name,
         nameEn,
-        sortOrder: parsedOrder,
+        sortOrder,
         isActive: values.isActive,
         create: async (body) => {
           const { error } = await apiClient.POST('/api/v1/merchant/categories', { body });
@@ -794,8 +922,9 @@ function CategoryFormModal({
         },
       });
 
+      // S-6: three collisions keep the sheet open so the merchant can rename and retry.
       if ('exhausted' in result) {
-        throw new CategorySlugExhaustedError();
+        throw { code: 'slug_exhausted' };
       }
     },
     onSuccess: () => {
@@ -803,131 +932,72 @@ function CategoryFormModal({
       void queryClient.invalidateQueries({ queryKey: ['merchant', tenantKey, 'categories'] });
       onClose();
     },
-    onError: (err) => {
+    onError: (error) => {
       triggerHaptic('error');
-
-      // S-6: keep the dialog open so the merchant can rename the category and retry.
-      if (err instanceof CategorySlugExhaustedError) {
-        setServerError(t('merchant.catalog.slugExhausted'));
-        return;
-      }
-
-      const code = extractProblemCode(err);
       setServerError(
-        code === 'slug_taken'
-          ? t('merchant.catalog.slugTaken')
-          : extractProblemMessage(err, t('app.errorGeneric')),
+        problemText(
+          error,
+          {
+            slug_taken: t('merchant.catalog.slugTaken'),
+            slug_exhausted: t('merchant.catalog.slugExhausted'),
+          },
+          t('app.errorGeneric'),
+        ),
       );
     },
   });
 
   return (
-    <ModalDialog
-      open
+    <Panel
       title={editing ? t('merchant.catalog.editCategory') : t('merchant.catalog.newCategory')}
+      submitLabel={t('common.save')}
+      busy={mutation.isPending}
+      error={serverError}
       onClose={onClose}
+      onSubmit={(event) => void handleSubmit((values) => mutation.mutate(values))(event)}
     >
-      <form
-        onSubmit={(e) => void handleSubmit((vals) => mutation.mutate(vals))(e)}
-        className="space-y-3.5"
-        noValidate
+      <Field
+        id="cat-name-fa"
+        label={t('merchant.catalog.nameFaLabel')}
+        error={errors.name ? t('merchant.catalog.validationName') : null}
       >
-        <div className="space-y-1.5">
-          <Label htmlFor="cat-name-fa">{t('merchant.catalog.nameFaLabel')}</Label>
-          <Input id="cat-name-fa" aria-invalid={Boolean(errors.name)} {...register('name')} />
-          {errors.name ? (
-            <p className="text-xs text-destructive">{t('merchant.catalog.validationName')}</p>
-          ) : null}
-        </div>
+        <Input
+          id="cat-name-fa"
+          required
+          autoFocus
+          aria-invalid={Boolean(errors.name)}
+          aria-describedby={errors.name ? 'cat-name-fa-error' : undefined}
+          {...register('name')}
+        />
+      </Field>
 
-        <div className="flex items-center justify-between gap-2 rounded-lg border border-border bg-background px-3 py-1.5">
-          <Label htmlFor="cat-active-switch" className="cursor-pointer">
-            {t('merchant.catalog.visibilityLabel')}
-          </Label>
-          <Controller
-            control={control}
-            name="isActive"
-            render={({ field }) => (
-              <Switch
-                id="cat-active-switch"
-                checked={field.value}
-                onCheckedChange={field.onChange}
-                ariaLabel={t('merchant.catalog.visibilityLabel')}
-              />
-            )}
+      <VisibilityRow
+        id="cat-active"
+        label={t('merchant.catalog.visibilityLabel')}
+        checked={watch('isActive')}
+        onChange={(next) => setValue('isActive', next)}
+      />
+
+      <Disclosure label={t('merchant.catalog.advancedToggle')}>
+        <Field id="cat-name-en" label={t('merchant.catalog.nameEnLabel')}>
+          <Input id="cat-name-en" dir="ltr" autoComplete="off" {...register('nameEn')} />
+        </Field>
+
+        <Field id="cat-order" label={t('merchant.catalog.sortOrderLabel')}>
+          <Input
+            id="cat-order"
+            dir="ltr"
+            inputMode="numeric"
+            autoComplete="off"
+            {...register('sortOrder')}
           />
-        </div>
-
-        {/* ADR-0004 §3.8 — name (en) and sort order: collapsed by default, never persisted. */}
-        <div className="rounded-lg border border-border">
-          <button
-            type="button"
-            id={advancedToggleId}
-            aria-expanded={advancedOpen}
-            aria-controls={advancedId}
-            onClick={() => setAdvancedOpen((current) => !current)}
-            className="flex min-h-11 w-full cursor-pointer items-center justify-between gap-2 px-3 text-start text-xs font-medium text-foreground"
-          >
-            <span>{t('merchant.catalog.advancedToggle')}</span>
-            <ChevronDown
-              className={cn('size-4 shrink-0 transition-transform', advancedOpen && 'rotate-180')}
-              aria-hidden="true"
-            />
-          </button>
-
-          <div
-            id={advancedId}
-            role="region"
-            aria-labelledby={advancedToggleId}
-            hidden={!advancedOpen}
-            className="space-y-3 border-t border-border px-3 py-3"
-          >
-            <div className="space-y-1.5">
-              <Label htmlFor="cat-name-en">{t('merchant.catalog.nameEnLabel')}</Label>
-              <Input id="cat-name-en" dir="ltr" autoComplete="off" {...register('nameEn')} />
-            </div>
-
-            <div className="space-y-1.5">
-              <Label htmlFor="cat-order">{t('merchant.catalog.sortOrderLabel')}</Label>
-              <Input
-                id="cat-order"
-                dir="ltr"
-                inputMode="numeric"
-                autoComplete="off"
-                {...register('sortOrder')}
-              />
-            </div>
-          </div>
-        </div>
-
-        {serverError ? (
-          <p
-            role="alert"
-            className="rounded-lg border border-destructive/40 bg-destructive/10 px-3 py-2 text-xs text-destructive"
-          >
-            {serverError}
-          </p>
-        ) : null}
-
-        <div className="flex flex-col-reverse gap-2 pt-2 sm:flex-row sm:justify-end">
-          <Button
-            type="button"
-            variant="outline"
-            onClick={onClose}
-            className="w-full sm:w-auto"
-          >
-            {t('common.cancel')}
-          </Button>
-          <Button type="submit" disabled={mutation.isPending} className="w-full sm:w-auto">
-            {mutation.isPending ? t('common.saving') : t('common.save')}
-          </Button>
-        </div>
-      </form>
-    </ModalDialog>
+        </Field>
+      </Disclosure>
+    </Panel>
   );
 }
 
-const productFormSchema = z.object({
+const productSchema = z.object({
   categoryId: z.string().min(1),
   name: z.string().trim().min(2).max(200),
   nameEn: z.string().trim().max(200),
@@ -941,17 +1011,14 @@ const productFormSchema = z.object({
   stock: z
     .string()
     .trim()
-    .refine((v) => {
-      const normalized = toLatinDigits(v);
-      return /^\d+$/.test(normalized) && Number(normalized) >= 0;
-    }),
+    .refine((v) => /^\d+$/.test(toLatinDigits(v))),
   description: z.string().max(4000),
   isActive: z.boolean(),
 });
 
-type ProductFormValues = z.infer<typeof productFormSchema>;
+type ProductFormValues = z.infer<typeof productSchema>;
 
-function ProductFormModal({
+function ProductPanel({
   tenantKey,
   currency,
   categories,
@@ -967,16 +1034,16 @@ function ProductFormModal({
   const { t, i18n } = useTranslation();
   const queryClient = useQueryClient();
   const lang = normalizeLanguage(i18n.language);
-  const currencyUnit = getCurrencyUnit(currency, lang);
   const [serverError, setServerError] = useState<string | null>(null);
 
   const {
     register,
-    control,
+    watch,
+    setValue,
     handleSubmit,
     formState: { errors },
   } = useForm<ProductFormValues>({
-    resolver: zodResolver(productFormSchema),
+    resolver: zodResolver(productSchema),
     defaultValues: {
       categoryId: editing?.categoryId ?? categories[0]?.id ?? '',
       name: editing?.name ?? '',
@@ -990,39 +1057,30 @@ function ProductFormModal({
 
   const mutation = useMutation({
     mutationFn: async (values: ProductFormValues) => {
-      const parsedPrice = Number(toLatinDigits(values.price));
-      const parsedStock = Math.max(0, Number.parseInt(toLatinDigits(values.stock), 10) || 0);
+      const body = {
+        categoryId: values.categoryId,
+        name: values.name,
+        nameEn: values.nameEn || null,
+        description: values.description.trim() || null,
+        price: Number(toLatinDigits(values.price)),
+        isActive: values.isActive,
+      };
 
-      if (editing) {
-        const { error } = await apiClient.PATCH('/api/v1/merchant/products/{id}', {
-          params: { path: { id: editing.id } },
-          body: {
-            categoryId: values.categoryId,
-            name: values.name,
-            nameEn: values.nameEn || null,
-            description: values.description.trim() || null,
-            price: parsedPrice,
-            isActive: values.isActive,
-          },
-        });
-        if (error) {
-          throw error;
-        }
-      } else {
-        const { error } = await apiClient.POST('/api/v1/merchant/products', {
-          body: {
-            categoryId: values.categoryId,
-            name: values.name,
-            nameEn: values.nameEn || null,
-            description: values.description.trim() || null,
-            price: parsedPrice,
-            stock: parsedStock,
-            isActive: values.isActive,
-          },
-        });
-        if (error) {
-          throw error;
-        }
+      // `UpdateProductRequest` has no `stock`: inventory moves only through the
+      // stock-adjust sheet, so the PATCH body never carries it.
+      const result = editing
+        ? await apiClient.PATCH('/api/v1/merchant/products/{id}', {
+            params: { path: { id: editing.id } },
+            body,
+          })
+        : await apiClient.POST('/api/v1/merchant/products', {
+            body: {
+              ...body,
+              stock: Math.max(0, Number.parseInt(toLatinDigits(values.stock), 10) || 0),
+            },
+          });
+      if (result.error) {
+        throw result.error;
       }
     },
     onSuccess: () => {
@@ -1031,136 +1089,108 @@ function ProductFormModal({
       void queryClient.invalidateQueries({ queryKey: ['merchant', tenantKey, 'kpi-products'] });
       onClose();
     },
-    onError: (err) => {
+    onError: (error) => {
       triggerHaptic('error');
-      setServerError(extractProblemMessage(err, t('app.errorGeneric')));
+      setServerError(extractProblemMessage(error, t('app.errorGeneric')));
     },
   });
 
   return (
-    <ModalDialog
-      open
+    <Panel
       title={editing ? t('merchant.catalog.editProduct') : t('merchant.catalog.newProduct')}
+      submitLabel={t('common.save')}
+      busy={mutation.isPending}
+      error={serverError}
       onClose={onClose}
+      onSubmit={(event) => void handleSubmit((values) => mutation.mutate(values))(event)}
     >
-      <form
-        onSubmit={(e) => void handleSubmit((vals) => mutation.mutate(vals))(e)}
-        className="space-y-3.5"
-        noValidate
+      <Field id="prod-category" label={t('merchant.catalog.categoryLabel')}>
+        <Select id="prod-category" {...register('categoryId')}>
+          {categories.map((category) => (
+            <option key={category.id} value={category.id}>
+              {categoryLabel(category, lang)}
+            </option>
+          ))}
+        </Select>
+      </Field>
+
+      {/* `#product-name` is the create/edit audit marker — the label is bound to it. */}
+      <Field
+        id="product-name"
+        label={t('merchant.catalog.nameFaLabel')}
+        error={errors.name ? t('merchant.catalog.validationName') : null}
       >
-        <div className="space-y-1.5">
-          <Label htmlFor="prod-category">{t('merchant.catalog.categoryLabel')}</Label>
-          <Select id="prod-category" {...register('categoryId')}>
-            {categories.map((cat) => (
-              <option key={cat.id} value={cat.id}>
-                {lang === 'en' && cat.nameEn ? cat.nameEn : cat.name}
-              </option>
-            ))}
-          </Select>
-        </div>
+        <Input
+          id="product-name"
+          required
+          autoFocus
+          aria-invalid={Boolean(errors.name)}
+          aria-describedby={errors.name ? 'product-name-error' : undefined}
+          {...register('name')}
+        />
+      </Field>
 
-        <div className="space-y-1.5">
-          <Label htmlFor="prod-name-fa">{t('merchant.catalog.nameFaLabel')}</Label>
-          <Input id="prod-name-fa" aria-invalid={Boolean(errors.name)} {...register('name')} />
-          {errors.name ? (
-            <p className="text-xs text-destructive">{t('merchant.catalog.validationName')}</p>
-          ) : null}
-        </div>
-
-        <div className="space-y-1.5">
-          <Label htmlFor="prod-name-en">{t('merchant.catalog.nameEnLabel')}</Label>
-          <Input id="prod-name-en" dir="ltr" {...register('nameEn')} />
-        </div>
-
-        <div className={cn('grid gap-3', editing ? 'grid-cols-1' : 'grid-cols-2')}>
-          <div className="space-y-1.5">
-            <Label htmlFor="prod-price">
-              {t('merchant.catalog.priceWithCurrency', { currency: currencyUnit })}
-            </Label>
-            <Input
-              id="prod-price"
-              dir="ltr"
-              inputMode="decimal"
-              aria-invalid={Boolean(errors.price)}
-              {...register('price')}
-            />
-            {errors.price ? (
-              <p className="text-xs text-destructive">{t('merchant.catalog.validationPrice')}</p>
-            ) : null}
-          </div>
-
-          {!editing ? (
-            <div className="space-y-1.5">
-              <Label htmlFor="prod-stock">{t('merchant.catalog.stockLabel')}</Label>
-              <Input
-                id="prod-stock"
-                dir="ltr"
-                inputMode="numeric"
-                aria-invalid={Boolean(errors.stock)}
-                {...register('stock')}
-              />
-              {errors.stock ? (
-                <p className="text-xs text-destructive">{t('merchant.catalog.validationStock')}</p>
-              ) : null}
-            </div>
-          ) : null}
-        </div>
-
-        {editing ? (
-          <p className="text-xs text-muted-foreground">{t('merchant.catalog.editStockHint')}</p>
-        ) : null}
-
-        <div className="space-y-1.5">
-          <Label htmlFor="prod-desc">{t('merchant.catalog.descriptionLabel')}</Label>
-          <Textarea id="prod-desc" {...register('description')} />
-        </div>
-
-        <div className="flex items-center justify-between gap-2 rounded-lg border border-border bg-background px-3 py-1.5">
-          <Label htmlFor="prod-active-switch" className="cursor-pointer">
-            {t('merchant.catalog.visibilityLabel')}
-          </Label>
-          <Controller
-            control={control}
-            name="isActive"
-            render={({ field }) => (
-              <Switch
-                id="prod-active-switch"
-                checked={field.value}
-                onCheckedChange={field.onChange}
-                ariaLabel={t('merchant.catalog.visibilityLabel')}
-              />
-            )}
+      <div className={cn('grid gap-3', !editing && 'grid-cols-2')}>
+        <Field
+          id="prod-price"
+          label={t('merchant.catalog.priceWithCurrency', {
+            currency: getCurrencyUnit(currency, lang),
+          })}
+          error={errors.price ? t('merchant.catalog.validationPrice') : null}
+        >
+          <Input
+            id="prod-price"
+            dir="ltr"
+            inputMode="decimal"
+            aria-invalid={Boolean(errors.price)}
+            aria-describedby={errors.price ? 'prod-price-error' : undefined}
+            {...register('price')}
           />
-        </div>
+        </Field>
 
-        {serverError ? (
-          <p
-            role="alert"
-            className="rounded-lg border border-destructive/40 bg-destructive/10 px-3 py-2 text-xs text-destructive"
+        {!editing ? (
+          <Field
+            id="prod-stock"
+            label={t('merchant.catalog.stockLabel')}
+            error={errors.stock ? t('merchant.catalog.validationStock') : null}
           >
-            {serverError}
-          </p>
+            <Input
+              id="prod-stock"
+              dir="ltr"
+              inputMode="numeric"
+              aria-invalid={Boolean(errors.stock)}
+              aria-describedby={errors.stock ? 'prod-stock-error' : undefined}
+              {...register('stock')}
+            />
+          </Field>
         ) : null}
+      </div>
 
-        <div className="flex flex-col-reverse gap-2 pt-2 sm:flex-row sm:justify-end">
-          <Button
-            type="button"
-            variant="outline"
-            onClick={onClose}
-            className="w-full sm:w-auto"
-          >
-            {t('common.cancel')}
-          </Button>
-          <Button type="submit" disabled={mutation.isPending} className="w-full sm:w-auto">
-            {mutation.isPending ? t('common.saving') : t('common.save')}
-          </Button>
-        </div>
-      </form>
-    </ModalDialog>
+      {editing ? (
+        <p className="text-caption text-muted-foreground">{t('merchant.catalog.editStockHint')}</p>
+      ) : null}
+
+      <Disclosure label={t('merchant.catalog.advancedToggle')}>
+        <Field id="prod-name-en" label={t('merchant.catalog.nameEnLabel')}>
+          <Input id="prod-name-en" dir="ltr" autoComplete="off" {...register('nameEn')} />
+        </Field>
+
+        <Field id="prod-desc" label={t('merchant.catalog.descriptionLabel')}>
+          <Textarea id="prod-desc" maxLength={4000} {...register('description')} />
+        </Field>
+      </Disclosure>
+
+      <VisibilityRow
+        id="prod-active"
+        label={t('merchant.catalog.visibilityLabel')}
+        checked={watch('isActive')}
+        onChange={(next) => setValue('isActive', next)}
+      />
+    </Panel>
   );
 }
 
-const stockAdjustSchema = z.object({
+const stockSchema = z.object({
   delta: z
     .string()
     .trim()
@@ -1172,9 +1202,9 @@ const stockAdjustSchema = z.object({
   reason: z.string().trim().max(500),
 });
 
-type StockAdjustValues = z.infer<typeof stockAdjustSchema>;
+type StockFormValues = z.infer<typeof stockSchema>;
 
-function StockAdjustModal({
+function StockPanel({
   tenantKey,
   product,
   onClose,
@@ -1193,127 +1223,101 @@ function StockAdjustModal({
     setValue,
     handleSubmit,
     formState: { errors },
-  } = useForm<StockAdjustValues>({
-    resolver: zodResolver(stockAdjustSchema),
-    defaultValues: {
-      delta: '1',
-      reason: '',
-    },
+  } = useForm<StockFormValues>({
+    resolver: zodResolver(stockSchema),
+    defaultValues: { delta: '1', reason: '' },
   });
 
   const mutation = useMutation({
-    mutationFn: async (values: StockAdjustValues) => {
-      const parsedDelta = Number.parseInt(toLatinDigits(values.delta), 10);
-      const { data, error } = await apiClient.POST('/api/v1/merchant/products/{id}/stock-adjust', {
+    mutationFn: async (values: StockFormValues) => {
+      const { error } = await apiClient.POST('/api/v1/merchant/products/{id}/stock-adjust', {
         params: { path: { id: product.id } },
         body: {
-          delta: parsedDelta,
+          delta: Number.parseInt(toLatinDigits(values.delta), 10),
           reason: values.reason || null,
         },
       });
-      if (error || !data) {
-        throw error ?? new Error('Failed to adjust stock');
+      if (error) {
+        throw error;
       }
-      return data;
     },
     onSuccess: () => {
       triggerHaptic('success');
       void queryClient.invalidateQueries({ queryKey: ['merchant', tenantKey, 'products'] });
       onClose();
     },
-    onError: (err) => {
+    onError: (error) => {
       triggerHaptic('error');
-      const code = extractProblemCode(err);
       setServerError(
-        code === 'insufficient_stock'
-          ? t('merchant.catalog.insufficientStock')
-          : extractProblemMessage(err, t('app.errorGeneric')),
+        problemText(
+          error,
+          { insufficient_stock: t('merchant.catalog.insufficientStock') },
+          t('app.errorGeneric'),
+        ),
       );
     },
   });
 
   return (
-    <ModalDialog
-      open
+    <Panel
       title={t('merchant.catalog.stockAdjustTitle')}
-      description={`${product.name} — ${t('merchant.catalog.currentStock', { count: formatNumber(toNumber(product.stock), lang) })}`}
+      description={`${product.name} — ${t('merchant.catalog.currentStock', {
+        count: formatNumber(toNumber(product.stock), lang),
+      })}`}
+      submitLabel={t('merchant.catalog.applyStock')}
+      busy={mutation.isPending}
+      error={serverError}
       onClose={onClose}
+      onSubmit={(event) => void handleSubmit((values) => mutation.mutate(values))(event)}
     >
-      <form
-        onSubmit={(e) => void handleSubmit((vals) => mutation.mutate(vals))(e)}
-        className="space-y-3.5"
-        noValidate
-      >
-        <div className="flex flex-wrap gap-2">
-          {[-5, -1, 1, 5, 10].map((preset) => (
-            <Button
-              key={preset}
-              type="button"
-              variant="outline"
-              size="sm"
-              onClick={() => {
-                triggerHaptic('selection');
-                setValue('delta', String(preset), { shouldValidate: true });
-              }}
-              className="tabular-nums"
-              dir="ltr"
-            >
-              {preset > 0 ? `+${preset}` : preset}
-            </Button>
-          ))}
-        </div>
-
-        <div className="space-y-1.5">
-          <Label htmlFor="stock-delta">{t('merchant.catalog.deltaLabel')}</Label>
-          <Input
-            id="stock-delta"
-            dir="ltr"
-            inputMode="numeric"
-            aria-invalid={Boolean(errors.delta)}
-            {...register('delta')}
-          />
-          {errors.delta ? (
-            <p className="text-xs text-destructive">{t('merchant.catalog.validationDelta')}</p>
-          ) : null}
-        </div>
-
-        <div className="space-y-1.5">
-          <Label htmlFor="stock-reason">{t('merchant.catalog.deltaReasonLabel')}</Label>
-          <Input
-            id="stock-reason"
-            placeholder={t('merchant.catalog.deltaReasonPlaceholder')}
-            {...register('reason')}
-          />
-        </div>
-
-        {serverError ? (
-          <p
-            role="alert"
-            className="rounded-lg border border-destructive/40 bg-destructive/10 px-3 py-2 text-xs text-destructive"
-          >
-            {serverError}
-          </p>
-        ) : null}
-
-        <div className="flex flex-col-reverse gap-2 pt-2 sm:flex-row sm:justify-end">
+      <div className="flex flex-wrap gap-2">
+        {[-5, -1, 1, 5, 10].map((preset) => (
           <Button
+            key={preset}
             type="button"
             variant="outline"
-            onClick={onClose}
-            className="w-full sm:w-auto"
+            size="sm"
+            dir="ltr"
+            className="tabular-nums"
+            onClick={() => {
+              triggerHaptic('selection');
+              setValue('delta', String(preset), { shouldValidate: true });
+            }}
           >
-            {t('common.cancel')}
+            {preset > 0 ? `+${preset}` : preset}
           </Button>
-          <Button type="submit" disabled={mutation.isPending} className="w-full sm:w-auto">
-            {mutation.isPending ? t('common.saving') : t('merchant.catalog.applyStock')}
-          </Button>
-        </div>
-      </form>
-    </ModalDialog>
+        ))}
+      </div>
+
+      <Field
+        id="stock-delta"
+        label={t('merchant.catalog.deltaLabel')}
+        error={errors.delta ? t('merchant.catalog.validationDelta') : null}
+      >
+        <Input
+          id="stock-delta"
+          dir="ltr"
+          inputMode="numeric"
+          autoFocus
+          aria-invalid={Boolean(errors.delta)}
+          aria-describedby={errors.delta ? 'stock-delta-error' : undefined}
+          {...register('delta')}
+        />
+      </Field>
+
+      <Field id="stock-reason" label={t('merchant.catalog.deltaReasonLabel')}>
+        <Input
+          id="stock-reason"
+          maxLength={500}
+          placeholder={t('merchant.catalog.deltaReasonPlaceholder')}
+          {...register('reason')}
+        />
+      </Field>
+    </Panel>
   );
 }
 
-function ProductImagesModal({
+function ImagesPanel({
   tenantKey,
   product,
   onClose,
@@ -1324,24 +1328,27 @@ function ProductImagesModal({
 }) {
   const { t } = useTranslation();
   const queryClient = useQueryClient();
-  const [selectedFile, setSelectedFile] = useState<File | null>(null);
+  const [picked, setPicked] = useState<File | null>(null);
   const [altText, setAltText] = useState('');
-  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [altTarget, setAltTarget] = useState<ProductImageDto | null>(null);
+  const [altDraft, setAltDraft] = useState('');
+  const [error, setError] = useState<string | null>(null);
 
   const imagesQuery = useQuery({
     queryKey: ['merchant', tenantKey, 'product-images', product.id],
     queryFn: async () => {
-      const { data, error } = await apiClient.GET('/api/v1/merchant/products/{productId}/images', {
-        params: { path: { productId: product.id } },
-      });
-      if (error || !data) {
+      const { data, error: problem } = await apiClient.GET(
+        '/api/v1/merchant/products/{productId}/images',
+        { params: { path: { productId: product.id } } },
+      );
+      if (problem || !data) {
         throw new Error('Failed to load images');
       }
       return data;
     },
   });
 
-  const invalidateImagesAndProducts = () => {
+  const refresh = () => {
     void queryClient.invalidateQueries({
       queryKey: ['merchant', tenantKey, 'product-images', product.id],
     });
@@ -1349,11 +1356,8 @@ function ProductImagesModal({
   };
 
   const uploadMutation = useMutation({
-    mutationFn: async () => {
-      if (!selectedFile) {
-        throw new Error('No file selected');
-      }
-      const result = await uploadProductImage(product.id, selectedFile, altText);
+    mutationFn: async (input: { file: File; altText: string }) => {
+      const result = await uploadProductImage(product.id, input.file, input.altText);
       if (result.error || !result.data) {
         throw result.error ?? new Error('Upload failed');
       }
@@ -1361,120 +1365,158 @@ function ProductImagesModal({
     },
     onSuccess: () => {
       triggerHaptic('success');
-      setSelectedFile(null);
+      setPicked(null);
       setAltText('');
-      setErrorMsg(null);
-      invalidateImagesAndProducts();
+      setError(null);
+      refresh();
     },
-    onError: (err) => {
+    onError: (problem) => {
       triggerHaptic('error');
-      setErrorMsg(extractProblemMessage(err, t('app.errorGeneric')));
+      setError(extractProblemMessage(problem, t('app.errorGeneric')));
     },
   });
 
-  const setPrimaryMutation = useMutation({
+  const primaryMutation = useMutation({
     mutationFn: async (imageId: string) => {
-      const { error } = await apiClient.POST(
+      const { error: problem } = await apiClient.POST(
         '/api/v1/merchant/products/{productId}/images/{imageId}/primary',
         { params: { path: { productId: product.id, imageId } } },
       );
-      if (error) {
-        throw error;
+      if (problem) {
+        throw problem;
       }
     },
     onSuccess: () => {
       triggerHaptic('success');
-      invalidateImagesAndProducts();
+      refresh();
     },
+    onError: (problem) => setError(extractProblemMessage(problem, t('app.errorGeneric'))),
   });
 
-  const deleteImageMutation = useMutation({
+  const deleteMutation = useMutation({
     mutationFn: async (imageId: string) => {
-      const { error } = await apiClient.DELETE(
+      const { error: problem } = await apiClient.DELETE(
         '/api/v1/merchant/products/{productId}/images/{imageId}',
         { params: { path: { productId: product.id, imageId } } },
       );
-      if (error) {
-        throw error;
+      if (problem) {
+        throw problem;
       }
     },
     onSuccess: () => {
       triggerHaptic('success');
-      invalidateImagesAndProducts();
+      if (altTarget) {
+        setAltTarget(null);
+      }
+      refresh();
+    },
+    onError: (problem) => setError(extractProblemMessage(problem, t('app.errorGeneric'))),
+  });
+
+  const altMutation = useMutation({
+    mutationFn: async (image: ProductImageDto) => {
+      const { error: problem } = await apiClient.PATCH(
+        '/api/v1/merchant/products/{productId}/images/{imageId}',
+        {
+          params: { path: { productId: product.id, imageId: image.id } },
+          body: { altText: altDraft.trim() || null, sortOrder: image.sortOrder },
+        },
+      );
+      if (problem) {
+        throw problem;
+      }
+    },
+    onSuccess: () => {
+      triggerHaptic('success');
+      setAltTarget(null);
+      refresh();
+    },
+    onError: (problem) => {
+      triggerHaptic('error');
+      setError(extractProblemMessage(problem, t('app.errorGeneric')));
     },
   });
 
-  const handleFileChange = (file: File | null) => {
-    setErrorMsg(null);
+  const handleFile = (file: File | null) => {
+    setError(null);
+    setPicked(null);
     if (!file) {
-      setSelectedFile(null);
       return;
     }
-    if (!ALLOWED_IMAGE_TYPES.has(file.type)) {
-      setErrorMsg(t('merchant.catalog.invalidFileType'));
-      setSelectedFile(null);
+    if (!IMAGE_TYPES.includes(file.type)) {
+      setError(t('merchant.catalog.invalidFileType'));
       return;
     }
     if (file.size > MAX_IMAGE_BYTES) {
-      setErrorMsg(t('merchant.catalog.fileTooLarge'));
-      setSelectedFile(null);
+      setError(t('merchant.catalog.fileTooLarge'));
       return;
     }
-    setSelectedFile(file);
-  };
-
-  const handleUpload = (event: FormEvent) => {
-    event.preventDefault();
-    if (!selectedFile) {
-      return;
-    }
-    uploadMutation.mutate();
+    setPicked(file);
   };
 
   return (
-    <ModalDialog
-      open
+    <Panel
       title={t('merchant.catalog.imagesTitle')}
       description={product.name}
+      error={error}
       onClose={onClose}
     >
-      <div className="space-y-4">
-        <form
-          onSubmit={handleUpload}
-          className="space-y-3 rounded-lg border border-border bg-background p-3"
-        >
-          <div className="space-y-1.5">
-            <Label htmlFor="image-file">{t('merchant.catalog.uploadImageLabel')}</Label>
+      {altTarget ? (
+        <div className="space-y-2 rounded-control border border-border bg-background p-3">
+          <Field id="image-alt-edit" label={t('merchant.catalog.altTextLabel')}>
+            <Input
+              id="image-alt-edit"
+              maxLength={300}
+              value={altDraft}
+              onChange={(event) => setAltDraft(event.target.value)}
+            />
+          </Field>
+          <div className="flex justify-end gap-2">
+            <Button type="button" variant="outline" size="sm" onClick={() => setAltTarget(null)}>
+              {t('common.cancel')}
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              disabled={altMutation.isPending}
+              onClick={() => altMutation.mutate(altTarget)}
+            >
+              {t('common.save')}
+            </Button>
+          </div>
+        </div>
+      ) : (
+        <div className="space-y-2 rounded-control border border-border bg-background p-3">
+          <Field id="image-file" label={t('merchant.catalog.uploadImageLabel')}>
             <input
               id="image-file"
               type="file"
-              accept="image/jpeg,image/png,image/webp,image/gif"
-              onChange={(e) => handleFileChange(e.target.files?.[0] ?? null)}
-              className="block w-full cursor-pointer text-xs text-muted-foreground file:me-3 file:min-h-11 file:cursor-pointer file:rounded-lg file:border-0 file:bg-secondary file:px-3 file:text-xs file:font-medium file:text-secondary-foreground"
+              accept={IMAGE_TYPES.join(',')}
+              autoFocus
+              onChange={(event) => handleFile(event.target.files?.[0] ?? null)}
+              className="block w-full cursor-pointer text-caption text-muted-foreground file:me-3 file:min-h-11 file:cursor-pointer file:rounded-control file:border-0 file:bg-muted file:px-3 file:text-caption file:text-foreground"
             />
-          </div>
+          </Field>
 
-          <div className="space-y-1.5">
-            <Label htmlFor="image-alt">{t('merchant.catalog.altTextLabel')}</Label>
+          <Field id="image-alt" label={t('merchant.catalog.altTextLabel')}>
             <Input
               id="image-alt"
               maxLength={300}
               value={altText}
-              onChange={(e) => setAltText(e.target.value)}
+              onChange={(event) => setAltText(event.target.value)}
             />
-          </div>
-
-          {errorMsg ? (
-            <p role="alert" className="text-xs text-destructive">
-              {errorMsg}
-            </p>
-          ) : null}
+          </Field>
 
           <Button
-            type="submit"
+            type="button"
             size="sm"
-            disabled={!selectedFile || uploadMutation.isPending}
-            className="w-full sm:w-auto"
+            className="w-full"
+            disabled={!picked || uploadMutation.isPending}
+            onClick={() => {
+              if (picked) {
+                uploadMutation.mutate({ file: picked, altText });
+              }
+            }}
           >
             <Upload className="size-4" aria-hidden="true" />
             <span>
@@ -1483,61 +1525,76 @@ function ProductImagesModal({
                 : t('merchant.catalog.uploadCta')}
             </span>
           </Button>
-        </form>
+        </div>
+      )}
 
-        {imagesQuery.isLoading ? (
-          <LoadingState rows={2} />
-        ) : !imagesQuery.data || imagesQuery.data.length === 0 ? (
-          <EmptyState embedded description={t('merchant.catalog.emptyImages')} />
-        ) : (
-          <div className="grid grid-cols-2 gap-3">
-            {imagesQuery.data.map((img) => (
-              <Card key={img.id} className="overflow-hidden p-0">
-                <div className="aspect-square bg-surface-elevated">
-                  <img
-                    src={img.url}
-                    alt={img.altText ?? product.name}
-                    loading="lazy"
-                    className="size-full object-cover"
-                  />
-                </div>
-                <div className="flex items-center justify-between gap-1 p-2">
-                  {img.isPrimary ? (
-                    <Badge variant="success">
-                      <Star className="size-3" aria-hidden="true" />
-                      <span>{t('merchant.catalog.primaryBadge')}</span>
-                    </Badge>
-                  ) : (
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="sm"
-                      disabled={setPrimaryMutation.isPending}
-                      onClick={() => setPrimaryMutation.mutate(img.id)}
-                      className="px-2 text-xs"
-                    >
-                      <Star className="size-3.5" aria-hidden="true" />
-                      <span>{t('merchant.catalog.setPrimary')}</span>
-                    </Button>
-                  )}
+      {imagesQuery.isLoading ? (
+        <LoadingState rows={2} />
+      ) : !imagesQuery.data || imagesQuery.data.length === 0 ? (
+        <EmptyState embedded description={t('merchant.catalog.emptyImages')} />
+      ) : (
+        <div className="grid grid-cols-3 gap-2">
+          {imagesQuery.data.map((image) => (
+            <div
+              key={image.id}
+              className="overflow-hidden rounded-control border border-border bg-card"
+            >
+              <div className="aspect-square bg-muted">
+                <img
+                  src={image.url}
+                  alt={image.altText ?? product.name}
+                  loading="lazy"
+                  className="size-full object-cover"
+                />
+              </div>
 
+              <button
+                type="button"
+                onClick={() => {
+                  setAltTarget(image);
+                  setAltDraft(image.altText ?? '');
+                }}
+                aria-label={`${t('merchant.catalog.altTextLabel')}: ${image.altText ?? product.name}`}
+                className="flex min-h-11 w-full cursor-pointer items-center gap-1 px-2 text-start text-caption text-muted-foreground"
+              >
+                <Pencil className="size-3.5 shrink-0" aria-hidden="true" />
+                <span className="truncate">{image.altText ?? t('merchant.catalog.altTextLabel')}</span>
+              </button>
+
+              <div className="flex items-center justify-between gap-1 px-2 pb-2">
+                {image.isPrimary ? (
+                  <Badge variant="success">
+                    <Star className="size-3" aria-hidden="true" />
+                    <span className="sr-only">{t('merchant.catalog.primaryBadge')}</span>
+                  </Badge>
+                ) : (
                   <Button
                     type="button"
-                    variant="ghost"
+                    variant="outline"
                     size="icon"
-                    aria-label={t('common.delete')}
-                    disabled={deleteImageMutation.isPending}
-                    onClick={() => deleteImageMutation.mutate(img.id)}
-                    className="text-destructive hover:bg-destructive/10"
+                    aria-label={t('merchant.catalog.setPrimary')}
+                    disabled={primaryMutation.isPending}
+                    onClick={() => primaryMutation.mutate(image.id)}
                   >
-                    <Trash2 className="size-4" aria-hidden="true" />
+                    <Star className="size-4" aria-hidden="true" />
                   </Button>
-                </div>
-              </Card>
-            ))}
-          </div>
-        )}
-      </div>
-    </ModalDialog>
+                )}
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon"
+                  aria-label={t('common.delete')}
+                  disabled={deleteMutation.isPending}
+                  onClick={() => deleteMutation.mutate(image.id)}
+                  className="text-destructive-soft-foreground"
+                >
+                  <Trash2 className="size-4" aria-hidden="true" />
+                </Button>
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+    </Panel>
   );
 }

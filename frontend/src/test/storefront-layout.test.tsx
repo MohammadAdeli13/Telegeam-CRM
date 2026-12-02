@@ -18,7 +18,7 @@ import { setAppLanguage } from '@/shared/lib/i18n';
  *
  * Two assertions changed with the Chunk 2 rebuild, both documented in the PR:
  *  1. the brand name uses the DESIGN_SPEC §3 role `text-card-title` instead of the
- *     legacy `.type-display` class (`header.className` still carries `safe-top`
+ *     retired v0.2.5 display class (`header.className` still carries `safe-top`
  *     and `sticky`);
  *  2. the theme/language controls moved into the menu overlay (one row, never a
  *     second toolbar), so the test opens the menu first.

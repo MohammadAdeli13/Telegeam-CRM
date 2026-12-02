@@ -406,3 +406,61 @@ pnpm --dir frontend build          # must print the five §3.6 rows and stay ins
 | C4-C3 | Six files belong to Chunk 5 and must not be edited: `MerchantProductsPage`, `MerchantSettingsPage`, `CurrencyChangeWizard`, `ShippingMethodModal`, `category-slug.ts`, `currency-wizard-rules.ts` | `frontend` |
 | C4-C4 | No fake data, no fake client-side pagination/search/counts; the five data-less dashboard blocks, orders search, Export and New Order stay **not built** | `frontend`, `qasec` |
 | C4-C5 | No `role="alert"` for derived conditions, no new `aria-live`; the six count queries are the only extra-request pattern allowed (cached, `pageSize=1`) | `frontend` |
+
+---
+
+# Chunk 5 — Merchant products + settings, legacy CSS deletion
+
+- **Design input:** `docs/requests/chunk5-merchant-products-settings.md`, `docs/decisions/adr-chunk5-merchant-products-settings.md`, `docs/ui-reference/EXECUTION_PLAN.md` §Chunk 5
+- **Branch:** `feat/ui-chunk5-merchant-products-settings` (cut from `main` @ `50c0ed0`; no push until Gate 5)
+- **Rule:** Gate 1 = the ratified ADR + request above (no `architect` run). One or two implementation waves, targeted
+tests in-loop, one combined gate at the end, owner approval before `devops` ships.
+
+## Wave C5-A — Settings rebuild + CSS close-out (`frontend`)
+
+| Id | Task | Path | Δ cap (gzip) | Status |
+|---|---|---|---|---|
+| C5-1 | Rebuild `/merchant/settings` on §6.7 form cards: profile (`#settings-shop-name`, slug read-only), storefront-link card, branding (logo / default product image), currency read-only + sheet CTA, checkout settings, shipping list, shop-info key-value editor; one sheet shell for shipping edit; destructive delete via `ConfirmDialog`; `merchant-state.ts` codec unchanged | `frontend/src/features/merchant/MerchantSettingsPage.tsx`, `ShippingMethodModal.tsx` | **+0** (target −200) | ☐ |
+| C5-2 | Currency wizard rebuilt on `BottomSheet` with preview → confirm → irreversible ack; payloads and rules untouched | `CurrencyChangeWizard.tsx`, `currency-wizard-rules.ts` | inside C5-1 | ☐ |
+| C5-3 | L4 bridge: delete legacy `:root`/`.dark`/`@theme inline`/`.type-*` from `index.css`; port the eight names as `var(<DESIGN_SPEC token>)` aliases **plus** their `@theme` mappings **plus** `.type-*` with legacy metrics into `tokens.css` (ADR §4.4/§5.3 — aliases are a bridge, not the destination); zero new hex | `frontend/src/index.css`, `frontend/src/styles/tokens.css` | CSS ≤ 8,704 (bridge lands ≈ 8,951) | ☐ |
+| C5-4 | Re-point `test/typography.test.ts` at `styles/tokens.css`; extend `tokens-v2.test.ts` with the alias table; new `test/design-token-aliases.test.ts`, `test/css-layer-cleanup.test.ts` | tests | — | ☐ |
+| C5-5 | Wave gate: combined `typecheck && lint && tokens:check && test && build && bundle:check`; record per-surface + ceilings; `total ≤ 290,900 B` | `STATUS.md` | — | ☐ |
+
+## Wave C5-B — Products rebuild + gates (`frontend`, then `default`)
+
+| Id | Task | Path | Δ cap (gzip) | Status |
+|---|---|---|---|---|
+| C5-6 | Products list rebuilt: tabs (Products/Categories, counts), `input[type="search"]`, `Card > ul.divide-y > li` rows with 40×40 thumbnail, price/stock `tabular-nums`, action set (Edit / Images / Stock / Copy+Share / Delete) with `shrink-0` 44 px controls | `MerchantProductsPage.tsx` | **+600** (target −300) | ☐ |
+| C5-7 | L2 one `MerchantFormSheet` + local `Field`: add/edit product (**`#product-name` contract id**), category create/rename (slug via `category-slug.ts`, unchanged retry rules), stock adjust, image manager (3-up tiles, set-primary, delete, upload). If the shared shell costs more than it saves, keep the smaller local implementation and record it | `MerchantProductsPage.tsx` | inside C5-6 | ☐ |
+| C5-8 | `STRICT_DIRS` → four folders (`src/components/ui`, `src/app`, `src/features`, `src/shared`); remove the per-file merchant + `shared/ui` entries; update `check-design-tokens.test.mjs` (named companion edit) | `frontend/scripts/check-design-tokens.mjs` (+ test) | — | ☐ |
+| C5-8b | **L4 final (named scope exception):** class-token-only sweep of the 14 residual files (135 occurrences, mapping in ADR §4.2 L4), then delete the bridge from `tokens.css` once `grep` proves nothing references it; then free the last 14–60 B from the rebuilt pages' utilities | 14 named files + `tokens.css` | CSS ≤ 8,704 (floor 8,718 measured) | ☐ |
+| C5-9 | Four audit fixtures (`merchant-products`, `merchant-product-create`, `merchant-product-edit`, `merchant-settings`) — frozen DTO fields only, data-URI images, `interact` for both product sheets | `frontend/scripts/audit-fixtures/*.json`, `test/audit-fixtures.test.ts` | — | ☐ |
+| C5-10 | `CSS_MAX` 9,728 → **8,704** + `DESIGN_SPEC.md` §7 revert 9.5 → 8.5 kB with the migration note removed (`default` applies the spec line in the same commit) | `check-bundle-budget.mjs`, `design-spec` | — | ☐ |
+| C5-11 | Extend `test/category-form.test.tsx`; keep `currency-sheet`/`currency-wizard`/`category-slug`/`product-share-links` green; retire `test/tokens.test.ts` with the assertion list | tests | — | ☐ |
+
+## Wave C5-C — Verification, visuals, delivery (`default` → `qasec` → owner → `devops`)
+
+| Id | Task | Owner | Status |
+|---|---|---|---|
+| C5-12 | One combined gate command on the final tree + `ui:audit` 4 modes × 4 screens on a fresh `build` + `preview` (127.0.0.1:4173, `--strictPort`) | `default` | ☐ |
+| C5-13 | Diff review, C5-A1…A12, a11y/security, retired-assertion audit, contact sheets (`web-design-guidelines` + vision); no typecheck/lint/test/build re-run | `qasec` | ☐ |
+| C5-14 | Gate report + four contact sheets to the owner; **no commit/push/PR before approval** | `default` → owner | ☐ |
+| C5-15 | Scoped commit, push, PR to `main` (no merge); PR body: measured budget table, CSS flip, STRICT_DIRS collapse, retired assertions, D-C5-1…D-C5-6, the two untouched polish notes | `devops` | ☐ |
+
+## Chunk 5 status ledger (append one row per wave, do not rewrite)
+
+| Wave | Owner | Gate result | total JS / entry / CSS gzip | Date (UTC) | Note |
+|---|---|---|---|---|---|
+| C5-A | `frontend` | PASS (combined gate exit 0, 533 tests, 4/4 modes) | 290,882 / 123,804 / 8,964 | 2026-12-02 | settings 9,641 B → +318 over its surface cap, covered by aggregate slack (ratified) |
+| C5-B | `frontend` | PASS (combined gate exit 0, 551 tests, 20/20 mode runs) | 291,014 / 123,787 / 8,645 | 2026-12-02 | sweep + bridge deletion; `CSS_MAX` flipped to 8,704 (59 B headroom); D-C5-7 radius remnant kept at 0 byte cost |
+| C5-C | `default` / `qasec` / `devops` | qasec review in flight | 291,014 / 123,787 / 8,645 | 2026-12-02 | owner approval required before `devops` ships |
+
+## Chunk 5 carried-forward constraints
+
+| Id | Constraint | Owner |
+|---|---|---|
+| C5-C1 | No new dependency, no new Radix primitive, no new library export (`useQueries` specifically banned here), no new `design-tokens-allow`, no raw colour, no physical directional class, no `100vh`, no arbitrary z-index | `frontend`, verified by `qasec` |
+| C5-C2 | No backend change, no `contracts/openapi.json` / `api.d.ts` churn, no `shared/api/*` diff, no `router.tsx`/`MerchantLayout.tsx`/`ui-visual-audit.mjs` diff | `devops` review |
+| C5-C3 | Chunk 1–4 files are not edited. The three deferred polish items (D-C5-1/2/3) stay untouched in this chunk | `frontend` |
+| C5-C4 | Total JS spend ≤ +600 B; `ENTRY_MAX`/`TOTAL_JS_MAX` untouched; `CSS_MAX` flips to 8,704 only with the ≤ 8,704 proof | `frontend`, `default` |
+| C5-C5 | Every retired or retargeted assertion is named with its reason in `STATUS.md` and the PR body | `frontend`, `qasec` |

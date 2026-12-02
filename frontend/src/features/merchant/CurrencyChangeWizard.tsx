@@ -231,7 +231,7 @@ export function CurrencyChangeWizard({
     return (
       <div
         role="alert"
-        className="flex items-start gap-2 rounded-lg border border-warning/40 bg-warning/10 px-3 py-3 text-xs text-warning"
+        className="flex items-start gap-2 rounded-lg border border-warning-foreground/40 bg-warning-soft px-3 py-3 text-xs text-warning-foreground"
       >
         <ShieldAlert className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
         <span>{t('merchant.currencyWizard.forbiddenRole')}</span>
@@ -247,7 +247,7 @@ export function CurrencyChangeWizard({
       {applied ? (
         <div
           role="status"
-          className="space-y-1.5 rounded-lg border border-success/40 bg-success/10 px-3 py-2.5 text-xs text-success"
+          className="space-y-1.5 rounded-lg border border-success-foreground/40 bg-success-soft px-3 py-2.5 text-xs text-success-foreground"
         >
           <p className="flex items-center gap-1.5 font-semibold">
             <Check className="size-4 shrink-0" aria-hidden="true" />
@@ -364,7 +364,7 @@ export function CurrencyChangeWizard({
               ) : null}
 
               {mode === 'KeepRawNumbers' ? (
-                <div className="space-y-1.5 rounded-lg border border-warning/40 bg-warning/10 p-3">
+                <div className="space-y-1.5 rounded-lg border border-warning-foreground/40 bg-warning-soft p-3">
                   <label
                     htmlFor="currency-wizard-ack"
                     className="flex min-h-11 cursor-pointer items-center gap-2 text-xs font-medium text-foreground"
@@ -484,7 +484,7 @@ export function CurrencyChangeWizard({
             </div>
           ) : null}
 
-          <div className="flex items-start gap-2 rounded-lg border border-warning/40 bg-warning/10 px-3 py-2 text-xs text-warning">
+          <div className="flex items-start gap-2 rounded-lg border border-warning-foreground/40 bg-warning-soft px-3 py-2 text-xs text-warning-foreground">
             <AlertTriangle className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
             <div className="space-y-0.5">
               <p className="font-semibold">{t('merchant.currencyWizard.warningsTitle')}</p>
@@ -498,7 +498,7 @@ export function CurrencyChangeWizard({
           </div>
 
           {requiresAck ? (
-            <div className="space-y-1.5 rounded-lg border border-warning/40 bg-warning/10 p-3">
+            <div className="space-y-1.5 rounded-lg border border-warning-foreground/40 bg-warning-soft p-3">
               <label
                 htmlFor="currency-wizard-ack-confirm"
                 className="flex min-h-11 cursor-pointer items-center gap-2 text-xs font-medium text-foreground"

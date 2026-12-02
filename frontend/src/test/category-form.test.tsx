@@ -306,3 +306,207 @@ describe('category dialog without a visible slug (UX-02)', () => {
     expect(window.localStorage.length).toBe(0);
   });
 });
+
+/**
+ * C5-6/C5-7 — the product surfaces rebuilt on one form sheet.
+ *
+ * `#product-name` is a contract id (the create/edit audit fixtures depend on it),
+ * the create body carries `stock` while the edit body must not (`UpdateProductRequest`
+ * has no stock field), and the stock/images sheets keep their original payloads.
+ */
+describe('product dialogs (C5-6/C5-7)', () => {
+  beforeEach(() => {
+    setAppLanguage('en');
+    mockRoutes['/api/v1/merchant/categories'] = {
+      items: [category],
+      page: 1,
+      pageSize: 100,
+      total: 1,
+    };
+    mockRoutes['/api/v1/merchant/products'] = {
+      items: [product],
+      page: 1,
+      pageSize: 20,
+      total: 1,
+    };
+    mockRoutes['/api/v1/merchant/products/{productId}/images'] = [
+      {
+        id: '00000000-0000-4000-8000-000000000031',
+        productId: product.id,
+        storagePath: 'products/mug/front.png',
+        url: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a8XQAAAAASUVORK5CYII=',
+        altText: 'Mug front',
+        sortOrder: 0,
+        isPrimary: true,
+      },
+      {
+        id: '00000000-0000-4000-8000-000000000032',
+        productId: product.id,
+        storagePath: 'products/mug/side.png',
+        url: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a8XQAAAAASUVORK5CYII=',
+        altText: null,
+        sortOrder: 1,
+        isPrimary: false,
+      },
+    ];
+    window.Telegram = { WebApp: { initData: 'query_id=AAH&hash=deadbeef', HapticFeedback: haptic } };
+    seedMerchantSession();
+    postMock.mockReset();
+    patchMock.mockReset();
+    haptic.notificationOccurred.mockReset();
+    postMock.mockResolvedValue({ data: product, response: new Response() } as never);
+    patchMock.mockResolvedValue({ data: product, response: new Response() } as never);
+  });
+
+  afterEach(() => {
+    delete window.Telegram;
+    clearSession();
+  });
+
+  it('creates a product through #product-name and sends stock', async () => {
+    const user = userEvent.setup();
+    renderProducts();
+
+    await user.click(await screen.findByRole('button', { name: 'New product' }));
+
+    // Contract id: the audit fixtures click the row action and wait for this node.
+    const nameInput = document.getElementById('product-name');
+    expect(nameInput).not.toBeNull();
+    expect(screen.getByLabelText('Name (Persian)')).toBe(nameInput);
+    expect(document.querySelector('label[for="product-name"]')).not.toBeNull();
+
+    await user.type(screen.getByLabelText('Name (Persian)'), 'Copper pot');
+    await user.type(screen.getByLabelText(/^Price/), '120000');
+    const stockInput = screen.getByLabelText('Stock', { selector: 'input' });
+    await user.clear(stockInput);
+    await user.type(stockInput, '9');
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+
+    await waitFor(() => expect(postMock).toHaveBeenCalledTimes(1));
+    expect(capturedBody(postMock.mock.calls[0])).toMatchObject({
+      categoryId: CATEGORY_ID,
+      name: 'Copper pot',
+      nameEn: null,
+      description: null,
+      price: 120000,
+      stock: 9,
+      isActive: true,
+    });
+    expect(patchMock).not.toHaveBeenCalled();
+  });
+
+  it('prefills #product-name on edit and never sends stock on PATCH', async () => {
+    const user = userEvent.setup();
+    renderProducts();
+
+    await user.click(await screen.findByRole('button', { name: 'Edit product' }));
+
+    const nameInput = screen.getByLabelText('Name (Persian)');
+    expect(nameInput.id).toBe('product-name');
+    expect(nameInput).toHaveValue(product.name);
+    // `UpdateProductRequest` has no stock field: the edit sheet never offers one.
+    expect(screen.queryByLabelText('Stock', { selector: 'input' })).toBeNull();
+
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+
+    await waitFor(() => expect(patchMock).toHaveBeenCalledTimes(1));
+    const body = capturedBody(patchMock.mock.calls[0]);
+    expect(body).not.toHaveProperty('stock');
+    expect(body).toMatchObject({
+      categoryId: CATEGORY_ID,
+      name: product.name,
+      price: 250000,
+      isActive: true,
+    });
+    expect(postMock).not.toHaveBeenCalled();
+  });
+
+  it('keeps name (en) and description behind the collapsed disclosure but submits them', async () => {
+    const user = userEvent.setup();
+    renderProducts();
+
+    await user.click(await screen.findByRole('button', { name: 'New product' }));
+
+    const toggle = screen.getByRole('button', { name: 'Advanced settings' });
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.getByLabelText('Name (English - optional)')).not.toBeVisible();
+    expect(screen.getByLabelText('Description')).not.toBeVisible();
+
+    await user.type(screen.getByLabelText('Name (Persian)'), 'Copper pot');
+    await user.type(screen.getByLabelText(/^Price/), '120000');
+
+    await user.click(toggle);
+    expect(toggle).toHaveAttribute('aria-expanded', 'true');
+    await user.type(screen.getByLabelText('Name (English - optional)'), 'Copper pot');
+    await user.type(screen.getByLabelText('Description'), 'Hand hammered');
+
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+
+    await waitFor(() => expect(postMock).toHaveBeenCalledTimes(1));
+    expect(capturedBody(postMock.mock.calls[0])).toMatchObject({
+      nameEn: 'Copper pot',
+      description: 'Hand hammered',
+    });
+  });
+
+  it('posts the stock adjustment body unchanged and localizes insufficient_stock', async () => {
+    const user = userEvent.setup();
+    postMock.mockReset();
+    postMock.mockResolvedValue({
+      error: { code: 'insufficient_stock', status: 409 },
+      response: new Response(),
+    } as never);
+    renderProducts();
+
+    await user.click(await screen.findByRole('button', { name: 'Stock' }));
+
+    const delta = screen.getByLabelText(/^Delta/);
+    await user.clear(delta);
+    await user.type(delta, '-3');
+    await user.type(screen.getByLabelText('Reason (optional)'), 'damaged');
+    await user.click(screen.getByRole('button', { name: 'Apply adjustment' }));
+
+    await waitFor(() => expect(postMock).toHaveBeenCalledTimes(1));
+    expect(postMock.mock.calls[0]?.[0]).toBe('/api/v1/merchant/products/{id}/stock-adjust');
+    expect(capturedBody(postMock.mock.calls[0])).toEqual({ delta: -3, reason: 'damaged' });
+
+    // The mapped copy, never the raw server sentence; the sheet stays open to retry.
+    expect(await screen.findByText('Stock cannot go below zero.')).toBeInTheDocument();
+  });
+
+  it('manages images 3-up, sets a primary and PATCHes alt text', async () => {
+    const user = userEvent.setup();
+    renderProducts();
+
+    await user.click(await screen.findByRole('button', { name: 'Images' }));
+
+    expect(await screen.findByAltText('Mug front')).toBeInTheDocument();
+    // 3-up tile grid (`grid-cols-3`, DESIGN_SPEC §6.7 / C5-A7).
+    const dialog = screen.getByRole('dialog');
+    expect(dialog.querySelectorAll('.grid-cols-3 img')).toHaveLength(2);
+
+    await user.click(screen.getByRole('button', { name: 'Set primary' }));
+    await waitFor(() =>
+      expect(postMock.mock.calls.map((call) => call[0])).toContain(
+        '/api/v1/merchant/products/{productId}/images/{imageId}/primary',
+      ),
+    );
+
+    const altButtons = screen.getAllByRole('button', { name: /^Short image description/ });
+    await user.click(altButtons[1] as HTMLElement);
+
+    const altInput = document.getElementById('image-alt-edit');
+    expect(altInput).not.toBeNull();
+    await user.type(altInput as HTMLElement, 'Mug side');
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+
+    await waitFor(() => expect(patchMock).toHaveBeenCalled());
+    expect(patchMock.mock.calls.map((call) => call[0])).toContain(
+      '/api/v1/merchant/products/{productId}/images/{imageId}',
+    );
+    expect(patchMock.mock.calls.map((call) => capturedBody(call))).toContainEqual({
+      altText: 'Mug side',
+      sortOrder: 1,
+    });
+  });
+});

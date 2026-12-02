@@ -8,7 +8,7 @@
  *
  *   ENTRY_MAX    128,000 B   (125 kB)  — the entry chunk referenced by index.html
  *   TOTAL_JS_MAX 291,840 B   (285 kB)  — every emitted .js, entry included
- *   CSS_MAX       9,728 B   (9.5 kB)  — migration ceiling; Chunk 5 flips it to 8,704 B
+ *   CSS_MAX        8,704 B     (8.5 kB)  — post-cleanup ceiling (Chunk 5, C5-10)
  *
  * Usage: node scripts/check-bundle-budget.mjs [--dist <dir>]
  * Exit: 0 = under budget, 1 = over budget, 2 = harness error (dist missing, bad args).
@@ -22,8 +22,9 @@ import { fileURLToPath } from 'node:url';
 
 export const ENTRY_MAX = 128000;
 export const TOTAL_JS_MAX = 291840;
-/** DESIGN_SPEC §7 migration ceiling. Chunk 5 (legacy CSS deleted) must set this to 8704. */
-export const CSS_MAX = 9728;
+/** DESIGN_SPEC §7 8.5 kB CSS ceiling. Chunk 5 (C5-10) flipped this from the 9,728 B
+ *  migration ceiling in the commit that measured the legacy CSS deleted (8,645 B). */
+export const CSS_MAX = 8704;
 
 const DEFAULT_DIST = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', 'dist');
 

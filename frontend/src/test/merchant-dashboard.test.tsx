@@ -232,7 +232,7 @@ describe('MerchantDashboardPage (v0.2.5 Wave 3B)', () => {
     shareMock.mockReset();
   });
 
-  it('renders the KPI numbers from the payload in the display step', async () => {
+  it('renders the KPI numbers from the payload in the page-title step', async () => {
     mockApi();
     renderDashboard();
 
@@ -240,10 +240,10 @@ describe('MerchantDashboardPage (v0.2.5 Wave 3B)', () => {
     await screen.findByText(formatNumber(12, 'fa'));
     expect(ordersCard).toHaveTextContent(formatNumber(12, 'fa'));
 
-    const ordersValue = ordersCard.querySelector('.type-display');
+    const ordersValue = ordersCard.querySelector('.text-page-title');
     expect(ordersValue).not.toBeNull();
     expect(ordersValue?.className).toContain('tabular-nums');
-    expect(ordersCard.querySelector('.type-caption')).toHaveTextContent('کل سفارش‌ها');
+    expect(ordersCard.querySelector('.text-caption')).toHaveTextContent('کل سفارش‌ها');
 
     const pendingCard = screen.getByRole('link', { name: /سفارش‌های در انتظار/ });
     expect(pendingCard).toHaveTextContent(formatNumber(5, 'fa'));
@@ -387,7 +387,7 @@ describe('MerchantDashboardPage (v0.2.5 Wave 3B)', () => {
 
     // KPI figures (tier-1 #3): tabular-nums + text-primary on all four tiles.
     for (const name of [/کل سفارش‌ها/, /سفارش‌های در انتظار/, /محصولات/, /مشتریان/]) {
-      const figure = screen.getByRole('link', { name }).querySelector('.type-display');
+      const figure = screen.getByRole('link', { name }).querySelector('.text-page-title');
       expect(figure).not.toBeNull();
       expect(figure?.className).toContain('tabular-nums');
       expect(figure?.className).toContain('text-primary');
@@ -410,7 +410,10 @@ describe('MerchantDashboardPage (v0.2.5 Wave 3B)', () => {
     // 4 urgent rows + 3 recent rows = 7; the floor only guards against a dropped block.
     expect(rowLinks.length).toBeGreaterThanOrEqual(5);
     for (const row of rowLinks) {
-      const caption = row.querySelector('span.type-caption');
+      // The status Badge is also a `text-caption` span now that the sweep landed, so
+      // pick the money/date line structurally (`block truncate`) rather than by the
+      // class under test — selecting on `tabular-nums` would assert nothing.
+      const caption = row.querySelector('span.text-caption.block');
       expect(caption).not.toBeNull();
       expect(caption?.className).toContain('tabular-nums');
     }

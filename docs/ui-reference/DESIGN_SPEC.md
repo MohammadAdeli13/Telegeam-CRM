@@ -144,4 +144,4 @@ Always build from `frontend/src/components/ui/` primitives (`Button`, `Input`, `
 ## 7. Motion & Performance Budget
 
 - **Animations:** Animate ONLY `transform` and `opacity` (`150ms` press/hover, `250ms` sheet/accordion). Respect `prefers-reduced-motion: reduce`. Active press feedback: `active:scale-[0.98] transition-transform duration-150`.
-- **Bundle Budget (Hard Gate):** Total JS <= `285 kB` gzip, Entry JS <= `125 kB` gzip, CSS <= `9.5 kB` gzip (tree-shake `lucide-react` and Radix primitives; never import entire icon packs). **Migration note:** the `9.5 kB` CSS ceiling is temporary, raised only because the legacy v0.2.5 stylesheet still ships alongside the new token layer; it MUST revert to `8.5 kB` at the end of the UI rebuild, once the old CSS is deleted. JS limits are unchanged.
+- **Bundle Budget (Hard Gate):** Total JS <= `285 kB` gzip, Entry JS <= `125 kB` gzip, CSS <= `8.5 kB` gzip (tree-shake `lucide-react` and Radix primitives; never import entire icon packs). The temporary migration ceiling is retired: the legacy v0.2.5 stylesheet is deleted and `tokens.css` is the only stylesheet that declares design tokens (Chunk 5). JS limits are unchanged.

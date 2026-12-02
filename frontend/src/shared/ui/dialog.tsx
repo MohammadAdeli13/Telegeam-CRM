@@ -45,7 +45,7 @@ export function ModalDialog({
     >
       <div
         className={cn(
-          'safe-bottom max-h-[90dvh] w-full overflow-y-auto rounded-t-2xl border border-border bg-surface p-4 pb-6 text-foreground shadow-xl sm:max-w-lg sm:rounded-2xl sm:p-5',
+          'safe-bottom max-h-[90dvh] w-full overflow-y-auto rounded-t-2xl border border-border bg-card p-4 pb-6 text-foreground shadow-xl sm:max-w-lg sm:rounded-2xl sm:p-5',
           className,
         )}
       >
