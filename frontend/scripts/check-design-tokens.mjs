@@ -25,8 +25,10 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 
 /**
  * Paths where a colour hit is an ERROR (exit 1). Folder entries only where every
- * file inside is migrated; `src/shared/ui` stays file-precise because the
- * remaining 11 files belong to Chunks 2-3 (EXECUTION_PLAN §5-c).
+ * file inside is migrated. `src/features/storefront` and `src/shared/ui` became
+ * folder-strict in Chunk 3 (EXECUTION_PLAN §Chunk 3(c)): the cart, checkout and
+ * order routes plus the primitives they use are the last files in either folder
+ * that carried a raw colour, so the per-file allow-list is gone.
  */
 export const STRICT_DIRS = [
   'src/components/ui', // baseline from step 3
@@ -34,33 +36,10 @@ export const STRICT_DIRS = [
   'src/features/auth', // fully migrated in Chunk 1 (4 files)
   'src/shared/lib', // ThemeProvider/i18n/telegram/format — no colour literals allowed
   'src/shared/api', // client/session/uploads
-  'src/shared/ui/badge.tsx',
-  'src/shared/ui/button.tsx',
-  'src/shared/ui/card.tsx',
-  'src/shared/ui/dialog.tsx',
-  'src/shared/ui/input.tsx',
-  'src/shared/ui/label.tsx',
-  'src/shared/ui/overlay-behaviour.ts',
-  'src/shared/ui/select.tsx',
-  'src/shared/ui/skeleton.tsx',
-  'src/shared/ui/state-views.tsx',
-  'src/shared/ui/toolbar-controls.tsx',
-  // Chunk 2 — storefront shell, catalog/PDP and the five shared primitives whose
-  // first visual use is here (EXECUTION_PLAN §Chunk 2(c), 12 file entries, no
-  // folder entry: `src/features/storefront` and `src/shared/ui` still hold
-  // Chunk 3-5 files).
-  'src/features/storefront/StorefrontLayout.tsx',
-  'src/features/storefront/StorefrontCatalogPage.tsx',
-  'src/features/storefront/StorefrontProductDetailPage.tsx',
-  'src/features/storefront/ProductCardV2.tsx',
-  'src/features/storefront/StorefrontCartProvider.tsx',
-  'src/features/storefront/cart-context.ts',
-  'src/features/storefront/cart-store.ts',
-  'src/shared/ui/filter-chips.tsx',
-  'src/shared/ui/lightbox-image.tsx',
-  'src/shared/ui/pagination.tsx',
-  'src/shared/ui/segmented-control.tsx',
-  'src/shared/ui/sticky-action-bar.tsx',
+  // Chunk 3 — both storefront folders are migrated end to end, so the gate is a
+  // folder, not a hand-maintained file list (7 + 16 per-file entries retired).
+  'src/features/storefront',
+  'src/shared/ui',
 ];
 
 export const ALLOW = 'design-tokens-allow';
@@ -193,6 +172,9 @@ function main() {
 
   if (errors.length === 0 && warnings.length === 0) {
     process.stdout.write('✓ design-tokens: every STRICT_DIRS path is token-clean\n');
+    // The gate contract (EXECUTION_PLAN §7 row 3) is read as a counts line, so print
+    // it on the clean path too instead of only when something is found.
+    process.stdout.write('0 error(s), 0 warning(s)\n');
     process.exit(0);
   }
 

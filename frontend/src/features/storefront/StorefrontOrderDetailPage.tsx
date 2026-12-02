@@ -14,8 +14,9 @@ import {
   Truck,
   Upload,
   XCircle,
+  type LucideIcon,
 } from 'lucide-react';
-import { useEffect, useId, useState, type FormEvent } from 'react';
+import { useEffect, useId, useState, type FormEvent, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, useOutletContext, useParams, useSearchParams } from 'react-router';
 import { useAuth } from '@/features/auth/auth-context';
@@ -37,6 +38,7 @@ import { copyTextToClipboard, triggerHaptic } from '@/shared/lib/telegram';
 import { Badge } from '@/shared/ui/badge';
 import { Button } from '@/shared/ui/button';
 import { Card } from '@/shared/ui/card';
+import { ConfirmDialog } from '@/shared/ui/confirm-dialog';
 import { Input } from '@/shared/ui/input';
 import { Label } from '@/shared/ui/label';
 import { LightboxImage } from '@/shared/ui/lightbox-image';
@@ -78,6 +80,53 @@ function stageIndexFor(status: string): number {
   return STAGE_INDEX[status] ?? 0;
 }
 
+/** One card shell: `h2` + optional leading icon + optional trailing badge. */
+function SectionCard({
+  title,
+  icon: Icon,
+  tone,
+  badge,
+  children,
+}: {
+  title: string;
+  icon?: LucideIcon;
+  tone?: 'primary' | 'success' | 'destructive';
+  badge?: ReactNode;
+  children: ReactNode;
+}) {
+  return (
+    <Card
+      className={cn(
+        'space-y-3',
+        tone === 'primary' && 'border-primary/30',
+        tone === 'success' && 'border-success/30',
+        tone === 'destructive' && 'border-destructive/30',
+      )}
+    >
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex items-center gap-2">
+          {Icon ? (
+            <Icon
+              className={cn(
+                'size-4',
+                tone === 'primary' && 'text-primary',
+                tone === 'success' && 'text-success-foreground',
+                tone === 'destructive' && 'text-destructive',
+                !tone && 'text-muted-foreground',
+              )}
+              strokeWidth={1.75}
+              aria-hidden="true"
+            />
+          ) : null}
+          <h2 className="text-section-title text-start text-foreground">{title}</h2>
+        </div>
+        {badge}
+      </div>
+      {children}
+    </Card>
+  );
+}
+
 export function StorefrontOrderDetailPage() {
   const { t, i18n } = useTranslation();
   const queryClient = useQueryClient();
@@ -87,7 +136,7 @@ export function StorefrontOrderDetailPage() {
   const { status: authStatus } = useAuth();
   const timelineId = useId();
 
-  const [showCancelBox, setShowCancelBox] = useState(false);
+  const [showCancelDialog, setShowCancelDialog] = useState(false);
   const [cancelReason, setCancelReason] = useState('');
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [receiptFile, setReceiptFile] = useState<File | null>(null);
@@ -176,7 +225,7 @@ export function StorefrontOrderDetailPage() {
     },
     onSuccess: () => {
       triggerHaptic('success');
-      setShowCancelBox(false);
+      setShowCancelDialog(false);
       setCancelReason('');
       setErrorMsg(null);
       void queryClient.invalidateQueries({
@@ -234,6 +283,14 @@ export function StorefrontOrderDetailPage() {
   }
 
   const orderCode = formatOrderCode(order.id, order.orderNumber, lang);
+  // `orders.orderNumber` is `"سفارش #{{id}}"` / `"Order #{{id}}"`, so its trailing `#`
+  // belongs to the code and not to the label word. Strip it here (no new i18n key) so the
+  // hash can live *inside* the LTR isolate together with the digits — that is the only
+  // thing that keeps `#` attached to the number on the correct side in RTL.
+  const orderNumberLabel = t('orders.orderNumber', { id: '' })
+    .replace(/#\s*$/, '')
+    .trim();
+  const orderNumberAccessibleName = [orderNumberLabel, orderCode].filter(Boolean).join(' ');
   const isCardToCard = order.paymentMethod === 'CardToCard';
   const needsReceipt =
     isCardToCard &&
@@ -310,10 +367,10 @@ export function StorefrontOrderDetailPage() {
   const subtotalFee = toNumber(order.subtotalAmount, 0);
 
   return (
-    <div className="mx-auto max-w-3xl space-y-4">
+    <div className="space-y-4">
       <Button asChild variant="ghost" size="sm" className="px-2">
         <Link to={`/s/${shopSlug}/orders`}>
-          <BackIcon className="size-4" aria-hidden="true" />
+          <BackIcon className="size-4" strokeWidth={1.75} aria-hidden="true" />
           <span>{t('storefront.backToOrders')}</span>
         </Link>
       </Button>
@@ -321,9 +378,9 @@ export function StorefrontOrderDetailPage() {
       {justPlaced ? (
         <div
           role="status"
-          className="flex items-center gap-2 rounded-xl border border-success/40 bg-success/10 px-4 py-3 text-sm font-medium text-success"
+          className="flex items-center gap-2 rounded-xl border border-success/40 bg-success/10 px-4 py-3 text-sm font-medium text-success-foreground"
         >
-          <CheckCircle2 className="size-5 shrink-0" aria-hidden="true" />
+          <CheckCircle2 className="size-5 shrink-0" strokeWidth={1.75} aria-hidden="true" />
           <span>{t('storefront.orderPlacedBanner')}</span>
         </div>
       ) : null}
@@ -332,10 +389,17 @@ export function StorefrontOrderDetailPage() {
       <Card className="space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
-            <h1 className="tabular-nums type-title text-foreground">
-              {t('orders.orderNumber', { id: orderCode })}
+            <h1
+              className="tabular-nums text-page-title text-foreground"
+              aria-label={orderNumberAccessibleName}
+            >
+              {orderNumberLabel}{' '}
+              {/* Hash + digits are one isolated LTR run — the Orders-list pattern. */}
+              <span dir="ltr" className="inline-block [unicode-bidi:isolate]">
+                {t('orders.orderCode', { code: orderCode })}
+              </span>
             </h1>
-            <p className="tabular-nums type-caption text-muted-foreground">
+            <p className="tabular-nums text-caption text-muted-foreground">
               {formatDateTime(order.placedAt, lang)}
             </p>
           </div>
@@ -345,42 +409,42 @@ export function StorefrontOrderDetailPage() {
           </div>
         </div>
 
-        <div className="space-y-1.5 border-t border-border pt-3 text-xs">
+        <dl className="space-y-1.5 border-t border-border pt-3 text-xs">
           {order.shippingMethodNameSnapshot ? (
             <>
               <div className="flex items-center justify-between gap-3">
-                <span className="text-muted-foreground">{t('orders.subtotal')}</span>
-                <span className="tabular-nums text-foreground">
+                <dt className="text-muted-foreground">{t('orders.subtotal')}</dt>
+                <dd className="tabular-nums text-foreground">
                   {formatMoney(
                     subtotalFee > 0 ? subtotalFee : order.totalAmount,
                     order.currency,
                     lang,
                   )}
-                </span>
+                </dd>
               </div>
               <div className="flex items-center justify-between gap-3">
-                <span className="text-muted-foreground">{t('orders.shippingCost')}</span>
-                <span className="tabular-nums text-foreground">
+                <dt className="text-muted-foreground">{t('orders.shippingCost')}</dt>
+                <dd className="tabular-nums text-foreground">
                   {order.isShippingPayAtDestination
                     ? t('orders.payAtDestination')
                     : shippingFee === 0
                       ? t('orders.shippingFree')
                       : formatMoney(shippingFee, order.currency, lang)}
-                </span>
+                </dd>
               </div>
             </>
           ) : null}
           <div className="flex items-center justify-between gap-3 pt-1 text-sm">
-            <span className="text-muted-foreground">{t('orders.total')}</span>
-            <span className="tabular-nums text-lg font-bold text-primary">
+            <dt className="text-muted-foreground">{t('orders.total')}</dt>
+            <dd className="tabular-nums text-lg font-bold text-primary">
               {formatMoney(order.totalAmount, order.currency, lang)}
-            </span>
+            </dd>
           </div>
-        </div>
+        </dl>
 
         {order.note ? (
           <div className="border-t border-border pt-3">
-            <p className="type-caption font-medium text-muted-foreground">{t('orders.note')}</p>
+            <p className="text-caption font-medium text-muted-foreground">{t('orders.note')}</p>
             <p className="mt-1 text-sm text-foreground">{order.note}</p>
           </div>
         ) : null}
@@ -388,15 +452,12 @@ export function StorefrontOrderDetailPage() {
 
       {/* Order progress: placed → confirmed/processing → shipped → delivered. */}
       <Card className="space-y-3">
-        <h2 id={timelineId} className="type-title text-start text-foreground">
+        <h2 id={timelineId} className="text-section-title text-start text-foreground">
           {t('orders.trackingTimelineTitle')}
         </h2>
 
         <ol aria-labelledby={timelineId} className="relative space-y-1">
-          <span
-            aria-hidden="true"
-            className="absolute inset-y-2 start-[0.6875rem] w-px bg-border"
-          />
+          <span aria-hidden="true" className="absolute inset-y-2 start-3 w-px bg-border" />
           {STAGES.map((stage, index) => {
             const done = !cancelled && index < reachedStage;
             const current = !cancelled && index === reachedStage;
@@ -411,15 +472,17 @@ export function StorefrontOrderDetailPage() {
                 <span
                   aria-hidden="true"
                   className={cn(
-                    'z-10 flex size-6 shrink-0 items-center justify-center rounded-full border-2 bg-surface',
+                    'z-10 flex size-6 shrink-0 items-center justify-center rounded-full border-2 bg-card',
                     done
-                      ? 'border-success text-success'
+                      ? 'border-success text-success-foreground'
                       : current
                         ? 'border-primary text-primary'
                         : 'border-border text-muted-foreground',
                   )}
                 >
-                  {done ? <Check className="size-3.5" aria-hidden="true" /> : null}
+                  {done ? (
+                    <Check className="size-3.5" strokeWidth={1.75} aria-hidden="true" />
+                  ) : null}
                 </span>
                 <div className="min-w-0 flex-1">
                   <p
@@ -432,7 +495,7 @@ export function StorefrontOrderDetailPage() {
                   >
                     {t(STAGE_LABEL_KEY[stage])}
                   </p>
-                  <p className="type-caption text-muted-foreground">
+                  <p className="text-caption text-muted-foreground">
                     {done
                       ? t('orders.stageDone')
                       : current
@@ -454,9 +517,9 @@ export function StorefrontOrderDetailPage() {
             >
               <span
                 aria-hidden="true"
-                className="z-10 flex size-6 shrink-0 items-center justify-center rounded-full border-2 border-destructive bg-surface text-destructive"
+                className="z-10 flex size-6 shrink-0 items-center justify-center rounded-full border-2 border-destructive bg-card text-destructive"
               >
-                <XCircle className="size-3.5" aria-hidden="true" />
+                <XCircle className="size-3.5" strokeWidth={1.75} aria-hidden="true" />
               </span>
               <div className="min-w-0 flex-1">
                 <p className="text-sm font-semibold text-foreground">
@@ -470,33 +533,33 @@ export function StorefrontOrderDetailPage() {
 
       {/* Card-to-Card payment details, countdown & receipt upload */}
       {isCardToCard ? (
-        <Card className="space-y-3 border-primary/30">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex items-center gap-2">
-              <CreditCard className="size-4 text-primary" aria-hidden="true" />
-              <h2 className="type-title text-start text-foreground">
-                {t('storefront.checkout.cardDetailsTitle')}
-              </h2>
-            </div>
-
-            {countdown ? (
+        <SectionCard
+          title={t('storefront.checkout.cardDetailsTitle')}
+          icon={CreditCard}
+          tone="primary"
+          badge={
+            countdown ? (
               <Badge variant={countdown.expired ? 'destructive' : 'warning'}>
-                <Clock className="size-3.5" aria-hidden="true" />
+                <Clock className="size-4" strokeWidth={1.75} aria-hidden="true" />
                 <span className="tabular-nums">
                   {countdown.expired
                     ? t('orders.paymentExpiredBadge')
                     : t('orders.paymentRemaining', { time: countdown.text })}
                 </span>
               </Badge>
-            ) : null}
-          </div>
-
+            ) : null
+          }
+        >
           {order.paymentStatus === 'Rejected' && order.paymentRejectionReason ? (
             <div
               role="alert"
-              className="flex items-start gap-2 rounded-lg border border-destructive/40 bg-destructive/10 p-3 text-xs text-destructive"
+              className="flex items-start gap-2 rounded-lg border border-destructive/40 bg-destructive/10 p-3 text-xs text-destructive-soft-foreground"
             >
-              <AlertTriangle className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+              <AlertTriangle
+                className="mt-0.5 size-4 shrink-0"
+                strokeWidth={1.75}
+                aria-hidden="true"
+              />
               <div>
                 <p className="font-semibold">{t('orders.rejectionReasonTitle')}</p>
                 <p className="mt-0.5">{order.paymentRejectionReason}</p>
@@ -508,7 +571,7 @@ export function StorefrontOrderDetailPage() {
             <div className="space-y-2 rounded-xl border border-border bg-background p-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
-                  <p className="type-caption text-muted-foreground">
+                  <p className="text-caption text-muted-foreground">
                     {t('storefront.checkout.cardNumberLabel')}
                   </p>
                   <p
@@ -526,9 +589,13 @@ export function StorefrontOrderDetailPage() {
                   aria-label={t('storefront.checkout.copyCardNumber')}
                 >
                   {cardCopied ? (
-                    <Check className="size-4 text-success" aria-hidden="true" />
+                    <Check
+                      className="size-4 text-success-foreground"
+                      strokeWidth={1.75}
+                      aria-hidden="true"
+                    />
                   ) : (
-                    <Copy className="size-4" aria-hidden="true" />
+                    <Copy className="size-4" strokeWidth={1.75} aria-hidden="true" />
                   )}
                   <span>
                     {cardCopied
@@ -572,11 +639,11 @@ export function StorefrontOrderDetailPage() {
                 type="file"
                 accept="image/jpeg,image/png,image/webp,image/gif"
                 onChange={(e) => handleReceiptFileChange(e.target.files?.[0] ?? null)}
-                className="block w-full cursor-pointer text-xs text-muted-foreground file:me-3 file:min-h-11 file:cursor-pointer file:rounded-lg file:border-0 file:bg-secondary file:px-3 file:text-xs file:font-medium file:text-secondary-foreground"
+                className="block w-full cursor-pointer text-xs text-muted-foreground file:me-3 file:min-h-11 file:cursor-pointer file:rounded-control file:border-0 file:bg-secondary file:px-3 file:text-xs file:font-medium file:text-secondary-foreground"
               />
 
               {receiptError ? (
-                <p role="alert" className="text-xs text-destructive">
+                <p role="alert" className="text-caption text-destructive-soft-foreground">
                   {receiptError}
                 </p>
               ) : null}
@@ -586,7 +653,7 @@ export function StorefrontOrderDetailPage() {
                 disabled={!receiptFile || receiptMutation.isPending}
                 className="w-full"
               >
-                <Upload className="size-4" aria-hidden="true" />
+                <Upload className="size-4" strokeWidth={1.75} aria-hidden="true" />
                 <span>
                   {receiptMutation.isPending
                     ? t('storefront.checkout.uploadingReceipt')
@@ -607,11 +674,9 @@ export function StorefrontOrderDetailPage() {
 
           {order.receiptUrl ? (
             <div className="space-y-2 border-t border-border pt-3">
-              {/*
-               * ADR-0004 Q-D3 defaults this zoom to the merchant, but TASKS row 2.6 (this
-               * task text) explicitly allows the customer-side zoom: the shopper must be
-               * able to check that their own receipt is readable.
-               */}
+              {/* ADR-0004 Q-D3 defaults this zoom to the merchant, but TASKS row 2.6
+               * explicitly allows the customer-side zoom: the shopper must be able
+               * to check that their own receipt is readable. */}
               <button
                 type="button"
                 onClick={() => {
@@ -619,7 +684,7 @@ export function StorefrontOrderDetailPage() {
                   setReceiptOpen(true);
                 }}
                 aria-label={t('orders.zoomReceipt')}
-                className="block w-full cursor-pointer overflow-hidden rounded-lg border border-border bg-surface-elevated"
+                className="block w-full cursor-pointer overflow-hidden rounded-lg border border-border bg-muted"
               >
                 <img
                   src={order.receiptUrl}
@@ -629,23 +694,18 @@ export function StorefrontOrderDetailPage() {
               </button>
               <Button asChild variant="outline" size="sm" className="w-full">
                 <a href={order.receiptUrl} target="_blank" rel="noopener noreferrer">
-                  <ExternalLink className="size-4" aria-hidden="true" />
+                  <ExternalLink className="size-4" strokeWidth={1.75} aria-hidden="true" />
                   <span>{t('orders.viewReceipt')}</span>
                 </a>
               </Button>
             </div>
           ) : null}
-        </Card>
+        </SectionCard>
       ) : null}
 
       {/* Shipment tracking — one-tap copy of the postal tracking code. */}
       {order.carrierName || order.trackingCode ? (
-        <Card className="space-y-2.5 border-success/30">
-          <div className="flex items-center gap-2">
-            <Truck className="size-4 text-success" aria-hidden="true" />
-            <h2 className="type-title text-start text-foreground">{t('orders.trackingTitle')}</h2>
-          </div>
-
+        <SectionCard title={t('orders.trackingTitle')} icon={Truck} tone="success">
           <div className="space-y-1.5 text-xs">
             {order.carrierName ? (
               <p className="text-foreground">
@@ -655,7 +715,10 @@ export function StorefrontOrderDetailPage() {
             ) : null}
             {order.trackingCode ? (
               <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border bg-background px-3 py-2">
-                <span className="tabular-nums font-bold text-foreground" dir="ltr">
+                <span
+                  className="tabular-nums font-bold text-foreground [unicode-bidi:isolate]"
+                  dir="ltr"
+                >
                   {order.trackingCode}
                 </span>
                 <Button
@@ -666,9 +729,13 @@ export function StorefrontOrderDetailPage() {
                   aria-label={t('orders.copyTrackingCode')}
                 >
                   {trackingCopied ? (
-                    <Check className="size-3.5 text-success" aria-hidden="true" />
+                    <Check
+                      className="size-4 text-success-foreground"
+                      strokeWidth={1.75}
+                      aria-hidden="true"
+                    />
                   ) : (
-                    <Copy className="size-3.5" aria-hidden="true" />
+                    <Copy className="size-4" strokeWidth={1.75} aria-hidden="true" />
                   )}
                   <span>
                     {trackingCopied ? t('orders.trackingCopied') : t('orders.copyTrackingCode')}
@@ -685,19 +752,12 @@ export function StorefrontOrderDetailPage() {
               </p>
             ) : null}
           </div>
-        </Card>
+        </SectionCard>
       ) : null}
 
       {/* Delivery & shipping info */}
       {order.shippingMethodNameSnapshot || order.shippingAddressSnapshot ? (
-        <Card className="space-y-2">
-          <div className="flex items-center gap-2">
-            <MapPin className="size-4 text-primary" aria-hidden="true" />
-            <h2 className="type-title text-start text-foreground">
-              {t('orders.shippingInfoTitle')}
-            </h2>
-          </div>
-
+        <SectionCard title={t('orders.shippingInfoTitle')} icon={MapPin}>
           <div className="space-y-1 text-xs">
             {order.shippingMethodNameSnapshot ? (
               <p className="text-foreground">
@@ -710,7 +770,7 @@ export function StorefrontOrderDetailPage() {
                 <span className="text-muted-foreground">{t('orders.recipientLabel')}: </span>
                 <span>{order.recipientName}</span>
                 {order.recipientPhone ? (
-                  <span className="tabular-nums ms-2" dir="ltr">
+                  <span className="tabular-nums ms-2 [unicode-bidi:isolate]" dir="ltr">
                     {order.recipientPhone}
                   </span>
                 ) : null}
@@ -724,19 +784,21 @@ export function StorefrontOrderDetailPage() {
             ) : null}
             {order.shippingPostalCode ? (
               <p className="tabular-nums text-muted-foreground">
-                {t('orders.postalCodeLabel')}: <span dir="ltr">{order.shippingPostalCode}</span>
+                {t('orders.postalCodeLabel')}:{' '}
+                <span dir="ltr" className="[unicode-bidi:isolate]">
+                  {order.shippingPostalCode}
+                </span>
               </p>
             ) : null}
           </div>
-        </Card>
+        </SectionCard>
       ) : null}
 
       {/* Order items */}
-      <Card className="space-y-2.5">
-        <h2 className="type-title text-start text-foreground">{t('orders.itemsTitle')}</h2>
-        <div className="divide-y divide-border">
+      <SectionCard title={t('orders.itemsTitle')}>
+        <ul className="divide-y divide-border">
           {order.items.map((item) => (
-            <div key={item.id} className="flex items-center justify-between gap-3 py-2.5 text-sm">
+            <li key={item.id} className="flex items-center justify-between gap-3 py-2.5 text-sm">
               <div className="min-w-0">
                 <p className="truncate font-medium text-foreground">{item.productNameSnapshot}</p>
                 <p className="tabular-nums text-xs text-muted-foreground">
@@ -747,84 +809,61 @@ export function StorefrontOrderDetailPage() {
               <span className="tabular-nums shrink-0 font-semibold text-foreground">
                 {formatMoney(item.lineTotal, order.currency, lang)}
               </span>
-            </div>
+            </li>
           ))}
-        </div>
-      </Card>
+        </ul>
+      </SectionCard>
 
-      {/* Customer cancel action */}
+      {/* Customer cancel action — the dialog is the only mutation gate (A7). */}
       {canCancel ? (
-        <Card className="space-y-3 border-destructive/30">
-          {showCancelBox ? (
-            <div className="space-y-3">
-              <div className="flex items-start gap-2 text-xs text-destructive">
-                <AlertTriangle className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
-                <div>
-                  <p className="font-semibold">{t('storefront.cancelOrderConfirmTitle')}</p>
-                  <p className="mt-0.5 text-muted-foreground">
-                    {order.status === 'Confirmed'
-                      ? t('storefront.checkout.cancelOrderConfirmAutoDesc')
-                      : t('storefront.cancelOrderConfirmDesc')}
-                  </p>
-                </div>
-              </div>
+        <>
+          <Button
+            type="button"
+            variant="destructive"
+            className="w-full"
+            onClick={() => {
+              triggerHaptic('warning');
+              setShowCancelDialog(true);
+            }}
+          >
+            <XCircle className="size-4" strokeWidth={1.75} aria-hidden="true" />
+            <span>{t('storefront.cancelOrderButton')}</span>
+          </Button>
 
-              <div className="space-y-1.5">
-                <Label htmlFor="cancel-reason">{t('storefront.cancelReasonLabel')}</Label>
-                <Input
-                  id="cancel-reason"
-                  inputMode="text"
-                  autoComplete="off"
-                  maxLength={500}
-                  value={cancelReason}
-                  onChange={(e) => setCancelReason(e.target.value)}
-                  placeholder={t('storefront.cancelReasonPlaceholder')}
-                />
-              </div>
-
-              {errorMsg ? (
-                <p role="alert" className="text-xs text-destructive">
-                  {errorMsg}
-                </p>
-              ) : null}
-
-              <div className="flex gap-2">
-                <Button
-                  type="button"
-                  variant="destructive"
-                  size="sm"
-                  disabled={cancelMutation.isPending}
-                  onClick={() => cancelMutation.mutate()}
-                >
-                  {cancelMutation.isPending
-                    ? t('storefront.cancellingOrder')
-                    : t('common.confirm')}
-                </Button>
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  onClick={() => setShowCancelBox(false)}
-                >
-                  {t('common.cancel')}
-                </Button>
-              </div>
+          <ConfirmDialog
+            open={showCancelDialog}
+            title={t('storefront.cancelOrderConfirmTitle')}
+            description={
+              order.status === 'Confirmed'
+                ? t('storefront.checkout.cancelOrderConfirmAutoDesc')
+                : t('storefront.cancelOrderConfirmDesc')
+            }
+            confirmLabel={t('storefront.cancelOrderButton')}
+            variant="destructive"
+            busy={cancelMutation.isPending}
+            onConfirm={() => cancelMutation.mutate()}
+            onCancel={() => setShowCancelDialog(false)}
+          >
+            <div className="space-y-1.5">
+              <Label htmlFor="cancel-reason">{t('storefront.cancelReasonLabel')}</Label>
+              <Input
+                id="cancel-reason"
+                inputMode="text"
+                autoComplete="off"
+                maxLength={500}
+                value={cancelReason}
+                onChange={(e) => setCancelReason(e.target.value)}
+                placeholder={t('storefront.cancelReasonPlaceholder')}
+              />
             </div>
-          ) : (
-            <Button
-              type="button"
-              variant="destructive"
-              className="w-full"
-              onClick={() => {
-                triggerHaptic('warning');
-                setShowCancelBox(true);
-              }}
-            >
-              <XCircle className="size-4" aria-hidden="true" />
-              <span>{t('storefront.cancelOrderButton')}</span>
-            </Button>
-          )}
-        </Card>
+
+            {errorMsg ? (
+              <p role="alert" className="text-caption text-destructive-soft-foreground">
+                {errorMsg}
+              </p>
+            ) : null}
+          </ConfirmDialog>
+        </>
       ) : null}
 
       {/* Append-only audit trail of every transition. */}
@@ -832,8 +871,10 @@ export function StorefrontOrderDetailPage() {
         <Card className="space-y-2.5">
           <details className="group">
             <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-2">
-              <h2 className="type-title text-start text-foreground">{t('orders.historyTitle')}</h2>
-              <span className="tabular-nums type-caption text-muted-foreground">
+              <h2 className="text-section-title text-start text-foreground">
+                {t('orders.historyTitle')}
+              </h2>
+              <span className="tabular-nums text-caption text-muted-foreground">
                 {formatNumber(order.statusHistory.length, lang)}
               </span>
             </summary>

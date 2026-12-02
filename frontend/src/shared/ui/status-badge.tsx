@@ -40,7 +40,7 @@ export function OrderStatusBadge({ status }: { status: string }) {
 
   return (
     <Badge variant={meta.variant}>
-      <Icon className="size-3.5" aria-hidden="true" />
+      <Icon className="size-4" strokeWidth={1.75} aria-hidden="true" />
       <span>{t(`orders.statuses.${known}`)}</span>
     </Badge>
   );
