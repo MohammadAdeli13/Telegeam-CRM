@@ -314,3 +314,95 @@ pnpm --dir frontend build          # must print the five §3.6 rows and stay ins
 | C-4 | Slug retries happen **only** on `slug_taken` (HTTP 409); any other error surfaces immediately | `frontend` |
 | C-5 | px numbers in ADR-0004 §3.1.2 were computed on this VM; a palette change requires re-running the contrast script and updating the ADR | `architect` |
 | C-6 | No `frontend/src/types/api.d.ts` churn: the contract is frozen at the v0.2.1 shape this sprint | `devops` review |
+
+
+---
+
+# Chunk 4 — Merchant panel: layout, dashboard, orders, customers (`Design System v2`) — appended
+
+- **Design input:** `docs/requests/chunk4-merchant-panel.md` (contract), `docs/decisions/adr-chunk4-merchant-panel.md`
+  (bundle strategy + page decisions), `docs/ui-reference/EXECUTION_PLAN.md` §5 "Chunk 4", `DESIGN_SPEC.md`, `ADR-0004`.
+- **Branch:** `feat/ui-chunk4-merchant-panel`, cut from `main` @ `8ab79b92` (PR #21 merge).
+- **Operative budget (measured at the branch HEAD):** entry 123,779/128,000 B · **total JS 289,539/291,840 B
+  ⇒ 2,301 B headroom** · CSS 9,009/9,728 B (≤350 B of new CSS this chunk). Per-file gzip allocation and levers
+  L1–L6 are binding — see ADR §4; `adr-chunk3-cart-checkout-orders.md` §7.6 was re-baselined to this figure.
+- **Rule:** pages run in the order below; `pnpm build && pnpm bundle:check` is run **after each page**, with the
+  four-file gzip table recorded. A red gate is a stop, not a warning. No commit/push/PR before the owner approves
+  the gate report and the three contact sheets.
+
+## Chunk 4 phase index
+
+| # | Phase | Owner | Depends on | Primary output | Gate |
+|---|---|---|---|---|---|
+| 1 | Intake & design (contract + ADR + budget) | `architect` | — | `docs/requests/chunk4-merchant-panel.md`, `docs/decisions/adr-chunk4-merchant-panel.md`, §7.6 amendment, these rows, draw.io diagram | Spec, per-file budget and deferred-scope decisions fixed; owner decisions D-C4-1/2/3 answered or defaulted to **not built** |
+| 2 | Branch | `devops` | 1 | `feat/ui-chunk4-merchant-panel` from `main` @ `8ab79b92` | Clean tree, HEAD = `8ab79b92` |
+| 3 | Implementation | `frontend` | 2 | 5 in-scope files + 3 fixtures + 2 new tests + `STRICT_DIRS` per-file entries | `pnpm typecheck && pnpm lint && pnpm test` green; `tokens:check` **0 errors / 0 warnings**; `bundle:check` PASS with total ≤ 291,840 B after every page |
+| 4 | Independent verification + visual audit | `default` then `qasec` | 3 | gate log, 3 × `ui:audit` on `vite build` + `vite preview`, `report.json` + `contact-sheet.png`, spec-compliance & security review | All gates green; C4-A1…A8 evidenced; 4 modes PASS on 3 routes; zero blocking findings |
+| 5 | Owner visual approval, then delivery | owner → `devops` | 4 | approved contact sheets → scoped commit, push, PR to `main`, `STATUS.md` | PR OPEN against `main`, CI green, no merge (owner-only) |
+
+> **Phase 1 gate — satisfied 2026-12-02 (with a recorded deviation):** contract + ADR + §7.6 amendment + C4 rows
+> are on disk and were cross-checked by `default` against `api.d.ts`, `contracts/openapi.json`, the locale files
+> and a fresh `bundle:check` measurement (one fix: the customer fixture field list now matches the frozen
+> `CustomerDto`). Owner decisions D-C4-1/2/3 default to **not built**. `architect`'s final ratification pass was
+> skipped by owner instruction after repeated provider outages (429/503); the draw.io data-flow diagram is a
+> deferred docs follow-up, not a code gate.
+
+## Wave C4-A — Shell + dashboard (`frontend`)
+
+| Id | Task | Path | Δ cap (gzip) | Status |
+|---|---|---|---|---|
+| C4-1 | L1: single nav renderer — one `NavLink`/`aria-current` component mapped in both the desktop sidebar and the mobile bottom bar; exactly five destinations; `pb-[env(safe-area-inset-bottom)]`; redirect contract (`/auth`, `/onboarding`) unchanged | `frontend/src/features/merchant/MerchantLayout.tsx` | +150 | ☐ |
+| C4-2 | Dashboard reshape: header → 2×2 KPI grid (2-up base, 4-up only at `lg`) → "needs action" groups → recent orders / shop link; L4 query-identical (three existing `pageSize=1` totals, no new endpoint); `tabular-nums` on every figure, 44 px card targets; delete superseded render helpers | `frontend/src/features/merchant/MerchantDashboardPage.tsx` | +550 | ☐ |
+| C4-3 | **Not built (D-C4-3, no data in the frozen contract):** sales-target ring, chart, promo banner, growth map, per-product deltas. No fake data, no placeholder numbers | — | 0 | ☐ recorded |
+| C4-4 | Extend `test/merchant-dashboard.test.tsx` for the grid breakpoints/`tabular-nums`; keep `test/typography.test.ts` green; `test/app-shell.test.tsx` may only gain `aria-current="page"` + ≤5 bottom-nav pins | `frontend/src/test/merchant-dashboard.test.tsx`, `app-shell.test.tsx` | — | ☐ |
+
+## Wave C4-B — Orders (`frontend`)
+
+| Id | Task | Path | Δ cap (gzip) | Status |
+|---|---|---|---|---|
+| C4-5 | Status tabs with **real** counts: six cached `pageSize=1&status=<S>` queries (`staleTime: 60_000`, enabled only on `/merchant/orders`), `total` per tab, "All" from the unfiltered list; a failed count renders the tab **without** a number and never blocks the list; `role="tab"`/`tablist`, `aria-selected`, arrow-key navigation, roving `tabIndex` | `frontend/src/features/merchant/MerchantOrdersPage.tsx` (+ `merchant-state.ts` if shared) | inside C4-6 | ☐ |
+| C4-6 | Rows as `main ol > li` with a 44 px expand button (`aria-expanded`, `aria-controls`, chevron mirrored in RTL) and an expanded region holding the existing detail grid (items, shipping, payment decision, timeline via `/orders/{id}` + `/history`); L2: delete the `ModalDialog` detail path, do not copy it; in-card pagination; toolbar keeps the status + payment chip filters (payment filter page-scoped, existing `orders.paymentFilterScopeHint`) | `frontend/src/features/merchant/MerchantOrdersPage.tsx` | +750 | ☐ |
+| C4-7 | C4-A5 optimistic status transitions: `onMutate` cancel + snapshot + patch, `onError` restore + inline `role="status"` message, 409 `concurrency_conflict` uses the existing message and refetches; illegal transitions rejected client-side via `getNextOrderStatuses`; terminal statuses have no action buttons; no `role="alert"` | `frontend/src/features/merchant/MerchantOrdersPage.tsx`, `merchant-state.ts` | — | ☐ |
+| C4-8 | **Not built:** orders search (list endpoint has no `q` parameter), Export (D-C4-1, no locale key and `locales/*.json` locked), accent "New Order" (D-C4-2, no `POST /merchant/orders`) | — | 0 | ☐ recorded |
+| C4-9 | New `test/merchant-orders-detail.test.tsx` (expanded-row grid + transition buttons, moved out of the list test); retarget `merchant-orders.test.tsx` selectors to the new DOM only where the old selector pinned superseded markup — every such edit is named in the PR body with its reason | `frontend/src/test/merchant-orders-detail.test.tsx` (**create**), `merchant-orders.test.tsx` | — | ☐ |
+
+## Wave C4-C — Customers + shared chrome + fixtures (`frontend`)
+
+| Id | Task | Path | Δ cap (gzip) | Status |
+|---|---|---|---|---|
+| C4-10 | L3: shared merchant list chrome (tabs + toolbar + row shell) emitted once from a single module so orders and customers do not duplicate the same JSX; **measure** the four files after extraction — if the shared module costs more than it saves, revert it and keep the smaller local implementation | `frontend/src/features/merchant/MerchantListChrome.tsx` (**create**, optional) | shared saving | ☐ |
+| C4-11 | Customers reshape: tag filter, search (`q` exists), rows with 44 px expansion, in-card pagination, detail grid with `https://t.me/<username>` chat link and `tel:` fallback (`resolveChatHref`), tag add/remove via the existing endpoints, accent "Add Customer" in a `BottomSheet` + `useOverlayBehaviour` (`POST /merchant/customers`) | `frontend/src/features/merchant/MerchantCustomersPage.tsx` | +700 | ☐ |
+| C4-12 | C4-A6 tenancy: every query key keeps `['merchant', tenantKey, …]`; 403 renders a permission message, `NOT_FOUND` stays masked, no retry storm; **zero diff** to `shared/api/client.ts` | `frontend/src/features/merchant/*` (5 in-scope files) | — | ☐ |
+| C4-13 | New `test/merchant-tenancy.test.tsx` (403/`NOT_FOUND` masking surfaces as a message, no retry storm) | `frontend/src/test/merchant-tenancy.test.tsx` (**create**) | — | ☐ |
+| C4-14 | Three audit fixtures seeded with a valid token, `tenants`, explicit `activeTenant`, only `/api/v1/` stubs matched by method + pathname + query subset, UUIDv4 ids, `expect.min` ≥ 1, only fields present in the frozen `api.d.ts`: products/orders/customers paged totals, six per-status count stubs, `/orders/{id}`, `/orders/{id}/history`, `/customers/{id}/orders`, `/tags` | `frontend/scripts/audit-fixtures/merchant-dashboard.json`, `merchant-orders.json`, `merchant-customers.json` (**create**) | — | ☐ |
+| C4-15 | `STRICT_DIRS`: append the five in-scope files as **per-file** entries (plus any new file from C4-10); `src/features/merchant` must **not** become a folder entry — six files belong to Chunk 5 | `frontend/scripts/check-design-tokens.mjs` | — | ☐ |
+| C4-16 | Per-page gzip table recorded against the §2 baseline; each file inside its ADR §4.1 cap, 151 B reserve intact; CSS delta ≤ 350 B; any cap breach reclaims/hoists first, then re-allocates explicitly or escalates — never raise `ENTRY_MAX`/`TOTAL_JS_MAX`/`CSS_MAX` | `STATUS.md`, PR body | — | ☐ |
+
+## Wave C4-D — Verification, visuals and delivery (`default` → `qasec` → owner → `devops`)
+
+| Id | Task | Owner | Status |
+|---|---|---|---|
+| C4-17 | Independent gate run on a clean build: `pnpm typecheck`, `pnpm lint`, `pnpm test`, `pnpm tokens:check` (0/0), `pnpm bundle:check` (total ≤ 291,840 B) | `default` | ☐ |
+| C4-18 | `ui:audit` on the **built** bundle via `vite preview --port 4173 --strictPort` for `/merchant`, `/merchant/orders`, `/merchant/customers` with the three fixtures: `main ul > li` ≥ 4, `main a[href="/merchant/orders"]` ≥ 1; `main ol > li` ≥ 3 + `[role="tab"]` ≥ 4; `a[href^="https://t.me/"]` ≥ 3 + `input[type="search"]` ≥ 1; zero `[role=alert]`, zero `[aria-busy=true]`, no horizontal overflow at 360 px in any of the 4 modes | `default` | ☐ |
+| C4-19 | Spec-compliance (C4-A1…A8), test-suite re-run, security/secret review; any assertion weakened or retargeted is listed with its reason | `qasec` | ☐ |
+| C4-20 | Gate report + three contact sheets to the owner; **commit/push/PR only after approval** | `default` → owner | ☐ |
+| C4-21 | Scoped commit, push, PR to `main` (no merge, no deploy); PR body carries the measured budget table, the deferred decisions D-C4-1/2/3 and every retargeted assertion | `devops` | ☐ |
+
+## Chunk 4 status ledger (append one row per wave, do not rewrite)
+
+| Wave | Owner | Gate result | total JS / entry / CSS gzip | Date (UTC) | Note |
+|---|---|---|---|---|---|
+| C4-A | `frontend` | ☐ | ☐ | — | — |
+| C4-B | `frontend` | ☐ | ☐ | — | — |
+| C4-C | `frontend` | ☐ | ☐ | — | — |
+| C4-D | `default` / `qasec` / `devops` | ☐ | ☐ | — | — |
+
+## Chunk 4 carried-forward constraints
+
+| Id | Constraint | Owner |
+|---|---|---|
+| C4-C1 | No new dependency, no new i18n key, no `locales/*.json` diff, no new `design-tokens-allow`, no raw colour, no physical directional class, no `100vh`/`h-screen`, no arbitrary z-index | `frontend`, verified by `qasec` |
+| C4-C2 | No backend change, no `contracts/openapi.json` or `frontend/src/types/api.d.ts` churn, no `shared/api/client.ts` diff | `devops` review |
+| C4-C3 | Six files belong to Chunk 5 and must not be edited: `MerchantProductsPage`, `MerchantSettingsPage`, `CurrencyChangeWizard`, `ShippingMethodModal`, `category-slug.ts`, `currency-wizard-rules.ts` | `frontend` |
+| C4-C4 | No fake data, no fake client-side pagination/search/counts; the five data-less dashboard blocks, orders search, Export and New Order stay **not built** | `frontend`, `qasec` |
+| C4-C5 | No `role="alert"` for derived conditions, no new `aria-live`; the six count queries are the only extra-request pattern allowed (cached, `pageSize=1`) | `frontend` |

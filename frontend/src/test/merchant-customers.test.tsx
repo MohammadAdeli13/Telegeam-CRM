@@ -6,16 +6,19 @@ import { AppProviders } from '@/app/providers';
 import { MerchantCustomersPage } from '@/features/merchant/MerchantCustomersPage';
 import { apiClient } from '@/shared/api/client';
 import { clearSession, setSession, type StoredSession } from '@/shared/api/session';
-import { formatMoney, formatNumber, formatOrderCode } from '@/shared/lib/format';
+import { formatMoney, formatNumber, formatOrderCode, normalizePhoneToE164 } from '@/shared/lib/format';
 import '@/shared/lib/i18n';
 import { setAppLanguage } from '@/shared/lib/i18n';
 
 /**
- * TASKS.md row 3.11 — merchant customers.
+ * TASKS.md C4-10..C4-12 (chunk-4 wave C4-C) — merchant customers.
  *
- * The direct-chat target comes only from fields the page already holds (username →
- * phone → numeric Telegram id); the numeric id is rendered with Persian digits behind
- * a friendly label, never as the API field name.
+ * The list is `main ol > li` rows: a real direct-chat anchor per row (username →
+ * `https://t.me/<username>`, phone → `tel:`, else the numeric Telegram id — only
+ * fields the row already holds), a 44 px expand button whose inline region holds
+ * the profile grid + order history, the add/edit form in a BottomSheet, and tag
+ * management in an inline panel. The numeric Telegram id is rendered with Persian
+ * digits behind a friendly label, never as the API field name.
  */
 
 const { hapticMock, openTelegramUrlMock } = vi.hoisted(() => ({
@@ -163,7 +166,7 @@ function renderPage() {
   );
 }
 
-describe('MerchantCustomersPage (v0.2.5 Wave 3C)', () => {
+describe('MerchantCustomersPage (chunk-4 wave C4-C)', () => {
   beforeEach(() => {
     setAppLanguage('fa');
     clearSession();
@@ -187,24 +190,113 @@ describe('MerchantCustomersPage (v0.2.5 Wave 3C)', () => {
     expect(cta).toHaveAttribute('href', 'https://t.me/sara_m');
   });
 
+  // Retargeted (C4-11): the row quick action is a real anchor now — the audit
+  // marker needs `a[href^="https://t.me/"]` in the row itself, and the tel:
+  // fallback is the href instead of a JS navigation (handleChatOpen only
+  // intercepts https://t.me/ links inside real Telegram, which jsdom is not).
+  // The expectation derives from the same helper the page uses: a dialable
+  // E.164 href, exactly what the chunk-3 test pinned (an earlier draft of this
+  // wave had copied format.ts's masked docstring example into the assertion —
+  // a masked tel: link cannot dial, so the literal-asterisk pin was the defect).
   it('falls back to the phone number when the customer has no username', async () => {
-    const user = userEvent.setup();
     mockApi();
     renderPage();
 
-    await screen.findAllByRole('button', { name: 'پروفایل' });
-    await user.click(screen.getByRole('button', { name: 'چت مستقیم با رضا کریمی' }));
-
-    expect(openTelegramUrlMock).toHaveBeenCalledWith('tel:+989121234567');
+    const chatLink = await screen.findByRole('link', { name: 'چت مستقیم با رضا کریمی' });
+    expect(chatLink).toHaveAttribute('href', `tel:${normalizePhoneToE164(reza.phone)}`);
+    expect(chatLink.getAttribute('href')).toMatch(/^tel:\+989\d{9}$/);
   });
 
-  it('uses the username deep link from the list quick action', async () => {
+  it('links the row quick action straight to the customer username', async () => {
+    mockApi();
+    renderPage();
+
+    const chatLink = await screen.findByRole('link', { name: 'چت مستقیم با سارا محمدی' });
+    expect(chatLink).toHaveAttribute('href', 'https://t.me/sara_m');
+  });
+
+  it('expands the profile inline with a labelled region and no dialog, and collapses again', async () => {
     const user = userEvent.setup();
     mockApi();
     renderPage();
 
-    await user.click(await screen.findByRole('button', { name: 'چت مستقیم با سارا محمدی' }));
-    expect(openTelegramUrlMock).toHaveBeenCalledWith('https://t.me/sara_m');
+    const expand = (await screen.findAllByRole('button', { name: 'پروفایل' }))[0] as HTMLElement;
+    expect(expand).toHaveAttribute('aria-expanded', 'false');
+    expect(expand).toHaveAttribute('aria-controls', `customers-detail-${CUSTOMER_ID}`);
+
+    await user.click(expand);
+
+    expect(expand).toHaveAttribute('aria-expanded', 'true');
+    const region = screen.getByRole('region', { name: 'سارا محمدی' });
+    expect(region).toHaveAttribute('id', `customers-detail-${CUSTOMER_ID}`);
+    // The modal detail path is gone (C4-11): no dialog until a sheet opens.
+    expect(screen.queryByRole('dialog')).toBeNull();
+
+    await user.click(expand);
+    expect(expand).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.queryByRole('region', { name: 'سارا محمدی' })).toBeNull();
+  });
+
+  it('opens the add-customer bottom sheet and posts the new customer', async () => {
+    const user = userEvent.setup();
+    mockApi();
+    renderPage();
+
+    await user.click(await screen.findByRole('button', { name: 'مشتری جدید' }));
+    const sheet = await screen.findByRole('dialog', { name: 'مشتری جدید' });
+
+    await user.type(within(sheet).getByLabelText('آیدی تلگرام'), '123456789');
+    await user.click(within(sheet).getByRole('button', { name: 'ذخیره' }));
+
+    await waitFor(() => {
+      expect(postMock).toHaveBeenCalledWith('/api/v1/merchant/customers', {
+        body: {
+          telegramUserId: 123456789,
+          displayName: null,
+          phone: null,
+          notes: null,
+          telegramUsername: null,
+        },
+      });
+    });
+  });
+
+  it('renders EmptyState with the add action when the shop has no customers', async () => {
+    mockApi();
+    getMock.mockImplementation(async (path) => {
+      if (path === '/api/v1/merchant/tags') {
+        return { data: tags, response: new Response() } as never;
+      }
+      if (path === '/api/v1/merchant/customers') {
+        return { data: page([], 0), response: new Response() } as never;
+      }
+      return { data: null, response: new Response() } as never;
+    });
+    renderPage();
+
+    expect(await screen.findByText('هنوز مشتری‌ای در این فروشگاه ثبت نشده است.')).toBeInTheDocument();
+    // The header action and the EmptyState action share the label — both must exist.
+    expect(screen.getAllByRole('button', { name: 'مشتری جدید' }).length).toBeGreaterThanOrEqual(1);
+  });
+
+  it('renders ErrorState with retry when the customers query fails', async () => {
+    const user = userEvent.setup();
+    getMock.mockImplementation(async (path) => {
+      if (path === '/api/v1/merchant/customers') {
+        throw new Error('customers endpoint down');
+      }
+      return { data: tags, response: new Response() } as never;
+    });
+    renderPage();
+
+    // The app retries once before surfacing the error, hence the wider timeout.
+    const retry = await screen.findByRole('button', { name: 'تلاش مجدد' }, { timeout: 3000 });
+    const callsBeforeRetry = getMock.mock.calls.length;
+    await user.click(retry);
+
+    await waitFor(() => {
+      expect(getMock.mock.calls.length).toBeGreaterThan(callsBeforeRetry);
+    });
   });
 
   it('attaches and detaches tags through the existing mutations', async () => {

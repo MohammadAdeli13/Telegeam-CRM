@@ -1,6 +1,16 @@
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { MessageCircle, Pencil, Plus, Search, Tag, Trash2, User, Users } from 'lucide-react';
+import {
+  ChevronDown,
+  MessageCircle,
+  Pencil,
+  Plus,
+  Search,
+  Tag,
+  Trash2,
+  User,
+  Users,
+} from 'lucide-react';
 import { useMemo, useState, type FormEvent, type MouseEvent } from 'react';
 import { useForm } from 'react-hook-form';
 import { useTranslation } from 'react-i18next';
@@ -20,12 +30,13 @@ import {
   toLatinDigits,
   toNumber,
 } from '@/shared/lib/format';
+import { cn } from '@/shared/lib/cn';
 import { normalizeLanguage } from '@/shared/lib/i18n';
 import { openTelegramUrl, triggerHaptic } from '@/shared/lib/telegram';
 import { Badge } from '@/shared/ui/badge';
+import { BottomSheet } from '@/shared/ui/bottom-sheet';
 import { Button } from '@/shared/ui/button';
 import { Card } from '@/shared/ui/card';
-import { ModalDialog } from '@/shared/ui/dialog';
 import { FilterChips } from '@/shared/ui/filter-chips';
 import { Input } from '@/shared/ui/input';
 import { Label } from '@/shared/ui/label';
@@ -37,12 +48,18 @@ import { Textarea } from '@/shared/ui/textarea';
 import type { components } from '@/types/api';
 
 /**
- * TASKS.md row 3.11 — merchant customers.
+ * TASKS.md C4-10..C4-12 (chunk-4 wave C4-C) — merchant customers, orders grammar.
  *
- * The profile header leads with a bold «چت مستقیم در تلگرام» link. The target is
- * resolved from the customer record the page already holds: a real username first
- * (`https://t.me/<username>`), then the phone number (`tel:`), then the numeric
- * Telegram id (`tg://user?id=`). No new API field is introduced.
+ * The list is `main ol > li` rows with a 44 px expand button; the profile grid
+ * that used to live in a `ModalDialog` renders inline in the expanded region
+ * (same queries, same fields — the frozen `CustomerDto` has no per-customer
+ * stats and no `phoneNumber`, and none are rendered). The add/edit form moved
+ * into a `BottomSheet` (single overlay arbiter) and tag management into an
+ * inline panel — no modal remains on this page. The row quick action is a real
+ * anchor so the audit marker (`a[href^="https://t.me/"]`) matches the DOM;
+ * `resolveChatHref` is unchanged: username → `https://t.me/<username>`, phone →
+ * `tel:`, else the numeric Telegram id. Mutations stay non-optimistic with
+ * inline `role="status"` errors, and every query key keeps its tenant prefix.
  */
 
 type CustomerDto = components['schemas']['CustomerDto'];
@@ -107,13 +124,12 @@ export function MerchantCustomersPage() {
   const [searchTerm, setSearchTerm] = useState('');
   const [selectedTagId, setSelectedTagId] = useState<string | undefined>(undefined);
   const [page, setPage] = useState(1);
-
-  const [formModal, setFormModal] = useState<{ open: boolean; editing: CustomerDto | null }>({
+  const [expandedId, setExpandedId] = useState<string | null>(null);
+  const [sheet, setSheet] = useState<{ open: boolean; editing: CustomerDto | null }>({
     open: false,
     editing: null,
   });
-  const [detailCustomerId, setDetailCustomerId] = useState<string | null>(null);
-  const [tagsModalOpen, setTagsModalOpen] = useState(false);
+  const [tagsPanelOpen, setTagsPanelOpen] = useState(false);
 
   const tagsQuery = useQuery({
     queryKey: ['merchant', tenantKey, 'tags'],
@@ -149,20 +165,27 @@ export function MerchantCustomersPage() {
   const tags = useMemo(() => dedupeById(tagsQuery.data ?? []), [tagsQuery.data]);
   const customers = customersQuery.data?.items ?? [];
 
+  const openAddSheet = () => setSheet({ open: true, editing: null });
+  const openEditSheet = (customer: CustomerDto) => setSheet({ open: true, editing: customer });
+  const closeSheet = () => setSheet({ open: false, editing: null });
+
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h1 className="type-title text-foreground">{t('merchant.customers.title')}</h1>
         <div className="flex flex-wrap items-center gap-2">
-          <Button type="button" variant="outline" size="sm" onClick={() => setTagsModalOpen(true)}>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={() => setTagsPanelOpen((open) => !open)}
+            aria-expanded={tagsPanelOpen}
+            aria-controls="customers-tags-panel"
+          >
             <Tag className="size-4" aria-hidden="true" />
             <span>{t('merchant.customers.manageTags')}</span>
           </Button>
-          <Button
-            type="button"
-            size="sm"
-            onClick={() => setFormModal({ open: true, editing: null })}
-          >
+          <Button type="button" size="sm" onClick={openAddSheet}>
             <Plus className="size-4" aria-hidden="true" />
             <span>{t('merchant.customers.newCustomer')}</span>
           </Button>
@@ -208,6 +231,10 @@ export function MerchantCustomersPage() {
         />
       ) : null}
 
+      {tagsPanelOpen ? (
+        <TagManagerPanel tenantKey={tenantKey} tags={tags} />
+      ) : null}
+
       {customersQuery.isLoading ? (
         <SkeletonGroup variant="row" count={4} />
       ) : customersQuery.isError ? (
@@ -218,32 +245,32 @@ export function MerchantCustomersPage() {
           title={t('merchant.customers.empty')}
           description={t('merchant.customers.emptyHint')}
           action={
-            <Button
-              type="button"
-              size="sm"
-              onClick={() => setFormModal({ open: true, editing: null })}
-            >
+            <Button type="button" size="sm" onClick={openAddSheet}>
               <Plus className="size-4" aria-hidden="true" />
               <span>{t('merchant.customers.newCustomer')}</span>
             </Button>
           }
         />
       ) : (
-        <>
-          <div className="space-y-2.5">
+        <Card className="overflow-hidden p-0">
+          <ol className="divide-y divide-border">
             {customers.map((customer) => {
+              const isOpen = expandedId === customer.id;
               const chatHref = resolveChatHref(customer);
               const customerTags = dedupeById(customer.tags ?? []);
               return (
-                <Card key={customer.id} className="space-y-3">
-                  <div className="flex items-start gap-3">
+                <li key={customer.id} className="space-y-3 p-3">
+                  <div className="flex items-start gap-2">
                     <div className="flex size-11 shrink-0 items-center justify-center rounded-full bg-surface-elevated text-primary">
                       <User className="size-5" aria-hidden="true" />
                     </div>
                     <div className="min-w-0 flex-1 space-y-1">
-                      <h2 className="type-body truncate font-semibold text-foreground">
+                      <p
+                        id={`customers-row-${customer.id}`}
+                        className="truncate font-semibold text-foreground"
+                      >
                         {customer.displayName ?? t('orders.guestCustomer')}
-                      </h2>
+                      </p>
                       <p className="type-caption flex flex-wrap items-center gap-x-2 text-muted-foreground">
                         {customer.telegramUsername ? (
                           <span className="font-medium text-primary" dir="ltr">
@@ -257,19 +284,32 @@ export function MerchantCustomersPage() {
                         ) : null}
                       </p>
                     </div>
+                    {/* The quick action is a real anchor: username → t.me, phone → tel:. */}
+                    <Button asChild variant="outline" size="icon">
+                      <a
+                        href={chatHref}
+                        onClick={(event) => handleChatOpen(event, chatHref)}
+                        aria-label={t('merchant.customers.directChatFor', {
+                          name: customer.displayName ?? t('orders.guestCustomer'),
+                        })}
+                      >
+                        <MessageCircle className="size-4 text-primary" aria-hidden="true" />
+                      </a>
+                    </Button>
                     <Button
                       type="button"
                       variant="outline"
                       size="icon"
-                      aria-label={t('merchant.customers.directChatFor', {
-                        name: customer.displayName ?? t('orders.guestCustomer'),
-                      })}
-                      onClick={() => {
-                        triggerHaptic('light');
-                        openTelegramUrl(chatHref);
-                      }}
+                      onClick={() => setExpandedId(isOpen ? null : customer.id)}
+                      aria-expanded={isOpen}
+                      aria-controls={`customers-detail-${customer.id}`}
+                      aria-label={t('merchant.customers.detailsButton')}
                     >
-                      <MessageCircle className="size-4 text-primary" aria-hidden="true" />
+                      {/* Disclosure flip is vertical and direction-neutral in both scripts. */}
+                      <ChevronDown
+                        className={cn('size-4', isOpen && 'rotate-180')}
+                        aria-hidden="true"
+                      />
                     </Button>
                   </div>
 
@@ -283,61 +323,45 @@ export function MerchantCustomersPage() {
                     </div>
                   ) : null}
 
-                  <div className="flex flex-wrap items-center justify-end gap-2 border-t border-border pt-2.5">
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="sm"
-                      onClick={() => setFormModal({ open: true, editing: customer })}
+                  {isOpen ? (
+                    <div
+                      id={`customers-detail-${customer.id}`}
+                      role="region"
+                      aria-labelledby={`customers-row-${customer.id}`}
+                      className="border-t border-border pt-3"
                     >
-                      <Pencil className="size-3.5" aria-hidden="true" />
-                      <span>{t('common.edit')}</span>
-                    </Button>
-                    <Button
-                      type="button"
-                      size="sm"
-                      onClick={() => setDetailCustomerId(customer.id)}
-                    >
-                      {t('merchant.customers.detailsButton')}
-                    </Button>
-                  </div>
-                </Card>
+                      <CustomerDetailRegion
+                        tenantKey={tenantKey}
+                        currency={currency}
+                        customerId={customer.id}
+                        allTags={tags}
+                        onEdit={openEditSheet}
+                      />
+                    </div>
+                  ) : null}
+                </li>
               );
             })}
-          </div>
+          </ol>
 
-          <Pagination
-            page={toNumber(customersQuery.data?.page, 1)}
-            pageSize={toNumber(customersQuery.data?.pageSize, 20)}
-            total={toNumber(customersQuery.data?.total, 0)}
-            onPageChange={setPage}
-          />
-        </>
+          {customersQuery.data ? (
+            <div className="border-t border-border px-3 py-2">
+              <Pagination
+                page={toNumber(customersQuery.data.page, 1)}
+                pageSize={toNumber(customersQuery.data.pageSize, 20)}
+                total={toNumber(customersQuery.data.total, 0)}
+                onPageChange={setPage}
+              />
+            </div>
+          ) : null}
+        </Card>
       )}
 
-      {formModal.open ? (
-        <CustomerFormModal
+      {sheet.open ? (
+        <CustomerFormSheet
           tenantKey={tenantKey}
-          editing={formModal.editing}
-          onClose={() => setFormModal({ open: false, editing: null })}
-        />
-      ) : null}
-
-      {tagsModalOpen ? (
-        <ManageTagsModal
-          tenantKey={tenantKey}
-          tags={tags}
-          onClose={() => setTagsModalOpen(false)}
-        />
-      ) : null}
-
-      {detailCustomerId ? (
-        <CustomerDetailModal
-          tenantKey={tenantKey}
-          currency={currency}
-          customerId={detailCustomerId}
-          allTags={tags}
-          onClose={() => setDetailCustomerId(null)}
+          editing={sheet.editing}
+          onClose={closeSheet}
         />
       ) : null}
     </div>
@@ -354,7 +378,8 @@ const customerFormSchema = z.object({
 
 type CustomerFormValues = z.infer<typeof customerFormSchema>;
 
-function CustomerFormModal({
+/** Add/edit surface (C4-11): one BottomSheet for both, the modal path is gone. */
+function CustomerFormSheet({
   tenantKey,
   editing,
   onClose,
@@ -456,8 +481,9 @@ function CustomerFormModal({
   };
 
   return (
-    <ModalDialog
+    <BottomSheet
       open
+      size="tall"
       title={editing ? t('merchant.customers.editCustomer') : t('merchant.customers.newCustomer')}
       onClose={onClose}
     >
@@ -538,14 +564,14 @@ function CustomerFormModal({
 
         {serverError ? (
           <p
-            role="alert"
+            role="status"
             className="rounded-lg border border-destructive/40 bg-destructive/10 px-3 py-2 text-xs text-destructive"
           >
             {serverError}
           </p>
         ) : null}
 
-        <div className="flex flex-col-reverse gap-2 pt-2 sm:flex-row sm:justify-end">
+        <div className="flex flex-col-reverse gap-2 pb-2 sm:flex-row sm:justify-end">
           <Button type="button" variant="outline" onClick={onClose} className="w-full sm:w-auto">
             {t('common.cancel')}
           </Button>
@@ -554,19 +580,12 @@ function CustomerFormModal({
           </Button>
         </div>
       </form>
-    </ModalDialog>
+    </BottomSheet>
   );
 }
 
-function ManageTagsModal({
-  tenantKey,
-  tags,
-  onClose,
-}: {
-  tenantKey: string;
-  tags: TagDto[];
-  onClose: () => void;
-}) {
+/** Inline tag-management surface (C4-11): create/delete via the existing endpoints. */
+function TagManagerPanel({ tenantKey, tags }: { tenantKey: string; tags: TagDto[] }) {
   const { t } = useTranslation();
   const queryClient = useQueryClient();
   const [name, setName] = useState('');
@@ -623,66 +642,74 @@ function ManageTagsModal({
   };
 
   return (
-    <ModalDialog open title={t('merchant.customers.tagsTitle')} onClose={onClose}>
-      <div className="space-y-4">
-        <form onSubmit={handleSubmit} className="flex gap-2">
-          <Input
-            value={name}
-            onChange={(e) => setName(e.target.value)}
-            placeholder={t('merchant.customers.newTagPlaceholder')}
-            aria-label={t('merchant.customers.newTagPlaceholder')}
-            maxLength={60}
-          />
-          <Button type="submit" disabled={createMutation.isPending || !name.trim()}>
-            {t('merchant.customers.addTag')}
-          </Button>
-        </form>
+    <div
+      id="customers-tags-panel"
+      className="space-y-3 rounded-xl border border-border bg-card p-3"
+    >
+      <h2 className="type-body font-semibold text-foreground">{t('merchant.customers.tagsTitle')}</h2>
 
-        {errorMsg ? (
-          <p role="alert" className="text-xs text-destructive">
-            {errorMsg}
-          </p>
-        ) : null}
+      <form onSubmit={handleSubmit} className="flex gap-2">
+        <Input
+          value={name}
+          onChange={(e) => setName(e.target.value)}
+          placeholder={t('merchant.customers.newTagPlaceholder')}
+          aria-label={t('merchant.customers.newTagPlaceholder')}
+          maxLength={60}
+        />
+        <Button type="submit" disabled={createMutation.isPending || !name.trim()}>
+          {t('merchant.customers.addTag')}
+        </Button>
+      </form>
 
-        {tags.length === 0 ? (
-          <EmptyState embedded description={t('merchant.customers.emptyTags')} />
-        ) : (
-          <ul className="divide-y divide-border rounded-lg border border-border bg-background">
-            {tags.map((tag) => (
-              <li key={tag.id} className="flex items-center justify-between gap-2 px-3 py-1.5">
-                <span className="type-body font-medium text-foreground">#{tag.name}</span>
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="icon"
-                  aria-label={t('merchant.customers.removeTagLabel', { name: tag.name })}
-                  disabled={deleteMutation.isPending}
-                  onClick={() => deleteMutation.mutate(tag.id)}
-                  className="text-destructive hover:bg-destructive/10"
-                >
-                  <Trash2 className="size-4" aria-hidden="true" />
-                </Button>
-              </li>
-            ))}
-          </ul>
-        )}
-      </div>
-    </ModalDialog>
+      {errorMsg ? (
+        <p role="status" className="text-xs text-destructive">
+          {errorMsg}
+        </p>
+      ) : null}
+
+      {tags.length === 0 ? (
+        <EmptyState embedded description={t('merchant.customers.emptyTags')} />
+      ) : (
+        <ul className="divide-y divide-border rounded-lg border border-border bg-background">
+          {tags.map((tag) => (
+            <li key={tag.id} className="flex items-center justify-between gap-2 px-3 py-1.5">
+              <span className="type-body font-medium text-foreground">#{tag.name}</span>
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                aria-label={t('merchant.customers.removeTagLabel', { name: tag.name })}
+                disabled={deleteMutation.isPending}
+                onClick={() => deleteMutation.mutate(tag.id)}
+                className="text-destructive hover:bg-destructive/10"
+              >
+                <Trash2 className="size-4" aria-hidden="true" />
+              </Button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
   );
 }
 
-function CustomerDetailModal({
+/**
+ * The expanded-row detail, moved from the deleted `CustomerDetailModal`. The
+ * row header is the region's label; the grid keeps the existing customer info
+ * plus the paged order rows from `GET /merchant/customers/{id}/orders`.
+ */
+function CustomerDetailRegion({
   tenantKey,
   currency,
   customerId,
   allTags,
-  onClose,
+  onEdit,
 }: {
   tenantKey: string;
   currency: string;
   customerId: string;
   allTags: TagDto[];
-  onClose: () => void;
+  onEdit: (customer: CustomerDto) => void;
 }) {
   const { t, i18n } = useTranslation();
   const queryClient = useQueryClient();
@@ -762,150 +789,155 @@ function CustomerDetailModal({
   const tagsById = useMemo(() => new Map(allTags.map((tag) => [tag.id, tag])), [allTags]);
   const togglingTag = attachMutation.isPending || detachMutation.isPending;
 
+  if (customerQuery.isLoading) {
+    return <SkeletonGroup variant="row" count={3} />;
+  }
+
+  if (customerQuery.isError || !customer) {
+    return <ErrorState onRetry={() => void customerQuery.refetch()} />;
+  }
+
   return (
-    <ModalDialog
-      open
-      title={customer?.displayName ?? t('orders.guestCustomer')}
-      onClose={onClose}
-    >
-      {customerQuery.isLoading ? (
-        <SkeletonGroup variant="row" count={3} />
-      ) : customerQuery.isError || !customer ? (
-        <ErrorState onRetry={() => void customerQuery.refetch()} />
-      ) : (
-        <div className="space-y-4">
-          {/* Profile header with the bold direct-chat CTA. */}
-          <div className="space-y-3 rounded-lg border border-border bg-surface-elevated p-3">
-            <div className="flex items-center gap-3">
-              <div className="flex size-12 shrink-0 items-center justify-center rounded-full bg-primary/15 text-primary">
-                <User className="size-6" aria-hidden="true" />
-              </div>
-              <div className="min-w-0 flex-1 space-y-0.5">
-                <p className="type-title truncate text-foreground">
-                  {customer.displayName ?? t('orders.guestCustomer')}
-                </p>
-                {customer.telegramUsername ? (
-                  <p className="type-caption font-semibold text-primary" dir="ltr">
-                    @{customer.telegramUsername}
-                  </p>
-                ) : null}
-                {customer.phone ? (
-                  <p className="type-caption tabular-nums text-muted-foreground" dir="ltr">
-                    {customer.phone}
-                  </p>
-                ) : null}
-              </div>
-            </div>
-
-            {chatHref ? (
-              <Button asChild className="w-full">
-                <a href={chatHref} onClick={(event) => handleChatOpen(event, chatHref)}>
-                  <MessageCircle className="size-4" aria-hidden="true" />
-                  <span>{t('merchant.customers.directChatCta')}</span>
-                </a>
-              </Button>
+    <div className="space-y-4">
+      {/* Profile header with the bold direct-chat CTA and the edit entry. */}
+      <div className="space-y-3 rounded-lg border border-border bg-surface-elevated p-3">
+        <div className="flex items-center gap-3">
+          <div className="flex size-12 shrink-0 items-center justify-center rounded-full bg-primary/15 text-primary">
+            <User className="size-6" aria-hidden="true" />
+          </div>
+          <div className="min-w-0 flex-1 space-y-0.5">
+            <p className="type-title truncate text-foreground">
+              {customer.displayName ?? t('orders.guestCustomer')}
+            </p>
+            {customer.telegramUsername ? (
+              <p className="type-caption font-semibold text-primary" dir="ltr">
+                @{customer.telegramUsername}
+              </p>
             ) : null}
-
-            <div className="grid grid-cols-2 gap-2 border-t border-border pt-2 text-xs">
-              <div className="min-w-0 space-y-0.5">
-                <p className="text-muted-foreground">
-                  {t('merchant.customers.telegramIdValueLabel')}
-                </p>
-                <p className="tabular-nums font-semibold text-foreground" dir="ltr">
-                  {formatNumber(customer.telegramUserId, lang, { useGrouping: false })}
-                </p>
-              </div>
-              <div className="min-w-0 space-y-0.5">
-                <p className="text-muted-foreground">{t('merchant.customers.memberSinceLabel')}</p>
-                <p className="tabular-nums font-semibold text-foreground">
-                  {formatDate(customer.createdAt, lang)}
-                </p>
-              </div>
-            </div>
-
-            {customer.notes ? (
-              <p className="border-t border-border pt-2 text-sm text-foreground">
-                {customer.notes}
+            {customer.phone ? (
+              <p className="type-caption tabular-nums text-muted-foreground" dir="ltr">
+                {customer.phone}
               </p>
             ) : null}
           </div>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={() => onEdit(customer)}
+          >
+            <Pencil className="size-3.5" aria-hidden="true" />
+            <span>{t('common.edit')}</span>
+          </Button>
+        </div>
 
-          {/* Tag management: one chip per tag, toggle attaches/detaches. */}
-          <div className="space-y-2">
-            <h3 className="type-body font-semibold text-foreground">
-              {t('merchant.customers.customerTagsLabel')}
-            </h3>
-            {allTags.length === 0 ? (
-              <p className="type-caption text-muted-foreground">
-                {t('merchant.customers.emptyTags')}
-              </p>
-            ) : (
-              <FilterChips<string>
-                mode="multi"
-                ariaLabel={t('merchant.customers.customerTagsLabel')}
-                options={allTags.map((tag) => ({
-                  value: tag.id,
-                  label: `#${tagsById.get(tag.id)?.name ?? tag.name}`,
-                  disabled: togglingTag,
-                }))}
-                selected={[...attachedIds]}
-                onToggle={(tagId) => {
-                  if (attachedIds.has(tagId)) {
-                    detachMutation.mutate(tagId);
-                  } else {
-                    attachMutation.mutate(tagId);
-                  }
-                }}
-              />
-            )}
+        {chatHref ? (
+          <Button asChild className="w-full">
+            <a href={chatHref} onClick={(event) => handleChatOpen(event, chatHref)}>
+              <MessageCircle className="size-4" aria-hidden="true" />
+              <span>{t('merchant.customers.directChatCta')}</span>
+            </a>
+          </Button>
+        ) : null}
+
+        <div className="grid grid-cols-2 gap-2 border-t border-border pt-2 text-xs">
+          <div className="min-w-0 space-y-0.5">
+            <p className="text-muted-foreground">
+              {t('merchant.customers.telegramIdValueLabel')}
+            </p>
+            <p className="tabular-nums font-semibold text-foreground" dir="ltr">
+              {formatNumber(customer.telegramUserId, lang, { useGrouping: false })}
+            </p>
           </div>
-
-          {/* Order history summary + rows. */}
-          <div className="space-y-2">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <h3 className="type-body font-semibold text-foreground">
-                {t('merchant.customers.orderHistoryTitle')}
-              </h3>
-              {ordersQuery.data ? (
-                <span className="type-caption tabular-nums text-muted-foreground">
-                  {t('merchant.customers.ordersCount', {
-                    count: formatNumber(ordersTotal, lang),
-                  })}
-                </span>
-              ) : null}
-            </div>
-
-            {ordersQuery.isLoading ? (
-              <SkeletonGroup variant="row" count={2} />
-            ) : ordersQuery.isError ? (
-              <ErrorState onRetry={() => void ordersQuery.refetch()} />
-            ) : orders.length === 0 ? (
-              <EmptyState embedded description={t('merchant.customers.noOrders')} />
-            ) : (
-              <ul className="divide-y divide-border rounded-lg border border-border bg-background">
-                {orders.map((order) => (
-                  <li key={order.id} className="space-y-1 p-3 text-xs">
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <span className="tabular-nums text-sm font-semibold text-foreground">
-                        #{formatOrderCode(order.id, order.orderNumber, lang)}
-                      </span>
-                      <span className="tabular-nums text-sm font-bold text-primary">
-                        {formatMoney(order.totalAmount, currency, lang)}
-                      </span>
-                    </div>
-                    <div className="flex flex-wrap items-center gap-1.5 text-muted-foreground">
-                      <OrderStatusBadge status={order.status} />
-                      <span className="type-caption tabular-nums">
-                        {formatDate(order.placedAt, lang)}
-                      </span>
-                    </div>
-                  </li>
-                ))}
-              </ul>
-            )}
+          <div className="min-w-0 space-y-0.5">
+            <p className="text-muted-foreground">{t('merchant.customers.memberSinceLabel')}</p>
+            <p className="tabular-nums font-semibold text-foreground">
+              {formatDate(customer.createdAt, lang)}
+            </p>
           </div>
         </div>
-      )}
-    </ModalDialog>
+
+        {customer.notes ? (
+          <p className="border-t border-border pt-2 text-sm text-foreground">
+            {customer.notes}
+          </p>
+        ) : null}
+      </div>
+
+      {/* Tag management: one chip per tag, toggle attaches/detaches. */}
+      <div className="space-y-2">
+        <h3 className="type-body font-semibold text-foreground">
+          {t('merchant.customers.customerTagsLabel')}
+        </h3>
+        {allTags.length === 0 ? (
+          <p className="type-caption text-muted-foreground">
+            {t('merchant.customers.emptyTags')}
+          </p>
+        ) : (
+          <FilterChips<string>
+            mode="multi"
+            ariaLabel={t('merchant.customers.customerTagsLabel')}
+            options={allTags.map((tag) => ({
+              value: tag.id,
+              label: `#${tagsById.get(tag.id)?.name ?? tag.name}`,
+              disabled: togglingTag,
+            }))}
+            selected={[...attachedIds]}
+            onToggle={(tagId) => {
+              if (attachedIds.has(tagId)) {
+                detachMutation.mutate(tagId);
+              } else {
+                attachMutation.mutate(tagId);
+              }
+            }}
+          />
+        )}
+      </div>
+
+      {/* Order history summary + rows. */}
+      <div className="space-y-2">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h3 className="type-body font-semibold text-foreground">
+            {t('merchant.customers.orderHistoryTitle')}
+          </h3>
+          {ordersQuery.data ? (
+            <span className="type-caption tabular-nums text-muted-foreground">
+              {t('merchant.customers.ordersCount', {
+                count: formatNumber(ordersTotal, lang),
+              })}
+            </span>
+          ) : null}
+        </div>
+
+        {ordersQuery.isLoading ? (
+          <SkeletonGroup variant="row" count={2} />
+        ) : ordersQuery.isError ? (
+          <ErrorState onRetry={() => void ordersQuery.refetch()} />
+        ) : orders.length === 0 ? (
+          <EmptyState embedded description={t('merchant.customers.noOrders')} />
+        ) : (
+          <ul className="divide-y divide-border rounded-lg border border-border bg-background">
+            {orders.map((order) => (
+              <li key={order.id} className="space-y-1 p-3 text-xs">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="tabular-nums text-sm font-semibold text-foreground">
+                    #{formatOrderCode(order.id, order.orderNumber, lang)}
+                  </span>
+                  <span className="tabular-nums text-sm font-bold text-primary">
+                    {formatMoney(order.totalAmount, currency, lang)}
+                  </span>
+                </div>
+                <div className="flex flex-wrap items-center gap-1.5 text-muted-foreground">
+                  <OrderStatusBadge status={order.status} />
+                  <span className="type-caption tabular-nums">
+                    {formatDate(order.placedAt, lang)}
+                  </span>
+                </div>
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+    </div>
   );
 }

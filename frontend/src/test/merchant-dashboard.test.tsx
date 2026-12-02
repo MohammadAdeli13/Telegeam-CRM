@@ -6,18 +6,20 @@ import { AppProviders } from '@/app/providers';
 import { MerchantDashboardPage } from '@/features/merchant/MerchantDashboardPage';
 import { apiClient } from '@/shared/api/client';
 import { clearSession, setSession, type StoredSession } from '@/shared/api/session';
-import { formatNumber } from '@/shared/lib/format';
+import { formatMoney, formatNumber } from '@/shared/lib/format';
 import '@/shared/lib/i18n';
 import { setAppLanguage } from '@/shared/lib/i18n';
 
 /**
- * TASKS.md row 3.8 — merchant dashboard.
+ * TASKS.md row 3.8 / chunk-4 wave C4-A — merchant dashboard.
  *
  * The page may only use what the four queries it already owns return: totals for the
  * KPI cards and the `Pending` order page for "نیازمند اقدام فوری". The shop link is
  * composed locally by `buildOpenInTelegramUrl`, copied through the existing clipboard
  * helper with a haptic + `role="status"` announcement, and the shop address never
- * shows up as visible chrome.
+ * shows up as visible chrome. The chunk-4 additions pin the grid grammar (2-up base,
+ * 4-up only at `lg`), 44 px-plus tile targets and the numeral/tier-1 colour
+ * discipline from C4-A2.
  */
 
 const { clipboardMock, hapticMock, shareMock } = vi.hoisted(() => ({
@@ -356,5 +358,69 @@ describe('MerchantDashboardPage (v0.2.5 Wave 3B)', () => {
       await screen.findByRole('alert', {}, { timeout: 5000 }),
     ).toHaveTextContent('اطلاعات داشبورد دریافت نشد. یک بار دیگر تلاش کنید.');
     expect(screen.getByRole('button', { name: 'تلاش مجدد' })).toBeInTheDocument();
+  });
+
+  it('lays the KPI grid 2-up at the base breakpoint and 4-up only at lg, with 44px-plus tiles', async () => {
+    mockApi();
+    renderDashboard();
+
+    const ordersCard = await screen.findByRole('link', { name: /کل سفارش‌ها/ });
+    const kpiGrid = ordersCard.closest('ul');
+    expect(kpiGrid).not.toBeNull();
+
+    const gridClass = (kpiGrid as HTMLElement).className;
+    expect(gridClass).toContain('grid-cols-2');
+    expect(gridClass).toContain('lg:grid-cols-4');
+    // 4-up must not arrive before `lg` — no sm:/md:/xl: escalation of the grid.
+    expect(gridClass).not.toMatch(/(?:sm|md|xl):grid-cols/);
+
+    // 44 px card targets: every KPI tile body is at least min-h-24 (96 px).
+    for (const tile of (kpiGrid as HTMLElement).querySelectorAll('a')) {
+      expect(tile.querySelector('.min-h-24')).not.toBeNull();
+    }
+  });
+
+  it('keeps tabular-nums on every figure/money/date line and spends text-primary on tier-1 only', async () => {
+    mockApi();
+    renderDashboard();
+    await screen.findByRole('link', { name: /کل سفارش‌ها/ });
+
+    // KPI figures (tier-1 #3): tabular-nums + text-primary on all four tiles.
+    for (const name of [/کل سفارش‌ها/, /سفارش‌های در انتظار/, /محصولات/, /مشتریان/]) {
+      const figure = screen.getByRole('link', { name }).querySelector('.type-display');
+      expect(figure).not.toBeNull();
+      expect(figure?.className).toContain('tabular-nums');
+      expect(figure?.className).toContain('text-primary');
+    }
+
+    // Row money is shell-neutral: tabular-nums, never text-primary. Await the
+    // recent-orders block first — the KPI link exists before the lists resolve.
+    const money = formatMoney(900_000, 'IRT', 'fa');
+    const amounts = await screen.findAllByText(money);
+    expect(amounts).toHaveLength(3);
+    for (const amount of amounts) {
+      expect(amount.className).toContain('tabular-nums');
+      expect(amount.className).not.toContain('text-primary');
+    }
+
+    // The caption lines that carry money or a date are tabular too.
+    const rowLinks = screen
+      .getAllByRole('link')
+      .filter((link) => link.className.includes('min-h-14'));
+    // 4 urgent rows + 3 recent rows = 7; the floor only guards against a dropped block.
+    expect(rowLinks.length).toBeGreaterThanOrEqual(5);
+    for (const row of rowLinks) {
+      const caption = row.querySelector('span.type-caption');
+      expect(caption).not.toBeNull();
+      expect(caption?.className).toContain('tabular-nums');
+    }
+
+    // Clickable record IDs stay tier-1 blue (DESIGN_SPEC §6.5 row anatomy).
+    const urgentList = screen.getByText('فیش‌های واریزی در انتظار تأیید').parentElement;
+    const code = within(urgentList as HTMLElement).getByText(
+      `#${formatNumber(1042, 'fa', { useGrouping: false })}`,
+    );
+    expect(code.className).toContain('tabular-nums');
+    expect(code.className).toContain('text-primary');
   });
 });

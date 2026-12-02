@@ -71,10 +71,12 @@ describe('scanText — physical direction classes', () => {
 });
 
 describe('classify', () => {
-  it('matches the cumulative Chunk 3 folder-strict contract exactly', () => {
+  it('matches the cumulative Chunk 3+4 strict contract exactly', () => {
     // EXECUTION_PLAN §Chunk 3(c) — the cart/checkout/order routes and the primitives
     // they use are migrated, so both storefront folders replace the per-file
-    // allow-list that Chunk 2 pinned.
+    // allow-list that Chunk 2 pinned. Chunk 4 (adr-chunk4 §8) appends its five
+    // in-scope merchant files as per-file entries; the folder itself stays open
+    // for the six Chunk 5 merchant files.
     expect(STRICT_DIRS).toEqual([
       'src/components/ui',
       'src/app',
@@ -83,6 +85,11 @@ describe('classify', () => {
       'src/shared/api',
       'src/features/storefront',
       'src/shared/ui',
+      'src/features/merchant/MerchantLayout.tsx',
+      'src/features/merchant/MerchantDashboardPage.tsx',
+      'src/features/merchant/MerchantOrdersPage.tsx',
+      'src/features/merchant/MerchantCustomersPage.tsx',
+      'src/features/merchant/merchant-state.ts',
     ]);
   });
 
@@ -97,9 +104,13 @@ describe('classify', () => {
   });
 
   it('warns outside the strict set', () => {
+    // The five Chunk 4 merchant files are strict (error); the rest of the
+    // merchant folder stays a warning until Chunk 5 migrates it.
+    expect(classify('src/features/merchant/MerchantLayout.tsx', 'colour')).toBe('error');
+    expect(classify('src/features/merchant/MerchantOrdersPage.tsx', 'colour')).toBe('error');
+    expect(classify('src/features/merchant/merchant-state.ts', 'colour')).toBe('error');
+    expect(classify('src/features/merchant/MerchantProductsPage.tsx', 'colour')).toBe('warning');
     expect(classify('src/features/merchant/page.tsx', 'colour')).toBe('warning');
-    // Merchant files are Chunk 4-5; the storefront folders are strict since C3.
-    expect(classify('src/features/merchant/MerchantLayout.tsx', 'colour')).toBe('warning');
     expect(classify('src/shared/ui/bottom-sheet.tsx', 'colour')).toBe('error');
   });
 
