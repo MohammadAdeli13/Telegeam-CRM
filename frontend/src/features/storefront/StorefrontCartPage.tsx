@@ -1,23 +1,17 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   AlertTriangle,
-  Banknote,
   Check,
-  CheckCircle2,
   ChevronDown,
   Copy,
-  CreditCard,
   Minus,
   Package,
   Pencil,
   Plus,
   RefreshCw,
-  ShoppingBag,
-  ShoppingCart,
   Star,
   Trash2,
   Truck,
-  UserRound,
 } from 'lucide-react';
 import { useEffect, useId, useMemo, useState, type FormEvent, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -43,7 +37,7 @@ import {
 } from '@/shared/lib/telegram';
 import { Badge } from '@/shared/ui/badge';
 import { Button } from '@/shared/ui/button';
-import { Card, CardDescription, CardHeader, CardTitle } from '@/shared/ui/card';
+import { Card } from '@/shared/ui/card';
 import { ConfirmDialog } from '@/shared/ui/confirm-dialog';
 import { Input } from '@/shared/ui/input';
 import { Label } from '@/shared/ui/label';
@@ -59,8 +53,11 @@ type StorefrontShop = components['schemas']['StorefrontShopDto'];
 type CustomerAddressDto = components['schemas']['CustomerAddressDto'];
 
 /**
- * One step of the staged checkout. An `<li>` so the sequence is announced as an ordered
- * list; the index badge is decorative and each step is a titled `<section>`.
+ * One step of the staged checkout (ADR §3.1). An `<li>` so the sequence is announced
+ * as an ordered list; `data-step` is the numeric index (the audit selector) and
+ * `data-step-state` is the only state carrier for tests. Exactly one `sr-only`
+ * sentence, and only on the `done` state — `aria-current="step"` already covers
+ * `current`, and `upcoming` needs no announcement at all.
  */
 function CheckoutStep({
   index,
@@ -90,45 +87,130 @@ function CheckoutStep({
       <section
         aria-labelledby={titleId}
         className={cn(
-          'space-y-3 rounded-xl border bg-surface p-4',
+          'space-y-3 rounded-xl border bg-card p-4',
           current ? 'border-primary/60' : 'border-border',
         )}
       >
         <div className="flex items-start justify-between gap-3">
           <div className="min-w-0 space-y-0.5">
-            <h2 id={titleId} className="type-title text-start text-foreground">
+            <h2 id={titleId} className="text-section-title text-start text-foreground">
               {title}
             </h2>
             {description ? (
-              <p className="type-caption text-start text-muted-foreground">{description}</p>
+              <p className="text-caption text-start text-muted-foreground">{description}</p>
             ) : null}
           </div>
 
           <span
             aria-hidden="true"
             className={cn(
-              'tabular-nums flex size-8 shrink-0 items-center justify-center rounded-full text-sm font-bold',
+              'tabular-nums flex size-8 shrink-0 items-center justify-center rounded-full text-caption font-bold',
               done
-                ? 'bg-success/15 text-success'
+                ? 'bg-success/15 text-success-foreground'
                 : current
                   ? 'bg-primary text-primary-foreground'
-                  : 'bg-surface-elevated text-muted-foreground',
+                  : 'bg-muted text-muted-foreground',
             )}
           >
             {done ? <Check className="size-4" aria-hidden="true" /> : number}
           </span>
-          <span className="sr-only">
-            {done
-              ? `${t('storefront.checkout.stepsLabel')} ${number} — ${t('storefront.checkout.stepDone')}`
-              : current
-                ? `${t('storefront.checkout.stepsLabel')} ${number} — ${t('storefront.checkout.stepCurrent')}`
-                : `${t('storefront.checkout.stepsLabel')} ${number}`}
-          </span>
+
+          {done ? (
+            <span className="sr-only">
+              {`${t('storefront.checkout.stepsLabel')} ${number} — ${t('storefront.checkout.stepDone')}`}
+            </span>
+          ) : null}
         </div>
 
         {children}
       </section>
     </li>
+  );
+}
+
+/** Selectable row with a leading radio dot and an optional trailing action slot. */
+function OptionRow({
+  selected,
+  onSelect,
+  actions,
+  children,
+}: {
+  selected: boolean;
+  onSelect: () => void;
+  actions?: ReactNode;
+  children: ReactNode;
+}) {
+  return (
+    <div
+      className={cn(
+        'flex items-start justify-between gap-2 rounded-xl border p-3',
+        selected ? 'border-primary bg-primary/5' : 'border-border',
+      )}
+    >
+      <button
+        type="button"
+        aria-pressed={selected}
+        onClick={onSelect}
+        className="flex min-w-0 flex-1 cursor-pointer items-start gap-2.5 text-start"
+      >
+        <span
+          aria-hidden="true"
+          className={cn(
+            'mt-1 flex size-4 shrink-0 items-center justify-center rounded-full border-2',
+            selected ? 'border-primary' : 'border-muted-foreground/50',
+          )}
+        >
+          {selected ? <span className="size-2 rounded-full bg-primary" /> : null}
+        </span>
+        <span className="block min-w-0 space-y-0.5">{children}</span>
+      </button>
+
+      {actions ? <div className="flex shrink-0 items-center gap-1">{actions}</div> : null}
+    </div>
+  );
+}
+
+/** Whole-row selectable option with an optional end-aligned trailing value. */
+function ChoiceRow({
+  selected,
+  onSelect,
+  trailing,
+  children,
+}: {
+  selected: boolean;
+  onSelect: () => void;
+  trailing?: string;
+  children: ReactNode;
+}) {
+  return (
+    <button
+      type="button"
+      aria-pressed={selected}
+      onClick={onSelect}
+      className={cn(
+        'flex w-full cursor-pointer items-start justify-between gap-3 rounded-xl border p-3 text-start transition-colors',
+        selected ? 'border-primary bg-primary/5' : 'border-border hover:bg-muted',
+      )}
+    >
+      <span className="flex min-w-0 items-start gap-2.5">
+        <span
+          aria-hidden="true"
+          className={cn(
+            'mt-1 flex size-4 shrink-0 items-center justify-center rounded-full border-2',
+            selected ? 'border-primary' : 'border-muted-foreground/50',
+          )}
+        >
+          {selected ? <span className="size-2 rounded-full bg-primary" /> : null}
+        </span>
+        <span className="block min-w-0 space-y-0.5">{children}</span>
+      </span>
+
+      {trailing ? (
+        <span className="tabular-nums shrink-0 text-caption font-bold text-primary">
+          {trailing}
+        </span>
+      ) : null}
+    </button>
   );
 }
 
@@ -366,13 +448,16 @@ export function StorefrontCartPage() {
     },
   });
 
+  const phoneInvalid = phone.trim() !== '' && !isValidOptionalPhone(phone);
+
   const handleCheckout = (event: FormEvent) => {
     event.preventDefault();
     setFormError(null);
 
+    // ARIA §3.5: the field-level error below the input is the announcement, so the
+    // gate returns without minting a second, duplicate `role="alert"` sentence.
     if (!isValidOptionalPhone(phone)) {
       triggerHaptic('error');
-      setFormError(t('storefront.phoneInvalid'));
       return;
     }
 
@@ -409,18 +494,15 @@ export function StorefrontCartPage() {
 
   if (items.length === 0) {
     return (
-      <div className="mx-auto max-w-lg py-4">
-        <EmptyState
-          icon={<ShoppingCart className="size-6" aria-hidden="true" />}
-          title={t('storefront.cartTitle')}
-          description={t('storefront.cartEmpty')}
-          action={
-            <Button asChild>
-              <Link to={`/s/${shopSlug}`}>{t('storefront.continueShopping')}</Link>
-            </Button>
-          }
-        />
-      </div>
+      <EmptyState
+        title={t('storefront.cartTitle')}
+        description={t('storefront.cartEmpty')}
+        action={
+          <Button asChild>
+            <Link to={`/s/${shopSlug}`}>{t('storefront.continueShopping')}</Link>
+          </Button>
+        }
+      />
     );
   }
 
@@ -451,11 +533,12 @@ export function StorefrontCartPage() {
   // The current step is the first incomplete one; when everything is filled in the last
   // step stays highlighted until the order is placed.
   const currentStep = !addressDone ? 1 : !contactDone ? 2 : !shippingDone ? 3 : 4;
+  const shippingFallbackId = `${formId}-shipping-fallback`;
 
   return (
-    <div className="mx-auto max-w-3xl space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <h1 className="type-title text-foreground">{t('storefront.cartTitle')}</h1>
+    <div className={cn('space-y-4', isAuthenticated && 'pb-24')}>
+      <header className="flex flex-wrap items-center justify-between gap-2">
+        <h1 className="text-page-title text-foreground">{t('storefront.cartTitle')}</h1>
         <Button
           type="button"
           variant="ghost"
@@ -469,130 +552,135 @@ export function StorefrontCartPage() {
           <Trash2 className="size-4" aria-hidden="true" />
           <span>{t('storefront.clearCart')}</span>
         </Button>
-      </div>
+      </header>
 
-      {/* Cart items — per-line unit price, quantity and line total, all tabular. */}
-      <div className="space-y-2.5">
-        {items.map((item) => {
-          const title = lang === 'en' && item.nameEn ? item.nameEn : item.name;
-          const serverLine = validationByProduct.get(item.productId);
-          const availableStock = serverLine ? toNumber(serverLine.availableStock) : item.stock;
-          const unitPrice = serverLine ? toNumber(serverLine.unitPrice) : item.unitPrice;
-          const hasIssue = Boolean(serverLine && !serverLine.isAvailable);
-          const thumbUrl = item.imageUrl ?? shop.defaultProductImageUrl ?? null;
+      {/* Line list — one surface with hairlines; per-line issue is derived, never an alert. */}
+      <Card className="p-0">
+        <ul className="divide-y divide-border">
+          {items.map((item) => {
+            const title = lang === 'en' && item.nameEn ? item.nameEn : item.name;
+            const serverLine = validationByProduct.get(item.productId);
+            const availableStock = serverLine ? toNumber(serverLine.availableStock) : item.stock;
+            const unitPrice = serverLine ? toNumber(serverLine.unitPrice) : item.unitPrice;
+            const issue = serverLine && !serverLine.isAvailable ? serverLine.issue : null;
+            const thumbUrl = item.imageUrl ?? shop.defaultProductImageUrl ?? null;
 
-          return (
-            <Card
-              key={item.productId}
-              className={hasIssue ? 'space-y-3 border-destructive/50' : 'space-y-3'}
-            >
-              <div className="flex items-start gap-3">
-                <Link
-                  to={`/s/${shopSlug}/products/${item.productId}`}
-                  className="flex size-16 shrink-0 items-center justify-center overflow-hidden rounded-lg bg-surface-elevated"
-                >
-                  {thumbUrl ? (
-                    <img
-                      src={thumbUrl}
-                      alt={title}
-                      loading="lazy"
-                      className="size-full object-cover"
-                    />
-                  ) : (
-                    <Package className="size-6 text-muted-foreground" aria-hidden="true" />
-                  )}
-                </Link>
-
-                <div className="min-w-0 flex-1 space-y-1">
+            return (
+              <li
+                key={item.productId}
+                data-testid="cart-line"
+                data-product-id={item.productId}
+                data-issue={issue ?? undefined}
+                className="space-y-3 p-4"
+              >
+                <div className="flex items-start gap-3">
                   <Link
                     to={`/s/${shopSlug}/products/${item.productId}`}
-                    className="line-clamp-2 text-sm font-semibold text-foreground hover:text-primary"
+                    className="flex size-16 shrink-0 items-center justify-center overflow-hidden rounded-lg bg-muted"
                   >
-                    {title}
-                  </Link>
-                  <p className="tabular-nums text-xs text-muted-foreground">
-                    <span>{formatMoney(unitPrice, shop.currency, lang)}</span>
-                    <span className="mx-1">×</span>
-                    <span>{formatNumber(item.quantity, lang)}</span>
-                  </p>
-                  <p className="tabular-nums text-sm font-bold text-primary">
-                    {formatMoney(unitPrice * item.quantity, shop.currency, lang)}
-                  </p>
-                </div>
-              </div>
-
-              <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border pt-2.5">
-                <div className="flex items-center gap-1 rounded-lg border border-border-strong bg-background p-0.5">
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="icon"
-                    aria-label={
-                      item.quantity === 1
-                        ? t('storefront.removeItem')
-                        : t('storefront.decreaseQty')
-                    }
-                    onClick={() => {
-                      triggerHaptic('light');
-                      setQuantity(item.productId, item.quantity - 1);
-                    }}
-                    className={item.quantity === 1 ? 'text-destructive' : undefined}
-                  >
-                    {item.quantity === 1 ? (
-                      <Trash2 className="size-4" aria-hidden="true" />
+                    {thumbUrl ? (
+                      <img
+                        src={thumbUrl}
+                        alt={title}
+                        loading="lazy"
+                        className="size-full object-cover"
+                      />
                     ) : (
-                      <Minus className="size-4" aria-hidden="true" />
+                      <Package className="size-6 text-muted-foreground" aria-hidden="true" />
                     )}
-                  </Button>
-                  <span className="tabular-nums min-w-8 text-center text-sm font-bold text-foreground">
-                    {formatNumber(item.quantity, lang)}
-                  </span>
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="icon"
-                    aria-label={t('storefront.increaseQty')}
-                    disabled={availableStock > 0 && item.quantity >= availableStock}
-                    onClick={() => {
-                      triggerHaptic('light');
-                      setQuantity(item.productId, item.quantity + 1);
-                    }}
-                  >
-                    <Plus className="size-4" aria-hidden="true" />
-                  </Button>
+                  </Link>
+
+                  <div className="min-w-0 flex-1 space-y-1">
+                    <Link
+                      to={`/s/${shopSlug}/products/${item.productId}`}
+                      className="flex min-h-11 items-center text-card-title text-foreground hover:text-primary"
+                    >
+                      <span className="line-clamp-2">{title}</span>
+                    </Link>
+                    <p className="tabular-nums text-caption text-muted-foreground">
+                      {formatMoney(unitPrice, shop.currency, lang)} ×{' '}
+                      {formatNumber(item.quantity, lang)}
+                    </p>
+                    <p className="tabular-nums text-body font-bold text-primary">
+                      {formatMoney(unitPrice * item.quantity, shop.currency, lang)}
+                    </p>
+                  </div>
                 </div>
 
-                {hasIssue && serverLine ? (
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span className="flex items-center gap-1 text-xs text-destructive">
-                      <AlertTriangle className="size-3.5 shrink-0" aria-hidden="true" />
-                      <span>
-                        {serverLine.issue === 'insufficient_stock'
-                          ? t('storefront.issueOutOfStock', {
-                              available: formatNumber(availableStock, lang),
-                            })
-                          : t('storefront.issueUnavailable')}
-                      </span>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="inline-flex h-11 items-center rounded-control border border-border">
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon"
+                      aria-label={
+                        item.quantity === 1
+                          ? t('storefront.removeItem')
+                          : t('storefront.decreaseQty')
+                      }
+                      onClick={() => {
+                        triggerHaptic('light');
+                        setQuantity(item.productId, item.quantity - 1);
+                      }}
+                      className={item.quantity === 1 ? 'text-destructive' : undefined}
+                    >
+                      {item.quantity === 1 ? (
+                        <Trash2 className="size-4" aria-hidden="true" />
+                      ) : (
+                        <Minus className="size-4" aria-hidden="true" />
+                      )}
+                    </Button>
+                    <span className="tabular-nums min-w-8 text-center text-body font-bold text-foreground">
+                      {formatNumber(item.quantity, lang)}
                     </span>
-                    {serverLine.issue === 'insufficient_stock' && availableStock > 0 ? (
-                      <Button
-                        type="button"
-                        variant="outline"
-                        size="sm"
-                        onClick={() => setQuantity(item.productId, availableStock)}
-                      >
-                        {t('storefront.adjustToAvailable', {
-                          available: formatNumber(availableStock, lang),
-                        })}
-                      </Button>
-                    ) : null}
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon"
+                      aria-label={t('storefront.increaseQty')}
+                      disabled={availableStock > 0 && item.quantity >= availableStock}
+                      onClick={() => {
+                        triggerHaptic('light');
+                        setQuantity(item.productId, item.quantity + 1);
+                      }}
+                    >
+                      <Plus className="size-4" aria-hidden="true" />
+                    </Button>
                   </div>
-                ) : null}
-              </div>
-            </Card>
-          );
-        })}
-      </div>
+
+                  {issue ? (
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="flex items-center gap-1 text-caption text-destructive">
+                        <AlertTriangle className="size-3.5 shrink-0" aria-hidden="true" />
+                        <span>
+                          {issue === 'insufficient_stock'
+                            ? t('storefront.issueOutOfStock', {
+                                available: formatNumber(availableStock, lang),
+                              })
+                            : t('storefront.issueUnavailable')}
+                        </span>
+                      </span>
+                      {issue === 'insufficient_stock' && availableStock > 0 ? (
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          data-testid="cart-line-adjust"
+                          onClick={() => setQuantity(item.productId, availableStock)}
+                        >
+                          {t('storefront.adjustToAvailable', {
+                            available: formatNumber(availableStock, lang),
+                          })}
+                        </Button>
+                      ) : null}
+                    </div>
+                  ) : null}
+                </div>
+              </li>
+            );
+          })}
+        </ul>
+      </Card>
 
       {isAuthenticated ? (
         <form id={formId} onSubmit={handleCheckout} className="space-y-3" noValidate>
@@ -604,136 +692,101 @@ export function StorefrontCartPage() {
               done={addressDone}
               current={currentStep === 1}
             >
-              {addresses.length === 0 ? (
-                <div className="space-y-2">
-                  <p className="type-caption text-muted-foreground">
+              <div className="space-y-2">
+                {addresses.map((addr) => (
+                  <OptionRow
+                    key={addr.id}
+                    selected={selectedAddressId === addr.id}
+                    onSelect={() => {
+                      triggerHaptic('selection');
+                      setSelectedAddressId(addr.id);
+                    }}
+                    actions={
+                      <>
+                        {!addr.isDefault ? (
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="icon"
+                            aria-label={t('storefront.addresses.setDefault')}
+                            onClick={() => setDefaultAddressMutation.mutate(addr.id)}
+                          >
+                            <Star className="size-4 text-muted-foreground" aria-hidden="true" />
+                          </Button>
+                        ) : null}
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="icon"
+                          aria-label={t('common.edit')}
+                          onClick={() => setAddressModal({ open: true, editing: addr })}
+                        >
+                          <Pencil className="size-4" aria-hidden="true" />
+                        </Button>
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="icon"
+                          aria-label={t('common.delete')}
+                          onClick={() => setDeletingAddress(addr)}
+                          className="text-destructive hover:bg-destructive/10"
+                        >
+                          <Trash2 className="size-4" aria-hidden="true" />
+                        </Button>
+                      </>
+                    }
+                  >
+                    <span className="flex flex-wrap items-center gap-1.5">
+                      <span className="text-body font-semibold text-foreground">{addr.title}</span>
+                      {addr.isDefault ? (
+                        <Badge variant="success">
+                          {t('storefront.addresses.defaultBadge')}
+                        </Badge>
+                      ) : null}
+                    </span>
+                    <span className="block text-caption text-foreground">
+                      {addr.recipientName} ·{' '}
+                      <span dir="ltr" className="tabular-nums inline-block [unicode-bidi:isolate]">
+                        {addr.phone}
+                      </span>
+                    </span>
+                    <span className="block text-caption text-muted-foreground">
+                      {addr.province}، {addr.city}، {addr.addressLine}
+                      {addr.plaque
+                        ? `، ${t('storefront.addresses.plaqueShort', { value: addr.plaque })}`
+                        : ''}
+                      {addr.unit
+                        ? `، ${t('storefront.addresses.unitShort', { value: addr.unit })}`
+                        : ''}
+                    </span>
+                    {addr.postalCode ? (
+                      <span className="tabular-nums block text-caption text-muted-foreground">
+                        {t('orders.postalCodeLabel')}:{' '}
+                        <span dir="ltr" className="inline-block [unicode-bidi:isolate]">
+                          {addr.postalCode}
+                        </span>
+                      </span>
+                    ) : null}
+                  </OptionRow>
+                ))}
+
+                {addresses.length === 0 ? (
+                  <p className="text-caption text-muted-foreground">
                     {t('storefront.addresses.empty')}
                   </p>
-                  <Button
-                    type="button"
-                    onClick={() => setAddressModal({ open: true, editing: null })}
-                    className="w-full"
-                  >
-                    <Plus className="size-4" aria-hidden="true" />
-                    <span>{t('storefront.addresses.addNew')}</span>
-                  </Button>
-                </div>
-              ) : (
-                <div className="space-y-2">
-                  {addresses.map((addr) => {
-                    const selected = selectedAddressId === addr.id;
-                    return (
-                      <div
-                        key={addr.id}
-                        className={cn(
-                          'rounded-xl border p-3 transition-colors',
-                          selected
-                            ? 'border-primary bg-primary/5'
-                            : 'border-border bg-background hover:bg-surface-elevated',
-                        )}
-                      >
-                        <div className="flex items-start justify-between gap-2">
-                          <button
-                            type="button"
-                            aria-pressed={selected}
-                            onClick={() => {
-                              triggerHaptic('selection');
-                              setSelectedAddressId(addr.id);
-                            }}
-                            className="flex min-w-0 flex-1 cursor-pointer items-start gap-2.5 text-start"
-                          >
-                            <span
-                              className={cn(
-                                'mt-1 flex size-4 shrink-0 items-center justify-center rounded-full border-2',
-                                selected ? 'border-primary' : 'border-muted-foreground/50',
-                              )}
-                              aria-hidden="true"
-                            >
-                              {selected ? <span className="size-2 rounded-full bg-primary" /> : null}
-                            </span>
-                            <div className="min-w-0 space-y-0.5">
-                              <div className="flex flex-wrap items-center gap-1.5">
-                                <span className="text-sm font-semibold text-foreground">
-                                  {addr.title}
-                                </span>
-                                {addr.isDefault ? (
-                                  <Badge variant="success">
-                                    {t('storefront.addresses.defaultBadge')}
-                                  </Badge>
-                                ) : null}
-                              </div>
-                              <p className="text-xs text-foreground">
-                                {addr.recipientName} ·{' '}
-                                <span className="tabular-nums" dir="ltr">
-                                  {addr.phone}
-                                </span>
-                              </p>
-                              <p className="text-xs text-muted-foreground">
-                                {addr.province}، {addr.city}، {addr.addressLine}
-                                {addr.plaque
-                                  ? `، ${t('storefront.addresses.plaqueShort', { value: addr.plaque })}`
-                                  : ''}
-                                {addr.unit
-                                  ? `، ${t('storefront.addresses.unitShort', { value: addr.unit })}`
-                                  : ''}
-                              </p>
-                              {addr.postalCode ? (
-                                <p className="tabular-nums type-caption text-muted-foreground">
-                                  {t('orders.postalCodeLabel')}:{' '}
-                                  <span dir="ltr">{addr.postalCode}</span>
-                                </p>
-                              ) : null}
-                            </div>
-                          </button>
+                ) : null}
 
-                          <div className="flex shrink-0 items-center gap-1">
-                            {!addr.isDefault ? (
-                              <Button
-                                type="button"
-                                variant="ghost"
-                                size="icon"
-                                aria-label={t('storefront.addresses.setDefault')}
-                                onClick={() => setDefaultAddressMutation.mutate(addr.id)}
-                              >
-                                <Star className="size-4 text-muted-foreground" aria-hidden="true" />
-                              </Button>
-                            ) : null}
-                            <Button
-                              type="button"
-                              variant="ghost"
-                              size="icon"
-                              aria-label={t('common.edit')}
-                              onClick={() => setAddressModal({ open: true, editing: addr })}
-                            >
-                              <Pencil className="size-4" aria-hidden="true" />
-                            </Button>
-                            <Button
-                              type="button"
-                              variant="ghost"
-                              size="icon"
-                              aria-label={t('common.delete')}
-                              onClick={() => setDeletingAddress(addr)}
-                              className="text-destructive hover:bg-destructive/10"
-                            >
-                              <Trash2 className="size-4" aria-hidden="true" />
-                            </Button>
-                          </div>
-                        </div>
-                      </div>
-                    );
-                  })}
-
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    onClick={() => setAddressModal({ open: true, editing: null })}
-                  >
-                    <Plus className="size-4" aria-hidden="true" />
-                    <span>{t('storefront.addresses.addNew')}</span>
-                  </Button>
-                </div>
-              )}
+                <Button
+                  type="button"
+                  variant={addresses.length === 0 ? 'default' : 'outline'}
+                  size={addresses.length === 0 ? 'default' : 'sm'}
+                  onClick={() => setAddressModal({ open: true, editing: null })}
+                  className={addresses.length === 0 ? 'w-full' : undefined}
+                >
+                  <Plus className="size-4" aria-hidden="true" />
+                  <span>{t('storefront.addresses.addNew')}</span>
+                </Button>
+              </div>
             </CheckoutStep>
 
             {/* 2 — contact: requestContact stays the bold primary action. */}
@@ -746,12 +799,7 @@ export function StorefrontCartPage() {
             >
               <div className="space-y-2">
                 {canRequestContact() ? (
-                  <Button
-                    type="button"
-                    onClick={() => void handleSharePhone()}
-                    className="w-full"
-                  >
-                    <UserRound className="size-4" aria-hidden="true" />
+                  <Button type="button" onClick={() => void handleSharePhone()} className="w-full">
                     <span>{t('storefront.sharePhoneButton')}</span>
                   </Button>
                 ) : null}
@@ -773,12 +821,18 @@ export function StorefrontCartPage() {
                       }
                     }}
                     placeholder={t('storefront.phonePlaceholder')}
-                    aria-invalid={phone.trim() !== '' && !isValidOptionalPhone(phone)}
+                    aria-invalid={phoneInvalid}
+                    aria-describedby={phoneInvalid ? 'checkout-phone-error' : undefined}
                   />
+                  {phoneInvalid ? (
+                    <p id="checkout-phone-error" className="text-caption text-destructive-soft-foreground">
+                      {t('storefront.phoneInvalid')}
+                    </p>
+                  ) : null}
                 </div>
 
                 {contactHint ? (
-                  <p role="status" className="type-caption text-muted-foreground">
+                  <p role="status" className="text-caption text-muted-foreground">
                     {contactHint}
                   </p>
                 ) : null}
@@ -795,81 +849,66 @@ export function StorefrontCartPage() {
               >
                 <div className="space-y-2">
                   {shippingMethods.map((method) => {
-                    const selected = selectedShippingId === method.id;
                     const cost = computeEffectiveShippingCost(method, effectiveSubtotal);
                     const unlockedFree =
                       !method.isPayAtDestination &&
-                      method.freeAboveAmount !== null &&
-                      method.freeAboveAmount !== undefined &&
+                      method.freeAboveAmount != null &&
                       effectiveSubtotal >= toNumber(method.freeAboveAmount);
 
                     return (
-                      <button
+                      <ChoiceRow
                         key={method.id}
-                        type="button"
-                        aria-pressed={selected}
-                        onClick={() => {
+                        selected={selectedShippingId === method.id}
+                        onSelect={() => {
                           triggerHaptic('selection');
                           setSelectedShippingId(method.id);
                         }}
-                        className={cn(
-                          'flex w-full cursor-pointer items-start justify-between gap-3 rounded-xl border p-3 text-start transition-colors',
-                          selected
-                            ? 'border-primary bg-primary/5'
-                            : 'border-border bg-background hover:bg-surface-elevated',
-                        )}
-                      >
-                        <div className="flex min-w-0 items-start gap-2.5">
-                          <span
-                            className={cn(
-                              'mt-1 flex size-4 shrink-0 items-center justify-center rounded-full border-2',
-                              selected ? 'border-primary' : 'border-muted-foreground/50',
-                            )}
-                            aria-hidden="true"
-                          >
-                            {selected ? <span className="size-2 rounded-full bg-primary" /> : null}
-                          </span>
-                          <div className="min-w-0 space-y-0.5">
-                            <p className="text-sm font-semibold text-foreground">{method.name}</p>
-                            {method.estimatedDaysText ? (
-                              <p className="text-xs text-muted-foreground">
-                                {method.estimatedDaysText}
-                              </p>
-                            ) : null}
-                            {method.description ? (
-                              <p className="text-xs text-muted-foreground">{method.description}</p>
-                            ) : null}
-                            {unlockedFree ? (
-                              <p className="text-xs font-medium text-success">
-                                {t('storefront.checkout.freeUnlocked')}
-                              </p>
-                            ) : !method.isPayAtDestination && method.freeAboveAmount ? (
-                              <p className="type-caption text-muted-foreground">
-                                {t('storefront.checkout.freeAboveHint', {
-                                  amount: formatMoney(method.freeAboveAmount, shop.currency, lang),
-                                })}
-                              </p>
-                            ) : null}
-                          </div>
-                        </div>
-
-                        <span className="tabular-nums shrink-0 text-xs font-bold text-primary">
-                          {method.isPayAtDestination
+                        trailing={
+                          method.isPayAtDestination
                             ? t('orders.payAtDestination')
                             : cost === 0
                               ? t('orders.shippingFree')
-                              : formatMoney(cost, shop.currency, lang)}
+                              : formatMoney(cost, shop.currency, lang)
+                        }
+                      >
+                        <span className="text-body font-semibold text-foreground">
+                          {method.name}
                         </span>
-                      </button>
+                        {method.estimatedDaysText ? (
+                          <span className="block text-caption text-muted-foreground">
+                            {method.estimatedDaysText}
+                          </span>
+                        ) : null}
+                        {method.description ? (
+                          <span className="block text-caption text-muted-foreground">
+                            {method.description}
+                          </span>
+                        ) : null}
+                        {unlockedFree ? (
+                          <span className="block text-caption font-medium text-success-foreground">
+                            {t('storefront.checkout.freeUnlocked')}
+                          </span>
+                        ) : !method.isPayAtDestination && method.freeAboveAmount ? (
+                          <span className="block text-caption text-muted-foreground">
+                            {t('storefront.checkout.freeAboveHint', {
+                              amount: formatMoney(method.freeAboveAmount, shop.currency, lang),
+                            })}
+                          </span>
+                        ) : null}
+                      </ChoiceRow>
                     );
                   })}
                 </div>
               </CheckoutStep>
             ) : (
+              // No shipping methods configured: the step stays in the sequence, numbered.
               <li data-step={3} data-step-state="upcoming">
-                <section className="flex items-center gap-2 rounded-xl border border-border bg-surface p-4">
+                <section
+                  aria-labelledby={shippingFallbackId}
+                  className="flex items-center gap-2 rounded-xl border border-border bg-card p-4"
+                >
                   <Truck className="size-4 text-muted-foreground" aria-hidden="true" />
-                  <h2 className="type-title text-start text-foreground">
+                  <h2 id={shippingFallbackId} className="text-section-title text-start text-foreground">
                     {t('storefront.checkout.shippingSectionTitle')}
                   </h2>
                 </section>
@@ -886,64 +925,44 @@ export function StorefrontCartPage() {
               >
                 <div className="space-y-2">
                   {shop.enableCardToCard ? (
-                    <button
-                      type="button"
-                      aria-pressed={selectedPaymentMethod === 'CardToCard'}
-                      onClick={() => {
+                    <ChoiceRow
+                      selected={selectedPaymentMethod === 'CardToCard'}
+                      onSelect={() => {
                         triggerHaptic('selection');
                         setSelectedPaymentMethod('CardToCard');
                       }}
-                      className={cn(
-                        'flex w-full cursor-pointer items-start gap-2.5 rounded-xl border p-3 text-start transition-colors',
-                        selectedPaymentMethod === 'CardToCard'
-                          ? 'border-primary bg-primary/5'
-                          : 'border-border bg-background hover:bg-surface-elevated',
-                      )}
                     >
-                      <CreditCard className="mt-0.5 size-4 shrink-0 text-primary" aria-hidden="true" />
-                      <div className="min-w-0">
-                        <p className="text-sm font-semibold text-foreground">
-                          {t('orders.paymentMethods.CardToCard')}
-                        </p>
-                        <p className="mt-0.5 text-xs text-muted-foreground">
-                          {t('storefront.checkout.cardToCardDesc')}
-                        </p>
-                      </div>
-                    </button>
+                      <span className="text-body font-semibold text-foreground">
+                        {t('orders.paymentMethods.CardToCard')}
+                      </span>
+                      <span className="block text-caption text-muted-foreground">
+                        {t('storefront.checkout.cardToCardDesc')}
+                      </span>
+                    </ChoiceRow>
                   ) : null}
 
                   {shop.enablePayOnDelivery ? (
-                    <button
-                      type="button"
-                      aria-pressed={selectedPaymentMethod === 'PayOnDelivery'}
-                      onClick={() => {
+                    <ChoiceRow
+                      selected={selectedPaymentMethod === 'PayOnDelivery'}
+                      onSelect={() => {
                         triggerHaptic('selection');
                         setSelectedPaymentMethod('PayOnDelivery');
                       }}
-                      className={cn(
-                        'flex w-full cursor-pointer items-start gap-2.5 rounded-xl border p-3 text-start transition-colors',
-                        selectedPaymentMethod === 'PayOnDelivery'
-                          ? 'border-primary bg-primary/5'
-                          : 'border-border bg-background hover:bg-surface-elevated',
-                      )}
                     >
-                      <Banknote className="mt-0.5 size-4 shrink-0 text-primary" aria-hidden="true" />
-                      <div className="min-w-0">
-                        <p className="text-sm font-semibold text-foreground">
-                          {t('orders.paymentMethods.PayOnDelivery')}
-                        </p>
-                        <p className="mt-0.5 text-xs text-muted-foreground">
-                          {t('storefront.checkout.payOnDeliveryDesc')}
-                        </p>
-                      </div>
-                    </button>
+                      <span className="text-body font-semibold text-foreground">
+                        {t('orders.paymentMethods.PayOnDelivery')}
+                      </span>
+                      <span className="block text-caption text-muted-foreground">
+                        {t('storefront.checkout.payOnDeliveryDesc')}
+                      </span>
+                    </ChoiceRow>
                   ) : null}
 
                   {selectedPaymentMethod === 'CardToCard' && shop.cardNumber ? (
-                    <div className="space-y-2 rounded-xl border border-border bg-background p-3">
+                    <div className="space-y-2 rounded-xl border border-border bg-muted p-3">
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <div className="min-w-0">
-                          <p className="type-caption text-muted-foreground">
+                          <p className="text-caption text-muted-foreground">
                             {t('storefront.checkout.cardNumberLabel')}
                           </p>
                           <p
@@ -960,7 +979,7 @@ export function StorefrontCartPage() {
                           onClick={() => void handleCopyCard()}
                         >
                           {cardCopied ? (
-                            <Check className="size-4 text-success" aria-hidden="true" />
+                            <Check className="size-4 text-success-foreground" aria-hidden="true" />
                           ) : (
                             <Copy className="size-4" aria-hidden="true" />
                           )}
@@ -972,7 +991,7 @@ export function StorefrontCartPage() {
                         </Button>
                       </div>
 
-                      <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
+                      <div className="flex flex-wrap gap-x-4 gap-y-1 text-caption text-muted-foreground">
                         {shop.cardHolderName ? (
                           <span>
                             {t('storefront.checkout.cardHolderLabel')}:{' '}
@@ -990,25 +1009,24 @@ export function StorefrontCartPage() {
                   ) : null}
 
                   {selectedPaymentMethod === 'CardToCard' ? (
-                    <p className="type-caption text-muted-foreground">
+                    <p className="text-caption text-muted-foreground">
                       {t('storefront.checkout.receiptAfterOrderHint')}
                     </p>
                   ) : null}
                 </div>
               </CheckoutStep>
             ) : null}
-
           </ol>
 
           {/* Advanced — the order note stays collapsed and is never blocked. */}
-          <div className="rounded-xl border border-border bg-surface">
+          <div className="rounded-xl border border-border bg-card">
             <button
               type="button"
               id={noteToggleId}
               aria-expanded={noteOpen}
               aria-controls={noteRegionId}
               onClick={() => setNoteOpen((open) => !open)}
-              className="flex min-h-11 w-full cursor-pointer items-center justify-between gap-2 px-4 text-start type-caption text-foreground"
+              className="flex min-h-11 w-full cursor-pointer items-center justify-between gap-2 px-4 text-start text-caption text-foreground"
             >
               <span>{t('storefront.addresses.advancedToggle')}</span>
               <ChevronDown
@@ -1040,7 +1058,7 @@ export function StorefrontCartPage() {
           {formError ? (
             <p
               role="alert"
-              className="rounded-lg border border-destructive/40 bg-destructive/10 px-3 py-2 text-xs text-destructive"
+              className="rounded-lg border border-destructive/40 bg-destructive/10 px-3 py-2 text-caption text-destructive"
             >
               {formError}
             </p>
@@ -1048,10 +1066,14 @@ export function StorefrontCartPage() {
         </form>
       ) : (
         <Card className="space-y-3 border-warning/40">
-          <CardHeader className="mb-0">
-            <CardTitle>{t('storefront.loginToCheckoutTitle')}</CardTitle>
-            <CardDescription>{t('storefront.loginToCheckoutDesc')}</CardDescription>
-          </CardHeader>
+          <div className="space-y-1">
+            <h2 className="text-section-title text-foreground">
+              {t('storefront.loginToCheckoutTitle')}
+            </h2>
+            <p className="text-caption text-muted-foreground">
+              {t('storefront.loginToCheckoutDesc')}
+            </p>
+          </div>
           <Button asChild className="w-full">
             <Link to="/auth">{t('storefront.goToSignIn')}</Link>
           </Button>
@@ -1060,40 +1082,37 @@ export function StorefrontCartPage() {
 
       {/* Amounts — always `formatMoney` with the shop currency, always tabular. */}
       <Card className="space-y-3">
-        <div className="flex items-center gap-2">
-          <ShoppingBag className="size-4 text-primary" aria-hidden="true" />
-          <h2 className="type-title text-start text-foreground">
-            {t('storefront.checkout.summaryTitle')}
-          </h2>
-        </div>
+        <h2 className="text-section-title text-start text-foreground">
+          {t('storefront.checkout.summaryTitle')}
+        </h2>
 
-        <div className="space-y-2 text-sm">
+        <dl className="space-y-2 text-body">
           <div className="flex items-center justify-between gap-3">
-            <span className="text-muted-foreground">{t('orders.subtotal')}</span>
-            <span className="tabular-nums font-medium text-foreground">
+            <dt className="text-muted-foreground">{t('orders.subtotal')}</dt>
+            <dd className="tabular-nums font-medium text-foreground">
               {formatMoney(effectiveSubtotal, shop.currency, lang)}
-            </span>
+            </dd>
           </div>
           <div className="flex items-center justify-between gap-3">
-            <span className="text-muted-foreground">{t('orders.shippingCost')}</span>
-            <span className="tabular-nums font-medium text-foreground">
+            <dt className="text-muted-foreground">{t('orders.shippingCost')}</dt>
+            <dd className="tabular-nums font-medium text-foreground">
               {isPayAtDest
                 ? t('orders.payAtDestination')
                 : effectiveShipping === 0
                   ? t('orders.shippingFree')
                   : formatMoney(effectiveShipping, shop.currency, lang)}
-            </span>
+            </dd>
           </div>
 
           <div className="flex items-center justify-between gap-3 border-t border-border pt-2">
-            <span className="text-muted-foreground">
+            <dt className="text-muted-foreground">
               {validation ? t('storefront.verifiedTotal') : t('orders.total')}
-            </span>
-            <span className="tabular-nums text-lg font-bold text-primary">
+            </dt>
+            <dd className="tabular-nums text-section-title font-bold text-primary">
               {formatMoney(effectiveTotal, shop.currency, lang)}
-            </span>
+            </dd>
           </div>
-        </div>
+        </dl>
 
         {isAuthenticated ? (
           <div className="space-y-2">
@@ -1102,18 +1121,11 @@ export function StorefrontCartPage() {
                 role="status"
                 className={
                   validation.isValid
-                    ? 'flex items-center gap-1.5 text-xs text-success'
-                    : 'flex items-center gap-1.5 text-xs text-destructive'
+                    ? 'text-caption text-success-foreground'
+                    : 'text-caption text-destructive'
                 }
               >
-                {validation.isValid ? (
-                  <CheckCircle2 className="size-4 shrink-0" aria-hidden="true" />
-                ) : (
-                  <AlertTriangle className="size-4 shrink-0" aria-hidden="true" />
-                )}
-                <span>
-                  {validation.isValid ? t('storefront.cartValid') : t('storefront.cartHasIssues')}
-                </span>
+                {validation.isValid ? t('storefront.cartValid') : t('storefront.cartHasIssues')}
               </p>
             ) : null}
 
@@ -1144,20 +1156,21 @@ export function StorefrontCartPage() {
           hidden={overlayCount > 0}
           label={t('storefront.checkoutTitle')}
           className="bottom-[calc(3.5rem+env(safe-area-inset-bottom))] lg:bottom-0"
+          summary={
+            <div>
+              <p className="text-caption text-muted-foreground">{t('orders.total')}</p>
+              <p className="tabular-nums text-body font-bold text-foreground">
+                {formatMoney(effectiveTotal, shop.currency, lang)}
+              </p>
+            </div>
+          }
         >
-          <div className="min-w-0">
-            <p className="type-caption text-muted-foreground">{t('orders.total')}</p>
-            <p className="tabular-nums text-base font-bold text-foreground">
-              {formatMoney(effectiveTotal, shop.currency, lang)}
-            </p>
-          </div>
           <Button
             type="submit"
             form={formId}
             disabled={placeOrderMutation.isPending || (validation !== null && !validation.isValid)}
             className="shrink-0"
           >
-            <ShoppingBag className="size-4" aria-hidden="true" />
             <span>
               {placeOrderMutation.isPending
                 ? t('storefront.placingOrder')

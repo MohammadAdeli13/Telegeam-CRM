@@ -1421,3 +1421,321 @@ Verified against a built app + `vite preview` with the catalog fixture (Playwrig
 dialog = 0; after the sequence `lang=en`, `dir=ltr`, `scrollWidth == innerWidth == 375`. `node --check` on the suite and
 `eslint` exit 0. The docker-backed run (`docker compose` + `e2e/full-stack.mjs`) still cannot run on this host (no
 `TELEGRAM_BOT_TOKEN`), so CI remains the proof.
+
+## 2026-12-01T23:10Z — `frontend` — Chunk 3 run 1/2: primitives + orders list + order detail (no commit)
+
+Scope: only the files listed in the run-1 brief; ADR `docs/decisions/adr-chunk3-cart-checkout-orders.md`
+is the frozen contract. Cart page, `CustomerAddressModal`, providers, `dialog.tsx`, `index.css`,
+`tokens.css`, `router.tsx`, `ui-visual-audit.mjs`, locale files, `check-design-tokens.mjs`
+`STRICT_DIRS` and every existing test were left untouched.
+
+Changed (line counts, `git diff --stat`: 8 files, +322 / −228):
+- `shared/ui/bottom-sheet.tsx` 130 — `z-50`→`z-40`, `bg-black/55`→`bg-foreground/40`, `bg-surface`→`bg-card`,
+  `type-title`→`text-section-title`, `type-caption`→`text-caption`. Structure/props/motion untouched.
+- `shared/ui/confirm-dialog.tsx` 70 — optional `children?: ReactNode` after the description (only API addition).
+- `shared/ui/payment-badge.tsx` 41, `status-badge.tsx` 47 — icon `size-3.5`→`size-4`, `strokeWidth={1.75}`.
+- `shared/ui/switch.tsx` 44 — `bg-surface`→`bg-card`. `shared/ui/textarea.tsx` 19 — `rounded-control`,
+  `border-input`, `input.tsx` focus-ring parity (`aria-invalid` border included).
+- `features/storefront/StorefrontOrdersPage.tsx` 199 — grouped rows (`Pending→…→Cancelled`, empty groups omitted),
+  `article.isolate` + `absolute inset-0 z-10` link, `data-testid` `orders-list|orders-group|orders-group-count|order-row|orders-pagination`,
+  `h1.text-page-title`, refresh kept, pagination server-driven.
+- `features/storefront/StorefrontOrderDetailPage.tsx` 919 — local `SectionCard` (3 tint tones), `<dl>` totals, cancel
+  card → `ConfirmDialog` (z-50) with reason `Label`+`Input`+`alert` inside children, duplicate receipt link collapsed,
+  `start-[0.6875rem]`→`start-3`. Timeline `ol>li`, `data-stage`/`data-stage-state` order, `aria-labelledby`,
+  `main h1` `tabular-nums`, copy/lightbox/history labels and all `== null` / mutation logic preserved.
+- New: `scripts/audit-fixtures/storefront-orders.json` 111, `storefront-order-detail.json` 121,
+  `test/storefront-orders-list.test.tsx` 250 (8 tests).
+
+Gates (real output on this tree):
+- `tokens:check` → `✓ design-tokens: every STRICT_DIRS path is token-clean` (0 findings, exit 0; the previous
+  `bottom-sheet.tsx:65` warning is gone).
+- `typecheck` exit 0 · `lint` exit 0 (no output) · `test` → **45 files / 538 tests passed**.
+- `build` exit 0 · `bundle:check` → entry **123,786/128,000**, total JS **289,423/291,840**, CSS **9,023/9,728**
+  (34 files). All PASS.
+- `ui:audit` on a built app (`vite preview` 127.0.0.1:4173), 4/4 modes PASS each:
+  - `/s/noor-gallery/orders` + `storefront-orders.json` → `a[href*="/orders/"], main h1` **4 matched / 4 visible (min 4)**, `unmatchedApi: []`.
+  - `/s/noor-gallery/orders/4444…4444` + `storefront-order-detail.json` → `main h1.tabular-nums, main ol > li` **7 matched / 7 visible (min 5)**, `unmatchedApi: []`.
+  - Reports: `/tmp/ui-audit/c3-orders/report.json`, `/tmp/ui-audit/c3-order-detail/report.json`.
+
+Budget deviation (measured against a pristine `git archive HEAD` build: 123,756 / 288,384 / 9,048, 33 files):
+**+1,039 B total** instead of the ADR §7.6 ≈ −1.8 kB. Causes: the new `ConfirmDialog` importer in the order-detail
+page splits `confirm-dialog` out of the shared `switch` chunk (+598 new / −377 switch, net **+221 B** of Rollup
+overhead); order detail **+158 B** (5,130→5,288 gzip, the six hand-rolled headers were cheaper than assumed);
+orders list **+430 B** (1,415→1,845, ADR allowed +150); `textarea` **+87 B** (mandated focus/ring classes);
+entry +30, CSS −25. Run 2's cart rewrite must therefore find ≥1.5 kB to land at ADR §7.6's 287,400 B; the hard
+ceiling (291,840 B) is not at risk. Flagged to `default`/`architect`.
+
+Visual review: **skipped (auxiliary.vision unavailable)** — `vision_analyze` returned Gemini HTTP 503 on both
+downscaled contact sheets (≤800 px JPEG). Contact sheets for the owner:
+`/tmp/ui-audit/c3-orders/contact-sheet.png`, `/tmp/ui-audit/c3-order-detail/contact-sheet.png`. No commit, push or PR.
+
+## 2026-12-01T23:51Z — `frontend` — Chunk 3 run 2/2: cart + address sheet + fixture/test + STRICT_DIRS collapse (no commit)
+
+Scope: `docs/decisions/adr-chunk3-cart-checkout-orders.md` (§2, §3.1–3.5, §4, §6, §7.1–7.3, §8, §9.1, §9.4) on top of
+run 1's tree. Changed (`git diff --stat` for the four edited files: **+564 / −586**, plus one new fixture and one new
+test file):
+
+- `features/storefront/StorefrontCartPage.tsx` 1214 lines — line list is now one `Card(p-0) > ul.divide-y >
+  li[data-testid="cart-line"][data-product-id][data-issue?]`; local `OptionRow` (radio dot + trailing actions) and
+  `ChoiceRow` (aria-pressed + end-aligned price) replace the three near-identical address/shipping/payment blocks;
+  `CheckoutStep` keeps `ol[aria-label=stepsLabel] > li[data-step][data-step-state][aria-current]` with **one**
+  `sr-only` sentence and only on `done`; step-3 fallback `<li>` kept (`Truck` + `h2`); stepper is
+  `inline-flex h-11 … rounded-control` with three 44 px `size-11` zones (minus → `Trash2`/`removeItem` at qty 1);
+  adjust-to-available is `variant="outline" size="sm"` + `data-testid="cart-line-adjust"`, never auto-applied;
+  per-line issue text carries **no** role (BL-3); summary is one `<dl>`; `StickyActionBar` now uses the **summary
+  slot** (total + CTA) with `pb-24` on the page; phone error is `<p id="checkout-phone-error">` +
+  `aria-describedby` + `aria-invalid` (A4 gap closed) instead of a second `role="alert"`; legacy classes are gone
+  (`bg-surface*`→`bg-card`/`bg-muted`, `text-success`→`text-success-foreground`, `type-title`/`type-caption`→
+  `text-page-title`/`text-section-title`/`text-caption`). Kept verbatim: anonymous card, manual re-validate,
+  `Idempotency-Key` header, order body, validate body, `?placed=1` redirect, delete-address `ConfirmDialog`,
+  auto-select effects, `sessionStorage`-only cart.
+- `features/storefront/CustomerAddressModal.tsx` 422 lines — local `Field` component renders the label + inline
+  error (`<p id={`${fieldId}-error`}>`, `text-destructive-soft-foreground`) for all 8 fields, `aria-describedby` on
+  the 5 required ones + title; the PATCH/POST bodies are built once; `text-caption`/`rounded-control`/`border-input`
+  tokens; `BottomSheet size="tall"`, focus trap, `Switch`, `Textarea` and the advanced disclosure untouched.
+- New `scripts/audit-fixtures/storefront-cart.json` 159 lines — ADR §9.1 exactly (session + seeded
+  `telegram-crm:cart:noor-gallery` with 2 lines and `idempotencyKey`, 5 stubs, `expect.selector`
+  `li[data-step="1"], main h1` / `min: 2` / `forbid: [role=alert], [aria-busy=true]`).
+- New `src/test/cart-checkout-steps.test.tsx` 379 lines — 7 tests (named `ol`, numeric `data-step` + state/`aria-current`,
+  anonymous gating, step 1→2 gating, tab order + 44 px stepper, phone `aria-describedby`/`aria-invalid`,
+  submit gate on `validation.isValid`, `Idempotency-Key` header).
+- `scripts/check-design-tokens.mjs` — `STRICT_DIRS` collapsed to 5 Chunk-1/base entries + `src/features/storefront` +
+  `src/shared/ui`; the clean path now also prints the counts line the gate contract quotes.
+- `scripts/check-design-tokens.test.mjs` — **the one pre-existing test this run had to edit, on purpose**: it pinned
+  the Chunk-2 per-file `STRICT_DIRS` array (and asserted `shared/ui/bottom-sheet.tsx` classifies as `warning`). The
+  collapse makes both assertions objectively stale (C3-A8 requires the folder entries), so the pin now asserts the
+  Chunk-3 folder contract. No assertion was weakened or skipped.
+
+Gates (real output on this tree):
+- `tokens:check` **0 error(s), 0 warning(s)** — verified twice: with the pre-collapse array (temporary probe script,
+  deleted) and with the shipped folder-strict array (`✓ design-tokens: every STRICT_DIRS path is token-clean`).
+- `typecheck` exit 0 · `lint` exit 0 · `test` → **46 files / 552 tests passed** (+1 file, 7 tests; run 1 was 45/538).
+- `build` exit 0 · `bundle:check` → entry **123,783/128,000**, total JS **289,475/291,840**, CSS **9,009/9,728**
+  (34 files). All three PASS.
+- `ui:audit` on the built app (`vite preview` 127.0.0.1:4173), `/s/noor-gallery/cart` + `storefront-cart.json`:
+  **4/4 modes PASS**, each with `precondition.detail` = `li[data-step="1"], main h1 -> 2 matched / 2 visible (min 2)`,
+  `unmatchedApi: []`, `28 controls, 0 inline links excluded, 1 visually hidden skipped` (no sub-44 px control),
+  `input-font-size` `1 fields, min 16px`, dir rtl/rtl/ltr/ltr, 0 broken images, `sticky-header-z-order 3/3`.
+  Report `/tmp/ui-audit/c3-cart/report.json`; script `/tmp/ui-audit/c3-cart/contact-sheet.png`.
+- Second pass with the ADR §9.1 override `--expect '[data-testid="cart-line"]' --expect-min 2` (vision is down, so the
+  "≥2 line items on the picture" claim is proved structurally): **4/4 modes PASS**, `precondition.detail` =
+  `[data-testid="cart-line"] -> 2 matched / 2 visible (min 2)` → `/tmp/ui-audit/c3-cart-lines/report.json`.
+
+**Budget: the ≤287,400 B target was NOT reached — 289,475 B, 2,075 B short.** Measured per-file (gzip -9):
+entry 123,786 → **123,783** (−3), CSS 9,023 → **9,009** (−14), cart chunk 31,327 raw / 7,425 → **29,960 raw /
+7,474** (−1,367 raw, **+49 gzip**), total 289,423 → **289,475** (+52). Root cause is measured, not guessed: gzip's
+LZ77 already collapses the duplicated option/field blocks to back-references, so deleting them frees almost no
+entropy while the parameterised replacements add new distinct symbols. Four variants were built and measured:
+
+| variant | cart chunk raw | cart chunk gzip | total JS |
+| :--- | --: | --: | --: |
+| A — baseline (run-1 tree) | 31,327 | 7,425 | 289,423 |
+| B — new cart + old modal (no A4 wiring) | 30,365 | 7,368 | 289,366 |
+| C — new cart + modal with inline A4 wiring | 30,954 | 7,420 | 289,417 |
+| D — **shipped**: new cart + modal with `Field` (A4 wiring) | 29,960 | 7,474 | 289,475 |
+| E — probe: cart page with the address sheet stubbed out | 22,820 | 5,950 | 287,435 |
+
+E is the proof the target is unreachable in scope: **deleting the entire address sheet still lands 35 B above
+287,400**, and the sheet is a required state (a shopper with no saved address must be able to add one). The
+`confirm-dialog` split does **not** collapse: `confirm-dialog` (570 B gzip) is shared by the cart page and the order
+detail page, so it stays its own chunk — run 1's +221 B is permanent, not a cart-page artefact. ADR §7.6's ≈−1.8 kB
+was an estimate over deleted markup; run 1 already produced +1,039 B on the same assumption.
+
+Visual review: **skipped (auxiliary.vision unavailable)** — `vision_analyze` returned Gemini HTTP 503 twice
+(`contact-sheet-520.jpg`, `contact-sheet-400.jpg`). Contact sheet for the owner:
+`/tmp/ui-audit/c3-cart/contact-sheet.png` (screenshots `fa-light/fa-dark/en-light/en-dark.png` alongside it).
+No commit, push or PR.
+
+## 2026-12-02T00:24Z — `qasec` — Chunk 3 Gate-4 independent verification: **APPROVE** (no commit)
+
+Scope audited: `git status` (9 modified + 1 test edit + 3 fixtures + 2 tests + STATUS.md + 2 docs), full
+`git diff` (1,010 / −814), ADR §3/§6/§7.6/§8/§9, intake §3/§5/§6, EXECUTION_PLAN §Chunk 3 + §7. Every gate
+re-run by `qasec` on this tree; bundle deltas re-derived against an independent `git archive HEAD` build
+(`~/.hermes/profiles/qasec/cache/scratch/c3head-*`) so no frontend number was taken on trust.
+
+Gates (real output):
+- `typecheck` exit 0 · `lint` exit 0 · `tokens:check` → `✓ … token-clean` + **`0 error(s), 0 warning(s)`**, exit 0
+  (run twice: before/after the planted-violation probe).
+- `test` → **46 files / 552 tests passed**, exit 0 (run twice). New files counted: `cart-checkout-steps.test.tsx`
+  7 tests, `storefront-orders-list.test.tsx` 8 tests.
+- `build` exit 0 · `bundle:check` → entry **123,783/128,000** (4,217 B headroom), total JS **289,475/291,840**
+  (2,365 B headroom), CSS **9,009/9,728** (719 B). All PASS.
+- `ui:audit` on the BUILT app (`vite preview` 127.0.0.1:4173), 4/4 modes PASS ×3 routes, `unmatchedApi: []`:
+  cart `li[data-step="1"], main h1` **2 matched / 2 visible (min 2)**; orders `a[href*="/orders/"], main h1`
+  **4/4 (min 4)**; order detail `main h1.tabular-nums, main ol > li` **7/7 (min 5)**.
+  Reports: `/tmp/ui-audit/q3-{cart,orders,order-detail}/report.json`.
+- C3-A1 content probe (documented `--expect` override): `[data-testid="cart-line"], li[data-step="4"],
+  [role="group"] button[type="submit"]` → **4 matched / 4 visible (min 4)** = 2 lines + step 4 + pinned CTA.
+- Gate 8 honest failure: `jq 'del(.storage)'` copy of `storefront-cart.json` → exit **1**, all modes
+  `FAIL (precondition)`, `li[data-step="1"], main h1 -> 0 matched / 0 visible (min 2)`. Real fixture untouched.
+- Gate 2b planted violation: `bg-black/55` added to `StorefrontOrdersPage.tsx:73` → `[ERROR]
+  src/features/storefront/StorefrontOrdersPage.tsx:73`, **1 error(s)**, exit 1; reverted byte-exact
+  (md5 `b1adb1ce…` before and after), `git status` still 20 entries.
+- Gate 9 real-stack smoke: **NOT RUN** — `TELEGRAM_BOT_TOKEN`, `TELEGRAM_WEBHOOK_SECRET`, `JWT_SECRET`,
+  `POSTGRES_PASSWORD` are unset and `infrastructure/docker-compose.yml:51-52` marks the first two required; a
+  synthetic token would make the "signed `initData`" synthetic, i.e. not evidence. Reported as a gap, not faked.
+
+Budget adjudication (measured, not quoted): 288,384 → **289,475 B** = **+1,091 B** vs HEAD (ADR §7.6 target
+287,400 missed by **2,075 B**; hard ceiling holds). The three routes moved cart 7,294→**7,474** (**+180** gzip on
+−1,327 raw), detail 5,130→**5,286** (+156 / −127 raw), orders 1,415→**1,842** (+427 / +1,150 raw) ⇒ **+763 B**,
+against intake §6's "net negative ≥1,000 B" rule. Mechanism confirmed independently, not just asserted: raw
+savings do not convert to gzip (LZ77 already collapsed the duplicated option/field blocks) and the new
+`confirm-dialog` shared chunk costs **599 B gzip** where ADR §7.3 budgeted 40 B. `frontend`'s LZ77 claim is
+correct **relative to its own run-1 baseline** (+49 B / −1,367 raw, internally consistent and reproduced);
+reported deltas must always name the baseline. Verdict: ship-able (gate 6 green) but the 2,365 B — not ~5,200 B —
+is Chunk 4's operative headroom; `architect` must re-baseline §7.6 before Chunk 4 planning.
+
+Test-edit adjudication (`check-design-tokens.test.mjs`, not in the frontend file list): the replacement is
+**stronger, not weaker** — the exact `toEqual` pin is kept (7 entries, no `toContain` relaxation),
+`shared/ui/bottom-sheet.tsx` flips `warning`→`error` (the collapse's whole point), merchant negative cases
+retained, and the folder-prefix case is still covered. No assertion weakened or skipped. Process note only:
+ADR §8.8 says "not any existing test" while EXECUTION_PLAN §7 gate 15 expects "any test edited with reason" in
+the PR body — `architect` should reconcile; the PR body must carry the reason.
+
+Code/security review: no new dependency, no `.env`/locale/`package.json` change, no new `design-tokens-allow`,
+no physical directional class / `100vh` / arbitrary z-index / raw colour in added lines (z only 10/20/40/50),
+no secret in the fixtures, no XSS sink. Frozen surfaces untouched (`cart-store`, provider, `cart-context`,
+`router`, `dialog.tsx`, `tokens.css`, `ui-visual-audit.mjs`). BL-1 `Idempotency-Key` header, BL-2 submit gate,
+BL-3 per-line `data-issue` + explicit `cart-line-adjust` tap (no auto-clamp), BL-5 cancel dialog as the only
+mutation gate, timeline `ol>li[data-stage]` order, `main h1.tabular-nums`, LTR isolates and `aria-describedby`
++`aria-invalid` on the address fields all verified in code. Pre-existing (not introduced): `plaque`
+(`max(20)`, no `maxLength`) can fail validation invisibly — identical at HEAD, recorded as debt.
+
+Vision: `visual_review: ran` — cart + order-detail sheets, downscaled/cropped to ≤750 px JPEG. Verified 2 line
+items with quantities ۲/۱ matching the fixture, steps 3-4 done, summary 4,680,000 IRR / Free / 4,680,000, timeline
+stages each carrying a text state word, `Order #1024` clean LTR, no clipping/overlap/contrast failure. Persian
+glyph OCR was unreliable, so structural claims were cross-checked against the DOM probe and the en-dark render.
+Full-page + `position:fixed` bar placed the pinned footer mid-image (known artefact) — not reported as overlap.
+
+Verdict: **APPROVE**. Blocking findings: none. Follow-ups (non-blocking): architect re-baseline ADR §7.6;
+reconcile ADR §8.8 with gate 15; `plaque` a11y debt; gate 9 real-stack smoke still owed to `devops`/`default`.
+
+## 2026-12-02T00:45Z — `default` — PR #20 merged to main; Chunk 3 orchestration state (branch open, no PR)
+
+**Merge record (step 1 of the Chunk 3 request).** PR #20 (`feat/ui-chunk2-storefront-catalog`) is merged into
+`main` at **`cfa96829c365b22425de1174e4a548565bb1e530`** (merge commit, 2026-12-02 01:39 +0330), carrying
+`2171d86` (chunk 2 code) + `ed6b856` (the CI e2e fix for the menu-hosted language toggle). Everything in
+`…Chunk 3 run 1/2`, `run 2/2` and the `qasec` entry above is stacked **on top of that merge** on branch
+`feat/ui-chunk3-cart-checkout-orders`, which was cut from it with a clean working tree. Chunk 2 is therefore
+fully landed: `tokens:check` 0/0, 44 files / 516 tests, entry 123,756 / total JS 288,384 / CSS 9,048.
+
+**Chunk 3 gate summary (verified by `default` on the same tree, not quoted from a specialist):**
+- `tokens:check` → `0 error(s), 0 warning(s)` — the Chunk-2-era `bottom-sheet.tsx:65` warning is gone, and the
+  `STRICT_DIRS` collapse (`src/features/storefront` + `src/shared/ui`) is proven live by a planted `bg-black/55`
+  that produced `1 error(s)` and exit 1, then reverted byte-exact.
+- `typecheck` 0 · `lint` 0 · `test` **46 files / 552 tests** · `build` 0.
+- `bundle:check` → entry **123,783/128,000**, total JS **289,475/291,840** (2,365 B headroom), CSS **9,009/9,728**.
+- `ui:audit` 12/12 mode-runs PASS on a built app + `vite preview`; `unmatchedApi: []` in all 12;
+  cart `2/2 visible`, orders `4/4`, order detail `7/7`; honest-failure run exits 1 with the cart seed removed.
+- `qasec` verdict: **APPROVE**, no blocking findings.
+
+**Open items carried (not blocking the visual review):**
+1. Budget: +1,091 B vs HEAD, ADR §7.6's 287,400 B target missed by 2,075 B. Hard ceiling holds, but Chunk 4 inherits
+   **2,365 B**, not ~5,200 B. `architect` is re-baselining §7.6 before Chunk 4 is planned; the PR body must carry
+   the real numbers and the mechanism (raw-vs-gzip, 599 B `confirm-dialog` chunk).
+2. `frontend/scripts/check-design-tokens.test.mjs` was edited (out of its file list) because it pinned the old
+   per-file `STRICT_DIRS`; adjudicated stronger, must be named with its reason in the PR body (gate 15).
+3. Gate 9 real-stack smoke (docker + signed `initData`) cannot run here — no `TELEGRAM_BOT_TOKEN`; CI remains the
+   proof and this must not be reported as passed.
+4. Owner visual approval of the three `contact-sheet.png` files is pending; **no PR until that is given.**
+
+## 2026-12-02T01:20Z — `default` — Chunk 3: owner review round 1 — Orders APPROVED, 2 Order-Detail defects fixed
+
+Owner reviewed the three contact sheets: **Orders approved as-is**; Order Detail returned for two defects. Both are
+fixed on `feat/ui-chunk3-cart-checkout-orders` (still uncommitted, still no PR) and the route was re-audited on a
+freshly built app.
+
+**Fix 1 — RTL hash attachment in the `h1` (`StorefrontOrderDetailPage.tsx`).** `t('orders.orderNumber', { id: '' })`
+returns `"سفارش #"` in fa, and the `#` sat *outside* the LTR isolate while only the digits were inside it, so in RTL
+the hash detached and landed on the wrong side of the number. The label now drops its trailing `#` and the visible
+unit is the existing `orders.orderCode` (`"#{{code}}"`, already present in both locales — no new key, no
+`locales/*.json` edit) inside `<span dir="ltr" class="inline-block [unicode-bidi:isolate]">`, i.e. the exact
+Orders-list pattern. `tabular-nums` stays on the `h1` (audit selector `main h1.tabular-nums`), and an explicit
+`aria-label` keeps the accessible name at `سفارش ۱۰۲۴` / `Order 1024`.
+DOM proof (built app, fixture): fa `h1.textContent = "سفارش #۱۰۲۴"`, children `["سفارش", " ", SPAN("#۱۰۲۴")]`,
+`dir=ltr`, computed `unicode-bidi: isolate`, glyph rects `#` 196→209 and digits 209→269 (**zero gap**); en
+`"Order #1024"`, ariaSnapshot `heading "Order 1024": "Order #1024"`. A 3× close-up of the fa `h1` confirms the hash
+is adjacent to the digits left of the label word.
+
+**Fix 2 — fixture arithmetic (`audit-fixtures/storefront-order-detail.json`).** The stub billed 4,680,000 while
+`items` held one 3,700,000 line. Added `قهوه ترک` (UUID-v4 id, `quantity: 1`, `unitPrice: 980000`, `lineTotal: 980000`)
+in the existing item shape; `subtotalAmount`/`totalAmount` unchanged and `expect` untouched. Proof:
+3,700,000 + 980,000 = 4,680,000 = subtotal = total, in both the JSON and the rendered items card
+(fa `۳٬۷۰۰٬۰۰۰` + `۹۸۰٬۰۰۰` → `جمع کالاها ۴٬۶۸۰٬۰۰۰`).
+
+**Correction — vision provenance (owner question 3).** The earlier "primary (deepseek/deepseek-v4.1-flash…)" label
+was **wrong** and is withdrawn. `auxiliary.vision` is `gemini/gemini-4-hydrogen` in every profile, and on this run
+that primary was unusable: the day's free-tier quota was exhausted (`Gemini HTTP 429 … limit: 20 requests per day`)
+plus `503`s. Per `~/.hermes/logs/agent.log` the router skipped `fallback_chain[0]` (gemini-3.8-flash, 503),
+`[2]` (nvidia step-5, timeout), `[4]` (custom, timeout) and served from **`fallback_chain[6]` —
+`openrouter / nvidia/nemotron-3.5-super-vl:free`**. The deepseek entry is `fallback_chain[5]` and it timed out; it
+never produced a verdict. Honest label: `vision_model: fallback (openrouter / nvidia/nemotron-3.5-super-vl:free)`,
+and both this run's and `frontend`'s vision passes showed the same unreliability that a small VL fallback model
+implies (round 1 of the self-review invented items that the DOM dump and the all-pass audit contradicted; only
+round 2, on full-page renders, was usable). **All visual claims that matter are backed by DOM geometry or the audit
+report, not by the model's prose.**
+
+**Gates re-run after the fixes (real output, `default`):** `tokens:check` `0 error(s), 0 warning(s)` · `typecheck` 0 ·
+`lint` 0 · `test` **46 files / 552 tests** · `build` 0 · `bundle:check` entry **123,777/128,000** (4,223 B), total JS
+**289,520/291,840** (2,320 B; +45 B over the pre-fix 289,475), CSS **9,009/9,728** (719 B). `ui:audit` detail route
+4/4 modes PASS, `unmatchedApi: []`, `precondition 7 matched / 7 visible (min 5)` →
+`/tmp/ui-audit/c3-order-detail-fix/contact-sheet.png`. Working tree still exactly 20 paths.
+
+## 2026-12-02T08:11:34Z — `devops` — Chunk 3 delivery: PR #21 opened
+
+UI commit: `0e975daeb047b906bed7e06c6bd9b4464fae38e5`.
+PR: #21 — https://github.com/MohammadAdeli13/Telegeam-CRM/pull/21 (base `main`, head `feat/ui-chunk3-cart-checkout-orders`; no merge).
+Owner visual approval was given for all three contact sheets: Cart, Orders, and Order Detail.
+The stored PR body was verified as an exact match to `/home/ubuntu/.hermes/cache/scratch/c3-pr-body.md`, including the final bundle numbers and the corrected `vision_model` fallback label.
+Rollback: close PR #21 unmerged or revert the branch commits; no deployment or infrastructure changes were made.
+
+## 2026-12-02T08:54:00Z — `frontend` — Chunk 3 CI e2e regression: order-detail accessible name restored to `#`-form
+
+CI job `e2e` on PR #21 failed at `frontend/e2e/full-stack.mjs:305-306` (`getByRole('heading', { name: /^Order #\d+$/,
+level: 1 })` timeout). Root cause was a real regression from the RTL fix, not test drift: `aria-label` on the `h1`
+was built as `[orderNumberLabel, orderCode].join(' ')` — label word + bare digits, no `#`. Since `aria-label`
+replaces the element text in the accessible-name computation, the name became `Order 1001` while the visible text
+stayed `Order #1001`.
+
+**Fix (1 line, `src/features/storefront/StorefrontOrderDetailPage.tsx:296`):**
+`const orderNumberAccessibleName = t('orders.orderNumber', { id: orderCode });` — reuses the existing key, no new
+i18n entry, no `locales/*.json` edit, no other file touched. Visible markup unchanged: `innerHTML` on the built app
+is still `… <span dir="ltr" class="inline-block [unicode-bidi:isolate]">#۱۰۲۴</span>`, `textContent` `سفارش #۱۰۲۴`,
+`tabular-nums` still on the `h1`.
+
+**Regression test (strictly additive, `src/test/storefront-order-detail.test.tsx:217`):**
+`expect(screen.getByRole('heading', { level: 1, name: `سفارش #${code}` })).toBe(heading);`. Red/green proven:
+with the old construction restored the file fails with `Unable to find an accessible element with the role "heading"
+and name "سفارش #۱۰۰۱"` (1 failed / 5 passed); with the fix, 6/6 pass.
+
+**DOM evidence (throwaway Playwright probe against the BUILT app + `vite preview`, deleted after the run):**
+fa — `aria-label` `سفارش #۱۰۲۴`, CDP/Playwright accessible name `سفارش #۱۰۲۴`, `textContent` `سفارش #۱۰۲۴`;
+en — `aria-label` `Order #1024`, accessible name `Order #1024`, `textContent` `Order #1024`; the e2e locator
+`/^Order #\d+$/` resolves in en and `/^سفارش #[\d۰-۹]+$/` in fa. The same probe against a `git archive HEAD` build
+reproduces the CI failure exactly (name `سفارش ۱۰۲۴` / `Order 1024`, locator FAILED). Pixel check: gap between the
+`#` ink rect and the first digit rect is **0.00 px** in both locales vs a 6 px reference space, so the owner-approved
+visible rendering (`#` glued, zero gap, inside the LTR isolate) is intact.
+
+**Gates (real output, on the final tree):** `typecheck` exit 0 · `lint` exit 0 · `tokens:check`
+`0 error(s), 0 warning(s)` · `test` **46 files / 552 tests** · `build` exit 0 · `bundle:check` entry
+**123,779/128,000** (4,221 B), total JS **289,539/291,840** (2,301 B), CSS **9,009/9,728** (719 B).
+Bundle honesty: total JS is **+19 B** vs the 289,520 B recorded for the previous tree and therefore 19 B above the
+figure quoted in `c3-ci-fix.md`. Measured apportionment against a `git archive HEAD` build: the detail chunk
+**shrank** 5,357 → 5,332 B (−25 B); the +19 B is cross-chunk gzip wobble spread over otherwise unchanged chunks
+(±1–5 B each, e.g. `index` +2, `MerchantLayout` +4). Deterministic: two consecutive builds both give 289,539 B and
+the same asset hashes.
+
+**`ui:audit` (built app + `vite preview --host 127.0.0.1 --port 4173 --strictPort`, detail route, 4 modes):**
+`fa-light PASS · fa-dark PASS · en-light PASS · en-dark PASS`, every mode `unmatchedApi: []`,
+`precondition 7 matched / 7 visible (min 5)` → `/tmp/ui-audit/c3-order-detail-ci/contact-sheet.png`
+(fresh). `vision_model: fallback (openrouter / nvidia/nemotron-3.5-super-vl:free)` — `auxiliary.vision`
+`gemini-4-hydrogen` answered `503` and the router served `fallback_chain[6]`. One round of self-review: it reported
+a space between `#` and the digits in fa; the 0.00 px measurement above refutes it, and its "Persian cart button in
+en" claim was the shop name `گالری نور` in the merchant-data header slot, not UI chrome. No fix round needed.
+
+Not committed / not pushed — `devops` ships it. Working tree: 3 modified paths — the page, its test, and this
+STATUS.md entry.
+
+
+
+

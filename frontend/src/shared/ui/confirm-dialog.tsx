@@ -1,4 +1,5 @@
 import { AlertTriangle } from 'lucide-react';
+import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Button } from './button';
 import { ModalDialog } from './dialog';
@@ -13,6 +14,7 @@ export function ConfirmDialog({
   busy = false,
   onConfirm,
   onCancel,
+  children,
 }: {
   open: boolean;
   title: string;
@@ -23,6 +25,8 @@ export function ConfirmDialog({
   busy?: boolean;
   onConfirm: () => void;
   onCancel: () => void;
+  /** Extra body content rendered between the description and the action row. */
+  children?: ReactNode;
 }) {
   const { t } = useTranslation();
 
@@ -37,6 +41,8 @@ export function ConfirmDialog({
           ) : null}
           <p className="text-sm text-foreground">{description}</p>
         </div>
+
+        {children}
 
         <div className="flex flex-col-reverse gap-2 pt-2 sm:flex-row sm:justify-end">
           <Button

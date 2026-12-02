@@ -62,7 +62,7 @@ export function BottomSheet({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-end justify-center bg-black/55"
+      className="fixed inset-0 z-40 flex items-end justify-center bg-foreground/40"
       onClick={(event) => {
         // Backdrop only: clicks inside the sheet have a different target.
         if (!dismissible || event.target !== event.currentTarget) {
@@ -79,7 +79,7 @@ export function BottomSheet({
         aria-describedby={description ? descriptionId : undefined}
         tabIndex={-1}
         className={cn(
-          'safe-bottom relative flex w-full max-w-lg flex-col rounded-t-2xl border-t border-border bg-surface text-foreground shadow-xl transition-[transform,opacity] duration-200 ease-out',
+          'safe-bottom relative flex w-full max-w-lg flex-col rounded-t-2xl border-t border-border bg-card text-foreground shadow-xl transition-[transform,opacity] duration-200 ease-out',
           entered ? 'translate-y-0 opacity-100' : 'translate-y-full opacity-0',
           size === 'tall' ? 'max-h-[85dvh]' : 'max-h-[70dvh]',
           className,
@@ -97,11 +97,11 @@ export function BottomSheet({
 
         <div className="flex items-start gap-3 px-4 pb-2 pe-14">
           <div className="min-w-0 space-y-0.5">
-            <h2 id={titleId} className="type-title text-start text-foreground">
+            <h2 id={titleId} className="text-section-title text-start text-foreground">
               {title}
             </h2>
             {description ? (
-              <p id={descriptionId} className="type-caption text-start text-muted-foreground">
+              <p id={descriptionId} className="text-caption text-start text-muted-foreground">
                 {description}
               </p>
             ) : null}

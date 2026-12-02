@@ -209,6 +209,12 @@ describe('StorefrontOrderDetailPage (v0.2.5 Wave 2B)', () => {
     expect(heading.textContent).toContain(code);
     expect(heading.textContent).toContain('#');
     expect(heading.className).toContain('tabular-nums');
+
+    // Regression pin (chunk 3 CI): the `aria-label` overrides the element text in the
+    // accessible-name computation, so the `#` must be part of the label itself. Building it
+    // as label-word + bare digits made the name "سفارش ۱۰۰۱" / "Order 1001" and broke the
+    // e2e locator `/^Order #\d+$/`. The visible text is asserted above, the name here.
+    expect(screen.getByRole('heading', { level: 1, name: `سفارش #${code}` })).toBe(heading);
   });
 
   it('formats every amount with order.currency', async () => {

@@ -35,7 +35,7 @@ export function Switch({
         <span
           className={cn(
             'size-5 rounded-full shadow-xs transition-transform',
-            checked ? 'bg-primary-foreground' : 'bg-surface',
+            checked ? 'bg-primary-foreground' : 'bg-card',
           )}
         />
       </span>

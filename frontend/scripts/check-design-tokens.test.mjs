@@ -71,39 +71,18 @@ describe('scanText — physical direction classes', () => {
 });
 
 describe('classify', () => {
-  it('matches the cumulative Chunk 2 strict contract exactly', () => {
-    // EXECUTION_PLAN §Chunk 2(c) — 12 file entries, no folder entry: folder
-    // entries only where every file is migrated, and `src/features/storefront` /
-    // `src/shared/ui` still hold Chunk 3-5 files.
+  it('matches the cumulative Chunk 3 folder-strict contract exactly', () => {
+    // EXECUTION_PLAN §Chunk 3(c) — the cart/checkout/order routes and the primitives
+    // they use are migrated, so both storefront folders replace the per-file
+    // allow-list that Chunk 2 pinned.
     expect(STRICT_DIRS).toEqual([
       'src/components/ui',
       'src/app',
       'src/features/auth',
       'src/shared/lib',
       'src/shared/api',
-      'src/shared/ui/badge.tsx',
-      'src/shared/ui/button.tsx',
-      'src/shared/ui/card.tsx',
-      'src/shared/ui/dialog.tsx',
-      'src/shared/ui/input.tsx',
-      'src/shared/ui/label.tsx',
-      'src/shared/ui/overlay-behaviour.ts',
-      'src/shared/ui/select.tsx',
-      'src/shared/ui/skeleton.tsx',
-      'src/shared/ui/state-views.tsx',
-      'src/shared/ui/toolbar-controls.tsx',
-      'src/features/storefront/StorefrontLayout.tsx',
-      'src/features/storefront/StorefrontCatalogPage.tsx',
-      'src/features/storefront/StorefrontProductDetailPage.tsx',
-      'src/features/storefront/ProductCardV2.tsx',
-      'src/features/storefront/StorefrontCartProvider.tsx',
-      'src/features/storefront/cart-context.ts',
-      'src/features/storefront/cart-store.ts',
-      'src/shared/ui/filter-chips.tsx',
-      'src/shared/ui/lightbox-image.tsx',
-      'src/shared/ui/pagination.tsx',
-      'src/shared/ui/segmented-control.tsx',
-      'src/shared/ui/sticky-action-bar.tsx',
+      'src/features/storefront',
+      'src/shared/ui',
     ]);
   });
 
@@ -119,8 +98,9 @@ describe('classify', () => {
 
   it('warns outside the strict set', () => {
     expect(classify('src/features/merchant/page.tsx', 'colour')).toBe('warning');
-    // Not migrated yet — C3 owns it.
-    expect(classify('src/shared/ui/bottom-sheet.tsx', 'colour')).toBe('warning');
+    // Merchant files are Chunk 4-5; the storefront folders are strict since C3.
+    expect(classify('src/features/merchant/MerchantLayout.tsx', 'colour')).toBe('warning');
+    expect(classify('src/shared/ui/bottom-sheet.tsx', 'colour')).toBe('error');
   });
 
   it('never escalates a direction finding', () => {
