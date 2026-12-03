@@ -1,5 +1,5 @@
 import { DirectionProvider } from '@radix-ui/react-direction';
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import '@/shared/lib/i18n';
@@ -67,6 +67,31 @@ describe('LightboxImage', () => {
 
     expect(counter('1 / 2')).toBeInTheDocument();
     await user.keyboard('{ArrowLeft}');
+    expect(counter('2 / 2')).toBeInTheDocument();
+  });
+
+  /**
+   * Touch contract (wave 1 item 5): the viewer must never own the vertical axis, and a
+   * horizontal swipe moves through the images with the same direction-aware meaning as
+   * the arrow keys. jsdom has no `PointerEvent` constructor, so the gesture is dispatched
+   * as a `MouseEvent` of the same type — React's pointer handlers only read the coords.
+   */
+  it('swipes between images in LTR and leaves the vertical pan to the page', () => {
+    render(<LightboxImage open onClose={vi.fn()} images={images} title="فیش واریزی" />);
+
+    const image = screen.getByRole('img');
+    const panArea = image.parentElement as HTMLElement;
+    expect(image.className).not.toContain('touch-none');
+    expect(panArea).toHaveClass('touch-pan-y');
+
+    // A vertical gesture changes nothing.
+    fireEvent(panArea, new MouseEvent('pointerdown', { bubbles: true, clientX: 200, clientY: 100 }));
+    fireEvent(panArea, new MouseEvent('pointerup', { bubbles: true, clientX: 190, clientY: 260 }));
+    expect(counter('1 / 2')).toBeInTheDocument();
+
+    // LTR: swiping toward smaller x is "next".
+    fireEvent(panArea, new MouseEvent('pointerdown', { bubbles: true, clientX: 220, clientY: 120 }));
+    fireEvent(panArea, new MouseEvent('pointerup', { bubbles: true, clientX: 150, clientY: 126 }));
     expect(counter('2 / 2')).toBeInTheDocument();
   });
 

@@ -1491,14 +1491,43 @@ function ImagesPanel({
       ) : (
         <div className="space-y-2 rounded-control border border-border bg-background p-3">
           <Field id="image-file" label={t('merchant.catalog.uploadImageLabel')}>
-            <input
-              id="image-file"
-              type="file"
-              accept={IMAGE_TYPES.join(',')}
-              autoFocus
-              onChange={(event) => handleFile(event.target.files?.[0] ?? null)}
-              className="block w-full cursor-pointer text-caption text-muted-foreground file:me-3 file:min-h-11 file:cursor-pointer file:rounded-control file:border-0 file:bg-muted file:px-3 file:text-caption file:text-foreground"
-            />
+            {/* The native control stays the real picker (sr-only but focusable and
+                label-linked); the dashed zone is its `<label>` surface, so a click
+                anywhere in the box — or Enter/Space on the focused input — opens
+                the device picker. `handleFile` keeps ownership of validation. */}
+            <label
+              htmlFor="image-file"
+              className="flex min-h-24 w-full cursor-pointer flex-col items-center justify-center gap-1 rounded-control border border-dashed border-border bg-card px-3 py-3 text-center transition-colors duration-150 hover:bg-muted active:scale-[0.98] focus-within:ring-2 focus-within:ring-ring motion-reduce:transition-none"
+            >
+              <Upload
+                className="size-5 text-muted-foreground"
+                strokeWidth={1.75}
+                aria-hidden="true"
+              />
+              <span className="text-label font-medium text-foreground">
+                {t('merchant.catalog.chooseImageCta')}
+              </span>
+              {picked ? (
+                <bdi
+                  dir="ltr"
+                  className="block w-full truncate text-caption text-muted-foreground [unicode-bidi:isolate]"
+                >
+                  {picked.name}
+                </bdi>
+              ) : (
+                <span className="text-caption text-muted-foreground">
+                  {t('merchant.catalog.imagePickerHint')}
+                </span>
+              )}
+              <input
+                id="image-file"
+                type="file"
+                accept={IMAGE_TYPES.join(',')}
+                autoFocus
+                onChange={(event) => handleFile(event.target.files?.[0] ?? null)}
+                className="sr-only"
+              />
+            </label>
           </Field>
 
           <Field id="image-alt" label={t('merchant.catalog.altTextLabel')}>
@@ -1513,7 +1542,7 @@ function ImagesPanel({
           <Button
             type="button"
             size="sm"
-            className="w-full"
+            className="w-full disabled:bg-muted disabled:text-muted-foreground disabled:opacity-100"
             disabled={!picked || uploadMutation.isPending}
             onClick={() => {
               if (picked) {
@@ -1564,7 +1593,7 @@ function ImagesPanel({
                 <span className="truncate">{image.altText ?? t('merchant.catalog.altTextLabel')}</span>
               </button>
 
-              <div className="flex items-center justify-between gap-1 px-2 pb-2">
+              <div className="flex flex-wrap items-center justify-between gap-1 px-2 pb-2">
                 {image.isPrimary ? (
                   <Badge variant="success">
                     <Star className="size-3" aria-hidden="true" />
@@ -1578,6 +1607,7 @@ function ImagesPanel({
                     aria-label={t('merchant.catalog.setPrimary')}
                     disabled={primaryMutation.isPending}
                     onClick={() => primaryMutation.mutate(image.id)}
+                    className="shrink-0"
                   >
                     <Star className="size-4" aria-hidden="true" />
                   </Button>
@@ -1589,7 +1619,7 @@ function ImagesPanel({
                   aria-label={t('common.delete')}
                   disabled={deleteMutation.isPending}
                   onClick={() => deleteMutation.mutate(image.id)}
-                  className="text-destructive-soft-foreground"
+                  className="shrink-0 text-destructive-soft-foreground"
                 >
                   <Trash2 className="size-4" aria-hidden="true" />
                 </Button>

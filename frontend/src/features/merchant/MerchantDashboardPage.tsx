@@ -9,6 +9,7 @@ import {
   Package,
   Send,
   ShoppingBag,
+  Store,
   Users,
 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
@@ -254,10 +255,14 @@ export function MerchantDashboardPage() {
             </span>
             {kind === 'receipt' ? <PaymentStatusBadge status={order.paymentStatus} /> : null}
           </span>
-          <span className="text-caption tabular-nums mt-0.5 block truncate text-muted-foreground">
-            {order.customerDisplayName ?? t('orders.guestCustomer')} ·{' '}
-            {formatMoney(order.totalAmount, order.currency, lang)} ·{' '}
-            {formatDate(order.placedAt, lang)}
+          <span className="mt-0.5 block truncate text-caption tabular-nums text-muted-foreground [unicode-bidi:isolate]">
+            <bdi>{order.customerDisplayName ?? t('orders.guestCustomer')}</bdi>
+            <span aria-hidden="true"> · </span>
+            <bdi className="tabular-nums">
+              {formatMoney(order.totalAmount, order.currency, lang)}
+            </bdi>
+            <span aria-hidden="true"> · </span>
+            <bdi>{formatDate(order.placedAt, lang)}</bdi>
           </span>
         </span>
         <span className="text-caption shrink-0 text-primary">
@@ -272,24 +277,29 @@ export function MerchantDashboardPage() {
 
   return (
     <div className="space-y-5">
-      <div className="min-w-0">
-        <h1 className="text-section-title text-foreground">{t('merchant.dashboard.title')}</h1>
-        {activeShop ? (
-          <p className="text-caption text-muted-foreground">{activeShop.name}</p>
-        ) : null}
-      </div>
+      <h1 className="text-section-title text-foreground">{t('merchant.dashboard.title')}</h1>
 
-      <ul className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+      <ul className="grid grid-cols-2 gap-2 lg:grid-cols-4">
         {kpiCards.map(({ key, label, value, icon: Icon, to, accent }) => (
           <li key={key}>
-            <Link to={to} className="group block">
-              <Card className="min-h-24 transition-colors group-hover:border-primary/40 group-hover:bg-muted">
+            <Link
+              to={to}
+              className="group block cursor-pointer rounded-card transition-transform active:scale-[0.99] motion-reduce:transition-none"
+            >
+              <Card className="flex min-h-24 flex-col justify-between gap-1 p-3 transition-colors group-hover:border-primary/40 group-hover:bg-muted group-active:bg-muted">
                 <div className="flex items-start justify-between gap-2">
-                  <p className="text-caption text-muted-foreground">{label}</p>
+                  <p className="text-start text-caption text-muted-foreground">{label}</p>
                   <Icon className={cn('size-4 shrink-0', accent)} aria-hidden="true" />
                 </div>
                 {/* Tier-1 (DESIGN_SPEC §1): the KPI figure is the one blue moment. */}
-                <p className="text-page-title tabular-nums mt-2 text-primary">{value}</p>
+                <div className="flex items-end justify-between gap-2">
+                  <p className="text-page-title tabular-nums text-primary">{value}</p>
+                  <ChevronIcon
+                    className="size-4 shrink-0 text-muted-foreground"
+                    strokeWidth={1.75}
+                    aria-hidden="true"
+                  />
+                </div>
               </Card>
             </Link>
           </li>
@@ -309,8 +319,15 @@ export function MerchantDashboardPage() {
             <Card className="space-y-2">
               <div className="flex items-center justify-between gap-2">
                 <h2 className="text-section-title text-foreground">{t('merchant.dashboard.urgentTitle')}</h2>
-                <Button asChild variant="ghost" size="sm">
-                  <Link to="/merchant/orders">{t('merchant.dashboard.viewAllOrders')}</Link>
+                <Button asChild variant="outline" size="sm" className="shrink-0 gap-1">
+                  <Link to="/merchant/orders">
+                    <span>{t('merchant.dashboard.viewAllOrders')}</span>
+                    <ChevronIcon
+                      className="size-3.5 text-primary"
+                      strokeWidth={1.75}
+                      aria-hidden="true"
+                    />
+                  </Link>
                 </Button>
               </div>
 
@@ -340,8 +357,15 @@ export function MerchantDashboardPage() {
               <h2 className="text-section-title text-foreground">
                 {t('merchant.dashboard.recentOrders')}
               </h2>
-              <Button asChild variant="ghost" size="sm">
-                <Link to="/merchant/orders">{t('merchant.dashboard.viewAllOrders')}</Link>
+              <Button asChild variant="outline" size="sm" className="shrink-0 gap-1">
+                <Link to="/merchant/orders">
+                  <span>{t('merchant.dashboard.viewAllOrders')}</span>
+                  <ChevronIcon
+                    className="size-3.5 text-primary"
+                    strokeWidth={1.75}
+                    aria-hidden="true"
+                  />
+                </Link>
               </Button>
             </div>
 
@@ -367,16 +391,22 @@ export function MerchantDashboardPage() {
                         </span>
                         <PaymentStatusBadge status={order.paymentStatus} />
                       </span>
-                      <span className="text-caption tabular-nums mt-0.5 block truncate text-muted-foreground">
-                        {order.customerDisplayName ?? t('orders.guestCustomer')} ·{' '}
-                        {formatDate(order.placedAt, lang)}
-                        {order.shippingCity ? ` · ${order.shippingCity}` : ''}
+                      <span className="mt-0.5 block truncate text-caption tabular-nums text-muted-foreground [unicode-bidi:isolate]">
+                        <bdi>{order.customerDisplayName ?? t('orders.guestCustomer')}</bdi>
+                        <span aria-hidden="true"> · </span>
+                        <bdi>{formatDate(order.placedAt, lang)}</bdi>
+                        {order.shippingCity ? (
+                          <>
+                            <span aria-hidden="true"> · </span>
+                            <bdi>{order.shippingCity}</bdi>
+                          </>
+                        ) : null}
                       </span>
                     </span>
                     {/* Row money is shell-neutral: brand blue stays on tier-1 only. */}
-                    <span className="tabular-nums shrink-0 text-sm font-bold text-foreground">
+                    <bdi className="tabular-nums shrink-0 text-sm font-bold text-foreground">
                       {formatMoney(order.totalAmount, order.currency, lang)}
-                    </span>
+                    </bdi>
                   </Link>
                 ))}
               </div>
@@ -401,26 +431,47 @@ export function MerchantDashboardPage() {
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
-          <Button type="button" disabled={!shopLink} onClick={() => void handleCopyLink()}>
-            {copyState === 'copied' ? (
-              <Check className="size-4 text-primary-foreground" aria-hidden="true" />
-            ) : (
-              <Copy className="size-4" aria-hidden="true" />
-            )}
-            <span>
-              {copyState === 'copied' ? t('merchant.linkCopied') : t('merchant.copyShopLink')}
-            </span>
-          </Button>
+        <div className="space-y-2">
+          <div className="grid grid-cols-2 gap-2">
+            <Button
+              type="button"
+              className="w-full px-3"
+              disabled={!shopLink}
+              onClick={() => void handleCopyLink()}
+            >
+              {copyState === 'copied' ? (
+                <Check className="size-4 shrink-0 text-primary-foreground" aria-hidden="true" />
+              ) : (
+                <Copy className="size-4 shrink-0" aria-hidden="true" />
+              )}
+              <span className="min-w-0">
+                {copyState === 'copied' ? t('merchant.linkCopied') : t('merchant.copyShopLink')}
+              </span>
+            </Button>
 
-          <Button type="button" variant="outline" disabled={!shopLink} onClick={handleShare}>
-            <Send className="size-4" aria-hidden="true" />
-            <span>{t('merchant.shareInTelegram')}</span>
-          </Button>
+            <Button
+              type="button"
+              variant="outline"
+              className="w-full px-3"
+              disabled={!shopLink}
+              onClick={handleShare}
+            >
+              <Send className="size-4 shrink-0" aria-hidden="true" />
+              <span className="min-w-0">{t('merchant.shareInTelegram')}</span>
+            </Button>
+          </div>
 
           {previewPath ? (
-            <Button asChild variant="ghost" size="sm">
-              <Link to={previewPath}>{t('merchant.previewStorefront')}</Link>
+            <Button asChild variant="outline" className="w-full gap-1.5">
+              <Link to={previewPath}>
+                <Store className="size-4 shrink-0 text-primary" aria-hidden="true" />
+                <span>{t('merchant.previewStorefront')}</span>
+                <ChevronIcon
+                  className="ms-auto size-4 text-primary"
+                  strokeWidth={1.75}
+                  aria-hidden="true"
+                />
+              </Link>
             </Button>
           ) : null}
         </div>

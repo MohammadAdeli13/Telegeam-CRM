@@ -255,7 +255,7 @@ function renderCart() {
 
 describe('StorefrontCartPage staged checkout (v0.2.5 Wave 2B)', () => {
   beforeEach(() => {
-    setAppLanguage('fa');
+    setAppLanguage('fa', { explicit: false });
     clearSession();
     getMock.mockReset();
     postMock.mockReset();

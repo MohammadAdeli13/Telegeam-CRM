@@ -2459,3 +2459,88 @@ design; the article and media container both carry `overflow-hidden` + `rounded-
 
 **Open at the time of this entry:** PR #25 opened (`chore/ui-final-cleanup-and-diagram` → `main`, not merged) after
 the owner's approval and the e2e-driven L-4 fix above. Ceilings unchanged.
+
+**Wave 1 UI/UX polish — independent `qasec` gate (2026-12-03, 16:05–16:45Z; branch `fix/ui-ux-polish-wave-1`, base `1df1b0a`).**
+Contract: `docs/requests/wave1-ui-ux-polish.md` (7 items). Verified against the code, not the implementer's summary.
+Gate, real output: `typecheck` 0, `lint` 0, `tokens:check` "0 error(s), 0 warning(s)" (STRICT_DIRS covers `src/features`
++ `src/shared`), unit suite **56 files / 624 tests PASS** with `rtl-audit`, `i18n-parity`, `ux-copy-audit`,
+`radius-roles`, `tokens-v2`, `bundle-budget` all green, `build` ✓, `bundle:check` entry **123,873 B / 128,000**, total JS
+**290,876 B / 291,840 (964 B headroom)**, CSS **8,530 B / 8,704**. Sweeps: `dangerouslySetInnerHTML|innerHTML =` **0**,
+physical-direction utilities in `.tsx` **0**, `git diff --stat main -- backend contracts infrastructure` **empty**,
+`localStorage` occurrences limited to `ThemeProvider.tsx` (theme pair) + `i18n.ts` (`telegram-crm:lang`).
+Full-stack e2e on a real `docker compose` stack (built image, seeded data; proxy published on **:8090** because the
+host's :8080 is owned by a non-project process): `[E2E] 1/7…7/7` plus the new `3b/7` (explicit language choice survives
+a reload, `localStorage` keys === `['telegram-crm:lang']`) and `3c/7` (product lightbox opens, visible close control,
+closing keeps the product URL), **exit 0**. Visual audit 6 routes × 4 modes = **24/24 PASS, `failures: []`** (`/merchant`,
+`/merchant/products` images panel, `/s/noor-gallery` owner bar, PDP, `/auth` picker, `/onboarding`); PDP fold probed at
+375×812: gallery 134+260, `h1` 435.8, description 590+58.2 → visible. Non-blocking findings: **M1** total-JS headroom is
+now 964 B; **L1** `autoFocus` on the now `sr-only` file input paints the upload zone with its focus ring on open (the
+dashed affordance is what the class list specifies, the ring is what the screenshot shows); **L2** `activeSlide` is not
+reset when the PDP swaps products, so the slide `aria-label` can exceed the new image count. SCA (`pnpm audit --prod`)
+reports 2 pre-existing advisories (zod `<4.6.6` DoS, i18next `<26.3.4` deepExtend DoS); both need attacker-controlled
+objects/html passed to the library, which this app never does (static locale bundles; zod only validates the user's own
+form input locally) → not reachable, no action in this wave. Verdict: **APPROVE, 0 BLOCKING**.
+
+## 2026-12-03T17:00Z — `default` (orchestrator) — Wave 1: UI/UX polish (frontend only), branch `fix/ui-ux-polish-wave-1`
+
+Request artifact: `docs/requests/wave1-ui-ux-polish.md` (7 items, Gate 1 written by `default`);
+branch cut from `main` @ `1df1b0a` by `devops` (Gate 2). Two sequential `frontend` runs (1A: i18n
+persistence + dashboard + shop picker/onboarding; 1B: image upload zone + storefront media/lightbox +
+owner return bar), one independent `qasec` gate (APPROVE, 0 blocking), `default` fixed the one
+real defect it found (L2) and re-ran everything.
+
+**Delivered** — **1** `telegram-crm:lang` now lives in `localStorage`: written only by the explicit
+toolbar toggle, read on mount (read-only legacy `sessionStorage` fallback), nothing written at
+mount or for a shop's `defaultLanguage`. **2** Dashboard: duplicated shop name removed; KPI tiles
+compacted (`p-3`, `min-h-24`, label→figure stacked at the start, corner icon, direction-aware
+chevron, `cursor-pointer` + hover/active); «مشاهده همه سفارشها»/«مشاهده ویترین» are outline buttons
+with chevrons; the two shop-link buttons sit in a `grid-cols-2 gap-2` with the storefront preview
+full-width below. **3** Recent/urgent rows isolate buyer name, money and date in separate `<bdi>`
+inside a `[unicode-bidi:isolate]` line. **4** Native file input `sr-only` inside a dashed
+`min-h-24` label zone (icon, «انتخاب تصویر از دستگاه», hint, chosen file name in `<bdi dir="ltr">`);
+disabled upload button has an explicit readable disabled treatment (6.0:1 dark / 5.6:1 light).
+**5** Card media `aspect-[4/3]` + `object-contain` on the neutral mat (DESIGN_SPEC §6.8 amended in
+this wave, owner decision); PDP gallery capped at `h-[260px]` + `object-contain`, `touch-pan-y`,
+JS swipe (±40 px, horizontal dominance) instead of `touch-pan-x`, lightbox opens from the image with
+close control, arrows and thumbnails. **6** Owner/admin return bar above the storefront, gated on
+`session.tenants` holding this slug with `MerchantOwner|MerchantStaff`; nothing for customers
+(negative tests for no-session, other-shop and `Customer` role). **7** Shop picker card body padded
+(the entry-page `src/components/ui/card.tsx` is unpadded — the rows really were flush), slug
+`text-start` + `<bdi dir="ltr">`, bordered back control with direction-aware arrow; the onboarding
+raw link preview **and** its hint sentence are gone (both locale keys removed).
+
+**Currency question (item 3) — no frontend bug, no DB touch.** `formatMoney` renders
+`order.currency` verbatim; `Orders.Currency` is a creation-time snapshot
+(`backend/src/TelegramCrm.Domain/Entities/Order.cs:38-43`, ADR-0002 §3.1, pinned by
+`V021CurrencyTests.CurrencyChange_PreservesHistoricalOrderCurrency`). Orders placed while the shop
+was on IRR therefore keep rendering «ریال» after the shop switched to IRT — correct snapshot
+semantics; re-labelling them in the UI would falsify historical amounts.
+
+**Gate 4 (re-run by `default` on the final tree, after the L2 fix):** `typecheck` ✅ · `lint` ✅ ·
+`tokens:check` `0 error(s), 0 warning(s)` ✅ · `test` **56 files / 624 tests** ✅ (includes
+`rtl-audit`, `i18n-parity`, `ux-copy-audit`, `radius-roles`, `tokens-v2`, `bundle-budget`) · `build` ✅ ·
+`bundle:check` entry **123,875 / 128,000**, total JS **290,939 / 291,840 (901 B)**, CSS **8,530 / 8,704** ✅.
+Sweeps: `dangerouslySetInnerHTML|innerHTML =` **0**, physical-direction utilities **0**,
+`git diff --stat main -- backend contracts infrastructure` **empty**.
+
+**E2E (full `docker compose` stack, built from this tree; proxy on :8090 because the host's :8080 is
+held by Hermes itself), run by `default` after the L2 fix:** `[E2E] 1/7 … 7/7` plus the two new
+steps — `3b/7` an explicit English choice survives a reload with `Object.keys(localStorage) ===
+['telegram-crm:lang']`, `3c/7` the product lightbox opens with a visible close control and closing it
+keeps the product URL — **ALL E2E CHECKS PASSED**. The pre-interaction `localStorage` assertions are
+untouched at two points (storefront mount, merchant panel), so "no storage without consent" is still
+proven. `default` also rewrote the post-checkout assertion from `length === 0` to the exact key-set
+plus value — it is what item 1 authorises and still forbids any extra write.
+
+**L2 fixed after the qasec gate:** `activeSlide` is clamped (`activeIndex`) for the slide
+`aria-label`, the counter and `initialIndex`, and reset when `productId` changes, so a 1-image
+product can no longer announce «بزرگنمایی تصویر ۳». L1 (`autoFocus` paints the upload zone's focus
+ring on open) accepted as-is: focus is legitimate and the dashed affordance is what the class list
+specifies. **M1** carried forward: total-JS headroom is now 901 B — the next wave needs a real
+reduction.
+
+**Deviations accepted:** onboarding `slugPreview` (already unused) removed with `slugPreviewHint`;
+the PDP gallery is one active slide + counter instead of a snap track (the unit test was rewritten
+to the new contract, still proving both gesture outcomes); `MerchantProductsPage` image-card action
+row gained `flex-wrap` + `shrink-0` because the audit found three 37.7–41.7 px targets there.
+

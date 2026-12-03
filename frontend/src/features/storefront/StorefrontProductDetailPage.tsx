@@ -9,13 +9,14 @@ import {
   Share2,
   ShoppingCart,
 } from 'lucide-react';
-import { useState, type MouseEvent, type UIEvent } from 'react';
+import { useEffect, useRef, useState, type KeyboardEvent, type MouseEvent, type PointerEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, useOutletContext, useParams } from 'react-router';
 import { buildProductMiniAppLink } from '@/app/tma-entry';
 import { apiClient } from '@/shared/api/client';
 import { formatMoney, formatNumber, toNumber } from '@/shared/lib/format';
 import { getDirection, normalizeLanguage } from '@/shared/lib/i18n';
+import { swipeDirection } from '@/shared/lib/swipe';
 import { isInsideTelegram, shareProduct, triggerHaptic } from '@/shared/lib/telegram';
 import { Badge } from '@/shared/ui/badge';
 import { Button } from '@/shared/ui/button';
@@ -63,10 +64,18 @@ export function StorefrontProductDetailPage() {
   const overlayCount = useOverlayCount();
 
   const [activeSlide, setActiveSlide] = useState(0);
+
+  // A different product must start on its own first image, not on the previous product's slide.
+  useEffect(() => {
+    setActiveSlide(0);
+  }, [productId]);
   const [lightboxOpen, setLightboxOpen] = useState(false);
   const [stagedQuantity, setStagedQuantity] = useState(1);
   const [justAdded, setJustAdded] = useState(false);
   const [shareStatus, setShareStatus] = useState<'idle' | 'copied' | 'failed'>('idle');
+  // Swipe bookkeeping lives in refs: it must not re-render the gallery mid-gesture.
+  const swipeStart = useRef<{ x: number; y: number } | null>(null);
+  const swipedRef = useRef(false);
 
   const lang = normalizeLanguage(i18n.language);
   const isRtl = getDirection(lang) === 'rtl';
@@ -139,30 +148,47 @@ export function StorefrontProductDetailPage() {
         : [];
 
   const lightboxImages = slides.map((slide) => ({ src: slide.url, alt: slide.alt }));
+  /**
+   * The route can swap products under the same component instance, so the stored index is
+   * clamped to the current slide set: the aria-label, the counter and the lightbox index must
+   * never name an image that does not exist (`currentSlide` alone was clamped by the lookup,
+   * every other reader of the raw index was not — qasec L2).
+   */
+  const activeIndex = slides.length > 0 ? Math.min(activeSlide, slides.length - 1) : 0;
+  const currentSlide = slides[activeIndex];
+
+  /** Clamped slide step; the counter (`aria-live`) announces the result. */
+  const moveSlide = (step: number) => {
+    setActiveSlide((current) => Math.min(Math.max(current + step, 0), slides.length - 1));
+    triggerHaptic('selection');
+  };
 
   /**
-   * Direction-agnostic active slide: the child whose centre is closest to the centre of
-   * the scroll port. Works identically for LTR and RTL because it compares geometry,
-   * never a signed `scrollLeft`.
+   * Touch: the gallery never claims the vertical axis. The track is `touch-pan-y`,
+   * no `preventDefault()` is issued, and only a ±40 px horizontally dominant
+   * gesture switches slides — so a page scroll that starts on the image scrolls.
    */
-  const handleScroll = (event: UIEvent<HTMLDivElement>) => {
-    const track = event.currentTarget;
-    const port = track.getBoundingClientRect();
-    const centre = port.left + port.width / 2;
-    let closest = activeSlide;
-    let closestDistance = Number.POSITIVE_INFINITY;
+  const handleGalleryPointerUp = (event: PointerEvent<HTMLDivElement>) => {
+    const start = swipeStart.current;
+    swipeStart.current = null;
+    if (!start) {
+      return;
+    }
+    const delta = swipeDirection(start, { x: event.clientX, y: event.clientY });
+    if (delta === 0) {
+      return;
+    }
+    // The click that follows a completed swipe must not also open the lightbox.
+    swipedRef.current = true;
+    moveSlide((isRtl ? delta === 1 : delta === -1) ? 1 : -1);
+  };
 
-    Array.from(track.children).forEach((child, index) => {
-      const rect = child.getBoundingClientRect();
-      const distance = Math.abs(rect.left + rect.width / 2 - centre);
-      if (distance < closestDistance) {
-        closestDistance = distance;
-        closest = index;
-      }
-    });
-
-    if (closest !== activeSlide) {
-      setActiveSlide(closest);
+  /** Keyboard parity for the swipe: the same direction-aware arrow mapping. */
+  const handleGalleryKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    if (event.key === 'ArrowRight' || event.key === 'ArrowLeft') {
+      event.preventDefault();
+      const forwardKey = isRtl ? 'ArrowLeft' : 'ArrowRight';
+      moveSlide(event.key === forwardKey ? 1 : -1);
     }
   };
 
@@ -262,47 +288,56 @@ export function StorefrontProductDetailPage() {
         </Button>
       </div>
 
-      {/* Gallery: one snapped slide per image, each a 44 px button opening the lightbox. */}
+      {/* Gallery: one capped-height image at a time on the neutral mat. Tap opens the
+          lightbox; swipe or arrow keys switch slides (vertical pan stays with the page). */}
       <div className="space-y-2">
-        {slides.length > 0 ? (
+        {currentSlide ? (
           <div className="overflow-hidden rounded-card border border-border bg-muted">
             <div
               role="group"
               aria-label={t('storefront.galleryLabel')}
               tabIndex={0}
               data-testid="product-gallery-track"
-              onScroll={handleScroll}
-              className="no-scrollbar flex snap-x snap-mandatory touch-pan-x overflow-x-auto overscroll-x-contain"
+              onPointerDown={(event) => {
+                swipeStart.current = { x: event.clientX, y: event.clientY };
+                swipedRef.current = false;
+              }}
+              onPointerUp={handleGalleryPointerUp}
+              onPointerCancel={() => {
+                swipeStart.current = null;
+              }}
+              onKeyDown={handleGalleryKeyDown}
+              className="relative h-[260px] w-full touch-pan-y overflow-hidden focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
             >
-              {slides.map((slide, index) => (
-                <div key={slide.id} className="w-full shrink-0 snap-center">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      triggerHaptic('selection');
-                      setActiveSlide(index);
-                      setLightboxOpen(true);
-                    }}
-                    aria-label={t('storefront.galleryOpenImage', {
-                      index: formatNumber(index + 1, lang),
-                    })}
-                    data-testid="product-gallery-slide"
-                    className="block aspect-[4/5] w-full cursor-pointer bg-muted"
-                  >
-                    <img
-                      src={slide.url}
-                      alt={slide.alt}
-                      loading={index === 0 ? 'eager' : 'lazy'}
-                      draggable={false}
-                      className="size-full object-cover"
-                    />
-                  </button>
-                </div>
-              ))}
+              <button
+                type="button"
+                onClick={() => {
+                  if (swipedRef.current) {
+                    swipedRef.current = false;
+                    return;
+                  }
+                  triggerHaptic('selection');
+                  setLightboxOpen(true);
+                }}
+                aria-label={t('storefront.galleryOpenImage', {
+                  index: formatNumber(activeIndex + 1, lang),
+                })}
+                data-testid="product-gallery-slide"
+                className="block size-full cursor-pointer bg-muted"
+              >
+                <img
+                  key={currentSlide.id}
+                  src={currentSlide.url}
+                  alt={currentSlide.alt}
+                  loading="eager"
+                  draggable={false}
+                  className="size-full object-contain"
+                />
+              </button>
             </div>
           </div>
         ) : (
-          <div className="flex aspect-[4/5] items-center justify-center rounded-card border border-border bg-muted">
+          <div className="flex h-[260px] items-center justify-center rounded-card border border-border bg-muted">
             <div className="flex flex-col items-center justify-center gap-2 text-muted-foreground">
               <Package className="size-6" strokeWidth={1.75} aria-hidden="true" />
               <span className="text-caption">{t('storefront.noImagePlaceholder')}</span>
@@ -315,7 +350,7 @@ export function StorefrontProductDetailPage() {
             aria-live="polite"
             className="text-center text-caption tabular-nums text-muted-foreground"
           >
-            {formatNumber(activeSlide + 1, lang)} / {formatNumber(slides.length, lang)}
+            {formatNumber(activeIndex + 1, lang)} / {formatNumber(slides.length, lang)}
           </p>
         ) : null}
       </div>
@@ -488,8 +523,9 @@ export function StorefrontProductDetailPage() {
         open={lightboxOpen}
         onClose={() => setLightboxOpen(false)}
         images={lightboxImages}
-        initialIndex={activeSlide}
+        initialIndex={activeIndex}
         title={title}
+        showThumbnails={lightboxImages.length > 1}
       />
     </div>
   );

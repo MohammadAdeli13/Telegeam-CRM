@@ -11,8 +11,10 @@ import { Button } from '@/shared/ui/button';
  * Storefront product card — DESIGN_SPEC §6.8 (Saleor minimalism), the visual
  * contract of `templates/product-card.ref.tsx`.
  *
- * Structure, top → bottom: media tile (`aspect-[4/5]`, `bg-muted`) with the
- * stock badge → info footer (`p-3`, 2-line title, price, action slot).
+ * Structure, top → bottom: media tile (`aspect-[4/3]` on the neutral `bg-muted`
+ * mat, image `object-contain` so logo-shaped artwork is never cropped — DESIGN_SPEC
+ * §6.8 wave-1 amendment) with the stock badge → info footer (`p-3`, 2-line title,
+ * price, action slot).
  *
  * Layering inside the card (`isolate` scopes the whole scale, DESIGN_SPEC §5):
  *  1. media + `<img>` + stock badge are `pointer-events-none`, so the tile can
@@ -102,14 +104,14 @@ export function ProductCardV2({
       />
 
       {/* Media tile — decorative only, never the hit target. */}
-      <div className="pointer-events-none relative aspect-[4/5] w-full overflow-hidden bg-muted">
+      <div className="pointer-events-none relative aspect-[4/3] w-full overflow-hidden bg-muted">
         {product.imageUrl ? (
           <img
             src={product.imageUrl}
             alt={product.name}
             loading="lazy"
             decoding="async"
-            className="pointer-events-none size-full object-cover"
+            className="pointer-events-none size-full object-contain"
           />
         ) : (
           <div className="flex size-full flex-col items-center justify-center gap-1.5 text-muted-foreground">

@@ -135,7 +135,7 @@ Always build from `frontend/src/components/ui/` primitives (`Button`, `Input`, `
    - Bottom sticky or grouped action row: `Discard` (`variant="outline"`) + `Save` (`variant="default"`).
 8. **Storefront Product Card (Saleor Minimalism + Unified Tokens):**
    - `<article className="relative isolate rounded-card border border-border bg-card overflow-hidden flex flex-col">`.
-   - Media container: `aspect-[4/5] w-full bg-muted overflow-hidden pointer-events-none`, image `object-cover size-full`, stock badge `pointer-events-none`.
+   - Media container: `aspect-[4/3] w-full bg-muted overflow-hidden pointer-events-none`, image `object-contain size-full`, stock badge `pointer-events-none`. *(Wave-1 amendment, owner decision 2026-12-03: the 4/5 tile wasted mobile viewport and `object-cover` cropped logo-shaped product images; 4/3 + `object-contain` on the neutral `bg-muted` mat is the current contract. `docs/ui-reference/templates/product-card.ref.tsx` keeps its Saleor 4/5 sample for reference only — code follows this line.)*
    - Stretched `<Link className="absolute inset-0 z-10 rounded-card">` for full-card tap reliability.
    - Info footer (`p-3 space-y-1.5`): max 2-line title (`line-clamp-2 text-card-title`), price (`font-bold tabular-nums`), and action button/stepper wrapped in `relative z-20`.
 

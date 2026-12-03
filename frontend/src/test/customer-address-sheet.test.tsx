@@ -63,7 +63,7 @@ function renderSheet(onSaved = vi.fn()) {
 
 describe('CustomerAddressModal on BottomSheet (v0.2.5 Wave 2A)', () => {
   beforeEach(() => {
-    setAppLanguage('fa');
+    setAppLanguage('fa', { explicit: false });
     postMock.mockReset();
     postMock.mockImplementation(
       async () => ({ data: savedAddress, response: new Response() }) as never,
