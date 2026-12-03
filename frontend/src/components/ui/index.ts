@@ -1,8 +1,11 @@
 /**
  * DESIGN_SPEC v1 primitive barrel (`frontend/src/components/ui`).
  *
- * New layer only — existing code keeps importing `@/shared/ui/*`; nothing in
- * `src/app`, `src/features` or `src/shared` imports this barrel yet.
+ * D-C5-5 — `button`, `input`, `label` and `badge` are re-export shims onto their
+ * single implementation in `@/shared/ui/*`; `card` stays here because it is a
+ * flush surface (no padding on `Card`, `p-4` on `CardHeader`) that the shared
+ * card cannot reproduce without moving the `/auth`, `/onboarding` and
+ * `/open-in-telegram` layout. Only the auth/entry routes import this layer.
  */
 export * from './accordion';
 export * from './badge';

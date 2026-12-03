@@ -224,7 +224,7 @@ export function MerchantOrdersPage() {
       <div
         role="tablist"
         aria-label={t('orders.filterStatusLabel')}
-        className="no-scrollbar flex snap-x gap-1 overflow-x-auto rounded-xl border border-border bg-card p-1"
+        className="no-scrollbar flex snap-x gap-1 overflow-x-auto rounded-control border border-border bg-card p-1"
       >
         {statusTabs.map((tab, index) => {
           const active = tab.key === activeTabKey;

@@ -2,21 +2,80 @@ import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { subscribeTelegramThemeChange, syncTelegramChromeColors } from './telegram';
 import { ThemeContext, type ThemeMode } from './theme-context';
 
+/**
+ * L-4 — the manual override survives app close/reopen.
+ *
+ * `sessionStorage` died with the WebView, so a merchant who picked dark was
+ * flipped back to the client's scheme on the next launch. The theme and the
+ * manual flag therefore live in `localStorage` (the owner-ratified exception to
+ * the "do not change the localStorage write policy" rule — no other key is
+ * added or removed) and every access is guarded, because storage can throw in
+ * the Telegram WebView (private mode, quota, disabled storage).
+ *
+ * Precedence on mount, in one direction only:
+ *   1. a valid stored theme *with* the manual flag  → that theme, manual mode;
+ *   2. otherwise Telegram's `colorScheme` (the `preferred` prop, else the live
+ *      `Telegram.WebApp.colorScheme`)                → that scheme, automatic mode.
+ * A `theme_changed` event can never outvote (1): manual mode never subscribes.
+ */
 const THEME_KEY = 'telegram-crm:theme';
+const MANUAL_KEY = 'telegram-crm:theme-manual';
+const MANUAL_VALUE = '1';
 
-function readInitialTheme(preferred?: ThemeMode | null): ThemeMode {
+function isThemeMode(value: unknown): value is ThemeMode {
+  return value === 'dark' || value === 'light';
+}
+
+/** Every storage read is guarded: a throw must degrade, never break mount. */
+function readStoredTheme(): ThemeMode | null {
   try {
-    const saved = window.sessionStorage.getItem(THEME_KEY);
-    if (saved === 'dark' || saved === 'light') {
-      return saved;
+    const saved = window.localStorage.getItem(THEME_KEY);
+    return isThemeMode(saved) ? saved : null;
+  } catch {
+    return null;
+  }
+}
+
+function readManualFlag(): boolean {
+  try {
+    return window.localStorage.getItem(MANUAL_KEY) === MANUAL_VALUE;
+  } catch {
+    return false;
+  }
+}
+
+/** `null` removes the key (used to clear the flag when the mode is automatic). */
+function writeStorage(key: string, value: string | null): void {
+  try {
+    if (value === null) {
+      window.localStorage.removeItem(key);
+    } else {
+      window.localStorage.setItem(key, value);
     }
   } catch {
-    // Ignore storage access errors.
+    // Storage is unavailable in this WebView; the in-memory theme still applies.
   }
-  if (preferred === 'dark' || preferred === 'light') {
-    return preferred;
+}
+
+interface InitialThemeState {
+  theme: ThemeMode;
+  manual: boolean;
+}
+
+function readInitialTheme(preferred?: ThemeMode | null): InitialThemeState {
+  const stored = readStoredTheme();
+  if (stored && readManualFlag()) {
+    return { theme: stored, manual: true };
   }
-  return 'dark';
+
+  const telegramScheme = window.Telegram?.WebApp?.colorScheme;
+  const scheme = isThemeMode(preferred)
+    ? preferred
+    : isThemeMode(telegramScheme)
+      ? telegramScheme
+      : (stored ?? 'dark');
+
+  return { theme: scheme, manual: false };
 }
 
 export function ThemeProvider({
@@ -26,8 +85,10 @@ export function ThemeProvider({
   initialTheme?: ThemeMode | null;
   children: ReactNode;
 }) {
-  const [theme, setThemeState] = useState<ThemeMode>(() => readInitialTheme(initialTheme));
-  const [manualOverride, setManualOverride] = useState(false);
+  // One lazy snapshot, read once: theme and manual flag must agree with each other.
+  const [initial] = useState(() => readInitialTheme(initialTheme));
+  const [theme, setThemeState] = useState<ThemeMode>(initial.theme);
+  const [manualOverride, setManualOverride] = useState<boolean>(initial.manual);
 
   useEffect(() => {
     const root = document.documentElement;
@@ -37,12 +98,26 @@ export function ThemeProvider({
       root.classList.remove('dark');
     }
     syncTelegramChromeColors(theme);
-    try {
-      window.sessionStorage.setItem(THEME_KEY, theme);
-    } catch {
-      // Ignore storage errors.
-    }
   }, [theme]);
+
+  /**
+   * L-4 persistence — written **only** while the choice is the user's own.
+   *
+   * An automatic-mode mount must leave `localStorage` untouched: the app has an
+   * existing no-storage-policy invariant (the storefront e2e asserts
+   * `localStorage.length === 0`), and an eager write would also resurrect a
+   * scheme the client has changed since. Clearing on automatic mode keeps the
+   * pair atomic, so a stored theme can never outlive its flag.
+   */
+  useEffect(() => {
+    if (manualOverride) {
+      writeStorage(THEME_KEY, theme);
+      writeStorage(MANUAL_KEY, MANUAL_VALUE);
+      return;
+    }
+    writeStorage(THEME_KEY, null);
+    writeStorage(MANUAL_KEY, null);
+  }, [theme, manualOverride]);
 
   useEffect(() => {
     if (manualOverride) {

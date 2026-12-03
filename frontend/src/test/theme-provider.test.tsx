@@ -67,6 +67,7 @@ function Probe() {
 
 describe('ThemeProvider chrome sync (D-C5-10)', () => {
   beforeEach(() => {
+    window.localStorage.clear();
     window.sessionStorage.clear();
     listeners.clear();
     setHeaderColor.mockReset();
@@ -151,6 +152,139 @@ describe('ThemeProvider chrome sync (D-C5-10)', () => {
       expect(setBackgroundColor).toHaveBeenLastCalledWith('#f6f6f7');
     } finally {
       spy.mockRestore();
+    }
+  });
+});
+
+/**
+ * L-4 — the manual override is persisted in `localStorage` so it survives the
+ * WebView being closed. `manualOverride` is not part of the context API, so it is
+ * observed the only way it behaves: in manual mode the provider never subscribes
+ * to `themeChanged`, and flag/theme are the persisted pair.
+ */
+describe('ThemeProvider persisted manual override (L-4)', () => {
+  const THEME_KEY = 'telegram-crm:theme';
+  const MANUAL_KEY = 'telegram-crm:theme-manual';
+
+  beforeEach(() => {
+    window.localStorage.clear();
+    window.sessionStorage.clear();
+    listeners.clear();
+    setHeaderColor.mockReset();
+    setBackgroundColor.mockReset();
+    document.documentElement.classList.remove('dark');
+  });
+
+  it('stored theme + manual flag wins over the client scheme on mount', () => {
+    window.localStorage.setItem(THEME_KEY, 'dark');
+    window.localStorage.setItem(MANUAL_KEY, '1');
+    installTelegram('light');
+
+    render(
+      <ThemeProvider initialTheme="light">
+        <Probe />
+      </ThemeProvider>,
+    );
+
+    expect(screen.getByTestId('theme')).toHaveTextContent('dark');
+    expect(document.documentElement.classList.contains('dark')).toBe(true);
+    expect(setHeaderColor).toHaveBeenLastCalledWith('#1A1A1E');
+    // manualOverride === true: no `themeChanged` subscription at all.
+    expect(listeners.get('themeChanged') ?? []).toHaveLength(0);
+    expect(window.localStorage.getItem(MANUAL_KEY)).toBe('1');
+  });
+
+  it('a later theme_changed never outvotes the persisted manual choice', () => {
+    window.localStorage.setItem(THEME_KEY, 'dark');
+    window.localStorage.setItem(MANUAL_KEY, '1');
+    installTelegram('light');
+
+    render(
+      <ThemeProvider initialTheme="light">
+        <Probe />
+      </ThemeProvider>,
+    );
+
+    emitThemeChanged('light');
+
+    expect(screen.getByTestId('theme')).toHaveTextContent('dark');
+    expect(document.documentElement.classList.contains('dark')).toBe(true);
+    expect(setHeaderColor).toHaveBeenLastCalledWith('#1A1A1E');
+    expect(window.localStorage.getItem(THEME_KEY)).toBe('dark');
+  });
+
+  it('without the manual flag the client scheme wins and theme_changed is honoured', () => {
+    installTelegram('light');
+
+    render(
+      <ThemeProvider initialTheme="light">
+        <Probe />
+      </ThemeProvider>,
+    );
+
+    expect(screen.getByTestId('theme')).toHaveTextContent('light');
+    // Automatic mode persists NOTHING: the app-wide no-storage invariant (the
+    // storefront e2e asserts `localStorage.length === 0`) and the automatic
+    // `theme_changed` path below both depend on an untouched `localStorage`.
+    expect(window.localStorage.length).toBe(0);
+
+    emitThemeChanged('dark');
+
+    expect(screen.getByTestId('theme')).toHaveTextContent('dark');
+    expect(window.localStorage.length).toBe(0);
+  });
+
+  it('only a manual choice writes the pair, atomically', async () => {
+    const user = userEvent.setup();
+    installTelegram('light');
+
+    render(
+      <ThemeProvider initialTheme="light">
+        <Probe />
+      </ThemeProvider>,
+    );
+    expect(window.localStorage.length).toBe(0);
+
+    await user.click(screen.getByRole('button', { name: 'toggle' }));
+
+    expect(screen.getByTestId('theme')).toHaveTextContent('dark');
+    expect(window.localStorage.getItem(THEME_KEY)).toBe('dark');
+    expect(window.localStorage.getItem(MANUAL_KEY)).toBe('1');
+  });
+
+  it('survives storage that throws on read and write', async () => {
+    const user = userEvent.setup();
+    installTelegram('light');
+
+    const spy = vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => {
+      throw new Error('storage disabled');
+    });
+    const writeSpy = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new Error('storage disabled');
+    });
+    const removeSpy = vi.spyOn(Storage.prototype, 'removeItem').mockImplementation(() => {
+      throw new Error('storage disabled');
+    });
+
+    try {
+      render(
+        <ThemeProvider initialTheme="light">
+          <Probe />
+        </ThemeProvider>,
+      );
+
+      // Mount did not throw and the in-memory theme still applies.
+      expect(screen.getByTestId('theme')).toHaveTextContent('light');
+      expect(setHeaderColor).toHaveBeenLastCalledWith('#FFFFFF');
+
+      await user.click(screen.getByRole('button', { name: 'toggle' }));
+
+      expect(screen.getByTestId('theme')).toHaveTextContent('dark');
+      expect(document.documentElement.classList.contains('dark')).toBe(true);
+    } finally {
+      spy.mockRestore();
+      writeSpy.mockRestore();
+      removeSpy.mockRestore();
     }
   });
 });

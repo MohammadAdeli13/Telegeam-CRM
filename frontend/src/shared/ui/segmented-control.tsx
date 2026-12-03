@@ -16,7 +16,7 @@ import { Skeleton } from './skeleton';
  * inventing a panel id that does not exist.
  *
  * Contract:
- *  - outer pill: `rounded-xl border border-border bg-card p-1` (§6.3);
+ *  - outer pill: `rounded-control border border-border bg-card p-1` (§6.3);
  *  - active segment: `bg-primary-soft text-primary-soft-foreground rounded-control
  *    font-semibold` — a fill, not a sliding `transform` indicator, so there is no
  *    direction-dependent sign and nothing to mirror in RTL;
@@ -118,7 +118,7 @@ export function SegmentedControl<T extends string>({
       aria-label={ariaLabel}
       onKeyDown={handleKeyDown}
       className={cn(
-        'no-scrollbar flex snap-x gap-1 overflow-x-auto rounded-xl border border-border bg-card p-1',
+        'no-scrollbar flex snap-x gap-1 overflow-x-auto rounded-control border border-border bg-card p-1',
         className,
       )}
     >

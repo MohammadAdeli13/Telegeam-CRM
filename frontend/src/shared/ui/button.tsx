@@ -30,6 +30,11 @@ const buttonVariants = cva(
       size: {
         default: 'px-4 py-2.5',
         sm: 'min-h-11 px-3 py-2 text-caption',
+        // D-C5-5 — the entry routes' 48px CTA. `font-normal` (400) is pinned here
+        // because the canonical base carries `font-medium` while the deleted
+        // duplicate inherited 400 from `text-body`; only `/auth`, `/onboarding`
+        // and `/open-in-telegram` use `lg`, so no merchant/storefront weight moves.
+        lg: 'min-h-12 px-5 text-input font-normal',
         icon: 'size-11 p-0',
       },
     },

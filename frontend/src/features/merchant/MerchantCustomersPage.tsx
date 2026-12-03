@@ -644,7 +644,7 @@ function TagManagerPanel({ tenantKey, tags }: { tenantKey: string; tags: TagDto[
   return (
     <div
       id="customers-tags-panel"
-      className="space-y-3 rounded-xl border border-border bg-card p-3"
+      className="space-y-3 rounded-control border border-border bg-card p-3"
     >
       <h2 className="text-body font-semibold text-foreground">{t('merchant.customers.tagsTitle')}</h2>
 

@@ -1041,7 +1041,12 @@ async function auditMode(browser, options, mode) {
       ({ lang, theme, mockTelegram, initData, session, storage, hostileSeed }) => {
         try {
           window.sessionStorage.setItem('telegram-crm:lang', lang);
-          window.sessionStorage.setItem('telegram-crm:theme', theme);
+          // L-4 — the theme choice is persisted in `localStorage` with its manual
+          // flag, so the audit mode must be seeded where the provider reads it;
+          // a sessionStorage seed alone would leave every light/dark mode on the
+          // fallback scheme and the `themeCheck` would resolve the wrong literals.
+          window.localStorage.setItem('telegram-crm:theme', theme);
+          window.localStorage.setItem('telegram-crm:theme-manual', '1');
 
           // §4.2(1) — the seeded session is what AuthProvider reads before bootstrap.
           if (session) {
@@ -1050,10 +1055,12 @@ async function auditMode(browser, options, mode) {
 
           if (storage) {
             for (const [key, value] of Object.entries(storage.sessionStorage ?? {})) {
-              if (key === 'telegram-crm:lang' || key === 'telegram-crm:theme') continue;
+              if (key === 'telegram-crm:lang') continue;
               window.sessionStorage.setItem(key, typeof value === 'string' ? value : JSON.stringify(value));
             }
             for (const [key, value] of Object.entries(storage.localStorage ?? {})) {
+              // L-4 — the seeded mode owns the theme pair; a fixture must not clobber it.
+              if (key === 'telegram-crm:theme' || key === 'telegram-crm:theme-manual') continue;
               window.localStorage.setItem(key, typeof value === 'string' ? value : JSON.stringify(value));
             }
           }

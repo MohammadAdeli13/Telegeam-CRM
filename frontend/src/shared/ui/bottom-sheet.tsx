@@ -79,7 +79,7 @@ export function BottomSheet({
         aria-describedby={description ? descriptionId : undefined}
         tabIndex={-1}
         className={cn(
-          'safe-bottom relative flex w-full max-w-lg flex-col rounded-t-2xl border-t border-border bg-card text-foreground shadow-xl transition-[transform,opacity] duration-200 ease-out',
+          'safe-bottom relative flex w-full max-w-lg flex-col rounded-t-card border-t border-border bg-card text-foreground shadow-xl transition-[transform,opacity] duration-200 ease-out',
           entered ? 'translate-y-0 opacity-100' : 'translate-y-full opacity-0',
           size === 'tall' ? 'max-h-[85dvh]' : 'max-h-[70dvh]',
           className,

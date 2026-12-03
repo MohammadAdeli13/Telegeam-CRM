@@ -107,7 +107,7 @@ export function StorefrontProductDetailPage() {
         data-testid="product-not-found"
         className="mx-auto flex max-w-md flex-col items-center gap-3 py-10 text-center"
       >
-        <span className="grid size-12 place-items-center rounded-2xl bg-muted text-muted-foreground">
+        <span className="grid size-12 place-items-center rounded-card bg-muted text-muted-foreground">
           <Package className="size-6" strokeWidth={1.75} aria-hidden="true" />
         </span>
         <h1 className="text-page-title text-foreground">{t('storefront.productNotFoundTitle')}</h1>
@@ -265,7 +265,7 @@ export function StorefrontProductDetailPage() {
       {/* Gallery: one snapped slide per image, each a 44 px button opening the lightbox. */}
       <div className="space-y-2">
         {slides.length > 0 ? (
-          <div className="overflow-hidden rounded-2xl border border-border bg-muted">
+          <div className="overflow-hidden rounded-card border border-border bg-muted">
             <div
               role="group"
               aria-label={t('storefront.galleryLabel')}
@@ -302,7 +302,7 @@ export function StorefrontProductDetailPage() {
             </div>
           </div>
         ) : (
-          <div className="flex aspect-[4/5] items-center justify-center rounded-2xl border border-border bg-muted">
+          <div className="flex aspect-[4/5] items-center justify-center rounded-card border border-border bg-muted">
             <div className="flex flex-col items-center justify-center gap-2 text-muted-foreground">
               <Package className="size-6" strokeWidth={1.75} aria-hidden="true" />
               <span className="text-caption">{t('storefront.noImagePlaceholder')}</span>
@@ -360,7 +360,7 @@ export function StorefrontProductDetailPage() {
         ) : null}
 
         {outOfStock ? (
-          <div className="rounded-2xl border border-border bg-muted p-4">
+          <div className="rounded-card border border-border bg-muted p-4">
             <p className="text-card-title text-foreground">{t('storefront.outOfStock')}</p>
             <p className="text-body text-muted-foreground">{t('storefront.outOfStockDesc')}</p>
           </div>
@@ -371,7 +371,7 @@ export function StorefrontProductDetailPage() {
             with the same type/chevron grammar as the token-layer accordion, at 0 kB
             of extra JS — the Radix `components/ui/accordion` copy measured +8.1 kB
             gzip in this chunk and broke the DESIGN_SPEC §7 total-JS ceiling. */}
-        <div className="divide-y divide-border overflow-hidden rounded-2xl border border-border bg-card px-4">
+        <div className="divide-y divide-border overflow-hidden rounded-card border border-border bg-card px-4">
           {product.description ? (
             <details className="group" open>
               <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-2 py-3 text-start text-card-title text-foreground">

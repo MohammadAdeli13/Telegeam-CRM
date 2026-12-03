@@ -2393,3 +2393,69 @@ persisted across reloads — touches the storage write policy, owner decision) r
 
 **Open at the time of this entry:** owner visual approval, then `devops` commit + PR. D-C5-5 and D-C5-6 stay
 deferred; `DESIGN_SPEC.md` §7 ceilings unchanged.
+
+## 2026-12-03T11:41:00Z — `default` — Final backlog pass: migration closed (Gate 4 green, PR pending)
+
+**Intake:** PR #24 merged into `main` as `8d19d38` (commit `be7c97b`: palette sovereignty, radius roles, safe error
+copy — D-C5-1/2/3/7/8/10/11), 7/7 CI jobs green, deployed to production. This pass is the last backlog sweep.
+
+**Branch:** `chore/ui-final-cleanup-and-diagram`, cut from `main` @ `8d19d38` (local `git switch -c` by `default`;
+Gate 2's push/PR belongs to `devops`). Gate 1 written directly by `default`
+(`docs/requests/chunk7-ui-final-cleanup.md` + `docs/decisions/adr-chunk7-ui-migration-closeout.md`) — no `architect`.
+
+**Delivered:** **D-C5-5** — the four duplicate primitive *implementations* (`components/ui/{button,input,label,badge}`)
+became re-export shims onto the canonical `shared/ui/*`; the canonical primitives gained the API superset the entry
+routes used (`size="lg"` = 48 px + `text-input` + `font-normal`, `variant="outline"` badge, exported `LabelProps`).
+`components/ui/card.tsx` is **not** deletable (flush surface vs padded `shared/ui/card`: the swap moves the
+`/auth`/`/onboarding` layout for ≤40 B, inside build noise) and is recorded as the one remaining duplicate.
+**L-2** — 31 radius renames over 13 files (19 `rounded-xl` + 10 `rounded-2xl` + 2 directional `rounded-t-2xl`) onto
+`rounded-control` / `rounded-card` / `rounded-t-card`, zero pixel drift (both spectra resolve to 0.75 / 1 rem), plus a
+new guard test (`src/test/radius-roles.test.ts`: source scan with a positive file floor + built-CSS presence/absence).
+**L-3** — one `slug_taken` string: `errors.slug_taken` is canonical, `onboarding.slugTaken` and
+`merchant.catalog.slugTaken` removed from both locales, both call sites re-routed. **L-4** — the manual theme choice
+survives app close/reopen: theme + flag moved from `sessionStorage` to `localStorage`
+(`telegram-crm:theme`, `telegram-crm:theme-manual`), every access in `try/catch`, stored+manual → `colorScheme` →
+`dark`, and a `theme_changed` event can no longer outvote a manual choice (4 regression cases). **D-C5-6** —
+`docs/decisions/diagrams/chunk7-migration-closeout.drawio` (4 lanes: legacy → tokens → gates → closed state,
+24 shapes / 15 edges, well-formed XML, 0 bundle bytes). Docs consistency: `DESIGN_SPEC.md` §4 radius table and §6
+patterns plus the four `templates/*.ref.tsx` snippets renamed to the role tokens (30 renames) so the next agent cannot
+copy a class the new guard forbids.
+
+**Gate 4 (measured on this tree, one chained command):** `typecheck` ✅ · `lint` ✅ · `tokens:check`
+`0 error(s), 0 warning(s)` ✅ · `test` **53 files / 589 tests** ✅ · `build` ✅ · `bundle:check` entry **123,938** /
+total **290,127 of 291,840 (1,713 B)** / CSS **8,504 of 8,704 (200 B)** ✅. Baseline `8d19d38`: 124,422 / 291,654 /
+8,575 ⇒ **−484 / −1,527 / −71 B**; the four shims alone were the space-maker (−1,531 B at the Gate-1 spike, L-2 adds
+−61 / −16). Dist asset hashes of this final build are byte-identical to the build the audit ran against.
+
+**CI e2e caught a real L-4 regression — fixed, then re-verified end to end.** PR #25 run 47100394324 returned
+**5/7 green with `e2e` red** (it is green on `main` @ `8d19d38`, so this was ours). Cause: the persistence effect
+wrote `telegram-crm:theme` on **every** mount, including automatic mode, and `frontend/e2e/full-stack.mjs` asserts
+`localStorage must remain empty` at three points (anonymous storefront visit, after checkout, merchant panel). That is
+also a design defect, not just a stale assertion: an eager write resurrects a scheme the client has changed since, and
+it breaks the app-wide no-storage-without-consent invariant. Fix: the pair is written **only** while
+`manualOverride` is true and removed otherwise, so an automatic-mode mount leaves `localStorage` untouched and the
+e2e assertions stand unchanged. Regression test added ("only a manual choice writes the pair, atomically") — the
+automatic-mode test now pins `localStorage.length === 0` before *and* after a `theme_changed`. Re-measured after the
+fix: **53 files / 589 tests**, entry **123,938 B** / total **290,127 B (1,713 B headroom)** / CSS **8,504 B**, and the
+whole 56-run matrix re-executed on the new build (`/tmp/ui-audit/v8`, 12:11–12:15Z): **56/56 PASS**.
+
+**Audit (built app, `preview` :4173, 11:07–11:09Z):** 7 routes (`/auth`, `/onboarding` ×2 fixtures, `/s/noor-gallery`,
+`/s/noor-gallery/cart`, `/merchant/orders`, `/merchant/products`) × 4 modes × baseline + `--hostile-tg-theme` =
+**56/56 mode runs PASS**, `unmatchedApi: []`, `precondition` `visible ≥ min` (2/2, 4/4, 8/8, 3/3, 5/5), `themeCheck`
+resolving the DESIGN_SPEC literals under hostile seeding (`#f6f6f7/#ffffff/#1a73e8`, `#111113/#1a1a1e/#257afd`).
+Two instrumentation facts recorded: (1) the harness now seeds the theme pair into `localStorage` (a `sessionStorage`
+seed would leave every mode on the fallback scheme) — so the browser matrix proves **token** precedence, while L-4's
+event-vs-manual precedence rests on the unit tests; (2) `/auth` must be audited **without** `--mock-tma` (the fixture
+is the non-Telegram entry state; with a mocked WebApp `AuthProvider` bootstraps `POST /api/v1/auth/telegram`, which the
+fixture does not stub). That `/auth` behaviour is pre-existing — reproduced identically on a clean `8d19d38` build.
+
+**`qasec` (non-redundant review): APPROVE, 0 BLOCKING.** M1 (the `h-11`→`min-h-11` assertion stopped pinning 44 px),
+M2 (the `font-medium` delta was understated for non-`lg` auth buttons), M3 (the radius source scan could pass on an
+empty walk) and L3 (contract occurrence counts) were fixed in this pass; M4 (the harness seed puts all 56 runs in
+manual mode) is now stated in the contract instead of being over-claimed. Visual sign-off: `vision_model: fallback
+(openrouter/nvidia/nemotron-3.5-super-vl:free)`, both contact sheets clean; its two catalog claims (unmirrored icons,
+sharp card corners) were checked against the DOM and are false positives (non-directional icons are not mirrored by
+design; the article and media container both carry `overflow-hidden` + `rounded-card`).
+
+**Open at the time of this entry:** PR #25 opened (`chore/ui-final-cleanup-and-diagram` → `main`, not merged) after
+the owner's approval and the e2e-driven L-4 fix above. Ceilings unchanged.

@@ -9,6 +9,7 @@ import { OnboardingPage } from '@/features/auth/OnboardingPage';
 import { clearSession } from '@/shared/api/session';
 import '@/shared/lib/i18n';
 import { setAppLanguage } from '@/shared/lib/i18n';
+import { storageKeys } from './helpers/storage-keys';
 
 /**
  * Wave 3E — ADR-0004 §3.8 progressive disclosure on the auth/onboarding forms.
@@ -178,6 +179,9 @@ describe('ADR-0004 §3.8 disclosure on the auth page', () => {
     expect(shopSlug).toHaveAttribute('spellcheck', 'false');
 
     // The disclosure state is local UI state only — no storage key of its own.
-    expect(window.localStorage.length).toBe(0);
+    // L-4 legitimately persists the theme pair in `localStorage`.
+    expect(
+      storageKeys(window.localStorage).filter((key) => !key.startsWith('telegram-crm:theme')),
+    ).toEqual([]);
   });
 });

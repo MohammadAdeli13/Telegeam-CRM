@@ -86,9 +86,16 @@ describe('Input and Label', () => {
     render(<Input placeholder="نام محصول" />);
 
     const input = screen.getByPlaceholderText('نام محصول');
-    expect(input).toHaveClass('text-base', 'h-11', 'rounded-control');
+    // The canonical `@/shared/ui/input` reaches the same 44px box as `h-11` via
+    // `min-h-11` + `py-2` (contract §3: no rendered difference), so the 44px
+    // assertion follows the shared implementation, not the deleted duplicate.
+    // Both halves are pinned: `text-base` (16px x 1.5 = 24px) + `py-2` (16px) = 40px,
+    // so `min-h-11` is what actually resolves the box to 44px — dropping either
+    // class would silently change the field height.
+    expect(input).toHaveClass('text-base', 'min-h-11', 'py-2', 'rounded-control');
     expect(input).toHaveClass('border-input', 'bg-background');
     expect(input).not.toHaveClass('shadow-sm');
+    expect(input).not.toHaveClass('h-11');
   });
 
   it('labels the input through htmlFor', () => {

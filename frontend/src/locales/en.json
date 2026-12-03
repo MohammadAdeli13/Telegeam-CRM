@@ -86,7 +86,6 @@
     "backToShops": "Back",
     "submit": "Create shop & open dashboard",
     "submitting": "Creating shop...",
-    "slugTaken": "This address is already taken.",
     "validationName": "Shop name must be between 2 and 120 characters.",
     "validationSlug": "Address must be 3-40 lowercase letters, digits, or hyphens."
   },
@@ -175,7 +174,6 @@
       "emptyImages": "No images uploaded for this product yet.",
       "deleteCategoryInUse": "This category still has products and cannot be deleted.",
       "deleteProductInUse": "This product appears in orders; deactivate it instead of deleting.",
-      "slugTaken": "This URL path is already in use.",
       "slugExhausted": "The category could not be created. Try again, or change the category name slightly.",
       "deleteProductTitle": "Delete product",
       "deleteCategoryTitle": "Delete category",

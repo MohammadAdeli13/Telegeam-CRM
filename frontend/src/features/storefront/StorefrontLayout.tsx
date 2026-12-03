@@ -180,7 +180,7 @@ function StorefrontShell({ shopSlug }: { shopSlug: string }) {
                       setSearchTerm(event.target.value);
                     }}
                     placeholder={t('storefront.searchPlaceholder')}
-                    className="h-11 w-full rounded-xl border border-transparent bg-muted ps-10 pe-4 text-input text-foreground transition-colors placeholder:text-muted-foreground focus-visible:border-ring focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-card"
+                    className="h-11 w-full rounded-control border border-transparent bg-muted ps-10 pe-4 text-input text-foreground transition-colors placeholder:text-muted-foreground focus-visible:border-ring focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-card"
                   />
                 </label>
               </form>
@@ -240,7 +240,7 @@ function StorefrontShell({ shopSlug }: { shopSlug: string }) {
                       setSearchTerm(event.target.value);
                     }}
                     placeholder={t('storefront.searchPlaceholder')}
-                    className="h-11 w-full rounded-xl border border-transparent bg-muted ps-10 pe-4 text-input text-foreground transition-colors placeholder:text-muted-foreground focus-visible:border-ring focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-card"
+                    className="h-11 w-full rounded-control border border-transparent bg-muted ps-10 pe-4 text-input text-foreground transition-colors placeholder:text-muted-foreground focus-visible:border-ring focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-card"
                   />
                 </label>
               </form>
@@ -263,7 +263,7 @@ function StorefrontShell({ shopSlug }: { shopSlug: string }) {
                 <Link
                   to={`/s/${shopSlug}/cart`}
                   aria-label={cartLabel}
-                  className="relative inline-flex size-11 items-center justify-center rounded-xl text-foreground transition-colors duration-150 hover:bg-muted motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-card"
+                  className="relative inline-flex size-11 items-center justify-center rounded-control text-foreground transition-colors duration-150 hover:bg-muted motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-card"
                 >
                   <ShoppingCart className="size-5" strokeWidth={1.75} aria-hidden="true" />
                   {totalCount > 0 ? (
@@ -314,7 +314,7 @@ function StorefrontShell({ shopSlug }: { shopSlug: string }) {
             data-testid="shop-not-found"
             className="mx-auto flex max-w-md flex-col items-center gap-3 py-10 text-center"
           >
-            <span className="grid size-12 place-items-center rounded-2xl bg-muted text-muted-foreground">
+            <span className="grid size-12 place-items-center rounded-card bg-muted text-muted-foreground">
               <PackageSearch className="size-6" strokeWidth={1.75} aria-hidden="true" />
             </span>
             <h1 className="text-page-title text-foreground">{t('storefront.shopNotFoundTitle')}</h1>
@@ -385,7 +385,7 @@ function StorefrontShell({ shopSlug }: { shopSlug: string }) {
               }}
               className={({ isActive }) =>
                 cn(
-                  'flex min-h-11 items-center gap-3 rounded-xl px-3 text-body font-medium transition-colors duration-150 motion-reduce:transition-none',
+                  'flex min-h-11 items-center gap-3 rounded-control px-3 text-body font-medium transition-colors duration-150 motion-reduce:transition-none',
                   isActive ? 'bg-primary-soft text-primary-soft-foreground' : 'text-foreground hover:bg-muted',
                 )
               }

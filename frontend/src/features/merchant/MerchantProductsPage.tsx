@@ -940,7 +940,8 @@ function CategoryPanel({
         problemText(
           error,
           {
-            slug_taken: t('merchant.catalog.slugTaken'),
+            // L-3 — one slug-taken string for every surface: `errors.slug_taken`.
+            slug_taken: t('errors.slug_taken'),
             slug_exhausted: t('merchant.catalog.slugExhausted'),
           },
           t('app.errorGeneric'),

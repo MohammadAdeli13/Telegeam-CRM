@@ -187,7 +187,8 @@ describe('/onboarding — server errors are localized, detail is diagnostic', ()
     await user.click(screen.getByRole('button', { name: 'ساخت فروشگاه و ورود به پنل' }));
 
     const alert = await screen.findByRole('alert');
-    expect(alert).toHaveTextContent('این آدرس قبلاً برداشته شده است.');
+    // L-3 — `/onboarding` now renders the single canonical `errors.slug_taken`.
+    expect(alert).toHaveTextContent('این نشانی قبلاً استفاده شده است.');
     expect(alert.textContent).not.toContain('already exists');
     expect(alert).toHaveAttribute('data-error-detail', 'slug already exists');
   });

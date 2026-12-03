@@ -453,7 +453,18 @@ describe('StorefrontCartPage staged checkout (v0.2.5 Wave 2B)', () => {
     });
 
     expect(await screen.findByText('order-detail-stub')).toBeInTheDocument();
-    expect(window.localStorage.length).toBe(0);
+    // L-4 grants exactly one localStorage exception: the theme pair written by `ThemeProvider`
+    // (`telegram-crm:theme`, `telegram-crm:theme-manual`). The invariant this test protects is
+    // "the checkout flow persists nothing itself" — so every OTHER key is still a failure, and
+    // the cart key must not appear in either storage.
+    const persistedKeys = Array.from({ length: window.localStorage.length }, (_, index) =>
+      window.localStorage.key(index) ?? '',
+    );
+    const unexpectedKeys = persistedKeys.filter(
+      (key) => key !== 'telegram-crm:theme' && key !== 'telegram-crm:theme-manual',
+    );
+    expect(unexpectedKeys).toEqual([]);
+    expect(window.localStorage.getItem('telegram-crm:cart:demo-shop')).toBeNull();
     expect(window.sessionStorage.getItem('telegram-crm:cart:demo-shop')).toBeNull();
   });
 });
