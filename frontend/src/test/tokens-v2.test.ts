@@ -5,11 +5,12 @@ import { describe, expect, it } from 'vitest';
 /**
  * DESIGN_SPEC v1 §2/§3/§4 — `src/styles/tokens.css` contract.
  *
- * A source scan, not a jsdom layout assertion: the cascade guarantee is that
- * tokens.css is imported BEFORE the legacy `:root` block in index.css, so the
- * spec values here are the ones the *new* primitives see while v0.2.5 keeps its
- * own wins for shared names (`restore-legacy-tokens.test.ts`/`tokens.test.ts`
- * still pin those).
+ * A source scan, not a jsdom layout assertion. Chunk 5 deleted the v0.2.5
+ * `:root`/`.dark`/`@theme inline` blocks from `src/index.css` (ADR-chunk5 §5.3),
+ * so `tokens.css` is now the only stylesheet that declares custom properties and
+ * these rows are the ones every screen resolves. The wave-A bridge (eight legacy
+ * names, seven legacy colour mappings, `--radius-lg` and the four `.type-*`
+ * classes) is deleted: `design-token-aliases.test.ts` asserts its absence.
  */
 
 const SRC_DIR = path.resolve(__dirname, '..');
@@ -121,9 +122,18 @@ describe('DESIGN_SPEC v1 §2 colour tokens', () => {
     }
   });
 
-  it('does not re-declare the legacy --radius', () => {
-    expect(CSS).not.toMatch(/--radius\s*:/);
-    expect(CSS).toContain('--radius-card');
+  it('leaves no legacy --radius behind (the role is the only radius scale)', () => {
+    // Chunk 5 deleted the v0.2.5 `--radius` literal and the wave-A alias block. The
+    // single surviving bridge mapping is D-C5-7: `rounded-lg` must keep resolving to
+    // the 12 px control radius (49 call sites, and the v1 button primitive documents
+    // that geometry), so `--radius-lg` is pinned to `var(--radius-control)` — never a
+    // literal, never a second radius scale.
+    expect(LIGHT.has('radius')).toBe(false);
+    expect(DARK.has('radius')).toBe(false);
+    expect(CSS).toMatch(/--radius-lg:\s*var\(--radius-control\);/);
+    expect(CSS).toContain('--radius-card: 1rem;');
+    expect(CSS).toContain('--radius-control: 0.75rem;');
+    expect(CSS).toContain('--radius-badge: 0.5rem;');
   });
 });
 
@@ -196,12 +206,15 @@ describe('DESIGN_SPEC v1 §2/§5 wiring', () => {
     expect(CSS).toContain('@custom-variant dark (&:where(.dark, .dark *));');
   });
 
-  it('is imported by index.css before the legacy :root block', () => {
+  it('is imported by index.css, which owns no token declarations', () => {
+    // Chunk 5 deleted the legacy `:root`/`.dark`/`@theme inline` blocks, so the
+    // import no longer has a cascade battle to lose: `index.css` is the shell
+    // (Tailwind, @source excludes, @layer base, global helpers) and nothing else.
     const importIndex = INDEX_CSS.indexOf("@import './styles/tokens.css';");
-    const legacyRoot = INDEX_CSS.indexOf(':root');
     expect(importIndex).toBeGreaterThan(-1);
-    expect(legacyRoot).toBeGreaterThan(importIndex);
     expect(INDEX_CSS.split('\n')[0]).toBe('@import "tailwindcss";');
+    expect(INDEX_CSS).not.toMatch(/^:root\s*\{/m);
+    expect(INDEX_CSS).not.toMatch(/@theme/);
   });
 
   it('ships the accordion keyframes', () => {
@@ -291,6 +304,26 @@ const CONTRAST_CASES: ContrastCase[] = [
   ['#DC2626', '#242429', 3.20, 3.0, 'destructive D icon/border on muted'],
   ['#1A73E8', '#F6F6F7', 4.17, 3.0, 'ring L on background'],
   ['#3B82F6', '#111113', 5.13, 3.0, 'ring D on background'],
+  // Recovered from the retired `tokens.test.ts` (ADR-0004 §3.1.2). The floors follow this
+  // file's existing convention: 4.5:1 for text on a surface, 3.0:1 for the accent /
+  // non-text role DESIGN_SPEC §2 scopes `--primary` and `--ring` to. Two rows are the
+  // *pinned* exceptions and must be deleted (never widened) if the palette ever clears them.
+  ['#FFFFFF', '#1A73E8', 4.51, 4.5, 'primary-foreground L on primary'],
+  // Button label on the dark solid fill measures 3.98 — the recorded sub-4.5 debt the
+  // retired file carried in `TEXT_BELOW_4_5_ALLOWED`. The floor sits just under that
+  // measurement (the ratio is 3.9766) with no rounding slack, so the frozen v1 palette
+  // cannot regress at all; unfreezing it means this row moves to 4.5:1 or disappears.
+  ['#FFFFFF', '#257AFD', 3.98, 3.9, 'primary-foreground D on primary (recorded 3.98 debt)'],
+  ['#1A73E8', '#FFFFFF', 4.51, 3.0, 'primary accent text L on card'],
+  ['#257AFD', '#1A1A1E', 4.36, 3.0, 'primary accent text D on card'],
+  ['#1A73E8', '#FFFFFF', 4.51, 3.0, 'ring L on card'],
+  ['#3B82F6', '#1A1A1E', 4.72, 3.0, 'ring D on card'],
+  // The single documented sub-3:1 allow-listed row: `--border` is `section-separator-color`,
+  // a decorative separator (WCAG 1.4.11 exempts it), and DESIGN_SPEC §2 ships it at 1.17 / 1.38.
+  // Floor 1.0 is a pin, not an accessibility claim: the exact-value assertion fails the moment
+  // the separator drifts, so a real boundary fix must come here and delete both rows.
+  ['#E4E5E9', '#F6F6F7', 1.17, 1.0, 'border L on background (documented sub-3:1 separator)'],
+  ['#2D2D33', '#111113', 1.38, 1.0, 'border D on background (documented sub-3:1 separator)'],
 ];
 
 describe('DESIGN_SPEC v1 §2 measured WCAG contrast (step-3 contract)', () => {

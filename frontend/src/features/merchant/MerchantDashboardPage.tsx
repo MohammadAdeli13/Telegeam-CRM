@@ -189,7 +189,7 @@ export function MerchantDashboardPage() {
         : '—',
       icon: Clock,
       to: '/merchant/orders',
-      accent: 'text-warning',
+      accent: 'text-warning-foreground',
     },
     {
       key: 'products',
@@ -241,7 +241,7 @@ export function MerchantDashboardPage() {
         <span
           className={cn(
             'flex size-9 shrink-0 items-center justify-center rounded-lg',
-            kind === 'receipt' ? 'bg-warning/15 text-warning' : 'bg-primary/15 text-primary',
+            kind === 'receipt' ? 'bg-warning-soft text-warning-foreground' : 'bg-primary/15 text-primary',
           )}
           aria-hidden="true"
         >
@@ -254,13 +254,13 @@ export function MerchantDashboardPage() {
             </span>
             {kind === 'receipt' ? <PaymentStatusBadge status={order.paymentStatus} /> : null}
           </span>
-          <span className="type-caption tabular-nums mt-0.5 block truncate text-muted-foreground">
+          <span className="text-caption tabular-nums mt-0.5 block truncate text-muted-foreground">
             {order.customerDisplayName ?? t('orders.guestCustomer')} ·{' '}
             {formatMoney(order.totalAmount, order.currency, lang)} ·{' '}
             {formatDate(order.placedAt, lang)}
           </span>
         </span>
-        <span className="type-caption shrink-0 text-primary">
+        <span className="text-caption shrink-0 text-primary">
           {kind === 'receipt'
             ? t('merchant.dashboard.urgentReceiptAction')
             : t('merchant.dashboard.urgentOrderAction')}
@@ -273,9 +273,9 @@ export function MerchantDashboardPage() {
   return (
     <div className="space-y-5">
       <div className="min-w-0">
-        <h1 className="type-title text-foreground">{t('merchant.dashboard.title')}</h1>
+        <h1 className="text-section-title text-foreground">{t('merchant.dashboard.title')}</h1>
         {activeShop ? (
-          <p className="type-caption text-muted-foreground">{activeShop.name}</p>
+          <p className="text-caption text-muted-foreground">{activeShop.name}</p>
         ) : null}
       </div>
 
@@ -283,13 +283,13 @@ export function MerchantDashboardPage() {
         {kpiCards.map(({ key, label, value, icon: Icon, to, accent }) => (
           <li key={key}>
             <Link to={to} className="group block">
-              <Card className="min-h-24 transition-colors group-hover:border-primary/40 group-hover:bg-surface-elevated">
+              <Card className="min-h-24 transition-colors group-hover:border-primary/40 group-hover:bg-muted">
                 <div className="flex items-start justify-between gap-2">
-                  <p className="type-caption text-muted-foreground">{label}</p>
+                  <p className="text-caption text-muted-foreground">{label}</p>
                   <Icon className={cn('size-4 shrink-0', accent)} aria-hidden="true" />
                 </div>
                 {/* Tier-1 (DESIGN_SPEC §1): the KPI figure is the one blue moment. */}
-                <p className="type-display tabular-nums mt-2 text-primary">{value}</p>
+                <p className="text-page-title tabular-nums mt-2 text-primary">{value}</p>
               </Card>
             </Link>
           </li>
@@ -308,7 +308,7 @@ export function MerchantDashboardPage() {
           {urgentRows > 0 ? (
             <Card className="space-y-2">
               <div className="flex items-center justify-between gap-2">
-                <h2 className="type-title text-foreground">{t('merchant.dashboard.urgentTitle')}</h2>
+                <h2 className="text-section-title text-foreground">{t('merchant.dashboard.urgentTitle')}</h2>
                 <Button asChild variant="ghost" size="sm">
                   <Link to="/merchant/orders">{t('merchant.dashboard.viewAllOrders')}</Link>
                 </Button>
@@ -317,7 +317,7 @@ export function MerchantDashboardPage() {
               <div className="divide-y divide-border">
                 {receiptOrders.length > 0 ? (
                   <>
-                    <p className="type-caption pb-1 pt-2 text-muted-foreground">
+                    <p className="text-caption pb-1 pt-2 text-muted-foreground">
                       {t('merchant.dashboard.urgentReceiptGroup')}
                     </p>
                     {receiptOrders.map((order) => renderUrgentRow(order, 'receipt'))}
@@ -325,7 +325,7 @@ export function MerchantDashboardPage() {
                 ) : null}
                 {newOrders.length > 0 ? (
                   <>
-                    <p className="type-caption pb-1 pt-2 text-muted-foreground">
+                    <p className="text-caption pb-1 pt-2 text-muted-foreground">
                       {t('merchant.dashboard.urgentNewOrderGroup')}
                     </p>
                     {newOrders.map((order) => renderUrgentRow(order, 'order'))}
@@ -337,7 +337,7 @@ export function MerchantDashboardPage() {
 
           <Card className="space-y-2">
             <div className="flex items-center justify-between gap-2">
-              <h2 className="type-title text-foreground">
+              <h2 className="text-section-title text-foreground">
                 {t('merchant.dashboard.recentOrders')}
               </h2>
               <Button asChild variant="ghost" size="sm">
@@ -367,7 +367,7 @@ export function MerchantDashboardPage() {
                         </span>
                         <PaymentStatusBadge status={order.paymentStatus} />
                       </span>
-                      <span className="type-caption tabular-nums mt-0.5 block truncate text-muted-foreground">
+                      <span className="text-caption tabular-nums mt-0.5 block truncate text-muted-foreground">
                         {order.customerDisplayName ?? t('orders.guestCustomer')} ·{' '}
                         {formatDate(order.placedAt, lang)}
                         {order.shippingCity ? ` · ${order.shippingCity}` : ''}
@@ -394,8 +394,8 @@ export function MerchantDashboardPage() {
             <Send className="size-4" />
           </span>
           <div className="min-w-0 space-y-1">
-            <h2 className="type-title text-foreground">{t('merchant.dashboard.shopLinkTitle')}</h2>
-            <p className="type-caption text-muted-foreground">
+            <h2 className="text-section-title text-foreground">{t('merchant.dashboard.shopLinkTitle')}</h2>
+            <p className="text-caption text-muted-foreground">
               {t('merchant.dashboard.shopLinkHint')}
             </p>
           </div>
@@ -425,14 +425,14 @@ export function MerchantDashboardPage() {
           ) : null}
         </div>
 
-        <p role="status" aria-live="polite" className="type-caption text-muted-foreground">
+        <p role="status" aria-live="polite" className="text-caption text-muted-foreground">
           {copyState === 'copied' ? t('merchant.dashboard.shopLinkCopied') : ''}
         </p>
 
         {copyState === 'failed' ? (
           <p
             role="alert"
-            className="type-caption rounded-lg border border-warning/40 bg-warning/10 px-3 py-2 text-warning"
+            className="text-caption rounded-lg border border-warning-foreground/40 bg-warning-soft px-3 py-2 text-warning-foreground"
           >
             {t('merchant.copyFailed')}
           </p>

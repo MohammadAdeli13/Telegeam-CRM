@@ -7,9 +7,9 @@ import { cn } from '@/shared/lib/cn';
  * DESIGN_SPEC v1 shell button.
  *
  * Geometry is unchanged from v0.2.5 (`min-h-11` 44px target, 12px control radius,
- * `active:scale-[0.98]`); only the colour and type layer moved onto `tokens.css`:
- * `--surface` → `--card`, `--surface-elevated` → `--muted`, `--secondary` →
- * `--muted`, and the §3 type roles replace the ad-hoc text sizes.
+ * `active:scale-[0.98]`); only the colour and type layer moved onto `tokens.css`,
+ * so every colour name now resolves to its §2 token and the §3 type roles replace
+ * the ad-hoc text sizes.
  */
 const buttonVariants = cva(
   [

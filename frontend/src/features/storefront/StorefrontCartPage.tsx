@@ -106,7 +106,7 @@ function CheckoutStep({
             className={cn(
               'tabular-nums flex size-8 shrink-0 items-center justify-center rounded-full text-caption font-bold',
               done
-                ? 'bg-success/15 text-success-foreground'
+                ? 'bg-success-soft text-success-foreground'
                 : current
                   ? 'bg-primary text-primary-foreground'
                   : 'bg-muted text-muted-foreground',
@@ -1065,7 +1065,7 @@ export function StorefrontCartPage() {
           ) : null}
         </form>
       ) : (
-        <Card className="space-y-3 border-warning/40">
+        <Card className="space-y-3 border-warning-foreground/40">
           <div className="space-y-1">
             <h2 className="text-section-title text-foreground">
               {t('storefront.loginToCheckoutTitle')}

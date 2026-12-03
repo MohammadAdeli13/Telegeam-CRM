@@ -208,7 +208,7 @@ export function MerchantOrdersPage() {
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h1 className="type-title text-foreground">{t('orders.title')}</h1>
+        <h1 className="text-section-title text-foreground">{t('orders.title')}</h1>
         <Button
           type="button"
           variant="outline"
@@ -299,7 +299,7 @@ export function MerchantOrdersPage() {
         />
 
         {paymentFilter ? (
-          <p className="type-caption text-muted-foreground">
+          <p className="text-caption text-muted-foreground">
             {t('orders.paymentFilterScopeHint')}
           </p>
         ) : null}
@@ -324,7 +324,7 @@ export function MerchantOrdersPage() {
                   onClick={() => void handleCopyStorefrontLink()}
                 >
                   {copiedLink ? (
-                    <Check className="size-4 text-success" aria-hidden="true" />
+                    <Check className="size-4 text-success-foreground" aria-hidden="true" />
                   ) : (
                     <Copy className="size-4" aria-hidden="true" />
                   )}
@@ -348,7 +348,7 @@ export function MerchantOrdersPage() {
                         >
                           #{formatOrderCode(order.id, order.orderNumber, lang)}
                         </p>
-                        <p className="type-caption tabular-nums text-muted-foreground">
+                        <p className="text-caption tabular-nums text-muted-foreground">
                           {order.customerDisplayName ?? t('orders.guestCustomer')} ·{' '}
                           {formatDate(order.placedAt, lang)}
                           {order.shippingCity ? ` · ${order.shippingCity}` : ''}
@@ -379,19 +379,19 @@ export function MerchantOrdersPage() {
                     {/* Fulfilment axis and payment axis, each with its own label. */}
                     <div className="grid grid-cols-2 gap-3 border-t border-border pt-2.5">
                       <div className="min-w-0 space-y-1">
-                        <p className="type-caption text-muted-foreground">
+                        <p className="text-caption text-muted-foreground">
                           {t('orders.processingStatusColumn')}
                         </p>
                         <OrderStatusBadge status={order.status} />
                       </div>
                       <div className="min-w-0 space-y-1">
-                        <p className="type-caption text-muted-foreground">
+                        <p className="text-caption text-muted-foreground">
                           {t('orders.paymentStatusColumn')}
                         </p>
                         {order.paymentStatus && order.paymentStatus !== 'NotRequired' ? (
                           <PaymentStatusBadge status={order.paymentStatus} />
                         ) : (
-                          <span className="type-caption text-muted-foreground">
+                          <span className="text-caption text-muted-foreground">
                             {t('orders.noPrepaymentRequired')}
                           </span>
                         )}
@@ -399,7 +399,7 @@ export function MerchantOrdersPage() {
                     </div>
 
                     {order.trackingCode ? (
-                      <p className="type-caption flex items-center gap-1 text-primary">
+                      <p className="text-caption flex items-center gap-1 text-primary">
                         <Truck className="size-3.5 shrink-0" aria-hidden="true" />
                         <span dir="ltr" className="tabular-nums">
                           {order.trackingCode}
@@ -408,7 +408,7 @@ export function MerchantOrdersPage() {
                     ) : null}
 
                     {order.note ? (
-                      <p className="type-caption line-clamp-1 text-muted-foreground">
+                      <p className="text-caption line-clamp-1 text-muted-foreground">
                         {order.note}
                       </p>
                     ) : null}
@@ -657,11 +657,11 @@ function OrderDetailRegion({ tenantKey, orderId }: { tenantKey: string; orderId:
       {awaitingBankReview ? (
         <div
           role="status"
-          className="space-y-2 rounded-lg border border-warning/40 bg-warning/10 p-3 text-warning"
+          className="space-y-2 rounded-lg border border-warning-foreground/40 bg-warning-soft p-3 text-warning-foreground"
         >
           <div className="flex items-start gap-2">
             <AlertTriangle className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
-            <p className="type-caption font-semibold">{t('orders.fakeReceiptWarning')}</p>
+            <p className="text-caption font-semibold">{t('orders.fakeReceiptWarning')}</p>
           </div>
           <dl className="grid grid-cols-2 gap-2 text-xs">
             <div className="min-w-0 space-y-0.5">
@@ -688,7 +688,7 @@ function OrderDetailRegion({ tenantKey, orderId }: { tenantKey: string; orderId:
 
       {order.note ? (
         <div className="rounded-lg border border-border bg-background p-3">
-          <p className="type-caption font-medium text-muted-foreground">{t('orders.note')}</p>
+          <p className="text-caption font-medium text-muted-foreground">{t('orders.note')}</p>
           <p className="mt-1 text-sm text-foreground">{order.note}</p>
         </div>
       ) : null}
@@ -715,7 +715,7 @@ function OrderDetailRegion({ tenantKey, orderId }: { tenantKey: string; orderId:
                   setReceiptOpen(true);
                 }}
                 aria-label={t('orders.zoomReceipt')}
-                className="block min-h-11 w-full cursor-pointer overflow-hidden rounded-lg border border-border-strong bg-surface-elevated"
+                className="block min-h-11 w-full cursor-pointer overflow-hidden rounded-lg border border-input bg-muted"
               >
                 <img
                   src={order.receiptUrl}
@@ -723,7 +723,7 @@ function OrderDetailRegion({ tenantKey, orderId }: { tenantKey: string; orderId:
                   className="max-h-64 w-full object-contain"
                 />
               </button>
-              <p className="type-caption flex items-center gap-1.5 text-muted-foreground">
+              <p className="text-caption flex items-center gap-1.5 text-muted-foreground">
                 <ZoomIn className="size-3.5 shrink-0" aria-hidden="true" />
                 <span>{t('orders.tapToZoomReceipt')}</span>
               </p>
@@ -847,9 +847,9 @@ function OrderDetailRegion({ tenantKey, orderId }: { tenantKey: string; orderId:
 
       {/* Shipment tracking */}
       {order.carrierName || order.trackingCode ? (
-        <div className="space-y-2 rounded-lg border border-success/30 bg-background p-3">
+        <div className="space-y-2 rounded-lg border border-success-foreground/30 bg-background p-3">
           <div className="flex items-center gap-2">
-            <Truck className="size-4 text-success" aria-hidden="true" />
+            <Truck className="size-4 text-success-foreground" aria-hidden="true" />
             <h3 className="text-sm font-semibold text-foreground">{t('orders.trackingTitle')}</h3>
           </div>
           <div className="space-y-1 text-xs">
@@ -871,7 +871,7 @@ function OrderDetailRegion({ tenantKey, orderId }: { tenantKey: string; orderId:
                   onClick={() => void handleCopyTracking()}
                 >
                   {trackingCopied ? (
-                    <Check className="size-3.5 text-success" aria-hidden="true" />
+                    <Check className="size-3.5 text-success-foreground" aria-hidden="true" />
                   ) : (
                     <Copy className="size-3.5" aria-hidden="true" />
                   )}

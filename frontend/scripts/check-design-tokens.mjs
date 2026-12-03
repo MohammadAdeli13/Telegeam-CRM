@@ -24,31 +24,17 @@ import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 /**
- * Paths where a colour hit is an ERROR (exit 1). Folder entries only where every
- * file inside is migrated. `src/features/storefront` and `src/shared/ui` became
- * folder-strict in Chunk 3 (EXECUTION_PLAN §Chunk 3(c)): the cart, checkout and
- * order routes plus the primitives they use are the last files in either folder
- * that carried a raw colour, so the per-file allow-list is gone.
+ * Paths where a colour hit is an ERROR (exit 1). Folder entries only: since Chunk 5
+ * migrated the merchant panel, every `.ts`/`.tsx` under these four folders is
+ * token-clean, so the gate is four folders instead of nine folders plus six
+ * hand-maintained per-file entries (ADR-chunk5 §7). Coverage is the whole of `src/`
+ * except `src/test/**`, `src/types/api.d.ts` and `src/locales/**` (JSON).
  */
 export const STRICT_DIRS = [
-  'src/components/ui', // baseline from step 3
-  'src/app', // fully migrated in Chunk 1 (7 files)
-  'src/features/auth', // fully migrated in Chunk 1 (4 files)
-  'src/shared/lib', // ThemeProvider/i18n/telegram/format — no colour literals allowed
-  'src/shared/api', // client/session/uploads
-  // Chunk 3 — both storefront folders are migrated end to end, so the gate is a
-  // folder, not a hand-maintained file list (7 + 16 per-file entries retired).
-  'src/features/storefront',
-  'src/shared/ui',
-  // Chunk 4 — the five in-scope merchant files, one per-file entry each. The
-  // folder itself must stay open: MerchantProductsPage, MerchantSettingsPage,
-  // CurrencyChangeWizard, ShippingMethodModal, category-slug.ts and
-  // currency-wizard-rules.ts belong to Chunk 5.
-  'src/features/merchant/MerchantLayout.tsx',
-  'src/features/merchant/MerchantDashboardPage.tsx',
-  'src/features/merchant/MerchantOrdersPage.tsx',
-  'src/features/merchant/MerchantCustomersPage.tsx',
-  'src/features/merchant/merchant-state.ts',
+  'src/components/ui', // primitives (baseline from step 3)
+  'src/app', // shell + routing (Chunk 1)
+  'src/features', // auth + storefront + merchant, all migrated by Chunk 5
+  'src/shared', // api + lib + ui
 ];
 
 export const ALLOW = 'design-tokens-allow';

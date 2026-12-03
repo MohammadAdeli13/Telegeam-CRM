@@ -99,7 +99,7 @@ function SectionCard({
       className={cn(
         'space-y-3',
         tone === 'primary' && 'border-primary/30',
-        tone === 'success' && 'border-success/30',
+        tone === 'success' && 'border-success-foreground/30',
         tone === 'destructive' && 'border-destructive/30',
       )}
     >
@@ -383,7 +383,7 @@ export function StorefrontOrderDetailPage() {
       {justPlaced ? (
         <div
           role="status"
-          className="flex items-center gap-2 rounded-xl border border-success/40 bg-success/10 px-4 py-3 text-sm font-medium text-success-foreground"
+          className="flex items-center gap-2 rounded-xl border border-success-foreground/40 bg-success-soft px-4 py-3 text-sm font-medium text-success-foreground"
         >
           <CheckCircle2 className="size-5 shrink-0" strokeWidth={1.75} aria-hidden="true" />
           <span>{t('storefront.orderPlacedBanner')}</span>
@@ -479,7 +479,7 @@ export function StorefrontOrderDetailPage() {
                   className={cn(
                     'z-10 flex size-6 shrink-0 items-center justify-center rounded-full border-2 bg-card',
                     done
-                      ? 'border-success text-success-foreground'
+                      ? 'border-success-foreground text-success-foreground'
                       : current
                         ? 'border-primary text-primary'
                         : 'border-border text-muted-foreground',
@@ -644,7 +644,7 @@ export function StorefrontOrderDetailPage() {
                 type="file"
                 accept="image/jpeg,image/png,image/webp,image/gif"
                 onChange={(e) => handleReceiptFileChange(e.target.files?.[0] ?? null)}
-                className="block w-full cursor-pointer text-xs text-muted-foreground file:me-3 file:min-h-11 file:cursor-pointer file:rounded-control file:border-0 file:bg-secondary file:px-3 file:text-xs file:font-medium file:text-secondary-foreground"
+                className="block w-full cursor-pointer text-xs text-muted-foreground file:me-3 file:min-h-11 file:cursor-pointer file:rounded-control file:border-0 file:bg-muted file:px-3 file:text-xs file:font-medium file:text-foreground"
               />
 
               {receiptError ? (

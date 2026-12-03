@@ -76,7 +76,7 @@ const NAV_LINK_CLASS: Record<NavVariant, ({ isActive }: { isActive: boolean }) =
       'flex min-h-11 items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium transition-colors',
       isActive
         ? 'bg-primary/15 text-primary'
-        : 'text-muted-foreground hover:bg-surface-elevated hover:text-foreground',
+        : 'text-muted-foreground hover:bg-muted hover:text-foreground',
     ),
   mobile: ({ isActive }) =>
     cn(
@@ -113,7 +113,7 @@ function MerchantNavLink({ item, variant }: MerchantNavLinkProps) {
               />
             ) : null}
             <Icon className="size-5" aria-hidden="true" />
-            <span className="type-caption w-full truncate text-center">{label}</span>
+            <span className="text-caption w-full truncate text-center">{label}</span>
           </>
         )
       )}
@@ -150,11 +150,11 @@ export function MerchantLayout() {
       </a>
 
       {/* Desktop persistent sidebar */}
-      <aside className="hidden w-64 shrink-0 flex-col border-e border-border bg-surface p-4 lg:flex">
+      <aside className="hidden w-64 shrink-0 flex-col border-e border-border bg-card p-4 lg:flex">
         <Link
           to="/auth"
           aria-label={t('merchant.switchShop')}
-          className="mb-5 flex min-h-11 items-center justify-between gap-2 rounded-xl border border-transparent p-1.5 transition-colors hover:border-border hover:bg-surface-elevated"
+          className="mb-5 flex min-h-11 items-center justify-between gap-2 rounded-xl border border-transparent p-1.5 transition-colors hover:border-border hover:bg-muted"
         >
           <div className="flex min-w-0 items-center gap-2.5">
             <div className="flex size-10 shrink-0 items-center justify-center overflow-hidden rounded-xl bg-primary/15 text-primary">
@@ -164,7 +164,7 @@ export function MerchantLayout() {
                 <Store className="size-5" aria-hidden="true" />
               )}
             </div>
-            <p className="type-title min-w-0 truncate text-foreground">
+            <p className="text-section-title min-w-0 truncate text-foreground">
               {activeShop?.name ?? t('app.name')}
             </p>
           </div>
@@ -174,7 +174,7 @@ export function MerchantLayout() {
         <nav aria-label={t('merchant.nav.ariaLabel')} className="flex flex-1 flex-col gap-4">
           {NAV_GROUPS.map((group) => (
             <div key={group.key} className="space-y-1">
-              <p className="type-caption px-3 text-muted-foreground">{t(group.key)}</p>
+              <p className="text-caption px-3 text-muted-foreground">{t(group.key)}</p>
               {group.items.map((item) => (
                 <MerchantNavLink key={item.to} item={item} variant="desktop" />
               ))}
@@ -194,12 +194,12 @@ export function MerchantLayout() {
 
       {/* Main area */}
       <div className="flex min-w-0 flex-1 flex-col">
-        <header className="safe-top sticky top-0 z-20 flex items-center justify-between gap-2 border-b border-border bg-surface/95 px-4 py-2.5 backdrop-blur-sm">
+        <header className="safe-top sticky top-0 z-20 flex items-center justify-between gap-2 border-b border-border bg-card/95 px-4 py-2.5 backdrop-blur-sm">
           {/* Mobile shop switcher button */}
           <Link
             to="/auth"
             aria-label={t('merchant.switchShop')}
-            className="flex min-h-11 min-w-0 items-center gap-2 rounded-lg pe-2 transition-colors hover:bg-surface-elevated lg:hidden"
+            className="flex min-h-11 min-w-0 items-center gap-2 rounded-lg pe-2 transition-colors hover:bg-muted lg:hidden"
           >
             <div className="flex size-9 shrink-0 items-center justify-center overflow-hidden rounded-lg bg-primary/15 text-primary">
               {activeShop?.logoUrl ? (
@@ -210,7 +210,7 @@ export function MerchantLayout() {
             </div>
             <div className="min-w-0">
               <div className="flex items-center gap-1">
-                <p className="type-title min-w-0 truncate text-foreground">
+                <p className="text-section-title min-w-0 truncate text-foreground">
                   {activeShop?.name ?? t('app.name')}
                 </p>
                 <ChevronDown
@@ -218,13 +218,13 @@ export function MerchantLayout() {
                   aria-hidden="true"
                 />
               </div>
-              <p className="type-caption truncate text-muted-foreground">{t(activeNav.key)}</p>
+              <p className="text-caption truncate text-muted-foreground">{t(activeNav.key)}</p>
             </div>
           </Link>
 
           {/* Desktop current section heading & shop switcher */}
           <div className="hidden min-w-0 items-center gap-3 lg:flex">
-            <span className="type-caption truncate text-foreground">{t(activeNav.key)}</span>
+            <span className="text-caption truncate text-foreground">{t(activeNav.key)}</span>
             <span className="text-border" aria-hidden="true">
               |
             </span>
@@ -246,7 +246,7 @@ export function MerchantLayout() {
       {/* Mobile bottom tab bar — exactly five destinations, safe-area padded */}
       <nav
         aria-label={t('merchant.nav.ariaLabelMobile')}
-        className="safe-bottom fixed inset-x-0 bottom-0 z-30 border-t border-border bg-surface/95 backdrop-blur-sm lg:hidden"
+        className="safe-bottom fixed inset-x-0 bottom-0 z-30 border-t border-border bg-card/95 backdrop-blur-sm lg:hidden"
       >
         <ul className="grid grid-cols-5">
           {NAV_ITEMS.map((item) => (

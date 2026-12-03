@@ -29,7 +29,7 @@ export function Switch({
           'flex h-7 w-12 items-center rounded-full border p-0.5 transition-colors',
           checked
             ? 'justify-end border-primary bg-primary'
-            : 'justify-start border-border bg-secondary',
+            : 'justify-start border-border bg-muted',
         )}
       >
         <span

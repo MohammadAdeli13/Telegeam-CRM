@@ -71,54 +71,42 @@ describe('scanText — physical direction classes', () => {
 });
 
 describe('classify', () => {
-  it('matches the cumulative Chunk 3+4 strict contract exactly', () => {
-    // EXECUTION_PLAN §Chunk 3(c) — the cart/checkout/order routes and the primitives
-    // they use are migrated, so both storefront folders replace the per-file
-    // allow-list that Chunk 2 pinned. Chunk 4 (adr-chunk4 §8) appends its five
-    // in-scope merchant files as per-file entries; the folder itself stays open
-    // for the six Chunk 5 merchant files.
-    expect(STRICT_DIRS).toEqual([
-      'src/components/ui',
-      'src/app',
-      'src/features/auth',
-      'src/shared/lib',
-      'src/shared/api',
-      'src/features/storefront',
-      'src/shared/ui',
-      'src/features/merchant/MerchantLayout.tsx',
-      'src/features/merchant/MerchantDashboardPage.tsx',
-      'src/features/merchant/MerchantOrdersPage.tsx',
-      'src/features/merchant/MerchantCustomersPage.tsx',
-      'src/features/merchant/merchant-state.ts',
-    ]);
+  it('matches the Chunk 5 four-folder strict contract exactly', () => {
+    // ADR-chunk5 §7 — with the merchant panel migrated the gate collapses from nine
+    // folders plus six per-file merchant entries to four folders. Anything else added
+    // here is a per-file allow-list creeping back in, so pin the array.
+    expect(STRICT_DIRS).toEqual(['src/components/ui', 'src/app', 'src/features', 'src/shared']);
   });
 
-  it('treats strict folders and file entries as errors', () => {
+  it('treats every file inside the four strict folders as an error', () => {
     expect(classify('src/components/ui/button.tsx', 'colour')).toBe('error');
     expect(classify('src/components/ui/nested/part.tsx', 'colour')).toBe('error');
     expect(classify('src/app/App.tsx', 'colour')).toBe('error');
+    expect(classify('src/app/routes/router.tsx', 'colour')).toBe('error');
     expect(classify('src/features/auth/AuthPage.tsx', 'colour')).toBe('error');
+    expect(classify('src/features/merchant/MerchantProductsPage.tsx', 'colour')).toBe('error');
+    expect(classify('src/features/storefront/StorefrontCartPage.tsx', 'colour')).toBe('error');
     expect(classify('src/shared/lib/telegram.ts', 'colour')).toBe('error');
     expect(classify('src/shared/api/client.ts', 'colour')).toBe('error');
-    expect(classify('src/shared/ui/button.tsx', 'colour')).toBe('error');
+    expect(classify('src/shared/ui/bottom-sheet.tsx', 'colour')).toBe('error');
   });
 
-  it('warns outside the strict set', () => {
-    // The five Chunk 4 merchant files are strict (error); the rest of the
-    // merchant folder stays a warning until Chunk 5 migrates it.
-    expect(classify('src/features/merchant/MerchantLayout.tsx', 'colour')).toBe('error');
-    expect(classify('src/features/merchant/MerchantOrdersPage.tsx', 'colour')).toBe('error');
-    expect(classify('src/features/merchant/merchant-state.ts', 'colour')).toBe('error');
-    expect(classify('src/features/merchant/MerchantProductsPage.tsx', 'colour')).toBe('warning');
-    expect(classify('src/features/merchant/page.tsx', 'colour')).toBe('warning');
-    expect(classify('src/shared/ui/bottom-sheet.tsx', 'colour')).toBe('error');
+  it('still warns for a file the walk scans but the folders do not cover', () => {
+    // Root-level entry modules sit in no strict folder; the merchant per-file entries
+    // are gone, so the only reason a file here is a warning is that it is outside the
+    // four folders — never a per-file exemption.
+    expect(classify('src/main.tsx', 'colour')).toBe('warning');
+    expect(classify('src/vite-env.d.ts', 'colour')).toBe('warning');
   });
 
   it('never escalates a direction finding', () => {
     expect(classify('src/components/ui/button.tsx', 'direction')).toBe('warning');
+    expect(classify('src/features/merchant/MerchantLayout.tsx', 'direction')).toBe('warning');
   });
 
   it('does not treat a similarly named directory as strict', () => {
     expect(classify('src/components/ui-legacy/button.tsx', 'colour')).toBe('warning');
+    expect(classify('src/features-legacy/page.tsx', 'colour')).toBe('warning');
+    expect(classify('src/shared2/lib/x.ts', 'colour')).toBe('warning');
   });
 });

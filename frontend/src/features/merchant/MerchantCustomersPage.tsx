@@ -172,7 +172,7 @@ export function MerchantCustomersPage() {
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h1 className="type-title text-foreground">{t('merchant.customers.title')}</h1>
+        <h1 className="text-section-title text-foreground">{t('merchant.customers.title')}</h1>
         <div className="flex flex-wrap items-center gap-2">
           <Button
             type="button"
@@ -261,7 +261,7 @@ export function MerchantCustomersPage() {
               return (
                 <li key={customer.id} className="space-y-3 p-3">
                   <div className="flex items-start gap-2">
-                    <div className="flex size-11 shrink-0 items-center justify-center rounded-full bg-surface-elevated text-primary">
+                    <div className="flex size-11 shrink-0 items-center justify-center rounded-full bg-muted text-primary">
                       <User className="size-5" aria-hidden="true" />
                     </div>
                     <div className="min-w-0 flex-1 space-y-1">
@@ -271,7 +271,7 @@ export function MerchantCustomersPage() {
                       >
                         {customer.displayName ?? t('orders.guestCustomer')}
                       </p>
-                      <p className="type-caption flex flex-wrap items-center gap-x-2 text-muted-foreground">
+                      <p className="text-caption flex flex-wrap items-center gap-x-2 text-muted-foreground">
                         {customer.telegramUsername ? (
                           <span className="font-medium text-primary" dir="ltr">
                             @{customer.telegramUsername}
@@ -505,7 +505,7 @@ function CustomerFormSheet({
             />
             <p
               className={
-                telegramIdError ? 'type-caption text-destructive' : 'type-caption text-muted-foreground'
+                telegramIdError ? 'text-caption text-destructive' : 'text-caption text-muted-foreground'
               }
             >
               {telegramIdError
@@ -530,7 +530,7 @@ function CustomerFormSheet({
             {...register('telegramUsername')}
           />
           {errors.telegramUsername ? (
-            <p className="type-caption text-destructive">
+            <p className="text-caption text-destructive">
               {t('merchant.customers.validationUsername')}
             </p>
           ) : null}
@@ -549,7 +549,7 @@ function CustomerFormSheet({
             {...register('phone')}
           />
           {errors.phone ? (
-            <p className="type-caption text-destructive">{t('merchant.customers.validationPhone')}</p>
+            <p className="text-caption text-destructive">{t('merchant.customers.validationPhone')}</p>
           ) : null}
         </div>
 
@@ -646,7 +646,7 @@ function TagManagerPanel({ tenantKey, tags }: { tenantKey: string; tags: TagDto[
       id="customers-tags-panel"
       className="space-y-3 rounded-xl border border-border bg-card p-3"
     >
-      <h2 className="type-body font-semibold text-foreground">{t('merchant.customers.tagsTitle')}</h2>
+      <h2 className="text-body font-semibold text-foreground">{t('merchant.customers.tagsTitle')}</h2>
 
       <form onSubmit={handleSubmit} className="flex gap-2">
         <Input
@@ -673,7 +673,7 @@ function TagManagerPanel({ tenantKey, tags }: { tenantKey: string; tags: TagDto[
         <ul className="divide-y divide-border rounded-lg border border-border bg-background">
           {tags.map((tag) => (
             <li key={tag.id} className="flex items-center justify-between gap-2 px-3 py-1.5">
-              <span className="type-body font-medium text-foreground">#{tag.name}</span>
+              <span className="text-body font-medium text-foreground">#{tag.name}</span>
               <Button
                 type="button"
                 variant="ghost"
@@ -800,22 +800,22 @@ function CustomerDetailRegion({
   return (
     <div className="space-y-4">
       {/* Profile header with the bold direct-chat CTA and the edit entry. */}
-      <div className="space-y-3 rounded-lg border border-border bg-surface-elevated p-3">
+      <div className="space-y-3 rounded-lg border border-border bg-muted p-3">
         <div className="flex items-center gap-3">
           <div className="flex size-12 shrink-0 items-center justify-center rounded-full bg-primary/15 text-primary">
             <User className="size-6" aria-hidden="true" />
           </div>
           <div className="min-w-0 flex-1 space-y-0.5">
-            <p className="type-title truncate text-foreground">
+            <p className="text-section-title truncate text-foreground">
               {customer.displayName ?? t('orders.guestCustomer')}
             </p>
             {customer.telegramUsername ? (
-              <p className="type-caption font-semibold text-primary" dir="ltr">
+              <p className="text-caption font-semibold text-primary" dir="ltr">
                 @{customer.telegramUsername}
               </p>
             ) : null}
             {customer.phone ? (
-              <p className="type-caption tabular-nums text-muted-foreground" dir="ltr">
+              <p className="text-caption tabular-nums text-muted-foreground" dir="ltr">
                 {customer.phone}
               </p>
             ) : null}
@@ -866,11 +866,11 @@ function CustomerDetailRegion({
 
       {/* Tag management: one chip per tag, toggle attaches/detaches. */}
       <div className="space-y-2">
-        <h3 className="type-body font-semibold text-foreground">
+        <h3 className="text-body font-semibold text-foreground">
           {t('merchant.customers.customerTagsLabel')}
         </h3>
         {allTags.length === 0 ? (
-          <p className="type-caption text-muted-foreground">
+          <p className="text-caption text-muted-foreground">
             {t('merchant.customers.emptyTags')}
           </p>
         ) : (
@@ -897,11 +897,11 @@ function CustomerDetailRegion({
       {/* Order history summary + rows. */}
       <div className="space-y-2">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <h3 className="type-body font-semibold text-foreground">
+          <h3 className="text-body font-semibold text-foreground">
             {t('merchant.customers.orderHistoryTitle')}
           </h3>
           {ordersQuery.data ? (
-            <span className="type-caption tabular-nums text-muted-foreground">
+            <span className="text-caption tabular-nums text-muted-foreground">
               {t('merchant.customers.ordersCount', {
                 count: formatNumber(ordersTotal, lang),
               })}
@@ -929,7 +929,7 @@ function CustomerDetailRegion({
                 </div>
                 <div className="flex flex-wrap items-center gap-1.5 text-muted-foreground">
                   <OrderStatusBadge status={order.status} />
-                  <span className="type-caption tabular-nums">
+                  <span className="text-caption tabular-nums">
                     {formatDate(order.placedAt, lang)}
                   </span>
                 </div>

@@ -236,6 +236,7 @@
       "estimatedDaysPlaceholder": "مثلاً: ۲ تا ۴ روز کاری",
       "payAtDestinationLabel": "پس‌کرایه (کرایه را مشتری هنگام تحویل می‌دهد)",
       "sortOrderLabel": "ترتیب نمایش",
+      "validationFreeAbove": "مبلغ ارسال رایگان باید عدد معتبر و غیرمنفی باشد.",
       "activeLabel": "فعال در ویترین"
     },
     "checkoutSettings": {
@@ -506,6 +507,7 @@
     "save": "ذخیره",
     "saving": "در حال ذخیره...",
     "cancel": "انصراف",
+    "discard": "انصراف",
     "close": "بستن",
     "create": "ایجاد",
     "edit": "ویرایش",

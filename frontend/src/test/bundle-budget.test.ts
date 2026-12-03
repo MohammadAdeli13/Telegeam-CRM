@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -35,19 +36,20 @@ describe('DESIGN_SPEC §7 bundle budget constants', () => {
     expect(constant('TOTAL_JS_MAX')).toBe(291840);
   });
 
-  it('holds CSS at the 9.5 kB migration ceiling', () => {
-    expect(constant('CSS_MAX')).toBe(9.5 * KIB);
-    expect(constant('CSS_MAX')).toBe(9728);
+  it('holds CSS at the 8.5 kB post-cleanup ceiling', () => {
+    // §7: the 9.5 kB ceiling existed only because the legacy v0.2.5 stylesheet still
+    // shipped. Chunk 5 (C5-10) flipped it in the commit that measured the legacy CSS
+    // deleted, so the constant and the §7 invariant are now the same number.
+    expect(Math.round(8.5 * KIB)).toBe(8704);
+    expect(constant('CSS_MAX')).toBe(8.5 * KIB);
+    expect(constant('CSS_MAX')).toBe(8704);
+    expect(SOURCE).toContain('Chunk 5');
   });
 
-  it('keeps the Chunk 5 target one visible edit away (8.5 kB = 8,704 B)', () => {
-    // §7: the 9.5 kB ceiling exists only because the legacy v0.2.5 stylesheet still
-    // ships. At the end of the rebuild CSS_MAX must be 8,704 B. While the migration
-    // is in progress CSS_MAX stays above it, and this test documents the exact flip.
-    const chunk5Ceiling = Math.round(8.5 * KIB);
-    expect(chunk5Ceiling).toBe(8704);
-    expect(constant('CSS_MAX')).toBeGreaterThan(chunk5Ceiling);
-    expect(SOURCE).toContain('Chunk 5');
+  it('keeps the two JS ceilings untouched by the CSS flip', () => {
+    // The flip is CSS-only: a bigger entry/total ceiling would hide a JS regression.
+    expect(constant('ENTRY_MAX')).toBe(128000);
+    expect(constant('TOTAL_JS_MAX')).toBe(291840);
   });
 
   it('is wired to the `bundle:check` package script', () => {
@@ -63,5 +65,65 @@ describe('DESIGN_SPEC §7 bundle budget constants', () => {
     expect(SOURCE).toMatch(/process\.exit\(1\)/);
     expect(SOURCE).toContain('over its');
     expect(SOURCE).toContain('process.exit(0)');
+  });
+});
+
+/* ── ADR-chunk5 §4.2 (C5-8b) — the built stylesheet, not the source ──────────
+ * `typography.test.ts` can only prove the hand-written `.tabular-nums` copy is gone;
+ * it cannot prove the Tailwind core utility still survives the pipeline. So this reads
+ * `dist/assets/*.css`. `pnpm test` may run before `pnpm build` in the same invocation,
+ * so a missing *or stale* build is produced here first — the guard never skips, and a
+ * Tailwind change that drops the rule fails the suite instead of shipping.
+ */
+const ROOT = path.resolve(__dirname, '..', '..');
+const VITE_BIN = path.join(ROOT, 'node_modules', 'vite', 'bin', 'vite.js');
+
+/** Newest mtime of anything the stylesheet is compiled from. */
+function newestInputMtime(dir: string, newest = 0): number {
+  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+    const fullPath = path.join(dir, entry.name);
+    if (entry.isDirectory()) {
+      newest = newestInputMtime(fullPath, newest);
+    } else if (/\.(css|tsx?|json)$/.test(entry.name)) {
+      newest = Math.max(newest, fs.statSync(fullPath).mtimeMs);
+    }
+  }
+  return newest;
+}
+
+function builtCss(): string {
+  const assetsDir = path.join(ROOT, 'dist', 'assets');
+  const existing = fs.existsSync(assetsDir)
+    ? fs.readdirSync(assetsDir).filter((name) => name.endsWith('.css'))
+    : [];
+  const builtAt = existing.length
+    ? Math.max(...existing.map((name) => fs.statSync(path.join(assetsDir, name)).mtimeMs))
+    : 0;
+  const inputs = Math.max(
+    newestInputMtime(path.join(ROOT, 'src')),
+    ...['package.json', 'pnpm-lock.yaml'].map((name) => {
+      const file = path.join(ROOT, name);
+      return fs.existsSync(file) ? fs.statSync(file).mtimeMs : 0;
+    }),
+  );
+
+  if (builtAt < inputs) {
+    execFileSync(process.execPath, [VITE_BIN, 'build'], { cwd: ROOT, stdio: 'ignore' });
+  }
+
+  const cssFiles = fs.readdirSync(assetsDir).filter((name) => name.endsWith('.css'));
+  expect(cssFiles.length, 'the build emitted no stylesheet').toBeGreaterThan(0);
+  return cssFiles.map((name) => fs.readFileSync(path.join(assetsDir, name), 'utf8')).join('\n');
+}
+
+describe('ADR-chunk5 §4.2 — the built CSS keeps Tailwind’s tabular figures', () => {
+  it('emits a .tabular-nums rule carrying font-variant-numeric', { timeout: 180_000 }, () => {
+    const css = builtCss();
+    const rule = /\.tabular-nums\{([^}]*)\}/.exec(css);
+    expect(rule, 'the built CSS has no `.tabular-nums` rule').not.toBeNull();
+    expect(rule?.[1], '`.tabular-nums` lost font-variant-numeric').toContain('font-variant-numeric');
+    expect(rule?.[1], '`.tabular-nums` no longer pins the tabular figure variant').toContain(
+      '--tw-numeric-spacing:tabular-nums',
+    );
   });
 });

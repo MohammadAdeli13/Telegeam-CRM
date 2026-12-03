@@ -1,14 +1,22 @@
 /*
  * Design tokens v1.0 — DESIGN_SPEC §2/§3/§4.
  *
- * Single source of truth for the new shadcn-style primitives in
- * `src/components/ui/`. Imported at the top of `src/index.css`, BEFORE the legacy
- * `:root` / `.dark` blocks, so the v0.2.5 declarations (same specificity, later in
- * source) still win for every name they already define. Everything declared here
- * that legacy does not define (`--card`, `--primary-soft`, `--input`, the type and
- * radius roles, …) is purely additive.
+ * Single source of truth for every design token in the app: the palette, the
+ * radius roles and the §3 type roles. Chunk 5 deleted the v0.2.5 `:root` /
+ * `.dark` / `@theme inline` blocks from `src/index.css`, so this file is now the
+ * only place a custom property may be declared — nothing is imported *after* it
+ * that could win the cascade.
  *
  * This is the only stylesheet allowed to contain colour literals.
+ *
+ * Chunk 5 close-out (ADR `adr-chunk5-merchant-products-settings` §4.2 L4 step 3):
+ * the wave-A bridge is gone. The eight legacy-exclusive names, their seven
+ * `@theme inline` colour mappings, `--radius-lg` and the four `.type-*` classes
+ * had no call sites left after the wave-B class-token sweep, so the file holds
+ * the DESIGN_SPEC token layer and the §3 type roles — nothing else. Nothing may
+ * re-introduce an alias here: the token gate, `tokens-v2.test.ts`,
+ * `design-token-aliases.test.ts` and `css-layer-cleanup.test.ts` all assert the
+ * legacy names are absent.
  *
  * Collision rule (guard: `tokens-v2.test.ts`): a name must never be declared as
  * BOTH `--text-<name>` and `--color-<name>`. Tailwind resolves a bare
@@ -102,8 +110,19 @@
   border-color: var(--input);
 }
 
-/* §4 — radius roles. */
+/* §4 — radius roles. `rounded-lg` is Tailwind's own 8 px scale step, which is
+   exactly what §4 labels `--radius-badge`; the wave-A `--radius-lg` bridge is
+   gone, so the utility resolves from the default theme again — EXCEPT for the
+   one mapping below. */
 @theme inline {
+  /* Bridge remnant (D-C5-7, ratified by `default`): 51 call sites (12 files) still say
+     `rounded-lg` and the v1 button primitive documents a 12 px control radius,
+     so `rounded-lg` must keep resolving to `--radius-control`. Dropping it moved
+     every one of those corners from 12 px to 8 px — a design change nobody
+     approved. A dedicated radius pass migrates the class names to
+     `rounded-control` / `rounded-card`; until then this single line preserves the
+     pre-Chunk-5 geometry exactly. */
+  --radius-lg: var(--radius-control);
   --radius-card: 1rem;
   --radius-control: 0.75rem;
   --radius-badge: 0.5rem;
