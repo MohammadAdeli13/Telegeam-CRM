@@ -10,6 +10,7 @@ import { apiClient } from '@/shared/api/client';
 import { formatMoney } from '@/shared/lib/format';
 import '@/shared/lib/i18n';
 import { setAppLanguage } from '@/shared/lib/i18n';
+import { storageKeys } from './helpers/storage-keys';
 
 /**
  * Wave 2B — storefront product detail (TASKS.md row 2.3).
@@ -168,7 +169,11 @@ describe('StorefrontProductDetailPage (v0.2.5 Wave 2B)', () => {
     expect(viewCart.textContent).toContain('۱');
     expect(screen.getByText('۱ در سبد')).toBeInTheDocument();
     expect(screen.getByText('به سبد خرید اضافه شد')).toBeInTheDocument();
-    expect(window.localStorage.length).toBe(0);
+    // The cart lives in context, not storage. L-4 legitimately persists the theme
+    // pair in `localStorage`, so nothing else may be written.
+    expect(
+      storageKeys(window.localStorage).filter((key) => !key.startsWith('telegram-crm:theme')),
+    ).toEqual([]);
   });
 
   it('steps the cart quantity through the cart context once the line exists', async () => {

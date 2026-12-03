@@ -86,9 +86,9 @@ When running inside Telegram WebView, `--tg-theme-*` values MAY override surface
   - Label-to-input gap: `mb-1.5` (`6px`)
   - Adjacent touch controls gap: `>= gap-2` (`8px`)
 - **Radius Tokens:**
-  - `--radius-card`: `16px` (`rounded-2xl`) — Outer cards, KPI tiles, modal sheets
-  - `--radius-control`: `12px` (`rounded-xl`) — Buttons, inputs, selects, segmented container, dropzones
-  - `--radius-badge`: `8px` (`rounded-lg`) — Status pills, active segmented tab, thumbnails
+  - `--radius-card`: `16px` (`rounded-card`) — Outer cards, KPI tiles, modal sheets
+  - `--radius-control`: `12px` (`rounded-control`) — Buttons, inputs, selects, segmented container, dropzones
+  - `--radius-badge`: `8px` (`rounded-badge`) — Status pills, active segmented tab, thumbnails
   - `--radius-full`: `9999px` (`rounded-full`) — Online status dots, notification counters
 - **Touch Targets (CRITICAL):** Every clickable button, tab, icon button, and row toggle MUST have minimum `44×44px` hit area (`min-h-11 min-w-11` or padded hit box).
 - **Fixed Bars & Safe Area:**
@@ -119,24 +119,24 @@ Always build from `frontend/src/components/ui/` primitives (`Button`, `Input`, `
 
 1. **Merchant Top Bar:** `h-14 bg-card border-b border-border px-4 flex items-center justify-between` — Start: `36×36` avatar (`rounded-lg`) with green status dot + Name (`14px semibold`) & role (`12px muted`). End: Search icon button + Menu/Drawer trigger (`44×44` each).
 2. **Page Header + Breadcrumb:** `text-page-title` + single-line breadcrumb underneath (`Dashboard ▸ Section ▸ Active` with active leaf in `text-primary font-medium`).
-3. **Segmented Filter Tabs (with Counts):** Outer pill container (`rounded-xl border border-border bg-card p-1`), horizontal scroll if >3 items on `360px` with `no-scrollbar`. Active tab: `bg-primary-soft text-primary-soft-foreground rounded-lg font-semibold`.
-4. **Action Toolbar:** Full-width search input (`h-11 rounded-xl`) + action row (`Filter` outline btn, optional secondary btn, `Primary +` CTA btn).
+3. **Segmented Filter Tabs (with Counts):** Outer pill container (`rounded-control border border-border bg-card p-1`), horizontal scroll if >3 items on `360px` with `no-scrollbar`. Active tab: `bg-primary-soft text-primary-soft-foreground rounded-lg font-semibold`.
+4. **Action Toolbar:** Full-width search input (`h-11 rounded-control`) + action row (`Filter` outline btn, optional secondary btn, `Primary +` CTA btn).
 5. **Mobile Accordion Data List (Merchant Orders / Products / Customers):**
-   - Outer card (`rounded-2xl border border-border bg-card overflow-hidden`).
+   - Outer card (`rounded-card border border-border bg-card overflow-hidden`).
    - Header bar (`bg-muted px-3 py-2.5 text-xs font-semibold flex justify-between`).
    - Row summary (`px-3 py-3 border-b border-border flex items-center gap-3`): optional checkbox + `40×40` `rounded-lg` thumbnail (`bg-muted`) + primary blue ID (`text-xs text-primary tabular-nums`) stacked over title (`text-card-title truncate`) + end chevron toggle (`size-9 rounded-lg bg-muted`).
    - Expanded body: clean 2-column key-value list (`grid-cols-[88px_1fr] gap-y-2.5 text-body`), status `Badge`, and inline icon actions (View / Edit / Delete, each `min-h-11 min-w-11` or clear touch spacing).
    - Footer pagination: `1–10 of N` (`tabular-nums`) + Prev/Next outline icon buttons.
-6. **KPI Grid (Merchant Dashboard):** `grid-cols-2 gap-3`. Each card: `rounded-2xl border border-border bg-card p-4`, top label + subtle `ArrowUpRight`, big `text-kpi text-primary`, bottom trend (`text-xs font-medium` green/red + muted comparison period).
+6. **KPI Grid (Merchant Dashboard):** `grid-cols-2 gap-3`. Each card: `rounded-card border border-border bg-card p-4`, top label + subtle `ArrowUpRight`, big `text-kpi text-primary`, bottom trend (`text-xs font-medium` green/red + muted comparison period).
 7. **Form Section Cards (Add/Edit Product, Profile, Checkout):**
-   - Grouped into white/dark cards (`rounded-2xl border border-border bg-card p-4 space-y-4`).
+   - Grouped into white/dark cards (`rounded-card border border-border bg-card p-4 space-y-4`).
    - Every input MUST have a persistent `<Label>` above it (never placeholder-only). Validation errors render inline directly below the input via `aria-describedby`.
-   - Image uploader grid (`grid-cols-3 gap-3`): `aspect-square rounded-xl border border-dashed border-primary bg-primary-soft/60` with image icon + caption.
+   - Image uploader grid (`grid-cols-3 gap-3`): `aspect-square rounded-control border border-dashed border-primary bg-primary-soft/60` with image icon + caption.
    - Bottom sticky or grouped action row: `Discard` (`variant="outline"`) + `Save` (`variant="default"`).
 8. **Storefront Product Card (Saleor Minimalism + Unified Tokens):**
-   - `<article className="relative isolate rounded-2xl border border-border bg-card overflow-hidden flex flex-col">`.
+   - `<article className="relative isolate rounded-card border border-border bg-card overflow-hidden flex flex-col">`.
    - Media container: `aspect-[4/5] w-full bg-muted overflow-hidden pointer-events-none`, image `object-cover size-full`, stock badge `pointer-events-none`.
-   - Stretched `<Link className="absolute inset-0 z-10 rounded-2xl">` for full-card tap reliability.
+   - Stretched `<Link className="absolute inset-0 z-10 rounded-card">` for full-card tap reliability.
    - Info footer (`p-3 space-y-1.5`): max 2-line title (`line-clamp-2 text-card-title`), price (`font-bold tabular-nums`), and action button/stepper wrapped in `relative z-20`.
 
 ---

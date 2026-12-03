@@ -52,7 +52,7 @@ export function SkeletonRow({ className }: { className?: string }) {
 export function SkeletonDetail({ className }: { className?: string }) {
   return (
     <div aria-hidden="true" className={cn('space-y-3', className)}>
-      <Skeleton aria-hidden="true" className="aspect-[4/5] w-full rounded-xl" />
+      <Skeleton aria-hidden="true" className="aspect-[4/5] w-full rounded-control" />
       <div className="space-y-2">
         <Skeleton aria-hidden="true" className="h-6 w-2/3" />
         <Skeleton aria-hidden="true" className="tabular-nums h-5 w-1/3" />

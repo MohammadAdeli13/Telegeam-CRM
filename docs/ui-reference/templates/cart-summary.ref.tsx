@@ -59,7 +59,7 @@ export function CartSummaryRef({
         role="dialog"
         aria-modal="true"
         aria-label="سبد خرید"
-        className="absolute inset-x-0 bottom-0 flex max-h-[85dvh] flex-col rounded-t-2xl border border-border bg-card md:inset-y-0 md:inset-x-auto md:end-0 md:max-h-none md:w-[400px] md:rounded-none md:rounded-s-2xl"
+        className="absolute inset-x-0 bottom-0 flex max-h-[85dvh] flex-col rounded-t-card border border-border bg-card md:inset-y-0 md:inset-x-auto md:end-0 md:max-h-none md:w-[400px] md:rounded-none md:rounded-s-2xl"
       >
         {/* Header — 56px, matches the top app bar rhythm. */}
         <header className="flex h-14 shrink-0 items-center justify-between border-b border-border px-4">
@@ -70,7 +70,7 @@ export function CartSummaryRef({
           <button
             type="button"
             onClick={onClose}
-            className="inline-flex size-11 items-center justify-center rounded-xl text-muted-foreground hover:bg-muted"
+            className="inline-flex size-11 items-center justify-center rounded-control text-muted-foreground hover:bg-muted"
           >
             <X className="size-5" strokeWidth={1.75} aria-hidden="true" />
             <span className="sr-only">بستن سبد</span>
@@ -119,7 +119,7 @@ export function CartSummaryRef({
                     <button
                       type="button"
                       onClick={() => onRemove?.(line.id)}
-                      className="inline-flex size-11 shrink-0 items-center justify-center rounded-xl text-muted-foreground hover:text-destructive"
+                      className="inline-flex size-11 shrink-0 items-center justify-center rounded-control text-muted-foreground hover:text-destructive"
                     >
                       <Trash2 className="size-4" strokeWidth={1.75} aria-hidden="true" />
                       <span className="sr-only">حذف {line.name}</span>
@@ -128,7 +128,7 @@ export function CartSummaryRef({
 
                   <div className="mt-2 flex items-center justify-between gap-3">
                     {/* Stepper: 44px tall container, 3 zones. */}
-                    <div className="inline-flex h-11 items-center rounded-xl border border-input">
+                    <div className="inline-flex h-11 items-center rounded-control border border-input">
                       <button
                         type="button"
                         disabled={line.quantity <= 1}
@@ -190,14 +190,14 @@ export function CartSummaryRef({
               <button
                 type="button"
                 onClick={onCheckout}
-                className="inline-flex h-12 w-full items-center justify-center gap-2 rounded-xl bg-primary text-input font-semibold text-primary-foreground transition-transform duration-150 active:scale-[0.98] motion-reduce:transition-none"
+                className="inline-flex h-12 w-full items-center justify-center gap-2 rounded-control bg-primary text-input font-semibold text-primary-foreground transition-transform duration-150 active:scale-[0.98] motion-reduce:transition-none"
               >
                 ادامه خرید
               </button>
               <button
                 type="button"
                 onClick={onClose}
-                className="inline-flex h-12 w-full items-center justify-center rounded-xl border border-border bg-card text-body font-medium text-foreground"
+                className="inline-flex h-12 w-full items-center justify-center rounded-control border border-border bg-card text-body font-medium text-foreground"
               >
                 ادامه خرید محصولات
               </button>

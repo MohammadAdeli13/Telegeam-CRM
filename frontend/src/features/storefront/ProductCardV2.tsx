@@ -90,7 +90,7 @@ export function ProductCardV2({
     <article
       aria-disabled={disabled || undefined}
       className={cn(
-        'isolate relative flex h-full flex-col overflow-hidden rounded-2xl border border-border bg-card text-foreground',
+        'isolate relative flex h-full flex-col overflow-hidden rounded-card border border-border bg-card text-foreground',
         disabled && 'opacity-60',
       )}
     >
@@ -98,7 +98,7 @@ export function ProductCardV2({
       <Link
         to={productHref}
         aria-label={product.name}
-        className={cn('absolute inset-0 z-10 rounded-2xl', disabled && 'pointer-events-none')}
+        className={cn('absolute inset-0 z-10 rounded-card', disabled && 'pointer-events-none')}
       />
 
       {/* Media tile — decorative only, never the hit target. */}

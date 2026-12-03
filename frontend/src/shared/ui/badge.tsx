@@ -16,6 +16,9 @@ const badgeVariants = cva(
         success: 'border-transparent bg-success-soft text-success-foreground',
         warning: 'border-transparent bg-warning-soft text-warning-foreground',
         destructive: 'border-transparent bg-destructive-soft text-destructive-soft-foreground',
+        // D-C5-5 — the auth role pills' outline variant (the base already carries
+        // `border`, so only the colour needs overriding).
+        outline: 'border-border bg-card text-foreground',
       },
     },
     defaultVariants: {

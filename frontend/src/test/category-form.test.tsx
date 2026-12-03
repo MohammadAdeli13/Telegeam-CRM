@@ -8,6 +8,7 @@ import { apiClient } from '@/shared/api/client';
 import { clearSession, setSession } from '@/shared/api/session';
 import '@/shared/lib/i18n';
 import { setAppLanguage } from '@/shared/lib/i18n';
+import { storageKeys } from './helpers/storage-keys';
 
 /**
  * UX-02 page behaviour (ADR-0004 §3.5, rules S-5…S-8).
@@ -302,8 +303,12 @@ describe('category dialog without a visible slug (UX-02)', () => {
       isActive: true,
     });
 
-    // The disclosure is local UI state: nothing is persisted.
-    expect(window.localStorage.length).toBe(0);
+    // The disclosure is local UI state: nothing about it is persisted. L-4 now
+    // legitimately keeps the theme choice in `localStorage`, so the only keys
+    // allowed here are that theme pair — never the panel or the form values.
+    expect(
+      storageKeys(window.localStorage).filter((key) => !key.startsWith('telegram-crm:theme')),
+    ).toEqual([]);
   });
 });
 

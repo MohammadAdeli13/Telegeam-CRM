@@ -54,7 +54,7 @@ export function ProductDetailRef({
         <div className="grid gap-6 lg:grid-cols-2 lg:items-start lg:gap-12">
           {/* Gallery column */}
           <div className="min-w-0 lg:sticky lg:top-20 lg:self-start">
-            <div className="overflow-hidden rounded-2xl border border-border bg-muted">
+            <div className="overflow-hidden rounded-card border border-border bg-muted">
               <img
                 src={images[0]}
                 alt={name}
@@ -103,7 +103,7 @@ export function ProductDetailRef({
             <button
               type="button"
               onClick={onAddToCart}
-              className="mt-1 inline-flex h-14 w-full items-center justify-center gap-2 rounded-xl bg-primary text-input font-semibold text-primary-foreground transition-transform duration-150 active:scale-[0.98] motion-reduce:transition-none"
+              className="mt-1 inline-flex h-14 w-full items-center justify-center gap-2 rounded-control bg-primary text-input font-semibold text-primary-foreground transition-transform duration-150 active:scale-[0.98] motion-reduce:transition-none"
             >
               افزودن به سبد
             </button>
@@ -115,7 +115,7 @@ export function ProductDetailRef({
             </div>
 
             {/* Attributes accordion — native <details> keeps the ref dependency-free. */}
-            <div className="mt-2 divide-y divide-border rounded-2xl border border-border bg-card">
+            <div className="mt-2 divide-y divide-border rounded-card border border-border bg-card">
               <details open className="group px-4">
                 <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between py-3 text-card-title text-foreground">
                   توضیحات
@@ -162,7 +162,7 @@ export function ProductDetailRef({
             <button
               type="button"
               onClick={onAddToCart}
-              className="inline-flex min-h-11 shrink-0 items-center justify-center rounded-xl bg-primary px-4 text-body font-semibold text-primary-foreground"
+              className="inline-flex min-h-11 shrink-0 items-center justify-center rounded-control bg-primary px-4 text-body font-semibold text-primary-foreground"
             >
               افزودن
             </button>

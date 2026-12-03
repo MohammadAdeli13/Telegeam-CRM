@@ -154,10 +154,10 @@ export function MerchantLayout() {
         <Link
           to="/auth"
           aria-label={t('merchant.switchShop')}
-          className="mb-5 flex min-h-11 items-center justify-between gap-2 rounded-xl border border-transparent p-1.5 transition-colors hover:border-border hover:bg-muted"
+          className="mb-5 flex min-h-11 items-center justify-between gap-2 rounded-control border border-transparent p-1.5 transition-colors hover:border-border hover:bg-muted"
         >
           <div className="flex min-w-0 items-center gap-2.5">
-            <div className="flex size-10 shrink-0 items-center justify-center overflow-hidden rounded-xl bg-primary/15 text-primary">
+            <div className="flex size-10 shrink-0 items-center justify-center overflow-hidden rounded-control bg-primary/15 text-primary">
               {activeShop?.logoUrl ? (
                 <img src={activeShop.logoUrl} alt="" className="size-full object-cover" />
               ) : (

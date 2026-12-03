@@ -51,7 +51,7 @@ export function ProductCardRef({
   const outOfStock = stock === "out";
 
   return (
-    <article className="group relative isolate flex flex-col overflow-hidden rounded-2xl border border-border bg-card">
+    <article className="group relative isolate flex flex-col overflow-hidden rounded-card border border-border bg-card">
       {/* Media tile — decorative only, never steals the tap. */}
       <div className="pointer-events-none relative aspect-[4/5] w-full select-none overflow-hidden bg-muted">
         <img
@@ -69,7 +69,7 @@ export function ProductCardRef({
       </div>
 
       {/* Stretched link: one hit target for the whole media + text block. */}
-      <a href={href} className="absolute inset-0 z-10 rounded-2xl" aria-label={name}>
+      <a href={href} className="absolute inset-0 z-10 rounded-card" aria-label={name}>
         <span className="sr-only">{name}</span>
       </a>
 
@@ -101,7 +101,7 @@ export function ProductCardRef({
             type="button"
             disabled={outOfStock}
             onClick={onAddToCart}
-            className="inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-xl bg-primary px-3 text-body font-semibold text-primary-foreground transition-transform duration-150 active:scale-[0.98] disabled:cursor-not-allowed disabled:bg-muted disabled:text-muted-foreground motion-reduce:transition-none"
+            className="inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-control bg-primary px-3 text-body font-semibold text-primary-foreground transition-transform duration-150 active:scale-[0.98] disabled:cursor-not-allowed disabled:bg-muted disabled:text-muted-foreground motion-reduce:transition-none"
           >
             {outOfStock ? "ناموجود" : "افزودن به سبد"}
           </button>
@@ -122,7 +122,7 @@ export function ProductCardRef({
  *  - `tabular-nums` + `line-through` muted compare-at price.
  * DROP:
  *  - aspect-[3/4] editorial ratio — this repo standardises on 4/5 (§6.8).
- *  - `bg-secondary` / `rounded-card` custom names — use bg-muted / rounded-2xl.
+ *  - `bg-secondary` / `rounded-card` custom names — use bg-muted / rounded-card.
  *  - `left-3` / `md:group-hover` desktop-only affordances: mobile-first here.
  *  - Hover image swap: doubles image weight for a mobile WebView.
  * ------------------------------------------------------------------------- */

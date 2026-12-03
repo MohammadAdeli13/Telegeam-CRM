@@ -207,7 +207,7 @@ export function StorefrontCatalogPage() {
       ) : visibleItems.length === 0 ? (
         <section
           data-testid="catalog-empty"
-          className="flex flex-col items-center gap-3 rounded-2xl border border-border bg-card px-4 py-10 text-center"
+          className="flex flex-col items-center gap-3 rounded-card border border-border bg-card px-4 py-10 text-center"
         >
           <span className="grid size-12 place-items-center rounded-full bg-muted text-muted-foreground">
             <SearchX className="size-6" strokeWidth={1.75} aria-hidden="true" />

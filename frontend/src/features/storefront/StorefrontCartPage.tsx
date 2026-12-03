@@ -87,7 +87,7 @@ function CheckoutStep({
       <section
         aria-labelledby={titleId}
         className={cn(
-          'space-y-3 rounded-xl border bg-card p-4',
+          'space-y-3 rounded-control border bg-card p-4',
           current ? 'border-primary/60' : 'border-border',
         )}
       >
@@ -143,7 +143,7 @@ function OptionRow({
   return (
     <div
       className={cn(
-        'flex items-start justify-between gap-2 rounded-xl border p-3',
+        'flex items-start justify-between gap-2 rounded-control border p-3',
         selected ? 'border-primary bg-primary/5' : 'border-border',
       )}
     >
@@ -188,7 +188,7 @@ function ChoiceRow({
       aria-pressed={selected}
       onClick={onSelect}
       className={cn(
-        'flex w-full cursor-pointer items-start justify-between gap-3 rounded-xl border p-3 text-start transition-colors',
+        'flex w-full cursor-pointer items-start justify-between gap-3 rounded-control border p-3 text-start transition-colors',
         selected ? 'border-primary bg-primary/5' : 'border-border hover:bg-muted',
       )}
     >
@@ -905,7 +905,7 @@ export function StorefrontCartPage() {
               <li data-step={3} data-step-state="upcoming">
                 <section
                   aria-labelledby={shippingFallbackId}
-                  className="flex items-center gap-2 rounded-xl border border-border bg-card p-4"
+                  className="flex items-center gap-2 rounded-control border border-border bg-card p-4"
                 >
                   <Truck className="size-4 text-muted-foreground" aria-hidden="true" />
                   <h2 id={shippingFallbackId} className="text-section-title text-start text-foreground">
@@ -959,7 +959,7 @@ export function StorefrontCartPage() {
                   ) : null}
 
                   {selectedPaymentMethod === 'CardToCard' && shop.cardNumber ? (
-                    <div className="space-y-2 rounded-xl border border-border bg-muted p-3">
+                    <div className="space-y-2 rounded-control border border-border bg-muted p-3">
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <div className="min-w-0">
                           <p className="text-caption text-muted-foreground">
@@ -1019,7 +1019,7 @@ export function StorefrontCartPage() {
           </ol>
 
           {/* Advanced — the order note stays collapsed and is never blocked. */}
-          <div className="rounded-xl border border-border bg-card">
+          <div className="rounded-control border border-border bg-card">
             <button
               type="button"
               id={noteToggleId}

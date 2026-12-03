@@ -383,7 +383,7 @@ export function StorefrontOrderDetailPage() {
       {justPlaced ? (
         <div
           role="status"
-          className="flex items-center gap-2 rounded-xl border border-success-foreground/40 bg-success-soft px-4 py-3 text-sm font-medium text-success-foreground"
+          className="flex items-center gap-2 rounded-control border border-success-foreground/40 bg-success-soft px-4 py-3 text-sm font-medium text-success-foreground"
         >
           <CheckCircle2 className="size-5 shrink-0" strokeWidth={1.75} aria-hidden="true" />
           <span>{t('storefront.orderPlacedBanner')}</span>
@@ -573,7 +573,7 @@ export function StorefrontOrderDetailPage() {
           ) : null}
 
           {needsReceipt && shop.cardNumber ? (
-            <div className="space-y-2 rounded-xl border border-border bg-background p-3">
+            <div className="space-y-2 rounded-control border border-border bg-background p-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
                   <p className="text-caption text-muted-foreground">

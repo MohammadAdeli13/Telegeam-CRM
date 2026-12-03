@@ -41,7 +41,7 @@ export function StorefrontHeaderRef({
           <span className="truncate text-card-title text-foreground">{shopName}</span>
         </a>
 
-        {/* Inline search — desktop only; 44px tall, rounded-xl, muted fill. */}
+        {/* Inline search — desktop only; 44px tall, rounded-control, muted fill. */}
         <form role="search" className="hidden min-w-0 flex-1 justify-center md:flex">
           <label className="relative block w-full max-w-sm">
             <span className="sr-only">جستجوی محصولات</span>
@@ -55,7 +55,7 @@ export function StorefrontHeaderRef({
               name="q"
               placeholder="جستجو…"
               autoComplete="off"
-              className="h-11 w-full rounded-xl border border-transparent bg-muted ps-10 pe-4 text-input text-foreground transition-colors placeholder:text-muted-foreground focus-visible:border-ring focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+              className="h-11 w-full rounded-control border border-transparent bg-muted ps-10 pe-4 text-input text-foreground transition-colors placeholder:text-muted-foreground focus-visible:border-ring focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
             />
           </label>
         </form>
@@ -65,7 +65,7 @@ export function StorefrontHeaderRef({
           <button
             type="button"
             aria-label="جستجو"
-            className="inline-flex size-11 items-center justify-center rounded-xl text-foreground transition-colors hover:bg-muted md:hidden"
+            className="inline-flex size-11 items-center justify-center rounded-control text-foreground transition-colors hover:bg-muted md:hidden"
           >
             <Search className="size-5" strokeWidth={1.75} aria-hidden="true" />
           </button>
@@ -74,7 +74,7 @@ export function StorefrontHeaderRef({
             type="button"
             onClick={onOpenCart}
             aria-label={`سبد خرید، ${cartCount} کالا`}
-            className="relative inline-flex size-11 items-center justify-center rounded-xl text-foreground transition-colors hover:bg-muted"
+            className="relative inline-flex size-11 items-center justify-center rounded-control text-foreground transition-colors hover:bg-muted"
           >
             <ShoppingBag className="size-5" strokeWidth={1.75} aria-hidden="true" />
             {cartCount > 0 ? (
@@ -88,7 +88,7 @@ export function StorefrontHeaderRef({
             type="button"
             onClick={onOpenMenu}
             aria-label="منو"
-            className="inline-flex size-11 items-center justify-center rounded-xl text-foreground transition-colors hover:bg-muted md:hidden"
+            className="inline-flex size-11 items-center justify-center rounded-control text-foreground transition-colors hover:bg-muted md:hidden"
           >
             <Menu className="size-5" strokeWidth={1.75} aria-hidden="true" />
           </button>
@@ -111,7 +111,7 @@ export function StorefrontHeaderRef({
  *  - Suspense-slot architecture (`HeaderNavSlot`, `HeaderActionsSlot`): SSR
  *    streaming concerns that do not apply to the Vite SPA.
  *  - `h-16` / `z-40` — this spec fixes the bar at h-14 and sticky chrome z-30.
- *  - `hover:bg-accent` / `rounded-md` — use hover:bg-muted / rounded-xl.
+ *  - `hover:bg-accent` / `rounded-md` — use hover:bg-muted / rounded-control.
  *  - `%` progress spinner in the cart badge: Telegram WebView already shows
  *    navigation feedback; keep the badge static.
  * ------------------------------------------------------------------------- */

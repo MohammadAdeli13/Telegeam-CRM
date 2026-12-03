@@ -100,7 +100,8 @@ export function OnboardingPage() {
       triggerHaptic('error');
       const code = extractProblemCode(error);
       setServerError({
-        message: code === 'slug_taken' ? t('onboarding.slugTaken') : t('app.errorGeneric'),
+        // L-3 — one slug-taken string for every surface: `errors.slug_taken`.
+        message: code === 'slug_taken' ? t('errors.slug_taken') : t('app.errorGeneric'),
         detail: extractProblemMessage(error, '') || null,
       });
       return;
