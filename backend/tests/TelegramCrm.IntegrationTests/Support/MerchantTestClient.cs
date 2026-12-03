@@ -32,9 +32,13 @@ public sealed class MerchantTestClient
 
     /// <summary>
     /// Registers a brand-new Telegram user, creates a shop for them and returns a client
-    /// whose default request carries that shop's token.
+    /// whose default request carries that shop's token. <paramref name="slug"/> overrides the generated
+    /// storefront slug (used by the link-budget tests that need a specific slug length).
     /// </summary>
-    public static async Task<MerchantTestClient> CreateAsync(CrmApiFactory factory, long telegramUserId)
+    public static async Task<MerchantTestClient> CreateAsync(
+        CrmApiFactory factory,
+        long telegramUserId,
+        string? slug = null)
     {
         var client = factory.CreateClient();
 
@@ -48,10 +52,10 @@ public sealed class MerchantTestClient
 
         client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token);
 
-        var slug = $"shop-{Guid.NewGuid():N}"[..20];
+        var resolvedSlug = slug ?? $"shop-{Guid.NewGuid():N}"[..20];
         var created = await client.PostAsJsonAsync(
             new Uri("/api/v1/merchants", UriKind.Relative),
-            new { name = $"Shop {slug}", slug, defaultLanguage = "fa", currency = "IRR" });
+            new { name = $"Shop {resolvedSlug}", slug = resolvedSlug, defaultLanguage = "fa", currency = "IRR" });
 
         created.EnsureSuccessStatusCode();
         var merchant = await created.Content.ReadFromJsonAsync<MerchantDto>(_json);
@@ -68,7 +72,7 @@ public sealed class MerchantTestClient
         client.DefaultRequestHeaders.Authorization =
             new AuthenticationHeaderValue("Bearer", scoped!.AccessToken);
 
-        return new MerchantTestClient(client, merchant.Id, slug, scoped.AccessToken);
+        return new MerchantTestClient(client, merchant.Id, resolvedSlug, scoped.AccessToken);
     }
 
     private sealed record AuthDto(string AccessToken, DateTimeOffset ExpiresAt, TenantDto? ActiveTenant);

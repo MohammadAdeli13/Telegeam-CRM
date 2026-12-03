@@ -10,6 +10,9 @@
       href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Vazirmatn:wght@400;500;600;700&display=swap"
       rel="stylesheet"
     />
+    <!-- Defines window.Telegram.WebApp for the direct bridge in shared/lib/telegram.ts
+         (the CSP already allows https://telegram.org). Must load before the module entry. -->
+    <script src="https://telegram.org/js/telegram-web-app.js"></script>
   </head>
   <body class="min-h-dvh bg-background text-foreground antialiased">
     <div id="root"></div>

@@ -1,12 +1,11 @@
-import {
-  backButton,
-  init,
-  isTMA,
-  miniApp,
-  retrieveLaunchParams,
-  retrieveRawInitData,
-  themeParams,
-} from '@tma.js/sdk-react';
+/**
+ * Telegram Mini App bridge — direct `window.Telegram.WebApp` access.
+ *
+ * The `@tma.js/sdk-react` dependency is gone: it dragged `@tma.js/sdk`,
+ * `@tma.js/bridge`, `valibot` and `fp-ts` into the entry chunk for six small
+ * capabilities. Each one below is a guarded read of the WebView global, and every
+ * exported symbol of this module keeps its name and signature.
+ */
 
 interface TelegramHapticBridge {
   impactOccurred?: (style: 'light' | 'medium' | 'heavy' | 'rigid' | 'soft') => void;
@@ -16,6 +15,14 @@ interface TelegramHapticBridge {
 
 interface TelegramContact {
   phone_number?: string;
+}
+
+interface TelegramBackButtonBridge {
+  isVisible?: boolean;
+  show?: () => void;
+  hide?: () => void;
+  onClick?: (handler: () => void) => void;
+  offClick?: (handler: () => void) => void;
 }
 
 interface TelegramWebAppBridge {
@@ -28,6 +35,9 @@ interface TelegramWebAppBridge {
       username?: string;
     };
   };
+  themeParams?: {
+    bg_color?: string;
+  };
   colorScheme?: 'dark' | 'light';
   ready?: () => void;
   expand?: () => void;
@@ -36,7 +46,10 @@ interface TelegramWebAppBridge {
   openTelegramLink?: (url: string) => void;
   openLink?: (url: string) => void;
   requestContact?: (callback: (shared: boolean, contact?: TelegramContact) => void) => void;
+  shareMessage?: (id: string, callback?: (success: boolean) => void) => void;
+  isVersionAtLeast?: (version: string) => boolean;
   HapticFeedback?: TelegramHapticBridge;
+  BackButton?: TelegramBackButtonBridge;
   onEvent?: (eventType: string, callback: () => void) => void;
   offEvent?: (eventType: string, callback: () => void) => void;
 }
@@ -68,135 +81,122 @@ let nextBackId = 1;
 const backStack: BackStackEntry[] = [];
 let activeBackOff: (() => void) | null = null;
 
+function getWebApp(): TelegramWebAppBridge | null {
+  if (typeof window === 'undefined') {
+    return null;
+  }
+  return window.Telegram?.WebApp ?? null;
+}
+
+/**
+ * Raw `initData` is the definitive inside-Telegram signal: Telegram injects it into
+ * the WebView only after signature validation, and a browser tab never has it.
+ * The value is returned verbatim (it is the auth payload); only the emptiness test
+ * is trimmed.
+ */
+function readRawInitData(): string | null {
+  const raw = getWebApp()?.initData;
+  return typeof raw === 'string' && raw.trim().length > 0 ? raw : null;
+}
+
+/** `tgWebAppStartParam` lives in the launch hash, never in `location.search`. */
+function readHashStartParam(): string | null {
+  if (typeof window === 'undefined') {
+    return null;
+  }
+  const hash = window.location.hash.replace(/^#/, '');
+  if (!hash) {
+    return null;
+  }
+  try {
+    const value = new URLSearchParams(hash).get('tgWebAppStartParam');
+    return value && value.trim().length > 0 ? value.trim() : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Ref-counted native BackButton: every `pushTelegramBackButton` caller registers one
+ * handler, and only the top of the LIFO stack is wired to the bridge at a time.
+ * Outside a Telegram WebView (no `initData`) this is a no-op.
+ */
 function refreshTelegramBackButton(): void {
+  const bridge = getWebApp()?.BackButton;
+  if (!bridge || !readRawInitData()) {
+    activeBackOff = null;
+    return;
+  }
+
   try {
     if (activeBackOff) {
       activeBackOff();
       activeBackOff = null;
     }
 
-    if (!backButton.isSupported()) {
-      return;
-    }
-
-    if (!backButton.isMounted() && backButton.mount.isAvailable()) {
-      backButton.mount();
-    }
-
     const top = backStack[backStack.length - 1];
     if (top) {
-      if (backButton.show.isAvailable()) {
-        backButton.show();
-      }
-      if (backButton.onClick.isAvailable()) {
-        activeBackOff = backButton.onClick(top.handler);
-      }
-    } else if (backButton.hide.isAvailable()) {
-      backButton.hide();
+      bridge.show?.();
+      bridge.onClick?.(top.handler);
+      activeBackOff = () => {
+        bridge.offClick?.(top.handler);
+      };
+    } else {
+      bridge.hide?.();
     }
   } catch {
-    // Ignore outside Telegram WebView.
+    activeBackOff = null;
   }
 }
 
 /**
- * Safely bootstraps the Telegram Mini App SDK when running inside Telegram WebView,
+ * Safely bootstraps the Telegram Mini App bridge when running inside Telegram WebView,
  * expands the viewport to full height, and degrades gracefully in standard browsers.
  */
 export function initTelegramEnvironment(): TelegramEnvironment {
-  let inTelegram = false;
-  let initDataRaw: string | null = null;
-  let startParam: string | null = null;
   let colorScheme: 'dark' | 'light' | null = null;
   let userLanguageCode: string | null = null;
 
-  try {
-    inTelegram = isTMA();
-  } catch {
-    inTelegram = false;
-  }
+  const webApp = getWebApp();
 
-  if (inTelegram && !initialized) {
+  if (webApp && !initialized) {
+    initialized = true;
     try {
-      init();
-      initialized = true;
+      webApp.ready?.();
     } catch {
       // Non-fatal: continue with best-effort fallback.
     }
-
     try {
-      if (miniApp.mount.isAvailable()) {
-        miniApp.mount();
-      }
-      if (miniApp.ready.isAvailable()) {
-        miniApp.ready();
-      }
+      webApp.expand?.();
     } catch {
       // Non-fatal outside full Telegram bridge.
     }
-
-    try {
-      if (themeParams.mount.isAvailable()) {
-        themeParams.mount();
-      }
-      // D-C5-10 palette sovereignty: no `themeParams.bindCssVars()`. It used to
-      // write `--tg-theme-*` onto the root, which let the client repaint the
-      // shell and defeat the manual theme toggle. The tokens own the palette now.
-    } catch {
-      // Non-fatal.
-    }
+    // D-C5-10 palette sovereignty: the bridge's `themeParams` is read for the
+    // initial scheme only. Its variables are never written onto the root — that
+    // used to let the client repaint the shell and defeat the manual theme
+    // toggle. The tokens own the palette now.
   }
 
-  if (typeof window !== 'undefined') {
-    try {
-      window.Telegram?.WebApp?.ready?.();
-      window.Telegram?.WebApp?.expand?.();
-    } catch {
-      // Non-fatal.
-    }
+  const initDataRaw = readRawInitData();
+  const inTelegram = initDataRaw !== null;
+
+  const bgColor = webApp?.themeParams?.bg_color;
+  if (typeof bgColor === 'string' && bgColor.trim().length > 0) {
+    colorScheme = isDarkHex(bgColor.trim()) ? 'dark' : 'light';
   }
 
-  try {
-    const raw = retrieveRawInitData();
-    if (typeof raw === 'string' && raw.trim().length > 0) {
-      initDataRaw = raw;
-      inTelegram = true;
-    }
-  } catch {
-    // Fallback to window.Telegram below.
-  }
+  const startParam = readStartParam();
 
-  if (!initDataRaw && typeof window !== 'undefined') {
-    const legacyRaw = window.Telegram?.WebApp?.initData;
-    if (typeof legacyRaw === 'string' && legacyRaw.trim().length > 0) {
-      initDataRaw = legacyRaw;
-      inTelegram = true;
-    }
-  }
-
-  try {
-    const params = retrieveLaunchParams();
-    if (typeof params.tgWebAppThemeParams?.bg_color === 'string') {
-      colorScheme = isDarkHex(params.tgWebAppThemeParams.bg_color) ? 'dark' : 'light';
-    }
-  } catch {
-    // Ignore outside Telegram.
-  }
-
-  startParam = readStartParam();
-
-  if (!colorScheme && typeof window !== 'undefined') {
-    const scheme = window.Telegram?.WebApp?.colorScheme;
+  if (!colorScheme) {
+    const scheme = webApp?.colorScheme;
     if (scheme === 'dark' || scheme === 'light') {
       colorScheme = scheme;
     }
   }
 
-  if (typeof window !== 'undefined') {
-    const lang = window.Telegram?.WebApp?.initDataUnsafe?.user?.language_code;
-    if (typeof lang === 'string' && lang.trim().length > 0) {
-      userLanguageCode = lang.trim();
-    }
+  const lang = webApp?.initDataUnsafe?.user?.language_code;
+  if (typeof lang === 'string' && lang.trim().length > 0) {
+    userLanguageCode = lang.trim();
   }
 
   return { inTelegram, initDataRaw, startParam, colorScheme, userLanguageCode };
@@ -217,49 +217,23 @@ const START_PARAM_PATTERN = /^shop_([a-z0-9-]{3,40})(?:__p_([A-Za-z0-9_-]{22}))?
 const PRODUCT_LINK_MAX_SLUG_LENGTH = 32;
 
 export function isInsideTelegram(): boolean {
-  if (typeof window === 'undefined') {
-    return false;
-  }
-
-  const legacyRaw = window.Telegram?.WebApp?.initData;
-  if (typeof legacyRaw === 'string' && legacyRaw.trim().length > 0) {
-    return true;
-  }
-
-  try {
-    const raw = retrieveRawInitData();
-    if (typeof raw === 'string' && raw.trim().length > 0) {
-      return true;
-    }
-  } catch {
-    // Outside Telegram the SDK throws; that simply means "not inside".
-  }
-
-  return false;
+  return readRawInitData() !== null;
 }
 
 /**
  * Reads the launch `start_param` with the frozen precedence (ADR-0003 §3.2):
- * `initDataUnsafe.start_param` → `tgWebAppStartParam` query → `?startapp=`.
+ * `initDataUnsafe.start_param` → `tgWebAppStartParam` in the launch hash →
+ * `?startapp=` in the query string → `null`.
  */
 export function readStartParam(): string | null {
-  if (typeof window !== 'undefined') {
-    const unsafeParam = window.Telegram?.WebApp?.initDataUnsafe?.start_param;
-    if (typeof unsafeParam === 'string' && unsafeParam.trim().length > 0) {
-      return unsafeParam.trim();
-    }
+  const unsafeParam = getWebApp()?.initDataUnsafe?.start_param;
+  if (typeof unsafeParam === 'string' && unsafeParam.trim().length > 0) {
+    return unsafeParam.trim();
   }
 
-  try {
-    const params = retrieveLaunchParams();
-    if (
-      typeof params.tgWebAppStartParam === 'string' &&
-      params.tgWebAppStartParam.trim().length > 0
-    ) {
-      return params.tgWebAppStartParam.trim();
-    }
-  } catch {
-    // Ignore outside Telegram.
+  const hashParam = readHashStartParam();
+  if (hashParam) {
+    return hashParam;
   }
 
   if (typeof window !== 'undefined') {
@@ -478,6 +452,45 @@ export function shareProduct(url: string, text: string): void {
   }
   const shareUrl = `https://t.me/share/url?url=${encodeURIComponent(url)}&text=${encodeURIComponent(text)}`;
   openTelegramLink(shareUrl);
+}
+
+/**
+ * D-W2-4: `shareMessage` exists in a plain browser too (the script defines it),
+ * where the call is a silent no-op. Require the Mini App context, the method and
+ * Bot API 8.0 in that order so the prepared-share path is only taken when the
+ * client can actually open its native share sheet.
+ */
+export function canShareMessage(): boolean {
+  if (!isInsideTelegram()) {
+    return false;
+  }
+  const webApp = getWebApp();
+  return (
+    typeof webApp?.shareMessage === 'function' &&
+    webApp.isVersionAtLeast?.('8.0') === true
+  );
+}
+
+/**
+ * Hands a single-use prepared message id to the client's share sheet. The
+ * callback is optional and guarded: a thrown bridge call or a dismissed sheet
+ * must never bubble into React, because the caller falls back silently.
+ */
+export function sharePreparedMessage(id: string, onDone?: () => void): void {
+  if (!id) {
+    return;
+  }
+  const shareMessage = getWebApp()?.shareMessage;
+  if (typeof shareMessage !== 'function') {
+    return;
+  }
+  try {
+    shareMessage(id, () => {
+      onDone?.();
+    });
+  } catch {
+    // Non-fatal: the caller owns the legacy fallback.
+  }
 }
 
 /** True only inside Telegram with a client that exposes the contact-request API. */

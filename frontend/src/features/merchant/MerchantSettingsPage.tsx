@@ -239,6 +239,7 @@ export function MerchantSettingsPage() {
     requireOrderApproval: false,
     enablePayOnDelivery: true,
     enableCardToCard: false,
+    showStockCount: false,
     cardNumber: '',
     cardHolderName: '',
     bankName: '',
@@ -314,6 +315,7 @@ export function MerchantSettingsPage() {
       requireOrderApproval: shop.requireOrderApproval,
       enablePayOnDelivery: shop.enablePayOnDelivery,
       enableCardToCard: shop.enableCardToCard,
+      showStockCount: shop.showStockCount,
       cardNumber: shop.cardNumber ?? '',
       cardHolderName: shop.cardHolderName ?? '',
       bankName: shop.bankName ?? '',
@@ -510,6 +512,7 @@ export function MerchantSettingsPage() {
         requireOrderApproval: checkout.requireOrderApproval,
         enablePayOnDelivery: checkout.enablePayOnDelivery,
         enableCardToCard: checkout.enableCardToCard,
+        showStockCount: checkout.showStockCount,
         cardNumber: toLatinDigits(checkout.cardNumber).trim(),
         cardHolderName: checkout.cardHolderName.trim(),
         bankName: checkout.bankName.trim(),
@@ -864,6 +867,19 @@ export function MerchantSettingsPage() {
                 </div>
               </div>
             ) : null}
+
+            {/* D-W2-1 / R7 — storefront display option that travels in the same
+                draft and the same single PATCH as the payment booleans. */}
+            <ToggleRow
+              id="chk-show-stock-count"
+              label={t('merchant.settings.showStockCount')}
+              hint={t('merchant.settings.showStockCountHint')}
+              checked={checkout.showStockCount}
+              onChange={(next) => {
+                setCheckout((prev) => ({ ...prev, showStockCount: next }));
+                setCheckoutDirty(true);
+              }}
+            />
 
             {checkoutMsg?.ok ? <Feedback msg={checkoutMsg} /> : null}
 

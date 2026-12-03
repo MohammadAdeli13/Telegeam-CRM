@@ -1,0 +1,204 @@
+import { render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { MemoryRouter } from 'react-router';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { AppProviders } from '@/app/providers';
+import { MerchantSettingsPage } from '@/features/merchant/MerchantSettingsPage';
+import { apiClient } from '@/shared/api/client';
+import { clearSession, setSession } from '@/shared/api/session';
+import '@/shared/lib/i18n';
+import { setAppLanguage } from '@/shared/lib/i18n';
+
+/**
+ * W2-1c / R7 — `showStockCount` is a draft field, not an immediate-save switch.
+ *
+ * It joins the existing checkout draft and leaves in the section's single
+ * `PATCH /api/v1/merchant/shop` when Save is pressed, next to the other
+ * booleans. Toggling alone must never hit the network.
+ */
+const { mockRoutes } = vi.hoisted(() => ({
+  mockRoutes: {} as Record<string, unknown>,
+}));
+
+vi.mock('@/shared/api/client', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/shared/api/client')>();
+  return {
+    ...actual,
+    apiClient: {
+      GET: vi.fn(async (path: string) => ({
+        data: mockRoutes[path] ?? null,
+        response: new Response(),
+      })),
+      POST: vi.fn(),
+      PATCH: vi.fn(),
+      DELETE: vi.fn(),
+    },
+  };
+});
+
+const browserTelegramEnv = {
+  inTelegram: false,
+  initDataRaw: null,
+  startParam: null,
+  colorScheme: 'dark' as const,
+  userLanguageCode: null,
+};
+
+const TENANT_ID = '00000000-0000-0000-0000-000000000002';
+
+const shopProfile = {
+  id: TENANT_ID,
+  slug: 'noor-gallery',
+  name: 'Noor Gallery',
+  defaultLanguage: 'fa',
+  currency: 'IRT',
+  isActive: true,
+  logoUrl: null,
+  defaultProductImageUrl: null,
+  requireOrderApproval: false,
+  paymentExpiryMinutes: 60,
+  enableCardToCard: false,
+  enablePayOnDelivery: true,
+  showStockCount: false,
+  cardNumber: null,
+  cardHolderName: null,
+  bankName: null,
+  createdAt: '2026-11-01T00:00:00Z',
+  updatedAt: '2026-11-01T00:00:00Z',
+  miniAppUrl: 'https://t.me/test_bot/app?startapp=shop_noor-gallery',
+};
+
+const tenant = {
+  id: TENANT_ID,
+  slug: 'noor-gallery',
+  name: 'Noor Gallery',
+  role: 'MerchantOwner',
+  defaultLanguage: 'fa',
+  currency: 'IRT',
+  logoUrl: null,
+  defaultProductImageUrl: null,
+  miniAppUrl: 'https://t.me/test_bot/app?startapp=shop_noor-gallery',
+};
+
+function seedMerchantSession() {
+  setSession({
+    accessToken: 'test-token',
+    expiresAt: '2099-01-01T00:00:00Z',
+    user: {
+      id: '00000000-0000-0000-0000-000000000001',
+      telegramUserId: 1001,
+      username: 'noor',
+      firstName: 'Noor',
+      lastName: null,
+      languageCode: 'en',
+    },
+    tenants: [tenant],
+    activeTenant: tenant,
+  });
+}
+
+function renderSettings() {
+  return render(
+    <AppProviders telegram={browserTelegramEnv}>
+      <MemoryRouter>
+        <MerchantSettingsPage />
+      </MemoryRouter>
+    </AppProviders>,
+  );
+}
+
+const patchMock = vi.mocked(apiClient.PATCH);
+const SWITCH_LABEL = 'Show exact stock count to customers';
+const SAVE_LABEL = 'Save checkout settings';
+
+beforeEach(() => {
+  setAppLanguage('en');
+  mockRoutes['/api/v1/merchant/shop'] = shopProfile;
+  mockRoutes['/api/v1/merchant/shipping-methods'] = [];
+  mockRoutes['/api/v1/merchant/settings'] = [];
+  seedMerchantSession();
+  patchMock.mockReset();
+  patchMock.mockResolvedValue({
+    data: { ...shopProfile, showStockCount: true },
+    response: new Response(),
+  } as never);
+});
+
+afterEach(() => {
+  clearSession();
+});
+
+describe('showStockCount switch (R7 draft + single PATCH)', () => {
+  it('hydrates from the server, exposes a >=44px switch and keeps its draft until Save', async () => {
+    const user = userEvent.setup();
+    renderSettings();
+
+    const toggle = await screen.findByRole('switch', { name: SWITCH_LABEL });
+    expect(toggle).toHaveAttribute('aria-checked', 'false');
+    expect(toggle).toHaveClass('min-h-11');
+    expect(toggle).toHaveClass('min-w-11');
+
+    // The hint is the default/off vs on explanation, fully rendered.
+    expect(
+      screen.getByText(/When off \(the default\) the storefront only shows/),
+    ).toBeInTheDocument();
+
+    await user.click(toggle);
+    expect(toggle).toHaveAttribute('aria-checked', 'true');
+    // Draft semantics: toggling alone must not save.
+    expect(patchMock).not.toHaveBeenCalled();
+
+    await user.click(screen.getByRole('button', { name: SAVE_LABEL }));
+
+    await waitFor(() => expect(patchMock).toHaveBeenCalledTimes(1));
+    const [path, init] = patchMock.mock.calls[0] ?? [];
+    expect(path).toBe('/api/v1/merchant/shop');
+    const body = (init as unknown as { body: Record<string, unknown> }).body;
+    expect(body.showStockCount).toBe(true);
+    // Neighbouring booleans keep their current values in the same single PATCH.
+    expect(body.requireOrderApproval).toBe(false);
+    expect(body.enablePayOnDelivery).toBe(true);
+    expect(body.enableCardToCard).toBe(false);
+    expect(body.paymentExpiryMinutes).toBe(60);
+
+    // Saved confirmation replaces the draft state, no second request.
+    expect(
+      await screen.findByText('Checkout and payment settings saved.'),
+    ).toBeInTheDocument();
+    expect(patchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('is keyboard operable: Space flips aria-checked', async () => {
+    const user = userEvent.setup();
+    renderSettings();
+
+    const toggle = await screen.findByRole('switch', { name: SWITCH_LABEL });
+    toggle.focus();
+    expect(toggle).toHaveFocus();
+
+    await user.keyboard(' ');
+    expect(toggle).toHaveAttribute('aria-checked', 'true');
+    expect(patchMock).not.toHaveBeenCalled();
+  });
+
+  it('sends showStockCount:false when an opted-in shop turns it off', async () => {
+    const user = userEvent.setup();
+    mockRoutes['/api/v1/merchant/shop'] = { ...shopProfile, showStockCount: true };
+    patchMock.mockResolvedValue({
+      data: { ...shopProfile, showStockCount: false },
+      response: new Response(),
+    } as never);
+
+    renderSettings();
+
+    const toggle = await screen.findByRole('switch', { name: SWITCH_LABEL });
+    expect(toggle).toHaveAttribute('aria-checked', 'true');
+
+    await user.click(toggle);
+    await user.click(screen.getByRole('button', { name: SAVE_LABEL }));
+
+    await waitFor(() => expect(patchMock).toHaveBeenCalledTimes(1));
+    const body = (patchMock.mock.calls[0]?.[1] as unknown as { body: Record<string, unknown> }).body;
+    expect(body.showStockCount).toBe(false);
+  });
+});

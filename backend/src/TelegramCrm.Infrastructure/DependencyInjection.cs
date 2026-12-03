@@ -100,6 +100,7 @@ public static class DependencyInjection
         services.AddScoped<StorefrontService>();
         services.AddScoped<TmaRedirectService>();
         services.AddScoped<TelegramWebhookService>();
+        services.AddScoped<PreparedShareService>();
 
         // Mini App link composition is configuration-only, so one instance serves the whole app.
         services.AddSingleton(sp =>
@@ -120,6 +121,19 @@ public static class DependencyInjection
         services.AddScoped<UpdateCustomerAddressRequestValidator>();
 
         services.AddSingleton<ITelegramBotSender, TelegramBotSender>();
+
+        // Prepared-share transport (ADR D-W2-3): raw HttpClient with a hard 5 s budget and no retry, so a
+        // slow Bot API degrades to 503 share_unavailable instead of holding the request open.
+        //
+        // RemoveAllLoggers is a security requirement, not a tidiness choice (CWE-532): the request URI is
+        // https://api.telegram.org/bot{token}/savePreparedInlineMessage, and the framework's HttpClient
+        // logging handlers emit that URI at Information — the default level — so leaving them in place
+        // writes the bot token into application logs on every share. The sender logs its own outcomes
+        // (event ids 2100-2102) without the URI, so nothing operationally useful is lost.
+        services.AddHttpClient<ITelegramPreparedMessageSender, HttpTelegramPreparedMessageSender>(
+                client => client.Timeout = HttpTelegramPreparedMessageSender.RequestTimeout)
+            .RemoveAllLoggers();
+
         services.AddSingleton<OutboxProcessor>();
         services.AddHostedService<OutboxWorker>();
 

@@ -18,6 +18,7 @@ public sealed class TenantConfiguration : IEntityTypeConfiguration<Tenant>
         builder.Property(e => e.LogoStoragePath).HasMaxLength(512);
         builder.Property(e => e.DefaultProductImageStoragePath).HasMaxLength(512);
         builder.Property(e => e.RequireOrderApproval).IsRequired().HasDefaultValue(false);
+        builder.Property(e => e.ShowStockCount).IsRequired().HasDefaultValue(false);
         builder.Property(e => e.NextOrderNumber).IsRequired().HasDefaultValue(1001);
         builder.Property(e => e.PaymentExpiryMinutes).IsRequired().HasDefaultValue(60);
         builder.Property(e => e.EnableCardToCard).IsRequired().HasDefaultValue(false);

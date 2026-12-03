@@ -11,9 +11,9 @@ import { Button } from '@/shared/ui/button';
  * Storefront product card — DESIGN_SPEC §6.8 (Saleor minimalism), the visual
  * contract of `templates/product-card.ref.tsx`.
  *
- * Structure, top → bottom: media tile (`aspect-[4/3]` on the neutral `bg-muted`
- * mat, image `object-contain` so logo-shaped artwork is never cropped — DESIGN_SPEC
- * §6.8 wave-1 amendment) with the stock badge → info footer (`p-3`, 2-line title,
+ * Structure, top → bottom: media tile (`aspect-square` on the neutral `bg-muted`
+ * mat, image `object-cover` so storefront artwork runs edge to edge — DESIGN_SPEC
+ * §6.8 wave-2 amendment) with the stock badge → info footer (`p-3`, 2-line title,
  * price, action slot).
  *
  * Layering inside the card (`isolate` scopes the whole scale, DESIGN_SPEC §5):
@@ -48,6 +48,8 @@ export interface ProductCardV2Props {
   /** `'fa' | 'en'` — passed to `formatMoney` so digits follow the UI language. */
   language: string;
   quantityInCart: number;
+  /** D-W2-2: the shop's `showStockCount` — opt-in exact quantity on the badge. */
+  showStockCount: boolean;
   onAdd: () => void;
   onIncrement: () => void;
   onDecrement: () => void;
@@ -59,6 +61,7 @@ export function ProductCardV2({
   productHref,
   language,
   quantityInCart,
+  showStockCount,
   onAdd,
   onIncrement,
   onDecrement,
@@ -104,14 +107,14 @@ export function ProductCardV2({
       />
 
       {/* Media tile — decorative only, never the hit target. */}
-      <div className="pointer-events-none relative aspect-[4/3] w-full overflow-hidden bg-muted">
+      <div className="pointer-events-none relative aspect-square w-full overflow-hidden bg-muted">
         {product.imageUrl ? (
           <img
             src={product.imageUrl}
             alt={product.name}
             loading="lazy"
             decoding="async"
-            className="pointer-events-none size-full object-contain"
+            className="pointer-events-none size-full object-cover"
           />
         ) : (
           <div className="flex size-full flex-col items-center justify-center gap-1.5 text-muted-foreground">
@@ -126,7 +129,9 @@ export function ProductCardV2({
         >
           {outOfStock
             ? t('storefront.outOfStock')
-            : t('storefront.inStock', { count: formatNumber(stock, language) })}
+            : showStockCount
+              ? t('storefront.inStock', { count: formatNumber(stock, language) })
+              : t('storefront.inStockOnly')}
         </Badge>
       </div>
 

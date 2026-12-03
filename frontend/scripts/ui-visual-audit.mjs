@@ -51,6 +51,9 @@ const NAV_TIMEOUT_MS = 45_000;
 const STATE_TIMEOUT_MS = 15_000;
 const INPUT_FONT_MIN = 16;
 
+/** Official Mini App bootstrap script loaded by `frontend/index.html` (D-W2-5.2). */
+const TELEGRAM_BOOTSTRAP_URL = 'https://telegram.org/js/telegram-web-app.js';
+
 /** The unsigned initData every `--mock-tma` run has always injected (byte-identical default). */
 const DEFAULT_MOCK_INIT_DATA =
   'query_id=AAHdF6IQAAAAAN0XohDhrOrc&user=%7B%22id%22%3A1%7D&auth_date=1733000000&hash=mock';
@@ -1035,6 +1038,16 @@ async function auditMode(browser, options, mode) {
   });
 
   try {
+    // D-W2-5.2 — `frontend/index.html` now loads telegram-web-app.js, and that script
+    // assigns its own `Telegram.WebApp` (empty `initData` in a plain browser) over the
+    // harness's mock. With `--mock-tma` the injected initData IS the launch context, so
+    // the bootstrap script is served empty and the mock survives verbatim.
+    if (options.mockTma) {
+      await page.route(TELEGRAM_BOOTSTRAP_URL, (route) =>
+        route.fulfill({ status: 200, contentType: 'text/javascript', body: '' }),
+      );
+    }
+
     // §4.2(1) — determinism: the app reads lang/theme and the seeded session before the
     // first render. The fixture may not clobber the two mode keys.
     await context.addInitScript(

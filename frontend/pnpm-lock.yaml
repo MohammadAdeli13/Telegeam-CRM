@@ -32,9 +32,6 @@ importers:
       '@tanstack/react-query':
         specifier: ^5.80.2
         version: 5.108.4(@types/react@19.3.3)(react@19.3.1)
-      '@tma.js/sdk-react':
-        specifier: ^3.0.23
-        version: 3.0.23(@types/react@19.3.3)(react@19.3.1)(typescript@5.9.3)
       class-variance-authority:
         specifier: ^0.7.1
         version: 0.7.1
@@ -1101,33 +1098,6 @@ packages:
     peerDependencies:
       '@testing-library/dom': '>=7.21.4'
 
-  '@tma.js/bridge@2.3.3':
-    resolution: {integrity: sha512-R2o/bJY/mc8Kg4F3sF515DawCEUOVpHaOnW/zGq95Tell/ptb/7XPzCa7Ko5iq8KrlmHjpiK/0xnnF423lJ4Vw==}
-
-  '@tma.js/sdk-react@3.0.23':
-    resolution: {integrity: sha512-19JYJf15loKjRNALUlmwwscfSI76Vqtj9SciymHFlp6B+8qDnBniz4ozD/uXNhZeGvBHR7FJp21P3vO58mNFiw==}
-    peerDependencies:
-      '@types/react': ^17.0.0 || ^18.0.0 || ^19.0.0
-      react: ^17.0.0 || ^18.0.0 || ^19.0.0
-    peerDependenciesMeta:
-      '@types/react':
-        optional: true
-
-  '@tma.js/sdk@3.3.0':
-    resolution: {integrity: sha512-Hs9cx2lgUPlHL/RO7uKBF00SrOnFV9BLpJ1/r/fW2b/ITqeo4dh4iTmJ/U6h0cSFk5682ZGUSoPVdGJVENsIuA==}
-
-  '@tma.js/signals@1.0.1':
-    resolution: {integrity: sha512-i2HUuwGqL4BmM5KAklAUhMhlEgUOF+F4nMHHS/zxrmD0upHE/0CiXCEdQxVeeOGN6e2RrKlonA40sDtR6OUDCw==}
-
-  '@tma.js/toolkit@1.0.4':
-    resolution: {integrity: sha512-6CDlkgc+43WD2jy6jog3B50yt9t+/wRwrN25zOa4iSw4IzfqoFjaQcJzTupBYaRxz19C3Rrir7p0/qStS/Z8vw==}
-
-  '@tma.js/transformers@1.2.0':
-    resolution: {integrity: sha512-6bpzbcsSIwfTHa4Xpr1O9yAOL7YBx6ttk9A0lpKibLdkt3Qz60dHtfdf9lkGNndHzPbypggTlTdJQ2Rq+FwiiA==}
-
-  '@tma.js/types@1.0.2':
-    resolution: {integrity: sha512-qs4mi+U1xZmMQBdMhWAo1X4YqUJ/ae0y28s+GNCpQq58bsJo0h8rvyVOB1RwPvXogIY9+yribbZe6z3AIJmsAQ==}
-
   '@types/aria-query@5.0.4':
     resolution: {integrity: sha512-rfT93uj5s0PRL7EzccGMs3brplhcrghnDoV26NqKhCAS1hVo+WdNsPvE/yb6ilfr5hi2MEk6d5EWJTKdxg8jVw==}
 
@@ -1327,9 +1297,6 @@ packages:
     engines: {node: '>=6.0.0'}
     hasBin: true
 
-  better-promises@1.0.0:
-    resolution: {integrity: sha512-gPgL2nRgeSbMIe3QpsYdKR3K0S9OZuphVuos60Eqsw8d/6GivOkyJ5D/zmnolJ6hzh7upnnflBUWUlQh4qpU2A==}
-
   brace-expansion@1.1.22:
     resolution: {integrity: sha512-CKLDTuSsN0+r1ThM0WkzzBI7dnPI6xEGfa/JnVYIK9JNBA1N1NyPwXVHor//NKD/y3sDxp764sZdLhFK7pH8XQ==}
 
@@ -1462,12 +1429,6 @@ packages:
   entities@6.0.1:
     resolution: {integrity: sha512-aN97NXWF6AWBTahfVOIrB/NShkzi5H7F9r1s9mD3cDj4Ko5f2qhhVoYMibXF7GlLveb/D2ioWay8lxI97Ven3g==}
     engines: {node: '>=0.12'}
-
-  error-kid@1.1.0:
-    resolution: {integrity: sha512-PwVk1XJt8bOAkptsG/ezLwh64m3TrWjCW8X95wnDjPjHRkkn3/I13m76zuFrGVr/zLsCZao+08OsOcJbUNEPZg==}
-
-  error-kid@2.1.1:
-    resolution: {integrity: sha512-Rnd//OEuHeyLvBZ1QQgQE2iYlfaHnR2y8P/2rsgRdAeS7cb5/3tsgLX06Am7zfavuvc11M8vsRVVWY2OHFSDxA==}
 
   es-module-lexer@1.7.0:
     resolution: {integrity: sha512-jEQoCwk8hyb2AZziIOLhDqpm5+2ww5uIE6lkO/6jcOCusfk6LhMHpXXfBLXTZ7Ydyt0j4VoUQv6uGNYbdW+kBA==}
@@ -1854,9 +1815,6 @@ packages:
   minimatch@5.1.9:
     resolution: {integrity: sha512-7o1wEA2RyMP7Iu7GNba9vc0RWWGACJOCZBJX2GJWip0ikV+wcOsgVuY9uE8CPiyQhkGFSlhuSkZPavN7u1c2Fw==}
     engines: {node: '>=10'}
-
-  mitt@3.0.1:
-    resolution: {integrity: sha512-vKivATfr97l2/QBCYAkXYDbrIWPM2IIKEl7YPhjCvKlG3kE2gm+uBo6nEXK3M5/Ffh/FLpKExzOQ3JJoJGFKBw==}
 
   ms@2.1.3:
     resolution: {integrity: sha512-6FlzubTLZG3J2a/NVCAleEhjzq5oxgHyaCU9yYXvcLsvoVaHJq/s5xXI6/XXP6tz7R9xAOtHnSO/tXtF3WRTlA==}
@@ -3162,61 +3120,6 @@ snapshots:
     dependencies:
       '@testing-library/dom': 10.4.2
 
-  '@tma.js/bridge@2.3.3(typescript@5.9.3)':
-    dependencies:
-      '@tma.js/signals': 1.0.1
-      '@tma.js/toolkit': 1.0.4
-      '@tma.js/transformers': 1.2.0(typescript@5.9.3)
-      '@tma.js/types': 1.0.2
-      better-promises: 1.0.0
-      error-kid: 2.1.1
-      fp-ts: 2.16.11
-      mitt: 3.0.1
-      valibot: 1.5.0(typescript@5.9.3)
-    transitivePeerDependencies:
-      - typescript
-
-  '@tma.js/sdk-react@3.0.23(@types/react@19.3.3)(react@19.3.1)(typescript@5.9.3)':
-    dependencies:
-      '@tma.js/sdk': 3.3.0(typescript@5.9.3)
-      react: 19.3.1
-    optionalDependencies:
-      '@types/react': 19.3.3
-    transitivePeerDependencies:
-      - typescript
-
-  '@tma.js/sdk@3.3.0(typescript@5.9.3)':
-    dependencies:
-      '@tma.js/bridge': 2.3.3(typescript@5.9.3)
-      '@tma.js/signals': 1.0.1
-      '@tma.js/toolkit': 1.0.4
-      '@tma.js/transformers': 1.2.0(typescript@5.9.3)
-      '@tma.js/types': 1.0.2
-      better-promises: 1.0.0
-      error-kid: 2.1.1
-      fp-ts: 2.16.11
-      valibot: 1.5.0(typescript@5.9.3)
-    transitivePeerDependencies:
-      - typescript
-
-  '@tma.js/signals@1.0.1': {}
-
-  '@tma.js/toolkit@1.0.4':
-    dependencies:
-      better-promises: 1.0.0
-      fp-ts: 2.16.11
-
-  '@tma.js/transformers@1.2.0(typescript@5.9.3)':
-    dependencies:
-      '@tma.js/toolkit': 1.0.4
-      '@tma.js/types': 1.0.2
-      fp-ts: 2.16.11
-      valibot: 1.5.0(typescript@5.9.3)
-    transitivePeerDependencies:
-      - typescript
-
-  '@tma.js/types@1.0.2': {}
-
   '@types/aria-query@5.0.4': {}
 
   '@types/babel__core@7.20.5':
@@ -3457,10 +3360,6 @@ snapshots:
 
   baseline-browser-mapping@2.11.40: {}
 
-  better-promises@1.0.0:
-    dependencies:
-      error-kid: 1.1.0
-
   brace-expansion@1.1.22:
     dependencies:
       balanced-match: 1.0.2
@@ -3575,10 +3474,6 @@ snapshots:
       tapable: 2.3.4
 
   entities@6.0.1: {}
-
-  error-kid@1.1.0: {}
-
-  error-kid@2.1.1: {}
 
   es-module-lexer@1.7.0: {}
 
@@ -3725,7 +3620,8 @@ snapshots:
 
   flatted@3.4.4: {}
 
-  fp-ts@2.16.11: {}
+  fp-ts@2.16.11:
+    optional: true
 
   fsevents@2.3.3:
     optional: true
@@ -3954,8 +3850,6 @@ snapshots:
   minimatch@5.1.9:
     dependencies:
       brace-expansion: 2.1.8
-
-  mitt@3.0.1: {}
 
   ms@2.1.3: {}
 
@@ -4289,6 +4183,7 @@ snapshots:
   valibot@1.5.0(typescript@5.9.3):
     optionalDependencies:
       typescript: 5.9.3
+    optional: true
 
   vite-node@3.2.4(@types/node@22.20.7)(jiti@2.7.0)(lightningcss@1.33.0):
     dependencies:

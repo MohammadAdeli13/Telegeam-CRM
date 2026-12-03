@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -260,5 +260,39 @@ describe('/auth — shop picker (Wave 1 item 7)', () => {
     expect(backIcon).not.toBeNull();
     // RTL: "back" points toward the start line, so the arrow faces right.
     expect(backIcon).toHaveClass('lucide-arrow-right');
+  });
+
+  it('keeps the shop name alone on the start line and stacks the status badges at the end', async () => {
+    setSession(pickerSession);
+
+    render(
+      <AppProviders telegram={telegramOutside}>
+        <MemoryRouter>
+          <AuthPage />
+        </MemoryRouter>
+      </AppProviders>,
+    );
+
+    // Wave 2 item 5: the row is still the ≥44 px target the e2e locator clicks.
+    const row = await screen.findByRole('button', { name: /نور گالری/ });
+    expect(row.className).toContain('min-h-14');
+
+    // No badge sits inline with the name any more: the name's own line is just the name.
+    const name = screen.getByText('نور گالری');
+    expect(within(name.parentElement as HTMLElement).queryByText('فعال')).toBeNull();
+
+    // The «فعال» badge and the role badge stack in an end-aligned column.
+    const activeBadge = screen.getByText('فعال');
+    const statusColumn = activeBadge.parentElement as HTMLElement;
+    expect(statusColumn.className).toContain('flex-col');
+    expect(statusColumn.className).toContain('items-end');
+    expect(within(statusColumn).getByText('مالک فروشگاه')).toBeInTheDocument();
+
+    // The column is the row's end-side cell, followed by the direction-aware arrow.
+    const endSide = statusColumn.parentElement as HTMLElement;
+    expect(endSide.className).toContain('shrink-0');
+    const arrow = endSide.querySelector('svg');
+    expect(arrow).not.toBeNull();
+    expect(arrow).toHaveClass('lucide-arrow-left');
   });
 });

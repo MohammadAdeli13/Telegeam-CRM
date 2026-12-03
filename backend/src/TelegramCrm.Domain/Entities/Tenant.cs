@@ -28,6 +28,12 @@ public class Tenant : Entity
     /// </summary>
     public bool RequireOrderApproval { get; set; }
 
+    /// <summary>
+    /// When <c>false</c> (the default) the storefront shows only available / out-of-stock; when
+    /// <c>true</c> it also shows the exact quantity in stock.
+    /// </summary>
+    public bool ShowStockCount { get; set; }
+
     /// <summary>Next sequential human-friendly order number issued for this shop (starts at 1001).</summary>
     public int NextOrderNumber { get; set; } = 1001;
 

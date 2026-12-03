@@ -479,22 +479,24 @@ describe('product dialogs (C5-6/C5-7)', () => {
     expect(await screen.findByText('Stock cannot go below zero.')).toBeInTheDocument();
   });
 
-  it('keeps the native file input sr-only behind a clickable zone that names the chosen file', async () => {
+  it('keeps the native file input sr-only behind a clickable zone and queues the selection', async () => {
     const user = userEvent.setup();
     renderProducts();
 
     await user.click(await screen.findByRole('button', { name: 'Images' }));
     await screen.findByAltText('Mug front');
 
-    // The native control is still the real picker: same id, label-linked, keyboard reachable.
+    // The native control is still the real picker: same id, label-linked, keyboard
+    // reachable, and it accepts a multi-file selection.
     const input = document.getElementById('image-file') as HTMLInputElement | null;
     expect(input).not.toBeNull();
     expect(input?.type).toBe('file');
+    expect(input?.multiple).toBe(true);
     expect(input?.className).toContain('sr-only');
     expect(document.querySelector('label[for="image-file"]')).not.toBeNull();
 
     // Its visible surface is the dashed zone with the CTA + the accepted-type hint.
-    const uploadButton = screen.getByRole('button', { name: 'Upload image' });
+    const uploadButton = screen.getByRole('button', { name: 'Upload images' });
     expect(uploadButton).toBeDisabled();
     // Explicit disabled colours: readable on the dark surface, never a dimmed primary.
     expect(uploadButton.className).toContain('disabled:bg-muted');
@@ -508,11 +510,14 @@ describe('product dialogs (C5-6/C5-7)', () => {
       new File(['pixels'], 'mug-side.png', { type: 'image/png' }),
     );
 
-    // The picked name replaces the hint inside the zone and the CTA becomes actionable.
-    const pickedName = await screen.findByText('mug-side.png');
-    expect(pickedName).toHaveAttribute('dir', 'ltr');
-    expect(screen.queryByText('JPEG, PNG, WebP or GIF — up to 5 MB')).toBeNull();
-    expect(screen.getByRole('button', { name: 'Upload image' })).toBeEnabled();
+    // The selection lands in the queue grid: name in an LTR isolate, hint unchanged,
+    // and the CTA becomes actionable — nothing is uploaded yet.
+    const queuedName = await screen.findByText('mug-side.png');
+    expect(queuedName.tagName).toBe('BDI');
+    expect(queuedName).toHaveAttribute('dir', 'ltr');
+    expect(screen.getByTestId('image-queue')).toContainElement(queuedName);
+    expect(screen.getByText('JPEG, PNG, WebP or GIF — up to 5 MB')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Upload images' })).toBeEnabled();
   });
 
   it('manages images 3-up, sets a primary and PATCHes alt text', async () => {

@@ -17,7 +17,13 @@ import { apiClient } from '@/shared/api/client';
 import { formatMoney, formatNumber, toNumber } from '@/shared/lib/format';
 import { getDirection, normalizeLanguage } from '@/shared/lib/i18n';
 import { swipeDirection } from '@/shared/lib/swipe';
-import { isInsideTelegram, shareProduct, triggerHaptic } from '@/shared/lib/telegram';
+import {
+  canShareMessage,
+  isInsideTelegram,
+  sharePreparedMessage,
+  shareProduct,
+  triggerHaptic,
+} from '@/shared/lib/telegram';
 import { Badge } from '@/shared/ui/badge';
 import { Button } from '@/shared/ui/button';
 import { LightboxImage } from '@/shared/ui/lightbox-image';
@@ -42,7 +48,7 @@ interface GallerySlide {
  * Product detail (PDP) — `templates/product-detail.ref.tsx` + DESIGN_SPEC §4/§5.
  *
  * Stacked mobile column, in this order: gallery → title → price → availability →
- * share → attributes disclosure → sticky add-to-cart bar. The two-column split is
+ * share → description disclosure → sticky add-to-cart bar. The two-column split is
  * desktop-only (`lg:`), so the 360–375 px WebView always sees one column.
  *
  * Behaviour is unchanged from v0.2.1: the query, the cart context contract and
@@ -73,6 +79,7 @@ export function StorefrontProductDetailPage() {
   const [stagedQuantity, setStagedQuantity] = useState(1);
   const [justAdded, setJustAdded] = useState(false);
   const [shareStatus, setShareStatus] = useState<'idle' | 'copied' | 'failed'>('idle');
+  const [sharePending, setSharePending] = useState(false);
   // Swipe bookkeeping lives in refs: it must not re-render the gallery mid-gesture.
   const swipeStart = useRef<{ x: number; y: number } | null>(null);
   const swipedRef = useRef(false);
@@ -230,17 +237,46 @@ export function StorefrontProductDetailPage() {
   const shareLink = buildProductMiniAppLink(shopSlug, product.shortId);
 
   /**
-   * Share chain: Telegram share sheet → native share sheet → clipboard. Every
-   * branch ends in a localised confirmation; the URL itself is composed only by
-   * `buildProductMiniAppLink`.
+   * Share chain: prepared message → t.me share sheet → native share sheet →
+   * clipboard. Every branch ends in a localised confirmation; the URL itself is
+   * composed only by `buildProductMiniAppLink`.
    */
   const handleShare = async (event: MouseEvent<HTMLAnchorElement>) => {
     triggerHaptic('light');
     setShareStatus('idle');
 
+    if (sharePending) {
+      event.preventDefault();
+      return;
+    }
+
     if (isInsideTelegram()) {
       event.preventDefault();
-      shareProduct(shareLink, title);
+      if (!canShareMessage()) {
+        shareProduct(shareLink, title);
+        return;
+      }
+
+      // D-W2-3/D-W2-4 — a Bearer-authenticated single-use prepared message, then
+      // the client's native sheet. Any failure (no session, 4xx/5xx, thrown)
+      // silently falls back to the t.me path: the control is never dead and no
+      // error toast is shown.
+      setSharePending(true);
+      try {
+        const { data, error } = await apiClient.POST('/api/v1/telegram/prepared-share', {
+          body: { kind: 'product', shopSlug, productId: product.id },
+        });
+        if (error || !data?.preparedMessageId) {
+          throw error ?? new Error('Prepared share unavailable');
+        }
+        sharePreparedMessage(data.preparedMessageId);
+        triggerHaptic('success');
+      } catch {
+        triggerHaptic('error');
+        shareProduct(shareLink, title);
+      } finally {
+        setSharePending(false);
+      }
       return;
     }
 
@@ -279,20 +315,23 @@ export function StorefrontProductDetailPage() {
             onClick={(event) => {
               void handleShare(event);
             }}
-            aria-label={t('storefront.shareProduct')}
+            aria-label={sharePending ? t('storefront.sharePreparing') : t('storefront.shareProduct')}
+            aria-busy={sharePending || undefined}
             data-testid="product-share-link"
           >
             <Share2 className="size-4" aria-hidden="true" />
-            <span>{t('storefront.shareProduct')}</span>
+            <span>
+              {sharePending ? t('storefront.sharePreparing') : t('storefront.shareProduct')}
+            </span>
           </a>
         </Button>
       </div>
 
-      {/* Gallery: one capped-height image at a time on the neutral mat. Tap opens the
-          lightbox; swipe or arrow keys switch slides (vertical pan stays with the page). */}
+      {/* Gallery: a centred square frame on the neutral mat. Tap opens the lightbox;
+          swipe or arrow keys switch slides (vertical pan stays with the page). */}
       <div className="space-y-2">
         {currentSlide ? (
-          <div className="overflow-hidden rounded-card border border-border bg-muted">
+          <div className="mx-auto aspect-square w-full max-w-[260px] overflow-hidden rounded-card border border-border bg-muted">
             <div
               role="group"
               aria-label={t('storefront.galleryLabel')}
@@ -307,7 +346,7 @@ export function StorefrontProductDetailPage() {
                 swipeStart.current = null;
               }}
               onKeyDown={handleGalleryKeyDown}
-              className="relative h-[260px] w-full touch-pan-y overflow-hidden focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
+              className="relative size-full touch-pan-y overflow-hidden focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
             >
               <button
                 type="button"
@@ -331,13 +370,13 @@ export function StorefrontProductDetailPage() {
                   alt={currentSlide.alt}
                   loading="eager"
                   draggable={false}
-                  className="size-full object-contain"
+                  className="size-full object-cover"
                 />
               </button>
             </div>
           </div>
         ) : (
-          <div className="flex h-[260px] items-center justify-center rounded-card border border-border bg-muted">
+          <div className="mx-auto flex aspect-square w-full max-w-[260px] items-center justify-center rounded-card border border-border bg-muted">
             <div className="flex flex-col items-center justify-center gap-2 text-muted-foreground">
               <Package className="size-6" strokeWidth={1.75} aria-hidden="true" />
               <span className="text-caption">{t('storefront.noImagePlaceholder')}</span>
@@ -368,19 +407,15 @@ export function StorefrontProductDetailPage() {
           <Badge variant={outOfStock ? 'destructive' : 'success'}>
             {outOfStock
               ? t('storefront.outOfStock')
-              : t('storefront.inStock', { count: formatNumber(stock, lang) })}
+              : shop.showStockCount
+                ? t('storefront.inStock', { count: formatNumber(stock, lang) })
+                : t('storefront.inStockOnly')}
           </Badge>
           {inCartQty > 0 ? (
             <Badge variant="default">
               {t('storefront.inCart', { count: formatNumber(inCartQty, lang) })}
             </Badge>
           ) : null}
-          <span
-            dir="ltr"
-            className="inline-block text-caption tabular-nums text-muted-foreground [unicode-bidi:isolate]"
-          >
-            #{product.shortId}
-          </span>
         </div>
 
         {justAdded ? (
@@ -401,13 +436,13 @@ export function StorefrontProductDetailPage() {
           </div>
         ) : null}
 
-        {/* Attributes disclosure — last block, per the reference layout. Native
-            `<details>/<summary>` (the template's own choice): a 44 px disclosure row
-            with the same type/chevron grammar as the token-layer accordion, at 0 kB
-            of extra JS — the Radix `components/ui/accordion` copy measured +8.1 kB
-            gzip in this chunk and broke the DESIGN_SPEC §7 total-JS ceiling. */}
-        <div className="divide-y divide-border overflow-hidden rounded-card border border-border bg-card px-4">
-          {product.description ? (
+        {/* Description disclosure. It is independent of the specification rows and
+            renders only when the product actually has copy — an empty bordered
+            box is never rendered. Native `<details>/<summary>` keeps the 44 px
+            disclosure grammar at 0 kB of extra JS (the Radix accordion measured
+            +8.1 kB gzip in this chunk and broke the §7 total-JS ceiling). */}
+        {product.description ? (
+          <div className="overflow-hidden rounded-card border border-border bg-card px-4">
             <details className="group" open>
               <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-2 py-3 text-start text-card-title text-foreground">
                 {t('storefront.productDetails')}
@@ -421,33 +456,8 @@ export function StorefrontProductDetailPage() {
                 {product.description}
               </p>
             </details>
-          ) : null}
-
-          <details className="group">
-            <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-2 py-3 text-start text-card-title text-foreground">
-              {t('storefront.specifications')}
-              <ChevronDown
-                className="size-4 shrink-0 text-muted-foreground transition-transform duration-[250ms] ease-out group-open:rotate-180 motion-reduce:transition-none"
-                strokeWidth={1.75}
-                aria-hidden="true"
-              />
-            </summary>
-            <dl className="grid grid-cols-[88px_1fr] gap-y-2.5 pb-3 text-body">
-              <dt className="text-muted-foreground">{t('storefront.skuLabel')}</dt>
-              <dd className="text-foreground">
-                <span dir="ltr" className="inline-block tabular-nums [unicode-bidi:isolate]">
-                  #{product.shortId}
-                </span>
-              </dd>
-              <dt className="text-muted-foreground">{t('common.status')}</dt>
-              <dd className="text-foreground">
-                {outOfStock
-                  ? t('storefront.outOfStock')
-                  : t('storefront.inStock', { count: formatNumber(stock, lang) })}
-              </dd>
-            </dl>
-          </details>
-        </div>
+          </div>
+        ) : null}
       </div>
 
       <StickyActionBar

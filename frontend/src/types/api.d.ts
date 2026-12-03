@@ -824,6 +824,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/telegram/prepared-share": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Build a single-use Telegram prepared inline message for a product or shop. */
+        post: operations["Telegram_PreparedShare_Create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/public/tma-redirect": {
         parameters: {
             query?: never;
@@ -1166,6 +1183,7 @@ export interface components {
             logoUrl: null | string;
             defaultProductImageUrl: null | string;
             requireOrderApproval: boolean;
+            showStockCount: boolean;
             /** Format: int32 */
             paymentExpiryMinutes: number | string;
             enableCardToCard: boolean;
@@ -1375,6 +1393,28 @@ export interface components {
             shippingMethodId?: null | string;
             paymentMethod?: null | string;
         };
+        /** @description Response body of `POST /api/v1/telegram/prepared-share`. */
+        PreparedShareDto: {
+            /** @description Single-use id to hand to `WebApp.shareMessage` immediately. */
+            preparedMessageId: string;
+            /**
+             * Format: date-time
+             * @description Informational; Telegram expires the id and the client must never cache it.
+             */
+            expiresAt?: null | string;
+        };
+        /** @description Request body of `POST /api/v1/telegram/prepared-share` (ADR D-W2-3). */
+        PrepareShareRequest: {
+            /** @description `product` or `shop`; anything else is `422 invalid_share_kind`. */
+            kind: null | string;
+            /** @description Storefront slug of the shared shop (unknown and inactive are masked identically). */
+            shopSlug: null | string;
+            /**
+             * Format: uuid
+             * @description Required for `kind = product`; the short-id form is deliberately not accepted.
+             */
+            productId?: null | string;
+        };
         ProblemDetails: {
             type?: null | string;
             title?: null | string;
@@ -1536,6 +1576,7 @@ export interface components {
             logoUrl: null | string;
             defaultProductImageUrl: null | string;
             requireOrderApproval: boolean;
+            showStockCount: boolean;
             enableCardToCard: boolean;
             enablePayOnDelivery: boolean;
             cardNumber: null | string;
@@ -1648,6 +1689,7 @@ export interface components {
             defaultLanguage?: null | string;
             currency?: null | string;
             requireOrderApproval?: null | boolean;
+            showStockCount?: null | boolean;
             /** Format: int32 */
             paymentExpiryMinutes?: null | number | string;
             enableCardToCard?: null | boolean;
@@ -4244,6 +4286,75 @@ export interface operations {
             };
             /** @description Conflict */
             409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    Telegram_PreparedShare_Create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PrepareShareRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PreparedShareDto"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
                 headers: {
                     [name: string]: unknown;
                 };

@@ -10,6 +10,7 @@ public sealed record StorefrontShopDto(
     string? LogoUrl,
     string? DefaultProductImageUrl,
     bool RequireOrderApproval,
+    bool ShowStockCount,
     bool EnableCardToCard,
     bool EnablePayOnDelivery,
     string? CardNumber,
