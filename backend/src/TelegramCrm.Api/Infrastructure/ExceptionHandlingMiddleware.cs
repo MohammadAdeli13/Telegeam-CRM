@@ -140,7 +140,12 @@ public sealed partial class ExceptionHandlingMiddleware
 
         "empty_file" or "file_too_large" or "invalid_alt_text" or "product_not_available"
             or "card_number_required" or "shipping_method_not_found" or "payment_method_not_enabled"
+            or "invalid_share_kind" or "product_id_required"
             => StatusCodes.Status422UnprocessableEntity,
+
+        // ADR D-W2-3: token missing, unusable Mini App link configuration, or a failing Bot API call all
+        // collapse into one code — the client's only correct reaction is the silent legacy fallback.
+        "share_unavailable" => StatusCodes.Status503ServiceUnavailable,
 
         _ => StatusCodes.Status422UnprocessableEntity,
     };

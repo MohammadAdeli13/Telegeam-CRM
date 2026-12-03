@@ -194,13 +194,8 @@ export function AuthPage() {
                                 )}
                               </span>
                               <span className="min-w-0">
-                                <span className="flex items-center gap-1.5">
-                                  <span className="truncate text-card-title text-foreground">
-                                    {shop.name}
-                                  </span>
-                                  {isActive ? (
-                                    <Badge variant="success">{t('auth.activeBadge')}</Badge>
-                                  ) : null}
+                                <span className="block truncate text-start text-card-title text-foreground">
+                                  {shop.name}
                                 </span>
                                 <span className="block truncate text-start text-caption text-muted-foreground">
                                   <bdi dir="ltr">{shop.slug}</bdi>
@@ -208,7 +203,12 @@ export function AuthPage() {
                               </span>
                             </span>
                             <span className="flex shrink-0 items-center gap-2">
-                              <Badge variant="outline">{roleLabel}</Badge>
+                              <span className="flex flex-col items-end gap-1">
+                                {isActive ? (
+                                  <Badge variant="success">{t('auth.activeBadge')}</Badge>
+                                ) : null}
+                                <Badge variant="outline">{roleLabel}</Badge>
+                              </span>
                               <DirectionalArrow
                                 className="size-4 text-muted-foreground"
                                 strokeWidth={1.75}

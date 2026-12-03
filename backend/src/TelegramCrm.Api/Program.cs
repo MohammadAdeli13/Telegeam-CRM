@@ -1,4 +1,6 @@
+using System.Globalization;
 using System.Text.Json.Serialization;
+using System.Threading.RateLimiting;
 using Microsoft.AspNetCore.Http.Json;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.FileProviders;
@@ -6,6 +8,7 @@ using Microsoft.Extensions.Options;
 using TelegramCrm.Api.Endpoints;
 using TelegramCrm.Api.Infrastructure;
 using TelegramCrm.Infrastructure;
+using TelegramCrm.Infrastructure.Auth;
 using TelegramCrm.Infrastructure.Persistence;
 using TelegramCrm.Infrastructure.Storage;
 
@@ -23,6 +26,50 @@ builder.Services.AddProblemDetails();
 
 builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddCrmOpenApi();
+
+// Prepared-share rate limit (ADR D-W2-3): a middleware partition key cannot read a JSON body, so the
+// policy is keyed on the telegram_user_id claim instead — the token is mandatory for that endpoint anyway.
+builder.Services.AddRateLimiter(options =>
+{
+    options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
+
+    options.AddPolicy(PreparedShareEndpoints.RateLimitPolicy, context =>
+        RateLimitPartition.GetFixedWindowLimiter(
+            context.User.FindFirst(JwtTokenService.TelegramUserIdClaim)?.Value ?? "anon",
+            _ => new FixedWindowRateLimiterOptions
+            {
+                PermitLimit = 10,
+                Window = TimeSpan.FromSeconds(60),
+                QueueLimit = 0,
+            }));
+
+    options.OnRejected = async (context, cancellationToken) =>
+    {
+        // The framework's default rejection is an empty 429; the candidate list needs a code and a
+        // machine-readable retry hint, so the body is written here.
+        var retryAfterSeconds = context.Lease.TryGetMetadata(MetadataName.RetryAfter, out var retryAfter)
+            ? (int)Math.Ceiling(retryAfter.TotalSeconds)
+            : 60;
+
+        var response = context.HttpContext.Response;
+        response.StatusCode = StatusCodes.Status429TooManyRequests;
+        response.ContentType = "application/problem+json";
+        response.Headers.RetryAfter = retryAfterSeconds.ToString(CultureInfo.InvariantCulture);
+
+        var problem = new Microsoft.AspNetCore.Mvc.ProblemDetails
+        {
+            Status = StatusCodes.Status429TooManyRequests,
+            Title = "Too many requests.",
+            Detail = $"At most 10 prepared-share requests are allowed per 60 seconds; retry in {retryAfterSeconds} second(s).",
+            Instance = context.HttpContext.Request.Path,
+        };
+
+        problem.Extensions["code"] = "rate_limited";
+        problem.Extensions["retryAfterSeconds"] = retryAfterSeconds;
+
+        await response.WriteAsJsonAsync(problem, cancellationToken).ConfigureAwait(false);
+    };
+});
 
 var app = builder.Build();
 var openApiOutputPath = OpenApiExporter.GetOutputPath(args);
@@ -59,6 +106,11 @@ if (openApiOutputPath is null)
 
 app.UseAuthentication();
 
+// After UseAuthentication (the implicit UseRouting has already selected the endpoint, so its
+// RequireRateLimiting metadata is visible) and before the Mini App gate, so an over-limit request is
+// rejected with the deterministic 429 rather than a policy 403/401.
+app.UseRateLimiter();
+
 // Mini App-only posture (ADR-0003 §3.1): deny-by-default for every non-exempt path while the
 // AppAccess:EnforceTelegramMiniAppOnly flag is on. Exemptions cover health, auth bootstrap,
 // the public redirect, the bot webhook, uploaded files and the OpenAPI document.
@@ -87,6 +139,9 @@ app.MapMerchantOrderEndpoints();
 // Storefront & Telegram Bot webhook.
 app.MapStorefrontEndpoints();
 app.MapTelegramWebhookEndpoints();
+
+// Authenticated prepared-share (Bearer JWT, rate-limited per Telegram user).
+app.MapPreparedShareEndpoints();
 
 // Unauthenticated public surface (Mini App redirect resolution).
 app.MapPublicEndpoints();

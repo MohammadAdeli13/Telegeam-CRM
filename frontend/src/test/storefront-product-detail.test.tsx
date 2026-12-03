@@ -55,6 +55,7 @@ const shop = {
   cardHolderName: null,
   bankName: null,
   paymentExpiryMinutes: 60,
+  showStockCount: false,
   miniAppUrl: null,
 };
 
@@ -126,25 +127,33 @@ describe('StorefrontProductDetailPage (v0.2.5 Wave 2B)', () => {
     );
   });
 
-  it('caps the gallery height, contains the image and keeps the vertical pan with the page', async () => {
+  it('frames the gallery as a centred square, covers the image and keeps the vertical pan with the page', async () => {
     renderProductDetail();
 
     await screen.findByRole('heading', { level: 1, name: 'قهوه اسپرسو' });
 
     const track = screen.getByRole('group', { name: 'گالری تصاویر محصول' });
-    // Wave 1 item 5: a capped gallery (260 px) so title + price + description head fit a
-    // 390x844 viewport, and the neutral mat contains the whole image instead of cropping it.
-    expect(track).toHaveClass('h-[260px]');
+    // Wave 2 item 4: a centred 260 px square instead of a full-width grey mat; the
+    // frame height is unchanged so title + price stay above the fold on 375x812.
+    const frame = track.parentElement as HTMLElement;
+    expect(frame).not.toBeNull();
+    expect(frame.className).toContain('aspect-square');
+    expect(frame.className).toContain('max-w-[260px]');
+    expect(frame.className).toContain('mx-auto');
+    expect(frame.className).toContain('overflow-hidden');
+    expect(frame.className).toContain('rounded-card');
+    expect(track.className).not.toContain('h-[260px]');
     expect(track).toHaveClass('touch-pan-y');
     // The vertical axis belongs to the page: nothing may claim pan-x / touch-none.
     expect(track.className).not.toContain('touch-pan-x');
     expect(track.className).not.toContain('touch-none');
     expect(track.className).not.toContain('overflow-x-auto');
 
-    const slide = within(track).getByRole('button', { name: 'بزرگنمایی تصویر ۱' });
+    const slide = within(track).getByRole('button', { name: /تصویر ۱/ });
     expect(slide).toHaveAttribute('data-testid', 'product-gallery-slide');
-    expect(within(track).getByRole('img').className).toContain('object-contain');
-    expect(within(track).getByRole('img').className).not.toContain('object-cover');
+    const image = within(track).getByRole('img');
+    expect(image.className).toContain('object-cover');
+    expect(image.className).not.toContain('object-contain');
 
     // One image is on screen at a time; the counter says how many the product has.
     expect(within(track).getAllByRole('button', { name: /بزرگنمایی تصویر/ })).toHaveLength(1);

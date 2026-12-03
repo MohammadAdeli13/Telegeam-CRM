@@ -69,6 +69,7 @@ public sealed class StorefrontService
                 ? null
                 : _storage.GetPublicUrl(tenant.DefaultProductImageStoragePath),
             tenant.RequireOrderApproval,
+            tenant.ShowStockCount,
             tenant.EnableCardToCard,
             tenant.EnablePayOnDelivery,
             tenant.EnableCardToCard ? tenant.CardNumber : null,

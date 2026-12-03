@@ -192,11 +192,24 @@ async function run() {
     });
   };
 
+  /**
+   * D-W2-5.2 — `index.html` now loads telegram-web-app.js. That script installs its own
+   * `Telegram.WebApp` (with an empty `initData` in a plain browser) and would overwrite
+   * the `addInitScript` mocks below, so it is served empty in every e2e context: the
+   * mocks own the launch state, and the "blocked" context stays a true plain browser.
+   */
+  const stubTelegramBootstrap = async (context) => {
+    await context.route('https://telegram.org/js/telegram-web-app.js', (route) =>
+      route.fulfill({ status: 200, contentType: 'text/javascript', body: '' }),
+    );
+  };
+
   try {
     // 4a. Customer flow: Storefront RTL -> LTR toggle -> product detail -> cart -> checkout
     const customerContext = await browser.newContext({
       viewport: { width: 390, height: 844 },
     });
+    await stubTelegramBootstrap(customerContext);
     await customerContext.addInitScript((rawInitData) => {
       window.Telegram = {
         WebApp: {
@@ -444,6 +457,7 @@ async function run() {
     const merchantContext = await browser.newContext({
       viewport: { width: 390, height: 844 },
     });
+    await stubTelegramBootstrap(merchantContext);
     await merchantContext.addInitScript((rawInitData) => {
       window.Telegram = {
         WebApp: {
@@ -485,6 +499,7 @@ async function run() {
       const blockedContext = await browser.newContext({
         viewport: { width: 390, height: 844 },
       });
+      await stubTelegramBootstrap(blockedContext);
       const blockedPage = await blockedContext.newPage();
       attachErrorListeners(blockedPage);
 

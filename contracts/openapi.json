@@ -3865,6 +3865,92 @@
         ]
       }
     },
+    "/api/v1/telegram/prepared-share": {
+      "post": {
+        "tags": [
+          "Telegram"
+        ],
+        "summary": "Build a single-use Telegram prepared inline message for a product or shop.",
+        "operationId": "Telegram_PreparedShare_Create",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PrepareShareRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PreparedShareDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Entity",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too Many Requests",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "Bearer": [ ]
+          }
+        ]
+      }
+    },
     "/api/v1/public/tma-redirect": {
       "get": {
         "tags": [
@@ -5127,6 +5213,7 @@
           "logoUrl",
           "defaultProductImageUrl",
           "requireOrderApproval",
+          "showStockCount",
           "paymentExpiryMinutes",
           "enableCardToCard",
           "enablePayOnDelivery",
@@ -5171,6 +5258,9 @@
             ]
           },
           "requireOrderApproval": {
+            "type": "boolean"
+          },
+          "showStockCount": {
             "type": "boolean"
           },
           "paymentExpiryMinutes": {
@@ -5983,6 +6073,59 @@
         },
         "description": "Request body of `POST /storefront/{shopSlug}/orders`."
       },
+      "PreparedShareDto": {
+        "required": [
+          "preparedMessageId"
+        ],
+        "type": "object",
+        "properties": {
+          "preparedMessageId": {
+            "type": "string",
+            "description": "Single-use id to hand to `WebApp.shareMessage` immediately."
+          },
+          "expiresAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "Informational; Telegram expires the id and the client must never cache it.",
+            "format": "date-time"
+          }
+        },
+        "description": "Response body of `POST /api/v1/telegram/prepared-share`."
+      },
+      "PrepareShareRequest": {
+        "required": [
+          "kind",
+          "shopSlug"
+        ],
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "`product` or `shop`; anything else is `422 invalid_share_kind`."
+          },
+          "shopSlug": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "Storefront slug of the shared shop (unknown and inactive are masked identically)."
+          },
+          "productId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "Required for `kind = product`; the short-id form is deliberately not accepted.",
+            "format": "uuid"
+          }
+        },
+        "description": "Request body of `POST /api/v1/telegram/prepared-share` (ADR D-W2-3)."
+      },
       "ProblemDetails": {
         "type": "object",
         "properties": {
@@ -6578,6 +6721,7 @@
           "logoUrl",
           "defaultProductImageUrl",
           "requireOrderApproval",
+          "showStockCount",
           "enableCardToCard",
           "enablePayOnDelivery",
           "cardNumber",
@@ -6617,6 +6761,9 @@
             ]
           },
           "requireOrderApproval": {
+            "type": "boolean"
+          },
+          "showStockCount": {
             "type": "boolean"
           },
           "enableCardToCard": {
@@ -7089,6 +7236,12 @@
             ]
           },
           "requireOrderApproval": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          },
+          "showStockCount": {
             "type": [
               "null",
               "boolean"

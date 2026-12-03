@@ -76,6 +76,12 @@ public sealed class MerchantShopService : MerchantServiceBase
             changed = true;
         }
 
+        if (request.ShowStockCount.HasValue)
+        {
+            tenant.ShowStockCount = request.ShowStockCount.Value;
+            changed = true;
+        }
+
         if (request.PaymentExpiryMinutes.HasValue)
         {
             tenant.PaymentExpiryMinutes = request.PaymentExpiryMinutes.Value;
@@ -262,6 +268,7 @@ public sealed class MerchantShopService : MerchantServiceBase
                 ? null
                 : _storage.GetPublicUrl(t.DefaultProductImageStoragePath),
             t.RequireOrderApproval,
+            t.ShowStockCount,
             t.PaymentExpiryMinutes,
             t.EnableCardToCard,
             t.EnablePayOnDelivery,

@@ -32,6 +32,7 @@ function renderCard(overrides: Partial<ProductCardV2Props> = {}) {
     productHref: '/s/demo-shop/products/p-1',
     language: 'fa',
     quantityInCart: 0,
+    showStockCount: false,
     onAdd: vi.fn(),
     onIncrement: vi.fn(),
     onDecrement: vi.fn(),
@@ -84,6 +85,7 @@ describe('ProductCardV2', () => {
           productHref="/s/demo-shop/products/p-1"
           language="fa"
           quantityInCart={1}
+          showStockCount={false}
           onAdd={vi.fn()}
           onIncrement={vi.fn()}
           onDecrement={vi.fn()}
@@ -118,6 +120,7 @@ describe('ProductCardV2', () => {
           productHref="/s/demo-shop/products/p-1"
           language="fa"
           quantityInCart={1}
+          showStockCount={false}
           onAdd={vi.fn()}
           onIncrement={vi.fn()}
           onDecrement={() => calls.push('decrement')}
@@ -198,6 +201,7 @@ function renderLayeringCard(overrides: Partial<ProductCardV2Props> = {}) {
     productHref: '/s/demo-shop/products/p-1',
     language: 'fa',
     quantityInCart: 0,
+    showStockCount: false,
     onAdd: vi.fn(),
     onIncrement: vi.fn(),
     onDecrement: vi.fn(),
@@ -235,18 +239,18 @@ describe('ProductCardV2 layering contract', () => {
     expect(zIndexOf(link)).toBeGreaterThan(zIndexOf(media));
   });
 
-  // DESIGN_SPEC §6.8 wave-1 amendment: the tall 4/5 tile wasted the mobile viewport and
-  // `object-cover` cropped logo-shaped artwork, so the media is a 4/3 mat with the image
-  // contained inside it.
-  it('keeps the media tile at a 4/3 mat and contains the image instead of cropping it', () => {
+  // DESIGN_SPEC §6.8 wave-2 amendment: the storefront wants edge-to-edge imagery, so
+  // the media is a square tile with the image covering it (no grey side mat).
+  it('keeps the media tile square with the image covering it edge to edge', () => {
     const { img, media } = renderLayeringCard();
 
-    expect(classTokens(media)).toContain('aspect-[4/3]');
+    expect(classTokens(media)).toContain('aspect-square');
+    expect(classTokens(media)).not.toContain('aspect-[4/3]');
     expect(classTokens(media)).not.toContain('aspect-[4/5]');
     expect(classTokens(media)).toContain('bg-muted');
 
-    expect(classTokens(img)).toContain('object-contain');
-    expect(classTokens(img)).not.toContain('object-cover');
+    expect(classTokens(img)).toContain('object-cover');
+    expect(classTokens(img)).not.toContain('object-contain');
   });
 
   it('removes the media wrapper and the image from hit-testing so they can never intercept', () => {
@@ -313,6 +317,7 @@ describe('ProductCardV2 layering contract', () => {
           productHref="/s/demo-shop/products/p-1"
           language="fa"
           quantityInCart={0}
+          showStockCount={false}
           onAdd={onAdd}
           onIncrement={vi.fn()}
           onDecrement={vi.fn()}
@@ -336,6 +341,7 @@ describe('ProductCardV2 layering contract', () => {
           productHref="/s/demo-shop/products/p-1"
           language="fa"
           quantityInCart={1}
+          showStockCount={false}
           onAdd={vi.fn()}
           onIncrement={onIncrement}
           onDecrement={vi.fn()}

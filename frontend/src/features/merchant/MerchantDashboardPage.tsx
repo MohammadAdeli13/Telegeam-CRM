@@ -27,7 +27,13 @@ import {
   toNumber,
 } from '@/shared/lib/format';
 import { getDirection, normalizeLanguage } from '@/shared/lib/i18n';
-import { copyTextToClipboard, shareProduct, triggerHaptic } from '@/shared/lib/telegram';
+import {
+  canShareMessage,
+  copyTextToClipboard,
+  sharePreparedMessage,
+  shareProduct,
+  triggerHaptic,
+} from '@/shared/lib/telegram';
 import { Button } from '@/shared/ui/button';
 import { Card } from '@/shared/ui/card';
 import { PaymentStatusBadge } from '@/shared/ui/payment-badge';
@@ -64,6 +70,7 @@ export function MerchantDashboardPage() {
   const tenantKey = activeShop?.id ?? 'none';
 
   const [copyState, setCopyState] = useState<'idle' | 'copied' | 'failed'>('idle');
+  const [sharePending, setSharePending] = useState(false);
   const resetTimer = useRef<number | null>(null);
 
   useEffect(
@@ -163,12 +170,38 @@ export function MerchantDashboardPage() {
     }
   };
 
-  const handleShare = () => {
-    if (!shopLink) {
+  const handleShare = async () => {
+    if (!shopLink || !activeShop || sharePending) {
       return;
     }
     triggerHaptic('light');
-    shareProduct(shopLink, activeShop?.name ?? '');
+
+    // Outside Telegram, or on a client without `shareMessage`/Bot API 8.0, the
+    // legacy t.me share sheet runs unchanged.
+    if (!canShareMessage()) {
+      shareProduct(shopLink, activeShop.name);
+      return;
+    }
+
+    // D-W2-3/D-W2-4 — Bearer-authenticated single-use prepared message, then the
+    // native sheet. Any failure (no session, 4xx/5xx, thrown) silently falls
+    // back to the t.me path; there is no error toast.
+    setSharePending(true);
+    try {
+      const { data, error } = await apiClient.POST('/api/v1/telegram/prepared-share', {
+        body: { kind: 'shop', shopSlug: activeShop.slug },
+      });
+      if (error || !data?.preparedMessageId) {
+        throw error ?? new Error('Prepared share unavailable');
+      }
+      sharePreparedMessage(data.preparedMessageId);
+      triggerHaptic('success');
+    } catch {
+      triggerHaptic('error');
+      shareProduct(shopLink, activeShop.name);
+    } finally {
+      setSharePending(false);
+    }
   };
 
   const kpiCards = [
@@ -453,11 +486,14 @@ export function MerchantDashboardPage() {
               type="button"
               variant="outline"
               className="w-full px-3"
-              disabled={!shopLink}
-              onClick={handleShare}
+              disabled={!shopLink || sharePending}
+              aria-busy={sharePending || undefined}
+              onClick={() => void handleShare()}
             >
               <Send className="size-4 shrink-0" aria-hidden="true" />
-              <span className="min-w-0">{t('merchant.shareInTelegram')}</span>
+              <span className="min-w-0">
+                {sharePending ? t('merchant.sharePreparing') : t('merchant.shareInTelegram')}
+              </span>
             </Button>
           </div>
 

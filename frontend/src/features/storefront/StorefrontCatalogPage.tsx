@@ -246,6 +246,7 @@ export function StorefrontCatalogPage() {
                   productHref={`/s/${shopSlug}/products/${product.id}`}
                   language={lang}
                   quantityInCart={quantity}
+                  showStockCount={shop.showStockCount}
                   onAdd={() => {
                     addItem({
                       productId: product.id,

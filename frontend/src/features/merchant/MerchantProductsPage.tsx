@@ -15,8 +15,9 @@ import {
   Star,
   Trash2,
   Upload,
+  X,
 } from 'lucide-react';
-import { useId, useState, type FormEvent, type ReactNode } from 'react';
+import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { useForm } from 'react-hook-form';
 import { useTranslation } from 'react-i18next';
 import { z } from 'zod';
@@ -59,6 +60,44 @@ type ProductImageDto = components['schemas']['ProductImageDto'];
 
 const IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/webp', 'image/gif'];
 const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
+/** Product images are picked in bulk, but ten is the most a phone gallery flow can show. */
+const MAX_QUEUED_IMAGES = 10;
+
+interface QueuedImage {
+  id: string;
+  file: File;
+  previewUrl: string;
+}
+
+let queueSequence = 0;
+
+/** Dedupe identity for a selection: the same photo re-picked is not queued twice. */
+function queuedImageKey(file: File): string {
+  return `${file.name}:${file.size}:${file.lastModified}`;
+}
+
+/** Object URL for the thumbnail; jsdom and pre-URL WebViews fall back to an icon. */
+function createPreviewUrl(file: File): string {
+  try {
+    if (typeof URL !== 'undefined' && typeof URL.createObjectURL === 'function') {
+      return URL.createObjectURL(file);
+    }
+  } catch {
+    // Non-fatal: the tile renders the placeholder glyph instead.
+  }
+  return '';
+}
+
+function revokePreviewUrl(url: string): void {
+  if (!url) {
+    return;
+  }
+  try {
+    URL.revokeObjectURL(url);
+  } catch {
+    // Non-fatal: nothing to clean up on clients without object URLs.
+  }
+}
 
 /** Catalog copy for a `{ code }` problem; anything unmapped keeps the localized default. */
 function problemText(error: unknown, copy: Record<string, string>, fallback: string): string {
@@ -1331,11 +1370,16 @@ function ImagesPanel({
 }) {
   const { t } = useTranslation();
   const queryClient = useQueryClient();
-  const [picked, setPicked] = useState<File | null>(null);
+  const [queue, setQueue] = useState<QueuedImage[]>([]);
   const [altText, setAltText] = useState('');
   const [altTarget, setAltTarget] = useState<ProductImageDto | null>(null);
   const [altDraft, setAltDraft] = useState('');
   const [error, setError] = useState<string | null>(null);
+  const [progress, setProgress] = useState<{ current: number; total: number } | null>(null);
+  const [summary, setSummary] = useState<{ uploaded: number; total: number } | null>(null);
+  const [failedIds, setFailedIds] = useState<string[]>([]);
+  const previewsRef = useRef(new Map<string, string>());
+  const uploading = progress !== null;
 
   const imagesQuery = useQuery({
     queryKey: ['merchant', tenantKey, 'product-images', product.id],
@@ -1358,26 +1402,118 @@ function ImagesPanel({
     void queryClient.invalidateQueries({ queryKey: ['merchant', tenantKey, 'products'] });
   };
 
-  const uploadMutation = useMutation({
-    mutationFn: async (input: { file: File; altText: string }) => {
-      const result = await uploadProductImage(product.id, input.file, input.altText);
-      if (result.error || !result.data) {
-        throw result.error ?? new Error('Upload failed');
+  // One object URL per queued file; revoked when the file leaves the queue and on unmount.
+  useEffect(() => {
+    const previews = previewsRef.current;
+    return () => {
+      previews.forEach((url) => revokePreviewUrl(url));
+      previews.clear();
+    };
+  }, []);
+
+  const dropQueued = (id: string) => {
+    const url = previewsRef.current.get(id);
+    if (url) {
+      revokePreviewUrl(url);
+      previewsRef.current.delete(id);
+    }
+    setQueue((current) => current.filter((item) => item.id !== id));
+  };
+
+  /**
+   * Appends a new selection to the queue: dedupe by name+size+lastModified, validate
+   * every file with the existing type/size limits, and stop at ten. Invalid files are
+   * reported through the panel's error slot; the valid ones still queue.
+   */
+  const handleFiles = (files: File[]) => {
+    setError(null);
+    setSummary(null);
+    if (files.length === 0) {
+      return;
+    }
+
+    const seen = new Set(queue.map((item) => queuedImageKey(item.file)));
+    const accepted: File[] = [];
+    let nextError: string | null = null;
+
+    for (const file of files) {
+      const key = queuedImageKey(file);
+      if (seen.has(key)) {
+        continue;
       }
-      return result.data;
-    },
-    onSuccess: () => {
-      triggerHaptic('success');
-      setPicked(null);
-      setAltText('');
-      setError(null);
-      refresh();
-    },
-    onError: (problem) => {
-      triggerHaptic('error');
-      setError(problemMessage(problem, t));
-    },
-  });
+      seen.add(key);
+
+      if (!IMAGE_TYPES.includes(file.type)) {
+        nextError ??= t('merchant.catalog.invalidFileType');
+        continue;
+      }
+      if (file.size > MAX_IMAGE_BYTES) {
+        nextError ??= t('merchant.catalog.fileTooLarge');
+        continue;
+      }
+      if (queue.length + accepted.length >= MAX_QUEUED_IMAGES) {
+        nextError = t('merchant.catalog.queueLimit', { count: MAX_QUEUED_IMAGES });
+        break;
+      }
+      accepted.push(file);
+    }
+
+    if (accepted.length === 0 && !nextError) {
+      nextError = t('merchant.catalog.queueLimit', { count: MAX_QUEUED_IMAGES });
+    }
+    if (nextError) {
+      setError(nextError);
+    }
+    if (accepted.length === 0) {
+      return;
+    }
+
+    const appended = accepted.map((file) => {
+      const id = `queued-${(queueSequence += 1)}`;
+      const previewUrl = createPreviewUrl(file);
+      previewsRef.current.set(id, previewUrl);
+      return { id, file, previewUrl };
+    });
+    setQueue((current) => [...current, ...appended]);
+  };
+
+  const runQueue = async () => {
+    if (uploading || queue.length === 0) {
+      return;
+    }
+
+    const batch = [...queue];
+    const failed: string[] = [];
+    let uploaded = 0;
+    setError(null);
+    setSummary(null);
+    setFailedIds([]);
+
+    for (let index = 0; index < batch.length; index += 1) {
+      const item = batch[index];
+      if (!item) {
+        continue;
+      }
+      setProgress({ current: index + 1, total: batch.length });
+      try {
+        const result = await uploadProductImage(product.id, item.file, altText);
+        if (result.error || !result.data) {
+          throw result.error ?? new Error('Upload failed');
+        }
+        uploaded += 1;
+        dropQueued(item.id);
+      } catch (problem) {
+        failed.push(item.id);
+        setError(problemMessage(problem, t));
+      }
+    }
+
+    setProgress(null);
+    setFailedIds(failed);
+    setSummary({ uploaded, total: batch.length });
+    triggerHaptic(uploaded > 0 ? 'success' : 'error');
+    refresh();
+  };
 
   const primaryMutation = useMutation({
     mutationFn: async (imageId: string) => {
@@ -1440,23 +1576,6 @@ function ImagesPanel({
     },
   });
 
-  const handleFile = (file: File | null) => {
-    setError(null);
-    setPicked(null);
-    if (!file) {
-      return;
-    }
-    if (!IMAGE_TYPES.includes(file.type)) {
-      setError(t('merchant.catalog.invalidFileType'));
-      return;
-    }
-    if (file.size > MAX_IMAGE_BYTES) {
-      setError(t('merchant.catalog.fileTooLarge'));
-      return;
-    }
-    setPicked(file);
-  };
-
   return (
     <Panel
       title={t('merchant.catalog.imagesTitle')}
@@ -1494,7 +1613,8 @@ function ImagesPanel({
             {/* The native control stays the real picker (sr-only but focusable and
                 label-linked); the dashed zone is its `<label>` surface, so a click
                 anywhere in the box — or Enter/Space on the focused input — opens
-                the device picker. `handleFile` keeps ownership of validation. */}
+                the device picker. `handleFiles` keeps ownership of validation and
+                appends to the queue; nothing uploads until the button is pressed. */}
             <label
               htmlFor="image-file"
               className="flex min-h-24 w-full cursor-pointer flex-col items-center justify-center gap-1 rounded-control border border-dashed border-border bg-card px-3 py-3 text-center transition-colors duration-150 hover:bg-muted active:scale-[0.98] focus-within:ring-2 focus-within:ring-ring motion-reduce:transition-none"
@@ -1507,24 +1627,20 @@ function ImagesPanel({
               <span className="text-label font-medium text-foreground">
                 {t('merchant.catalog.chooseImageCta')}
               </span>
-              {picked ? (
-                <bdi
-                  dir="ltr"
-                  className="block w-full truncate text-caption text-muted-foreground [unicode-bidi:isolate]"
-                >
-                  {picked.name}
-                </bdi>
-              ) : (
-                <span className="text-caption text-muted-foreground">
-                  {t('merchant.catalog.imagePickerHint')}
-                </span>
-              )}
+              <span className="text-caption text-muted-foreground">
+                {t('merchant.catalog.imagePickerHint')}
+              </span>
               <input
                 id="image-file"
                 type="file"
+                multiple
                 accept={IMAGE_TYPES.join(',')}
                 autoFocus
-                onChange={(event) => handleFile(event.target.files?.[0] ?? null)}
+                onChange={(event) => {
+                  const selected = Array.from(event.target.files ?? []);
+                  event.target.value = '';
+                  handleFiles(selected);
+                }}
                 className="sr-only"
               />
             </label>
@@ -1539,24 +1655,85 @@ function ImagesPanel({
             />
           </Field>
 
+          {queue.length > 0 ? (
+            <ul className="grid grid-cols-3 gap-2" data-testid="image-queue">
+              {queue.map((item) => {
+                const failed = failedIds.includes(item.id);
+                return (
+                  <li
+                    key={item.id}
+                    className="overflow-hidden rounded-control border border-border bg-card"
+                  >
+                    <div className="aspect-square bg-muted">
+                      {item.previewUrl ? (
+                        <img src={item.previewUrl} alt="" className="size-full object-cover" />
+                      ) : (
+                        <div className="flex size-full items-center justify-center text-muted-foreground">
+                          <ImagePlus className="size-5" strokeWidth={1.75} aria-hidden="true" />
+                        </div>
+                      )}
+                    </div>
+
+                    <bdi
+                      dir="ltr"
+                      className="block w-full truncate px-2 pt-1 text-start text-caption text-muted-foreground [unicode-bidi:isolate]"
+                    >
+                      {item.file.name}
+                    </bdi>
+
+                    {failed ? (
+                      <p className="px-2 text-caption text-destructive-soft-foreground">
+                        {t('merchant.catalog.uploadFailed')}
+                      </p>
+                    ) : null}
+
+                    <div className="flex justify-end p-1">
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="icon"
+                        className="shrink-0"
+                        disabled={uploading}
+                        aria-label={t('merchant.catalog.removeQueued', {
+                          name: item.file.name,
+                        })}
+                        onClick={() => dropQueued(item.id)}
+                      >
+                        <X className="size-4" aria-hidden="true" />
+                      </Button>
+                    </div>
+                  </li>
+                );
+              })}
+            </ul>
+          ) : null}
+
           <Button
             type="button"
             size="sm"
             className="w-full disabled:bg-muted disabled:text-muted-foreground disabled:opacity-100"
-            disabled={!picked || uploadMutation.isPending}
-            onClick={() => {
-              if (picked) {
-                uploadMutation.mutate({ file: picked, altText });
-              }
-            }}
+            disabled={queue.length === 0 || uploading}
+            onClick={() => void runQueue()}
           >
             <Upload className="size-4" aria-hidden="true" />
             <span>
-              {uploadMutation.isPending
-                ? t('merchant.catalog.uploading')
+              {progress
+                ? t('merchant.catalog.uploadProgress', {
+                    current: progress.current,
+                    total: progress.total,
+                  })
                 : t('merchant.catalog.uploadCta')}
             </span>
           </Button>
+
+          {summary ? (
+            <p role="status" aria-live="polite" className="text-caption text-muted-foreground">
+              {t('merchant.catalog.uploadSummary', {
+                uploaded: summary.uploaded,
+                total: summary.total,
+              })}
+            </p>
+          ) : null}
         </div>
       )}
 
