@@ -16,7 +16,7 @@ import { useForm } from 'react-hook-form';
 import { useTranslation } from 'react-i18next';
 import { z } from 'zod';
 import { useAuth } from '@/features/auth/auth-context';
-import { apiClient, extractProblemCode, extractProblemMessage } from '@/shared/api/client';
+import { apiClient, extractProblemCode, problemMessage } from '@/shared/api/client';
 import {
   buildTelegramChatUrl,
   formatDate,
@@ -459,7 +459,7 @@ function CustomerFormSheet({
       setServerError(
         code === 'customer_exists'
           ? t('merchant.customers.customerExists')
-          : extractProblemMessage(err, t('app.errorGeneric')),
+          : problemMessage(err, t),
       );
     },
   });
@@ -565,7 +565,7 @@ function CustomerFormSheet({
         {serverError ? (
           <p
             role="status"
-            className="rounded-lg border border-destructive/40 bg-destructive/10 px-3 py-2 text-xs text-destructive"
+            className="rounded-control border border-destructive/40 bg-destructive/10 px-3 py-2 text-xs text-destructive"
           >
             {serverError}
           </p>
@@ -612,7 +612,7 @@ function TagManagerPanel({ tenantKey, tags }: { tenantKey: string; tags: TagDto[
       setErrorMsg(
         code === 'tag_exists'
           ? t('merchant.customers.tagExists')
-          : extractProblemMessage(err, t('app.errorGeneric')),
+          : problemMessage(err, t),
       );
     },
   });
@@ -670,7 +670,7 @@ function TagManagerPanel({ tenantKey, tags }: { tenantKey: string; tags: TagDto[
       {tags.length === 0 ? (
         <EmptyState embedded description={t('merchant.customers.emptyTags')} />
       ) : (
-        <ul className="divide-y divide-border rounded-lg border border-border bg-background">
+        <ul className="divide-y divide-border rounded-control border border-border bg-background">
           {tags.map((tag) => (
             <li key={tag.id} className="flex items-center justify-between gap-2 px-3 py-1.5">
               <span className="text-body font-medium text-foreground">#{tag.name}</span>
@@ -800,7 +800,7 @@ function CustomerDetailRegion({
   return (
     <div className="space-y-4">
       {/* Profile header with the bold direct-chat CTA and the edit entry. */}
-      <div className="space-y-3 rounded-lg border border-border bg-muted p-3">
+      <div className="space-y-3 rounded-control border border-border bg-muted p-3">
         <div className="flex items-center gap-3">
           <div className="flex size-12 shrink-0 items-center justify-center rounded-full bg-primary/15 text-primary">
             <User className="size-6" aria-hidden="true" />
@@ -916,7 +916,7 @@ function CustomerDetailRegion({
         ) : orders.length === 0 ? (
           <EmptyState embedded description={t('merchant.customers.noOrders')} />
         ) : (
-          <ul className="divide-y divide-border rounded-lg border border-border bg-background">
+          <ul className="divide-y divide-border rounded-control border border-border bg-background">
             {orders.map((order) => (
               <li key={order.id} className="space-y-1 p-3 text-xs">
                 <div className="flex flex-wrap items-center justify-between gap-2">

@@ -73,14 +73,14 @@ type NavVariant = 'desktop' | 'mobile';
 const NAV_LINK_CLASS: Record<NavVariant, ({ isActive }: { isActive: boolean }) => string> = {
   desktop: ({ isActive }) =>
     cn(
-      'flex min-h-11 items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium transition-colors',
+      'flex min-h-11 items-center gap-3 rounded-control px-3 py-2 text-sm font-medium transition-colors',
       isActive
         ? 'bg-primary/15 text-primary'
         : 'text-muted-foreground hover:bg-muted hover:text-foreground',
     ),
   mobile: ({ isActive }) =>
     cn(
-      'relative flex min-h-14 flex-col items-center justify-center gap-1 px-1 py-1.5 transition-colors',
+      'relative flex min-h-14 min-w-0 flex-col items-center justify-center gap-1 px-0.5 py-1.5 transition-colors',
       isActive ? 'text-primary' : 'text-muted-foreground hover:text-foreground',
     ),
 };
@@ -113,7 +113,7 @@ function MerchantNavLink({ item, variant }: MerchantNavLinkProps) {
               />
             ) : null}
             <Icon className="size-5" aria-hidden="true" />
-            <span className="text-caption w-full truncate text-center">{label}</span>
+            <span className="text-caption w-full text-center leading-tight">{label}</span>
           </>
         )
       )}
@@ -144,7 +144,7 @@ export function MerchantLayout() {
     <div className="flex min-h-dvh flex-col bg-background text-foreground lg:flex-row">
       <a
         href="#main-content"
-        className="sr-only focus:not-sr-only focus:fixed focus:start-4 focus:top-4 focus:z-50 focus:rounded-lg focus:bg-primary focus:px-3 focus:py-2 focus:text-primary-foreground"
+        className="sr-only focus:not-sr-only focus:fixed focus:start-4 focus:top-4 focus:z-50 focus:rounded-control focus:bg-primary focus:px-3 focus:py-2 focus:text-primary-foreground"
       >
         {t('app.skipToContent')}
       </a>
@@ -194,47 +194,50 @@ export function MerchantLayout() {
 
       {/* Main area */}
       <div className="flex min-w-0 flex-1 flex-col">
-        <header className="safe-top sticky top-0 z-20 flex items-center justify-between gap-2 border-b border-border bg-card/95 px-4 py-2.5 backdrop-blur-sm">
-          {/* Mobile shop switcher button */}
-          <Link
-            to="/auth"
-            aria-label={t('merchant.switchShop')}
-            className="flex min-h-11 min-w-0 items-center gap-2 rounded-lg pe-2 transition-colors hover:bg-muted lg:hidden"
-          >
-            <div className="flex size-9 shrink-0 items-center justify-center overflow-hidden rounded-lg bg-primary/15 text-primary">
-              {activeShop?.logoUrl ? (
-                <img src={activeShop.logoUrl} alt="" className="size-full object-cover" />
-              ) : (
-                <Store className="size-4" aria-hidden="true" />
-              )}
-            </div>
-            <div className="min-w-0">
-              <div className="flex items-center gap-1">
-                <p className="text-section-title min-w-0 truncate text-foreground">
-                  {activeShop?.name ?? t('app.name')}
-                </p>
-                <ChevronDown
-                  className="size-3.5 shrink-0 text-muted-foreground"
-                  aria-hidden="true"
-                />
+        {/* Match the storefront rhythm: `safe-top` on the bar, one h-14 row inside. */}
+        <header className="safe-top sticky top-0 z-20 border-b border-border bg-card/95 backdrop-blur-sm">
+          <div className="flex h-14 w-full items-center justify-between gap-2 px-4">
+            {/* Mobile shop switcher button */}
+            <Link
+              to="/auth"
+              aria-label={t('merchant.switchShop')}
+              className="flex min-h-11 min-w-0 items-center gap-2 rounded-control pe-2 transition-colors hover:bg-muted lg:hidden"
+            >
+              <div className="flex size-9 shrink-0 items-center justify-center overflow-hidden rounded-control bg-primary/15 text-primary">
+                {activeShop?.logoUrl ? (
+                  <img src={activeShop.logoUrl} alt="" className="size-full object-cover" />
+                ) : (
+                  <Store className="size-4" aria-hidden="true" />
+                )}
               </div>
-              <p className="text-caption truncate text-muted-foreground">{t(activeNav.key)}</p>
+              <div className="min-w-0">
+                <div className="flex items-center gap-1">
+                  <p className="text-section-title min-w-0 truncate text-foreground">
+                    {activeShop?.name ?? t('app.name')}
+                  </p>
+                  <ChevronDown
+                    className="size-3.5 shrink-0 text-muted-foreground"
+                    aria-hidden="true"
+                  />
+                </div>
+                <p className="text-caption truncate text-muted-foreground">{t(activeNav.key)}</p>
+              </div>
+            </Link>
+
+            {/* Desktop current section heading & shop switcher */}
+            <div className="hidden min-w-0 items-center gap-3 lg:flex">
+              <span className="text-caption truncate text-foreground">{t(activeNav.key)}</span>
+              <span className="text-border" aria-hidden="true">
+                |
+              </span>
+              <Button asChild variant="ghost" size="sm">
+                <Link to="/auth">{t('merchant.switchShop')}</Link>
+              </Button>
             </div>
-          </Link>
 
-          {/* Desktop current section heading & shop switcher */}
-          <div className="hidden min-w-0 items-center gap-3 lg:flex">
-            <span className="text-caption truncate text-foreground">{t(activeNav.key)}</span>
-            <span className="text-border" aria-hidden="true">
-              |
-            </span>
-            <Button asChild variant="ghost" size="sm">
-              <Link to="/auth">{t('merchant.switchShop')}</Link>
-            </Button>
-          </div>
-
-          <div className="shrink-0">
-            <ToolbarControls />
+            <div className="shrink-0">
+              <ToolbarControls />
+            </div>
           </div>
         </header>
 

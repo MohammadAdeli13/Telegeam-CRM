@@ -127,3 +127,43 @@ export function extractProblemCode(error: unknown): string | null {
   const record = error as Record<string, unknown>;
   return typeof record.code === 'string' ? record.code : null;
 }
+
+/** The minimal translate signature `problemMessage` needs (react-i18next's `t` fits). */
+export type ProblemTranslator = (key: string) => string;
+
+/**
+ * D-C5-8 — the only allow-list of problem codes the UI may translate. Anything
+ * else falls back to a localized generic string; a raw server `detail`/`title`
+ * must never reach visible text (it is English, unlocalized and can leak
+ * internals). `extractProblemMessage` stays for `data-error-detail` diagnostics.
+ */
+const PROBLEM_CODE_KEYS = {
+  slug_taken: 'errors.slug_taken',
+  concurrency_conflict: 'errors.concurrency_conflict',
+  insufficient_stock: 'errors.insufficient_stock',
+  invalid_status_transition: 'errors.invalid_status_transition',
+  forbidden: 'errors.forbidden',
+  tenant_isolation_violation: 'errors.tenant_isolation_violation',
+} as const satisfies Record<string, string>;
+
+type AllowedProblemCode = keyof typeof PROBLEM_CODE_KEYS;
+
+function isAllowedProblemCode(code: string): code is AllowedProblemCode {
+  return Object.hasOwn(PROBLEM_CODE_KEYS, code);
+}
+
+/**
+ * Maps an allow-listed problem `code` to `errors.<code>`, and every unmapped
+ * error to the localized `fallbackKey`. Never reads `detail` or `title`.
+ */
+export function problemMessage(
+  error: unknown,
+  t: ProblemTranslator,
+  fallbackKey = 'app.errorGeneric',
+): string {
+  const code = extractProblemCode(error);
+  if (code && isAllowedProblemCode(code)) {
+    return t(PROBLEM_CODE_KEYS[code]);
+  }
+  return t(fallbackKey);
+}

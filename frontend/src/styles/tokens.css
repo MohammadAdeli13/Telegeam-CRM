@@ -11,12 +11,22 @@
  *
  * Chunk 5 close-out (ADR `adr-chunk5-merchant-products-settings` §4.2 L4 step 3):
  * the wave-A bridge is gone. The eight legacy-exclusive names, their seven
- * `@theme inline` colour mappings, `--radius-lg` and the four `.type-*` classes
- * had no call sites left after the wave-B class-token sweep, so the file holds
- * the DESIGN_SPEC token layer and the §3 type roles — nothing else. Nothing may
+ * `@theme inline` colour mappings and the four `.type-*` classes had no call
+ * sites left after the wave-B class-token sweep, so the file holds the
+ * DESIGN_SPEC token layer and the §3 type roles — nothing else. Nothing may
  * re-introduce an alias here: the token gate, `tokens-v2.test.ts`,
  * `design-token-aliases.test.ts` and `css-layer-cleanup.test.ts` all assert the
  * legacy names are absent.
+ *
+ * D-C5-10 palette sovereignty: no Telegram theme-variable binding survives. The
+ * WebView used to overwrite these surfaces, so a manual theme toggle only moved
+ * the soft/badge tokens while page/cards/header/nav kept Telegram's palette
+ * (on AMOLED + green the primary buttons and KPI figures lost contrast). Every
+ * row below is now the literal DESIGN_SPEC §2 hex. Telegram's `colorScheme` is
+ * still the *initial* default only (`ThemeProvider.readInitialTheme`), and the
+ * native chrome is synced from the tokens that actually paint
+ * (`syncTelegramChromeColors`). `themeParams.bindCssVars()` is gone, so the
+ * client cannot inject WebView theme variables onto the root either.
  *
  * Collision rule (guard: `tokens-v2.test.ts`): a name must never be declared as
  * BOTH `--text-<name>` and `--color-<name>`. Tailwind resolves a bare
@@ -28,21 +38,21 @@
 @custom-variant dark (&:where(.dark, .dark *));
 
 :root {
-  /* §2 — light palette. Surface/label tokens follow Telegram when the WebView
-     provides `--tg-theme-*` params, keeping each contrast pair together. */
-  --background:                   var(--tg-theme-bg-color, #F6F6F7);
-  --foreground:                   var(--tg-theme-text-color, #141416);
-  --card:                         var(--tg-theme-secondary-bg-color, #FFFFFF);
-  --card-foreground:              var(--tg-theme-text-color, #141416);
-  --muted:                        var(--tg-theme-section-bg-color, #F1F2F4);
-  --muted-foreground:             var(--tg-theme-hint-color, #59606E);
-  --primary:                      var(--tg-theme-button-color, #1A73E8);
-  --primary-foreground:           var(--tg-theme-button-text-color, #FFFFFF);
-  --border:                       var(--tg-theme-section-separator-color, #E4E5E9);
-  --ring:                         var(--tg-theme-link-color, #1A73E8);
-  --destructive:                  var(--tg-theme-destructive-text-color, #DC2626);
+  /* §2 — light palette. Literal DESIGN_SPEC v2 hexes only: the WebView may not
+     repaint the shell, so a manual theme switch is the one source of truth. */
+  --background:                   #F6F6F7;
+  --foreground:                   #141416;
+  --card:                         #FFFFFF;
+  --card-foreground:              #141416;
+  --muted:                        #F1F2F4;
+  --muted-foreground:             #59606E;
+  --primary:                      #1A73E8;
+  --primary-foreground:           #FFFFFF;
+  --border:                       #E4E5E9;
+  --ring:                         #1A73E8;
+  --destructive:                  #DC2626;
 
-  /* Static tokens — no Telegram equivalent exists; hexes are the spec values. */
+  /* Static tokens — no Telegram surface exists for these; hexes are the spec values. */
   --primary-soft:                 #E3F0FF;
   --primary-soft-foreground:      #1558B0;
   --input:                        #7E8694;
@@ -56,17 +66,17 @@
 }
 
 .dark {
-  --background:                   var(--tg-theme-bg-color, #111113);
-  --foreground:                   var(--tg-theme-text-color, #F4F4F5);
-  --card:                         var(--tg-theme-secondary-bg-color, #1A1A1E);
-  --card-foreground:              var(--tg-theme-text-color, #F4F4F5);
-  --muted:                        var(--tg-theme-section-bg-color, #242429);
-  --muted-foreground:             var(--tg-theme-hint-color, #A1A1AA);
-  --primary:                      var(--tg-theme-button-color, #257AFD);
-  --primary-foreground:           var(--tg-theme-button-text-color, #FFFFFF);
-  --border:                       var(--tg-theme-section-separator-color, #2D2D33);
-  --ring:                         var(--tg-theme-link-color, #3B82F6);
-  --destructive:                  var(--tg-theme-destructive-text-color, #DC2626);
+  --background:                   #111113;
+  --foreground:                   #F4F4F5;
+  --card:                         #1A1A1E;
+  --card-foreground:              #F4F4F5;
+  --muted:                        #242429;
+  --muted-foreground:             #A1A1AA;
+  --primary:                      #257AFD;
+  --primary-foreground:           #FFFFFF;
+  --border:                       #2D2D33;
+  --ring:                         #3B82F6;
+  --destructive:                  #DC2626;
 
   --primary-soft:                 #1C2E4A;
   --primary-soft-foreground:      #93C5FD;
@@ -110,19 +120,11 @@
   border-color: var(--input);
 }
 
-/* §4 — radius roles. `rounded-lg` is Tailwind's own 8 px scale step, which is
-   exactly what §4 labels `--radius-badge`; the wave-A `--radius-lg` bridge is
-   gone, so the utility resolves from the default theme again — EXCEPT for the
-   one mapping below. */
+/* §4 — radius roles. `rounded-lg` is no longer bridged: the D-C5-7 sweep moved
+   all 49 call sites to `rounded-control` (0.75rem, zero pixel drift), so no
+   legacy step is remapped and `rounded-lg` resolves from Tailwind's own scale
+   again — with no call site left to hit it. */
 @theme inline {
-  /* Bridge remnant (D-C5-7, ratified by `default`): 51 call sites (12 files) still say
-     `rounded-lg` and the v1 button primitive documents a 12 px control radius,
-     so `rounded-lg` must keep resolving to `--radius-control`. Dropping it moved
-     every one of those corners from 12 px to 8 px — a design change nobody
-     approved. A dedicated radius pass migrates the class names to
-     `rounded-control` / `rounded-card`; until then this single line preserves the
-     pre-Chunk-5 geometry exactly. */
-  --radius-lg: var(--radius-control);
   --radius-card: 1rem;
   --radius-control: 0.75rem;
   --radius-badge: 0.5rem;

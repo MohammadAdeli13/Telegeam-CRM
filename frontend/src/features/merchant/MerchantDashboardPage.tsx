@@ -240,7 +240,7 @@ export function MerchantDashboardPage() {
       >
         <span
           className={cn(
-            'flex size-9 shrink-0 items-center justify-center rounded-lg',
+            'flex size-9 shrink-0 items-center justify-center rounded-control',
             kind === 'receipt' ? 'bg-warning-soft text-warning-foreground' : 'bg-primary/15 text-primary',
           )}
           aria-hidden="true"
@@ -388,7 +388,7 @@ export function MerchantDashboardPage() {
       <Card className="space-y-3">
         <div className="flex items-start gap-3">
           <span
-            className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-primary/15 text-primary"
+            className="flex size-9 shrink-0 items-center justify-center rounded-control bg-primary/15 text-primary"
             aria-hidden="true"
           >
             <Send className="size-4" />
@@ -432,7 +432,7 @@ export function MerchantDashboardPage() {
         {copyState === 'failed' ? (
           <p
             role="alert"
-            className="text-caption rounded-lg border border-warning-foreground/40 bg-warning-soft px-3 py-2 text-warning-foreground"
+            className="text-caption rounded-control border border-warning-foreground/40 bg-warning-soft px-3 py-2 text-warning-foreground"
           >
             {t('merchant.copyFailed')}
           </p>

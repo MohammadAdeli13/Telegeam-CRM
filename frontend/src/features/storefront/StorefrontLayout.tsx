@@ -152,7 +152,7 @@ function StorefrontShell({ shopSlug }: { shopSlug: string }) {
     <div className="flex min-h-dvh flex-col bg-background text-foreground">
       <a
         href="#main-content"
-        className="sr-only focus:not-sr-only focus:fixed focus:start-4 focus:top-4 focus:z-50 focus:rounded-lg focus:bg-primary focus:px-3 focus:py-2 focus:text-primary-foreground"
+        className="sr-only focus:not-sr-only focus:fixed focus:start-4 focus:top-4 focus:z-50 focus:rounded-control focus:bg-primary focus:px-3 focus:py-2 focus:text-primary-foreground"
       >
         {t('app.skipToContent')}
       </a>
@@ -205,7 +205,7 @@ function StorefrontShell({ shopSlug }: { shopSlug: string }) {
               >
                 <span
                   aria-hidden="true"
-                  className="grid size-9 shrink-0 place-items-center overflow-hidden rounded-lg bg-primary text-body font-bold text-primary-foreground"
+                  className="grid size-9 shrink-0 place-items-center overflow-hidden rounded-control bg-primary text-body font-bold text-primary-foreground"
                 >
                   {shop?.logoUrl ? (
                     <img src={shop.logoUrl} alt="" className="size-full object-cover" />

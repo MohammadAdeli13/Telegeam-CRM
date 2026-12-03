@@ -39,7 +39,7 @@ export function SkeletonRow({ className }: { className?: string }) {
         className,
       )}
     >
-      <Skeleton aria-hidden="true" className="size-12 shrink-0 rounded-lg" />
+      <Skeleton aria-hidden="true" className="size-12 shrink-0 rounded-control" />
       <div className="min-w-0 flex-1 space-y-1.5 self-start pt-1">
         <Skeleton aria-hidden="true" className="h-5 w-1/2" />
         <Skeleton aria-hidden="true" className="h-4 w-1/3" />
@@ -67,7 +67,7 @@ export function SkeletonGallery({ count = 3, className }: { count?: number; clas
   return (
     <div aria-hidden="true" className={cn('grid grid-cols-2 gap-2 sm:grid-cols-3', className)}>
       {Array.from({ length: Math.max(1, count) }).map((_, index) => (
-        <Skeleton key={index} aria-hidden="true" className="aspect-[4/5] w-full rounded-lg" />
+        <Skeleton key={index} aria-hidden="true" className="aspect-[4/5] w-full rounded-control" />
       ))}
     </div>
   );
@@ -106,7 +106,7 @@ export function SkeletonGroup({
               return <SkeletonRow key={index} />;
             }
             return (
-              <Skeleton key={index} aria-hidden="true" className="aspect-[4/5] w-full rounded-lg" />
+              <Skeleton key={index} aria-hidden="true" className="aspect-[4/5] w-full rounded-control" />
             );
           })
         )}

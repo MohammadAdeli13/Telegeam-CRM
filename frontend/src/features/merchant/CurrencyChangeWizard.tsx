@@ -2,7 +2,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { AlertTriangle, Check, RefreshCw, ShieldAlert } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { apiClient, extractProblemCode, extractProblemMessage } from '@/shared/api/client';
+import { apiClient, extractProblemCode, problemMessage } from '@/shared/api/client';
 import { formatMoney, toLatinDigits, toNumber } from '@/shared/lib/format';
 import { normalizeLanguage } from '@/shared/lib/i18n';
 import { triggerHaptic } from '@/shared/lib/telegram';
@@ -131,7 +131,7 @@ export function CurrencyChangeWizard({
     }
 
     triggerHaptic('error');
-    setFormError(extractProblemMessage(err, t('app.errorGeneric')));
+    setFormError(problemMessage(err, t));
   };
 
   const buildBody = () => {
@@ -231,7 +231,7 @@ export function CurrencyChangeWizard({
     return (
       <div
         role="alert"
-        className="flex items-start gap-2 rounded-lg border border-warning-foreground/40 bg-warning-soft px-3 py-3 text-xs text-warning-foreground"
+        className="flex items-start gap-2 rounded-control border border-warning-foreground/40 bg-warning-soft px-3 py-3 text-xs text-warning-foreground"
       >
         <ShieldAlert className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
         <span>{t('merchant.currencyWizard.forbiddenRole')}</span>
@@ -247,7 +247,7 @@ export function CurrencyChangeWizard({
       {applied ? (
         <div
           role="status"
-          className="space-y-1.5 rounded-lg border border-success-foreground/40 bg-success-soft px-3 py-2.5 text-xs text-success-foreground"
+          className="space-y-1.5 rounded-control border border-success-foreground/40 bg-success-soft px-3 py-2.5 text-xs text-success-foreground"
         >
           <p className="flex items-center gap-1.5 font-semibold">
             <Check className="size-4 shrink-0" aria-hidden="true" />
@@ -364,7 +364,7 @@ export function CurrencyChangeWizard({
               ) : null}
 
               {mode === 'KeepRawNumbers' ? (
-                <div className="space-y-1.5 rounded-lg border border-warning-foreground/40 bg-warning-soft p-3">
+                <div className="space-y-1.5 rounded-control border border-warning-foreground/40 bg-warning-soft p-3">
                   <label
                     htmlFor="currency-wizard-ack"
                     className="flex min-h-11 cursor-pointer items-center gap-2 text-xs font-medium text-foreground"
@@ -390,7 +390,7 @@ export function CurrencyChangeWizard({
           ) : null}
 
           {formError || targetCurrencyError ? (
-            <p role="alert" className="rounded-lg border border-destructive/40 bg-destructive/10 px-3 py-2 text-xs text-destructive">
+            <p role="alert" className="rounded-control border border-destructive/40 bg-destructive/10 px-3 py-2 text-xs text-destructive">
               {formError ?? targetCurrencyError}
             </p>
           ) : null}
@@ -452,7 +452,7 @@ export function CurrencyChangeWizard({
               toCurrency={previewSummary.targetCurrency}
               lang={lang}
             />
-            <div className="flex items-center justify-between gap-3 rounded-lg border border-border bg-background px-3 py-2 text-xs">
+            <div className="flex items-center justify-between gap-3 rounded-control border border-border bg-background px-3 py-2 text-xs">
               <span className="text-muted-foreground">
                 {t('merchant.currencyWizard.roundedItems')}
               </span>
@@ -467,7 +467,7 @@ export function CurrencyChangeWizard({
               <h4 className="text-xs font-semibold text-foreground">
                 {t('merchant.currencyWizard.samplesTitle')}
               </h4>
-              <div className="divide-y divide-border rounded-lg border border-border bg-background">
+              <div className="divide-y divide-border rounded-control border border-border bg-background">
                 {previewSummary.samples.map((sample) => (
                   <div
                     key={`${sample.itemType}-${sample.itemId}-${sample.amountKind}`}
@@ -484,7 +484,7 @@ export function CurrencyChangeWizard({
             </div>
           ) : null}
 
-          <div className="flex items-start gap-2 rounded-lg border border-warning-foreground/40 bg-warning-soft px-3 py-2 text-xs text-warning-foreground">
+          <div className="flex items-start gap-2 rounded-control border border-warning-foreground/40 bg-warning-soft px-3 py-2 text-xs text-warning-foreground">
             <AlertTriangle className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
             <div className="space-y-0.5">
               <p className="font-semibold">{t('merchant.currencyWizard.warningsTitle')}</p>
@@ -498,7 +498,7 @@ export function CurrencyChangeWizard({
           </div>
 
           {requiresAck ? (
-            <div className="space-y-1.5 rounded-lg border border-warning-foreground/40 bg-warning-soft p-3">
+            <div className="space-y-1.5 rounded-control border border-warning-foreground/40 bg-warning-soft p-3">
               <label
                 htmlFor="currency-wizard-ack-confirm"
                 className="flex min-h-11 cursor-pointer items-center gap-2 text-xs font-medium text-foreground"
@@ -516,7 +516,7 @@ export function CurrencyChangeWizard({
           ) : null}
 
           {formError ? (
-            <p role="alert" className="rounded-lg border border-destructive/40 bg-destructive/10 px-3 py-2 text-xs text-destructive">
+            <p role="alert" className="rounded-control border border-destructive/40 bg-destructive/10 px-3 py-2 text-xs text-destructive">
               {formError}
             </p>
           ) : null}
@@ -568,7 +568,7 @@ function PreviewTotalsRow({
 }) {
   const { t } = useTranslation();
   return (
-    <div className="rounded-lg border border-border bg-background px-3 py-2 text-xs">
+    <div className="rounded-control border border-border bg-background px-3 py-2 text-xs">
       <div className="flex items-center justify-between gap-2">
         <span className="font-medium text-foreground">{label}</span>
         <Badge variant="secondary">{t('merchant.currencyWizard.itemCount', { count })}</Badge>

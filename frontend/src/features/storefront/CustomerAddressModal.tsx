@@ -5,7 +5,7 @@ import { useId, useState, type ReactNode } from 'react';
 import { Controller, useForm } from 'react-hook-form';
 import { useTranslation } from 'react-i18next';
 import { z } from 'zod';
-import { apiClient, extractProblemMessage } from '@/shared/api/client';
+import { apiClient, problemMessage } from '@/shared/api/client';
 import { cn } from '@/shared/lib/cn';
 import { isValidOptionalPhone, normalizePhoneToE164, toLatinDigits } from '@/shared/lib/format';
 import { canRequestContact, requestContact, triggerHaptic } from '@/shared/lib/telegram';
@@ -167,7 +167,7 @@ export function CustomerAddressModal({
     },
     onError: (err) => {
       triggerHaptic('error');
-      setServerError(extractProblemMessage(err, t('app.errorGeneric')));
+      setServerError(problemMessage(err, t));
     },
   });
 
@@ -411,7 +411,7 @@ export function CustomerAddressModal({
         {serverError ? (
           <p
             role="alert"
-            className="text-caption rounded-lg border border-destructive/40 bg-destructive/10 px-3 py-2 text-destructive"
+            className="text-caption rounded-control border border-destructive/40 bg-destructive/10 px-3 py-2 text-destructive"
           >
             {serverError}
           </p>

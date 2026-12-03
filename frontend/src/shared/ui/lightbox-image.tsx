@@ -226,7 +226,7 @@ export function LightboxImage({
                 aria-pressed={imageIndex === currentIndex}
                 onClick={() => goTo(imageIndex)}
                 className={cn(
-                  'block size-14 cursor-pointer overflow-hidden rounded-lg border bg-muted transition-colors duration-150 motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background',
+                  'block size-14 cursor-pointer overflow-hidden rounded-control border bg-muted transition-colors duration-150 motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background',
                   imageIndex === currentIndex ? 'border-primary' : 'border-border',
                 )}
               >

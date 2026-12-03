@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { builtCss } from './helpers/built-css';
 
 /**
  * ADR-chunk5 §4.2 L4 step 3 / C5-8b — the bridge is gone, and it stays gone.
@@ -53,8 +54,8 @@ const LEGACY_PROPERTIES = [
 ];
 
 /** The seven legacy `@theme inline` colour mappings. `--radius-lg` is deliberately
- *  NOT here: D-C5-7 keeps it mapped to `--radius-control` so the 49 remaining
- *  `rounded-lg` call sites keep their pre-Chunk-5 12 px geometry. */
+ *  NOT here: D-C5-7 deleted it in the same wave that renamed the 49 `rounded-lg`
+ *  call sites to `rounded-control`, so its absence is pinned separately below. */
 const LEGACY_THEME_KEYS = [
   'color-surface',
   'color-surface-elevated',
@@ -126,8 +127,18 @@ describe('the wave-A bridge is deleted (C5-8b)', () => {
       expect(LIGHT.has(token), `--${token} disappeared with the bridge`).toBe(true);
     }
     expect(TOKENS_CSS).toContain('--radius-control: 0.75rem;');
-    // D-C5-7: the single surviving bridge mapping, and it must point at the role.
-    expect(TOKENS_CSS).toMatch(/--radius-lg:\s*var\(--radius-control\);/);
+    // D-C5-7: the last bridge mapping is gone with the class-name sweep.
+    expect(TOKENS_CSS).not.toMatch(/--radius-lg\s*:/);
+  });
+
+  it('still emits the two radius utilities the sweep targets', { timeout: 180_000 }, () => {
+    const css = builtCss();
+    expect(css, 'the build emitted no `.rounded-control` utility').toMatch(
+      /\.rounded-control\{[^}]*border-radius:\.75rem/,
+    );
+    expect(css, 'the build emitted no `.rounded-card` utility').toMatch(
+      /\.rounded-card\{[^}]*border-radius:1rem/,
+    );
   });
 
   it('ships no legacy class token in any source file', () => {

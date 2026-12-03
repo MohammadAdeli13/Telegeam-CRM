@@ -139,12 +139,9 @@ export function initTelegramEnvironment(): TelegramEnvironment {
       if (themeParams.mount.isAvailable()) {
         themeParams.mount();
       }
-      // ADR-0004 D-1: bind Telegram theme params to `--tg-theme-*` CSS variables once.
-      // `bindCssVars()` keeps them in sync on `theme_changed` and only writes the
-      // parameters the client actually sent, so the CSS fallbacks still apply.
-      if (!themeParams.isCssVarsBound() && themeParams.bindCssVars.isAvailable()) {
-        themeParams.bindCssVars();
-      }
+      // D-C5-10 palette sovereignty: no `themeParams.bindCssVars()`. It used to
+      // write `--tg-theme-*` onto the root, which let the client repaint the
+      // shell and defeat the manual theme toggle. The tokens own the palette now.
     } catch {
       // Non-fatal.
     }
@@ -338,26 +335,53 @@ export function syncTelegramBackButton(visible: boolean, onBack: () => void): ()
 }
 
 /**
- * ADR-0004 §3.1.3 — syncs the Telegram chrome to the *resolved* semantic tokens so
- * the WebView header/background never disagree with the page. The bridge accepts a
- * hex colour only, hence the read; the fallbacks are the last-known v0.2.5 values,
- * used solely when `getComputedStyle` cannot resolve the variable (first paint in
- * jsdom). They cannot be token references: the bridge is a JS API, not CSS.
+ * D-C5-10 / ADR-0004 §3.1.3 — syncs the native WebView chrome to the tokens the
+ * shell actually paints: the top app bar is `bg-card`, the page canvas is
+ * `--background`. The bridge accepts a hex colour only, hence the read; these
+ * are the DESIGN_SPEC §2 literals, used solely when `getComputedStyle` cannot
+ * resolve the custom property (first paint before the stylesheet applies, or
+ * jsdom). Both calls are optional and guarded — outside a Telegram WebView the
+ * function is a no-op.
  */
+const CHROME_FALLBACKS: Record<'dark' | 'light', { header: string; background: string }> = {
+  dark: { header: '#1A1A1E', background: '#111113' }, /* design-tokens-allow: setHeaderColor()/setBackgroundColor() take a hex string, not a CSS var — pre-paint fallback only */
+  light: { header: '#FFFFFF', background: '#F6F6F7' }, /* design-tokens-allow: setHeaderColor()/setBackgroundColor() take a hex string, not a CSS var — pre-paint fallback only */
+};
+
+const HEX_COLOR = /^#(?:[0-9a-f]{3}|[0-9a-f]{6}|[0-9a-f]{8})$/i;
+
+/**
+ * The bridge wants a six-digit hex. The minified stylesheet emits the short
+ * three-digit form for white (both `--card` and `--card-foreground` in light
+ * mode), so a strict six-digit test would silently fall back instead of syncing
+ * the token. Expand the short form; an eight-digit alpha form is not a bridge
+ * colour and falls back.
+ */
+function toBridgeHex(value: string): string | null {
+  if (!HEX_COLOR.test(value)) {
+    return null;
+  }
+  if (value.length === 4) {
+    return `#${[...value.slice(1)].map((char) => char + char).join('')}`;
+  }
+  return value.length === 5 || value.length === 9 ? null : value;
+}
+
 export function syncTelegramChromeColors(theme: 'dark' | 'light'): void {
   if (typeof window === 'undefined') {
     return;
   }
+  const fallbacks = CHROME_FALLBACKS[theme];
   const read = (name: string, fallback: string): string => {
     try {
       const value = getComputedStyle(document.documentElement).getPropertyValue(name).trim();
-      return value || fallback;
+      return toBridgeHex(value) ?? fallback;
     } catch {
       return fallback;
     }
   };
-  const headerHex = read('--surface', theme === 'dark' ? '#111827' : '#ffffff'); /* design-tokens-allow: setHeaderColor() takes a hex string, not a CSS var — pre-paint fallback only */
-  const bgHex = read('--background', theme === 'dark' ? '#0b1120' : '#f8fafc'); /* design-tokens-allow: setBackgroundColor() takes a hex string, not a CSS var — pre-paint fallback only */
+  const headerHex = read('--card', fallbacks.header);
+  const bgHex = read('--background', fallbacks.background);
   try {
     window.Telegram?.WebApp?.setHeaderColor?.(headerHex);
     window.Telegram?.WebApp?.setBackgroundColor?.(bgHex);

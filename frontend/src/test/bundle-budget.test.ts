@@ -1,7 +1,7 @@
-import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { builtCss } from './helpers/built-css';
 
 /**
  * DESIGN_SPEC §7 — the bundle ceilings as a reviewable diff.
@@ -71,50 +71,9 @@ describe('DESIGN_SPEC §7 bundle budget constants', () => {
 /* ── ADR-chunk5 §4.2 (C5-8b) — the built stylesheet, not the source ──────────
  * `typography.test.ts` can only prove the hand-written `.tabular-nums` copy is gone;
  * it cannot prove the Tailwind core utility still survives the pipeline. So this reads
- * `dist/assets/*.css`. `pnpm test` may run before `pnpm build` in the same invocation,
- * so a missing *or stale* build is produced here first — the guard never skips, and a
- * Tailwind change that drops the rule fails the suite instead of shipping.
+ * `dist/assets/*.css` (the shared helper rebuilds it when stale, so the guard never
+ * skips and a Tailwind change that drops the rule fails the suite instead of shipping).
  */
-const ROOT = path.resolve(__dirname, '..', '..');
-const VITE_BIN = path.join(ROOT, 'node_modules', 'vite', 'bin', 'vite.js');
-
-/** Newest mtime of anything the stylesheet is compiled from. */
-function newestInputMtime(dir: string, newest = 0): number {
-  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
-    const fullPath = path.join(dir, entry.name);
-    if (entry.isDirectory()) {
-      newest = newestInputMtime(fullPath, newest);
-    } else if (/\.(css|tsx?|json)$/.test(entry.name)) {
-      newest = Math.max(newest, fs.statSync(fullPath).mtimeMs);
-    }
-  }
-  return newest;
-}
-
-function builtCss(): string {
-  const assetsDir = path.join(ROOT, 'dist', 'assets');
-  const existing = fs.existsSync(assetsDir)
-    ? fs.readdirSync(assetsDir).filter((name) => name.endsWith('.css'))
-    : [];
-  const builtAt = existing.length
-    ? Math.max(...existing.map((name) => fs.statSync(path.join(assetsDir, name)).mtimeMs))
-    : 0;
-  const inputs = Math.max(
-    newestInputMtime(path.join(ROOT, 'src')),
-    ...['package.json', 'pnpm-lock.yaml'].map((name) => {
-      const file = path.join(ROOT, name);
-      return fs.existsSync(file) ? fs.statSync(file).mtimeMs : 0;
-    }),
-  );
-
-  if (builtAt < inputs) {
-    execFileSync(process.execPath, [VITE_BIN, 'build'], { cwd: ROOT, stdio: 'ignore' });
-  }
-
-  const cssFiles = fs.readdirSync(assetsDir).filter((name) => name.endsWith('.css'));
-  expect(cssFiles.length, 'the build emitted no stylesheet').toBeGreaterThan(0);
-  return cssFiles.map((name) => fs.readFileSync(path.join(assetsDir, name), 'utf8')).join('\n');
-}
 
 describe('ADR-chunk5 §4.2 — the built CSS keeps Tailwind’s tabular figures', () => {
   it('emits a .tabular-nums rule carrying font-variant-numeric', { timeout: 180_000 }, () => {
@@ -125,5 +84,31 @@ describe('ADR-chunk5 §4.2 — the built CSS keeps Tailwind’s tabular figures'
     expect(rule?.[1], '`.tabular-nums` no longer pins the tabular figure variant').toContain(
       '--tw-numeric-spacing:tabular-nums',
     );
+  });
+});
+
+/* ── D-C5-7 / D-C5-10 — the built stylesheet must carry the new radius classes
+ * and none of the Telegram theme bindings. An absence-only assertion in the
+ * source pins nothing: the class could be dropped by the pipeline (safelist,
+ * content scan) while the source still reads correctly, and a re-introduced
+ * `var(var(--tg-theme-*))` could survive a source scan and still ship. These run
+ * against what `vite build` emitted.
+ */
+describe('D-C5-7 / D-C5-10 — the built CSS after the radius + palette pass', () => {
+  it('emits .rounded-control and .rounded-card from the §4 radius roles', { timeout: 180_000 }, () => {
+    const css = builtCss();
+    const control = /\.rounded-control\{([^}]*)\}/.exec(css);
+    const card = /\.rounded-card\{([^}]*)\}/.exec(css);
+    expect(control, 'the build emitted no `.rounded-control` utility').not.toBeNull();
+    expect(card, 'the build emitted no `.rounded-card` utility').not.toBeNull();
+    expect(control?.[1]).toContain('border-radius:.75rem');
+    expect(card?.[1]).toContain('border-radius:1rem');
+  });
+
+  it('ships no Telegram theme variable binding', { timeout: 180_000 }, () => {
+    // Written as a concatenation so this file itself never contains the forbidden
+    // string in a form a source scan would flag as a binding.
+    const binding = ['--tg', 'theme-'].join('');
+    expect(builtCss().includes(binding), 'the built CSS still references a Telegram theme var').toBe(false);
   });
 });
