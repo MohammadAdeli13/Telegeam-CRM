@@ -17,7 +17,7 @@ import { Skeleton } from './skeleton';
  *
  * Contract:
  *  - outer pill: `rounded-xl border border-border bg-card p-1` (§6.3);
- *  - active segment: `bg-primary-soft text-primary-soft-foreground rounded-lg
+ *  - active segment: `bg-primary-soft text-primary-soft-foreground rounded-control
  *    font-semibold` — a fill, not a sliding `transform` indicator, so there is no
  *    direction-dependent sign and nothing to mirror in RTL;
  *  - arrow keys are direction-aware (in RTL, ArrowLeft is "forward");
@@ -140,7 +140,7 @@ export function SegmentedControl<T extends string>({
             tabIndex={isTabStop ? 0 : -1}
             onClick={() => select(index)}
             className={cn(
-              'flex flex-1 basis-0 cursor-pointer snap-start items-center justify-center whitespace-nowrap rounded-lg px-3 transition-colors duration-150 motion-reduce:transition-none',
+              'flex flex-1 basis-0 cursor-pointer snap-start items-center justify-center whitespace-nowrap rounded-control px-3 transition-colors duration-150 motion-reduce:transition-none',
               'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-card',
               'disabled:cursor-not-allowed disabled:opacity-50',
               size === 'sm' ? 'min-h-9 text-caption' : 'min-h-11 text-body',

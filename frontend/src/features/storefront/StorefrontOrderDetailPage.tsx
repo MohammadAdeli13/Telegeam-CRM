@@ -20,7 +20,7 @@ import { useEffect, useId, useState, type FormEvent, type ReactNode } from 'reac
 import { useTranslation } from 'react-i18next';
 import { Link, useOutletContext, useParams, useSearchParams } from 'react-router';
 import { useAuth } from '@/features/auth/auth-context';
-import { apiClient, extractProblemMessage } from '@/shared/api/client';
+import { apiClient, problemMessage } from '@/shared/api/client';
 import { uploadOrderReceipt } from '@/shared/api/uploads';
 import { cn } from '@/shared/lib/cn';
 import {
@@ -205,7 +205,7 @@ export function StorefrontOrderDetailPage() {
     },
     onError: (err) => {
       triggerHaptic('error');
-      setReceiptError(extractProblemMessage(err, t('app.errorGeneric')));
+      setReceiptError(problemMessage(err, t));
     },
   });
 
@@ -236,7 +236,7 @@ export function StorefrontOrderDetailPage() {
     },
     onError: (err) => {
       triggerHaptic('error');
-      setErrorMsg(extractProblemMessage(err, t('app.errorGeneric')));
+      setErrorMsg(problemMessage(err, t));
     },
   });
 
@@ -558,7 +558,7 @@ export function StorefrontOrderDetailPage() {
           {order.paymentStatus === 'Rejected' && order.paymentRejectionReason ? (
             <div
               role="alert"
-              className="flex items-start gap-2 rounded-lg border border-destructive/40 bg-destructive/10 p-3 text-xs text-destructive-soft-foreground"
+              className="flex items-start gap-2 rounded-control border border-destructive/40 bg-destructive/10 p-3 text-xs text-destructive-soft-foreground"
             >
               <AlertTriangle
                 className="mt-0.5 size-4 shrink-0"
@@ -671,7 +671,7 @@ export function StorefrontOrderDetailPage() {
           {order.paymentStatus === 'ReceiptSubmitted' ? (
             <p
               role="status"
-              className="rounded-lg border border-primary/30 bg-primary/10 px-3 py-2 text-xs text-primary"
+              className="rounded-control border border-primary/30 bg-primary/10 px-3 py-2 text-xs text-primary"
             >
               {t('storefront.checkout.receiptSubmittedBanner')}
             </p>
@@ -689,7 +689,7 @@ export function StorefrontOrderDetailPage() {
                   setReceiptOpen(true);
                 }}
                 aria-label={t('orders.zoomReceipt')}
-                className="block w-full cursor-pointer overflow-hidden rounded-lg border border-border bg-muted"
+                className="block w-full cursor-pointer overflow-hidden rounded-control border border-border bg-muted"
               >
                 <img
                   src={order.receiptUrl}
@@ -719,7 +719,7 @@ export function StorefrontOrderDetailPage() {
               </p>
             ) : null}
             {order.trackingCode ? (
-              <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border bg-background px-3 py-2">
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-control border border-border bg-background px-3 py-2">
                 <span
                   className="tabular-nums font-bold text-foreground [unicode-bidi:isolate]"
                   dir="ltr"
@@ -906,7 +906,7 @@ export function StorefrontOrderDetailPage() {
                 return (
                   <li
                     key={entry.id}
-                    className="rounded-lg border border-border bg-background px-3 py-2 text-xs"
+                    className="rounded-control border border-border bg-background px-3 py-2 text-xs"
                   >
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <OrderStatusBadge status={entry.toStatus} />

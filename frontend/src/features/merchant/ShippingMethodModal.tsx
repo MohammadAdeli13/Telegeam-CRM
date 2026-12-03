@@ -4,7 +4,7 @@ import { useState } from 'react';
 import { Controller, useForm } from 'react-hook-form';
 import { useTranslation } from 'react-i18next';
 import { z } from 'zod';
-import { apiClient, extractProblemMessage } from '@/shared/api/client';
+import { apiClient, extractProblemMessage, problemMessage } from '@/shared/api/client';
 import { getCurrencyUnit, toLatinDigits, toNumber } from '@/shared/lib/format';
 import { normalizeLanguage } from '@/shared/lib/i18n';
 import { triggerHaptic } from '@/shared/lib/telegram';
@@ -152,7 +152,7 @@ export function ShippingMethodModal({
     },
     onError: (err) => {
       triggerHaptic('error');
-      setServerError(extractProblemMessage(err, t('app.errorGeneric')));
+      setServerError(problemMessage(err, t));
     },
   });
 
@@ -298,7 +298,7 @@ export function ShippingMethodModal({
         {serverError ? (
           <p
             role="status"
-            data-error-detail={serverError}
+            data-error-detail={extractProblemMessage(mutation.error, '') || undefined}
             className="rounded-control border border-destructive-soft bg-destructive-soft px-3 py-2 text-caption text-destructive-soft-foreground"
           >
             {serverError}

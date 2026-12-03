@@ -5,7 +5,7 @@ import { useTranslation } from 'react-i18next';
 import { Link, useNavigate } from 'react-router';
 import { buildOpenInTelegramUrl } from '@/app/tma-entry';
 import { useAuth } from '@/features/auth/auth-context';
-import { apiClient, extractProblemMessage } from '@/shared/api/client';
+import { apiClient, problemMessage } from '@/shared/api/client';
 import { uploadDefaultProductImage, uploadShopLogo } from '@/shared/api/uploads';
 import { formatMoney, toLatinDigits, toNumber } from '@/shared/lib/format';
 import { normalizeLanguage } from '@/shared/lib/i18n';
@@ -397,7 +397,7 @@ export function MerchantSettingsPage() {
     },
     onError: (err, vars) => {
       triggerHaptic('error');
-      const failed: Msg = { ok: false, text: extractProblemMessage(err, t('app.errorGeneric')) };
+      const failed: Msg = { ok: false, text: problemMessage(err, t) };
       if (vars.section === 'profile') {
         setProfileMsg(failed);
       } else {
@@ -433,7 +433,7 @@ export function MerchantSettingsPage() {
     },
     onError: (err) => {
       triggerHaptic('error');
-      setBrandingMsg({ ok: false, text: extractProblemMessage(err, t('app.errorGeneric')) });
+      setBrandingMsg({ ok: false, text: problemMessage(err, t) });
     },
   });
 
@@ -456,7 +456,7 @@ export function MerchantSettingsPage() {
     },
     onError: (err) => {
       triggerHaptic('error');
-      setDetailsMsg({ ok: false, text: extractProblemMessage(err, t('app.errorGeneric')) });
+      setDetailsMsg({ ok: false, text: problemMessage(err, t) });
     },
   });
 
@@ -478,7 +478,7 @@ export function MerchantSettingsPage() {
     onError: (err) => {
       triggerHaptic('error');
       setDeletingShipping(null);
-      setShippingMsg({ ok: false, text: extractProblemMessage(err, t('app.errorGeneric')) });
+      setShippingMsg({ ok: false, text: problemMessage(err, t) });
     },
   });
 

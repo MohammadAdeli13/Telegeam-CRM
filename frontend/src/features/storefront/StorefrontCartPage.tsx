@@ -17,7 +17,7 @@ import { useEffect, useId, useMemo, useState, type FormEvent, type ReactNode } f
 import { useTranslation } from 'react-i18next';
 import { Link, useNavigate, useOutletContext, useParams } from 'react-router';
 import { useAuth } from '@/features/auth/auth-context';
-import { apiClient, extractProblemCode, extractProblemMessage } from '@/shared/api/client';
+import { apiClient, extractProblemCode, problemMessage } from '@/shared/api/client';
 import { cn } from '@/shared/lib/cn';
 import {
   computeEffectiveShippingCost,
@@ -444,7 +444,7 @@ export function StorefrontCartPage() {
       if (code === 'insufficient_stock' || code === 'product_not_available') {
         void validateQuery.refetch();
       }
-      setFormError(extractProblemMessage(err, t('app.errorGeneric')));
+      setFormError(problemMessage(err, t));
     },
   });
 
@@ -576,7 +576,7 @@ export function StorefrontCartPage() {
                 <div className="flex items-start gap-3">
                   <Link
                     to={`/s/${shopSlug}/products/${item.productId}`}
-                    className="flex size-16 shrink-0 items-center justify-center overflow-hidden rounded-lg bg-muted"
+                    className="flex size-16 shrink-0 items-center justify-center overflow-hidden rounded-control bg-muted"
                   >
                     {thumbUrl ? (
                       <img
@@ -1058,7 +1058,7 @@ export function StorefrontCartPage() {
           {formError ? (
             <p
               role="alert"
-              className="rounded-lg border border-destructive/40 bg-destructive/10 px-3 py-2 text-caption text-destructive"
+              className="rounded-control border border-destructive/40 bg-destructive/10 px-3 py-2 text-caption text-destructive"
             >
               {formError}
             </p>

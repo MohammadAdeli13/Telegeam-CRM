@@ -472,13 +472,15 @@ describe('MerchantOrdersPage detail region (chunk-4 wave C4-B)', () => {
 
     rejectPatch({ code: 'stock_restored', detail: 'خطای آزمون: موجودی بازگردانی نشد' });
 
-    // Rolled back to the snapshot, with the problem detail as an inline
-    // role="status" message — never role="alert".
+    // Rolled back to the snapshot, with an inline role="status" message — never
+    // role="alert". D-C5-8: `stock_restored` is not on the allow-list, so the
+    // localized generic copy renders and the raw server detail stays invisible.
     await waitFor(() => {
       expect(hapticMock).toHaveBeenCalledWith('error');
     });
-    const message = await screen.findByText('خطای آزمون: موجودی بازگردانی نشد');
+    const message = await screen.findByText('ارتباط برقرار نشد. یک بار دیگر امتحان کنید.');
     expect(message).toHaveAttribute('role', 'status');
+    expect(document.body.textContent ?? '').not.toContain('موجودی بازگردانی نشد');
     await waitFor(() => {
       // The timeline badge keeps the old status text too, hence getAllByText.
       expect(within(row).getAllByText('در انتظار تأیید').length).toBeGreaterThanOrEqual(1);

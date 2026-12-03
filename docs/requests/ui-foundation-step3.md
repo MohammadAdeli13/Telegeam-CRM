@@ -194,6 +194,11 @@ npm run ui:audit -- --base-url http://localhost:5173 --route /auth --mock-tma
 | `--route` | yes | — | App path to audit, e.g. `/auth` |
 | `--out-dir` | no | `/tmp/ui-audit/<slug>` | Report + PNG destination, created with `mkdir -p` |
 | `--mock-tma` | no | off | Inject a fake `window.Telegram.WebApp` with `initData` + `themeParams` |
+| `--fixtures` | no | — | JSON scenario: `storage` seeding, `/api/**` stubs, readback `expect` gate (mutually exclusive with `--init-data`) |
+| `--init-data` | no | — | Server-signed `initData` for a real stack (mutually exclusive with `--fixtures`) |
+| `--expect` / `--expect-min` | no | fixture's | Override the readback selector / minimum **visible** match count |
+| `--hostile-tg-theme` | no | off | Seed `--tg-theme-bg-color: #000000`, `--tg-theme-secondary-bg-color: #000000`, `--tg-theme-button-color: #76c442`, `--tg-theme-text-color: #000000` on the root (the Telegram Android AMOLED + green client), record the resolved `--background`/`--card`/`--primary`/`--foreground` and **fail** the mode unless they are the DESIGN_SPEC v2 literals (guard for D-C5-10) |
+| `--probe <selector>` | no | — | Repeatable. Record each match's `rect top/height`, `scrollWidth`/`clientWidth`, `textOverflow` and line count; a clipped leaf text node fails the mode. In `report.json` the results live in `modes.<mode>.probes[]` (guard for D-C5-2/D-C5-11) |
 
 `<slug>` = `--route` with a leading/trailing `/` trimmed, lowercased, every run of
 non-`[a-z0-9]` replaced by `-`, and `root` if that leaves an empty string (`/auth` → `auth`,

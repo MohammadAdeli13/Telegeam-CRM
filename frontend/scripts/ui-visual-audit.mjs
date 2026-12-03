@@ -25,6 +25,7 @@ import { evaluateTouchTarget, TOUCH_TARGET_MIN } from './lib/audit-touch-target.
 const USAGE = `Usage:
   node scripts/ui-visual-audit.mjs --base-url <origin> --route <path> [--out-dir <dir>] [--mock-tma]
       [--fixtures <path> | --init-data <raw>] [--expect <selector>] [--expect-min <n>]
+      [--hostile-tg-theme] [--probe <selector>]...
 
 Flags:
   --base-url <origin>   Required. Origin of a running dev/preview server (no trailing slash).
@@ -36,6 +37,11 @@ Flags:
   --init-data <raw>     Optional. Server-signed initData for a real stack (excludes --fixtures).
   --expect <selector>   Optional. Override the fixture's readback selector.
   --expect-min <n>      Optional. Override the fixture's minimum match count (default 1).
+  --hostile-tg-theme    Optional. Seed the D-C5-10 hostile WebView values on the root and record
+                        the resolved --background/--card/--primary/--foreground (a mismatch fails).
+  --probe <selector>    Optional, repeatable. Record each match's rect top/height plus
+                        scrollWidth/clientWidth. A leaf text node that overflows, ellipsizes
+                        or wraps fails the mode (D-C5-2); a container node is geometry-only.
 `;
 
 const VIEWPORT = { width: 375, height: 812 };
@@ -131,6 +137,8 @@ function parseArgs(argv) {
     initData: null,
     expect: null,
     expectMin: null,
+    hostileTgTheme: false,
+    probes: [],
   };
   const known = new Set([
     'base-url',
@@ -141,6 +149,8 @@ function parseArgs(argv) {
     'init-data',
     'expect',
     'expect-min',
+    'hostile-tg-theme',
+    'probe',
   ]);
 
   for (let index = 0; index < argv.length; index += 1) {
@@ -160,11 +170,12 @@ function parseArgs(argv) {
       usageError(`unknown flag: --${name}`);
     }
 
-    if (name === 'mock-tma') {
+    if (name === 'mock-tma' || name === 'hostile-tg-theme') {
       if (inlineValue !== undefined) {
-        usageError('--mock-tma does not take a value');
+        usageError(`--${name} does not take a value`);
       }
-      options.mockTma = true;
+      if (name === 'mock-tma') options.mockTma = true;
+      else options.hostileTgTheme = true;
       continue;
     }
 
@@ -182,6 +193,7 @@ function parseArgs(argv) {
     else if (name === 'fixtures') options.fixtures = value;
     else if (name === 'init-data') options.initData = value;
     else if (name === 'expect') options.expect = value;
+    else if (name === 'probe') options.probes.push(value);
     else options.expectMin = value;
   }
 
@@ -217,6 +229,8 @@ function parseArgs(argv) {
     expect: options.expect,
     expectMin,
     fixtures: options.fixtures ? path.resolve(options.fixtures) : null,
+    hostileTgTheme: options.hostileTgTheme,
+    probes: options.probes,
   };
 }
 
@@ -856,6 +870,144 @@ async function checkStickyHeaderZOrder(page) {
 
 /* -------------------------------------------------------------- runner */
 
+/**
+ * D-C5-10 — the DESIGN_SPEC §2 literals the palette must resolve to in each
+ * mode. Compared as lowercased hex strings against the computed custom
+ * properties, so a re-introduced WebView binding (or an inline hostile seed)
+ * shows up as a real mismatch rather than a screenshot nobody diffs.
+ */
+const DS_V2_TOKENS = {
+  light: { background: '#f6f6f7', card: '#ffffff', primary: '#1a73e8', foreground: '#141416' },
+  dark: { background: '#111113', card: '#1a1a1e', primary: '#257afd', foreground: '#f4f4f5' },
+};
+
+/** The hostile values a Telegram Android AMOLED + green client used to inject. */
+const HOSTILE_TG_SEED = {
+  '--tg-theme-bg-color': '#000000',
+  '--tg-theme-secondary-bg-color': '#000000',
+  '--tg-theme-button-color': '#76c442',
+  '--tg-theme-text-color': '#000000',
+};
+
+async function checkHostileTheme(page, mode) {
+  const measured = await page.evaluate(() => {
+    const style = getComputedStyle(document.documentElement);
+    const read = (name) => style.getPropertyValue(name).trim();
+    return {
+      background: read('--background'),
+      card: read('--card'),
+      primary: read('--primary'),
+      foreground: read('--foreground'),
+      seeded: {
+        bg: read('--tg-theme-bg-color'),
+        secondaryBg: read('--tg-theme-secondary-bg-color'),
+        button: read('--tg-theme-button-color'),
+        text: read('--tg-theme-text-color'),
+      },
+    };
+  });
+
+  const expected = DS_V2_TOKENS[mode.theme];
+  /** `#fff` and `#ffffff` are the same colour; the minifier emits the short form. */
+  const normalizeHex = (value) => {
+    const hex = (value ?? '').trim().toLowerCase();
+    if (/^#[0-9a-f]{3}$/.test(hex)) {
+      return `#${hex[1]}${hex[1]}${hex[2]}${hex[2]}${hex[3]}${hex[3]}`;
+    }
+    return hex;
+  };
+  const parts = [];
+  let pass = true;
+  for (const token of ['background', 'card', 'primary', 'foreground']) {
+    const actual = normalizeHex(measured[token]);
+    const ok = actual === expected[token];
+    if (!ok) pass = false;
+    parts.push(`--${token} ${actual || '(unresolved)'}${ok ? '' : ` != ${expected[token]}`}`);
+  }
+  const seeded = measured.seeded;
+  const seedApplied =
+    seeded.bg.toLowerCase() === '#000000' &&
+    seeded.secondaryBg.toLowerCase() === '#000000' &&
+    seeded.button.toLowerCase() === '#76c442' &&
+    seeded.text.toLowerCase() === '#000000';
+  if (!seedApplied) {
+    pass = false;
+    parts.push('hostile seed was not applied to the root');
+  }
+
+  return {
+    pass,
+    detail: parts.join('; '),
+    tokens: {
+      background: measured.background,
+      card: measured.card,
+      primary: measured.primary,
+      foreground: measured.foreground,
+    },
+  };
+}
+
+/**
+ * D-C5-2 / D-C5-11 — rect geometry plus the one-line clipping proof.
+ *
+ * Every item reports its viewport rect (`top`, `height`) so vertical rhythm can be
+ * compared across routes. The clipping assertion only applies to leaf text nodes: an
+ * element with element children (or no text of its own) is a layout container whose
+ * height legitimately spans several lines, so its geometry is recorded without a
+ * fail.
+ */
+async function checkProbe(page, selector) {
+  const measured = await page.evaluate((probeSelector) => {
+    const nodes = [...document.querySelectorAll(probeSelector)];
+    return nodes.map((node) => {
+      const style = getComputedStyle(node);
+      const lineHeight = Number.parseFloat(style.lineHeight) || 0;
+      const rect = node.getBoundingClientRect();
+      return {
+        node: node.tagName.toLowerCase(),
+        text: (node.textContent ?? '').trim(),
+        scrollWidth: node.scrollWidth,
+        clientWidth: node.clientWidth,
+        textOverflow: style.textOverflow,
+        whiteSpace: style.whiteSpace,
+        top: Math.round(rect.top * 10) / 10,
+        height: Math.round(rect.height * 10) / 10,
+        lines: lineHeight > 0 ? Math.round(rect.height / lineHeight) : 1,
+        container: node.children.length > 0 || (node.textContent ?? '').trim() === '',
+      };
+    });
+  }, selector);
+
+  const failures = measured.filter(
+    (item) =>
+      !item.container &&
+      (item.scrollWidth > item.clientWidth || item.textOverflow === 'ellipsis' || item.lines > 1),
+  );
+  const sample = failures
+    .slice(0, 5)
+    .map(
+      (item) =>
+        `${JSON.stringify(item.text)} ${item.scrollWidth}/${item.clientWidth} lines=${item.lines} overflow=${item.textOverflow}`,
+    )
+    .join(', ');
+  const pass = measured.length > 0 && failures.length === 0;
+
+  return {
+    selector,
+    pass,
+    count: measured.length,
+    items: measured,
+    detail:
+      measured.length === 0
+        ? `no element matched ${selector}`
+        : `${measured.length} matched, ${failures.length} clipped${
+            failures.length > 0 ? ` (${sample})` : ''
+          }; rects ${measured
+            .map((item) => `${item.node}@${item.top}+${item.height}`)
+            .join(', ')}`,
+  };
+}
+
 async function auditMode(browser, options, mode) {
   const fixture = options.fixture ?? null;
   const context = await browser.newContext({
@@ -886,7 +1038,7 @@ async function auditMode(browser, options, mode) {
     // §4.2(1) — determinism: the app reads lang/theme and the seeded session before the
     // first render. The fixture may not clobber the two mode keys.
     await context.addInitScript(
-      ({ lang, theme, mockTelegram, initData, session, storage }) => {
+      ({ lang, theme, mockTelegram, initData, session, storage, hostileSeed }) => {
         try {
           window.sessionStorage.setItem('telegram-crm:lang', lang);
           window.sessionStorage.setItem('telegram-crm:theme', theme);
@@ -907,6 +1059,26 @@ async function auditMode(browser, options, mode) {
           }
         } catch {
           // about:blank / storage disabled — the state wait below will fail loudly.
+        }
+
+        if (hostileSeed) {
+          // D-C5-10 regression: the values a Telegram Android AMOLED + green client
+          // hands the Mini App. They land as inline custom properties on the root —
+          // the strongest form of the injection the old `var(--tg-theme-*, …)`
+          // layer honoured — so a resolved DS-v2 palette proves the binding is gone.
+          const seed = () => {
+            const root = document.documentElement;
+            if (!root) return false;
+            for (const [name, value] of Object.entries(hostileSeed)) {
+              root.style.setProperty(name, value);
+            }
+            return true;
+          };
+          if (!seed()) {
+            const timer = setInterval(() => {
+              if (seed()) clearInterval(timer);
+            }, 5);
+          }
         }
 
         if (mockTelegram) {
@@ -940,6 +1112,7 @@ async function auditMode(browser, options, mode) {
         initData: options.initData ?? DEFAULT_MOCK_INIT_DATA,
         session: fixture?.session ?? null,
         storage: fixture?.storage ?? null,
+        hostileSeed: options.hostileTgTheme ? HOSTILE_TG_SEED : null,
       },
     );
 
@@ -1067,13 +1240,37 @@ async function auditMode(browser, options, mode) {
       failures.push(...result.failures);
     }
 
+    // Optional, route-specific gates. They are recorded outside the five-check
+    // contract (the report always carries those five keys) and still fail the mode.
+    let themeCheck = null;
+    if (options.hostileTgTheme) {
+      themeCheck = await checkHostileTheme(page, mode);
+      if (!themeCheck.pass) {
+        failures.push({ check: 'theme-tokens', selector: 'html', detail: themeCheck.detail });
+      }
+    }
+
+    const probes = [];
+    for (const selector of options.probes) {
+      const probe = await checkProbe(page, selector);
+      probes.push(probe);
+      if (!probe.pass) {
+        failures.push({ check: 'probe', selector, detail: probe.detail });
+      }
+    }
+
     await page.evaluate(() => window.scrollTo(0, 0));
     await nextFrame(page);
     await page.screenshot({ path: path.join(options.outDir, `${mode.name}.png`), fullPage: true });
 
     const checksPass = CHECK_NAMES.every((name) => checks[name]?.pass === true);
-    const pass = checksPass && precondition.pass && unmatchedApi.length === 0;
-    return { pass, checks, failures, precondition, unmatchedApi, readiness };
+    const pass =
+      checksPass &&
+      precondition.pass &&
+      unmatchedApi.length === 0 &&
+      (themeCheck?.pass ?? true) &&
+      probes.every((probe) => probe.pass);
+    return { pass, checks, failures, precondition, unmatchedApi, readiness, themeCheck, probes };
   } finally {
     await context.close();
   }
@@ -1157,6 +1354,8 @@ async function main() {
         ...CHECK_NAMES.filter((name) => result.checks[name]?.pass !== true),
         ...(result.precondition?.pass === false ? ['precondition'] : []),
         ...(result.unmatchedApi.length > 0 ? ['api-fixtures'] : []),
+        ...(result.themeCheck && !result.themeCheck.pass ? ['theme-tokens'] : []),
+        ...(result.probes.some((probe) => !probe.pass) ? ['probe'] : []),
       ];
       const status = result.pass ? 'PASS' : `FAIL (${failedChecks.join(', ')})`;
       process.stdout.write(`${mode.name.padEnd(9)} ${status}\n`);
@@ -1167,6 +1366,8 @@ async function main() {
       route: options.route,
       outDir: options.outDir,
       generatedAt: new Date().toISOString(),
+      hostileTgTheme: options.hostileTgTheme,
+      probe: options.probes,
       modes,
     };
     fs.writeFileSync(path.join(options.outDir, 'report.json'), `${JSON.stringify(report, null, 2)}\n`, 'utf8');

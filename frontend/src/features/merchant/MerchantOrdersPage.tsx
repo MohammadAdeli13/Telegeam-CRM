@@ -17,7 +17,7 @@ import {
 import { useRef, useState, type KeyboardEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useAuth } from '@/features/auth/auth-context';
-import { apiClient, extractProblemCode, extractProblemMessage } from '@/shared/api/client';
+import { apiClient, extractProblemCode, problemMessage } from '@/shared/api/client';
 import { cn } from '@/shared/lib/cn';
 import {
   formatDate,
@@ -231,17 +231,19 @@ export function MerchantOrdersPage() {
           return (
             <button
               key={tab.key}
+              id={`orders-tab-${tab.key}`}
               ref={(node) => {
                 tabRefs.current[index] = node;
               }}
               type="button"
               role="tab"
               aria-selected={active}
+              aria-controls="orders-status-panel"
               tabIndex={active ? 0 : -1}
               onClick={() => selectTab(tab.key)}
               onKeyDown={(event) => handleTabKeyDown(event, index)}
               className={cn(
-                'flex min-h-11 shrink-0 cursor-pointer snap-start items-center gap-1.5 rounded-lg px-3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-card',
+                'flex min-h-11 shrink-0 cursor-pointer snap-start items-center gap-1.5 rounded-control px-3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-card',
                 active
                   ? 'bg-primary-soft font-semibold text-primary-soft-foreground'
                   : 'font-medium text-muted-foreground hover:bg-muted hover:text-foreground',
@@ -256,30 +258,9 @@ export function MerchantOrdersPage() {
         })}
       </div>
 
-      {/* Two independent filter axes, each a horizontally snapping chip row (§3.3.5). */}
+      {/* The count-bearing status tabs are the ONLY status control (D-C5-1). The
+          payment axis is independent, so it keeps its own row and scope hint. */}
       <div className="space-y-2">
-        <FilterChips<OrderStatusValue>
-          mode="single"
-          ariaLabel={t('orders.filterStatusLabel')}
-          options={ORDER_STATUS_LIST.map((status) => ({
-            value: status,
-            label: t(`orders.statuses.${status}`),
-          }))}
-          selected={statusFilter ? [statusFilter] : []}
-          onClear={() => {
-            if (statusFilter) {
-              setStatusFilter(undefined);
-              setPage(1);
-            }
-          }}
-          onToggle={(value) => {
-            if (value !== statusFilter) {
-              setStatusFilter(value);
-              setPage(1);
-            }
-          }}
-        />
-
         {/* FilterChips renders null for an empty option set, so no wrapper is needed. */}
         <FilterChips<PaymentFilterValue>
           mode="single"
@@ -305,7 +286,12 @@ export function MerchantOrdersPage() {
         ) : null}
       </div>
 
-      <div role="tabpanel" aria-label={t('orders.filterStatusLabel')} className="space-y-3">
+      <div
+        id="orders-status-panel"
+        role="tabpanel"
+        aria-labelledby={`orders-tab-${activeTabKey}`}
+        className="space-y-3"
+      >
         {ordersQuery.isLoading ? (
           <SkeletonGroup variant="row" count={4} />
         ) : ordersQuery.isError ? (
@@ -583,7 +569,7 @@ function OrderDetailRegion({ tenantKey, orderId }: { tenantKey: string; orderId:
         setTransitionError(t('orders.concurrencyConflict'));
         invalidateOrderData();
       } else {
-        setTransitionError(extractProblemMessage(error, t('app.errorGeneric')));
+        setTransitionError(problemMessage(error, t));
       }
     },
   });
@@ -613,7 +599,7 @@ function OrderDetailRegion({ tenantKey, orderId }: { tenantKey: string; orderId:
     },
     onError: (err) => {
       triggerHaptic('error');
-      setPaymentError(extractProblemMessage(err, t('app.errorGeneric')));
+      setPaymentError(problemMessage(err, t));
     },
   });
 
@@ -657,7 +643,7 @@ function OrderDetailRegion({ tenantKey, orderId }: { tenantKey: string; orderId:
       {awaitingBankReview ? (
         <div
           role="status"
-          className="space-y-2 rounded-lg border border-warning-foreground/40 bg-warning-soft p-3 text-warning-foreground"
+          className="space-y-2 rounded-control border border-warning-foreground/40 bg-warning-soft p-3 text-warning-foreground"
         >
           <div className="flex items-start gap-2">
             <AlertTriangle className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
@@ -687,7 +673,7 @@ function OrderDetailRegion({ tenantKey, orderId }: { tenantKey: string; orderId:
       ) : null}
 
       {order.note ? (
-        <div className="rounded-lg border border-border bg-background p-3">
+        <div className="rounded-control border border-border bg-background p-3">
           <p className="text-caption font-medium text-muted-foreground">{t('orders.note')}</p>
           <p className="mt-1 text-sm text-foreground">{order.note}</p>
         </div>
@@ -695,7 +681,7 @@ function OrderDetailRegion({ tenantKey, orderId }: { tenantKey: string; orderId:
 
       {/* Card-to-Card receipt review: the thumbnail opens the full-screen lightbox. */}
       {order.paymentMethod === 'CardToCard' ? (
-        <div className="space-y-3 rounded-lg border border-primary/30 bg-background p-3">
+        <div className="space-y-3 rounded-control border border-primary/30 bg-background p-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2">
               <CreditCard className="size-4 text-primary" aria-hidden="true" />
@@ -715,7 +701,7 @@ function OrderDetailRegion({ tenantKey, orderId }: { tenantKey: string; orderId:
                   setReceiptOpen(true);
                 }}
                 aria-label={t('orders.zoomReceipt')}
-                className="block min-h-11 w-full cursor-pointer overflow-hidden rounded-lg border border-input bg-muted"
+                className="block min-h-11 w-full cursor-pointer overflow-hidden rounded-control border border-input bg-muted"
               >
                 <img
                   src={order.receiptUrl}
@@ -731,7 +717,7 @@ function OrderDetailRegion({ tenantKey, orderId }: { tenantKey: string; orderId:
           ) : null}
 
           {order.paymentStatus === 'Rejected' && order.paymentRejectionReason ? (
-            <p className="rounded-lg border border-destructive/40 bg-destructive/10 px-3 py-2 text-xs text-destructive">
+            <p className="rounded-control border border-destructive/40 bg-destructive/10 px-3 py-2 text-xs text-destructive">
               <strong>{t('orders.rejectionReasonTitle')}:</strong> {order.paymentRejectionReason}
             </p>
           ) : null}
@@ -787,7 +773,7 @@ function OrderDetailRegion({ tenantKey, orderId }: { tenantKey: string; orderId:
 
       {/* Delivery, address snapshot and the cost breakdown it was priced with. */}
       {order.shippingMethodNameSnapshot || order.shippingAddressSnapshot ? (
-        <div className="space-y-2 rounded-lg border border-border bg-background p-3">
+        <div className="space-y-2 rounded-control border border-border bg-background p-3">
           <div className="flex items-center gap-2">
             <MapPin className="size-4 text-primary" aria-hidden="true" />
             <h3 className="text-sm font-semibold text-foreground">{t('orders.shippingInfoTitle')}</h3>
@@ -847,7 +833,7 @@ function OrderDetailRegion({ tenantKey, orderId }: { tenantKey: string; orderId:
 
       {/* Shipment tracking */}
       {order.carrierName || order.trackingCode ? (
-        <div className="space-y-2 rounded-lg border border-success-foreground/30 bg-background p-3">
+        <div className="space-y-2 rounded-control border border-success-foreground/30 bg-background p-3">
           <div className="flex items-center gap-2">
             <Truck className="size-4 text-success-foreground" aria-hidden="true" />
             <h3 className="text-sm font-semibold text-foreground">{t('orders.trackingTitle')}</h3>
@@ -887,7 +873,7 @@ function OrderDetailRegion({ tenantKey, orderId }: { tenantKey: string; orderId:
 
       <div className="space-y-2">
         <h3 className="text-sm font-semibold text-foreground">{t('orders.itemsTitle')}</h3>
-        <div className="divide-y divide-border rounded-lg border border-border bg-background">
+        <div className="divide-y divide-border rounded-control border border-border bg-background">
           {order.items.map((item) => (
             <div key={item.id} className="flex items-center justify-between gap-3 p-3 text-sm">
               <div className="min-w-0">
@@ -905,7 +891,7 @@ function OrderDetailRegion({ tenantKey, orderId }: { tenantKey: string; orderId:
         </div>
       </div>
 
-      <div className="space-y-3 rounded-lg border border-border bg-background p-3">
+      <div className="space-y-3 rounded-control border border-border bg-background p-3">
         <h3 className="text-sm font-semibold text-foreground">{t('orders.transitionTitle')}</h3>
         {nextStatuses.length === 0 ? (
           <p className="text-xs text-muted-foreground">{t('orders.terminalHint')}</p>
@@ -949,7 +935,7 @@ function OrderDetailRegion({ tenantKey, orderId }: { tenantKey: string; orderId:
             </div>
 
             {confirmCancel ? (
-              <div className="space-y-2.5 rounded-lg border border-destructive/40 bg-destructive/10 p-3">
+              <div className="space-y-2.5 rounded-control border border-destructive/40 bg-destructive/10 p-3">
                 <div className="flex items-start gap-2 text-xs text-destructive">
                   <AlertTriangle className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
                   <p>{t('orders.cancelConfirmWarning')}</p>
@@ -1036,7 +1022,7 @@ function OrderDetailRegion({ tenantKey, orderId }: { tenantKey: string; orderId:
             return (
               <li
                 key={entry.id}
-                className="rounded-lg border border-border bg-background px-3 py-2 text-xs"
+                className="rounded-control border border-border bg-background px-3 py-2 text-xs"
               >
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex items-center gap-1.5">

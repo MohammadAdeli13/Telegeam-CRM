@@ -21,7 +21,7 @@ import { useForm } from 'react-hook-form';
 import { useTranslation } from 'react-i18next';
 import { z } from 'zod';
 import { useAuth } from '@/features/auth/auth-context';
-import { apiClient, extractProblemCode, extractProblemMessage } from '@/shared/api/client';
+import { apiClient, extractProblemCode, problemMessage } from '@/shared/api/client';
 import { uploadProductImage } from '@/shared/api/uploads';
 import { cn } from '@/shared/lib/cn';
 import {
@@ -64,7 +64,9 @@ const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
 function problemText(error: unknown, copy: Record<string, string>, fallback: string): string {
   const code = extractProblemCode(error);
   const known = code ? copy[code] : undefined;
-  return known ?? extractProblemMessage(error, fallback);
+  // D-C5-8: the fallback is the caller's localized `app.errorGeneric`, never the
+  // raw server detail/title that `extractProblemMessage` would return.
+  return known ?? fallback;
 }
 
 function categoryLabel(category: CategoryDto, lang: string): string {
@@ -1091,7 +1093,7 @@ function ProductPanel({
     },
     onError: (error) => {
       triggerHaptic('error');
-      setServerError(extractProblemMessage(error, t('app.errorGeneric')));
+      setServerError(problemMessage(error, t));
     },
   });
 
@@ -1372,7 +1374,7 @@ function ImagesPanel({
     },
     onError: (problem) => {
       triggerHaptic('error');
-      setError(extractProblemMessage(problem, t('app.errorGeneric')));
+      setError(problemMessage(problem, t));
     },
   });
 
@@ -1390,7 +1392,7 @@ function ImagesPanel({
       triggerHaptic('success');
       refresh();
     },
-    onError: (problem) => setError(extractProblemMessage(problem, t('app.errorGeneric'))),
+    onError: (problem) => setError(problemMessage(problem, t)),
   });
 
   const deleteMutation = useMutation({
@@ -1410,7 +1412,7 @@ function ImagesPanel({
       }
       refresh();
     },
-    onError: (problem) => setError(extractProblemMessage(problem, t('app.errorGeneric'))),
+    onError: (problem) => setError(problemMessage(problem, t)),
   });
 
   const altMutation = useMutation({
@@ -1433,7 +1435,7 @@ function ImagesPanel({
     },
     onError: (problem) => {
       triggerHaptic('error');
-      setError(extractProblemMessage(problem, t('app.errorGeneric')));
+      setError(problemMessage(problem, t));
     },
   });
 

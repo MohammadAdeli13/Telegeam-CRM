@@ -198,9 +198,17 @@ describe('MerchantOrdersPage (chunk-4 wave C4-B)', () => {
     expect(within(tablist).getByRole('tab', { name: 'تحویل شده ۸' })).toBeInTheDocument();
     expect(within(tablist).getByRole('tab', { name: 'لغو شده ۱' })).toBeInTheDocument();
 
-    // The single tabpanel carries the strip's own label (the tabs hold the state).
+    // The single tabpanel is labelled by its ACTIVE tab (D-C5-3): the tabs own the
+    // state, and every tab points at the one panel it controls.
+    for (const tab of tabs) {
+      expect(tab).toHaveAttribute('aria-controls', 'orders-status-panel');
+    }
+    expect(allTab).toHaveAttribute('id', 'orders-tab-all');
     const panel = screen.getByRole('tabpanel');
-    expect(panel).toHaveAttribute('aria-label', 'فیلتر وضعیت پردازش سفارش');
+    expect(panel).toHaveAttribute('id', 'orders-status-panel');
+    expect(panel).toHaveAttribute('aria-labelledby', 'orders-tab-all');
+    expect(panel).not.toHaveAttribute('aria-label');
+    expect(panel).toHaveAccessibleName('همه ۷');
   });
 
   it('drives the server query from tab selection and moves selection with RTL arrows', async () => {
@@ -220,7 +228,10 @@ describe('MerchantOrdersPage (chunk-4 wave C4-B)', () => {
     const pendingTab = within(tablist).getByRole('tab', { name: 'در انتظار تأیید ۳' });
     expect(pendingTab).toHaveAttribute('aria-selected', 'true');
     expect(pendingTab).toHaveAttribute('tabindex', '0');
-    expect(screen.getByRole('tabpanel', { name: 'فیلتر وضعیت پردازش سفارش' })).toBeInTheDocument();
+    // The panel follows the active tab: its id is the selected tab's id.
+    const statusPanel = screen.getByRole('tabpanel');
+    expect(statusPanel).toHaveAttribute('aria-labelledby', 'orders-tab-Pending');
+    expect(statusPanel).toHaveAccessibleName('در انتظار تأیید ۳');
     // The "All" tab keeps the unfiltered total while a status tab is active.
     expect(within(tablist).getByRole('tab', { name: 'همه ۷' })).toBeInTheDocument();
 
@@ -263,16 +274,15 @@ describe('MerchantOrdersPage (chunk-4 wave C4-B)', () => {
     expect(await screen.findByText('#۱۰۴۲')).toBeInTheDocument();
   });
 
-  it('puts the status and payment filters in snapping chip rows that scroll at 360 px', async () => {
+  it('puts the payment filter in a snapping chip row that scrolls at 360 px', async () => {
     const user = userEvent.setup();
     mockApi();
     renderPage();
     await screen.findByRole('button', { name: 'جزئیات' });
 
-    const statusGroup = screen.getByRole('group', { name: 'فیلتر وضعیت پردازش سفارش' });
-    expect(statusGroup).toHaveClass('snap-x', 'overflow-x-auto', 'no-scrollbar');
-    expect(statusGroup).toHaveAttribute('tabindex', '0');
-    expect(within(statusGroup).getAllByRole('radio')).toHaveLength(7);
+    // D-C5-1: the count-bearing tab strip is the ONLY status control; the old
+    // duplicate status chip row must not come back.
+    expect(screen.queryByRole('group', { name: 'فیلتر وضعیت پردازش سفارش' })).toBeNull();
 
     const paymentGroup = screen.getByRole('group', { name: 'فیلتر وضعیت پرداخت' });
     expect(paymentGroup).toHaveClass('snap-x', 'overflow-x-auto', 'no-scrollbar');
@@ -286,14 +296,6 @@ describe('MerchantOrdersPage (chunk-4 wave C4-B)', () => {
     expect(
       within(paymentGroup).getByRole('radio', { name: 'فیش ارسال‌شده (در انتظار بررسی)' }),
     ).toHaveAttribute('aria-checked', 'true');
-
-    // The fulfilment filter still drives the server query (unchanged query key).
-    await user.click(within(statusGroup).getByRole('radio', { name: 'تأیید شده' }));
-    await waitFor(() => {
-      expect(getMock).toHaveBeenCalledWith('/api/v1/merchant/orders', {
-        params: { query: { page: 1, pageSize: 20, status: 'Confirmed' } },
-      });
-    });
   });
 
   it('keeps fulfilment and payment status on two separately labelled row axes', async () => {

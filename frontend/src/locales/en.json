@@ -15,6 +15,14 @@
     "persian": "فارسی",
     "english": "English"
   },
+  "errors": {
+    "slug_taken": "That address is already in use.",
+    "concurrency_conflict": "This item was changed by another session. The list was refreshed.",
+    "insufficient_stock": "Not enough stock.",
+    "invalid_status_transition": "That status change is not allowed.",
+    "forbidden": "You do not have permission to do this.",
+    "tenant_isolation_violation": "You do not have access to this shop."
+  },
   "currencies": {
     "IRT": "Toman (IRT)",
     "IRR": "Iranian Rial (IRR)",
@@ -185,7 +193,7 @@
       "newCustomer": "New customer",
       "editCustomer": "Edit customer",
       "manageTags": "Manage tags",
-      "searchPlaceholder": "Search by name, username, or phone...",
+      "searchPlaceholder": "Search customers...",
       "empty": "No customers recorded in this shop yet.",
       "emptyHint": "Customers who place orders in your storefront are added automatically, or you can add one manually.",
       "telegramIdLabel": "Telegram ID",

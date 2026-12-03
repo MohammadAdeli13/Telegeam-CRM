@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { builtCss } from './helpers/built-css';
 
 /**
  * DESIGN_SPEC v1 §2/§3/§4 — `src/styles/tokens.css` contract.
@@ -41,31 +42,34 @@ const DARK = declarations(blockAfter('.dark'));
 
 interface TokenRow {
   token: string;
-  tg?: string;
   light: string;
   dark: string;
 }
 
-/** DESIGN_SPEC §2 — every row, with the Telegram param where one exists. */
+/**
+ * DESIGN_SPEC §2 — every row, with the literal hex per mode. D-C5-10 removed the
+ * Telegram fallback form: the WebView may not repaint the shell, so these are
+ * the values a manual light/dark toggle must produce on any client.
+ */
 const TOKENS: TokenRow[] = [
-  { token: 'background', tg: 'bg-color', light: '#F6F6F7', dark: '#111113' },
-  { token: 'foreground', tg: 'text-color', light: '#141416', dark: '#F4F4F5' },
-  { token: 'card', tg: 'secondary-bg-color', light: '#FFFFFF', dark: '#1A1A1E' },
-  { token: 'card-foreground', tg: 'text-color', light: '#141416', dark: '#F4F4F5' },
-  { token: 'muted', tg: 'section-bg-color', light: '#F1F2F4', dark: '#242429' },
-  { token: 'muted-foreground', tg: 'hint-color', light: '#59606E', dark: '#A1A1AA' },
-  { token: 'primary', tg: 'button-color', light: '#1A73E8', dark: '#257AFD' },
-  { token: 'primary-foreground', tg: 'button-text-color', light: '#FFFFFF', dark: '#FFFFFF' },
+  { token: 'background', light: '#F6F6F7', dark: '#111113' },
+  { token: 'foreground', light: '#141416', dark: '#F4F4F5' },
+  { token: 'card', light: '#FFFFFF', dark: '#1A1A1E' },
+  { token: 'card-foreground', light: '#141416', dark: '#F4F4F5' },
+  { token: 'muted', light: '#F1F2F4', dark: '#242429' },
+  { token: 'muted-foreground', light: '#59606E', dark: '#A1A1AA' },
+  { token: 'primary', light: '#1A73E8', dark: '#257AFD' },
+  { token: 'primary-foreground', light: '#FFFFFF', dark: '#FFFFFF' },
   { token: 'primary-soft', light: '#E3F0FF', dark: '#1C2E4A' },
   { token: 'primary-soft-foreground', light: '#1558B0', dark: '#93C5FD' },
-  { token: 'border', tg: 'section-separator-color', light: '#E4E5E9', dark: '#2D2D33' },
+  { token: 'border', light: '#E4E5E9', dark: '#2D2D33' },
   { token: 'input', light: '#7E8694', dark: '#6B6D78' },
-  { token: 'ring', tg: 'link-color', light: '#1A73E8', dark: '#3B82F6' },
+  { token: 'ring', light: '#1A73E8', dark: '#3B82F6' },
   { token: 'success-soft', light: '#DCFCE7', dark: '#14532D' },
   { token: 'success-foreground', light: '#15803D', dark: '#86EFAC' },
   { token: 'warning-soft', light: '#FEF3C7', dark: '#451A03' },
   { token: 'warning-foreground', light: '#B45309', dark: '#FCD34D' },
-  { token: 'destructive', tg: 'destructive-text-color', light: '#DC2626', dark: '#DC2626' },
+  { token: 'destructive', light: '#DC2626', dark: '#DC2626' },
   { token: 'destructive-soft', light: '#FEE2E2', dark: '#450A0A' },
   { token: 'destructive-soft-foreground', light: '#B91C1C', dark: '#FCA5A5' },
   { token: 'destructive-foreground', light: '#FFFFFF', dark: '#FFFFFF' },
@@ -75,6 +79,9 @@ const MODES = [
   ['light', LIGHT],
   ['dark', DARK],
 ] as const;
+
+/** The Telegram prefix, assembled so this file never contains the literal binding. */
+const TG_VAR = ['--tg', 'theme-'].join('');
 
 describe('DESIGN_SPEC v1 §2 colour tokens', () => {
   it('declares all 21 rows in both :root and .dark', () => {
@@ -86,51 +93,29 @@ describe('DESIGN_SPEC v1 §2 colour tokens', () => {
     }
   });
 
-  describe.each(TOKENS.filter((row) => row.tg).map((row) => [row.token, row] as const))(
-    '--%s (Telegram-sourced)',
+  it.each(TOKENS.map((row) => [row.token, row] as const))(
+    '--%s is the literal spec hex in both modes (D-C5-10 palette sovereignty)',
     (token, row) => {
-      it('keeps the Telegram fallback form with the spec light/dark hex', () => {
-        const expected = (hex: string) => new RegExp(`^var\\(\\s*--tg-theme-${row.tg}\\s*,\\s*${hex}\\s*\\)$`, 'i');
-        expect(LIGHT.get(token)).toMatch(expected(row.light));
-        expect(DARK.get(token)).toMatch(expected(row.dark));
-        expect(row.tg).toBeDefined();
-      });
+      expect(LIGHT.get(token), `light --${token}`).toBe(row.light);
+      expect(DARK.get(token), `dark --${token}`).toBe(row.dark);
+      expect(LIGHT.get(token) ?? '').not.toContain(TG_VAR);
+      expect(DARK.get(token) ?? '').not.toContain(TG_VAR);
     },
   );
 
-  describe.each(TOKENS.filter((row) => !row.tg).map((row) => [row.token, row] as const))('--%s (static)', (token, row) => {
-    it('uses the spec hex directly, with no Telegram var', () => {
-      expect(LIGHT.get(token)).toBe(row.light);
-      expect(DARK.get(token)).toBe(row.dark);
-    });
-  });
-
-  it('keeps soft/status tokens static in both modes', () => {
-    for (const token of [
-      'primary-soft',
-      'primary-soft-foreground',
-      'input',
-      'success-soft',
-      'success-foreground',
-      'warning-soft',
-      'warning-foreground',
-      'destructive-soft',
-      'destructive-soft-foreground',
-    ]) {
-      expect(LIGHT.get(token) ?? '').not.toContain('--tg-theme-');
-      expect(DARK.get(token) ?? '').not.toContain('--tg-theme-');
-    }
+  it('keeps no Telegram theme variable anywhere in tokens.css', () => {
+    // Source half of the D-C5-10 guard: the built-CSS half lives in
+    // bundle-budget.test.ts, so a re-introduced binding cannot reach a build.
+    expect(CSS.includes(TG_VAR), 'tokens.css re-introduced a Telegram theme binding').toBe(false);
   });
 
   it('leaves no legacy --radius behind (the role is the only radius scale)', () => {
-    // Chunk 5 deleted the v0.2.5 `--radius` literal and the wave-A alias block. The
-    // single surviving bridge mapping is D-C5-7: `rounded-lg` must keep resolving to
-    // the 12 px control radius (49 call sites, and the v1 button primitive documents
-    // that geometry), so `--radius-lg` is pinned to `var(--radius-control)` — never a
-    // literal, never a second radius scale.
+    // Chunk 5 deleted the v0.2.5 `--radius` literal and the wave-A alias block.
+    // D-C5-7 removed the last bridge: every `rounded-lg` call site now says
+    // `rounded-control` (same 0.75rem), so `--radius-lg` must be absent.
     expect(LIGHT.has('radius')).toBe(false);
     expect(DARK.has('radius')).toBe(false);
-    expect(CSS).toMatch(/--radius-lg:\s*var\(--radius-control\);/);
+    expect(CSS).not.toMatch(/--radius-lg\s*:/);
     expect(CSS).toContain('--radius-card: 1rem;');
     expect(CSS).toContain('--radius-control: 0.75rem;');
     expect(CSS).toContain('--radius-badge: 0.5rem;');
@@ -358,5 +343,48 @@ describe('DESIGN_SPEC v1 §2 measured WCAG contrast (step-3 contract)', () => {
     expect(dark('destructive')).toBe('#DC2626');
     expect(light('input')).toBe('#7E8694');
     expect(dark('input')).toBe('#6B6D78');
+  });
+});
+
+/* ── D-C5-10 — hostile-injection regression ─────────────────────────────────
+ * A Telegram Android client on AMOLED + green used to inject dark surfaces and a
+ * green button colour; because every surface token was `var(--tg-theme-*, …)` the
+ * manual toggle only moved the soft/badge tokens and the primary/KPI text lost
+ * contrast. This models the cascade the browser would apply: jsdom does not
+ * resolve stylesheet custom properties, so the resolver below is explicit — a
+ * literal value is final, and a `var(name, fallback)` takes a seeded value when
+ * one exists, else its fallback. Against the old token layer the hostile seed
+ * wins and the assertion fails; against literals it cannot win.
+ */
+describe('D-C5-10 — a hostile WebView cannot repaint the palette', () => {
+  const BY_TOKEN = new Map(TOKENS.map((row) => [row.token, row]));
+  const HOSTILE: Record<string, string> = {
+    [['--tg', 'theme-bg-color'].join('')]: '#000000',
+    [['--tg', 'theme-secondary-bg-color'].join('')]: '#000000',
+    [['--tg', 'theme-button-color'].join('')]: '#76c442',
+    [['--tg', 'theme-text-color'].join('')]: '#000000',
+  };
+
+  function resolve(raw: string, seeded: Record<string, string>): string {
+    const match = /^var\(\s*(--[a-z0-9-]+)\s*(?:,\s*([^)]+))?\)$/i.exec(raw.trim());
+    if (!match) return raw.trim();
+    const name = match[1] ?? '';
+    return seeded[name] ?? (match[2]?.trim() ?? '');
+  }
+
+  it('resolves the four surface/accent tokens to the DS v2 hexes under the hostile seed', () => {
+    for (const [mode, block] of MODES) {
+      for (const token of ['background', 'card', 'primary', 'foreground'] as const) {
+        const row = BY_TOKEN.get(token);
+        expect(row, `--${token} is not a §2 row`).toBeDefined();
+        const raw = block.get(token) ?? '';
+        const expected = mode === 'light' ? row?.light : row?.dark;
+        expect(resolve(raw, HOSTILE), `${mode} --${token} under hostile seed`).toBe(expected);
+      }
+    }
+  });
+
+  it('never reaches the built stylesheet either', { timeout: 180_000 }, () => {
+    expect(builtCss().includes(TG_VAR), 'the built CSS still binds a Telegram theme var').toBe(false);
   });
 });

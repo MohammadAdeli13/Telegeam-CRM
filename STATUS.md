@@ -2360,3 +2360,36 @@ its successors. Measured on the committed tree: entry 123,864 / total 291,198 / 
 account-security surface), D-C5-5 (`shared/ui` wrapper deletion), D-C5-6 (draw.io close-out diagram), D-C5-7
 (`--radius-lg` 0-byte remnant), D-C5-8 (pre-existing raw server detail in error copy), D-C5-9 (five tint
 substitutions).
+
+## 2026-12-03T03:19:00Z — `default` — Post-chunk-5 polish pass on `feat/ui-polish-radius-errors` (Gate 4 green, PR pending)
+
+**Branch:** `feat/ui-polish-radius-errors` cut from `main` @ `fa44cb6` (PR #23 merge). Owner-initiated pass, Gate 1
+written directly by `default` (`docs/requests/chunk6-ui-polish-radius-errors.md`) — no `architect` run.
+
+**Delivered:** D-C5-1 (duplicate status chip row deleted), D-C5-2 (EN bottom-nav label no longer ellipsizes at 375 px;
+probe 71 == 71, 1 line), D-C5-3 (tab `id` + `aria-controls`, panel `aria-labelledby`), D-C5-7 (49 `rounded-lg` →
+`rounded-control` in 12 files, `--radius-lg` mapping + comment deleted, zero pixel drift), D-C5-8
+(`problemMessage()` allow-list + `errors.*` in both locales, nine call sites; raw `detail` never rendered),
+**D-C5-10 palette sovereignty** (11 `var(--tg-theme-*, …)` bindings → literal DESIGN_SPEC v2 hexes,
+`themeParams.bindCssVars()` removed, `syncTelegramChromeColors` reads `--card`/`--background` with DS fallbacks),
+D-C5-11 (merchant header matches the storefront rhythm: header 57 px, brand link top 6 / h 44 on both routes).
+
+**Gate 4 (measured on the committed tree, one chained command):** `typecheck` ✅ · `lint` ✅ · `tokens:check`
+`0 error(s), 0 warning(s)` ✅ · `test` **52 files / 580 tests** ✅ · `build` ✅ · `bundle:check` entry **124,422** /
+total **291,654 of 291,840 (186 B)** / CSS **8,575 of 8,704 (129 B)** ✅. Baseline `fa44cb6`: 123,864 / 291,198 /
+8,645 ⇒ +558 / +456 / −70 B.
+
+**Audit (built app, `preview` :4173, 03:16–03:18Z):** `/merchant/orders`, `/merchant/customers`,
+`/merchant/products`, `/s/noor-gallery/cart` — 16/16 mode runs PASS, `unmatchedApi: []`, `precondition`
+`visible ≥ min`, plus 16/16 hostile runs (`--hostile-tg-theme` seeds `#000000` bg/card + `#76c442` button; resolved
+tokens stay DS v2 and the screenshots are byte-identical). Gate proven non-vacuous: a planted `--tg-theme-*` binding
+fails the source test **and** the browser `theme-tokens` check; a planted `--radius-lg` fails all three radius tests.
+
+**`qasec` (non-redundant review): 0 BLOCKING.** M-1 (short-hex rejected by `HEX_COLOR`) and L-1 (clipped EN
+customers placeholder) were fixed in this pass; M-2 (headroom effectively spent — any further `errors.*`/copy
+addition needs a compensating deletion) recorded; L-2 (**19 `rounded-xl` + 10 `rounded-2xl` remain — the next radius
+pass**, numerically identical to the role tokens), L-3 (three `slug_taken` strings) and L-4 (`manualOverride` not
+persisted across reloads — touches the storage write policy, owner decision) recorded as known items.
+
+**Open at the time of this entry:** owner visual approval, then `devops` commit + PR. D-C5-5 and D-C5-6 stay
+deferred; `DESIGN_SPEC.md` §7 ceilings unchanged.
