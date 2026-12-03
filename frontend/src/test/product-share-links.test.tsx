@@ -176,19 +176,22 @@ describe('merchant product native share/copy links (ADR-0003 §3.2)', () => {
     expect(screen.queryByRole('button', { name: 'Share product' })).toBeNull();
   });
 
-  it('renders the native Mini App link as the onboarding shop address preview', async () => {
+  it('never renders a shop-address preview on the onboarding form', async () => {
     const user = userEvent.setup();
     renderRoute(<OnboardingPage />);
 
-    const slugInput = screen.getByLabelText('Shop web address');
-    await user.type(slugInput, SHOP_SLUG);
+    await user.type(screen.getByLabelText('Shop web address'), SHOP_SLUG);
 
+    // Wave 1 item 7: the owner removed the raw link preview and its hint — the
+    // merchant dashboard's shop-link card is now the single place a shop address
+    // is offered. This test pins that removal so the block is not restored.
     expect(
-      screen.getByText(`${TMA_BOT_SHOP_URL}?startapp=shop_${SHOP_SLUG}`, { selector: 'p' }),
-    ).toBeInTheDocument();
+      screen.queryByText(`${TMA_BOT_SHOP_URL}?startapp=shop_${SHOP_SLUG}`),
+    ).toBeNull();
     expect(
-      screen.getByText(/This link opens your shop inside Telegram/),
-    ).toBeInTheDocument();
+      screen.queryByText(/This link opens your shop inside Telegram/),
+    ).toBeNull();
+    // …and the form still never fabricates a relative storefront path or an origin URL.
     expect(document.body.innerHTML).not.toContain(`/s/${SHOP_SLUG}`);
     expect(document.body.innerHTML).not.toContain('window.location.origin');
   });

@@ -1,5 +1,14 @@
 import { useQuery } from '@tanstack/react-query';
-import { Menu, PackageSearch, Search, ShoppingBag, ShoppingCart, Store, X } from 'lucide-react';
+import {
+  ArrowLeft,
+  Menu,
+  PackageSearch,
+  Search,
+  ShoppingBag,
+  ShoppingCart,
+  Store,
+  X,
+} from 'lucide-react';
 import { useEffect, useState, type FormEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
@@ -11,6 +20,7 @@ import {
   useParams,
   useSearchParams,
 } from 'react-router';
+import { useAuth } from '@/features/auth/auth-context';
 import { apiClient } from '@/shared/api/client';
 import { cn } from '@/shared/lib/cn';
 import { formatNumber } from '@/shared/lib/format';
@@ -58,6 +68,7 @@ function StorefrontShell({ shopSlug }: { shopSlug: string }) {
   const { t, i18n } = useTranslation();
   const location = useLocation();
   const navigate = useNavigate();
+  const { session } = useAuth();
   const { totalCount } = useStorefrontCart();
   const lang = normalizeLanguage(i18n.language);
 
@@ -105,6 +116,20 @@ function StorefrontShell({ shopSlug }: { shopSlug: string }) {
   const isProductDetail = location.pathname.includes(`/s/${shopSlug}/products/`);
   const isCart = location.pathname === `/s/${shopSlug}/cart`;
   const showBack = isOrderDetail || isProductDetail || isCart;
+
+  /**
+   * Owner/admin return path (wave 1, item 6). The role gate reads the session's
+   * tenant list — the same list the merchant panel trusts — and never storage:
+   * a customer, or an owner viewing *another* shop's storefront, gets nothing
+   * rendered (not an empty bar, not a disabled control).
+   */
+  const canReturnToShopPanel = Boolean(
+    session?.tenants.some(
+      (tenant) =>
+        tenant.slug === shopSlug &&
+        (tenant.role === 'MerchantOwner' || tenant.role === 'MerchantStaff'),
+    ),
+  );
 
   useEffect(() => {
     const target = isOrderDetail ? `/s/${shopSlug}/orders` : `/s/${shopSlug}`;
@@ -299,6 +324,23 @@ function StorefrontShell({ shopSlug }: { shopSlug: string }) {
           )}
         </div>
       </header>
+
+      {canReturnToShopPanel ? (
+        <div className="border-b border-border bg-muted" data-testid="storefront-panel-return">
+          <div className="mx-auto w-full max-w-md px-4 py-2 lg:max-w-3xl">
+            <Button asChild variant="outline" className="w-full justify-start">
+              <Link to="/merchant">
+                <ArrowLeft
+                  className="size-4 shrink-0 rtl:rotate-180"
+                  strokeWidth={1.75}
+                  aria-hidden="true"
+                />
+                <span className="min-w-0 truncate">{t('storefront.backToShopPanel')}</span>
+              </Link>
+            </Button>
+          </div>
+        </div>
+      ) : null}
 
       <main
         id="main-content"

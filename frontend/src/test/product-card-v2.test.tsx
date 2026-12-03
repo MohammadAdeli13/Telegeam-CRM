@@ -235,6 +235,20 @@ describe('ProductCardV2 layering contract', () => {
     expect(zIndexOf(link)).toBeGreaterThan(zIndexOf(media));
   });
 
+  // DESIGN_SPEC §6.8 wave-1 amendment: the tall 4/5 tile wasted the mobile viewport and
+  // `object-cover` cropped logo-shaped artwork, so the media is a 4/3 mat with the image
+  // contained inside it.
+  it('keeps the media tile at a 4/3 mat and contains the image instead of cropping it', () => {
+    const { img, media } = renderLayeringCard();
+
+    expect(classTokens(media)).toContain('aspect-[4/3]');
+    expect(classTokens(media)).not.toContain('aspect-[4/5]');
+    expect(classTokens(media)).toContain('bg-muted');
+
+    expect(classTokens(img)).toContain('object-contain');
+    expect(classTokens(img)).not.toContain('object-cover');
+  });
+
   it('removes the media wrapper and the image from hit-testing so they can never intercept', () => {
     const { img, media } = renderLayeringCard();
 

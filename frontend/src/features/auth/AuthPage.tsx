@@ -47,6 +47,8 @@ export function AuthPage() {
 
   const dir = getDirection(normalizeLanguage(i18n.language));
   const DirectionalArrow = dir === 'rtl' ? ArrowLeft : ArrowRight;
+  // "Back" points toward the start line: right in RTL, left in LTR.
+  const BackIcon = dir === 'rtl' ? ArrowRight : ArrowLeft;
   // Defect (c): the stored value is a code, so this re-translates on every render.
   const errorText = authError ? t(`auth.errors.${authError.code}`) : null;
 
@@ -151,87 +153,93 @@ export function AuthPage() {
                   </p>
                 </div>
                 {session.activeTenant ? (
-                  <Button asChild variant="ghost" size="sm" className="shrink-0">
-                    <Link to="/merchant">{t('auth.backToDashboard')}</Link>
+                  <Button asChild variant="outline" size="sm" className="shrink-0 gap-1.5">
+                    <Link to="/merchant">
+                      <BackIcon
+                        className="size-4 text-muted-foreground"
+                        strokeWidth={1.75}
+                        aria-hidden="true"
+                      />
+                      <span>{t('auth.backToDashboard')}</span>
+                    </Link>
                   </Button>
                 ) : null}
               </CardHeader>
 
-              {session.tenants.length > 0 ? (
-                <ul className="flex flex-col gap-2">
-                  {session.tenants.map((shop) => {
-                    const isActive = session.activeTenant?.id === shop.id;
-                    const roleLabel = t(`roles.${shop.role}`, { defaultValue: shop.role });
-                    return (
-                      <li key={shop.id}>
-                        <button
-                          type="button"
-                          disabled={busyShopId === shop.id}
-                          onClick={() => void handleSelectShop(shop.id)}
-                          className={cn(
-                            'flex min-h-14 w-full cursor-pointer items-center justify-between gap-3 rounded-control border border-border bg-background px-3.5 py-2.5 text-start',
-                            'transition-colors duration-150 hover:bg-muted active:scale-[0.99] motion-reduce:transition-none',
-                            'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-card',
-                            'disabled:pointer-events-none disabled:opacity-50',
-                          )}
-                        >
-                          <span className="flex min-w-0 items-center gap-3">
-                            <span className="flex size-10 shrink-0 items-center justify-center overflow-hidden rounded-badge bg-muted text-muted-foreground">
-                              {shop.logoUrl ? (
-                                <img src={shop.logoUrl} alt="" className="size-full object-cover" />
-                              ) : (
-                                <Store className="size-4" strokeWidth={1.75} aria-hidden="true" />
-                              )}
-                            </span>
-                            <span className="min-w-0">
-                              <span className="flex items-center gap-1.5">
-                                <span className="truncate text-card-title text-foreground">
-                                  {shop.name}
+              <div className="flex flex-col gap-4 px-4 pb-4">
+                {session.tenants.length > 0 ? (
+                  <ul className="flex flex-col gap-2">
+                    {session.tenants.map((shop) => {
+                      const isActive = session.activeTenant?.id === shop.id;
+                      const roleLabel = t(`roles.${shop.role}`, { defaultValue: shop.role });
+                      return (
+                        <li key={shop.id}>
+                          <button
+                            type="button"
+                            disabled={busyShopId === shop.id}
+                            onClick={() => void handleSelectShop(shop.id)}
+                            className={cn(
+                              'flex min-h-14 w-full cursor-pointer items-center justify-between gap-3 rounded-control border border-border bg-background px-3.5 py-2.5 text-start',
+                              'transition-colors duration-150 hover:bg-muted active:scale-[0.99] motion-reduce:transition-none',
+                              'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-card',
+                              'disabled:pointer-events-none disabled:opacity-50',
+                            )}
+                          >
+                            <span className="flex min-w-0 items-center gap-3">
+                              <span className="flex size-10 shrink-0 items-center justify-center overflow-hidden rounded-badge bg-muted text-muted-foreground">
+                                {shop.logoUrl ? (
+                                  <img src={shop.logoUrl} alt="" className="size-full object-cover" />
+                                ) : (
+                                  <Store className="size-4" strokeWidth={1.75} aria-hidden="true" />
+                                )}
+                              </span>
+                              <span className="min-w-0">
+                                <span className="flex items-center gap-1.5">
+                                  <span className="truncate text-card-title text-foreground">
+                                    {shop.name}
+                                  </span>
+                                  {isActive ? (
+                                    <Badge variant="success">{t('auth.activeBadge')}</Badge>
+                                  ) : null}
                                 </span>
-                                {isActive ? (
-                                  <Badge variant="success">{t('auth.activeBadge')}</Badge>
-                                ) : null}
-                              </span>
-                              <span
-                                className="block truncate text-caption text-muted-foreground"
-                                dir="ltr"
-                              >
-                                {shop.slug}
+                                <span className="block truncate text-start text-caption text-muted-foreground">
+                                  <bdi dir="ltr">{shop.slug}</bdi>
+                                </span>
                               </span>
                             </span>
-                          </span>
-                          <span className="flex shrink-0 items-center gap-2">
-                            <Badge variant="outline">{roleLabel}</Badge>
-                            <DirectionalArrow
-                              className="size-4 text-muted-foreground"
-                              strokeWidth={1.75}
-                              aria-hidden="true"
-                            />
-                          </span>
-                        </button>
-                      </li>
-                    );
-                  })}
-                </ul>
-              ) : (
-                <EmptyState
-                  embedded
-                  title=""
-                  description={t('auth.emptyShops')}
-                  icon={<Store className="size-6" strokeWidth={1.75} aria-hidden="true" />}
-                />
-              )}
+                            <span className="flex shrink-0 items-center gap-2">
+                              <Badge variant="outline">{roleLabel}</Badge>
+                              <DirectionalArrow
+                                className="size-4 text-muted-foreground"
+                                strokeWidth={1.75}
+                                aria-hidden="true"
+                              />
+                            </span>
+                          </button>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                ) : (
+                  <EmptyState
+                    embedded
+                    title=""
+                    description={t('auth.emptyShops')}
+                    icon={<Store className="size-6" strokeWidth={1.75} aria-hidden="true" />}
+                  />
+                )}
 
-              <Button
-                asChild
-                variant={session.tenants.length > 0 ? 'outline' : 'default'}
-                className="mt-4 w-full"
-              >
-                <Link to="/onboarding">
-                  <PlusCircle className="size-4" strokeWidth={1.75} aria-hidden="true" />
-                  {t('auth.createNewShop')}
-                </Link>
-              </Button>
+                <Button
+                  asChild
+                  variant={session.tenants.length > 0 ? 'outline' : 'default'}
+                  className="w-full"
+                >
+                  <Link to="/onboarding">
+                    <PlusCircle className="size-4" strokeWidth={1.75} aria-hidden="true" />
+                    {t('auth.createNewShop')}
+                  </Link>
+                </Button>
+              </div>
             </Card>
           </section>
         ) : null}

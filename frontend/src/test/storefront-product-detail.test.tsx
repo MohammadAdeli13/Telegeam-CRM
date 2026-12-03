@@ -1,4 +1,4 @@
-import { render, screen, within } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Outlet, Route, Routes } from 'react-router';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -80,6 +80,23 @@ function LayoutStub() {
   return <Outlet context={shop} />;
 }
 
+/**
+ * jsdom ships no `PointerEvent` constructor, so `fireEvent.pointerDown` would drop the
+ * coordinates and every gesture would read as (0,0). React's synthetic pointer handlers
+ * only need the event type + `clientX/clientY`, so a `MouseEvent` of the same type drives
+ * them faithfully.
+ */
+function swipe(element: Element, from: { x: number; y: number }, to: { x: number; y: number }) {
+  fireEvent(
+    element,
+    new MouseEvent('pointerdown', { bubbles: true, clientX: from.x, clientY: from.y }),
+  );
+  fireEvent(
+    element,
+    new MouseEvent('pointerup', { bubbles: true, clientX: to.x, clientY: to.y }),
+  );
+}
+
 function renderProductDetail(path = `/s/demo-shop/products/${product.id}`) {
   return render(
     <AppProviders telegram={browserTelegramEnv}>
@@ -98,7 +115,7 @@ function renderProductDetail(path = `/s/demo-shop/products/${product.id}`) {
 
 describe('StorefrontProductDetailPage (v0.2.5 Wave 2B)', () => {
   beforeEach(() => {
-    setAppLanguage('fa');
+    setAppLanguage('fa', { explicit: false });
     getMock.mockReset();
     getMock.mockImplementation(
       async () =>
@@ -109,21 +126,50 @@ describe('StorefrontProductDetailPage (v0.2.5 Wave 2B)', () => {
     );
   });
 
-  it('renders one gallery slide per product image, in the snapped scroll track', async () => {
+  it('caps the gallery height, contains the image and keeps the vertical pan with the page', async () => {
     renderProductDetail();
 
     await screen.findByRole('heading', { level: 1, name: 'قهوه اسپرسو' });
 
     const track = screen.getByRole('group', { name: 'گالری تصاویر محصول' });
-    const slides = within(track).getAllByRole('button', { name: /بزرگنمایی تصویر/ });
-    expect(slides).toHaveLength(product.images.length);
-    expect(track.className).toContain('snap-x');
-    expect(slides[0]).toHaveAttribute('aria-label', 'بزرگنمایی تصویر ۱');
+    // Wave 1 item 5: a capped gallery (260 px) so title + price + description head fit a
+    // 390x844 viewport, and the neutral mat contains the whole image instead of cropping it.
+    expect(track).toHaveClass('h-[260px]');
+    expect(track).toHaveClass('touch-pan-y');
+    // The vertical axis belongs to the page: nothing may claim pan-x / touch-none.
+    expect(track.className).not.toContain('touch-pan-x');
+    expect(track.className).not.toContain('touch-none');
+    expect(track.className).not.toContain('overflow-x-auto');
+
+    const slide = within(track).getByRole('button', { name: 'بزرگنمایی تصویر ۱' });
+    expect(slide).toHaveAttribute('data-testid', 'product-gallery-slide');
+    expect(within(track).getByRole('img').className).toContain('object-contain');
+    expect(within(track).getByRole('img').className).not.toContain('object-cover');
+
+    // One image is on screen at a time; the counter says how many the product has.
+    expect(within(track).getAllByRole('button', { name: /بزرگنمایی تصویر/ })).toHaveLength(1);
     expect(screen.getByText('۱ / ۲')).toBeInTheDocument();
 
     // Price and the sticky-bar total both come from `formatMoney`.
     const bar = screen.getByRole('group', { name: 'عملیات' });
     expect(within(bar).getByText(formatMoney(product.price, shop.currency, 'fa'))).toBeInTheDocument();
+  });
+
+  it('switches slides on a horizontal swipe but ignores a vertical gesture', async () => {
+    renderProductDetail();
+
+    const track = await screen.findByRole('group', { name: 'گالری تصاویر محصول' });
+
+    // A vertical (scroll) gesture must never change the slide.
+    swipe(track, { x: 100, y: 100 }, { x: 118, y: 260 });
+    expect(screen.getByText('۱ / ۲')).toBeInTheDocument();
+
+    // In RTL the next image is the one reached by swiping toward larger x.
+    swipe(track, { x: 100, y: 200 }, { x: 170, y: 206 });
+    expect(screen.getByText('۲ / ۲')).toBeInTheDocument();
+    expect(
+      within(track).getByRole('button', { name: 'بزرگنمایی تصویر ۲' }),
+    ).toBeInTheDocument();
   });
 
   it('opens the LightboxImage on tap with the live counter', async () => {
@@ -132,12 +178,14 @@ describe('StorefrontProductDetailPage (v0.2.5 Wave 2B)', () => {
 
     const track = await screen.findByRole('group', { name: 'گالری تصاویر محصول' });
     await user.click(
-      within(track).getByRole('button', { name: 'بزرگنمایی تصویر ۲' }),
+      within(track).getByRole('button', { name: 'بزرگنمایی تصویر ۱' }),
     );
 
     const dialog = screen.getByRole('dialog', { name: 'قهوه اسپرسو' });
     expect(dialog).toHaveAttribute('aria-modal', 'true');
-    expect(screen.getByText('2 / 2', { selector: '[aria-live="polite"]' })).toBeInTheDocument();
+    // Close control stays the shared `common.close` copy.
+    expect(within(dialog).getByRole('button', { name: 'بستن' })).toBeInTheDocument();
+    expect(screen.getByText('1 / 2', { selector: '[aria-live="polite"]' })).toBeInTheDocument();
 
     // The sticky primary action hides while the overlay owns the screen (ADR §3.4 O-9).
     expect(screen.queryByRole('button', { name: /افزودن به سبد/ })).toBeNull();

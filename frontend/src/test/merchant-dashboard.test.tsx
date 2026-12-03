@@ -380,6 +380,23 @@ describe('MerchantDashboardPage (v0.2.5 Wave 3B)', () => {
     }
   });
 
+  it('flips the KPI chevron with the text direction', async () => {
+    mockApi();
+    const { unmount } = renderDashboard();
+
+    const faTile = await screen.findByRole('link', { name: /کل سفارش‌ها/ });
+    expect(faTile.querySelector('svg.lucide-chevron-left')).not.toBeNull();
+    expect(faTile.querySelector('svg.lucide-chevron-right')).toBeNull();
+
+    unmount();
+    setAppLanguage('en', { explicit: false });
+    renderDashboard();
+
+    const enTile = await screen.findByRole('link', { name: /Total orders/ });
+    expect(enTile.querySelector('svg.lucide-chevron-right')).not.toBeNull();
+    expect(enTile.querySelector('svg.lucide-chevron-left')).toBeNull();
+  });
+
   it('keeps tabular-nums on every figure/money/date line and spends text-primary on tier-1 only', async () => {
     mockApi();
     renderDashboard();
@@ -395,9 +412,11 @@ describe('MerchantDashboardPage (v0.2.5 Wave 3B)', () => {
 
     // Row money is shell-neutral: tabular-nums, never text-primary. Await the
     // recent-orders block first — the KPI link exists before the lists resolve.
+    // Every row on the page carries its own isolated money element: 4 urgent
+    // rows (receipt + new) and 3 recent orders.
     const money = formatMoney(900_000, 'IRT', 'fa');
     const amounts = await screen.findAllByText(money);
-    expect(amounts).toHaveLength(3);
+    expect(amounts).toHaveLength(7);
     for (const amount of amounts) {
       expect(amount.className).toContain('tabular-nums');
       expect(amount.className).not.toContain('text-primary');

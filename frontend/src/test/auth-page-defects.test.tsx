@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AppProviders } from '@/app/providers';
 import { AuthPage } from '@/features/auth/AuthPage';
 import { OnboardingPage } from '@/features/auth/OnboardingPage';
-import { clearSession } from '@/shared/api/session';
+import { clearSession, setSession, type StoredSession } from '@/shared/api/session';
 import '@/shared/lib/i18n';
 import i18n, { setAppLanguage } from '@/shared/lib/i18n';
 
@@ -191,5 +191,74 @@ describe('/onboarding — server errors are localized, detail is diagnostic', ()
     expect(alert).toHaveTextContent('این نشانی قبلاً استفاده شده است.');
     expect(alert.textContent).not.toContain('already exists');
     expect(alert).toHaveAttribute('data-error-detail', 'slug already exists');
+  });
+});
+
+/**
+ * Wave 1 item 7 — the shop picker card. The rows and the create button used to sit
+ * flush against the card edges, the slug was a centred `dir="ltr"` block, and the
+ * dashboard link was bare text. These are DOM-level facts, not pixel geometry
+ * (the 4-mode `ui:audit` on the `shell-auth-select-shop` fixture owns the box).
+ */
+const pickerTenant = {
+  id: '22222222-2222-4222-8222-222222222222',
+  slug: 'noor-gallery',
+  name: 'نور گالری',
+  role: 'MerchantOwner',
+  defaultLanguage: 'fa',
+  currency: 'IRT',
+  logoUrl: null,
+  defaultProductImageUrl: null,
+  miniAppUrl: 'https://t.me/Tlgrm_CRM_bot/SHOP?startapp=shop_noor-gallery',
+};
+
+const pickerSession: StoredSession = {
+  accessToken: 'header.payload.signature-for-tests',
+  expiresAt: '2099-01-01T00:00:00Z',
+  user: {
+    id: '00000000-0000-0000-0000-000000000001',
+    telegramUserId: 1001,
+    username: 'noor',
+    firstName: 'Noor',
+    lastName: null,
+    languageCode: 'fa',
+  },
+  tenants: [pickerTenant],
+  activeTenant: pickerTenant,
+};
+
+describe('/auth — shop picker (Wave 1 item 7)', () => {
+  it('aligns the slug at the card start and gives the dashboard link a button affordance', async () => {
+    setSession(pickerSession);
+
+    render(
+      <AppProviders telegram={telegramOutside}>
+        <MemoryRouter>
+          <AuthPage />
+        </MemoryRouter>
+      </AppProviders>,
+    );
+
+    // The slug keeps LTR characters but is aligned at the card's start edge.
+    const slug = await screen.findByText('noor-gallery');
+    expect(slug.tagName).toBe('BDI');
+    expect(slug).toHaveAttribute('dir', 'ltr');
+    const slugBlock = slug.parentElement;
+    expect(slugBlock).not.toBeNull();
+    expect(slugBlock).toHaveClass('block');
+    expect(slugBlock).toHaveClass('text-start');
+
+    // The list and the create button live in a horizontally padded container.
+    const list = slug.closest('ul');
+    expect(list).not.toBeNull();
+    expect(list?.parentElement?.className).toContain('px-4');
+
+    // `بازگشت به داشبورد` is a bordered control with a direction-aware arrow.
+    const backLink = screen.getByRole('link', { name: 'بازگشت به داشبورد' });
+    expect(backLink.className).toContain('border');
+    const backIcon = backLink.querySelector('svg');
+    expect(backIcon).not.toBeNull();
+    // RTL: "back" points toward the start line, so the arrow faces right.
+    expect(backIcon).toHaveClass('lucide-arrow-right');
   });
 });

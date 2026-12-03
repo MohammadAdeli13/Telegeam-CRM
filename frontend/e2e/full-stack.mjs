@@ -271,9 +271,44 @@ async function run() {
     );
     console.log('[E2E] 3/7 Storefront mobile RTL/LTR, image render & overflow checks passed.');
 
+    // Wave 1 / item 1 — the manual language choice must survive a WebView restart. `localStorage`
+    // is the only store, and the reload is the closest e2e proxy for "close and reopen".
+    await customerPage.reload({ waitUntil: 'networkidle' });
+    await customerPage.getByText('Espresso Roast').waitFor({ timeout: 15000 });
+    const persistedChoice = await customerPage.evaluate(() => ({
+      dir: document.documentElement.dir,
+      lang: document.documentElement.lang,
+      keys: Object.keys(window.localStorage),
+    }));
+    assert.equal(persistedChoice.dir, 'ltr', 'An explicit English choice must survive a reload');
+    assert.equal(persistedChoice.lang, 'en', 'An explicit English choice must survive a reload');
+    assert.deepEqual(
+      persistedChoice.keys,
+      ['telegram-crm:lang'],
+      `Only the language key may be persisted, got [${persistedChoice.keys.join(', ')}]`,
+    );
+    console.log('[E2E] 3b/7 Language choice persisted across a reload.');
+
     // Open product detail, add to cart, validate cart, and place order
     await customerPage.getByRole('link', { name: 'Espresso Roast' }).first().click();
     await customerPage.getByRole('button', { name: 'Add to cart' }).waitFor({ timeout: 10000 });
+
+    // Wave 1 / item 5 — the product image opens the full-screen viewer, which owns a visible
+    // close control, and closing it must not navigate away from the product page.
+    await customerPage.getByRole('button', { name: /Enlarge image 1/ }).first().click();
+    const lightbox = customerPage.getByRole('dialog');
+    await lightbox.waitFor({ state: 'visible', timeout: 5000 });
+    const lightboxClose = lightbox.getByRole('button', { name: 'Close' }).first();
+    assert.equal(await lightboxClose.isVisible(), true, 'The lightbox must expose a visible close control');
+    await lightboxClose.click();
+    await lightbox.waitFor({ state: 'detached', timeout: 5000 });
+    assert.match(
+      new URL(customerPage.url()).pathname,
+      new RegExp(`^/s/${shopSlug}/products/`),
+      'Closing the lightbox must not navigate away from the product page',
+    );
+    console.log('[E2E] 3c/7 Product lightbox opened and closed.');
+
     await customerPage.getByRole('button', { name: 'Add to cart' }).click();
     await customerPage.getByRole('link', { name: 'View cart' }).click();
 
@@ -387,8 +422,20 @@ async function run() {
       true,
       'The auto-confirm transition must explain the reason',
     );
-    const customerLocalStorage = await customerPage.evaluate(() => window.localStorage.length);
-    assert.equal(customerLocalStorage, 0, 'localStorage must stay empty after checkout');
+    // Wave 1 / item 1 — the only key the app may persist is the customer's own explicit
+    // language choice (`telegram-crm:lang`, written by the toggle at step 3). The mount itself
+    // still writes nothing: that is asserted before any interaction at step 3 and on /merchant
+    // below (no toggle there ⇒ still an empty store).
+    const customerStorage = await customerPage.evaluate(() => ({
+      keys: Object.keys(window.localStorage),
+      lang: window.localStorage.getItem('telegram-crm:lang'),
+    }));
+    assert.deepEqual(
+      customerStorage.keys,
+      ['telegram-crm:lang'],
+      `Only the explicit language choice may persist, got [${customerStorage.keys.join(', ')}]`,
+    );
+    assert.equal(customerStorage.lang, 'en', 'The explicit English choice must stay persisted');
     console.log('[E2E] 4/7 Customer cart validation & idempotent order placement passed.');
 
     await customerContext.close();

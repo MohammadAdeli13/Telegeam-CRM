@@ -84,7 +84,7 @@ function disclosure(name = 'تنظیمات پیشرفته') {
 
 describe('ADR-0004 §3.8 disclosure on the onboarding form', () => {
   beforeEach(() => {
-    setAppLanguage('fa');
+    setAppLanguage('fa', { explicit: false });
     postMock.mockClear();
   });
 
@@ -150,7 +150,7 @@ describe('ADR-0004 §3.8 disclosure on the onboarding form', () => {
 
 describe('ADR-0004 §3.8 disclosure on the auth page', () => {
   beforeEach(() => {
-    setAppLanguage('fa');
+    setAppLanguage('fa', { explicit: false });
   });
 
   afterEach(() => {

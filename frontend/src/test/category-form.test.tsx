@@ -147,7 +147,7 @@ function capturedBody(call: unknown): Record<string, unknown> {
 
 describe('category dialog without a visible slug (UX-02)', () => {
   beforeEach(() => {
-    setAppLanguage('en');
+    setAppLanguage('en', { explicit: false });
     mockRoutes['/api/v1/merchant/categories'] = {
       items: [category],
       page: 1,
@@ -202,7 +202,7 @@ describe('category dialog without a visible slug (UX-02)', () => {
   });
 
   it('keeps the dialog open with the S-6 copy after three slug_taken answers', async () => {
-    setAppLanguage('fa');
+    setAppLanguage('fa', { explicit: false });
     const user = userEvent.setup();
     postMock.mockReset();
     postMock.mockResolvedValue({
@@ -263,7 +263,7 @@ describe('category dialog without a visible slug (UX-02)', () => {
   });
 
   it('collapses name (en) and sort order into «تنظیمات پیشرفته» and submits them', async () => {
-    setAppLanguage('fa');
+    setAppLanguage('fa', { explicit: false });
     const user = userEvent.setup();
     renderProducts();
     await user.click(await screen.findByRole('button', { name: /^دسته‌بندی‌ها/ }));
@@ -321,7 +321,7 @@ describe('category dialog without a visible slug (UX-02)', () => {
  */
 describe('product dialogs (C5-6/C5-7)', () => {
   beforeEach(() => {
-    setAppLanguage('en');
+    setAppLanguage('en', { explicit: false });
     mockRoutes['/api/v1/merchant/categories'] = {
       items: [category],
       page: 1,
@@ -477,6 +477,42 @@ describe('product dialogs (C5-6/C5-7)', () => {
 
     // The mapped copy, never the raw server sentence; the sheet stays open to retry.
     expect(await screen.findByText('Stock cannot go below zero.')).toBeInTheDocument();
+  });
+
+  it('keeps the native file input sr-only behind a clickable zone that names the chosen file', async () => {
+    const user = userEvent.setup();
+    renderProducts();
+
+    await user.click(await screen.findByRole('button', { name: 'Images' }));
+    await screen.findByAltText('Mug front');
+
+    // The native control is still the real picker: same id, label-linked, keyboard reachable.
+    const input = document.getElementById('image-file') as HTMLInputElement | null;
+    expect(input).not.toBeNull();
+    expect(input?.type).toBe('file');
+    expect(input?.className).toContain('sr-only');
+    expect(document.querySelector('label[for="image-file"]')).not.toBeNull();
+
+    // Its visible surface is the dashed zone with the CTA + the accepted-type hint.
+    const uploadButton = screen.getByRole('button', { name: 'Upload image' });
+    expect(uploadButton).toBeDisabled();
+    // Explicit disabled colours: readable on the dark surface, never a dimmed primary.
+    expect(uploadButton.className).toContain('disabled:bg-muted');
+    expect(uploadButton.className).toContain('disabled:text-muted-foreground');
+    expect(uploadButton.className).toContain('disabled:opacity-100');
+    expect(screen.getByText('Choose image from device')).toBeInTheDocument();
+    expect(screen.getByText('JPEG, PNG, WebP or GIF — up to 5 MB')).toBeInTheDocument();
+
+    await user.upload(
+      input as HTMLInputElement,
+      new File(['pixels'], 'mug-side.png', { type: 'image/png' }),
+    );
+
+    // The picked name replaces the hint inside the zone and the CTA becomes actionable.
+    const pickedName = await screen.findByText('mug-side.png');
+    expect(pickedName).toHaveAttribute('dir', 'ltr');
+    expect(screen.queryByText('JPEG, PNG, WebP or GIF — up to 5 MB')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Upload image' })).toBeEnabled();
   });
 
   it('manages images 3-up, sets a primary and PATCHes alt text', async () => {

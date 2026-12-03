@@ -1,8 +1,9 @@
 import { useDirection } from '@radix-ui/react-direction';
 import { ChevronLeft, ChevronRight, ImageOff, X } from 'lucide-react';
-import { useEffect, useState, type KeyboardEvent } from 'react';
+import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import { cn } from '@/shared/lib/cn';
+import { swipeDirection, type SwipePoint } from '@/shared/lib/swipe';
 import { triggerHaptic } from '@/shared/lib/telegram';
 import { Button } from './button';
 import { useOverlayBehaviour } from './overlay-behaviour';
@@ -29,8 +30,13 @@ import { useOverlayBehaviour } from './overlay-behaviour';
  *  - motion is `transform` only and is neutralised under `prefers-reduced-motion`
  *    (`motion-reduce:transition-none`);
  *
- * `showThumbnails` is opt-in (default `false`): the product gallery already has
- * its own thumbnail strip, and a receipt zoom needs no picker.
+ * `showThumbnails` is opt-in (default `false`) so a receipt zoom needs no picker;
+ * the product PDP enables it for multi-image products.
+ *
+ * Touch: the viewer never swallows a vertical gesture — the pan area is
+ * `touch-pan-y`, no `preventDefault()` is issued, and a horizontal swipe (±40 px,
+ * horizontal dominance) moves to the next/previous image through the same
+ * direction-aware mapping as the arrow keys.
  */
 export interface LightboxImageSource {
   src: string;
@@ -74,6 +80,7 @@ export function LightboxImage({
   const [index, setIndex] = useState(() => clampIndex(initialIndex, total));
   const [errored, setErrored] = useState(false);
   const [zoomed, setZoomed] = useState(false);
+  const swipeStart = useRef<SwipePoint | null>(null);
 
   // Reset position and zoom state every time the lightbox opens (or the source
   // set changes), so a previous zoom never leaks into the next viewing session.
@@ -128,6 +135,25 @@ export function LightboxImage({
       event.preventDefault();
       goTo(total - 1);
     }
+  };
+
+  /**
+   * Swipe → same "forward" mapping as the arrow keys. `goTo` clamps, so a swipe
+   * past either end simply stays put. No `preventDefault()`: a vertical gesture
+   * keeps scrolling and never turns into a slide change.
+   */
+  const handlePointerUp = (event: PointerEvent<HTMLDivElement>) => {
+    const start = swipeStart.current;
+    swipeStart.current = null;
+    if (!start) {
+      return;
+    }
+    const delta = swipeDirection(start, { x: event.clientX, y: event.clientY });
+    if (delta === 0) {
+      return;
+    }
+    const forward = direction === 'rtl' ? delta === 1 : delta === -1;
+    goTo(currentIndex + (forward ? 1 : -1));
   };
 
   return (
@@ -192,7 +218,16 @@ export function LightboxImage({
           </>
         ) : null}
 
-        <div className="relative flex size-full touch-pan-y items-center justify-center overflow-hidden">
+        <div
+          onPointerDown={(event) => {
+            swipeStart.current = { x: event.clientX, y: event.clientY };
+          }}
+          onPointerUp={handlePointerUp}
+          onPointerCancel={() => {
+            swipeStart.current = null;
+          }}
+          className="relative flex size-full touch-pan-y items-center justify-center overflow-hidden"
+        >
           {errored ? (
             <div className="flex flex-col items-center gap-2 text-muted-foreground">
               <ImageOff className="size-8" strokeWidth={1.75} aria-hidden="true" />
@@ -208,7 +243,7 @@ export function LightboxImage({
               }}
               onDoubleClick={() => setZoomed((previous) => !previous)}
               className={cn(
-                'max-h-full max-w-full touch-none select-none object-contain transition-transform duration-200 ease-out motion-reduce:transition-none',
+                'max-h-full max-w-full select-none object-contain transition-transform duration-200 ease-out motion-reduce:transition-none',
                 zoomed ? 'scale-150' : 'scale-100',
               )}
             />

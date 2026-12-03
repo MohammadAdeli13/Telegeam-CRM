@@ -81,7 +81,9 @@ describe('CurrencyChangeWizard', () => {
 
   beforeEach(() => {
     postMock.mockReset();
-    setAppLanguage('en');
+    // Silent seed: a test does not simulate the user's language toggle, and the
+    // storage posture assertion below requires an untouched localStorage.
+    setAppLanguage('en', { explicit: false });
   });
 
   it('enforces the mode × currency-pair matrix', () => {

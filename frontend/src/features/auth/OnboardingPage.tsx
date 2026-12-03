@@ -5,7 +5,6 @@ import { useForm } from 'react-hook-form';
 import { useTranslation } from 'react-i18next';
 import { Link, useNavigate } from 'react-router';
 import { z } from 'zod';
-import { buildOpenInTelegramUrl } from '@/app/tma-entry';
 import { Button } from '@/components/ui/button';
 import { Card, CardHeader } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
@@ -67,7 +66,6 @@ export function OnboardingPage() {
 
   const {
     register,
-    watch,
     handleSubmit,
     formState: { errors, isSubmitting },
   } = useForm<OnboardingValues>({
@@ -79,11 +77,6 @@ export function OnboardingPage() {
       currency: 'IRT',
     },
   });
-
-  const slugPreview = watch('slug')?.trim().toLowerCase() || 'noor-gallery';
-  // Native Mini App address (ADR-0003 §3.2): the only shop link that works —
-  // browsers cannot open `/s/...` under TMA-only enforcement.
-  const shopLinkPreview = buildOpenInTelegramUrl(slugPreview);
 
   const onSubmit = async (values: OnboardingValues) => {
     setServerError(null);
@@ -194,17 +187,6 @@ export function OnboardingPage() {
                 )}
               >
                 {errors.slug ? t('onboarding.validationSlug') : t('onboarding.slugHelper')}
-              </p>
-              <p className="mt-1 break-words text-caption text-muted-foreground">
-                {t('onboarding.slugPreviewHint')}
-              </p>
-              <p
-                className="mt-1 truncate rounded-badge bg-muted px-2 py-1 text-caption text-foreground"
-                dir="ltr"
-                aria-live="polite"
-                aria-atomic="true"
-              >
-                {shopLinkPreview}
               </p>
             </div>
 
