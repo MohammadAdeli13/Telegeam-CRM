@@ -5,8 +5,8 @@ namespace TelegramCrm.Application.Telegram;
 
 /// <summary>
 /// Composes Telegram Mini App deep links (ADR-0003 §3.5): <c>https://t.me/{bot}/{short}</c> with an
-/// optional <c>?startapp=</c> payload. Telegram caps that payload at 64 characters, so product
-/// links are only produced for slugs of at most <see cref="MaxProductLinkSlugLength"/> characters.
+/// optional <c>?startapp=</c> payload. Telegram caps that payload at <see cref="MaxStartAppLength"/>
+/// characters (<c>[A-Za-z0-9_-]</c>), which fits every legal shop slug (3..40) with room to spare.
 /// </summary>
 /// <remarks>
 /// Returns <c>null</c> instead of throwing when the bot username or the Mini App short name is
@@ -14,17 +14,25 @@ namespace TelegramCrm.Application.Telegram;
 /// </remarks>
 public sealed partial class MiniAppLinkBuilder
 {
-    /// <summary>Telegram's hard limit for the <c>startapp</c> payload.</summary>
-    public const int MaxStartAppLength = 64;
-
     /// <summary>
-    /// Longest slug that still fits a product deep link: <c>5 + len + 4 + 22 &lt;= 64</c>, with one
-    /// character of deliberate headroom (ADR-0003 §3.3).
+    /// Telegram's limit for the Mini App <c>startapp</c> query parameter: 512 characters from the
+    /// <c>[A-Za-z0-9_-]</c> alphabet. (The 64-character limit belongs to the legacy <c>start</c>
+    /// referral payload, which this builder does not produce.)
     /// </summary>
-    public const int MaxProductLinkSlugLength = 32;
+    public const int MaxStartAppLength = 512;
 
     public const string ShopStartParamPrefix = "shop_";
     public const string ProductStartParamSeparator = "__p_";
+
+    /// <summary>
+    /// Longest slug that still fits a product deep link:
+    /// <c>len("shop_") + slug + len("__p_") + 22 &lt;= 512</c>, i.e. 481. Derived from the payload
+    /// constants so the arithmetic lives in one place. Every legal slug (3..40) is far below that
+    /// bound, so the product-slug guard is unreachable for legal input and is kept only as a
+    /// defensive ceiling.
+    /// </summary>
+    public static readonly int MaxProductLinkSlugLength =
+        MaxStartAppLength - ShopStartParamPrefix.Length - ProductStartParamSeparator.Length - ProductShortId.Length;
 
     private readonly string? _botUsername;
     private readonly string? _miniAppShortName;
@@ -67,8 +75,10 @@ public sealed partial class MiniAppLinkBuilder
     }
 
     /// <summary>
-    /// <c>https://t.me/{bot}/{short}?startapp=shop_{slug}__p_{shortId}</c>, or <c>null</c> when the
-    /// slug is too long for the 64-character budget (the caller falls back to the shop link).
+    /// <c>https://t.me/{bot}/{short}?startapp=shop_{slug}__p_{shortId}</c>, or <c>null</c> when the slug
+    /// is not a legal shop slug or the bot configuration is unusable. The
+    /// <see cref="MaxStartAppLength"/> budget never limits a legal slug (worst case: 40 characters →
+    /// a 71-character payload).
     /// </summary>
     public string? BuildProductLink(string? slug, Guid productId)
     {
@@ -79,6 +89,8 @@ public sealed partial class MiniAppLinkBuilder
         }
 
         var normalizedSlug = slug!.Trim().ToLowerInvariant();
+
+        // Defensive ceiling only: every legal slug (3..40) is far below MaxProductLinkSlugLength.
         if (normalizedSlug.Length > MaxProductLinkSlugLength)
         {
             LogProductLinkSlugTooLong(normalizedSlug.Length, MaxProductLinkSlugLength);

@@ -33,10 +33,21 @@ import { ErrorState } from '@/shared/ui/state-views';
 import { StickyActionBar } from '@/shared/ui/sticky-action-bar';
 import type { components } from '@/types/api';
 import { useStorefrontCart } from './cart-context';
+import { consumePreparedShareId, warmPreparedShare } from './prepared-share-cache';
 
 type StorefrontShop = components['schemas']['StorefrontShopDto'];
 
 const MAX_PER_LINE = 1000;
+
+/** Runs a prefetch off the critical path; returns the canceller. */
+function scheduleIdle(callback: () => void): () => void {
+  if (typeof window.requestIdleCallback === 'function') {
+    const handle = window.requestIdleCallback(callback, { timeout: 1500 });
+    return () => window.cancelIdleCallback?.(handle);
+  }
+  const handle = window.setTimeout(callback, 0);
+  return () => window.clearTimeout(handle);
+}
 
 interface GallerySlide {
   id: string;
@@ -79,7 +90,6 @@ export function StorefrontProductDetailPage() {
   const [stagedQuantity, setStagedQuantity] = useState(1);
   const [justAdded, setJustAdded] = useState(false);
   const [shareStatus, setShareStatus] = useState<'idle' | 'copied' | 'failed'>('idle');
-  const [sharePending, setSharePending] = useState(false);
   // Swipe bookkeeping lives in refs: it must not re-render the gallery mid-gesture.
   const swipeStart = useRef<{ x: number; y: number } | null>(null);
   const swipedRef = useRef(false);
@@ -105,6 +115,44 @@ export function StorefrontProductDetailPage() {
       return data;
     },
   });
+
+  /**
+   * Idle prefetch (B2). The prepare request runs off the critical path; the tap
+   * only reads the map. Both effects are keyed by the loaded product so a
+   * product swap warms the right entry.
+   */
+  const shareProductId = productQuery.data?.id ?? null;
+
+  useEffect(() => {
+    if (!shareProductId || !shopSlug || !isInsideTelegram() || !canShareMessage()) {
+      return;
+    }
+    let cancelled = false;
+    const cancel = scheduleIdle(() => {
+      if (!cancelled) {
+        void warmPreparedShare(shopSlug, shareProductId);
+      }
+    });
+    return () => {
+      cancelled = true;
+      cancel();
+    };
+  }, [shopSlug, shareProductId]);
+
+  /** An id prefetched before the WebView went to the background may have expired. */
+  useEffect(() => {
+    if (!shareProductId || !shopSlug || !isInsideTelegram() || !canShareMessage()) {
+      return;
+    }
+    const onVisibilityChange = () => {
+      if (document.visibilityState !== 'visible') {
+        return;
+      }
+      void warmPreparedShare(shopSlug, shareProductId);
+    };
+    document.addEventListener('visibilitychange', onVisibilityChange);
+    return () => document.removeEventListener('visibilitychange', onVisibilityChange);
+  }, [shopSlug, shareProductId]);
 
   if (productQuery.isLoading) {
     return <SkeletonGroup variant="detail" label={t('app.loading')} />;
@@ -236,52 +284,9 @@ export function StorefrontProductDetailPage() {
 
   const shareLink = buildProductMiniAppLink(shopSlug, product.shortId);
 
-  /**
-   * Share chain: prepared message → t.me share sheet → native share sheet →
-   * clipboard. Every branch ends in a localised confirmation; the URL itself is
-   * composed only by `buildProductMiniAppLink`.
-   */
-  const handleShare = async (event: MouseEvent<HTMLAnchorElement>) => {
-    triggerHaptic('light');
-    setShareStatus('idle');
-
-    if (sharePending) {
-      event.preventDefault();
-      return;
-    }
-
-    if (isInsideTelegram()) {
-      event.preventDefault();
-      if (!canShareMessage()) {
-        shareProduct(shareLink, title);
-        return;
-      }
-
-      // D-W2-3/D-W2-4 — a Bearer-authenticated single-use prepared message, then
-      // the client's native sheet. Any failure (no session, 4xx/5xx, thrown)
-      // silently falls back to the t.me path: the control is never dead and no
-      // error toast is shown.
-      setSharePending(true);
-      try {
-        const { data, error } = await apiClient.POST('/api/v1/telegram/prepared-share', {
-          body: { kind: 'product', shopSlug, productId: product.id },
-        });
-        if (error || !data?.preparedMessageId) {
-          throw error ?? new Error('Prepared share unavailable');
-        }
-        sharePreparedMessage(data.preparedMessageId);
-        triggerHaptic('success');
-      } catch {
-        triggerHaptic('error');
-        shareProduct(shareLink, title);
-      } finally {
-        setSharePending(false);
-      }
-      return;
-    }
-
+  /** Native sheet → clipboard, outside Telegram. Both outcomes stay silent on failure. */
+  const shareOutsideTelegram = async () => {
     if (typeof navigator.share === 'function') {
-      event.preventDefault();
       try {
         await navigator.share({ title, url: shareLink });
         return;
@@ -290,13 +295,48 @@ export function StorefrontProductDetailPage() {
       }
     }
 
-    event.preventDefault();
     try {
       await navigator.clipboard.writeText(shareLink);
       setShareStatus('copied');
     } catch {
       setShareStatus('failed');
     }
+  };
+
+  /**
+   * Share chain (B2 — synchronous up to the bridge call).
+   *
+   * Inside Telegram the mobile WebView drops a navigation issued after an
+   * `await` (the user gesture has expired), so this handler never waits: a fresh
+   * prefetched id goes straight to `shareMessage`, and a missing / stale /
+   * still-pending entry goes straight to `shareProduct`
+   * (`t.me/share/url` → `openTelegramLink`). Both calls happen in the same tick
+   * as the click; the re-warm for the next tap is fire-and-forget. Failures stay
+   * silent — no toast, no `role="alert"`.
+   */
+  const handleShare = (event: MouseEvent<HTMLAnchorElement>) => {
+    triggerHaptic('light');
+    setShareStatus('idle');
+
+    if (isInsideTelegram()) {
+      event.preventDefault();
+      if (canShareMessage()) {
+        const preparedId = consumePreparedShareId(product.id);
+        const issued = preparedId ? sharePreparedMessage(preparedId, () => triggerHaptic('success')) : false;
+        if (!issued) {
+          // No fresh id, or the bridge refused the call: the legacy sheet must still open on
+          // this same tap, otherwise the button is dead and the catch below hides why.
+          shareProduct(shareLink, title);
+        }
+        void warmPreparedShare(shopSlug, product.id, true);
+        return;
+      }
+      shareProduct(shareLink, title);
+      return;
+    }
+
+    event.preventDefault();
+    void shareOutsideTelegram();
   };
 
   return (
@@ -312,17 +352,12 @@ export function StorefrontProductDetailPage() {
         <Button asChild variant="outline" size="sm">
           <a
             href={shareLink}
-            onClick={(event) => {
-              void handleShare(event);
-            }}
-            aria-label={sharePending ? t('storefront.sharePreparing') : t('storefront.shareProduct')}
-            aria-busy={sharePending || undefined}
+            onClick={handleShare}
+            aria-label={t('storefront.shareProduct')}
             data-testid="product-share-link"
           >
             <Share2 className="size-4" aria-hidden="true" />
-            <span>
-              {sharePending ? t('storefront.sharePreparing') : t('storefront.shareProduct')}
-            </span>
+            <span>{t('storefront.shareProduct')}</span>
           </a>
         </Button>
       </div>

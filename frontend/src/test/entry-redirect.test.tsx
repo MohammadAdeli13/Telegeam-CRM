@@ -138,13 +138,15 @@ describe('EntryRedirect routing (ADR-0003 §3.2 route table)', () => {
     ).toBeInTheDocument();
   });
 
-  it('flattens an over-budget product link (slug > 32) to the storefront instead of a truncated token', async () => {
+  it('routes a 40-char-slug product link to the product detail (512-char budget, ADR-0003 §8)', async () => {
     setAuth({ startParam: `shop_${'a'.repeat(40)}__p_${TOKEN_22}` });
 
     renderEntry();
 
-    expect(await screen.findByText(`storefront-page:${'a'.repeat(40)}`)).toBeInTheDocument();
-    expect(screen.queryByText(/product-page/)).toBeNull();
+    expect(
+      await screen.findByText(`product-page:${'a'.repeat(40)}:${TOKEN_22}`),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(`storefront-page:${'a'.repeat(40)}`)).toBeNull();
   });
 
   it('never flashes the merchant shell for a deep link, even while bootstrapping', async () => {

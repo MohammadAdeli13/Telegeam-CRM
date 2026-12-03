@@ -209,12 +209,12 @@ export type StartParamTarget =
 
 /**
  * ADR-0003 §3.2: `shop_` prefix is case-insensitive, slug is lower-cased, the
- * product token is case-sensitive and exactly 22 base64url characters.
+ * product token is case-sensitive and exactly 22 base64url characters. The slug
+ * group is the only legality bound (3..40); the payload budget is Telegram's
+ * 512-character `startapp` limit (ADR-0003 §8), which no legal slug can exhaust,
+ * so a product link is never flattened to the storefront.
  */
 const START_PARAM_PATTERN = /^shop_([a-z0-9-]{3,40})(?:__p_([A-Za-z0-9_-]{22}))?$/i;
-
-/** Product deep links are only honoured for slugs that fit Telegram's 64-char budget. */
-const PRODUCT_LINK_MAX_SLUG_LENGTH = 32;
 
 export function isInsideTelegram(): boolean {
   return readRawInitData() !== null;
@@ -267,10 +267,8 @@ export function parseStartParam(raw: string | null): StartParamTarget {
     return { kind: 'storefront', slug };
   }
 
-  if (slug.length > PRODUCT_LINK_MAX_SLUG_LENGTH) {
-    return { kind: 'storefront', slug };
-  }
-
+  // No payload-length flattening: the slug is already bounded by the pattern and the 512-character
+  // startapp budget fits every legal slug (ADR-0003 §8, amendment A1).
   return { kind: 'product', slug, productToken };
 }
 
@@ -475,21 +473,27 @@ export function canShareMessage(): boolean {
  * Hands a single-use prepared message id to the client's share sheet. The
  * callback is optional and guarded: a thrown bridge call or a dismissed sheet
  * must never bubble into React, because the caller falls back silently.
+ *
+ * Returns whether the bridge call was actually issued, so a synchronous caller
+ * can open the legacy `t.me/share/url` sheet in the same user gesture instead of
+ * leaving the tap dead when the bridge is missing or throws.
  */
-export function sharePreparedMessage(id: string, onDone?: () => void): void {
+export function sharePreparedMessage(id: string, onDone?: () => void): boolean {
   if (!id) {
-    return;
+    return false;
   }
   const shareMessage = getWebApp()?.shareMessage;
   if (typeof shareMessage !== 'function') {
-    return;
+    return false;
   }
   try {
     shareMessage(id, () => {
       onDone?.();
     });
+    return true;
   } catch {
     // Non-fatal: the caller owns the legacy fallback.
+    return false;
   }
 }
 
