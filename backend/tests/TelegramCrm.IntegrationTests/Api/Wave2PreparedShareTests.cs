@@ -346,8 +346,7 @@ public sealed class Wave2PreparedShareTests : IClassFixture<CrmApiFactory>
 
         var command = factory.PreparedMessageSender.Commands[commandsBefore];
         var payload = command.MessageTextHtml[
-            (command.MessageTextHtml.IndexOf("startapp=", StringComparison.Ordinal) + "startapp=".Length)..
-            command.MessageTextHtml.IndexOf("\">", StringComparison.Ordinal)];
+            (command.MessageTextHtml.IndexOf("startapp=", StringComparison.Ordinal) + "startapp=".Length)..command.MessageTextHtml.IndexOf("\">", StringComparison.Ordinal)];
 
         Assert.Equal(71, payload.Length);
         Assert.StartsWith($"shop_{merchant.Slug}__p_", payload, StringComparison.Ordinal);

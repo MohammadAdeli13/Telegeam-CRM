@@ -2877,3 +2877,52 @@ https://github.com/MohammadAdeli13/Telegeam-CRM/pull/27 — base `main`, `state=
 
 **CI on head `a0202cd` (verified through the check-runs API, not assumed): 7/7 green** — `backend-build`,
 `frontend-build`, `lint`, `contract-check`, `compose-config`, `e2e`, `ci-status`.
+
+---
+
+## Hotfix — product share: `startapp` budget (512) + gesture-safe PDP share (2026-12-03)
+
+Branch `fix/hotfix-startapp-share-gesture` from `main` `495a709`. Request: `docs/requests/hotfix-product-share-2026-12.md`.
+No merge, no deploy — PR only.
+
+**Reported (real Telegram client).** Shop share (`kind='shop'`) delivered a clean prepared message via `@Tlgrm_CRM_bot`;
+product share fell back to a raw `t.me/share/url`, and the storefront PDP share button did nothing on tap.
+
+**Root causes (diagnosed, not guessed).**
+- B1: `MiniAppLinkBuilder.MaxStartAppLength` applied the legacy 64-character `start` cap to the Mini App `startapp`
+  parameter (real limit 512, `[A-Za-z0-9_-]`). The incident payload `shop_dsadasadca__p_t6qXPfQRUUmFhRNO6ava4w` is 41
+  characters; the 32-char slug ceiling returned `null` → `503 share_unavailable`.
+- B2: the PDP awaited the prepared-share POST before calling `shareMessage` / the `t.me/share/url` fallback; a mobile
+  WebView drops a navigation issued after an `await`, and the `catch` hid it. Chromium probe on the built app proved
+  the handler and hit-testing were fine (stubbed 200 did fire `shareMessage`) — the deferral plus the 503 were the bug.
+
+**Changes.** Backend: `MaxStartAppLength = 512`, `MaxProductLinkSlugLength` derived (`512 − 5 − 4 − 22 = 481`).
+Frontend: `prepared-share-cache.ts` idle single-flight prefetch (60 s TTL, bounded, re-warm on visibility/after tap);
+synchronous PDP tap handler (prefetched id → `shareMessage`; absent/stale/pending/refused → `shareProduct` in the same
+tick); `sharePreparedMessage` now returns whether the bridge call was issued; the client entry parser no longer flattens
+`shop_{33..40}__p_{token}` to the storefront (`PRODUCT_LINK_MAX_SLUG_LENGTH` removed — it was the same rule mirrored).
+ADR-0003 §8 (amendment A1) records the correction and supersedes the 64-char bound and T-20.
+
+**Gates on the delivered tree (real output).**
+```
+dotnet build backend/TelegramCrm.sln -c Release            Build succeeded · 0 Warning(s) · 0 Error(s)
+dotnet format --verify-no-changes                          exit 0 (one whitespace fix applied after the first push)
+dotnet test (Postgres 16.16 on :55432)                     UnitTests 183/183 · IntegrationTests 93/93 · Skipped 0
+pnpm typecheck / lint / tokens:check                       exit 0 · exit 0 · 0 error(s), 0 warning(s)
+pnpm test                                                  61 files / 671 tests passed
+pnpm build                                                 ✓ built (index-LAyChpH6.js)
+pnpm bundle:check                                          entry 110,406 B / 128,000 · total JS 278,949 B / 291,840 · CSS 8,507 B / 8,704
+ui:audit /s/noor-gallery/products/<id> (fa/en × light/dark) 4/4 PASS on the rebuilt dist (fixture now stubs the prepared-share POST)
+```
+Browser evidence (built app, Telegram stub): prepared-share POST fires before any click; click → `shareMessage('pm-…')`
+immediately, then a re-warm; 503 → `openTelegramLink('https://t.me/share/url?…')` on the same click, no `role="alert"`.
+
+**QA (`qasec`).** First verdict `REQUEST_CHANGES`: B-1 stale evidence packet (four files changed after the gate run) and
+M-1 a refused `shareMessage` left the tap dead. Both closed — packet regenerated from the delivered tree, M-1 fixed with
+a boolean bridge result + synchronous fallback + a test that fails if the fallback is deferred. Re-review: **APPROVE**,
+no new blocking finding. Residual, non-blocking: prefetch guard and the outside-Telegram branch are not unit-pinned; the
+`TelegramWebhookService` consumer of the bound is untested; `storefront.sharePreparing` is now unused copy; real mobile
+WebView verification remains the owner's device test.
+
+**Delivery.** PR #28 — https://github.com/MohammadAdeli13/Telegeam-CRM/pull/28 — base `main` `495a709`, head
+`fix/hotfix-startapp-share-gesture`, 15 files (+830/−182), `state=open`, `merged=false`, not merged, no deploy.
