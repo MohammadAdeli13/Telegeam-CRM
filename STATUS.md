@@ -2335,3 +2335,28 @@ L1 (`MerchantSettingsPage.tsx:1038` → target `:1051`), L2 (`:1120`, `row.key.t
 (`tokens-v2.test.ts:311-326`, 9 rows / 5 guard groups, floors retained), M2 (`bundle-budget.test.ts:70-129`, asserts
 the built `.tabular-nums` rule carries `font-variant-numeric` + `--tw-numeric-spacing`). Fix-round blast radius
 confirmed to the six expected files. "NEW BLOCKING: none."
+
+## 2026-12-03T00:05:00Z — `default` — Chunk 5 delivered: PR #23 opened, all 7 CI jobs green
+
+**PR:** https://github.com/MohammadAdeli13/Telegeam-CRM/pull/23 — "Chunk 5 — Merchant products & settings, legacy
+CSS deletion (Design System v2)", base `main` ← `feat/ui-chunk5-merchant-products-settings`, **1 commit**
+`828f24a`, **40 files** (+4,213/−3,131), **OPEN, mergeable, not merged** (merge is owner-only).
+
+**CI on the PR head (`828f24a`), every job completed successfully** (verified unauthenticated via
+`api.github.com/.../commits/828f24a/check-runs`, 7/7 `success`): `compose-config` ✅ · `contract-check` ✅ ·
+`lint` ✅ · `frontend-build` ✅ · `backend-build` ✅ · `e2e` ✅ · `ci-status` ✅. The `pull_request/opened` event
+delivered the run this time, so no close/reopen retrigger was needed.
+
+**Owner approval:** Gate 4b was given after the gate report and the four contact sheets (products, settings,
+orders, order detail) were reviewed — "تأیید است" at 2026-12-02T23:52Z.
+
+**What shipped:** products + settings rebuilt on the v1 token layer, `ShippingMethodModal`/`CurrencyChangeWizard` on
+`BottomSheet`, legacy v0.2.5 stylesheet deleted, `STRICT_DIRS` collapsed to four folders, `CSS_MAX` 9,728 → 8,704
+(measured 8,645), `DESIGN_SPEC.md` §7 back to 8.5 kB, four audit fixtures, plus the `tokens.test.ts` retirement and
+its successors. Measured on the committed tree: entry 123,864 / total 291,198 / CSS 8,645 B, 561 tests / 50 files,
+`tokens:check` 0/0, 24/24 audit mode runs on 6 routes.
+
+**Deferred and recorded in the ADR:** D-C5-1/2/3 (Chunk-4 polish notes, untouched by design), D-C5-4 (no
+account-security surface), D-C5-5 (`shared/ui` wrapper deletion), D-C5-6 (draw.io close-out diagram), D-C5-7
+(`--radius-lg` 0-byte remnant), D-C5-8 (pre-existing raw server detail in error copy), D-C5-9 (five tint
+substitutions).
