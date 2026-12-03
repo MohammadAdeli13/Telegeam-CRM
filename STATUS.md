@@ -2869,3 +2869,11 @@ constant-key mutation red at the partition line) and MEDIUM 3 (ADR text vs `Mini
 closed. Residual, unchanged: `dotnet-ef` is not installed here, so the generated migration SQL is asserted on the
 migration source plus applied-DB metadata rather than on scripted output; the Bot API primary handler is stubbed by
 design, so no real `api.telegram.org` call was made.
+
+**Delivery (`devops`, 2026-12-03T21:4xZ).** Commit `a0202cd` on `feat/ui-ux-polish-wave-2` (57 files, +6603/−411),
+pushed with upstream tracking; `main` untouched at `adfb3f1`. **PR #27** —
+https://github.com/MohammadAdeli13/Telegeam-CRM/pull/27 — base `main`, `state=open`, `merged=false`,
+`mergeable=true` / `mergeable_state=clean`. No merge, no deploy, no force-push.
+
+**CI on head `a0202cd` (verified through the check-runs API, not assumed): 7/7 green** — `backend-build`,
+`frontend-build`, `lint`, `contract-check`, `compose-config`, `e2e`, `ci-status`.
