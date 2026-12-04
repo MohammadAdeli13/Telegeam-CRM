@@ -187,6 +187,101 @@ public sealed class V020bBackendTests : IClassFixture<CrmApiFactory>
         Assert.Equal("اصفهان", reloadedOrder!.ShippingCity);
     }
 
+    /// <summary>
+    /// W5-2: the contact phone left the address form — it is optional on create, absent (not required) on
+    /// a title-only PATCH, still E.164-validated when present, and always projected as null when blank.
+    /// </summary>
+    [Fact]
+    public async Task CustomerAddresses_PhoneIsOptional_TitleOnlyPatchSucceeds_MalformedPhoneRejected()
+    {
+        var merchant = await MerchantTestClient.CreateAsync(_factory, 97008);
+        var productId = await CreateProductAsync(merchant, "دفتر", 120000m, 5);
+        using var customer = await CreateCustomerClientAsync(98009);
+
+        // POST without a phone -> 201 and phone null in the response.
+        var createResp = await customer.PostAsJsonAsync(
+            new Uri($"/api/v1/storefront/{merchant.Slug}/addresses", UriKind.Relative),
+            new
+            {
+                title = "خانه",
+                recipientName = "سارا کریمی",
+                province = "تهران",
+                city = "تهران",
+                addressLine = "خیابان ولیعصر",
+                plaque = "12",
+            });
+        Assert.Equal(HttpStatusCode.Created, createResp.StatusCode);
+        var created = await createResp.Content.ReadFromJsonAsync<AddressDto>(_json);
+        Assert.Null(created!.Phone);
+
+        // A whitespace-only phone is treated as blank, not as a validation failure.
+        var blankResp = await customer.PostAsJsonAsync(
+            new Uri($"/api/v1/storefront/{merchant.Slug}/addresses", UriKind.Relative),
+            new
+            {
+                title = "انبار",
+                recipientName = "سارا کریمی",
+                phone = "   ",
+                province = "تهران",
+                city = "تهران",
+                addressLine = "خیابان آزادی",
+            });
+        Assert.Equal(HttpStatusCode.Created, blankResp.StatusCode);
+        Assert.Null((await blankResp.Content.ReadFromJsonAsync<AddressDto>(_json))!.Phone);
+
+        // List path projects the blank stored value as null too.
+        var list = await customer.GetFromJsonAsync<List<AddressDto>>(
+            new Uri($"/api/v1/storefront/{merchant.Slug}/addresses", UriKind.Relative), _json);
+        Assert.Equal(2, list!.Count);
+        Assert.All(list, a => Assert.Null(a.Phone));
+
+        // PATCH with only a title -> 200, phone stays null.
+        var patchResp = await customer.PatchAsJsonAsync(
+            new Uri($"/api/v1/storefront/{merchant.Slug}/addresses/{created.Id}", UriKind.Relative),
+            new { title = "محل کار" });
+        Assert.Equal(HttpStatusCode.OK, patchResp.StatusCode);
+        var patched = await patchResp.Content.ReadFromJsonAsync<AddressDto>(_json);
+        Assert.Equal("محل کار", patched!.Title);
+        Assert.Null(patched.Phone);
+
+        // A malformed phone is still rejected on create and on PATCH.
+        foreach (var malformed in new[] { "+12", "12345" })
+        {
+            var badCreate = await customer.PostAsJsonAsync(
+                new Uri($"/api/v1/storefront/{merchant.Slug}/addresses", UriKind.Relative),
+                new
+                {
+                    title = "بد",
+                    recipientName = "سارا کریمی",
+                    phone = malformed,
+                    province = "تهران",
+                    city = "تهران",
+                    addressLine = "خیابان یک",
+                });
+            Assert.Equal(HttpStatusCode.BadRequest, badCreate.StatusCode);
+
+            var badPatch = await customer.PatchAsJsonAsync(
+                new Uri($"/api/v1/storefront/{merchant.Slug}/addresses/{created.Id}", UriKind.Relative),
+                new { phone = malformed });
+            Assert.Equal(HttpStatusCode.BadRequest, badPatch.StatusCode);
+        }
+
+        // Order snapshot: a blank address phone falls back to the checkout phone, not to "".
+        using var orderReq = CreateOrderRequest(
+            merchant.Slug,
+            $"w5-2-{Guid.NewGuid():N}",
+            new
+            {
+                items = new[] { new { productId, quantity = 1 } },
+                addressId = created.Id,
+                phone = "+989120000001",
+            });
+        var placed = await customer.SendAsync(orderReq);
+        Assert.Equal(HttpStatusCode.Created, placed.StatusCode);
+        var order = await placed.Content.ReadFromJsonAsync<OrderDetailDto>(_json);
+        Assert.Equal("+989120000001", order!.RecipientPhone);
+    }
+
     [Fact]
     public async Task AutoConfirmDefault_AllowsSelfCancelBeforePreparing_AndSequentialOrderNumbersPerTenant()
     {
@@ -528,6 +623,7 @@ public sealed class V020bBackendTests : IClassFixture<CrmApiFactory>
         Guid Id,
         string Title,
         string City,
+        string? Phone,
         bool IsDefault);
 
     private sealed record CartValidationDto(
@@ -544,6 +640,7 @@ public sealed class V020bBackendTests : IClassFixture<CrmApiFactory>
         decimal SubtotalAmount,
         decimal ShippingAmount,
         decimal TotalAmount,
+        string? RecipientPhone,
         string? ShippingCity,
         string? ShippingAddressSnapshot,
         string PaymentMethod,

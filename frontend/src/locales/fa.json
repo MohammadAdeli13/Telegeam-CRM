@@ -235,7 +235,8 @@
       "removeTagLabel": "حذف برچسب {{name}}",
       "chatByPhone": "چت با شمارهٔ ثبت‌شده",
       "copyTelegramId": "کپی آیدی تلگرام",
-      "copyTelegramIdHint": "اگر تلگرام چت را با آیدی عددی باز نکرد، تنظیمات حریم خصوصی مشتری آن را مسدود کرده است؛ از نام کاربری استفاده کنید."
+      "copyUsername": "کپی نام کاربری",
+      "copyTelegramIdHint": "اگر تلگرام چت را با آیدی باز نکرد، تنظیمات حریم خصوصی مشتری آن را مسدود کرده است."
     },
     "shipping": {
       "sectionTitle": "روش‌ها و تعرفه ارسال",
@@ -257,7 +258,7 @@
       "validationFreeAbove": "مبلغ ارسال رایگان باید عدد معتبر و غیرمنفی باشد.",
       "activeLabel": "فعال در ویترین",
       "requiresAddressLabel": "ارسال آنی / بدون نیاز به آدرس",
-      "requiresAddressHint": "برای محصولات دیجیتال یا تحویل حضوری خاموش کنید",
+      "requiresAddressHint": "برای محصولات دیجیتال یا تحویل حضوری روشن کنید",
       "instantBadge": "ارسال آنی"
     },
     "checkoutSettings": {
@@ -494,7 +495,6 @@
       "titleLabel": "عنوان آدرس",
       "titlePlaceholder": "مثلاً: خانه یا محل کار",
       "recipientLabel": "نام و نام خانوادگی گیرنده",
-      "phoneLabel": "شماره تماس گیرنده",
       "provinceLabel": "استان",
       "provincePlaceholder": "مثلاً: تهران",
       "cityLabel": "شهر",

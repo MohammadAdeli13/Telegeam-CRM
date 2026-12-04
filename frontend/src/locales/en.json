@@ -235,7 +235,8 @@
       "removeTagLabel": "Delete tag {{name}}",
       "chatByPhone": "Chat by phone number",
       "copyTelegramId": "Copy Telegram ID",
-      "copyTelegramIdHint": "If Telegram will not open a chat from the numeric ID, the customer's privacy settings are blocking it — use their username instead."
+      "copyUsername": "Copy username",
+      "copyTelegramIdHint": "If Telegram didn't open the chat by ID, the customer's privacy settings have blocked it."
     },
     "shipping": {
       "sectionTitle": "Shipping methods & rates",
@@ -257,7 +258,7 @@
       "validationFreeAbove": "Free-above amount must be a valid non-negative number.",
       "activeLabel": "Active in storefront",
       "requiresAddressLabel": "Instant delivery / no address needed",
-      "requiresAddressHint": "Turn off for digital goods or pickup at the shop.",
+      "requiresAddressHint": "Turn on for digital products or in-person pickup.",
       "instantBadge": "Instant"
     },
     "checkoutSettings": {
@@ -494,7 +495,6 @@
       "titleLabel": "Address label",
       "titlePlaceholder": "e.g. Home or Office",
       "recipientLabel": "Recipient full name",
-      "phoneLabel": "Recipient phone",
       "provinceLabel": "Province",
       "provincePlaceholder": "e.g. Tehran",
       "cityLabel": "City",

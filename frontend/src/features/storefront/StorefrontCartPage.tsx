@@ -59,21 +59,28 @@ const MAX_RECEIPT_BYTES = 5 * 1024 * 1024;
 const RECEIPT_ACCEPT = 'image/jpeg,image/png,image/webp,image/gif';
 
 /**
+ * W5-5 — the order of the *rendered* checkout steps. The address step disappears for an
+ * instant method (`requiresAddress === false`), and the remaining steps are renumbered
+ * 1…N so the sequence always starts at ۱.
+ */
+type CheckoutStepKey = 'address' | 'contact' | 'shipping' | 'payment';
+
+/**
  * One step of the staged checkout (ADR §3.1). An `<li>` so the sequence is announced
- * as an ordered list; `data-step` is the numeric index (the audit selector) and
+ * as an ordered list; `data-step` is the rendered ordinal (1…N, the audit selector) and
  * `data-step-state` is the only state carrier for tests. Exactly one `sr-only`
  * sentence, and only on the `done` state — `aria-current="step"` already covers
  * `current`, and `upcoming` needs no announcement at all.
  */
 function CheckoutStep({
-  index,
+  ordinal,
   title,
   description,
   done,
   current,
   children,
 }: {
-  index: number;
+  ordinal: number;
   title: string;
   description?: string;
   done: boolean;
@@ -82,12 +89,12 @@ function CheckoutStep({
 }) {
   const { t, i18n } = useTranslation();
   const titleId = useId();
-  const number = formatNumber(index, normalizeLanguage(i18n.language));
+  const number = formatNumber(ordinal, normalizeLanguage(i18n.language));
 
   return (
     <li
       aria-current={current ? 'step' : undefined}
-      data-step={index}
+      data-step={ordinal}
       data-step-state={done ? 'done' : current ? 'current' : 'upcoming'}
     >
       <section
@@ -608,16 +615,20 @@ export function StorefrontCartPage() {
   // The current step is the first incomplete *visible* one; when everything is filled
   // in, the last visible step stays highlighted until the order is placed. Exactly one
   // `aria-current="step"` survives because the list is built from rendered steps only.
-  const visibleStepState: Array<[number, boolean]> = [
-    ...(requiresAddress ? ([[1, addressDone]] as Array<[number, boolean]>) : []),
-    [2, contactDone],
-    [3, shippingDone],
-    ...(showPaymentSection ? ([[4, paymentDone]] as Array<[number, boolean]>) : []),
+  const visibleSteps: Array<{ key: CheckoutStepKey; done: boolean }> = [
+    ...(requiresAddress ? [{ key: 'address' as const, done: addressDone }] : []),
+    { key: 'contact' as const, done: contactDone },
+    { key: 'shipping' as const, done: shippingDone },
+    ...(showPaymentSection ? [{ key: 'payment' as const, done: paymentDone }] : []),
   ];
-  const currentStep =
-    visibleStepState.find(([, done]) => !done)?.[0] ??
-    visibleStepState[visibleStepState.length - 1]?.[0] ??
-    2;
+  // W5-5 — the ordinal is the position in the rendered list, and both the badge and
+  // `data-step` carry it, so an instant method reads 1,2,3 instead of 2,3,4.
+  const stepOrdinal = (key: CheckoutStepKey) =>
+    visibleSteps.findIndex((step) => step.key === key) + 1;
+  const currentStepKey =
+    visibleSteps.find((step) => !step.done)?.key ??
+    visibleSteps[visibleSteps.length - 1]?.key ??
+    'contact';
   const shippingFallbackId = `${formId}-shipping-fallback`;
 
   return (
@@ -773,10 +784,10 @@ export function StorefrontCartPage() {
             {/* 1 — delivery address. Hidden entirely for a digital/instant method (W4-2). */}
             {requiresAddress ? (
               <CheckoutStep
-                index={1}
+                ordinal={stepOrdinal('address')}
                 title={t('storefront.addresses.sectionTitle')}
                 done={addressDone}
-                current={currentStep === 1}
+                current={currentStepKey === 'address'}
               >
                 <div className="space-y-2">
                   {!selectedAddressId ? (
@@ -836,10 +847,15 @@ export function StorefrontCartPage() {
                       ) : null}
                     </span>
                     <span className="block text-caption text-foreground">
-                      {addr.recipientName} ·{' '}
-                      <span dir="ltr" className="tabular-nums inline-block [unicode-bidi:isolate]">
-                        {addr.phone}
-                      </span>
+                      {addr.recipientName}
+                      {addr.phone ? (
+                        <>
+                          {' · '}
+                          <span dir="ltr" className="tabular-nums inline-block [unicode-bidi:isolate]">
+                            {addr.phone}
+                          </span>
+                        </>
+                      ) : null}
                     </span>
                     <span className="block text-caption text-muted-foreground">
                       {addr.province}، {addr.city}، {addr.addressLine}
@@ -883,11 +899,11 @@ export function StorefrontCartPage() {
 
             {/* 2 — contact: requestContact stays the bold primary action. */}
             <CheckoutStep
-              index={2}
+              ordinal={stepOrdinal('contact')}
               title={t('storefront.checkout.stepContactTitle')}
               description={t('storefront.checkout.contactPrimaryHint')}
               done={contactDone}
-              current={currentStep === 2}
+              current={currentStepKey === 'contact'}
             >
               <div className="space-y-2">
                 {canRequestContact() ? (
@@ -934,10 +950,10 @@ export function StorefrontCartPage() {
             {/* 3 — shipping */}
             {shippingMethods.length > 0 ? (
               <CheckoutStep
-                index={3}
+                ordinal={stepOrdinal('shipping')}
                 title={t('storefront.checkout.shippingSectionTitle')}
                 done={shippingDone}
-                current={currentStep === 3}
+                current={currentStepKey === 'shipping'}
               >
                 <div className="space-y-2">
                   {shippingMethods.map((method) => {
@@ -994,7 +1010,7 @@ export function StorefrontCartPage() {
               </CheckoutStep>
             ) : (
               // No shipping methods configured: the step stays in the sequence, numbered.
-              <li data-step={3} data-step-state="upcoming">
+              <li data-step={stepOrdinal('shipping')} data-step-state="upcoming">
                 <section
                   aria-labelledby={shippingFallbackId}
                   className="flex items-center gap-2 rounded-control border border-border bg-card p-4"
@@ -1010,10 +1026,10 @@ export function StorefrontCartPage() {
             {/* 4 — payment */}
             {showPaymentSection ? (
               <CheckoutStep
-                index={4}
+                ordinal={stepOrdinal('payment')}
                 title={t('storefront.checkout.paymentSectionTitle')}
                 done={paymentDone}
-                current={currentStep === 4}
+                current={currentStepKey === 'payment'}
               >
                 <div className="space-y-2">
                   {shop.enableCardToCard ? (

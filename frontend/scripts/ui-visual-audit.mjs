@@ -842,31 +842,64 @@ async function checkStickyHeaderZOrder(page) {
     const helpers = window.__uiAudit;
     const headerElement = helpers.findStickyHeader();
     const x = window.innerWidth / 2;
-    return [8, 20, 40].map((y) => {
+    // A full-viewport modal (BottomSheet / ConfirmDialog) legitimately paints over the
+    // sticky header, so on a sheet-open fixture the invariant flips instead of being
+    // skipped: the overlay must own the top of the viewport and the header must NOT be
+    // the topmost hit. That keeps the check biting — a sheet demoted below the header
+    // (or page content above it) still fails.
+    const dialog = document.querySelector('[role="dialog"][aria-modal="true"]');
+    let overlayRoot = null;
+    if (dialog) {
+      overlayRoot = dialog;
+      while (overlayRoot.parentElement && overlayRoot.parentElement !== document.body) {
+        overlayRoot = overlayRoot.parentElement;
+      }
+    }
+    const points = [8, 20, 40].map((y) => {
       const hit = document.elementFromPoint(x, y);
-      const inside = Boolean(hit && headerElement && (hit === headerElement || headerElement.contains(hit)));
-      return { y, inside, hit: hit ? helpers.shortPath(hit) : 'null' };
+      const insideHeader = Boolean(
+        hit && headerElement && (hit === headerElement || headerElement.contains(hit)),
+      );
+      const insideOverlay = Boolean(
+        hit && overlayRoot && (hit === overlayRoot || overlayRoot.contains(hit)),
+      );
+      return { y, insideHeader, insideOverlay, hit: hit ? helpers.shortPath(hit) : 'null' };
     });
+    return {
+      points,
+      overlay: overlayRoot ? { present: true, path: helpers.shortPath(overlayRoot) } : { present: false, path: null },
+    };
   });
 
   await page.evaluate(() => window.scrollTo(0, 0));
   await nextFrame(page);
 
-  const insideCount = samples.filter((sample) => sample.inside).length;
-  const pass = insideCount === samples.length;
-  const failures = samples
-    .filter((sample) => !sample.inside)
+  const overlayOpen = samples.overlay.present;
+  const isOk = (sample) =>
+    overlayOpen
+      ? sample.insideOverlay && !sample.insideHeader
+      : sample.insideHeader;
+  const okCount = samples.points.filter(isOk).length;
+  const pass = okCount === samples.points.length;
+  const failures = samples.points
+    .filter((sample) => !isOk(sample))
     .map((sample) => ({
       check: 'sticky-header-z-order',
       selector: header.selector,
-      detail: `elementFromPoint(x=center, y=${sample.y}) hit ${sample.hit}`,
+      detail: overlayOpen
+        ? `elementFromPoint(x=center, y=${sample.y}) hit ${sample.hit} while ${samples.overlay.path} is open: expected the modal overlay, not the header`
+        : `elementFromPoint(x=center, y=${sample.y}) hit ${sample.hit}`,
     }));
 
   return {
     pass,
     detail: pass
-      ? `${insideCount}/${samples.length} points inside header`
-      : `${insideCount}/${samples.length} points inside header at scrollY ${scrollTarget}`,
+      ? overlayOpen
+        ? `modal overlay ${samples.overlay.path} covers the sticky header (expected while open); ${okCount}/${samples.points.length} points inside the overlay`
+        : `${okCount}/${samples.points.length} points inside header`
+      : overlayOpen
+        ? `${okCount}/${samples.points.length} points inside the modal overlay at scrollY ${scrollTarget}`
+        : `${okCount}/${samples.points.length} points inside header at scrollY ${scrollTarget}`,
     failures,
   };
 }

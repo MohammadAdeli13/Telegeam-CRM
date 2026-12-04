@@ -235,6 +235,49 @@ describe('StorefrontOrderDetailPage (v0.2.5 Wave 2B)', () => {
     expect(screen.queryByText('290000')).toBeNull();
   });
 
+  // W5-2 — the order snapshot's `recipientPhone` is nullable; the recipient line renders
+  // the phone run only when it is a non-empty string.
+  it('renders the recipient phone only when the order snapshot carries one (W5-2)', async () => {
+    signIn();
+    renderOrderDetail();
+
+    await screen.findByRole('heading', { level: 1 });
+
+    const recipientLine = screen.getByText(
+      (_, element) =>
+        element?.tagName === 'P' && element.textContent?.startsWith('گیرنده') === true,
+    );
+    expect(recipientLine).toHaveTextContent('سارا محمدی');
+    expect(recipientLine).toHaveTextContent(order.recipientPhone);
+  });
+
+  it('omits the recipient phone run when the order snapshot phone is null (W5-2)', async () => {
+    getMock.mockImplementation(
+      async () =>
+        ({
+          data: { ...order, recipientPhone: null },
+          response: new Response(),
+        }) as never,
+    );
+
+    signIn();
+    renderOrderDetail();
+
+    await screen.findByRole('heading', { level: 1 });
+
+    const recipientLine = screen.getByText(
+      (_, element) =>
+        element?.tagName === 'P' && element.textContent?.startsWith('گیرنده') === true,
+    );
+    expect(recipientLine).toHaveTextContent('سارا محمدی');
+    expect(recipientLine).not.toHaveTextContent(order.recipientPhone);
+    expect(screen.queryByText(order.recipientPhone)).toBeNull();
+    // Structural pin, not just text absence: an unconditional `{order.recipientPhone}` would
+    // render an empty run here and still satisfy the assertions above (M1).
+    expect(recipientLine.querySelector('span.tabular-nums')).toBeNull();
+    expect(recipientLine.textContent?.trim()).toBe('گیرنده: سارا محمدی');
+  });
+
   it('marks the stage the real status maps to as the current step', async () => {
     signIn();
     renderOrderDetail();

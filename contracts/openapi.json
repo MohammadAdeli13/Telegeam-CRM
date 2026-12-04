@@ -4282,7 +4282,6 @@
         "required": [
           "title",
           "recipientName",
-          "phone",
           "province",
           "city",
           "addressLine"
@@ -4295,9 +4294,6 @@
           "recipientName": {
             "type": "string"
           },
-          "phone": {
-            "type": "string"
-          },
           "province": {
             "type": "string"
           },
@@ -4306,6 +4302,12 @@
           },
           "addressLine": {
             "type": "string"
+          },
+          "phone": {
+            "type": [
+              "null",
+              "string"
+            ]
           },
           "plaque": {
             "type": [
@@ -4922,7 +4924,10 @@
             "type": "string"
           },
           "phone": {
-            "type": "string"
+            "type": [
+              "null",
+              "string"
+            ]
           },
           "province": {
             "type": "string"

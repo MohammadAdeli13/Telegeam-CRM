@@ -35,7 +35,7 @@ import {
 } from '@/shared/lib/format';
 import { cn } from '@/shared/lib/cn';
 import { normalizeLanguage } from '@/shared/lib/i18n';
-import { openTelegramUrl, copyTextToClipboard, triggerHaptic } from '@/shared/lib/telegram';
+import { copyTextToClipboard, openTelegramLink, triggerHaptic } from '@/shared/lib/telegram';
 import { Badge } from '@/shared/ui/badge';
 import { BottomSheet } from '@/shared/ui/bottom-sheet';
 import { Button } from '@/shared/ui/button';
@@ -88,15 +88,22 @@ type ChatTarget = {
 };
 
 /**
- * Primary deep link (W4-8): username → `https://t.me/<username>`, otherwise the
- * numeric Telegram id → `tg://user?id=<id>`. A phone number is deliberately NOT
- * in this chain: a customer with only a phone gets a separate `t.me/+…` link.
+ * Primary deep link (W5-4): username → `https://t.me/<username>`, then a
+ * registered phone → `https://t.me/+<e164 digits>`, and the numeric Telegram id
+ * last (`tg://user?id=<id>`). The phone button below uses the same helper.
  */
 function resolveChatHref(customer: ChatTarget): string {
   const username = customer.telegramUsername
     ? normalizeTelegramUsername(customer.telegramUsername)
     : '';
-  return buildTelegramChatUrl(username || null, customer.telegramUserId);
+  if (username) {
+    return buildTelegramChatUrl(username, customer.telegramUserId);
+  }
+  const phoneHref = resolvePhoneChatHref(customer);
+  if (phoneHref) {
+    return phoneHref;
+  }
+  return buildTelegramChatUrl(null, customer.telegramUserId);
 }
 
 /** Secondary "chat by phone" link: `https://t.me/+<e164 digits>` when a phone exists. */
@@ -112,36 +119,23 @@ function resolvePhoneChatHref(customer: ChatTarget): string | null {
 }
 
 /**
- * Keeps the anchor semantic; only a real Telegram client takes over the
- * navigation. `tg://` links are invisible to `openTelegramLink` (it rejects
- * them), so they go through `WebApp.openLink`, which accepts the scheme; a
- * client without that method falls back to a plain location assignment.
+ * W5-4 — #30 routed a `tg://` link through `WebApp.openLink`, and Android's
+ * WebView rejects every non-http(s) scheme there: the tap fired the haptic and
+ * then died, which reads as “short vibration, no chat”. Only `https://t.me/…`
+ * now goes to the bridge, through `openTelegramLink` (synchronous, inside the
+ * gesture; it falls back to `window.open` when there is no bridge). A
+ * `tg://user?id=…` link is left to the anchor's own navigation — the one path
+ * the client's WebViewClient resolves.
  */
 function handleChatOpen(event: MouseEvent<HTMLAnchorElement>, href: string): void {
   triggerHaptic('light');
-  if (typeof window === 'undefined') {
+
+  if (!href.startsWith('https://t.me/')) {
     return;
   }
 
-  if (href.startsWith('tg://')) {
-    event.preventDefault();
-    const webApp = window.Telegram?.WebApp;
-    if (webApp?.openLink) {
-      try {
-        webApp.openLink(href);
-        return;
-      } catch {
-        // Fall through to the location assignment.
-      }
-    }
-    window.location.href = href;
-    return;
-  }
-
-  if (href.startsWith('https://t.me/') && window.Telegram?.WebApp?.openTelegramLink) {
-    event.preventDefault();
-    openTelegramUrl(href);
-  }
+  event.preventDefault();
+  openTelegramLink(href);
 }
 
 export function MerchantCustomersPage() {
@@ -313,7 +307,7 @@ export function MerchantCustomersPage() {
                         ) : null}
                       </p>
                     </div>
-                    {/* The quick action is a real anchor: username → t.me, phone → tel:. */}
+                    {/* The quick action is a real anchor: username → https://t.me/<u>, phone → https://t.me/+<digits>, id only → tg://user?id=… */}
                     <Button asChild variant="outline" size="icon">
                       <a
                         href={chatHref}
@@ -822,9 +816,10 @@ function CustomerDetailRegion({
   const tagsById = useMemo(() => new Map(allTags.map((tag) => [tag.id, tag])), [allTags]);
   const togglingTag = attachMutation.isPending || detachMutation.isPending;
 
-  /** W4-8 — a numeric id cannot always be copied from a wrapped row by hand. */
+  /** W5-4 — the icon copies exactly the value the row shows, haptic included. */
   const copyTelegramId = async () => {
-    const ok = await copyTextToClipboard(String(customer?.telegramUserId ?? ''));
+    const value = telegramUsername ? `@${telegramUsername}` : String(customer?.telegramUserId ?? '');
+    const ok = await copyTextToClipboard(value);
     triggerHaptic(ok ? 'success' : 'error');
     if (!ok) {
       return;
@@ -898,21 +893,45 @@ function CustomerDetailRegion({
             <p className="text-muted-foreground">
               {t('merchant.customers.telegramIdValueLabel')}
             </p>
-            {telegramUsername ? (
-              <span
-                dir="ltr"
-                className="min-w-0 max-w-full truncate self-start text-start font-semibold text-foreground [unicode-bidi:isolate]"
+            {/* W5-4 — the copy control sits on the value itself: same 44 px box
+                as every other icon button, no new utility family. */}
+            <div className="flex min-w-0 items-center gap-1">
+              {telegramUsername ? (
+                <span
+                  dir="ltr"
+                  className="min-w-0 max-w-full truncate self-start text-start font-semibold text-foreground [unicode-bidi:isolate]"
+                >
+                  @{telegramUsername}
+                </span>
+              ) : (
+                <span
+                  dir="ltr"
+                  className="min-w-0 max-w-full truncate self-start text-start font-semibold tabular-nums text-foreground [unicode-bidi:isolate]"
+                >
+                  {formatNumber(customer.telegramUserId, lang, { useGrouping: false })}
+                </span>
+              )}
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                className="shrink-0"
+                aria-label={
+                  copiedTelegramId
+                    ? t('merchant.linkCopied')
+                    : telegramUsername
+                      ? t('merchant.customers.copyUsername')
+                      : t('merchant.customers.copyTelegramId')
+                }
+                onClick={() => void copyTelegramId()}
               >
-                @{telegramUsername}
-              </span>
-            ) : (
-              <span
-                dir="ltr"
-                className="min-w-0 max-w-full truncate self-start text-start font-semibold tabular-nums text-foreground [unicode-bidi:isolate]"
-              >
-                {formatNumber(customer.telegramUserId, lang, { useGrouping: false })}
-              </span>
-            )}
+                {copiedTelegramId ? (
+                  <Check className="size-4 text-success-foreground" aria-hidden="true" />
+                ) : (
+                  <Copy className="size-4" aria-hidden="true" />
+                )}
+              </Button>
+            </div>
           </div>
           <div className="flex min-w-0 flex-col items-start gap-0.5 text-start">
             <p className="text-muted-foreground">{t('merchant.customers.memberSinceLabel')}</p>
@@ -922,45 +941,19 @@ function CustomerDetailRegion({
           </div>
         </div>
 
+        {/* W5-4 — one hint, identical for a @username and an id-only customer. */}
+        <p className="text-caption text-muted-foreground">
+          {t('merchant.customers.copyTelegramIdHint')}
+        </p>
+        <p role="status" className="sr-only">
+          {copiedTelegramId ? t('merchant.linkCopied') : ''}
+        </p>
+
         {customer.notes ? (
           <p className="border-t border-border pt-2 text-sm text-foreground">
             {customer.notes}
           </p>
         ) : null}
-
-        {/* W4-8 — copying the numeric id is the only way to reach a customer whose
-            privacy settings refuse a chat opened by id. */}
-        <div className="space-y-1.5 border-t border-border pt-2">
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            className="shrink-0"
-            aria-label={
-              copiedTelegramId
-                ? t('merchant.linkCopied')
-                : t('merchant.customers.copyTelegramId')
-            }
-            onClick={() => void copyTelegramId()}
-          >
-            {copiedTelegramId ? (
-              <Check className="size-3.5 text-success-foreground" aria-hidden="true" />
-            ) : (
-              <Copy className="size-3.5" aria-hidden="true" />
-            )}
-            <span>
-              {copiedTelegramId
-                ? t('merchant.linkCopied')
-                : t('merchant.customers.copyTelegramId')}
-            </span>
-          </Button>
-          <p className="text-caption text-muted-foreground">
-            {t('merchant.customers.copyTelegramIdHint')}
-          </p>
-          <p role="status" className="sr-only">
-            {copiedTelegramId ? t('merchant.linkCopied') : ''}
-          </p>
-        </div>
       </div>
 
       {/* Tag management: one chip per tag, toggle attaches/detaches. */}

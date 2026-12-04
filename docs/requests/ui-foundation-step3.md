@@ -319,6 +319,15 @@ header is located as the first element matching `header, [data-slot="header"]` w
 the check passes with `detail: 'no sticky header on this route'` (never silently skipped —
 the string goes in the report).
 
+**Modal exception (Wave 5).** When the audited fixture opens a full-viewport modal
+(`[role="dialog"][aria-modal="true"]` — every `BottomSheet` and the `ConfirmDialog`), the
+overlay legitimately paints over the sticky header, so the invariant *flips* rather than
+being skipped: each sample must hit the modal overlay's root (the dialog's top-level
+`fixed inset-0` ancestor) and must **not** hit the header. A sheet demoted below the header
+(z-order inversion) still FAILs, and the detail string names the overlay path
+(`modal overlay div.fixed.inset-0.z-40 covers the sticky header (expected while open)`).
+A sheet-open fixture is the only way to audit content that lives inside a `BottomSheet`.
+
 ### 4.5 Output
 
 `<out-dir>/report.json`:

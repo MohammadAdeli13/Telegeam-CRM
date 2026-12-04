@@ -338,6 +338,45 @@ describe('StorefrontCartPage staged checkout (v0.2.5 Wave 2B)', () => {
     expect(items[1]).toHaveAttribute('data-step-state', 'current');
   });
 
+  // W5-2 — `CustomerAddressDto.phone` is nullable: a saved address without a phone must
+  // not leave an empty phone run (or a dangling " · " separator) in its checkout card.
+  it('omits the address card phone line when the saved address has no phone (W5-2)', async () => {
+    signIn();
+    seedCart();
+    getMock.mockImplementation(async (path) => {
+      if (path === '/api/v1/storefront/{shopSlug}/shipping-methods') {
+        return { data: shippingMethods, response: new Response() } as never;
+      }
+      if (path === '/api/v1/storefront/{shopSlug}/addresses') {
+        return { data: [{ ...addresses[0], phone: null }], response: new Response() } as never;
+      }
+      return { data: null, response: new Response() } as never;
+    });
+
+    renderCart();
+
+    const steps = await screen.findByRole('list', { name: 'مراحل تکمیل سفارش' });
+    const addressStep = within(steps).getAllByRole('listitem')[0] as HTMLElement;
+
+    expect(await within(addressStep).findByText('خانه')).toBeInTheDocument();
+    expect(within(addressStep).queryByText(sharedPhone)).toBeNull();
+    // The recipient line is the name alone — no trailing separator for a missing phone.
+    expect(addressStep.textContent).toContain('سارا محمدی');
+    expect(addressStep.textContent).not.toContain(' · ');
+  });
+
+  it('renders the address card phone line when the saved address has a phone (W5-2)', async () => {
+    signIn();
+    seedCart();
+    renderCart();
+
+    const steps = await screen.findByRole('list', { name: 'مراحل تکمیل سفارش' });
+    const addressStep = within(steps).getAllByRole('listitem')[0] as HTMLElement;
+
+    expect(await within(addressStep).findByText('خانه')).toBeInTheDocument();
+    expect(within(addressStep).getByText(sharedPhone)).toBeInTheDocument();
+  });
+
   it('keeps requestContact as the bold primary action of the contact step', async () => {
     const user = userEvent.setup();
     signIn();

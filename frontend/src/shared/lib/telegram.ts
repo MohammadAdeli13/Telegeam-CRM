@@ -18,17 +18,48 @@ interface TelegramContact {
 }
 
 /**
- * W4-3 — `contactRequested` payload. Real clients answer `requestContact`
- * through this event, and the shape differs per client version: some send
- * `responseUnsafe`, others only the raw query string in `response`.
+ * W5-3 — the payload `requestContact` hands to its callback and to the
+ * `contactRequested` event. The second argument is the *web-view event*, not a
+ * contact: `responseUnsafe.contact` carries the number on recent clients, some
+ * builds put a plain `phone_number` on the same object, and `response` is either
+ * the web-app query string (`contact=%7B…%7D`) or that JSON, sometimes still
+ * wrapped in double quotes (the script's macOS workaround).
  */
 export interface TelegramContactRequestedEvent {
+  phone_number?: string;
   status?: 'sent' | 'cancelled';
   response?: string;
   responseUnsafe?: { contact?: TelegramContact };
 }
 
+/** `custom_method_invoked` envelope the WebView answers `getRequestedContact` with. */
+interface TelegramCustomMethodPayload {
+  req_id?: string;
+  result?: unknown;
+  error?: unknown;
+}
+
 type TelegramEventCallback = (payload?: unknown) => void;
+
+/**
+ * W5-3 — the raw WebView bridge (`window.Telegram.WebView`) that sits next to
+ * `WebApp`. Stage 2 of `requestContact` posts a custom method through it; the
+ * script's own handler silently ignores unknown `req_id`s, so this is safe.
+ * `postEvent(eventType, callback, eventData)` is the script's real signature
+ * (line 128 of telegram-web-app.js): the payload is the third argument.
+ * WebView listeners are called as `(eventType, eventData)`.
+ */
+type TelegramWebViewEventCallback = (eventType: string, eventData?: unknown) => void;
+
+interface TelegramWebViewBridge {
+  postEvent?: (
+    eventType: string,
+    callback?: (() => void) | false,
+    eventData?: unknown,
+  ) => void;
+  onEvent?: (eventType: string, callback: TelegramWebViewEventCallback) => void;
+  offEvent?: (eventType: string, callback: TelegramWebViewEventCallback) => void;
+}
 
 interface TelegramBackButtonBridge {
   isVisible?: boolean;
@@ -58,7 +89,9 @@ interface TelegramWebAppBridge {
   setBackgroundColor?: (color: string) => void;
   openTelegramLink?: (url: string) => void;
   openLink?: (url: string) => void;
-  requestContact?: (callback: (shared: boolean, contact?: TelegramContact) => void) => void;
+  requestContact?: (
+    callback: (shared: boolean, payload?: TelegramContactRequestedEvent) => void,
+  ) => void;
   shareMessage?: (id: string, callback?: (success: boolean) => void) => void;
   isVersionAtLeast?: (version: string) => boolean;
   HapticFeedback?: TelegramHapticBridge;
@@ -71,6 +104,7 @@ declare global {
   interface Window {
     Telegram?: {
       WebApp?: TelegramWebAppBridge;
+      WebView?: TelegramWebViewBridge;
     };
   }
 }
@@ -518,15 +552,33 @@ export function canRequestContact(): boolean {
   return typeof window !== 'undefined' && typeof window.Telegram?.WebApp?.requestContact === 'function';
 }
 
+/** Stage-2 retry cadence; the whole request (stage 1 + stage 2) is budgeted below. */
+const CONTACT_RETRY_MS = 250;
+const CONTACT_BUDGET_MS = 8_000;
+
+let requestSeq = 0;
+
+/** A fresh id per attempt: the WebView echoes it and any other id is ignored. */
+function createRequestId(): string {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return crypto.randomUUID();
+  }
+  requestSeq += 1;
+  return `rc-${Date.now().toString(36)}-${requestSeq}-${Math.random().toString(36).slice(2)}`;
+}
+
 /**
  * Asks the Telegram client for the user's phone number (Bot API `requestContact`).
  *
- * W4-3 — real clients deliver the number through the `contactRequested` event,
- * not (only) through the callback, so one promise settles from whichever path
- * arrives first: the callback's `contact.phone_number`, the event's
- * `responseUnsafe.contact.phone_number`, or the event's raw query string
- * (`contact={"phone_number":"+98…"}`). A cancelled request, a missing number or
- * the 60 s budget resolves `null` — it never throws.
+ * W5-3 — the callback reports `shared: boolean` only; the number arrives through
+ * a two-stage protocol. Stage 1 reads every payload shape at once (`responseUnsafe
+ * .contact.phone_number`, a bare `phone_number` from older clients, and the
+ * `response` query string / raw JSON / quoted JSON). Stage 2 runs only when the
+ * share was accepted but the payload is empty: it posts the `getRequestedContact`
+ * custom method on the raw WebView bridge and retries it, because the client's own
+ * internal 3 s budget expires long before a slow Android round-trip completes.
+ * The `contactRequested` event stays a third source. Every path settles exactly
+ * once inside the 8 s budget, releases both listeners, and never throws.
  */
 export function requestContact(): Promise<string | null> {
   if (!canRequestContact() || typeof window === 'undefined') {
@@ -539,106 +591,239 @@ export function requestContact(): Promise<string | null> {
     return Promise.resolve(null);
   }
 
-  return new Promise<string | null>((resolve) => {
-    // One mutable holder keeps the settle latch and the 60 s budget together.
-    const state: { settled: boolean; timer: number | undefined } = {
-      settled: false,
-      timer: undefined,
-    };
+  const webView = window.Telegram?.WebView;
 
-    const finish = (raw: string | null) => {
-      if (state.settled) {
+  return new Promise<string | null>((resolve) => {
+    let settled = false;
+    let budgetTimer: number | undefined;
+    let retryTimer: number | undefined;
+    // One id per POST, all of them live: the retry fires every 250 ms while the native
+    // round-trip can take seconds, so the answer to an *earlier* post must still settle
+    // the promise (a single mutable id dropped exactly those answers — the field symptom).
+    const pendingReqIds = new Set<string>();
+
+    function clearTimers(): void {
+      if (budgetTimer !== undefined) {
+        window.clearTimeout(budgetTimer);
+        budgetTimer = undefined;
+      }
+      if (retryTimer !== undefined) {
+        window.clearInterval(retryTimer);
+        retryTimer = undefined;
+      }
+    }
+
+    function finish(raw: string | null): void {
+      if (settled) {
         return;
       }
-      state.settled = true;
-      if (state.timer !== undefined) {
-        window.clearTimeout(state.timer);
+      settled = true;
+      clearTimers();
+      pendingReqIds.clear();
+      try {
+        webView?.offEvent?.('custom_method_invoked', onCustomMethod);
+      } catch {
+        // The listener dies with the promise either way.
       }
-      if (webApp?.offEvent) {
-        try {
-          webApp.offEvent('contactRequested', onEvent);
-        } catch {
-          // The listener is gone with the promise either way.
-        }
+      try {
+        webApp?.offEvent?.('contactRequested', onEvent);
+      } catch {
+        // Same here.
       }
       resolve(raw ? normalizeSharedPhone(raw) : null);
-    };
+    }
 
-    const onEvent: TelegramEventCallback = (payload) => {
+    function onEvent(payload?: unknown): void {
       const event = (payload ?? {}) as TelegramContactRequestedEvent;
       if (event.status === 'cancelled') {
         finish(null);
         return;
       }
-      const phone = readEventPhone(event);
+      const phone = readContactPhone(event);
       if (phone) {
         finish(phone);
       }
-    };
+    }
 
-    state.timer = window.setTimeout(() => finish(null), 60_000);
+    function onCustomMethod(_eventType: string, eventData?: unknown): void {
+      if (settled) {
+        return;
+      }
+      const envelope = (eventData ?? {}) as TelegramCustomMethodPayload;
+      if (!envelope.req_id || !pendingReqIds.has(envelope.req_id)) {
+        return;
+      }
+      if (envelope.error) {
+        finish(null);
+        return;
+      }
+      const phone = readCustomMethodPhone(envelope.result);
+      if (phone) {
+        finish(phone);
+      }
+    }
+
+    function postCustomMethod(): void {
+      if (settled || !webView?.postEvent) {
+        return;
+      }
+      try {
+        const reqId = createRequestId();
+        pendingReqIds.add(reqId);
+        webView.postEvent('web_app_invoke_custom_method', false, {
+          req_id: reqId,
+          method: 'getRequestedContact',
+          params: {},
+        });
+      } catch {
+        finish(null);
+      }
+    }
+
+    function startCustomMethod(): void {
+      if (settled || !webView?.postEvent) {
+        return;
+      }
+      postCustomMethod();
+      retryTimer = window.setInterval(postCustomMethod, CONTACT_RETRY_MS);
+    }
+
+    budgetTimer = window.setTimeout(() => finish(null), CONTACT_BUDGET_MS);
 
     try {
       webApp?.onEvent?.('contactRequested', onEvent);
     } catch {
       // Older clients expose no event; the callback path still applies.
     }
+    try {
+      // Registered before the first postEvent so a fast answer is never missed.
+      webView?.onEvent?.('custom_method_invoked', onCustomMethod);
+    } catch {
+      // No raw bridge: stage 1 and the event remain.
+    }
 
     try {
-      requester((shared, contact) => {
-        const phone = contact?.phone_number;
-        if (shared && typeof phone === 'string' && phone.trim()) {
-          finish(phone.trim());
+      requester((shared, payload) => {
+        if (!shared) {
+          // A decline settles now, and never posts the custom method.
+          finish(null);
           return;
         }
-        // A declined request must settle now, not after the 60 s budget: the
-        // caller shows its «no number» hint the moment the user says no.
-        finish(null);
+        const phone = readContactPhone(payload);
+        if (phone) {
+          finish(phone);
+          return;
+        }
+        // Accepted, but the number is still travelling: ask the WebView's cache.
+        startCustomMethod();
       });
     } catch {
-      // A bridge that throws cannot deliver either path.
+      // A bridge that throws cannot deliver any path.
       finish(null);
     }
   });
 }
 
 /**
- * `responseUnsafe` first, then the event's `response` string. That string is a
- * query string on most clients (`contact=%7B…%7D`), but some versions hand over
- * raw JSON or a form value whose `=` sits inside the JSON — all three shapes
- * resolve here instead of falling through to the 60 s budget.
+ * W5-3 — the script's macOS workaround hands the value over with the surrounding
+ * double quotes still on it, so decode that first; everything else is trimmed.
  */
-function readEventPhone(event: TelegramContactRequestedEvent): string | null {
-  const unsafe = event.responseUnsafe?.contact?.phone_number;
-  if (typeof unsafe === 'string' && unsafe.trim()) {
-    return unsafe.trim();
+function unquote(raw: string): string {
+  const trimmed = raw.trim();
+  if (trimmed.length > 1 && trimmed.startsWith('"') && trimmed.endsWith('"')) {
+    try {
+      const decoded: unknown = JSON.parse(trimmed);
+      if (typeof decoded === 'string') {
+        return decoded.trim();
+      }
+    } catch {
+      // Not a JSON string literal: drop the quotes by hand below.
+    }
+    return trimmed.slice(1, -1).trim();
   }
+  return trimmed;
+}
 
-  const raw = typeof event.response === 'string' ? event.response : '';
+/** `{"phone_number":"…"}` — the `contact` member of a web-app response. */
+function parsePhoneJson(text: string): string | null {
+  try {
+    const parsed = JSON.parse(text) as {
+      phone_number?: unknown;
+      contact?: { phone_number?: unknown };
+    };
+    const value = parsed.phone_number ?? parsed.contact?.phone_number;
+    if (typeof value === 'string' && value.trim()) {
+      return value.trim();
+    }
+  } catch {
+    // Not JSON: no phone here.
+  }
+  return null;
+}
+
+/**
+ * Reads a phone out of the `response` / `result` string: a web-app query string
+ * (`contact=%7B…%7D&auth_date=…&hash=…`), the same member left unencoded, a bare
+ * JSON object, or any of those with the quotes still around them.
+ */
+function readResponsePhone(response: unknown): string | null {
+  if (typeof response !== 'string') {
+    return null;
+  }
+  const raw = unquote(response);
   if (!raw) {
     return null;
   }
 
-  const candidates: Array<string | null> = [new URLSearchParams(raw).get('contact')];
+  const candidates: string[] = [];
   const embedded = /contact=(.+)$/.exec(raw);
-  candidates.push(embedded?.[1] ? decodeURIComponent(embedded[1]) : null);
+  if (embedded?.[1]) {
+    candidates.push(embedded[1]);
+    try {
+      candidates.push(decodeURIComponent(embedded[1]));
+    } catch {
+      // A stray `%` is not a reason to lose the raw candidate.
+    }
+  }
+  const fromQuery = new URLSearchParams(raw).get('contact');
+  if (fromQuery) {
+    candidates.push(fromQuery);
+  }
   candidates.push(raw);
 
   for (const candidate of candidates) {
-    if (!candidate || candidate.trim()[0] !== '{') {
+    const text = unquote(candidate);
+    if (!text.startsWith('{')) {
       continue;
     }
-    try {
-      const parsed = JSON.parse(candidate) as { phone_number?: unknown };
-      if (typeof parsed.phone_number === 'string' && parsed.phone_number.trim()) {
-        return parsed.phone_number.trim();
-      }
-    } catch {
-      // Try the next shape.
+    const phone = parsePhoneJson(text);
+    if (phone) {
+      return phone;
     }
   }
 
   return null;
+}
+
+/** Stage 1 — every shape the callback / `contactRequested` payload can carry. */
+function readContactPhone(source: unknown): string | null {
+  if (!source || typeof source !== 'object') {
+    return null;
+  }
+  const payload = source as TelegramContactRequestedEvent;
+  const direct = payload.phone_number ?? payload.responseUnsafe?.contact?.phone_number;
+  if (typeof direct === 'string' && direct.trim()) {
+    return direct.trim();
+  }
+  return readResponsePhone(payload.response);
+}
+
+/** Stage 2 — `payload.result` is a string normally, but accept a parsed object. */
+function readCustomMethodPhone(result: unknown): string | null {
+  if (typeof result === 'string') {
+    return readResponsePhone(result);
+  }
+  return readContactPhone(result);
 }
 
 const NON_LATIN_DIGITS = /[\u06F0-\u06F9\u0660-\u0669]/g;
