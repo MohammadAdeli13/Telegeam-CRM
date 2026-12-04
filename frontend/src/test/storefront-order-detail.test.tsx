@@ -164,10 +164,12 @@ function signIn() {
   });
 }
 
-function renderOrderDetail() {
+function renderOrderDetail(state?: unknown) {
   return render(
     <AppProviders telegram={browserTelegramEnv}>
-      <MemoryRouter initialEntries={[`/s/demo-shop/orders/${order.id}`]}>
+      <MemoryRouter
+        initialEntries={[{ pathname: `/s/demo-shop/orders/${order.id}`, state }]}
+      >
         <StorefrontCartProvider shopSlug="demo-shop">
           <Routes>
             <Route path="/s/:shopSlug" element={<LayoutStub />}>
@@ -350,5 +352,35 @@ describe('StorefrontOrderDetailPage (v0.2.5 Wave 2B)', () => {
     // Auto-confirm row: reason path unchanged.
     const rowNotes = rows.map((row) => row.querySelector('p')?.textContent ?? null);
     expect(rowNotes).toEqual(['سفارش ثبت شد', 'سفارش خودکار تأیید شد']);
+  });
+
+  // W4-2 — when the cart's receipt upload half fails, the order page is still reached
+  // and the inline alert explains how to recover. The re-upload block stays untouched.
+  it('explains a failed receipt upload and keeps the re-upload form as the recovery path', async () => {
+    getMock.mockImplementation(
+      async () =>
+        ({
+          data: {
+            ...order,
+            status: 'Pending',
+            paymentStatus: 'AwaitingReceipt',
+            receiptUrl: null,
+            receiptSubmittedAt: null,
+            paymentVerifiedAt: null,
+            paymentExpiresAt: '2099-01-01T00:00:00Z',
+          },
+          response: new Response(),
+        }) as never,
+    );
+
+    signIn();
+    renderOrderDetail({ receiptUploadFailed: true });
+
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent(
+      'سفارش ثبت شد اما ارسال تصویر فیش انجام نشد؛ دوباره از همین صفحه فیش را بارگذاری کنید.',
+    );
+    // The recovery path is unchanged: the receipt form is rendered below the alert.
+    expect(screen.getByRole('button', { name: 'ارسال فیش واریزی' })).toBeInTheDocument();
   });
 });

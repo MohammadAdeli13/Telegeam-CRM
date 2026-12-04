@@ -18,7 +18,13 @@ import {
 } from 'lucide-react';
 import { useEffect, useId, useState, type FormEvent, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Link, useOutletContext, useParams, useSearchParams } from 'react-router';
+import {
+  Link,
+  useLocation,
+  useOutletContext,
+  useParams,
+  useSearchParams,
+} from 'react-router';
 import { useAuth } from '@/features/auth/auth-context';
 import { apiClient, problemMessage } from '@/shared/api/client';
 import { uploadOrderReceipt } from '@/shared/api/uploads';
@@ -132,6 +138,7 @@ export function StorefrontOrderDetailPage() {
   const queryClient = useQueryClient();
   const { shopSlug = '', orderId = '' } = useParams();
   const [searchParams] = useSearchParams();
+  const location = useLocation();
   const shop = useOutletContext<StorefrontShop>();
   const { status: authStatus } = useAuth();
   const timelineId = useId();
@@ -301,6 +308,13 @@ export function StorefrontOrderDetailPage() {
     isCardToCard &&
     order.status === 'Pending' &&
     (order.paymentStatus === 'AwaitingReceipt' || order.paymentStatus === 'Rejected');
+
+  // W4-2 — the cart submits the order and the receipt together; when the upload half
+  // failed it navigates here with this flag. The hint disappears once a receipt lands
+  // (then `needsReceipt` is false) and the existing block below is the recovery path.
+  const receiptUploadFailed =
+    needsReceipt &&
+    (location.state as { receiptUploadFailed?: boolean } | null)?.receiptUploadFailed === true;
 
   const countdown =
     order.paymentExpiresAt && order.status === 'Pending'
@@ -625,6 +639,15 @@ export function StorefrontOrderDetailPage() {
                 ) : null}
               </div>
             </div>
+          ) : null}
+
+          {receiptUploadFailed ? (
+            <p
+              role="alert"
+              className="rounded-control border border-destructive/40 bg-destructive/10 p-3 text-xs text-destructive-soft-foreground"
+            >
+              {t('storefront.receiptUploadFailedHint')}
+            </p>
           ) : null}
 
           {needsReceipt ? (

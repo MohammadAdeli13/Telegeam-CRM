@@ -34,6 +34,7 @@ public sealed record StorefrontShippingMethodDto(
     decimal Price,
     decimal? FreeAboveAmount,
     bool IsPayAtDestination,
+    bool RequiresAddress,
     string? EstimatedDaysText,
     int SortOrder);
 

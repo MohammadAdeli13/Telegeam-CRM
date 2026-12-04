@@ -19,6 +19,10 @@ const TINY_PNG = Buffer.from(
   'base64',
 );
 
+// W4-1 transport proof: the server validates magic bytes, so a synthetic >1.5 MB payload
+// only needs a real PNG signature in front of random bytes.
+const PNG_MAGIC = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+
 function buildSignedInitData(user) {
   const authDate = String(Math.floor(Date.now() / 1000));
   const pairs = new Map([
@@ -157,6 +161,38 @@ async function run() {
   assert.equal(prodRes.response.status, 201);
   const productId = prodRes.json.id;
 
+  // Wave 4 / W4-2 — one *physical* shipping method. The checkout only hides the address
+  // step for a method that explicitly answers `requiresAddress: false` (the column
+  // defaults to true), and the direct-API gate below needs a method that demands an address.
+  const shippingRes = await apiJson('/api/v1/merchant/shipping-methods', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${merchantToken}`,
+    },
+    body: JSON.stringify({
+      name: 'پست پیشتاز',
+      description: null,
+      price: 0,
+      freeAboveAmount: null,
+      isPayAtDestination: false,
+      estimatedDaysText: '۲ روز',
+      sortOrder: 0,
+      isActive: true,
+    }),
+  });
+  assert.equal(
+    shippingRes.response.status,
+    201,
+    `Shipping method create failed: ${JSON.stringify(shippingRes.json)}`,
+  );
+  assert.equal(
+    shippingRes.json.requiresAddress,
+    true,
+    'A method created without the flag must require an address',
+  );
+  const shippingMethodId = shippingRes.json.id;
+
   // Upload real PNG image and verify it is served through Nginx /files/*
   const form = new FormData();
   form.append('file', new Blob([TINY_PNG], { type: 'image/png' }), 'espresso.png');
@@ -174,6 +210,107 @@ async function run() {
   assert.equal(servedImg.status, 200, `Uploaded image not served via Nginx at ${uploadedImg.url}`);
   assert.match(servedImg.headers.get('content-type') || '', /image\/png/);
   console.log(`[E2E] 2/7 Seeded shop /s/${shopSlug} & verified image serving via Nginx.`);
+
+  // Wave 4 / W4-1 — transport proof through the proxy: a >1.5 MB payload must pass Nginx
+  // (`client_max_body_size 12m`) and the API. The first eight bytes are the PNG signature
+  // because the server validates magic bytes, not the codec; the rest is random noise, so
+  // the file is deliberately NOT a decodable image — this proves the transport, not the decoder.
+  const bigPayload = Buffer.concat([PNG_MAGIC, crypto.randomBytes(1_600_000)]);
+  const bigForm = new FormData();
+  bigForm.append('file', new Blob([bigPayload], { type: 'image/png' }), 'big-espresso.png');
+  const bigUpload = await fetch(`${BASE_URL}/api/v1/merchant/products/${productId}/images`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${merchantToken}` },
+    body: bigForm,
+  });
+  assert.equal(
+    bigUpload.status,
+    201,
+    `Large product image upload failed with status ${bigUpload.status}`,
+  );
+  const bigImage = await bigUpload.json();
+  const servedBig = await fetch(`${BASE_URL}${bigImage.url}`);
+  assert.equal(servedBig.status, 200, `Large upload was not served via Nginx at ${bigImage.url}`);
+  const servedBigBytes = Buffer.from(await servedBig.arrayBuffer());
+  assert.equal(
+    servedBigBytes.length,
+    bigPayload.length,
+    'Bytes served through Nginx must match the uploaded payload',
+  );
+  assert.equal(
+    Number(servedBig.headers.get('content-length')),
+    bigPayload.length,
+    'Nginx must advertise the full uploaded size in content-length',
+  );
+
+  // Wave 4 / W4-2 — customer token + one saved address, seeded through the API: the browser
+  // must not drive the fragile address modal, and the direct-API gate needs a real address id.
+  const customerLogin = await apiJson('/api/v1/auth/telegram', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ initData: customerInitData }),
+  });
+  assert.equal(
+    customerLogin.response.status,
+    200,
+    `Customer auth failed: ${JSON.stringify(customerLogin.json)}`,
+  );
+  const customerToken = customerLogin.json.accessToken;
+
+  const addressRes = await apiJson(`/api/v1/storefront/${shopSlug}/addresses`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${customerToken}`,
+    },
+    body: JSON.stringify({
+      title: 'خانه',
+      recipientName: 'سارا خریدار',
+      phone: '+989121234567',
+      province: 'تهران',
+      city: 'تهران',
+      addressLine: 'خیابان ولیعصر، پلاک ۱۲',
+      plaque: '12',
+      unit: null,
+      postalCode: '1234567890',
+      isDefault: true,
+    }),
+  });
+  assert.equal(
+    addressRes.response.status,
+    201,
+    `Address seed failed: ${JSON.stringify(addressRes.json)}`,
+  );
+  const addressId = addressRes.json.id;
+
+  // Wave 4 / W4-2 — the hard gate: the physical method without an `addressId` must answer
+  // 400 `delivery_address_required` (the client disables the CTA, the API is the ceiling).
+  const gateRes = await apiJson(`/api/v1/storefront/${shopSlug}/orders`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${customerToken}`,
+      'Idempotency-Key': `e2e-gate-${crypto.randomUUID()}`,
+    },
+    body: JSON.stringify({
+      items: [{ productId, quantity: 1 }],
+      shippingMethodId,
+      paymentMethod: 'PayOnDelivery',
+    }),
+  });
+  assert.equal(
+    gateRes.response.status,
+    400,
+    `Expected 400 without an address, got ${gateRes.response.status}: ${JSON.stringify(gateRes.json)}`,
+  );
+  assert.equal(
+    gateRes.json.code,
+    'delivery_address_required',
+    `Expected delivery_address_required, got ${JSON.stringify(gateRes.json)}`,
+  );
+  console.log(
+    '[E2E] 2b/7 Physical shipping method, address seeding and the 400 delivery_address_required gate passed.',
+  );
 
   // 4. Launch real Chromium browser on mobile viewport (390x844)
   const browser = await chromium.launch({ ...(process.env.E2E_BROWSER_CHANNEL ? { channel: process.env.E2E_BROWSER_CHANNEL } : {}), headless: process.env.E2E_HEADED !== '1' });
@@ -326,6 +463,21 @@ async function run() {
     await customerPage.getByRole('link', { name: 'View cart' }).click();
 
     await customerPage.getByRole('button', { name: 'Verify stock & prices' }).waitFor({ timeout: 10000 });
+
+    // Wave 4 / W4-2 — the physical method keeps the address step, and the address seeded
+    // through the API must be auto-selected (`data-step-state="done"`) without the browser
+    // ever driving the address modal.
+    await customerPage.waitForFunction(
+      () =>
+        document.querySelector('li[data-step="1"]')?.getAttribute('data-step-state') === 'done',
+      null,
+      { timeout: 15000 },
+    );
+    assert.equal(
+      await customerPage.locator('li[data-step="1"]').getAttribute('data-step-state'),
+      'done',
+      'The seeded address must be auto-selected on the physical checkout',
+    );
     await customerPage.getByRole('button', { name: 'Verify stock & prices' }).click();
     await customerPage.getByText('All items and prices are verified.').waitFor({ timeout: 10000 });
 
@@ -493,6 +645,86 @@ async function run() {
     console.log('[E2E] 5/7 Merchant dashboard & Confirmed -> Preparing order transition passed.');
 
     await merchantContext.close();
+
+    // Wave 4 / W4-2 — card-to-card is one submit: enable it on the shop, place the order
+    // with the customer token and upload a >1.5 MB receipt through Nginx.
+    const cardShopPatch = await apiJson('/api/v1/merchant/shop', {
+      method: 'PATCH',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${merchantToken}`,
+      },
+      body: JSON.stringify({
+        enableCardToCard: true,
+        cardNumber: '6037991122334455',
+        cardHolderName: 'گالری نور',
+        bankName: 'بانک ملی',
+      }),
+    });
+    assert.equal(
+      cardShopPatch.response.status,
+      200,
+      `Enabling card-to-card failed: ${JSON.stringify(cardShopPatch.json)}`,
+    );
+
+    const cardOrderRes = await apiJson(`/api/v1/storefront/${shopSlug}/orders`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${customerToken}`,
+        'Idempotency-Key': `e2e-card-${crypto.randomUUID()}`,
+      },
+      body: JSON.stringify({
+        items: [{ productId, quantity: 1 }],
+        addressId,
+        shippingMethodId,
+        paymentMethod: 'CardToCard',
+      }),
+    });
+    assert.equal(
+      cardOrderRes.response.status,
+      201,
+      `Card-to-card order failed: ${JSON.stringify(cardOrderRes.json)}`,
+    );
+    assert.ok(
+      ['AwaitingReceipt', 'Pending'].includes(cardOrderRes.json.paymentStatus),
+      `Unexpected card-to-card payment status: ${JSON.stringify(cardOrderRes.json)}`,
+    );
+
+    const receiptForm = new FormData();
+    receiptForm.append('file', new Blob([bigPayload], { type: 'image/png' }), 'receipt.png');
+    const receiptUpload = await fetch(
+      `${BASE_URL}/api/v1/storefront/${shopSlug}/orders/${cardOrderRes.json.id}/receipt`,
+      {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${customerToken}` },
+        body: receiptForm,
+      },
+    );
+    assert.equal(
+      receiptUpload.status,
+      200,
+      `Receipt upload failed with status ${receiptUpload.status}`,
+    );
+    const receiptBody = await receiptUpload.json();
+    assert.equal(
+      receiptBody.paymentStatus,
+      'ReceiptSubmitted',
+      `Receipt was not recorded: ${JSON.stringify(receiptBody)}`,
+    );
+    assert.ok(receiptBody.receiptUrl, 'The uploaded receipt must expose a served URL');
+    const servedReceipt = await fetch(`${BASE_URL}${receiptBody.receiptUrl}`);
+    assert.equal(
+      servedReceipt.status,
+      200,
+      `Receipt not served via Nginx at ${receiptBody.receiptUrl}`,
+    );
+    assert.equal(
+      Buffer.from(await servedReceipt.arrayBuffer()).length,
+      bigPayload.length,
+      'The served receipt must be the uploaded >1.5 MB payload',
+    );
+    console.log('[E2E] 5b/7 Card-to-card order + >1.5 MB receipt upload through Nginx passed.');
 
     // 4c. TMA-blocked variant: a plain browser (no initData) must never reach the business surface.
     if (EXPECT_TMA_GATE) {

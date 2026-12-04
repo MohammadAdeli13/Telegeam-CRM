@@ -56,6 +56,7 @@ public sealed class ShippingMethodService : MerchantServiceBase
             Price = request.Price,
             FreeAboveAmount = request.FreeAboveAmount,
             IsPayAtDestination = request.IsPayAtDestination ?? false,
+            RequiresAddress = request.RequiresAddress ?? true,
             EstimatedDaysText = string.IsNullOrWhiteSpace(request.EstimatedDaysText)
                 ? null
                 : request.EstimatedDaysText.Trim(),
@@ -110,6 +111,11 @@ public sealed class ShippingMethodService : MerchantServiceBase
             method.IsPayAtDestination = request.IsPayAtDestination.Value;
         }
 
+        if (request.RequiresAddress.HasValue)
+        {
+            method.RequiresAddress = request.RequiresAddress.Value;
+        }
+
         if (request.EstimatedDaysText is not null)
         {
             method.EstimatedDaysText = string.IsNullOrWhiteSpace(request.EstimatedDaysText)
@@ -155,6 +161,7 @@ public sealed class ShippingMethodService : MerchantServiceBase
             m.Price,
             m.FreeAboveAmount,
             m.IsPayAtDestination,
+            m.RequiresAddress,
             m.EstimatedDaysText,
             m.SortOrder,
             m.IsActive,

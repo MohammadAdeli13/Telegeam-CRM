@@ -138,12 +138,65 @@ public sealed class StorefrontAboutProjectionTests
                 ("api_key", JsonString("hidden")),
                 ("password_hint", JsonString("hidden")),
                 ("token_bucket", JsonString("hidden")),
-                ("Uppercase", JsonString("hidden")),
+                ("UPPER CASE", JsonString("hidden")),
                 ("has space", JsonString("hidden")),
                 ("warranty", JsonString("visible"))));
 
         Assert.Equal(["warranty"], content.CustomFields.Select(f => f.Key));
         Assert.Equal("visible", content.CustomFields[0].Value);
+    }
+
+    [Theory]
+    [InlineData("Instagram")]
+    [InlineData("instagram ")]
+    [InlineData(" INSTAGRAM")]
+    public void Project_NormalizesTheKeyBeforeThePublicChecks(string rawKey)
+    {
+        var content = StorefrontAboutProjection.Project(
+            Settings((rawKey, JsonString("https://instagram.com/noor"))));
+
+        var field = Assert.Single(content.CustomFields);
+        Assert.Equal("instagram", field.Key);
+        Assert.Equal("https://instagram.com/noor", field.Value);
+    }
+
+    [Fact]
+    public void Project_CollapsesCaseVariantsOfTheSameKey_KeepingTheFirstValue()
+    {
+        var content = StorefrontAboutProjection.Project(
+            Settings(
+                ("Instagram", JsonString("https://instagram.com/noor")),
+                ("instagram ", JsonString("https://instagram.com/other")),
+                ("INSTAGRAM", JsonString("https://instagram.com/third"))));
+
+        var field = Assert.Single(content.CustomFields);
+        Assert.Equal("instagram", field.Key);
+        Assert.Equal("https://instagram.com/noor", field.Value);
+    }
+
+    [Fact]
+    public void Project_NormalizesKnownKeys_SoACaseVariantStillMapsToTheKnownField()
+    {
+        var content = StorefrontAboutProjection.Project(
+            Settings(
+                ("Store_Bio ", JsonString(_bio)),
+                ("SUPPORT_TELEGRAM", JsonString("@noor_support"))));
+
+        Assert.Equal(_bio, content.StoreBio);
+        Assert.Equal("noor_support", content.SupportTelegram);
+        Assert.Empty(content.CustomFields);
+    }
+
+    [Theory]
+    [InlineData(" SECRET_note")]
+    [InlineData("Internal.Notes")]
+    [InlineData("API_KEY")]
+    public void Project_StillDropsReservedKeys_AfterNormalization(string rawKey)
+    {
+        var content = StorefrontAboutProjection.Project(
+            Settings((rawKey, JsonString("hidden")), ("warranty", JsonString("visible"))));
+
+        Assert.Equal(["warranty"], content.CustomFields.Select(f => f.Key));
     }
 
     [Fact]

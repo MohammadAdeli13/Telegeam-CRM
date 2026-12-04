@@ -51,6 +51,14 @@ vi.mock('@/shared/lib/telegram', async (importOriginal) => {
   };
 });
 
+// W4-2 — card-to-card now submits the order and the receipt together.
+const uploadOrderReceiptMock = vi.hoisted(() => vi.fn(async () => ({ data: { id: 'order-1' } })));
+
+vi.mock('@/shared/api/uploads', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/shared/api/uploads')>();
+  return { ...actual, uploadOrderReceipt: uploadOrderReceiptMock };
+});
+
 const sampleProduct = {
   productId: '00000000-0000-0000-0000-000000000101',
   name: 'قهوه اسپرسو',
@@ -429,6 +437,12 @@ describe('StorefrontCartPage staged checkout (v0.2.5 Wave 2B)', () => {
       .find((item) => item.getAttribute('data-step') === '2') as HTMLElement;
 
     await user.click(within(contactStep).getByRole('button', { name: 'شماره من' }));
+
+    // The card-to-card receipt is mandatory and lives in the payment step (W4-2).
+    await user.upload(
+      await screen.findByLabelText('ارسال تصویر فیش واریزی'),
+      new File([new Uint8Array([137, 80, 78, 71])], 'receipt.png', { type: 'image/png' }),
+    );
 
     await user.click(screen.getByRole('button', { name: 'ثبت نهایی سفارش' }));
 

@@ -18,6 +18,7 @@ import { useTranslation } from 'react-i18next';
 import { Link, useNavigate, useOutletContext, useParams } from 'react-router';
 import { useAuth } from '@/features/auth/auth-context';
 import { apiClient, extractProblemCode, problemMessage } from '@/shared/api/client';
+import { uploadOrderReceipt } from '@/shared/api/uploads';
 import { cn } from '@/shared/lib/cn';
 import {
   computeEffectiveShippingCost,
@@ -51,6 +52,11 @@ import { CustomerAddressModal } from './CustomerAddressModal';
 
 type StorefrontShop = components['schemas']['StorefrontShopDto'];
 type CustomerAddressDto = components['schemas']['CustomerAddressDto'];
+
+/** W4-2 — the receipt picker validates locally, before the order is even sent. */
+const ALLOWED_RECEIPT_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp', 'image/gif']);
+const MAX_RECEIPT_BYTES = 5 * 1024 * 1024;
+const RECEIPT_ACCEPT = 'image/jpeg,image/png,image/webp,image/gif';
 
 /**
  * One step of the staged checkout (ADR §3.1). An `<li>` so the sequence is announced
@@ -236,6 +242,7 @@ export function StorefrontCartPage() {
   const formId = useId();
   const noteToggleId = useId();
   const noteRegionId = useId();
+  const receiptFieldId = useId();
 
   const [phone, setPhone] = useState('');
   const [note, setNote] = useState('');
@@ -262,6 +269,8 @@ export function StorefrontCartPage() {
   const [formError, setFormError] = useState<string | null>(null);
   const [contactHint, setContactHint] = useState<string | null>(null);
   const [cardCopied, setCardCopied] = useState(false);
+  const [receiptFile, setReceiptFile] = useState<File | null>(null);
+  const [receiptError, setReceiptError] = useState<string | null>(null);
 
   const lang = normalizeLanguage(i18n.language);
   const isAuthenticated = authStatus === 'authenticated';
@@ -406,6 +415,18 @@ export function StorefrontCartPage() {
 
   const validation = validateQuery.data ?? null;
 
+  // W4-2 — a digital/instant method (`requiresAddress === false`) hides the address
+  // step entirely; a method we have not resolved yet is treated as physical, so the
+  // hard gate stays the backend's `400 delivery_address_required`.
+  const selectedShipping = shippingMethods.find((m) => m.id === selectedShippingId) ?? null;
+  const requiresAddress = selectedShipping?.requiresAddress !== false;
+  const isCardToCard = selectedPaymentMethod === 'CardToCard';
+
+  /**
+   * W4-2 — the order and its card-to-card receipt are one submit: `POST /orders`
+   * then `POST /orders/{id}/receipt`. The order exists once the first call answers,
+   * so a failed upload still navigates (the order page is the recovery path).
+   */
   const placeOrderMutation = useMutation({
     mutationFn: async () => {
       const normalizedPhone = normalizePhoneToE164(phone);
@@ -421,7 +442,7 @@ export function StorefrontCartPage() {
           })),
           note: note.trim() || null,
           phone: normalizedPhone || null,
-          addressId: selectedAddressId,
+          addressId: requiresAddress ? selectedAddressId : null,
           shippingMethodId: selectedShippingId,
           paymentMethod: selectedPaymentMethod,
         },
@@ -429,14 +450,32 @@ export function StorefrontCartPage() {
       if (error || !data) {
         throw error ?? new Error('Order placement failed');
       }
-      return data;
+
+      let receiptUploadFailed = false;
+      if (isCardToCard && receiptFile) {
+        try {
+          const upload = await uploadOrderReceipt(shopSlug, data.id, receiptFile);
+          receiptUploadFailed = Boolean(upload.error) || !upload.data;
+        } catch {
+          // A picker `File` that cannot be read is a failed upload, not a failed order.
+          receiptUploadFailed = true;
+        }
+      }
+
+      return { order: data, receiptUploadFailed };
     },
-    onSuccess: (order) => {
+    onSuccess: ({ order, receiptUploadFailed }) => {
       triggerHaptic('success');
       clearCart();
       void queryClient.invalidateQueries({ queryKey: ['storefront-orders', shopSlug] });
       void queryClient.invalidateQueries({ queryKey: ['storefront-products', shopSlug] });
-      void navigate(`/s/${shopSlug}/orders/${order.id}?placed=1`, { replace: true });
+      void queryClient.invalidateQueries({
+        queryKey: ['storefront-order-detail', shopSlug, order.id],
+      });
+      void navigate(`/s/${shopSlug}/orders/${order.id}?placed=1`, {
+        replace: true,
+        state: receiptUploadFailed ? { receiptUploadFailed: true } : null,
+      });
     },
     onError: (err) => {
       triggerHaptic('error');
@@ -450,6 +489,29 @@ export function StorefrontCartPage() {
 
   const phoneInvalid = phone.trim() !== '' && !isValidOptionalPhone(phone);
 
+  const handleReceiptFileChange = (file: File | null) => {
+    setFormError(null);
+    if (!file) {
+      setReceiptFile(null);
+      setReceiptError(null);
+      return;
+    }
+    if (!ALLOWED_RECEIPT_TYPES.has(file.type)) {
+      triggerHaptic('error');
+      setReceiptFile(null);
+      setReceiptError(t('merchant.catalog.invalidFileType'));
+      return;
+    }
+    if (file.size > MAX_RECEIPT_BYTES) {
+      triggerHaptic('error');
+      setReceiptFile(null);
+      setReceiptError(t('errors.payload_too_large'));
+      return;
+    }
+    setReceiptFile(file);
+    setReceiptError(null);
+  };
+
   const handleCheckout = (event: FormEvent) => {
     event.preventDefault();
     setFormError(null);
@@ -458,6 +520,19 @@ export function StorefrontCartPage() {
     // gate returns without minting a second, duplicate `role="alert"` sentence.
     if (!isValidOptionalPhone(phone)) {
       triggerHaptic('error');
+      return;
+    }
+
+    // Both gates mirror the disable state of the CTA for keyboard submits (Enter in
+    // a text field still fires `submit`), and the backend `400` stays the hard gate.
+    if (requiresAddress && !selectedAddressId) {
+      triggerHaptic('error');
+      return;
+    }
+
+    if (isCardToCard && !receiptFile) {
+      triggerHaptic('error');
+      setReceiptError(t('storefront.checkout.receiptRequired'));
       return;
     }
 
@@ -510,7 +585,6 @@ export function StorefrontCartPage() {
     validation?.items.map((line) => [line.productId, line]) ?? [],
   );
 
-  const selectedShipping = shippingMethods.find((m) => m.id === selectedShippingId) ?? null;
   const effectiveSubtotal = validation ? toNumber(validation.subtotalAmount) : subtotal;
   const effectiveShipping = validation
     ? toNumber(validation.shippingAmount)
@@ -525,14 +599,25 @@ export function StorefrontCartPage() {
     : effectiveSubtotal + effectiveShipping;
 
   const showPaymentSection = shop.enableCardToCard || shop.enablePayOnDelivery;
-  const addressDone = Boolean(selectedAddressId);
+  // A hidden address step is never "incomplete", and the step maths skip it entirely.
+  const addressDone = !requiresAddress || Boolean(selectedAddressId);
   const contactDone = phone.trim() !== '' && isValidOptionalPhone(phone);
   const shippingDone = Boolean(selectedShippingId);
   const paymentDone = Boolean(selectedPaymentMethod);
 
-  // The current step is the first incomplete one; when everything is filled in the last
-  // step stays highlighted until the order is placed.
-  const currentStep = !addressDone ? 1 : !contactDone ? 2 : !shippingDone ? 3 : 4;
+  // The current step is the first incomplete *visible* one; when everything is filled
+  // in, the last visible step stays highlighted until the order is placed. Exactly one
+  // `aria-current="step"` survives because the list is built from rendered steps only.
+  const visibleStepState: Array<[number, boolean]> = [
+    ...(requiresAddress ? ([[1, addressDone]] as Array<[number, boolean]>) : []),
+    [2, contactDone],
+    [3, shippingDone],
+    ...(showPaymentSection ? ([[4, paymentDone]] as Array<[number, boolean]>) : []),
+  ];
+  const currentStep =
+    visibleStepState.find(([, done]) => !done)?.[0] ??
+    visibleStepState[visibleStepState.length - 1]?.[0] ??
+    2;
   const shippingFallbackId = `${formId}-shipping-fallback`;
 
   return (
@@ -685,14 +770,20 @@ export function StorefrontCartPage() {
       {isAuthenticated ? (
         <form id={formId} onSubmit={handleCheckout} className="space-y-3" noValidate>
           <ol aria-label={t('storefront.checkout.stepsLabel')} className="space-y-3">
-            {/* 1 — delivery address */}
-            <CheckoutStep
-              index={1}
-              title={t('storefront.addresses.sectionTitle')}
-              done={addressDone}
-              current={currentStep === 1}
-            >
-              <div className="space-y-2">
+            {/* 1 — delivery address. Hidden entirely for a digital/instant method (W4-2). */}
+            {requiresAddress ? (
+              <CheckoutStep
+                index={1}
+                title={t('storefront.addresses.sectionTitle')}
+                done={addressDone}
+                current={currentStep === 1}
+              >
+                <div className="space-y-2">
+                  {!selectedAddressId ? (
+                    <p className="text-caption text-destructive-soft-foreground">
+                      {t('storefront.checkout.addressRequiredHint')}
+                    </p>
+                  ) : null}
                 {addresses.map((addr) => (
                   <OptionRow
                     key={addr.id}
@@ -787,7 +878,8 @@ export function StorefrontCartPage() {
                   <span>{t('storefront.addresses.addNew')}</span>
                 </Button>
               </div>
-            </CheckoutStep>
+              </CheckoutStep>
+            ) : null}
 
             {/* 2 — contact: requestContact stays the bold primary action. */}
             <CheckoutStep
@@ -1008,10 +1100,43 @@ export function StorefrontCartPage() {
                     </div>
                   ) : null}
 
-                  {selectedPaymentMethod === 'CardToCard' ? (
-                    <p className="text-caption text-muted-foreground">
-                      {t('storefront.checkout.receiptAfterOrderHint')}
-                    </p>
+                  {isCardToCard ? (
+                    <div className="space-y-1.5">
+                      <Label htmlFor={`${receiptFieldId}-input`}>
+                        {t('storefront.checkout.uploadReceiptTitle')}
+                      </Label>
+                      <input
+                        id={`${receiptFieldId}-input`}
+                        type="file"
+                        accept={RECEIPT_ACCEPT}
+                        aria-invalid={Boolean(receiptError)}
+                        aria-describedby={`${receiptFieldId}-hint${receiptError ? ` ${receiptFieldId}-error` : ''}`}
+                        onChange={(event) => handleReceiptFileChange(event.target.files?.[0] ?? null)}
+                        className="block w-full cursor-pointer text-base text-muted-foreground file:me-3 file:min-h-11 file:cursor-pointer file:rounded-control file:border-0 file:bg-muted file:px-3 file:text-xs file:font-medium file:text-foreground"
+                      />
+                      <p
+                        id={`${receiptFieldId}-hint`}
+                        className="text-caption text-muted-foreground"
+                      >
+                        {t('storefront.checkout.receiptHint')}
+                      </p>
+                      {receiptFile ? (
+                        <p className="text-caption text-foreground">
+                          <span dir="ltr" className="inline-block [unicode-bidi:isolate]">
+                            {receiptFile.name}
+                          </span>
+                        </p>
+                      ) : null}
+                      {receiptError ? (
+                        <p
+                          id={`${receiptFieldId}-error`}
+                          role="alert"
+                          className="text-caption text-destructive-soft-foreground"
+                        >
+                          {receiptError}
+                        </p>
+                      ) : null}
+                    </div>
                   ) : null}
                 </div>
               </CheckoutStep>
@@ -1168,7 +1293,11 @@ export function StorefrontCartPage() {
           <Button
             type="submit"
             form={formId}
-            disabled={placeOrderMutation.isPending || (validation !== null && !validation.isValid)}
+            disabled={
+              placeOrderMutation.isPending ||
+              (validation !== null && !validation.isValid) ||
+              (requiresAddress && !selectedAddressId)
+            }
             className="shrink-0"
           >
             <span>

@@ -144,6 +144,9 @@ const PROBLEM_CODE_KEYS = {
   invalid_status_transition: 'errors.invalid_status_transition',
   forbidden: 'errors.forbidden',
   tenant_isolation_violation: 'errors.tenant_isolation_violation',
+  payload_too_large: 'errors.payload_too_large',
+  upload_failed: 'errors.upload_failed',
+  delivery_address_required: 'errors.delivery_address_required',
 } as const satisfies Record<string, string>;
 
 type AllowedProblemCode = keyof typeof PROBLEM_CODE_KEYS;

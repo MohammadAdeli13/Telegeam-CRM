@@ -10,6 +10,7 @@ import {
   Package,
   Pencil,
   Plus,
+  RefreshCw,
   Search,
   Send,
   Star,
@@ -305,6 +306,8 @@ export function MerchantProductsPage() {
   >(null);
   const [banner, setBanner] = useState<string | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
+  /** W4-4 — the row whose button is waiting on a prepared-share id. */
+  const [sharingProductId, setSharingProductId] = useState<string | null>(null);
 
   // `isInsideTelegram()` reads the WebView bridge once per mount; outside Telegram
   // only the copy action is offered (share needs the client's share sheet).
@@ -328,6 +331,46 @@ export function MerchantProductsPage() {
     },
     [shopSlug],
   );
+
+  /**
+   * W4-4 — first-tap share.
+   *
+   * A tap whose id is already cached hands it to the share sheet in the same
+   * tick. Otherwise the row shows an inline spinner while ONE warm request is
+   * awaited, and the id it returns is shared — the legacy `t.me/share/url` sheet
+   * is only for an API failure or a client without `shareMessage` (decided
+   * synchronously, so that fallback still runs inside the gesture).
+   */
+  const shareRow = async (product: ProductDto) => {
+    triggerHaptic('light');
+
+    const preparedId = consumePreparedShareId(product.id);
+    if (preparedId && sharePreparedMessage(preparedId)) {
+      // The intent warm-up (pointerdown/enter/focus) owns the next id, so the tap
+      // itself never issues a second POST.
+      return;
+    }
+
+    if (!canShareMessage()) {
+      shareProduct(product.miniAppProductUrl ?? '', product.name);
+      return;
+    }
+
+    setSharingProductId(product.id);
+    try {
+      const id = await warmPreparedShare(shopSlug, product.id);
+      if (id) {
+        // The message is single-use: never leave the spent entry for a later tap.
+        consumePreparedShareId(product.id);
+        if (sharePreparedMessage(id)) {
+          return;
+        }
+      }
+      shareProduct(product.miniAppProductUrl ?? '', product.name);
+    } finally {
+      setSharingProductId(null);
+    }
+  };
 
   const categoriesQuery = useQuery({
     queryKey: ['merchant', tenantKey, 'categories'],
@@ -746,8 +789,9 @@ export function MerchantProductsPage() {
                               type="button"
                               variant="outline"
                               size="icon"
-                              disabled={!product.miniAppProductUrl}
+                              disabled={!product.miniAppProductUrl || sharingProductId === product.id}
                               aria-label={t('merchant.catalog.shareProduct')}
+                              aria-busy={sharingProductId === product.id}
                               onPointerDown={() => {
                                 warmRowShare(product.id);
                               }}
@@ -757,21 +801,16 @@ export function MerchantProductsPage() {
                               onFocus={() => {
                                 warmRowShare(product.id);
                               }}
-                              onClick={() => {
-                                triggerHaptic('light');
-                                // The gesture must not wait for the network: read the
-                                // prefetched id, hand it to `shareMessage`, and fall
-                                // back to `t.me/share/url` in this same tick.
-                                const preparedId = consumePreparedShareId(product.id);
-                                const issued = preparedId ? sharePreparedMessage(preparedId) : false;
-                                if (!issued) {
-                                  shareProduct(product.miniAppProductUrl ?? '', product.name);
-                                }
-                                // Re-warm for the next tap, still inside the budget guard.
-                                warmRowShare(product.id);
-                              }}
+                              onClick={() => void shareRow(product)}
                             >
-                              <Send className="size-4" aria-hidden="true" />
+                              {sharingProductId === product.id ? (
+                                <RefreshCw
+                                  className="size-4 animate-spin"
+                                  aria-hidden="true"
+                                />
+                              ) : (
+                                <Send className="size-4" aria-hidden="true" />
+                              )}
                             </Button>
                           ) : null}
                           <Button

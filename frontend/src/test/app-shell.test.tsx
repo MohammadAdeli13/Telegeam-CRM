@@ -154,4 +154,36 @@ describe('Merchant shell navigation (v0.2.5 Wave 3B)', () => {
       within(desktopNav).getByRole('link', { name: 'محصولات' }),
     ).toHaveAttribute('aria-current', 'page');
   });
+
+  it('puts name and slug in one start-aligned column with the chevron beside it', async () => {
+    renderMerchantShell('/merchant');
+    await screen.findByText('dashboard-stub');
+
+    const header = screen.getByRole('banner');
+    const slugRun = within(header).getByText('noor-gallery');
+
+    // W4-7 — `dir="ltr"` + the bidi isolate wrap ONLY the slug text...
+    expect(slugRun.tagName).toBe('SPAN');
+    expect(slugRun).toHaveAttribute('dir', 'ltr');
+    expect(slugRun.className).toContain('[unicode-bidi:isolate]');
+
+    // ...never the block that carries `text-start`.
+    const slugBlock = slugRun.parentElement as HTMLElement;
+    expect(slugBlock).not.toHaveAttribute('dir');
+    expect(slugBlock.className).toContain('text-start');
+    expect(slugBlock.className).not.toContain('[unicode-bidi:isolate]');
+
+    // The name lives in that same start-aligned column.
+    const columnBlock = slugBlock.parentElement as HTMLElement;
+    expect(columnBlock.className).toContain('min-w-0');
+    expect(columnBlock.className).toContain('text-start');
+    expect(columnBlock.className).not.toContain('[unicode-bidi:isolate]');
+    const name = within(columnBlock).getByText('نور گالری');
+    expect(name.parentElement).toBe(columnBlock);
+
+    // The dropdown chevron is a sibling of the column, not of the name row.
+    const column = columnBlock.parentElement as HTMLElement;
+    expect(column.querySelector(':scope > svg')).not.toBeNull();
+    expect(columnBlock.querySelector('svg')).toBeNull();
+  });
 });

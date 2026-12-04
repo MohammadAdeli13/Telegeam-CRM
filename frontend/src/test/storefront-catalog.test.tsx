@@ -239,4 +239,26 @@ describe('StorefrontCatalogPage (v0.2.5 Wave 2A)', () => {
       screen.getByRole('button', { name: 'افزودن به سبد قهوه اسپرسو' }),
     ).toBeInTheDocument();
   });
+
+  it('renders the about entry as a link control with a 44 px touch target', async () => {
+    renderCatalogue();
+
+    await screen.findByText('قهوه اسپرسو');
+
+    // W4-5 — same route, same accessible name as before, but it reads as a control.
+    const about = screen.getByRole('link', { name: 'معرفی و ارتباط با فروشگاه' });
+    expect(about).toHaveAttribute('href', '/s/demo-shop/about');
+    expect(about).toHaveClass('min-h-11');
+    expect(about).toHaveClass('w-full');
+    expect(about).toHaveClass('justify-between');
+    expect(about).toHaveClass('rounded-control');
+    expect(about).toHaveClass('bg-muted');
+    expect(about).toHaveClass('border');
+    expect(about).toHaveClass('text-caption');
+    // The whole label is rendered, never truncated away.
+    expect(about.textContent).toContain('معرفی و ارتباط با فروشگاه');
+    // One directional glyph that mirrors through the CSS `rtl:` variant.
+    expect(about.querySelectorAll('svg')).toHaveLength(2);
+    expect(about.querySelector('svg[class*="rtl:rotate-180"]')).not.toBeNull();
+  });
 });

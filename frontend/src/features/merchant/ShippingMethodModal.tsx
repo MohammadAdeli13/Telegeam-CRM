@@ -47,6 +47,7 @@ const shippingMethodSchema = z.object({
     .trim()
     .refine((v) => v === '' || (/^\d+$/.test(toLatinDigits(v)) && Number(toLatinDigits(v)) >= 0)),
   isActive: z.boolean(),
+  requiresAddress: z.boolean(),
 });
 
 type ShippingFormValues = z.infer<typeof shippingMethodSchema>;
@@ -94,6 +95,9 @@ export function ShippingMethodModal({
       estimatedDaysText: editing?.estimatedDaysText ?? '',
       sortOrder: String(editing ? toNumber(editing.sortOrder) : 0),
       isActive: editing ? editing.isActive : true,
+      // W4-2 — a new method is physical by default; only an existing instant/digital
+      // method opens the sheet with the switch already off.
+      requiresAddress: editing ? editing.requiresAddress : true,
     },
   });
 
@@ -119,6 +123,7 @@ export function ShippingMethodModal({
             freeAboveAmount: parsedFree,
             clearFreeAboveAmount: parsedFree === null,
             isPayAtDestination: values.isPayAtDestination,
+            requiresAddress: values.requiresAddress,
             estimatedDaysText: values.estimatedDaysText || null,
             sortOrder: parsedOrder,
             isActive: values.isActive,
@@ -135,6 +140,7 @@ export function ShippingMethodModal({
             price: parsedPrice,
             freeAboveAmount: parsedFree,
             isPayAtDestination: values.isPayAtDestination,
+            requiresAddress: values.requiresAddress,
             estimatedDaysText: values.estimatedDaysText || null,
             sortOrder: parsedOrder,
             isActive: values.isActive,
@@ -197,6 +203,29 @@ export function ShippingMethodModal({
         <div>
           <Label htmlFor="ship-desc">{t('merchant.shipping.descriptionLabel')}</Label>
           <Input id="ship-desc" {...register('description')} />
+        </div>
+
+        <div className="flex items-start justify-between gap-2 rounded-control border border-border bg-background p-3">
+          <div className="min-w-0">
+            <Label htmlFor="ship-requires-address">
+              {t('merchant.shipping.requiresAddressLabel')}
+            </Label>
+            <p className="mt-1 text-caption text-muted-foreground">
+              {t('merchant.shipping.requiresAddressHint')}
+            </p>
+          </div>
+          <Controller
+            control={control}
+            name="requiresAddress"
+            render={({ field }) => (
+              <Switch
+                id="ship-requires-address"
+                checked={field.value}
+                onCheckedChange={field.onChange}
+                ariaLabel={t('merchant.shipping.requiresAddressLabel')}
+              />
+            )}
+          />
         </div>
 
         <div className="flex items-start justify-between gap-2 rounded-control border border-border bg-background p-3">

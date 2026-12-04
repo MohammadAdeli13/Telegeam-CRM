@@ -208,22 +208,22 @@ export function MerchantLayout() {
                   <Store className="size-4" aria-hidden="true" />
                 )}
               </div>
-              <div className="min-w-0 text-start">
-                <div className="flex items-center gap-1">
-                  <p className="text-section-title min-w-0 truncate text-foreground">
+              {/* W4-7 — name and slug share one start-aligned column; the switcher
+                  chevron is a sibling of that column, so it can never push the name
+                  off its start edge. The slug's `dir="ltr"` isolate wraps only the
+                  text span, never the block that carries `text-start`. */}
+              <div className="flex min-w-0 items-center gap-1 text-start">
+                <div className="min-w-0 text-start">
+                  <p className="text-section-title min-w-0 truncate text-start text-foreground">
                     {activeShop?.name ?? t('app.name')}
                   </p>
-                  <ChevronDown
-                    className="size-3.5 shrink-0 text-muted-foreground"
-                    aria-hidden="true"
-                  />
+                  <p className="text-caption min-w-0 truncate text-start text-muted-foreground">
+                    <span dir="ltr" className="[unicode-bidi:isolate]">
+                      {activeShop?.slug ?? ''}
+                    </span>
+                  </p>
                 </div>
-                <p
-                  dir="ltr"
-                  className="text-caption min-w-0 truncate text-start text-muted-foreground [unicode-bidi:isolate]"
-                >
-                  {activeShop?.slug ?? ''}
-                </p>
+                <ChevronDown className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
               </div>
             </Link>
 

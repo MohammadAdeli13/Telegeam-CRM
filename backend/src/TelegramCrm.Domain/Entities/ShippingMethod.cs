@@ -19,6 +19,12 @@ public class ShippingMethod : Entity, ITenantOwned
 
     public bool IsPayAtDestination { get; set; }
 
+    /// <summary>
+    /// When <c>true</c> (the default) a checkout that selects this method must carry a saved delivery
+    /// address; an instant/digital method is created with the switch off.
+    /// </summary>
+    public bool RequiresAddress { get; set; } = true;
+
     public string? EstimatedDaysText { get; set; }
 
     public int SortOrder { get; set; }

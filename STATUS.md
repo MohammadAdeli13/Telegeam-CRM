@@ -2967,3 +2967,46 @@ number/link ride in the delivery message because the PR does not exist yet at co
 deploy. Deferred, non-blocking: custom-field labels print the raw merchant-defined key (no display label exists in
 the data model); the merchant header keeps both the identity link and the desktop switch-shop button; the
 pre-existing «نیازمند اقدام فوری» amount ellipsis is unchanged from the base tree.
+
+## 2026-12-04T12:45Z — `default` — Wave 4: production & live-Telegram defects (8 items) — branch `fix/wave4-production-fixes`
+
+**Base** `main` @ `76e5071` (clean tree, PR #29 merged). **No merge, no deploy.**
+Contract: `docs/requests/wave4-production-fixes.md`; decision: `docs/decisions/ADR-0005-delivery-address-and-receipt-gates.md`.
+Budget headroom going in: **188 B CSS** (8,516 / 8,704).
+
+| # | Item | Result |
+|---|---|---|
+| W4-1 | Intermittent receipt upload («ارتباط برقرار نشد» with a backend `200`) | done — `await file.arrayBuffer()` → in-memory `Blob` for all four uploads (gallery URI never reaches `fetch`), no manual `Content-Type`, one 250 ms transport retry **for the receipt only** (an image re-send could duplicate), non-JSON mapped by status (`413 → payload_too_large`, else `upload_failed`); proxy `client_max_body_size 12m` ≥ 10m verified |
+| W4-2 | Address mandatory for physical delivery, receipt mandatory for card-to-card | done — `ShippingMethods.RequiresAddress` (`bool NOT NULL DEFAULT TRUE`, migration `20261204103643`, no backfill) on merchant + storefront DTOs; `PlaceOrderAsync` → **400 `delivery_address_required`** before the transaction (no order row, stock untouched); merchant switch «ارسال آنی / بدون نیاز به آدرس»; checkout hides the address step for digital methods, blocks submit with a hint for physical ones, and moves the card block + **mandatory receipt picker** into the payment step with one unified submit (`/orders` → `/orders/{id}/receipt`); upload failure still lands on `?placed=1` with an explicit hint, order page keeps the recovery block |
+| W4-3 | «شماره من» never filled the phone field | done — one promise settles from the callback (`shared:false` settles **immediately**), `responseUnsafe.contact.phone_number`, or the `response` string in all three shapes (percent-encoded query, unencoded `contact={…}`, raw JSON); `offEvent` + timer cleanup; `normalizeSharedPhone` → `+98…` (Persian digits, `\d{10}` mobile shape) |
+| W4-4 | Product share fell back on the first tap | done — cached id → `shareMessage` in the same tick; uncached → per-row spinner (`aria-busy`) + one awaited prepared-share POST → `shareMessage(id)`; legacy link only on API failure or a bridge without `shareMessage`; no mount prefetch |
+| W4-5 | «معرفی و ارتباط با فروشگاه» looked like body copy | done — chip control (`bg-muted` + `border-border` + `rounded-control`, ≥ 44 px) with `Info` and a trailing `ChevronRight rtl:rotate-180`, same route/accessible name; **CSS delta 0 B** |
+| W4-6 | Merchant custom field (`instagram`) missing on `/s/:slug/about` | done — projection trims + lower-cases every key before the reserved/public checks (`Instagram ` → `instagram`), caps and reserved-segment filter unchanged; settings form normalizes/validates the key client-side (`merchant.settings.invalidKey`) and About renders every projected field; integration test saves `instagram` via `PUT /merchant/settings` → anonymous `GET /storefront/{slug}` |
+| W4-7 | Shop slug misaligned in the merchant header | done — name + slug in one `text-start` column beside the logo, `dir="ltr"`/`[unicode-bidi:isolate]` on the slug **text span only**, chevron a sibling of the column; vision read of the fa-light header confirms one start edge and the chevron beside (not pushing) the name |
+| W4-8 | Direct chat for customers with a numeric id only | done — username → `t.me/<u>` via `openTelegramLink`; numeric id → `tg://user?id=…` through `WebApp.openLink` (with `location.href` fallback); phone → `https://t.me/+<digits>`; card gains a copy-id button plus one privacy hint |
+
+**Gates on the delivered tree (real output).**
+```
+dotnet build Release                     0 Warning(s) 0 Error(s)
+dotnet format --verify-no-changes        exit 0
+dotnet test (Postgres 16 on :55432)      UnitTests 217/217 · IntegrationTests 105/105 · Skipped 0
+openapi regen (2nd run)                  contracts/openapi.json byte-identical
+pnpm typecheck / lint / tokens:check     exit 0 · exit 0 · 0 error(s), 0 warning(s)
+pnpm test                                67 files / 754 tests passed
+pnpm bundle:check                        entry 112,102/128,000 · total JS 284,171/291,840 · CSS 8,516/8,704
+ui:audit (built dist, --mock-tma)        7 routes × 4 modes = 28/28 PASS (12:37Z, after the last edit)
+node e2e/full-stack.mjs (compose :8090)  1/7 … 7/7 (+2b 400 gate, 3b, 3c, 5b >1.5 MB receipt) ALL E2E CHECKS PASSED
+```
+Routes audited: `/s/noor-gallery`, `/s/noor-gallery/about`, `/s/noor-gallery/cart`, `/merchant`,
+`/merchant/settings`, `/merchant/products`, `/merchant/customers`.
+
+**QA (`qasec`).** First verdict REQUEST_CHANGES: (1) a declined `requestContact` callback never settled (60 s hang),
+(2) the e2e gate had no evidence in the hand-off file. Both fixed — `finish(null)` on `shared:false` with a test, and
+the real e2e output recorded — plus medium/low fixes: raw-JSON/unencoded `contactRequested` payloads, a `role="alert"`
+receipt error with stable `useId` ids, the retry restricted to the idempotent receipt upload, and the `\d{10}` phone
+shape. Re-check answered **CLOSED ×8, verdict APPROVE**. Residual, not blocking: the vision route that read the
+contact sheets is a fallback VL model and its call is not provably tied to those files, so no visual claim beyond the
+DOM/geometry evidence is made.
+
+**Delivery.** One commit on `fix/wave4-production-fixes` (base `main` `76e5071`), PR opened from it without merge and
+without deploy — the PR number/link ride in the delivery message because the PR does not exist at commit time.

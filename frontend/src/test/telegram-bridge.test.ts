@@ -208,14 +208,17 @@ const FROZEN_WAVE1_EXPORTS = [
 
 const WAVE2_SHARE_EXPORTS = ['canShareMessage', 'sharePreparedMessage'] as const;
 
+/** W4-3 — the contact normalizer, exported so the `+98…` mapping is unit-testable. */
+const WAVE4_CONTACT_EXPORTS = ['normalizeSharedPhone'] as const;
+
 describe('frozen export surface (R2)', () => {
-  it('keeps all 16 wave-1 exports and adds only the two documented share helpers', async () => {
+  it('keeps all 16 wave-1 exports and adds only the documented share/contact helpers', async () => {
     const module = await import('@/shared/lib/telegram');
     const exported = Object.keys(module).sort();
 
     expect(FROZEN_WAVE1_EXPORTS).toHaveLength(16);
     expect(exported).toEqual(
-      [...FROZEN_WAVE1_EXPORTS, ...WAVE2_SHARE_EXPORTS].sort(),
+      [...FROZEN_WAVE1_EXPORTS, ...WAVE2_SHARE_EXPORTS, ...WAVE4_CONTACT_EXPORTS].sort(),
     );
 
     for (const name of FROZEN_WAVE1_EXPORTS) {

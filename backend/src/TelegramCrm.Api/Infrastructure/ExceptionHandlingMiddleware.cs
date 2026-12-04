@@ -118,7 +118,7 @@ public sealed partial class ExceptionHandlingMiddleware
             or "invalid_conversion_mode" or "mode_not_supported_for_currency_pair" or "exchange_rate_required"
             or "invalid_exchange_rate" or "exchange_rate_not_allowed" or "acknowledge_no_conversion_required"
             or "invalid_rounding_step" or "currency_change_stale_preview" or "conversion_overflow"
-            or "invalid_sort_by" or "invalid_shop_slug"
+            or "invalid_sort_by" or "invalid_shop_slug" or "delivery_address_required"
             => StatusCodes.Status400BadRequest,
 
         "init_data_missing" or "init_data_malformed" or "init_data_hash_missing" or

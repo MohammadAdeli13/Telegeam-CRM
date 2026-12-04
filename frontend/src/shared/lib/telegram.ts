@@ -17,6 +17,19 @@ interface TelegramContact {
   phone_number?: string;
 }
 
+/**
+ * W4-3 — `contactRequested` payload. Real clients answer `requestContact`
+ * through this event, and the shape differs per client version: some send
+ * `responseUnsafe`, others only the raw query string in `response`.
+ */
+export interface TelegramContactRequestedEvent {
+  status?: 'sent' | 'cancelled';
+  response?: string;
+  responseUnsafe?: { contact?: TelegramContact };
+}
+
+type TelegramEventCallback = (payload?: unknown) => void;
+
 interface TelegramBackButtonBridge {
   isVisible?: boolean;
   show?: () => void;
@@ -50,8 +63,8 @@ interface TelegramWebAppBridge {
   isVersionAtLeast?: (version: string) => boolean;
   HapticFeedback?: TelegramHapticBridge;
   BackButton?: TelegramBackButtonBridge;
-  onEvent?: (eventType: string, callback: () => void) => void;
-  offEvent?: (eventType: string, callback: () => void) => void;
+  onEvent?: (eventType: string, callback: TelegramEventCallback) => void;
+  offEvent?: (eventType: string, callback: TelegramEventCallback) => void;
 }
 
 declare global {
@@ -507,7 +520,13 @@ export function canRequestContact(): boolean {
 
 /**
  * Asks the Telegram client for the user's phone number (Bot API `requestContact`).
- * Resolves `null` when the API is unavailable or the user declines — never throws.
+ *
+ * W4-3 — real clients deliver the number through the `contactRequested` event,
+ * not (only) through the callback, so one promise settles from whichever path
+ * arrives first: the callback's `contact.phone_number`, the event's
+ * `responseUnsafe.contact.phone_number`, or the event's raw query string
+ * (`contact={"phone_number":"+98…"}`). A cancelled request, a missing number or
+ * the 60 s budget resolves `null` — it never throws.
  */
 export function requestContact(): Promise<string | null> {
   if (!canRequestContact() || typeof window === 'undefined') {
@@ -521,28 +540,149 @@ export function requestContact(): Promise<string | null> {
   }
 
   return new Promise<string | null>((resolve) => {
-    let settled = false;
-    const finish = (value: string | null) => {
-      if (settled) {
-        return;
-      }
-      settled = true;
-      resolve(value);
+    // One mutable holder keeps the settle latch and the 60 s budget together.
+    const state: { settled: boolean; timer: number | undefined } = {
+      settled: false,
+      timer: undefined,
     };
 
-    const timer = window.setTimeout(() => finish(null), 60_000);
+    const finish = (raw: string | null) => {
+      if (state.settled) {
+        return;
+      }
+      state.settled = true;
+      if (state.timer !== undefined) {
+        window.clearTimeout(state.timer);
+      }
+      if (webApp?.offEvent) {
+        try {
+          webApp.offEvent('contactRequested', onEvent);
+        } catch {
+          // The listener is gone with the promise either way.
+        }
+      }
+      resolve(raw ? normalizeSharedPhone(raw) : null);
+    };
+
+    const onEvent: TelegramEventCallback = (payload) => {
+      const event = (payload ?? {}) as TelegramContactRequestedEvent;
+      if (event.status === 'cancelled') {
+        finish(null);
+        return;
+      }
+      const phone = readEventPhone(event);
+      if (phone) {
+        finish(phone);
+      }
+    };
+
+    state.timer = window.setTimeout(() => finish(null), 60_000);
+
+    try {
+      webApp?.onEvent?.('contactRequested', onEvent);
+    } catch {
+      // Older clients expose no event; the callback path still applies.
+    }
 
     try {
       requester((shared, contact) => {
-        window.clearTimeout(timer);
         const phone = contact?.phone_number;
-        finish(shared && typeof phone === 'string' && phone.trim() ? phone.trim() : null);
+        if (shared && typeof phone === 'string' && phone.trim()) {
+          finish(phone.trim());
+          return;
+        }
+        // A declined request must settle now, not after the 60 s budget: the
+        // caller shows its «no number» hint the moment the user says no.
+        finish(null);
       });
     } catch {
-      window.clearTimeout(timer);
+      // A bridge that throws cannot deliver either path.
       finish(null);
     }
   });
+}
+
+/**
+ * `responseUnsafe` first, then the event's `response` string. That string is a
+ * query string on most clients (`contact=%7B…%7D`), but some versions hand over
+ * raw JSON or a form value whose `=` sits inside the JSON — all three shapes
+ * resolve here instead of falling through to the 60 s budget.
+ */
+function readEventPhone(event: TelegramContactRequestedEvent): string | null {
+  const unsafe = event.responseUnsafe?.contact?.phone_number;
+  if (typeof unsafe === 'string' && unsafe.trim()) {
+    return unsafe.trim();
+  }
+
+  const raw = typeof event.response === 'string' ? event.response : '';
+  if (!raw) {
+    return null;
+  }
+
+  const candidates: Array<string | null> = [new URLSearchParams(raw).get('contact')];
+  const embedded = /contact=(.+)$/.exec(raw);
+  candidates.push(embedded?.[1] ? decodeURIComponent(embedded[1]) : null);
+  candidates.push(raw);
+
+  for (const candidate of candidates) {
+    if (!candidate || candidate.trim()[0] !== '{') {
+      continue;
+    }
+    try {
+      const parsed = JSON.parse(candidate) as { phone_number?: unknown };
+      if (typeof parsed.phone_number === 'string' && parsed.phone_number.trim()) {
+        return parsed.phone_number.trim();
+      }
+    } catch {
+      // Try the next shape.
+    }
+  }
+
+  return null;
+}
+
+const NON_LATIN_DIGITS = /[\u06F0-\u06F9\u0660-\u0669]/g;
+
+/**
+ * Persian/Arabic-Indic digits → Latin, kept local on purpose: importing
+ * `format.ts` here would drag that module's money/date `Intl` helpers into the
+ * entry chunk (measured: +1,900 B gzip) for one phone field.
+ */
+function toPhoneDigits(raw: string): string {
+  return raw.replace(NON_LATIN_DIGITS, (digit) => String(digit.charCodeAt(0) & 0x0f));
+}
+
+/**
+ * Normalizes the number the client hands back to the `+98…` shape the checkout
+ * feeds into `normalizePhoneToE164`: spaces/dashes/parens and Persian digits are
+ * collapsed, and `0098…` / `98…` / `09…` / `9…` all become `+98…`. Anything else
+ * is returned trimmed, and an empty value is `null`.
+ */
+export function normalizeSharedPhone(raw: string): string | null {
+  const trimmed = raw.trim();
+  if (!trimmed) {
+    return null;
+  }
+
+  const compact = toPhoneDigits(trimmed).replace(/[\s\-().]/g, '');
+  // Iranian mobile E.164 is +98 followed by exactly ten digits; a longer tail is
+  // not a phone number and must not be reshaped into a 13-digit one.
+  if (/^0098\d{10}$/.test(compact)) {
+    return `+98${compact.slice(4)}`;
+  }
+  if (/^\+98\d{10}$/.test(compact)) {
+    return `+98${compact.slice(3)}`;
+  }
+  if (/^98\d{10}$/.test(compact)) {
+    return `+98${compact.slice(2)}`;
+  }
+  if (/^09\d{9}$/.test(compact)) {
+    return `+98${compact.slice(1)}`;
+  }
+  if (/^9\d{9}$/.test(compact)) {
+    return `+98${compact}`;
+  }
+  return trimmed;
 }
 
 export async function copyTextToClipboard(text: string): Promise<boolean> {

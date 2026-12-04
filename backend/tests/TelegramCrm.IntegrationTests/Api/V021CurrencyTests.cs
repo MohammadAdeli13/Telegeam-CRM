@@ -254,7 +254,11 @@ public sealed class V021CurrencyTests : IClassFixture<CrmApiFactory>
             HttpMethod.Post,
             new Uri($"/api/v1/storefront/{merchant.Slug}/orders", UriKind.Relative))
         {
-            Content = JsonContent.Create(new { items = new[] { new { productId, quantity = 1 } } }),
+            Content = JsonContent.Create(new
+            {
+                items = new[] { new { productId, quantity = 1 } },
+                addressId = await CustomerAddressTestData.CreateAsync(customer, merchant.Slug),
+            }),
         };
         orderRequest.Headers.Add("Idempotency-Key", $"snap-{Guid.NewGuid():N}");
 

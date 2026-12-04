@@ -1,7 +1,7 @@
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AppProviders } from '@/app/providers';
 import { MerchantCustomersPage } from '@/features/merchant/MerchantCustomersPage';
 import { apiClient } from '@/shared/api/client';
@@ -180,6 +180,11 @@ describe('MerchantCustomersPage (chunk-4 wave C4-C)', () => {
     openTelegramUrlMock.mockReset();
   });
 
+  afterEach(() => {
+    delete window.Telegram;
+    Reflect.deleteProperty(navigator, 'clipboard');
+  });
+
   it('links the bold direct-chat CTA to the customer username', async () => {
     const user = userEvent.setup();
     mockApi();
@@ -192,21 +197,62 @@ describe('MerchantCustomersPage (chunk-4 wave C4-C)', () => {
     expect(cta).toHaveAttribute('href', 'https://t.me/sara_m');
   });
 
-  // Retargeted (C4-11): the row quick action is a real anchor now — the audit
-  // marker needs `a[href^="https://t.me/"]` in the row itself, and the tel:
-  // fallback is the href instead of a JS navigation (handleChatOpen only
-  // intercepts https://t.me/ links inside real Telegram, which jsdom is not).
-  // The expectation derives from the same helper the page uses: a dialable
-  // E.164 href, exactly what the chunk-3 test pinned (an earlier draft of this
-  // wave had copied format.ts's masked docstring example into the assertion —
-  // a masked tel: link cannot dial, so the literal-asterisk pin was the defect).
-  it('falls back to the phone number when the customer has no username', async () => {
-    mockApi();
+  // W4-8: the primary link never carries `tel:` any more. With no username the
+  // customer's numeric id opens through `tg://user?id=…`, and a registered phone
+  // is offered as a second, independent `t.me/+<digits>` chat link.
+  it('falls back to the numeric id and offers a separate phone chat link', async () => {
+    const user = userEvent.setup();
+    mockApi(reza);
     renderPage();
 
     const chatLink = await screen.findByRole('link', { name: 'چت مستقیم با رضا کریمی' });
-    expect(chatLink).toHaveAttribute('href', `tel:${normalizePhoneToE164(reza.phone)}`);
-    expect(chatLink.getAttribute('href')).toMatch(/^tel:\+989\d{9}$/);
+    expect(chatLink).toHaveAttribute('href', `tg://user?id=${reza.telegramUserId}`);
+    expect(chatLink.getAttribute('href')).not.toContain('tel:');
+
+    await user.click((await screen.findAllByRole('button', { name: 'پروفایل' }))[1] as HTMLElement);
+    const phoneLink = await screen.findByRole('link', { name: 'چت با شمارهٔ ثبت‌شده' });
+    expect(phoneLink).toHaveAttribute(
+      'href',
+      `https://t.me/+${normalizePhoneToE164(reza.phone).replace(/^\+/, '')}`,
+    );
+    expect(phoneLink.getAttribute('href')).toMatch(/^https:\/\/t\.me\/\+989\d{9}$/);
+  });
+
+  it('routes a tg:// chat through WebApp.openLink and never through openTelegramLink', async () => {
+    const user = userEvent.setup();
+    mockApi(reza);
+    const openLink = vi.fn();
+    window.Telegram = { WebApp: { openLink } };
+    renderPage();
+
+    const chatLink = await screen.findByRole('link', { name: 'چت مستقیم با رضا کریمی' });
+    await user.click(chatLink);
+
+    expect(openLink).toHaveBeenCalledWith(`tg://user?id=${reza.telegramUserId}`);
+    expect(openTelegramUrlMock).not.toHaveBeenCalled();
+  });
+
+  it('copies the numeric telegram id and explains the privacy limit', async () => {
+    const user = userEvent.setup();
+    mockApi(reza);
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, 'clipboard', {
+      value: { writeText },
+      configurable: true,
+    });
+    renderPage();
+
+    await user.click((await screen.findAllByRole('button', { name: 'پروفایل' }))[1] as HTMLElement);
+
+    const region = await screen.findByRole('region', { name: 'رضا کریمی' });
+    expect(region.textContent).toContain('حریم خصوصی');
+
+    await user.click(within(region).getByRole('button', { name: 'کپی آیدی تلگرام' }));
+
+    expect(writeText).toHaveBeenCalledWith(String(reza.telegramUserId));
+    await waitFor(() => {
+      expect(within(region).getByRole('button', { name: 'کپی شد' })).toBeInTheDocument();
+    });
   });
 
   it('links the row quick action straight to the customer username', async () => {

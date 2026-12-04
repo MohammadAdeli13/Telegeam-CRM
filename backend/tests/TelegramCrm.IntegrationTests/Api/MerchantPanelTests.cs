@@ -278,6 +278,7 @@ public sealed class MerchantPanelTests : IClassFixture<CrmApiFactory>
             {
                 items = new[] { new { productId, quantity = 1 } },
                 note = "legacy IRR order",
+                addressId = await CustomerAddressTestData.CreateAsync(buyer, tenant.Slug),
             }),
         };
         orderRequest.Headers.Add("Idempotency-Key", $"snapshot-{Guid.NewGuid():N}");

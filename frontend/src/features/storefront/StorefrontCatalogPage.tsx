@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query';
-import { Info, SearchX } from 'lucide-react';
+import { ChevronRight, Info, SearchX } from 'lucide-react';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, useNavigate, useOutletContext, useParams, useSearchParams } from 'react-router';
@@ -148,14 +148,25 @@ export function StorefrontCatalogPage() {
       <header className="space-y-1">
         <h1 className="text-page-title text-foreground">{shop.name}</h1>
         <p className="text-body text-muted-foreground">{t('storefront.catalogLede')}</p>
-        {/* W3-5 — the About & Support entry. It sits under the lede (never on the
-            filter row) so the chips/segmented control keep their full width. */}
-        <Button asChild variant="ghost" size="sm" className="justify-start px-0">
-          <Link to={`/s/${shopSlug}/about`} aria-label={t('storefront.aboutLinkAria')}>
+        {/* W4-5 — the About & Support entry reads as a control (soft surface +
+            border + trailing chevron) instead of ghost body copy. It sits under
+            the lede (never on the filter row) so the chips/segmented control keep
+            their full width; `min-h-11` keeps the 44 px touch target. */}
+        <Link
+          to={`/s/${shopSlug}/about`}
+          aria-label={t('storefront.aboutLinkAria')}
+          className="flex min-h-11 w-full items-center justify-between gap-2 rounded-control border border-border bg-muted px-3 py-2 text-start text-caption text-foreground"
+        >
+          <span className="flex min-w-0 items-center gap-2">
             <Info className="size-4 shrink-0" strokeWidth={1.75} aria-hidden="true" />
-            <span>{t('storefront.aboutLink')}</span>
-          </Link>
-        </Button>
+            <span className="min-w-0">{t('storefront.aboutLink')}</span>
+          </span>
+          <ChevronRight
+            className="size-4 shrink-0 text-muted-foreground rtl:rotate-180"
+            strokeWidth={1.75}
+            aria-hidden="true"
+          />
+        </Link>
       </header>
 
       {categoryOptions.length > 0 ? (

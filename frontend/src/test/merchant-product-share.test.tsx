@@ -3,7 +3,7 @@ import { MemoryRouter } from 'react-router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AppProviders } from '@/app/providers';
 import { MerchantProductsPage } from '@/features/merchant/MerchantProductsPage';
-import { resetPreparedShareCache } from '@/features/storefront/prepared-share-cache';
+import { resetPreparedShareCache, warmPreparedShare } from '@/features/storefront/prepared-share-cache';
 import { apiClient } from '@/shared/api/client';
 import { clearSession, setSession } from '@/shared/api/session';
 import '@/shared/lib/i18n';
@@ -231,29 +231,85 @@ describe('MerchantProductsPage — row share (W3-6)', () => {
     expect(openTelegramLink).not.toHaveBeenCalled();
   });
 
-  it('falls back in the same tick when the warm request never resolves', async () => {
+  it('falls back to the legacy share link when the warm request fails', async () => {
     const { shareMessage, openTelegramLink } = installMiniApp();
-    // Never resolves: any `await` in front of the bridge call would leave the tap dead.
-    postMock.mockReturnValue(new Promise(() => undefined) as never);
+    postMock.mockResolvedValue({ error: { code: 'rate_limited' }, response: new Response() } as never);
 
     renderProducts();
     const [firstShare] = await screen.findAllByRole('button', { name: 'Share product' });
-    fireEvent.pointerDown(firstShare as HTMLElement);
-    await waitFor(() => expect(postMock).toHaveBeenCalledTimes(1));
+    fireEvent.click(firstShare as HTMLElement);
+
+    await waitFor(() => expect(openTelegramLink).toHaveBeenCalledTimes(1));
+    const url = String(openTelegramLink.mock.calls[0]?.[0]);
+    expect(url.startsWith('https://t.me/share/url?')).toBe(true);
+    expect(decodeURIComponent(url)).toContain(products[0]?.miniAppProductUrl ?? '');
+    expect(shareMessage).not.toHaveBeenCalled();
+    expect(postMock).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('shares a cached id immediately, without a tap-time POST', async () => {
+    const { shareMessage, openTelegramLink } = installMiniApp();
+    postMock.mockResolvedValue({
+      data: { preparedMessageId: 'pm-seeded' },
+      response: new Response(),
+    } as never);
+    // Seed the module cache the way an intent warm-up would.
+    await warmPreparedShare(SHOP_SLUG, products[0]?.id ?? '');
+
+    renderProducts();
+    const [firstShare] = await screen.findAllByRole('button', { name: 'Share product' });
+    postMock.mockClear();
+
+    fireEvent.click(firstShare as HTMLElement);
+
+    expect(shareMessage).toHaveBeenCalledWith('pm-seeded', expect.any(Function));
+    expect(openTelegramLink).not.toHaveBeenCalled();
+    await flushMicrotasks();
+    expect(postMock).not.toHaveBeenCalled();
+  });
+
+  it('warms the id on an uncached first tap and shares it instead of t.me/share/url', async () => {
+    const { shareMessage, openTelegramLink } = installMiniApp();
+    let resolvePost = (_value: unknown) => undefined as void;
+    postMock.mockReturnValue(
+      new Promise((resolve) => {
+        resolvePost = resolve as (value: unknown) => void;
+      }) as never,
+    );
+
+    renderProducts();
+    const [firstShare] = await screen.findAllByRole('button', { name: 'Share product' });
+
+    fireEvent.click(firstShare as HTMLElement);
+
+    // The row shows an inline spinner and locks itself while the id is minted.
+    await waitFor(() => expect(firstShare).toBeDisabled());
+    expect(firstShare?.querySelector('svg')?.getAttribute('class')).toContain('animate-spin');
+
+    resolvePost({ data: { preparedMessageId: 'pm-tap' }, response: new Response() });
+
+    await waitFor(() =>
+      expect(shareMessage).toHaveBeenCalledWith('pm-tap', expect.any(Function)),
+    );
+    expect(openTelegramLink).not.toHaveBeenCalled();
+    expect(postMock).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(firstShare).not.toBeDisabled());
+  });
+
+  it('keeps the synchronous legacy fallback on a client without shareMessage', async () => {
+    const openTelegramLink = vi.fn();
+    window.Telegram = { WebApp: { initData: INIT_DATA, openTelegramLink } };
+
+    renderProducts();
+    const [firstShare] = await screen.findAllByRole('button', { name: 'Share product' });
 
     fireEvent.click(firstShare as HTMLElement);
 
     // Asserted synchronously after the dispatch: no network round-trip preceded it.
     expect(openTelegramLink).toHaveBeenCalledTimes(1);
-    expect(shareMessage).not.toHaveBeenCalled();
-    const url = String(openTelegramLink.mock.calls[0]?.[0]);
-    expect(url.startsWith('https://t.me/share/url?')).toBe(true);
-    expect(decodeURIComponent(url)).toContain(products[0]?.miniAppProductUrl ?? '');
-
-    // The re-warm joins the pending request instead of stacking another one.
-    await flushMicrotasks();
-    expect(postMock).toHaveBeenCalledTimes(1);
-    expect(screen.queryByRole('alert')).toBeNull();
+    expect(String(openTelegramLink.mock.calls[0]?.[0])).toMatch(/^https:\/\/t\.me\/share\/url\?/);
+    expect(postMock).not.toHaveBeenCalled();
   });
 
   it('caps warm requests at 8 per rolling 60 s', async () => {
