@@ -1133,6 +1133,7 @@ export interface components {
             status: string;
             /** Format: double */
             totalAmount: number | string;
+            currency: string;
             note: null | string;
             /** Format: date-time */
             placedAt: string;
@@ -1508,6 +1509,11 @@ export interface components {
             /** Format: int32 */
             sortOrder: number | string;
         };
+        /** @description One merchant-authored public label/value pair shown on the storefront «About &amp; Support» page. */
+        StorefrontCustomFieldDto: {
+            key: string;
+            value: string;
+        };
         /** @description Full product detail returned by `GET /storefront/{shopSlug}/products/{id}`. */
         StorefrontProductDetailDto: {
             /** Format: uuid */
@@ -1585,6 +1591,10 @@ export interface components {
             /** Format: int32 */
             paymentExpiryMinutes: number | string;
             miniAppUrl: null | string;
+            storeBio: null | string;
+            supportTelegram: null | string;
+            shippingNote: null | string;
+            customFields: components["schemas"]["StorefrontCustomFieldDto"][];
         };
         /** @description Request body of `POST /api/v1/auth/switch-tenant`. */
         SwitchTenantRequest: {

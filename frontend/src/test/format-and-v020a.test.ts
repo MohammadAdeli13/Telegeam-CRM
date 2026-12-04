@@ -3,6 +3,7 @@ import {
   buildTelegramChatUrl,
   formatMoney,
   formatNumber,
+  formatOrderMoney,
   isValidOptionalPhone,
   isValidOptionalTelegramUsername,
   normalizePhoneToE164,
@@ -41,5 +42,35 @@ describe('v0.2.0-a formatting, currency (IRT/IRR), phone & Telegram chat helpers
 
     expect(buildTelegramChatUrl('@sara_shop', 700001)).toBe('https://t.me/sara_shop');
     expect(buildTelegramChatUrl(null, 700001)).toBe('tg://user?id=700001');
+  });
+});
+
+describe('formatOrderMoney — ADR-0002 order currency snapshot', () => {
+  it('is identity when the snapshot and the shop currency agree', () => {
+    expect(formatOrderMoney(250_000, 'IRT', 'IRT', 'fa')).toBe(formatMoney(250_000, 'IRT', 'fa'));
+    expect(formatOrderMoney(250_000, 'IRT', 'IRT', 'en')).toBe('250,000 Toman');
+    expect(formatOrderMoney(9_000_000, 'IRR', 'IRR', 'en')).toBe('9,000,000 IRR');
+  });
+
+  it('converts a legacy IRR snapshot into the shop toman unit (1 IRR = 0.1 IRT)', () => {
+    expect(formatOrderMoney(250_000, 'IRR', 'IRT', 'fa')).toBe('۲۵٬۰۰۰ تومان');
+    expect(formatOrderMoney(250_000, 'IRR', 'IRT', 'en')).toBe(formatMoney(25_000, 'IRT', 'en'));
+    expect(formatOrderMoney(250_000, 'IRR', 'IRT', 'en')).toBe('25,000 Toman');
+  });
+
+  it('converts a toman snapshot up to rial when the shop reads in IRR', () => {
+    expect(formatOrderMoney(250_000, 'IRT', 'IRR', 'fa')).toBe('۲٬۵۰۰٬۰۰۰ ریال');
+    expect(formatOrderMoney(250_000, 'IRT', 'IRR', 'en')).toBe('2,500,000 IRR');
+  });
+
+  it('rounds to the whole unit and keeps the sign of the amount', () => {
+    expect(formatOrderMoney(1_235, 'IRR', 'IRT', 'en')).toBe('124 Toman');
+    expect(formatOrderMoney(-1_235, 'IRR', 'IRT', 'en')).toBe('-124 Toman');
+  });
+
+  it('keeps the snapshot label when no fixed rate exists (USD in an IRT shop)', () => {
+    expect(formatOrderMoney(49.5, 'USD', 'IRT', 'en')).toBe('$49.50');
+    expect(formatOrderMoney(49.5, 'USD', 'IRT', 'en')).toBe(formatMoney(49.5, 'USD', 'en'));
+    expect(formatOrderMoney(49.5, 'USD', 'IRT', 'en')).not.toBe(formatMoney(49.5, 'IRT', 'en'));
   });
 });

@@ -63,6 +63,11 @@ const StorefrontOrderDetailPage = lazy(() =>
     default: m.StorefrontOrderDetailPage,
   })),
 );
+const StorefrontAboutPage = lazy(() =>
+  import('@/features/storefront/StorefrontAboutPage').then((m) => ({
+    default: m.StorefrontAboutPage,
+  })),
+);
 
 export const router = createBrowserRouter([
   { path: '/', element: <EntryRedirect /> },
@@ -167,6 +172,14 @@ export const router = createBrowserRouter([
         element: (
           <LazyRoute>
             <StorefrontOrderDetailPage />
+          </LazyRoute>
+        ),
+      },
+      {
+        path: 'about',
+        element: (
+          <LazyRoute>
+            <StorefrontAboutPage />
           </LazyRoute>
         ),
       },

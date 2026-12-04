@@ -1,6 +1,10 @@
 using System.Net;
+using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text.Json;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using TelegramCrm.Infrastructure.Persistence;
 using TelegramCrm.IntegrationTests.Support;
 
 namespace TelegramCrm.IntegrationTests.Api;
@@ -252,6 +256,53 @@ public sealed class MerchantPanelTests : IClassFixture<CrmApiFactory>
         Assert.DoesNotContain(withoutTag!.Tags, t => t.Id == tag.Id);
     }
 
+    [PostgresFact]
+    public async Task Customers_OrderHistory_ReturnsTheOrderCurrencySnapshot_NotTheTenantCurrency()
+    {
+        // The shop is created with IRR (see MerchantTestClient), so a placed order snapshots IRR.
+        var tenant = await MerchantTestClient.CreateAsync(_factory, 80020);
+        var productId = await CreateProductAsync(tenant, "Snapshot", stock: 5);
+
+        var customerResponse = await tenant.Client.PostAsJsonAsync(
+            new Uri("/api/v1/merchant/customers", UriKind.Relative),
+            new { telegramUserId = 700020L, displayName = "Snapshot Buyer" });
+        Assert.Equal(HttpStatusCode.Created, customerResponse.StatusCode);
+        var customer = await customerResponse.Content.ReadFromJsonAsync<CustomerDto>(_json);
+
+        using var buyer = await CreateCustomerClientAsync(700020);
+        using var orderRequest = new HttpRequestMessage(
+            HttpMethod.Post,
+            new Uri($"/api/v1/storefront/{tenant.Slug}/orders", UriKind.Relative))
+        {
+            Content = JsonContent.Create(new
+            {
+                items = new[] { new { productId, quantity = 1 } },
+                note = "legacy IRR order",
+            }),
+        };
+        orderRequest.Headers.Add("Idempotency-Key", $"snapshot-{Guid.NewGuid():N}");
+        var placed = await buyer.SendAsync(orderRequest);
+        Assert.Equal(HttpStatusCode.Created, placed.StatusCode);
+
+        var orders = await tenant.Client.GetFromJsonAsync<PagedDto<OrderDto>>(
+            new Uri($"/api/v1/merchant/customers/{customer!.Id}/orders", UriKind.Relative), _json);
+        var order = Assert.Single(orders!.Items);
+        Assert.Equal("IRR", order.Currency);
+
+        // The tenant currency later changes (out-of-band, as a legacy shop would): the order history
+        // keeps reporting the snapshot stored on the order, not the shop's current currency.
+        await SetTenantCurrencyAsync(tenant.TenantId, "IRT");
+
+        var shop = await tenant.Client.GetFromJsonAsync<ShopDto>(
+            new Uri("/api/v1/merchant/shop", UriKind.Relative), _json);
+        Assert.Equal("IRT", shop!.Currency);
+
+        var legacyOrders = await tenant.Client.GetFromJsonAsync<PagedDto<OrderDto>>(
+            new Uri($"/api/v1/merchant/customers/{customer.Id}/orders", UriKind.Relative), _json);
+        var legacyOrder = Assert.Single(legacyOrders!.Items);
+        Assert.Equal("IRR", legacyOrder.Currency);
+    }
+
     [Fact]
     public async Task Customers_DuplicateTelegramUserId_Returns409()
     {
@@ -357,6 +408,30 @@ public sealed class MerchantPanelTests : IClassFixture<CrmApiFactory>
         return (await response.Content.ReadFromJsonAsync<ProductImageDto>(_json))!;
     }
 
+    private async Task<HttpClient> CreateCustomerClientAsync(long telegramUserId)
+    {
+        var client = _factory.CreateClient();
+        var login = await client.PostAsJsonAsync(
+            new Uri("/api/v1/auth/telegram", UriKind.Relative),
+            new { initData = InitDataBuilder.Build(telegramUserId: telegramUserId) });
+
+        login.EnsureSuccessStatusCode();
+        var auth = await login.Content.ReadFromJsonAsync<AuthDto>(_json);
+        client.DefaultRequestHeaders.Authorization =
+            new AuthenticationHeaderValue("Bearer", auth!.AccessToken);
+        return client;
+    }
+
+    /// <summary>Rewrites the tenant currency directly in the database, bypassing the PATCH guard.</summary>
+    private async Task SetTenantCurrencyAsync(Guid tenantId, string currency)
+    {
+        using var scope = _factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<CrmDbContext>();
+        var shop = await db.Tenants.IgnoreQueryFilters().FirstAsync(t => t.Id == tenantId);
+        shop.Currency = currency;
+        await db.SaveChangesAsync();
+    }
+
     private sealed record PagedDto<T>(List<T> Items, int Total, int Page, int PageSize);
 
     private sealed record CategoryDto(Guid Id, string Name, string Slug, int SortOrder, bool IsActive);
@@ -371,7 +446,11 @@ public sealed class MerchantPanelTests : IClassFixture<CrmApiFactory>
 
     private sealed record TagDto(Guid Id, string Name);
 
-    private sealed record OrderDto(Guid Id, string Status, decimal TotalAmount);
+    private sealed record OrderDto(Guid Id, string Status, decimal TotalAmount, string Currency);
+
+    private sealed record ShopDto(Guid Id, string Slug, string Name, string Currency);
+
+    private sealed record AuthDto(string AccessToken);
 
     private sealed record SettingDto(string Key, string Value);
 

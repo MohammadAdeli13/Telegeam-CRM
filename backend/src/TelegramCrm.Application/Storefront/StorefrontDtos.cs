@@ -17,7 +17,14 @@ public sealed record StorefrontShopDto(
     string? CardHolderName,
     string? BankName,
     int PaymentExpiryMinutes,
-    string? MiniAppUrl);
+    string? MiniAppUrl,
+    string? StoreBio,
+    string? SupportTelegram,
+    string? ShippingNote,
+    IReadOnlyList<StorefrontCustomFieldDto> CustomFields);
+
+/// <summary>One merchant-authored public label/value pair shown on the storefront «About &amp; Support» page.</summary>
+public sealed record StorefrontCustomFieldDto(string Key, string Value);
 
 /// <summary>Active delivery method shown at storefront checkout.</summary>
 public sealed record StorefrontShippingMethodDto(

@@ -17,11 +17,12 @@ import {
   Upload,
   X,
 } from 'lucide-react';
-import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from 'react';
+import { useCallback, useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { useForm } from 'react-hook-form';
 import { useTranslation } from 'react-i18next';
 import { z } from 'zod';
 import { useAuth } from '@/features/auth/auth-context';
+import { consumePreparedShareId, warmPreparedShare } from '@/features/storefront/prepared-share-cache';
 import { apiClient, extractProblemCode, problemMessage } from '@/shared/api/client';
 import { uploadProductImage } from '@/shared/api/uploads';
 import { cn } from '@/shared/lib/cn';
@@ -34,8 +35,10 @@ import {
 } from '@/shared/lib/format';
 import { normalizeLanguage } from '@/shared/lib/i18n';
 import {
+  canShareMessage,
   copyTextToClipboard,
   isInsideTelegram,
+  sharePreparedMessage,
   shareProduct,
   triggerHaptic,
 } from '@/shared/lib/telegram';
@@ -306,6 +309,25 @@ export function MerchantProductsPage() {
   // `isInsideTelegram()` reads the WebView bridge once per mount; outside Telegram
   // only the copy action is offered (share needs the client's share sheet).
   const canShare = isInsideTelegram();
+
+  /**
+   * W3-6 — prepared-share warm-up, on intent only.
+   *
+   * The list can hold dozens of rows, so nothing is prefetched on mount: a
+   * pointer/focus intent on ONE row's share control warms that product, and the
+   * cache's single-flight/TTL/budget guards absorb the rest. The tap itself
+   * never waits for this request.
+   */
+  const shopSlug = shop?.slug ?? '';
+  const warmRowShare = useCallback(
+    (productId: string) => {
+      if (!shopSlug || !canShareMessage()) {
+        return;
+      }
+      void warmPreparedShare(shopSlug, productId);
+    },
+    [shopSlug],
+  );
 
   const categoriesQuery = useQuery({
     queryKey: ['merchant', tenantKey, 'categories'],
@@ -726,9 +748,27 @@ export function MerchantProductsPage() {
                               size="icon"
                               disabled={!product.miniAppProductUrl}
                               aria-label={t('merchant.catalog.shareProduct')}
+                              onPointerDown={() => {
+                                warmRowShare(product.id);
+                              }}
+                              onPointerEnter={() => {
+                                warmRowShare(product.id);
+                              }}
+                              onFocus={() => {
+                                warmRowShare(product.id);
+                              }}
                               onClick={() => {
                                 triggerHaptic('light');
-                                shareProduct(product.miniAppProductUrl ?? '', product.name);
+                                // The gesture must not wait for the network: read the
+                                // prefetched id, hand it to `shareMessage`, and fall
+                                // back to `t.me/share/url` in this same tick.
+                                const preparedId = consumePreparedShareId(product.id);
+                                const issued = preparedId ? sharePreparedMessage(preparedId) : false;
+                                if (!issued) {
+                                  shareProduct(product.miniAppProductUrl ?? '', product.name);
+                                }
+                                // Re-warm for the next tap, still inside the budget guard.
+                                warmRowShare(product.id);
                               }}
                             >
                               <Send className="size-4" aria-hidden="true" />

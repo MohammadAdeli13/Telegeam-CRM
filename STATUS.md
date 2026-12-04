@@ -2926,3 +2926,44 @@ WebView verification remains the owner's device test.
 
 **Delivery.** PR #28 — https://github.com/MohammadAdeli13/Telegeam-CRM/pull/28 — base `main` `495a709`, head
 `fix/hotfix-startapp-share-gesture`, 15 files (+830/−182), `state=open`, `merged=false`, not merged, no deploy.
+
+## 2026-12-04T10:05Z — `default` — Wave 3: live-Telegram fixes (7 items) — branch `fix/wave3-live-telegram-fixes`
+
+**Base** `main` @ `0d06760` (clean tree). **No merge, no deploy.** Contract: `docs/requests/wave3-live-telegram-fixes.md`.
+
+| # | Item | Result |
+|---|---|---|
+| W3-1 | Customer detail card: `آیدی تلگرام` = `@username` when present, numeric only as fallback, duplicate line removed | done — measured: `@sara_m` appears once inside the card, the field value **is** `@sara_m` |
+| W3-2 | RTL/LTR alignment of the two-column block | done — each column's label and value share the same start edge (fa 333/333 and 184/184; en 42/42 and 192/192), 101 px between the value boxes |
+| W3-3 | Merchant header: shop name + slug only, no current-page name on any page | done — desktop + mobile identity block; page name gone from the chrome |
+| W3-4 | KPI cards compact | done — 69 px vs 96 px on the base tree (`git worktree` of `0d06760`, same fixture), labels unclipped |
+| W3-5 | Storefront «About & Support» (backend + frontend) | done — `StorefrontShopDto` gains `storeBio`/`supportTelegram`/`shippingNote`/`customFields` from a sanitised projection (tenant-filtered read, validated handle, reserved-key filter, 300-char values, 2000-char bio/note cap, 20-entry cap); `/s/:slug/about` reads the cached shop, empty state, menu + catalog entries, bottom bar still 3 items, settings save invalidates `['storefront-shop', slug]` |
+| W3-6 | Merchant product list: prepared share, on-demand, rate-limit safe | done — warm on pointerdown/enter/focus only, 60 s TTL cache, rolling 8/60 s budget, synchronous tap (`shareMessage` → `t.me/share/url` fallback in the same tick), no POST on mount |
+| W3-7 | «آخرین سفارش‌ها» unit | done — root cause: `Order.Currency` is a creation snapshot and the currency wizard rewrites only catalog prices; `CustomerOrderDto` now carries `currency` and both the dashboard and the customer rows format with `formatOrderMoney` (fixed 10:1 IRR↔IRT conversion). Measured: 900,000-rial snapshot → `۹۰٬۰۰۰ تومان` on both pages |
+
+**Gates on the delivered tree (real output).**
+```
+dotnet build Release                     0 Warning(s) 0 Error(s)
+dotnet format --verify-no-changes        exit 0
+dotnet test (Postgres 16 on :55432)      UnitTests 205/205 · IntegrationTests 99/99 · Skipped 0
+pnpm typecheck / lint / tokens:check     exit 0 · exit 0 · 0 error(s), 0 warning(s)
+pnpm test                                64 files / 709 tests passed
+pnpm bundle:check                        entry 110,771/128,000 · total JS 281,255/291,840 · CSS 8,516/8,704
+ui:audit (built dist, --mock-tma)        8 routes × 4 modes = 32/32 PASS, unmatchedApi [] everywhere
+node e2e/full-stack.mjs (compose :8090)  1/7 … 7/7 (+3b, 3c) ALL E2E CHECKS PASSED
+```
+Routes audited: `/merchant`, `/merchant/customers` (list and expanded detail), `/merchant/products`,
+`/merchant/settings`, `/s/noor-gallery`, `/s/noor-gallery/about` (content + empty state).
+
+**QA (`qasec`).** First verdict REQUEST_CHANGES on two findings: W3-7 was only half-fixed (customer rows could not
+read the order's currency snapshot → a 10× error on legacy IRR orders) and `store_bio`/`shipping_note` were
+unbounded on the anonymous route. Both are now closed on the tree — additive `CustomerOrderDto.currency` + a
+snapshot-vs-tenant integration test, and the surrogate-safe 2000-char projection cap with two unit tests — and the
+reviewer's re-check answered **CLOSED ×2, no new blocking finding** (it re-read the source/tests; it did not
+re-execute the gates).
+
+**Delivery.** One commit on `fix/wave3-live-telegram-fixes` (base `main` `0d06760`), PR opened from it — the
+number/link ride in the delivery message because the PR does not exist yet at commit time. `merged=false`, no
+deploy. Deferred, non-blocking: custom-field labels print the raw merchant-defined key (no display label exists in
+the data model); the merchant header keeps both the identity link and the desktop switch-shop button; the
+pre-existing «نیازمند اقدام فوری» amount ellipsis is unchanged from the base tree.

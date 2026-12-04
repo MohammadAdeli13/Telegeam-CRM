@@ -455,6 +455,14 @@ export function MerchantSettingsPage() {
       setDetailsMsg({ ok: true, text: t('common.saved') });
       window.setTimeout(() => setDetailsMsg(null), 2500);
       void queryClient.invalidateQueries({ queryKey: ['merchant', tenantKey, 'settings'] });
+      // W3-5 — the merchant-authored About fields live in these settings, so the
+      // buyer's cached `['storefront-shop', slug]` entry must be refreshed too.
+      // The PUT returns settings only, so the slug comes from the shop profile
+      // (the same object the shop PATCH handlers read `updated.slug` from).
+      const slug = shopQuery.data?.slug ?? activeShop?.slug;
+      if (slug) {
+        void queryClient.invalidateQueries({ queryKey: ['storefront-shop', slug] });
+      }
     },
     onError: (err) => {
       triggerHaptic('error');

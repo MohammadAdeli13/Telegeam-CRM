@@ -123,6 +123,8 @@ const customerOrders = [
     orderNumber: 1103,
     status: 'Delivered',
     totalAmount: 900_000,
+    // W3-7 — legacy snapshot: the shop is IRT now, this order was placed in IRR.
+    currency: 'IRR',
     note: null,
     placedAt: '2026-11-27T09:30:00Z',
   },
@@ -136,7 +138,7 @@ function page<T>(items: T[], total: number) {
   return { items, total, page: 1, pageSize: 20 };
 }
 
-function mockApi() {
+function mockApi(detailCustomer: Record<string, unknown> = sara) {
   getMock.mockImplementation(async (path) => {
     if (path === '/api/v1/merchant/tags') {
       return { data: tags, response: new Response() } as never;
@@ -145,7 +147,7 @@ function mockApi() {
       return { data: page([sara, reza], 2), response: new Response() } as never;
     }
     if (path === '/api/v1/merchant/customers/{id}') {
-      return { data: sara, response: new Response() } as never;
+      return { data: detailCustomer, response: new Response() } as never;
     }
     if (path === '/api/v1/merchant/customers/{id}/orders') {
       return { data: page(customerOrders, 1), response: new Response() } as never;
@@ -231,6 +233,9 @@ describe('MerchantCustomersPage (chunk-4 wave C4-C)', () => {
     expect(region).toHaveAttribute('id', `customers-detail-${CUSTOMER_ID}`);
     // The modal detail path is gone (C4-11): no dialog until a sheet opens.
     expect(screen.queryByRole('dialog')).toBeNull();
+    // W3-7 — the row converts the IRR snapshot into the shop's IRT unit, the
+    // same string the dashboard prints for this order.
+    expect(within(region).getByText('۹۰٬۰۰۰ تومان')).toBeInTheDocument();
 
     await user.click(expand);
     expect(expand).toHaveAttribute('aria-expanded', 'false');
@@ -368,7 +373,9 @@ describe('MerchantCustomersPage (chunk-4 wave C4-C)', () => {
     const profileButtons = await screen.findAllByRole('button', { name: 'پروفایل' });
     await user.click(profileButtons[0] as HTMLElement);
 
-    const money = await screen.findByText(formatMoney(900_000, 'IRT', 'fa'));
+    // W3-7 — the row prints the order's IRR snapshot converted into the shop's
+    // IRT unit (10:1), not the raw snapshot number relabelled as toman.
+    const money = await screen.findByText(formatMoney(90_000, 'IRT', 'fa'));
     expect(money).toHaveClass('tabular-nums');
     expect(screen.getByText(`#${formatOrderCode(ORDER_ID, 1103, 'fa')}`)).toBeInTheDocument();
     expect(
@@ -376,22 +383,86 @@ describe('MerchantCustomersPage (chunk-4 wave C4-C)', () => {
     ).toBeInTheDocument();
   });
 
-  it('never prints the raw Telegram id field or its Latin digits', async () => {
+  it('renders the @username as the telegram-id value and never repeats it under the name', async () => {
     const user = userEvent.setup();
     mockApi();
     renderPage();
 
     const profileButtons = await screen.findAllByRole('button', { name: 'پروفایل' });
     await user.click(profileButtons[0] as HTMLElement);
-    await screen.findByRole('link', { name: 'چت مستقیم در تلگرام' });
 
-    const text = document.body.textContent ?? '';
+    const region = await screen.findByRole('region', { name: 'سارا محمدی' });
+    await within(region).findByRole('link', { name: 'چت مستقیم در تلگرام' });
+
+    // W3-1: one `@username` node only — the value of «آیدی تلگرام».
+    const values = within(region).getAllByText('@sara_m');
+    expect(values).toHaveLength(1);
+    const value = values[0] as HTMLElement;
+    expect(value).toHaveAttribute('dir', 'ltr');
+    expect(value.className).toContain('[unicode-bidi:isolate]');
+
+    const text = region.textContent ?? '';
+    expect(text).not.toContain(String(CUSTOMER_TELEGRAM_ID));
+    expect(text).not.toContain(formatNumber(CUSTOMER_TELEGRAM_ID, 'fa', { useGrouping: false }));
     expect(text).not.toContain('telegram_id');
     expect(text).not.toContain('telegramUserId');
-    expect(text).not.toContain(String(CUSTOMER_TELEGRAM_ID));
-    // The friendly label carries the value in Persian digits instead.
-    expect(text).toContain('آیدی تلگرام');
-    expect(text).toContain(formatNumber(CUSTOMER_TELEGRAM_ID, 'fa', { useGrouping: false }));
+    // The phone line under the name survives the duplicate-line removal.
+    expect(text).toContain(sara.phone);
+  });
+
+  it('falls back to the numeric telegram id when the customer has no username', async () => {
+    const user = userEvent.setup();
+    mockApi(reza);
+    renderPage();
+
+    const profileButtons = await screen.findAllByRole('button', { name: 'پروفایل' });
+    await user.click(profileButtons[1] as HTMLElement);
+
+    const region = await screen.findByRole('region', { name: 'رضا کریمی' });
+    await within(region).findByRole('link', { name: 'چت مستقیم در تلگرام' });
+
+    const expected = formatNumber(reza.telegramUserId, 'fa', { useGrouping: false });
+    const value = within(region).getByText(expected);
+    expect(value).toHaveAttribute('dir', 'ltr');
+    expect(value.className).toContain('tabular-nums');
+    expect(value.className).toContain('[unicode-bidi:isolate]');
+    expect(region.textContent).not.toContain('@');
+    expect(region.textContent).not.toContain(String(reza.telegramUserId));
+  });
+
+  it('anchors each detail column at its own start edge and isolates only the LTR run', async () => {
+    const user = userEvent.setup();
+    mockApi();
+    renderPage();
+
+    const profileButtons = await screen.findAllByRole('button', { name: 'پروفایل' });
+    await user.click(profileButtons[0] as HTMLElement);
+
+    const region = await screen.findByRole('region', { name: 'سارا محمدی' });
+    const run = (await within(region).findAllByText('@sara_m'))[0] as HTMLElement;
+    expect(run.className).toContain('self-start');
+    expect(run.className).toContain('text-start');
+
+    // W3-2: the `dir="ltr"` run lives on the inner span — never on the block box.
+    const column = run.parentElement as HTMLElement;
+    expect(column).not.toHaveAttribute('dir');
+    expect(column.className).toContain('min-w-0');
+    expect(column.className).toContain('flex-col');
+    expect(column.className).toContain('items-start');
+    expect(column.className).toContain('text-start');
+    expect(column.className).not.toMatch(/justify-|text-right|text-left|\b(?:ml|mr|pl|pr)-/);
+
+    // The neighbouring «مشتری از» column is anchored the same way, so neither value
+    // can be dragged towards the other (the 8 px floor is proven by `ui:audit`).
+    const sibling = column.nextElementSibling as HTMLElement;
+    expect(sibling.className).toContain('flex-col');
+    expect(sibling.className).toContain('items-start');
+    expect(sibling.className).toContain('text-start');
+
+    const grid = column.parentElement as HTMLElement;
+    expect(grid.className).toContain('grid-cols-2');
+    expect(grid.className).toContain('gap-2');
+    expect(grid.className).toContain('sm:gap-3');
   });
 
   it('renders an announced skeleton list while the customers load', () => {

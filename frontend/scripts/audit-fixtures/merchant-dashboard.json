@@ -30,7 +30,7 @@
       "name": "گالری نور",
       "role": "owner",
       "defaultLanguage": "fa",
-      "currency": "IRR",
+      "currency": "IRT",
       "logoUrl": null,
       "defaultProductImageUrl": null,
       "miniAppUrl": "https://t.me/audit_bot/noor-gallery"
@@ -40,28 +40,56 @@
     {
       "method": "GET",
       "path": "/api/v1/merchant/products",
-      "query": { "page": 1, "pageSize": 1 },
+      "query": {
+        "page": 1,
+        "pageSize": 1
+      },
       "status": 200,
-      "json": { "items": [], "total": 12, "page": 1, "pageSize": 1 }
+      "json": {
+        "items": [],
+        "total": 12,
+        "page": 1,
+        "pageSize": 1
+      }
     },
     {
       "method": "GET",
       "path": "/api/v1/merchant/customers",
-      "query": { "page": 1, "pageSize": 1 },
+      "query": {
+        "page": 1,
+        "pageSize": 1
+      },
       "status": 200,
-      "json": { "items": [], "total": 7, "page": 1, "pageSize": 1 }
+      "json": {
+        "items": [],
+        "total": 7,
+        "page": 1,
+        "pageSize": 1
+      }
     },
     {
       "method": "GET",
       "path": "/api/v1/merchant/orders",
-      "query": { "page": 1, "pageSize": 1 },
+      "query": {
+        "page": 1,
+        "pageSize": 1
+      },
       "status": 200,
-      "json": { "items": [], "total": 441, "page": 1, "pageSize": 1 }
+      "json": {
+        "items": [],
+        "total": 441,
+        "page": 1,
+        "pageSize": 1
+      }
     },
     {
       "method": "GET",
       "path": "/api/v1/merchant/orders",
-      "query": { "page": 1, "pageSize": 10, "status": "Pending" },
+      "query": {
+        "page": 1,
+        "pageSize": 10,
+        "status": "Pending"
+      },
       "status": 200,
       "json": {
         "items": [
@@ -112,7 +140,10 @@
     {
       "method": "GET",
       "path": "/api/v1/merchant/orders",
-      "query": { "page": 1, "pageSize": 5 },
+      "query": {
+        "page": 1,
+        "pageSize": 5
+      },
       "status": 200,
       "json": {
         "items": [
@@ -184,6 +215,9 @@
     "selector": "main ul > li",
     "min": 4,
     "url": null,
-    "forbid": ["[role=alert]", "[aria-busy=true]"]
+    "forbid": [
+      "[role=alert]",
+      "[aria-busy=true]"
+    ]
   }
 }

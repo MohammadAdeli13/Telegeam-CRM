@@ -187,7 +187,7 @@ public sealed class CustomerService : MerchantServiceBase
             .OrderByDescending(o => o.PlacedAt)
             .Skip((normalizedPage - 1) * normalizedSize)
             .Take(normalizedSize)
-            .Select(o => new CustomerOrderDto(o.Id, o.OrderNumber, o.Status.ToString(), o.TotalAmount, o.Note, o.PlacedAt))
+            .Select(o => new CustomerOrderDto(o.Id, o.OrderNumber, o.Status.ToString(), o.TotalAmount, o.Currency, o.Note, o.PlacedAt))
             .ToListAsync(cancellationToken)
             .ConfigureAwait(false);
 

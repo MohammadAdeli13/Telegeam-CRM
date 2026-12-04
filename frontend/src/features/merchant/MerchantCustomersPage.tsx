@@ -20,9 +20,9 @@ import { apiClient, extractProblemCode, problemMessage } from '@/shared/api/clie
 import {
   buildTelegramChatUrl,
   formatDate,
-  formatMoney,
   formatNumber,
   formatOrderCode,
+  formatOrderMoney,
   isValidOptionalPhone,
   isValidOptionalTelegramUsername,
   normalizePhoneToE164,
@@ -119,7 +119,6 @@ export function MerchantCustomersPage() {
   const { session } = useAuth();
   const activeShop = session?.activeTenant;
   const tenantKey = activeShop?.id ?? 'none';
-  const currency = activeShop?.currency ?? 'IRT';
 
   const [searchTerm, setSearchTerm] = useState('');
   const [selectedTagId, setSelectedTagId] = useState<string | undefined>(undefined);
@@ -332,7 +331,6 @@ export function MerchantCustomersPage() {
                     >
                       <CustomerDetailRegion
                         tenantKey={tenantKey}
-                        currency={currency}
                         customerId={customer.id}
                         allTags={tags}
                         onEdit={openEditSheet}
@@ -700,20 +698,20 @@ function TagManagerPanel({ tenantKey, tags }: { tenantKey: string; tags: TagDto[
  */
 function CustomerDetailRegion({
   tenantKey,
-  currency,
   customerId,
   allTags,
   onEdit,
 }: {
   tenantKey: string;
-  currency: string;
   customerId: string;
   allTags: TagDto[];
   onEdit: (customer: CustomerDto) => void;
 }) {
   const { t, i18n } = useTranslation();
+  const { session } = useAuth();
   const queryClient = useQueryClient();
   const lang = normalizeLanguage(i18n.language);
+  const shopCurrency = session?.activeTenant?.currency ?? 'IRT';
 
   const customerQuery = useQuery({
     queryKey: ['merchant', tenantKey, 'customer-detail', customerId],
@@ -784,6 +782,9 @@ function CustomerDetailRegion({
     [customer],
   );
   const chatHref = customer ? resolveChatHref(customer) : null;
+  const telegramUsername = customer?.telegramUsername
+    ? normalizeTelegramUsername(customer.telegramUsername)
+    : '';
   const orders = ordersQuery.data?.items ?? [];
   const ordersTotal = toNumber(ordersQuery.data?.total, 0);
   const tagsById = useMemo(() => new Map(allTags.map((tag) => [tag.id, tag])), [allTags]);
@@ -809,11 +810,6 @@ function CustomerDetailRegion({
             <p className="text-section-title truncate text-foreground">
               {customer.displayName ?? t('orders.guestCustomer')}
             </p>
-            {customer.telegramUsername ? (
-              <p className="text-caption font-semibold text-primary" dir="ltr">
-                @{customer.telegramUsername}
-              </p>
-            ) : null}
             {customer.phone ? (
               <p className="text-caption tabular-nums text-muted-foreground" dir="ltr">
                 {customer.phone}
@@ -840,20 +836,34 @@ function CustomerDetailRegion({
           </Button>
         ) : null}
 
-        <div className="grid grid-cols-2 gap-2 border-t border-border pt-2 text-xs">
-          <div className="min-w-0 space-y-0.5">
+        {/* Each column aligns label and value at its own start edge; the LTR run is
+            isolated on the value span only, so it can never drag the block box. */}
+        <div className="grid grid-cols-2 gap-2 border-t border-border pt-2 text-xs sm:gap-3">
+          <div className="flex min-w-0 flex-col items-start gap-0.5 text-start">
             <p className="text-muted-foreground">
               {t('merchant.customers.telegramIdValueLabel')}
             </p>
-            <p className="tabular-nums font-semibold text-foreground" dir="ltr">
-              {formatNumber(customer.telegramUserId, lang, { useGrouping: false })}
-            </p>
+            {telegramUsername ? (
+              <span
+                dir="ltr"
+                className="min-w-0 max-w-full truncate self-start text-start font-semibold text-foreground [unicode-bidi:isolate]"
+              >
+                @{telegramUsername}
+              </span>
+            ) : (
+              <span
+                dir="ltr"
+                className="min-w-0 max-w-full truncate self-start text-start font-semibold tabular-nums text-foreground [unicode-bidi:isolate]"
+              >
+                {formatNumber(customer.telegramUserId, lang, { useGrouping: false })}
+              </span>
+            )}
           </div>
-          <div className="min-w-0 space-y-0.5">
+          <div className="flex min-w-0 flex-col items-start gap-0.5 text-start">
             <p className="text-muted-foreground">{t('merchant.customers.memberSinceLabel')}</p>
-            <p className="tabular-nums font-semibold text-foreground">
+            <span className="min-w-0 max-w-full truncate self-start text-start font-semibold tabular-nums text-foreground">
               {formatDate(customer.createdAt, lang)}
-            </p>
+            </span>
           </div>
         </div>
 
@@ -924,7 +934,13 @@ function CustomerDetailRegion({
                     #{formatOrderCode(order.id, order.orderNumber, lang)}
                   </span>
                   <span className="tabular-nums text-sm font-bold text-primary">
-                    {formatMoney(order.totalAmount, currency, lang)}
+                    {/*
+                      W3-7: the row formats with the order's own currency snapshot
+                      against the shop's current unit, so a legacy IRR order in an
+                      IRT shop renders the converted amount — the same string the
+                      dashboard shows (ADR-0002 §3.1).
+                    */}
+                    {formatOrderMoney(order.totalAmount, order.currency, shopCurrency, lang)}
                   </span>
                 </div>
                 <div className="flex flex-wrap items-center gap-1.5 text-muted-foreground">
