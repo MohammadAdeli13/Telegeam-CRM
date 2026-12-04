@@ -1,0 +1,205 @@
+using System.Net;
+using System.Net.Http.Json;
+using System.Text.Json;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using TelegramCrm.Infrastructure.Persistence;
+using TelegramCrm.IntegrationTests.Support;
+
+namespace TelegramCrm.IntegrationTests.Api;
+
+/// <summary>
+/// W3-5 — the public «About &amp; Support» block of <c>GET /api/v1/storefront/{shopSlug}</c>: the three known
+/// settings are unwrapped from their <c>jsonb</c> documents, custom fields are filtered/truncated, an unusable
+/// support handle is masked, an empty settings set degrades to nulls plus <c>[]</c>, and no setting row identity
+/// leaks into the anonymous response.
+/// </summary>
+public sealed class StorefrontAboutSettingsTests : IClassFixture<CrmApiFactory>
+{
+    private static readonly JsonSerializerOptions _json = new(JsonSerializerDefaults.Web);
+
+    private static readonly string[] _invalidSupportHandles = ["@bad handle", "javascript:alert(1)"];
+
+    private static readonly string[] _expectedCustomKeys = ["size_guide", "warranty"];
+
+    private readonly CrmApiFactory _factory;
+
+    public StorefrontAboutSettingsTests(CrmApiFactory factory)
+    {
+        _factory = factory;
+    }
+
+    // (a) + (b): all three known keys parsed from JSON-string values, plus one visible custom field.
+    [PostgresFact]
+    public async Task About_ThreeKnownKeysAndOneCustomField_AreMappedFromJsonStringValues()
+    {
+        var merchant = await MerchantTestClient.CreateAsync(_factory, 93001);
+
+        await PutSettingsAsync(
+            merchant,
+            ("store_bio", JsonString("  کیف چرمی دست‌ساز؛ ارسال از تهران.  ")),
+            ("support_telegram", JsonString("  @noor_support  ")),
+            ("shipping_note", JsonString("ارسال ۲ تا ۴ روز کاری")),
+            ("warranty", JsonString("۱۲ ماه گارانتی")));
+
+        var shop = await GetShopAsync(merchant.Slug);
+
+        Assert.Equal("کیف چرمی دست‌ساز؛ ارسال از تهران.", shop.StoreBio);
+        Assert.Equal("noor_support", shop.SupportTelegram);
+        Assert.Equal("ارسال ۲ تا ۴ روز کاری", shop.ShippingNote);
+
+        var custom = Assert.Single(shop.CustomFields);
+        Assert.Equal("warranty", custom.Key);
+        Assert.Equal("۱۲ ماه گارانتی", custom.Value);
+    }
+
+    // (c): a handle that is not a plain Telegram username never reaches the buyer.
+    [PostgresFact]
+    public async Task About_InvalidSupportHandle_IsNull()
+    {
+        var merchant = await MerchantTestClient.CreateAsync(_factory, 93002);
+
+        foreach (var hostileHandle in _invalidSupportHandles)
+        {
+            await PutSettingsAsync(
+                merchant,
+                ("store_bio", JsonString("bio")),
+                ("support_telegram", JsonString(hostileHandle)));
+
+            var shop = await GetShopAsync(merchant.Slug);
+
+            Assert.Null(shop.SupportTelegram);
+            Assert.Equal("bio", shop.StoreBio);
+        }
+    }
+
+    // (d): reserved keys stay internal and an over-long value is cut to 300 characters.
+    [PostgresFact]
+    public async Task About_ReservedCustomKeysAreDropped_AndAnOverlongValueIsTruncated()
+    {
+        var merchant = await MerchantTestClient.CreateAsync(_factory, 93003);
+        var overlongValue = new string('x', 400);
+
+        await PutSettingsAsync(
+            merchant,
+            ("store_bio", JsonString("bio")),
+            ("_internal", JsonString("hidden")),
+            ("secret_note", JsonString("hidden")),
+            ("size_guide", JsonString("S / M / L")),
+            ("warranty", JsonString(overlongValue)));
+
+        var shop = await GetShopAsync(merchant.Slug);
+
+        Assert.Equal(_expectedCustomKeys, shop.CustomFields.Select(f => f.Key).ToArray());
+        Assert.DoesNotContain(shop.CustomFields, f => f.Key == "_internal" || f.Key.StartsWith("secret", StringComparison.Ordinal));
+        Assert.Equal("S / M / L", shop.CustomFields[0].Value);
+        Assert.Equal(300, shop.CustomFields[1].Value.Length);
+    }
+
+    // (e): a brand-new shop has no settings rows at all.
+    [PostgresFact]
+    public async Task About_ShopWithoutSettings_ReturnsNullsAndAnEmptyCustomFieldArray()
+    {
+        var merchant = await MerchantTestClient.CreateAsync(_factory, 93004);
+
+        var (status, body) = await GetShopRawAsync(merchant.Slug);
+        Assert.Equal(HttpStatusCode.OK, status);
+
+        var shop = JsonSerializer.Deserialize<ShopDto>(body, _json)!;
+
+        Assert.Null(shop.StoreBio);
+        Assert.Null(shop.SupportTelegram);
+        Assert.Null(shop.ShippingNote);
+        Assert.Empty(shop.CustomFields);
+        Assert.Contains("\"customFields\":[]", body, StringComparison.Ordinal);
+    }
+
+    // (f): the anonymous payload carries no ShopSettings row identity or tenant column.
+    [PostgresFact]
+    public async Task About_ResponseBody_ExposesNoSettingRowIdentityOrTenantColumn()
+    {
+        var merchant = await MerchantTestClient.CreateAsync(_factory, 93005);
+
+        await PutSettingsAsync(
+            merchant,
+            ("store_bio", JsonString("bio")),
+            ("warranty", JsonString("۱۲ ماه گارانتی")));
+
+        var rowIds = await LoadSettingRowIdsAsync(merchant.TenantId);
+        Assert.Equal(2, rowIds.Count);
+
+        var (status, body) = await GetShopRawAsync(merchant.Slug);
+        Assert.Equal(HttpStatusCode.OK, status);
+
+        Assert.Contains("\"storeBio\":\"bio\"", body, StringComparison.Ordinal);
+        Assert.Contains("\"warranty\"", body, StringComparison.Ordinal);
+        Assert.DoesNotContain("tenantId", body, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("rowVersion", body, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("createdAt", body, StringComparison.OrdinalIgnoreCase);
+
+        foreach (var rowId in rowIds)
+        {
+            Assert.DoesNotContain(rowId.ToString(), body, StringComparison.OrdinalIgnoreCase);
+        }
+    }
+
+    private static string JsonString(string value) => JsonSerializer.Serialize(value);
+
+    private static async Task PutSettingsAsync(
+        MerchantTestClient merchant,
+        params (string Key, string Value)[] settings)
+    {
+        var response = await merchant.Client.PutAsJsonAsync(
+            new Uri("/api/v1/merchant/settings", UriKind.Relative),
+            new
+            {
+                settings = settings
+                    .Select(setting => new { key = setting.Key, value = setting.Value })
+                    .ToArray(),
+            });
+
+        Assert.True(
+            response.StatusCode == HttpStatusCode.OK,
+            $"Settings PUT failed: {(int)response.StatusCode} {await response.Content.ReadAsStringAsync()}");
+    }
+
+    private async Task<(HttpStatusCode Status, string Body)> GetShopRawAsync(string slug)
+    {
+        using var anonymous = _factory.CreateClient();
+        var response = await anonymous.GetAsync(new Uri($"/api/v1/storefront/{slug}", UriKind.Relative));
+        return (response.StatusCode, await response.Content.ReadAsStringAsync());
+    }
+
+    private async Task<ShopDto> GetShopAsync(string slug)
+    {
+        var (status, body) = await GetShopRawAsync(slug);
+        Assert.Equal(HttpStatusCode.OK, status);
+
+        return JsonSerializer.Deserialize<ShopDto>(body, _json)!;
+    }
+
+    /// <summary>
+    /// Reads the raw settings rows for the tenant. <c>IgnoreQueryFilters</c> is deliberate: this scope has no
+    /// resolved tenant, and the test needs the generated row ids to prove they never appear in the response.
+    /// </summary>
+    private async Task<IReadOnlyList<Guid>> LoadSettingRowIdsAsync(Guid tenantId)
+    {
+        using var scope = _factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<CrmDbContext>();
+
+        return await db.ShopSettings
+            .IgnoreQueryFilters()
+            .Where(setting => setting.TenantId == tenantId)
+            .Select(setting => setting.Id)
+            .ToListAsync();
+    }
+
+    private sealed record ShopDto(
+        string Slug,
+        string? StoreBio,
+        string? SupportTelegram,
+        string? ShippingNote,
+        List<CustomFieldDto> CustomFields);
+
+    private sealed record CustomFieldDto(string Key, string Value);
+}

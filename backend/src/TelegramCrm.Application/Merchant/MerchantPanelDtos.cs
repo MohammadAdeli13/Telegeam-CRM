@@ -220,6 +220,7 @@ public sealed record CustomerOrderDto(
     int OrderNumber,
     string Status,
     decimal TotalAmount,
+    string Currency,
     string? Note,
     DateTimeOffset PlacedAt);
 

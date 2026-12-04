@@ -6,7 +6,7 @@ import { AppProviders } from '@/app/providers';
 import { MerchantDashboardPage } from '@/features/merchant/MerchantDashboardPage';
 import { apiClient } from '@/shared/api/client';
 import { clearSession, setSession, type StoredSession } from '@/shared/api/session';
-import { formatMoney, formatNumber } from '@/shared/lib/format';
+import { formatMoney, formatNumber, formatOrderMoney } from '@/shared/lib/format';
 import '@/shared/lib/i18n';
 import { setAppLanguage } from '@/shared/lib/i18n';
 
@@ -374,9 +374,11 @@ describe('MerchantDashboardPage (v0.2.5 Wave 3B)', () => {
     // 4-up must not arrive before `lg` — no sm:/md:/xl: escalation of the grid.
     expect(gridClass).not.toMatch(/(?:sm|md|xl):grid-cols/);
 
-    // 44 px card targets: every KPI tile body is at least min-h-24 (96 px).
+    // 44 px card targets: every KPI tile keeps a min-h-11 (44 px) floor and no longer
+    // reserves the base's 96 px band (W3-4 compacts the vertical rhythm instead).
     for (const tile of (kpiGrid as HTMLElement).querySelectorAll('a')) {
-      expect(tile.querySelector('.min-h-24')).not.toBeNull();
+      expect(tile.querySelector('.min-h-11')).not.toBeNull();
+      expect(tile.querySelector('.min-h-24')).toBeNull();
     }
   });
 
@@ -444,5 +446,21 @@ describe('MerchantDashboardPage (v0.2.5 Wave 3B)', () => {
     );
     expect(code.className).toContain('tabular-nums');
     expect(code.className).toContain('text-primary');
+  });
+
+  it('converts a legacy IRR order snapshot into the shop unit in recent orders (W3-7)', async () => {
+    const legacyIrr = makeOrder({
+      id: '77777777-7777-7777-7777-777777777777',
+      orderNumber: 1050,
+      currency: 'IRR',
+    });
+    mockApi({ pendingTotal: 0, pendingItems: [], ordersTotal: 1, orderItems: [legacyIrr] });
+    renderDashboard();
+
+    const converted = formatOrderMoney(900_000, 'IRR', 'IRT', 'fa');
+    expect(converted).toBe('۹۰٬۰۰۰ تومان');
+    expect(await screen.findByText(converted)).toBeInTheDocument();
+    // The unconverted rial label never renders for the same row.
+    expect(screen.queryByText(formatMoney(900_000, 'IRR', 'fa'))).toBeNull();
   });
 });

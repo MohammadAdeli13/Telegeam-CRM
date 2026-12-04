@@ -56,6 +56,16 @@ public sealed class StorefrontService
             .ConfigureAwait(false)
             ?? throw new NotFoundException("shop_not_found", "Shop was not found.");
 
+        // One tenant-filtered read; only Key/Value are materialised, so no row identity leaves the database.
+        var settings = await _db.ShopSettings
+            .AsNoTracking()
+            .Select(s => new { s.Key, s.Value })
+            .ToListAsync(cancellationToken)
+            .ConfigureAwait(false);
+
+        var about = StorefrontAboutProjection.Project(
+            settings.Select(s => new KeyValuePair<string, string>(s.Key, s.Value)));
+
         return new StorefrontShopDto(
             tenant.Id,
             tenant.Slug,
@@ -76,7 +86,11 @@ public sealed class StorefrontService
             tenant.EnableCardToCard ? tenant.CardHolderName : null,
             tenant.EnableCardToCard ? tenant.BankName : null,
             tenant.PaymentExpiryMinutes,
-            _miniAppLinks.BuildShopLink(tenant.Slug));
+            _miniAppLinks.BuildShopLink(tenant.Slug),
+            about.StoreBio,
+            about.SupportTelegram,
+            about.ShippingNote,
+            about.CustomFields);
     }
 
     public async Task<IReadOnlyList<StorefrontShippingMethodDto>> ListShippingMethodsAsync(

@@ -126,8 +126,11 @@ describe('Merchant shell navigation (v0.2.5 Wave 3B)', () => {
     expect(header.className).toContain('safe-top');
     expect(header.querySelector('.text-section-title')).not.toBeNull();
     expect(header.textContent).toContain('نور گالری');
-    // The shell carries the shop name only — never the shop address.
-    expect(document.body.textContent).not.toContain('noor-gallery');
+    // W3-3: the header carries the shop identity — name over slug — and never the
+    // current page/section name.
+    expect(header.textContent).toContain('noor-gallery');
+    expect(header.textContent).not.toContain('سفارش');
+    expect(header.textContent).not.toContain('داشبورد');
     expect(document.body.textContent).not.toContain('/s/');
   });
 

@@ -123,6 +123,41 @@ export function formatMoney(
   }
 }
 
+/**
+ * ADR-0002 §3.1 — `Order.Currency` is a snapshot taken at order creation, so a legacy
+ * `IRR` order keeps its stored number after the shop switches to `IRT`. Labelling
+ * that number with the shop unit without converting would be a 10x error, so the one
+ * fixed ratio of `CurrencyConverter` (1 IRR = 0.1 IRT) is applied before formatting:
+ * rial is divided by ten to read in toman, toman is multiplied by ten to read in rial.
+ * Rounded to the whole unit on the absolute value (sign preserved). Any other
+ * mismatch (USD/EUR) has no rate, so the snapshot label is kept unchanged.
+ */
+export function formatOrderMoney(
+  amount: number | string,
+  orderCurrency: string,
+  shopCurrency: string,
+  language: string,
+): string {
+  const orderCode = (orderCurrency || 'IRT').toUpperCase();
+  const shopCode = (shopCurrency || 'IRT').toUpperCase();
+
+  if (orderCode === shopCode) {
+    return formatMoney(amount, shopCode, language);
+  }
+
+  const numeric = toNumber(amount);
+  const sign = numeric < 0 ? -1 : 1;
+
+  if (orderCode === 'IRR' && shopCode === 'IRT') {
+    return formatMoney(sign * Math.round(Math.abs(numeric) / 10), 'IRT', language);
+  }
+  if (orderCode === 'IRT' && shopCode === 'IRR') {
+    return formatMoney(sign * Math.round(Math.abs(numeric) * 10), 'IRR', language);
+  }
+
+  return formatMoney(numeric, orderCode, language);
+}
+
 export function formatDate(isoDate: string, language: string): string {
   const date = new Date(isoDate);
   if (Number.isNaN(date.getTime())) {

@@ -30,7 +30,7 @@
       "name": "گالری نور",
       "role": "owner",
       "defaultLanguage": "fa",
-      "currency": "IRR",
+      "currency": "IRT",
       "logoUrl": null,
       "defaultProductImageUrl": null,
       "miniAppUrl": "https://t.me/audit_bot/noor-gallery"
@@ -57,7 +57,10 @@
     {
       "method": "GET",
       "path": "/api/v1/merchant/customers",
-      "query": { "page": 1, "pageSize": 20 },
+      "query": {
+        "page": 1,
+        "pageSize": 20
+      },
       "status": 200,
       "json": {
         "items": [
@@ -137,7 +140,10 @@
     {
       "method": "GET",
       "path": "/api/v1/merchant/customers/55555555-5555-4555-8555-555555555551/orders",
-      "query": { "page": 1, "pageSize": 20 },
+      "query": {
+        "page": 1,
+        "pageSize": 20
+      },
       "status": 200,
       "json": {
         "items": [
@@ -147,7 +153,8 @@
             "status": "Pending",
             "totalAmount": 900000,
             "note": null,
-            "placedAt": "2026-11-29T09:30:00.000Z"
+            "placedAt": "2026-11-29T09:30:00.000Z",
+            "currency": "IRR"
           },
           {
             "id": "44444444-4444-4444-8444-444444444404",
@@ -155,7 +162,8 @@
             "status": "Delivered",
             "totalAmount": 3200000,
             "note": null,
-            "placedAt": "2026-11-25T08:40:00.000Z"
+            "placedAt": "2026-11-25T08:40:00.000Z",
+            "currency": "IRR"
           }
         ],
         "total": 2,
@@ -168,6 +176,9 @@
     "selector": "a[href^=\"https://t.me/\"]",
     "min": 3,
     "url": null,
-    "forbid": ["[role=alert]", "[aria-busy=true]"]
+    "forbid": [
+      "[role=alert]",
+      "[aria-busy=true]"
+    ]
   }
 }

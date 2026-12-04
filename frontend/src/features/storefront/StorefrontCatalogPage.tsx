@@ -1,8 +1,8 @@
 import { useQuery } from '@tanstack/react-query';
-import { SearchX } from 'lucide-react';
+import { Info, SearchX } from 'lucide-react';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { useNavigate, useOutletContext, useParams, useSearchParams } from 'react-router';
+import { Link, useNavigate, useOutletContext, useParams, useSearchParams } from 'react-router';
 import { ProductCardV2 } from '@/features/storefront/ProductCardV2';
 import { apiClient } from '@/shared/api/client';
 import { formatNumber, toNumber } from '@/shared/lib/format';
@@ -148,6 +148,14 @@ export function StorefrontCatalogPage() {
       <header className="space-y-1">
         <h1 className="text-page-title text-foreground">{shop.name}</h1>
         <p className="text-body text-muted-foreground">{t('storefront.catalogLede')}</p>
+        {/* W3-5 — the About & Support entry. It sits under the lede (never on the
+            filter row) so the chips/segmented control keep their full width. */}
+        <Button asChild variant="ghost" size="sm" className="justify-start px-0">
+          <Link to={`/s/${shopSlug}/about`} aria-label={t('storefront.aboutLinkAria')}>
+            <Info className="size-4 shrink-0" strokeWidth={1.75} aria-hidden="true" />
+            <span>{t('storefront.aboutLink')}</span>
+          </Link>
+        </Button>
       </header>
 
       {categoryOptions.length > 0 ? (

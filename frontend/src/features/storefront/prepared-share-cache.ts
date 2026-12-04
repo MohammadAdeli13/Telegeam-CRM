@@ -15,6 +15,17 @@ import { apiClient } from '@/shared/api/client';
 const PREPARED_SHARE_TTL_MS = 60_000;
 const PREPARED_SHARE_CACHE_LIMIT = 24;
 
+/**
+ * W3-6 — client-side warm budget. The endpoint is rate-limited per user
+ * (10 requests/min), and a merchant product list can hold dozens of share
+ * buttons, so a generous hover pass must never be able to spend the user's
+ * whole quota. Only a request that is actually about to be issued spends one
+ * slot; cache hits and single-flight joins are free.
+ */
+const WARM_BUDGET_LIMIT = 8;
+const WARM_BUDGET_WINDOW_MS = 60_000;
+const warmRequestTimes: number[] = [];
+
 interface PreparedShareEntry {
   id: string;
   fetchedAt: number;
@@ -22,6 +33,19 @@ interface PreparedShareEntry {
 
 const preparedShareCache = new Map<string, PreparedShareEntry>();
 const preparedShareInflight = new Map<string, Promise<string | null>>();
+
+/** Rolling 60 s window: drop expired slots, then claim one if any is left. */
+function takeWarmBudget(): boolean {
+  const now = Date.now();
+  while (warmRequestTimes.length > 0 && now - (warmRequestTimes[0] ?? now) >= WARM_BUDGET_WINDOW_MS) {
+    warmRequestTimes.shift();
+  }
+  if (warmRequestTimes.length >= WARM_BUDGET_LIMIT) {
+    return false;
+  }
+  warmRequestTimes.push(now);
+  return true;
+}
 
 /** Fresh id for this product, or `null` when absent/expired. Never awaited. */
 export function readPreparedShareId(productId: string): string | null {
@@ -87,6 +111,11 @@ export function warmPreparedShare(
   if (inflight) {
     return inflight;
   }
+  if (!takeWarmBudget()) {
+    // Over budget: the next tap uses the t.me fallback and a later intent can
+    // warm again once the rolling window has room.
+    return Promise.resolve(null);
+  }
 
   const request = (async () => {
     try {
@@ -114,4 +143,5 @@ export function warmPreparedShare(
 export function resetPreparedShareCache(): void {
   preparedShareCache.clear();
   preparedShareInflight.clear();
+  warmRequestTimes.length = 0;
 }

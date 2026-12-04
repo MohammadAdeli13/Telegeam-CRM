@@ -21,9 +21,9 @@ import { apiClient } from '@/shared/api/client';
 import { cn } from '@/shared/lib/cn';
 import {
   formatDate,
-  formatMoney,
   formatNumber,
   formatOrderCode,
+  formatOrderMoney,
   toNumber,
 } from '@/shared/lib/format';
 import { getDirection, normalizeLanguage } from '@/shared/lib/i18n';
@@ -143,6 +143,7 @@ export function MerchantDashboardPage() {
 
   const shopLink = activeShop ? buildOpenInTelegramUrl(activeShop.slug) : '';
   const previewPath = activeShop ? `/s/${activeShop.slug}` : '';
+  const shopCurrency = activeShop?.currency ?? 'IRT';
 
   const scheduleCopyReset = (delay: number) => {
     if (resetTimer.current !== null) {
@@ -292,7 +293,7 @@ export function MerchantDashboardPage() {
             <bdi>{order.customerDisplayName ?? t('orders.guestCustomer')}</bdi>
             <span aria-hidden="true"> · </span>
             <bdi className="tabular-nums">
-              {formatMoney(order.totalAmount, order.currency, lang)}
+              {formatOrderMoney(order.totalAmount, order.currency, shopCurrency, lang)}
             </bdi>
             <span aria-hidden="true"> · </span>
             <bdi>{formatDate(order.placedAt, lang)}</bdi>
@@ -319,13 +320,13 @@ export function MerchantDashboardPage() {
               to={to}
               className="group block cursor-pointer rounded-card transition-transform active:scale-[0.99] motion-reduce:transition-none"
             >
-              <Card className="flex min-h-24 flex-col justify-between gap-1 p-3 transition-colors group-hover:border-primary/40 group-hover:bg-muted group-active:bg-muted">
+              <Card className="flex min-h-11 flex-col gap-0.5 px-3 py-2.5 transition-colors group-hover:border-primary/40 group-hover:bg-muted group-active:bg-muted">
                 <div className="flex items-start justify-between gap-2">
                   <p className="text-start text-caption text-muted-foreground">{label}</p>
                   <Icon className={cn('size-4 shrink-0', accent)} aria-hidden="true" />
                 </div>
                 {/* Tier-1 (DESIGN_SPEC §1): the KPI figure is the one blue moment. */}
-                <div className="flex items-end justify-between gap-2">
+                <div className="flex items-center justify-between gap-2">
                   <p className="text-page-title tabular-nums text-primary">{value}</p>
                   <ChevronIcon
                     className="size-4 shrink-0 text-muted-foreground"
@@ -438,7 +439,7 @@ export function MerchantDashboardPage() {
                     </span>
                     {/* Row money is shell-neutral: brand blue stays on tier-1 only. */}
                     <bdi className="tabular-nums shrink-0 text-sm font-bold text-foreground">
-                      {formatMoney(order.totalAmount, order.currency, lang)}
+                      {formatOrderMoney(order.totalAmount, order.currency, shopCurrency, lang)}
                     </bdi>
                   </Link>
                 ))}

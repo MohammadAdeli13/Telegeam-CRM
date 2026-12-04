@@ -5031,6 +5031,7 @@
           "orderNumber",
           "status",
           "totalAmount",
+          "currency",
           "note",
           "placedAt"
         ],
@@ -5058,6 +5059,9 @@
               "string"
             ],
             "format": "double"
+          },
+          "currency": {
+            "type": "string"
           },
           "note": {
             "type": [
@@ -6481,6 +6485,22 @@
         },
         "description": "Active category shown in the storefront."
       },
+      "StorefrontCustomFieldDto": {
+        "required": [
+          "key",
+          "value"
+        ],
+        "type": "object",
+        "properties": {
+          "key": {
+            "type": "string"
+          },
+          "value": {
+            "type": "string"
+          }
+        },
+        "description": "One merchant-authored public label/value pair shown on the storefront «About &amp; Support» page."
+      },
       "StorefrontProductDetailDto": {
         "required": [
           "id",
@@ -6728,7 +6748,11 @@
           "cardHolderName",
           "bankName",
           "paymentExpiryMinutes",
-          "miniAppUrl"
+          "miniAppUrl",
+          "storeBio",
+          "supportTelegram",
+          "shippingNote",
+          "customFields"
         ],
         "type": "object",
         "properties": {
@@ -6803,6 +6827,30 @@
               "null",
               "string"
             ]
+          },
+          "storeBio": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "supportTelegram": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "shippingNote": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "customFields": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/StorefrontCustomFieldDto"
+            }
           }
         },
         "description": "Public shop metadata returned by `GET /storefront/{shopSlug}`."

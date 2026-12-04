@@ -142,6 +142,13 @@ describe('StorefrontLayout brand header (Chunk 2)', () => {
     for (const entry of ['فروشگاه', 'سبد خرید', 'سفارش‌های من']) {
       expect(within(menu).getAllByRole('link', { name: entry }).length).toBeGreaterThanOrEqual(1);
     }
+
+    // W3-5 — the About & Support page is reachable from the menu overlay only;
+    // the bottom tab bar keeps its three shopping destinations, so the entry
+    // exists exactly once in the chrome.
+    const about = within(menu).getByRole('link', { name: 'معرفی و ارتباط' });
+    expect(about).toHaveAttribute('href', '/s/noor-gallery/about');
+    expect(screen.getAllByRole('link', { name: 'معرفی و ارتباط' })).toHaveLength(1);
   });
 
   it('navigates to ?q= on search submit instead of filtering in the layout', async () => {

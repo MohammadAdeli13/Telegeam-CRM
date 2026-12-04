@@ -1,6 +1,7 @@
 import { useQuery } from '@tanstack/react-query';
 import {
   ArrowLeft,
+  Info,
   Menu,
   PackageSearch,
   Search,
@@ -36,6 +37,20 @@ import { ErrorState, LoadingState } from '@/shared/ui/state-views';
 import { ToolbarControls } from '@/shared/ui/toolbar-controls';
 import { useStorefrontCart } from './cart-context';
 import { StorefrontCartProvider } from './StorefrontCartProvider';
+
+/**
+ * The menu overlay's row grammar: one 44 px row per destination, active state
+ * carried by the same soft-primary pair the merchant panel uses.
+ *
+ * W3-5 adds the About & Support entry to this list only — the bottom tab bar
+ * stays at three items, because a fourth icon would crowd a 360 px viewport and
+ * the About page is not a primary shopping destination.
+ */
+const menuRowClass = ({ isActive }: { isActive: boolean }) =>
+  cn(
+    'flex min-h-11 items-center gap-3 rounded-control px-3 text-body font-medium transition-colors duration-150 motion-reduce:transition-none',
+    isActive ? 'bg-primary-soft text-primary-soft-foreground' : 'text-foreground hover:bg-muted',
+  );
 
 /**
  * Storefront chrome (DESIGN_SPEC §4 fixed bars, §5 sticky chrome = `z-30`).
@@ -425,12 +440,7 @@ function StorefrontShell({ shopSlug }: { shopSlug: string }) {
               onClick={() => {
                 setMenuOpen(false);
               }}
-              className={({ isActive }) =>
-                cn(
-                  'flex min-h-11 items-center gap-3 rounded-control px-3 text-body font-medium transition-colors duration-150 motion-reduce:transition-none',
-                  isActive ? 'bg-primary-soft text-primary-soft-foreground' : 'text-foreground hover:bg-muted',
-                )
-              }
+              className={menuRowClass}
             >
               <Icon className="size-5" strokeWidth={1.75} aria-hidden="true" />
               <span className="flex-1">{t(key)}</span>
@@ -439,6 +449,17 @@ function StorefrontShell({ shopSlug }: { shopSlug: string }) {
               ) : null}
             </NavLink>
           ))}
+
+          <NavLink
+            to={`/s/${shopSlug}/about`}
+            onClick={() => {
+              setMenuOpen(false);
+            }}
+            className={menuRowClass}
+          >
+            <Info className="size-5" strokeWidth={1.75} aria-hidden="true" />
+            <span className="flex-1">{t('storefront.nav.about')}</span>
+          </NavLink>
         </nav>
 
         <div className="mt-3 flex items-center justify-between gap-3 border-t border-border pt-3">

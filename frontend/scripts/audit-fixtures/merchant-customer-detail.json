@@ -1,0 +1,166 @@
+{
+  "name": "merchant-customer-detail",
+  "session": {
+    "accessToken": "audit-token-merchant-customers",
+    "expiresAt": "2027-01-01T00:00:00.000Z",
+    "user": {
+      "id": "11111111-1111-4111-8111-111111111111",
+      "telegramUserId": 100000001,
+      "firstName": "Noor",
+      "lastName": "Merchant",
+      "username": "audit_bot",
+      "languageCode": "fa"
+    },
+    "tenants": [
+      {
+        "id": "22222222-2222-4222-8222-222222222222",
+        "slug": "noor-gallery",
+        "name": "گالری نور",
+        "role": "owner",
+        "defaultLanguage": "fa",
+        "currency": "IRR",
+        "logoUrl": null,
+        "defaultProductImageUrl": null,
+        "miniAppUrl": "https://t.me/audit_bot/noor-gallery"
+      }
+    ],
+    "activeTenant": {
+      "id": "22222222-2222-4222-8222-222222222222",
+      "slug": "noor-gallery",
+      "name": "گالری نور",
+      "role": "owner",
+      "defaultLanguage": "fa",
+      "currency": "IRT",
+      "logoUrl": null,
+      "defaultProductImageUrl": null,
+      "miniAppUrl": "https://t.me/audit_bot/noor-gallery"
+    }
+  },
+  "api": [
+    {
+      "method": "GET",
+      "path": "/api/v1/merchant/tags",
+      "status": 200,
+      "json": [
+        {
+          "id": "66666666-6666-4666-8666-666666666661",
+          "name": "VIP",
+          "createdAt": "2026-11-01T08:00:00.000Z"
+        },
+        {
+          "id": "66666666-6666-4666-8666-666666666662",
+          "name": "عمده",
+          "createdAt": "2026-11-02T08:00:00.000Z"
+        }
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/merchant/customers",
+      "query": {
+        "page": 1,
+        "pageSize": 20
+      },
+      "status": 200,
+      "json": {
+        "items": [
+          {
+            "id": "55555555-5555-4555-8555-555555555551",
+            "telegramUserId": 700100200,
+            "telegramUsername": "sara_m",
+            "displayName": "سارا محمدی",
+            "phone": "09121234001",
+            "notes": null,
+            "tags": [
+              {
+                "id": "66666666-6666-4666-8666-666666666661",
+                "name": "VIP",
+                "createdAt": "2026-11-01T08:00:00.000Z"
+              }
+            ],
+            "createdAt": "2026-11-05T08:00:00.000Z",
+            "updatedAt": "2026-11-29T08:00:00.000Z"
+          }
+        ],
+        "total": 1,
+        "page": 1,
+        "pageSize": 20
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/merchant/customers/55555555-5555-4555-8555-555555555551",
+      "status": 200,
+      "json": {
+        "id": "55555555-5555-4555-8555-555555555551",
+        "telegramUserId": 700100200,
+        "telegramUsername": "sara_m",
+        "displayName": "سارا محمدی",
+        "phone": "09121234001",
+        "notes": null,
+        "tags": [
+          {
+            "id": "66666666-6666-4666-8666-666666666661",
+            "name": "VIP",
+            "createdAt": "2026-11-01T08:00:00.000Z"
+          }
+        ],
+        "createdAt": "2026-11-05T08:00:00.000Z",
+        "updatedAt": "2026-11-29T08:00:00.000Z"
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/merchant/customers/55555555-5555-4555-8555-555555555551/orders",
+      "query": {
+        "page": 1,
+        "pageSize": 20
+      },
+      "status": 200,
+      "json": {
+        "items": [
+          {
+            "id": "44444444-4444-4444-8444-444444444401",
+            "orderNumber": 1042,
+            "status": "Pending",
+            "totalAmount": 900000,
+            "note": null,
+            "placedAt": "2026-11-29T09:30:00.000Z",
+            "currency": "IRR"
+          },
+          {
+            "id": "44444444-4444-4444-8444-444444444404",
+            "orderNumber": 1039,
+            "status": "Delivered",
+            "totalAmount": 3200000,
+            "note": null,
+            "placedAt": "2026-11-25T08:40:00.000Z",
+            "currency": "IRR"
+          }
+        ],
+        "total": 2,
+        "page": 1,
+        "pageSize": 20
+      }
+    }
+  ],
+  "expect": {
+    "selector": "#customers-detail-55555555-5555-4555-8555-555555555551",
+    "min": 1,
+    "url": null,
+    "forbid": [
+      "[role=alert]",
+      "[aria-busy=true]"
+    ]
+  },
+  "interact": [
+    {
+      "role": "button",
+      "name": {
+        "fa": "پروفایل",
+        "en": "Profile"
+      },
+      "waitFor": "#customers-detail-55555555-5555-4555-8555-555555555551"
+    }
+  ]
+}

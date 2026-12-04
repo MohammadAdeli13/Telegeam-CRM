@@ -10,7 +10,7 @@ import {
 } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
-import { Link, Navigate, NavLink, Outlet, useLocation } from 'react-router';
+import { Link, Navigate, NavLink, Outlet } from 'react-router';
 import { useAuth } from '@/features/auth/auth-context';
 import { cn } from '@/shared/lib/cn';
 import { Button } from '@/shared/ui/button';
@@ -19,9 +19,11 @@ import { ToolbarControls } from '@/shared/ui/toolbar-controls';
 /**
  * TASKS.md row 3.1 (shell) — grouped, mobile-first merchant shell.
  *
- * The chrome carries the shop *name* only: the shop address is never printed in the
- * header, the sidebar or the tab bar. Groups exist for the desktop sidebar, while
- * the bottom bar stays a single flat five-item row.
+ * The header carries the shop identity only: `name` over `slug` beside the logo.
+ * The current page/section name is never printed in the chrome (the page renders
+ * its own `h1`), so the two surfaces cannot disagree about where the merchant is.
+ * Groups exist for the desktop sidebar, while the bottom bar stays a single flat
+ * five-item row.
  *
  * ADR chunk 4 §4.2 L1 — both surfaces render their links through ONE
  * `MerchantNavLink`, so the active-state affordance (`aria-current="page"`, emitted
@@ -123,7 +125,6 @@ function MerchantNavLink({ item, variant }: MerchantNavLinkProps) {
 
 export function MerchantLayout() {
   const { t } = useTranslation();
-  const location = useLocation();
   const { status, session } = useAuth();
 
   if (status === 'unauthenticated' || status === 'reopen_required') {
@@ -135,10 +136,6 @@ export function MerchantLayout() {
   }
 
   const activeShop = session?.activeTenant;
-  const activeNav =
-    NAV_ITEMS.find((item) =>
-      item.end ? location.pathname === item.to : location.pathname.startsWith(item.to),
-    ) ?? DASHBOARD_ITEM;
 
   return (
     <div className="flex min-h-dvh flex-col bg-background text-foreground lg:flex-row">
@@ -197,11 +194,12 @@ export function MerchantLayout() {
         {/* Match the storefront rhythm: `safe-top` on the bar, one h-14 row inside. */}
         <header className="safe-top sticky top-0 z-20 border-b border-border bg-card/95 backdrop-blur-sm">
           <div className="flex h-14 w-full items-center justify-between gap-2 px-4">
-            {/* Mobile shop switcher button */}
+            {/* Shop switcher: logo + name over slug on every breakpoint. The header
+                never carries the current page/section name. */}
             <Link
               to="/auth"
               aria-label={t('merchant.switchShop')}
-              className="flex min-h-11 min-w-0 items-center gap-2 rounded-control pe-2 transition-colors hover:bg-muted lg:hidden"
+              className="flex min-h-11 min-w-0 items-center gap-2 rounded-control pe-2 transition-colors hover:bg-muted"
             >
               <div className="flex size-9 shrink-0 items-center justify-center overflow-hidden rounded-control bg-primary/15 text-primary">
                 {activeShop?.logoUrl ? (
@@ -210,7 +208,7 @@ export function MerchantLayout() {
                   <Store className="size-4" aria-hidden="true" />
                 )}
               </div>
-              <div className="min-w-0">
+              <div className="min-w-0 text-start">
                 <div className="flex items-center gap-1">
                   <p className="text-section-title min-w-0 truncate text-foreground">
                     {activeShop?.name ?? t('app.name')}
@@ -220,22 +218,19 @@ export function MerchantLayout() {
                     aria-hidden="true"
                   />
                 </div>
-                <p className="text-caption truncate text-muted-foreground">{t(activeNav.key)}</p>
+                <p
+                  dir="ltr"
+                  className="text-caption min-w-0 truncate text-start text-muted-foreground [unicode-bidi:isolate]"
+                >
+                  {activeShop?.slug ?? ''}
+                </p>
               </div>
             </Link>
 
-            {/* Desktop current section heading & shop switcher */}
-            <div className="hidden min-w-0 items-center gap-3 lg:flex">
-              <span className="text-caption truncate text-foreground">{t(activeNav.key)}</span>
-              <span className="text-border" aria-hidden="true">
-                |
-              </span>
-              <Button asChild variant="ghost" size="sm">
+            <div className="flex min-w-0 shrink-0 items-center gap-2">
+              <Button asChild variant="ghost" size="sm" className="hidden lg:inline-flex">
                 <Link to="/auth">{t('merchant.switchShop')}</Link>
               </Button>
-            </div>
-
-            <div className="shrink-0">
               <ToolbarControls />
             </div>
           </div>
