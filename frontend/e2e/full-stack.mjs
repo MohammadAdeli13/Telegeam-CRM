@@ -283,6 +283,58 @@ async function run() {
   );
   const addressId = addressRes.json.id;
 
+  // Wave 5 / W5-2 — the address form no longer captures a phone, so the very same endpoint must
+  // accept a body WITHOUT `phone` and read it back as null (the column stays NOT NULL DEFAULT ''),
+  // while a malformed phone is still refused. Proven at the API, not only in the modal.
+  const phoneLessAddress = await apiJson(`/api/v1/storefront/${shopSlug}/addresses`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${customerToken}`,
+    },
+    body: JSON.stringify({
+      title: 'محل کار',
+      recipientName: 'سارا خریدار',
+      province: 'تهران',
+      city: 'تهران',
+      addressLine: 'خیابان ولیعصر، پلاک ۱۴',
+    }),
+  });
+  assert.equal(
+    phoneLessAddress.response.status,
+    201,
+    `A phone-less address must be accepted: ${JSON.stringify(phoneLessAddress.json)}`,
+  );
+  // `Program.cs` serialises with `DefaultIgnoreCondition = WhenWritingNull`, so a null phone is
+  // OMITTED from this body rather than written as `"phone": null` — hence `?? null`, the same
+  // reading the typed client gets (`phone?: null | string`).
+  assert.equal(
+    phoneLessAddress.json.phone ?? null,
+    null,
+    'A phone-less address must read back without a phone (omitted or null)',
+  );
+
+  const badPhoneAddress = await apiJson(`/api/v1/storefront/${shopSlug}/addresses`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${customerToken}`,
+    },
+    body: JSON.stringify({
+      title: 'محل کار',
+      recipientName: 'سارا خریدار',
+      phone: '12345',
+      province: 'تهران',
+      city: 'تهران',
+      addressLine: 'خیابان ولیعصر، پلاک ۱۴',
+    }),
+  });
+  assert.equal(
+    badPhoneAddress.response.status,
+    400,
+    'A malformed phone must still be refused (only the mandatory rule was removed)',
+  );
+
   // Wave 4 / W4-2 — the hard gate: the physical method without an `addressId` must answer
   // 400 `delivery_address_required` (the client disables the CTA, the API is the ceiling).
   const gateRes = await apiJson(`/api/v1/storefront/${shopSlug}/orders`, {

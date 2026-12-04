@@ -47,7 +47,9 @@ const shippingMethodSchema = z.object({
     .trim()
     .refine((v) => v === '' || (/^\d+$/.test(toLatinDigits(v)) && Number(toLatinDigits(v)) >= 0)),
   isActive: z.boolean(),
-  requiresAddress: z.boolean(),
+  // W5-1 — the switch represents «instant delivery / no address needed», so the field
+  // stores the positive fact and the request body sends `requiresAddress: !instantDelivery`.
+  instantDelivery: z.boolean(),
 });
 
 type ShippingFormValues = z.infer<typeof shippingMethodSchema>;
@@ -95,9 +97,9 @@ export function ShippingMethodModal({
       estimatedDaysText: editing?.estimatedDaysText ?? '',
       sortOrder: String(editing ? toNumber(editing.sortOrder) : 0),
       isActive: editing ? editing.isActive : true,
-      // W4-2 — a new method is physical by default; only an existing instant/digital
-      // method opens the sheet with the switch already off.
-      requiresAddress: editing ? editing.requiresAddress : true,
+      // W5-1 — a new method is physical (`instantDelivery: false` ⇒ `requiresAddress: true`);
+      // an existing instant method opens with the switch already on, so the sheet round-trips.
+      instantDelivery: editing ? !editing.requiresAddress : false,
     },
   });
 
@@ -123,7 +125,7 @@ export function ShippingMethodModal({
             freeAboveAmount: parsedFree,
             clearFreeAboveAmount: parsedFree === null,
             isPayAtDestination: values.isPayAtDestination,
-            requiresAddress: values.requiresAddress,
+            requiresAddress: !values.instantDelivery,
             estimatedDaysText: values.estimatedDaysText || null,
             sortOrder: parsedOrder,
             isActive: values.isActive,
@@ -140,7 +142,7 @@ export function ShippingMethodModal({
             price: parsedPrice,
             freeAboveAmount: parsedFree,
             isPayAtDestination: values.isPayAtDestination,
-            requiresAddress: values.requiresAddress,
+            requiresAddress: !values.instantDelivery,
             estimatedDaysText: values.estimatedDaysText || null,
             sortOrder: parsedOrder,
             isActive: values.isActive,
@@ -216,7 +218,7 @@ export function ShippingMethodModal({
           </div>
           <Controller
             control={control}
-            name="requiresAddress"
+            name="instantDelivery"
             render={({ field }) => (
               <Switch
                 id="ship-requires-address"

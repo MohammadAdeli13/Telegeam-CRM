@@ -587,7 +587,10 @@ public sealed class StorefrontService
                 ShippingMethodNameSnapshot = shippingMethod?.Name,
                 IsShippingPayAtDestination = shippingMethod?.IsPayAtDestination ?? false,
                 RecipientName = selectedAddress?.RecipientName,
-                RecipientPhone = selectedAddress?.Phone ?? (string.IsNullOrWhiteSpace(request.Phone) ? customer.Phone : request.Phone.Trim()),
+                // W5-2: a blank address phone snapshots as null and falls back to request/customer phone.
+                RecipientPhone = string.IsNullOrWhiteSpace(selectedAddress?.Phone)
+                    ? (string.IsNullOrWhiteSpace(request.Phone) ? customer.Phone : request.Phone.Trim())
+                    : selectedAddress!.Phone.Trim(),
                 ShippingProvince = selectedAddress?.Province,
                 ShippingCity = selectedAddress?.City,
                 ShippingAddressSnapshot = selectedAddress is null ? null : FormatAddressSnapshot(selectedAddress),

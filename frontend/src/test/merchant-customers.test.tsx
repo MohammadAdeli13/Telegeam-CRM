@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -11,19 +11,23 @@ import '@/shared/lib/i18n';
 import { setAppLanguage } from '@/shared/lib/i18n';
 
 /**
- * TASKS.md C4-10..C4-12 (chunk-4 wave C4-C) — merchant customers.
+ * TASKS.md C4-10..C4-12 (chunk-4 wave C4-C) + W5-4 — merchant customers.
  *
  * The list is `main ol > li` rows: a real direct-chat anchor per row (username →
- * `https://t.me/<username>`, phone → `tel:`, else the numeric Telegram id — only
- * fields the row already holds), a 44 px expand button whose inline region holds
- * the profile grid + order history, the add/edit form in a BottomSheet, and tag
- * management in an inline panel. The numeric Telegram id is rendered with Persian
- * digits behind a friendly label, never as the API field name.
+ * `https://t.me/<username>`, else a registered phone → `https://t.me/+<e164>`,
+ * else the numeric Telegram id → `tg://user?id=<id>`), a 44 px expand button
+ * whose inline region holds the profile grid + order history, the add/edit form
+ * in a BottomSheet, and tag management in an inline panel.
+ *
+ * W5-4 pins the navigation contract: every `https://t.me/` chat goes through
+ * `openTelegramLink` synchronously in the click handler and never through
+ * `WebApp.openLink` (Android's WebView rejects `tg://` there, which is what made
+ * the tap a bare haptic after #30), and the numeric id stays on the anchor.
  */
 
-const { hapticMock, openTelegramUrlMock } = vi.hoisted(() => ({
+const { hapticMock, openTelegramLinkMock } = vi.hoisted(() => ({
   hapticMock: vi.fn(),
-  openTelegramUrlMock: vi.fn(),
+  openTelegramLinkMock: vi.fn(),
 }));
 
 vi.mock('@/shared/api/client', async (importOriginal) => {
@@ -44,12 +48,13 @@ vi.mock('@/shared/lib/telegram', async (importOriginal) => {
   return {
     ...actual,
     triggerHaptic: hapticMock,
-    openTelegramUrl: openTelegramUrlMock,
+    openTelegramLink: openTelegramLinkMock,
   };
 });
 
 const CUSTOMER_ID = '22222222-2222-2222-2222-222222222222';
-const BLOCKED_CUSTOMER_ID = '33333333-3333-3333-3333-333333333333';
+const PHONE_ONLY_ID = '33333333-3333-3333-3333-333333333333';
+const ID_ONLY_ID = '55555555-5555-5555-5555-555555555555';
 const CUSTOMER_TELEGRAM_ID = 777888999;
 const ORDER_ID = '44444444-4444-4444-4444-444444444444';
 
@@ -105,8 +110,9 @@ const sara = {
   updatedAt: '2026-11-29T08:00:00Z',
 };
 
+/** No username, a registered phone: the primary chat link is `t.me/+<digits>`. */
 const reza = {
-  id: BLOCKED_CUSTOMER_ID,
+  id: PHONE_ONLY_ID,
   telegramUserId: 555666777,
   telegramUsername: null,
   displayName: 'رضا کریمی',
@@ -115,6 +121,19 @@ const reza = {
   tags: [],
   createdAt: '2026-11-05T08:00:00Z',
   updatedAt: '2026-11-20T08:00:00Z',
+};
+
+/** No username, no phone: only the numeric id, which stays on the anchor. */
+const mina = {
+  id: ID_ONLY_ID,
+  telegramUserId: 123123123,
+  telegramUsername: null,
+  displayName: 'مینا رضایی',
+  phone: null,
+  notes: null,
+  tags: [],
+  createdAt: '2026-11-09T08:00:00Z',
+  updatedAt: '2026-11-18T08:00:00Z',
 };
 
 const customerOrders = [
@@ -144,7 +163,7 @@ function mockApi(detailCustomer: Record<string, unknown> = sara) {
       return { data: tags, response: new Response() } as never;
     }
     if (path === '/api/v1/merchant/customers') {
-      return { data: page([sara, reza], 2), response: new Response() } as never;
+      return { data: page([sara, reza, mina], 3), response: new Response() } as never;
     }
     if (path === '/api/v1/merchant/customers/{id}') {
       return { data: detailCustomer, response: new Response() } as never;
@@ -168,6 +187,13 @@ function renderPage() {
   );
 }
 
+async function expandCustomer(index: number) {
+  const user = userEvent.setup();
+  const profileButtons = await screen.findAllByRole('button', { name: 'پروفایل' });
+  await user.click(profileButtons[index] as HTMLElement);
+  return user;
+}
+
 describe('MerchantCustomersPage (chunk-4 wave C4-C)', () => {
   beforeEach(() => {
     setAppLanguage('fa');
@@ -177,7 +203,7 @@ describe('MerchantCustomersPage (chunk-4 wave C4-C)', () => {
     postMock.mockReset();
     deleteMock.mockReset();
     hapticMock.mockReset();
-    openTelegramUrlMock.mockReset();
+    openTelegramLinkMock.mockReset();
   });
 
   afterEach(() => {
@@ -185,82 +211,147 @@ describe('MerchantCustomersPage (chunk-4 wave C4-C)', () => {
     Reflect.deleteProperty(navigator, 'clipboard');
   });
 
-  it('links the bold direct-chat CTA to the customer username', async () => {
-    const user = userEvent.setup();
+  it('opens the expanded-card chat synchronously through openTelegramLink', async () => {
     mockApi();
-    renderPage();
-
-    const profileButtons = await screen.findAllByRole('button', { name: 'پروفایل' });
-    await user.click(profileButtons[0] as HTMLElement);
-
-    const cta = await screen.findByRole('link', { name: 'چت مستقیم در تلگرام' });
-    expect(cta).toHaveAttribute('href', 'https://t.me/sara_m');
-  });
-
-  // W4-8: the primary link never carries `tel:` any more. With no username the
-  // customer's numeric id opens through `tg://user?id=…`, and a registered phone
-  // is offered as a second, independent `t.me/+<digits>` chat link.
-  it('falls back to the numeric id and offers a separate phone chat link', async () => {
-    const user = userEvent.setup();
-    mockApi(reza);
-    renderPage();
-
-    const chatLink = await screen.findByRole('link', { name: 'چت مستقیم با رضا کریمی' });
-    expect(chatLink).toHaveAttribute('href', `tg://user?id=${reza.telegramUserId}`);
-    expect(chatLink.getAttribute('href')).not.toContain('tel:');
-
-    await user.click((await screen.findAllByRole('button', { name: 'پروفایل' }))[1] as HTMLElement);
-    const phoneLink = await screen.findByRole('link', { name: 'چت با شمارهٔ ثبت‌شده' });
-    expect(phoneLink).toHaveAttribute(
-      'href',
-      `https://t.me/+${normalizePhoneToE164(reza.phone).replace(/^\+/, '')}`,
-    );
-    expect(phoneLink.getAttribute('href')).toMatch(/^https:\/\/t\.me\/\+989\d{9}$/);
-  });
-
-  it('routes a tg:// chat through WebApp.openLink and never through openTelegramLink', async () => {
-    const user = userEvent.setup();
-    mockApi(reza);
     const openLink = vi.fn();
     window.Telegram = { WebApp: { openLink } };
     renderPage();
 
-    const chatLink = await screen.findByRole('link', { name: 'چت مستقیم با رضا کریمی' });
-    await user.click(chatLink);
+    await expandCustomer(0);
+    const cta = await screen.findByRole('link', { name: 'چت مستقیم در تلگرام' });
+    expect(cta).toHaveAttribute('href', 'https://t.me/sara_m');
 
-    expect(openLink).toHaveBeenCalledWith(`tg://user?id=${reza.telegramUserId}`);
-    expect(openTelegramUrlMock).not.toHaveBeenCalled();
+    fireEvent.click(cta);
+
+    // Same tick: the bridge call happens inside the click handler, not after a tick.
+    expect(openTelegramLinkMock).toHaveBeenCalledWith('https://t.me/sara_m');
+    expect(openLink).not.toHaveBeenCalled();
   });
 
-  it('copies the numeric telegram id and explains the privacy limit', async () => {
+  it('opens the row quick action for a username without any openLink hop', async () => {
+    mockApi();
+    const openLink = vi.fn();
+    window.Telegram = { WebApp: { openLink } };
+    renderPage();
+
+    const chatLink = await screen.findByRole('link', { name: 'چت مستقیم با سارا محمدی' });
+    expect(chatLink).toHaveAttribute('href', 'https://t.me/sara_m');
+
+    fireEvent.click(chatLink);
+
+    expect(openTelegramLinkMock).toHaveBeenCalledWith('https://t.me/sara_m');
+    expect(openLink).not.toHaveBeenCalled();
+  });
+
+  it('sends a phone-only customer to the t.me phone link on both surfaces', async () => {
+    mockApi(reza);
+    renderPage();
+
+    const expected = `https://t.me/+${normalizePhoneToE164(reza.phone).replace(/^\+/, '')}`;
+    const rowLink = await screen.findByRole('link', { name: 'چت مستقیم با رضا کریمی' });
+    expect(rowLink).toHaveAttribute('href', expected);
+    expect(rowLink.getAttribute('href')).toMatch(/^https:\/\/t\.me\/\+989\d{9}$/);
+    expect(rowLink.getAttribute('href')).not.toContain('tel:');
+    expect(rowLink.getAttribute('href')).not.toContain('tg://');
+
+    fireEvent.click(rowLink);
+    expect(openTelegramLinkMock).toHaveBeenCalledWith(expected);
+
+    await expandCustomer(1);
+    const cta = await screen.findByRole('link', { name: 'چت مستقیم در تلگرام' });
+    expect(cta).toHaveAttribute('href', expected);
+
+    // The dedicated «چت با شمارهٔ ثبت‌شده» button shares the same helper.
+    const phoneLink = await screen.findByRole('link', { name: 'چت با شمارهٔ ثبت‌شده' });
+    expect(phoneLink).toHaveAttribute('href', expected);
+  });
+
+  it('keeps an id-only customer on tg:// and never routes it through openLink', async () => {
+    mockApi(mina);
+    const openLink = vi.fn();
+    window.Telegram = { WebApp: { openLink } };
+    renderPage();
+
+    const chatLink = await screen.findByRole('link', { name: 'چت مستقیم با مینا رضایی' });
+    expect(chatLink).toHaveAttribute('href', `tg://user?id=${mina.telegramUserId}`);
+
+    // jsdom cannot navigate to a tg:// URL; swallow the default action so the
+    // assertion is about the handler, not the DOM. The anchor navigates itself:
+    // #30 sent this through `WebApp.openLink`, which Android's WebView rejects.
+    const swallow = (event: Event) => event.preventDefault();
+    document.addEventListener('click', swallow, true);
+    fireEvent.click(chatLink);
+    document.removeEventListener('click', swallow, true);
+
+    expect(hapticMock).toHaveBeenCalledWith('light');
+    expect(openLink).not.toHaveBeenCalled();
+    expect(openTelegramLinkMock).not.toHaveBeenCalled();
+  });
+
+  it('copies the telegram id from the icon and flips it to a check mark', async () => {
     const user = userEvent.setup();
     mockApi(reza);
+    renderPage();
+
+    await expandCustomer(1);
+
+    // userEvent installs its own clipboard stub on setup, so the spy has to be
+    // defined after the last interaction helper was created.
     const writeText = vi.fn().mockResolvedValue(undefined);
     Object.defineProperty(navigator, 'clipboard', {
       value: { writeText },
       configurable: true,
     });
-    renderPage();
-
-    await user.click((await screen.findAllByRole('button', { name: 'پروفایل' }))[1] as HTMLElement);
 
     const region = await screen.findByRole('region', { name: 'رضا کریمی' });
     expect(region.textContent).toContain('حریم خصوصی');
 
-    await user.click(within(region).getByRole('button', { name: 'کپی آیدی تلگرام' }));
+    const copy = within(region).getByRole('button', { name: 'کپی آیدی تلگرام' });
+    expect(copy.className).toContain('size-11');
+    expect(copy.className).toContain('shrink-0');
+    await user.click(copy);
 
+    expect(hapticMock).toHaveBeenCalledWith('success');
     expect(writeText).toHaveBeenCalledWith(String(reza.telegramUserId));
     await waitFor(() => {
       expect(within(region).getByRole('button', { name: 'کپی شد' })).toBeInTheDocument();
     });
   });
 
-  it('links the row quick action straight to the customer username', async () => {
-    mockApi();
+  it('names the copy control for what it copies: username vs telegram id (M2)', async () => {
+    const user = userEvent.setup();
+    mockApi(sara);
     renderPage();
 
-    const chatLink = await screen.findByRole('link', { name: 'چت مستقیم با سارا محمدی' });
-    expect(chatLink).toHaveAttribute('href', 'https://t.me/sara_m');
+    await expandCustomer(0);
+
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, 'clipboard', {
+      value: { writeText },
+      configurable: true,
+    });
+
+    const region = await screen.findByRole('region', { name: 'سارا محمدی' });
+    // The column shows @sara_m, so the control copies that value — and its accessible
+    // name says so, instead of claiming it copies the numeric id.
+    const copy = within(region).getByRole('button', { name: 'کپی نام کاربری' });
+    await user.click(copy);
+    expect(writeText).toHaveBeenCalledWith('@sara_m');
+  });
+
+  it('renders the same privacy hint for a username and an id-only customer', async () => {
+    mockApi(sara);
+    const { unmount } = renderPage();
+    await expandCustomer(0);
+    const usernameRegion = await screen.findByRole('region', { name: 'سارا محمدی' });
+    expect(usernameRegion.textContent).toContain('حریم خصوصی');
+    unmount();
+
+    mockApi(mina);
+    renderPage();
+    await expandCustomer(2);
+    const idRegion = await screen.findByRole('region', { name: 'مینا رضایی' });
+    expect(idRegion.textContent).toContain('حریم خصوصی');
   });
 
   it('expands the profile inline with a labelled region and no dialog, and collapses again', async () => {
@@ -351,14 +442,13 @@ describe('MerchantCustomersPage (chunk-4 wave C4-C)', () => {
   });
 
   it('attaches and detaches tags through the existing mutations', async () => {
-    const user = userEvent.setup();
     mockApi();
     renderPage();
 
-    const profileButtons = await screen.findAllByRole('button', { name: 'پروفایل' });
-    await user.click(profileButtons[0] as HTMLElement);
+    await expandCustomer(0);
 
     const chipGroup = await screen.findByRole('group', { name: 'برچسب‌های مشتری' });
+    const user = userEvent.setup();
     const chips = within(chipGroup).getAllByRole('button');
     expect(chips).toHaveLength(2);
     // No duplicated chip for the already attached tag.
@@ -412,30 +502,24 @@ describe('MerchantCustomersPage (chunk-4 wave C4-C)', () => {
   });
 
   it('summarises the order history with formatted money and order numbers', async () => {
-    const user = userEvent.setup();
     mockApi();
     renderPage();
 
-    const profileButtons = await screen.findAllByRole('button', { name: 'پروفایل' });
-    await user.click(profileButtons[0] as HTMLElement);
+    await expandCustomer(0);
 
     // W3-7 — the row prints the order's IRR snapshot converted into the shop's
     // IRT unit (10:1), not the raw snapshot number relabelled as toman.
     const money = await screen.findByText(formatMoney(90_000, 'IRT', 'fa'));
     expect(money).toHaveClass('tabular-nums');
     expect(screen.getByText(`#${formatOrderCode(ORDER_ID, 1103, 'fa')}`)).toBeInTheDocument();
-    expect(
-      screen.getByText(`${formatNumber(1, 'fa')} سفارش`),
-    ).toBeInTheDocument();
+    expect(screen.getByText(`${formatNumber(1, 'fa')} سفارش`)).toBeInTheDocument();
   });
 
   it('renders the @username as the telegram-id value and never repeats it under the name', async () => {
-    const user = userEvent.setup();
     mockApi();
     renderPage();
 
-    const profileButtons = await screen.findAllByRole('button', { name: 'پروفایل' });
-    await user.click(profileButtons[0] as HTMLElement);
+    await expandCustomer(0);
 
     const region = await screen.findByRole('region', { name: 'سارا محمدی' });
     await within(region).findByRole('link', { name: 'چت مستقیم در تلگرام' });
@@ -457,12 +541,10 @@ describe('MerchantCustomersPage (chunk-4 wave C4-C)', () => {
   });
 
   it('falls back to the numeric telegram id when the customer has no username', async () => {
-    const user = userEvent.setup();
     mockApi(reza);
     renderPage();
 
-    const profileButtons = await screen.findAllByRole('button', { name: 'پروفایل' });
-    await user.click(profileButtons[1] as HTMLElement);
+    await expandCustomer(1);
 
     const region = await screen.findByRole('region', { name: 'رضا کریمی' });
     await within(region).findByRole('link', { name: 'چت مستقیم در تلگرام' });
@@ -477,12 +559,10 @@ describe('MerchantCustomersPage (chunk-4 wave C4-C)', () => {
   });
 
   it('anchors each detail column at its own start edge and isolates only the LTR run', async () => {
-    const user = userEvent.setup();
     mockApi();
     renderPage();
 
-    const profileButtons = await screen.findAllByRole('button', { name: 'پروفایل' });
-    await user.click(profileButtons[0] as HTMLElement);
+    await expandCustomer(0);
 
     const region = await screen.findByRole('region', { name: 'سارا محمدی' });
     const run = (await within(region).findAllByText('@sara_m'))[0] as HTMLElement;
@@ -490,7 +570,13 @@ describe('MerchantCustomersPage (chunk-4 wave C4-C)', () => {
     expect(run.className).toContain('text-start');
 
     // W3-2: the `dir="ltr"` run lives on the inner span — never on the block box.
-    const column = run.parentElement as HTMLElement;
+    // W5-4: the copy control sits on the same row as the value.
+    const row = run.parentElement as HTMLElement;
+    expect(row).not.toHaveAttribute('dir');
+    expect(row.className).toContain('min-w-0');
+    expect(row.className).toContain('items-center');
+
+    const column = row.parentElement as HTMLElement;
     expect(column).not.toHaveAttribute('dir');
     expect(column.className).toContain('min-w-0');
     expect(column.className).toContain('flex-col');

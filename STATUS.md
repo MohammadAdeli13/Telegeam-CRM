@@ -3010,3 +3010,58 @@ DOM/geometry evidence is made.
 
 **Delivery.** One commit on `fix/wave4-production-fixes` (base `main` `76e5071`), PR opened from it without merge and
 without deploy — the PR number/link ride in the delivery message because the PR does not exist at commit time.
+
+## 2026-12-04T20:00Z — `default` — Wave 5: live-Telegram defects (5 items) — branch `fix/wave5-live-telegram-fixes`
+
+**Base** `main` @ `c209161` (PR #30 merged), clean tree. **No merge, no deploy.**
+Contract: `docs/requests/wave5-live-telegram-fixes.md` (W5-1 … W5-5).
+Budget going in: entry 112,102 / 128,000 B · total JS 284,171 / 291,840 B · **CSS 8,516 / 8,704 B (188 B)**.
+
+| # | Item | Result |
+|---|---|---|
+| W5-1 | «ارسال آنی / بدون نیاز به آدرس» was bound to `requiresAddress` the wrong way round (default on, hint telling the merchant to turn it *off* for digital goods) | done — the form field is `instantDelivery`; the body sends `requiresAddress: !instantDelivery` on POST **and** PATCH, a new method opens with the switch off, an existing instant method opens with it on and round-trips; hint now «…روشن کنید» / "Turn on for digital products or in-person pickup."; tests pin both directions plus the round-trip |
+| W5-2 | contact phone captured twice (address form + checkout «شماره تماس») | done — `CreateCustomerAddressRequest.phone` optional and `CustomerAddressDto.phone` nullable in the regenerated contract, **no migration and no column change** (a blank persists as `''` and is omitted from the JSON by `WhenWritingNull`); order snapshot falls back to the checkout phone then the customer phone; the modal's «شماره تماس گیرنده» + «شماره من» are gone, the payload carries no `phone`, and the checkout/order-detail address cards skip the phone run when it is null; the unused `storefront.addresses.phoneLabel` key was deleted from both locales |
+| W5-3 | «شماره من» never returned a number on real Telegram Android | done — root cause read out of `telegram-web-app.js`: the callback only receives `(shared, webViewEvent)`, the number arrives via the script's own `getRequestedContact` (3 s budget) and is otherwise absent; `requestContact()` now reads every payload shape, settles `null` immediately on a decline (no postEvent), and otherwise runs stage 2 — `WebView.postEvent('web_app_invoke_custom_method', false, {req_id, method:'getRequestedContact'})` retried inside an 8 s budget, `custom_method_invoked` filtered by `req_id`, result parsed as query string / raw JSON / quoted JSON, normalised to `+98…`; both listeners removed on every settle path |
+| W5-4 | «چت مستقیم در تلگرام» only vibrated for a customer with `@username`; oversized copy button; wrong privacy copy | done — #30 routed `tg://` through `WebApp.openLink`, which Android's WebView rejects (http/https only), so the tap died after the haptic; username → `openTelegramLink('https://t.me/<u>')` synchronously on both the card CTA and the row icon (`openLink` never called), phone-only → `https://t.me/+<digits>`, numeric id → the anchor's own `tg://user?id=…` navigation; the large copy button is replaced by an icon-only Copy→Check control beside the ID value, and one identical privacy hint renders for every customer shape |
+| W5-5 | checkout step badges kept absolute indices when the address step was hidden (contact showed ۲) | done — steps derive from the visible list (`address?` → contact → shipping → payment); the ordinal feeds both the badge and `data-step`; an instant method renders ۱,۲,۳ with exactly one `aria-current="step"`, a physical one stays ۱…۴ |
+
+**Gates on the delivered tree (real output; `/tmp/w5-gate-*.log`, `/tmp/review-gates.txt`).**
+```
+dotnet build Release                    0 Warning(s) 0 Error(s)
+dotnet format --verify-no-changes       exit 0
+dotnet test (Postgres 16 on :55432)     UnitTests 217/217 · IntegrationTests 106/106 · Failed 0 · Skipped 0
+openapi regen (2nd run)                 contracts/openapi.json byte-identical (692c9649…)
+pnpm typecheck / lint / tokens:check    exit 0 · exit 0 · 0 error(s), 0 warning(s)
+pnpm test                               67 files / 781 tests passed   (was 754)
+pnpm build && pnpm bundle:check         entry 112,469 ≤ 128,000 (15,531 free) · total JS 284,325 ≤ 291,840
+                                        (7,515 free) · CSS 8,525 ≤ 8,704 (179 free) → +367 / +154 / +9 B
+ui:audit  5 fixtures × fa/en × light/dark, --mock-tma --hostile-tg-theme → ALL-PASS
+          /merchant/customers (list), /merchant/customers (expanded card), /merchant/settings
+          (Add-shipping-method sheet), /s/noor-gallery/cart (physical), /s/noor-gallery/cart (instant)
+e2e full stack (docker compose :8090)   [E2E] 1/7 … 7/7 ALL E2E CHECKS PASSED!
+```
+
+**Harness scoping (declared, with a plant proof).** `sticky-header-z-order` failed on the sheet-open fixture because the
+`BottomSheet` overlay (z-40) legitimately paints over the merchant header (z-20). The check now flips its invariant while
+a `[role="dialog"][aria-modal="true"]` overlay is open — every sample must hit the overlay root and **not** the header —
+documented in `docs/requests/ui-foundation-step3.md` §4.4(e). Plant proof: demoting the overlay to `z-10` FAILed all four
+modes (`0/3 points inside the modal overlay`); restored from a copy to the same sha256 (`33cdc9e6…`), rebuilt, re-audited
+→ PASS.
+
+**Fixtures added:** `merchant-shipping-sheet.json` (opens the shipping sheet via an `interact` step so the W5-1 switch is
+photographed) and `storefront-cart-instant.json` (instant method only, so the W5-5 numbering is audited). `e2e` step 2b
+additionally proves the API contract: a phone-less address → `201` with no phone in the body, `"12345"` → `400`.
+
+**Vision.** `visual_review: skipped (auxiliary.vision unavailable)` — the vision route answered “no image attached” for
+two different sheets, so no visual claim is made beyond DOM/geometry/audit evidence; the contact sheets ship to the owner.
+
+**QA (`qasec`, two rounds).** Round 1: **REQUEST_CHANGES** — one real blocking defect (B1): `postCustomMethod()`
+overwrote a single mutable `reqId` on every 250 ms retry while the listener accepted only that id, so an answer to an
+*earlier* post was dropped and the phone could still never arrive — the field symptom itself. Fixed with a
+`pendingReqIds` set (one id per post, all live, cleared on settle) plus a regression test that answers with the FIRST
+post's `req_id` after two retries; `M1` (a test that could not fail) pinned structurally, `M2` (the copy control
+copied `@username` but was named “Copy Telegram ID”) given an honest `merchant.customers.copyUsername` name and a
+username-case test, `L1`/`L2` fixed (stale `tel:` comment, `fa.json` newline), `L3` accepted as INFO. The full frontend
+chain and the 5-fixture audit matrix were re-run after those edits (781 tests; ALL-PASS 20:25–20:27Z). Round 2
+(closure): **B1–L3 all CLOSED, 0 new blocking findings → APPROVE.** Residual: the live Android client and any visual
+claim remain unverified here (`visual_review: skipped`), so neither is asserted.

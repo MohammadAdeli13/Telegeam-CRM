@@ -43,7 +43,7 @@ public sealed record CustomerAddressDto(
     Guid Id,
     string Title,
     string RecipientName,
-    string Phone,
+    string? Phone,
     string Province,
     string City,
     string AddressLine,
@@ -55,13 +55,17 @@ public sealed record CustomerAddressDto(
     DateTimeOffset UpdatedAt);
 
 /// <summary>Request body of <c>POST /storefront/{shopSlug}/addresses</c>.</summary>
+/// <remarks>
+/// <c>Phone</c> is optional (W5-2): the contact number is captured once at checkout, not in the address form.
+/// It leads the optional parameter tail so the address fields stay required in the OpenAPI contract.
+/// </remarks>
 public sealed record CreateCustomerAddressRequest(
     string Title,
     string RecipientName,
-    string Phone,
     string Province,
     string City,
     string AddressLine,
+    string? Phone = null,
     string? Plaque = null,
     string? Unit = null,
     string? PostalCode = null,

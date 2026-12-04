@@ -1,14 +1,14 @@
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { ChevronDown, Phone } from 'lucide-react';
+import { ChevronDown } from 'lucide-react';
 import { useId, useState, type ReactNode } from 'react';
 import { Controller, useForm } from 'react-hook-form';
 import { useTranslation } from 'react-i18next';
 import { z } from 'zod';
 import { apiClient, problemMessage } from '@/shared/api/client';
 import { cn } from '@/shared/lib/cn';
-import { isValidOptionalPhone, normalizePhoneToE164, toLatinDigits } from '@/shared/lib/format';
-import { canRequestContact, requestContact, triggerHaptic } from '@/shared/lib/telegram';
+import { toLatinDigits } from '@/shared/lib/format';
+import { triggerHaptic } from '@/shared/lib/telegram';
 import { BottomSheet } from '@/shared/ui/bottom-sheet';
 import { Button } from '@/shared/ui/button';
 import { Input } from '@/shared/ui/input';
@@ -27,11 +27,6 @@ const addressFormSchema = z.object({
   // request body keeps the same non-empty `title` the API always received.
   title: z.string().trim().max(TITLE_MAX_LENGTH),
   recipientName: z.string().trim().min(2).max(150),
-  phone: z
-    .string()
-    .trim()
-    .min(1)
-    .refine((v) => v.trim().length > 0 && isValidOptionalPhone(v)),
   province: z.string().trim().min(2).max(80),
   city: z.string().trim().min(2).max(80),
   addressLine: z.string().trim().min(4).max(500),
@@ -76,10 +71,11 @@ function Field({
  * Customer address form (TASKS v0.2.5 row 2.5).
  *
  * Rendered inside `BottomSheet` so overlay behaviour (scroll lock, Escape, BackButton,
- * focus trap/restore) comes from the single arbiter. Only the six primary fields are
+ * focus trap/restore) comes from the single arbiter. Only the five primary fields are
  * visible; the address label, unit, postal code and the default flag sit in a
  * collapsed «تنظیمات پیشرفته» disclosure whose state is local and never persisted.
- * Validation rules, field names and the submit payload are unchanged.
+ * W5-2: the contact phone lives only in the checkout «شماره تماس» step, so neither the
+ * field nor a `phone` member exists here and the address body never carries one.
  */
 export function CustomerAddressModal({
   shopSlug,
@@ -104,7 +100,6 @@ export function CustomerAddressModal({
   const {
     register,
     control,
-    setValue,
     handleSubmit,
     formState: { errors },
   } = useForm<AddressFormValues>({
@@ -112,7 +107,6 @@ export function CustomerAddressModal({
     defaultValues: {
       title: editing?.title ?? '',
       recipientName: editing?.recipientName ?? '',
-      phone: editing?.phone ?? '',
       province: editing?.province ?? '',
       city: editing?.city ?? '',
       addressLine: editing?.addressLine ?? '',
@@ -125,12 +119,10 @@ export function CustomerAddressModal({
 
   const mutation = useMutation({
     mutationFn: async (values: AddressFormValues) => {
-      const normalizedPhone = normalizePhoneToE164(values.phone);
       const cleanPostal = toLatinDigits(values.postalCode).trim();
       const body = {
         title: values.title,
         recipientName: values.recipientName,
-        phone: normalizedPhone,
         province: values.province,
         city: values.city,
         addressLine: values.addressLine,
@@ -170,15 +162,6 @@ export function CustomerAddressModal({
       setServerError(problemMessage(err, t));
     },
   });
-
-  const handleSharePhone = async () => {
-    const shared = await requestContact();
-    if (!shared) {
-      return;
-    }
-    setValue('phone', normalizePhoneToE164(shared), { shouldValidate: true });
-    triggerHaptic('success');
-  };
 
   const submit = handleSubmit((values) => {
     // Advanced field left untouched ⇒ derive the label so the sheet is submittable
@@ -231,38 +214,6 @@ export function CustomerAddressModal({
             aria-describedby={errors.recipientName ? 'addr-recipient-error' : undefined}
             {...register('recipientName')}
           />
-        </Field>
-
-        <Field
-          htmlFor="addr-phone"
-          label={t('storefront.addresses.phoneLabel')}
-          error={errors.phone ? t('storefront.phoneInvalid') : undefined}
-        >
-          <div className="flex gap-2">
-            <Input
-              id="addr-phone"
-              dir="ltr"
-              type="tel"
-              inputMode="tel"
-              autoComplete="tel"
-              placeholder={t('storefront.phonePlaceholder')}
-              aria-invalid={Boolean(errors.phone)}
-              aria-describedby={errors.phone ? 'addr-phone-error' : undefined}
-              {...register('phone')}
-            />
-            {canRequestContact() ? (
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                onClick={() => void handleSharePhone()}
-                className="shrink-0"
-              >
-                <Phone className="size-4" aria-hidden="true" />
-                <span>{t('storefront.sharePhoneButton')}</span>
-              </Button>
-            ) : null}
-          </div>
         </Field>
 
         <div className="grid grid-cols-2 gap-3">

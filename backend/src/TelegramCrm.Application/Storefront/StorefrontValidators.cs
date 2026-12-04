@@ -61,10 +61,10 @@ public sealed class CreateCustomerAddressRequestValidator : AbstractValidator<Cr
         RuleFor(x => x.Title).NotEmpty().MaximumLength(60);
         RuleFor(x => x.RecipientName).NotEmpty().MaximumLength(150);
         RuleFor(x => x.Phone)
-            .NotEmpty()
             .MaximumLength(20)
             .Matches(@"^\+[1-9]\d{6,14}$")
-            .WithMessage("Phone must be E.164 (e.g. +989121234567).");
+            .WithMessage("Phone must be E.164 (e.g. +989121234567).")
+            .When(x => !string.IsNullOrWhiteSpace(x.Phone));
         RuleFor(x => x.Province).NotEmpty().MaximumLength(80);
         RuleFor(x => x.City).NotEmpty().MaximumLength(80);
         RuleFor(x => x.AddressLine).NotEmpty().MaximumLength(500);
@@ -85,7 +85,7 @@ public sealed class UpdateCustomerAddressRequestValidator : AbstractValidator<Up
             .MaximumLength(20)
             .Matches(@"^\+[1-9]\d{6,14}$")
             .WithMessage("Phone must be E.164 (e.g. +989121234567).")
-            .When(x => x.Phone is not null);
+            .When(x => !string.IsNullOrWhiteSpace(x.Phone));
         RuleFor(x => x.Province).NotEmpty().MaximumLength(80).When(x => x.Province is not null);
         RuleFor(x => x.City).NotEmpty().MaximumLength(80).When(x => x.City is not null);
         RuleFor(x => x.AddressLine).NotEmpty().MaximumLength(500).When(x => x.AddressLine is not null);

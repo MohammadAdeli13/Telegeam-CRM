@@ -15,7 +15,8 @@ import { setAppLanguage } from '@/shared/lib/i18n';
  *
  * These assertions are the ones `qasec` audits against, so they are written on roles,
  * labels and `data-*` markers only: the step list is a named `ol`, `data-step` is the
- * numeric index (the audit selector), `data-step-state` is the state carrier and
+ * rendered ordinal (the audit selector, 1…N over the *visible* steps so a hidden
+ * address step does not leave a gap), `data-step-state` is the state carrier and
  * `aria-current="step"` is its accessible equivalent.
  */
 vi.mock('@/shared/api/client', async (importOriginal) => {
@@ -427,13 +428,14 @@ describe('cart checkout steps (ADR §3.1 / §9.4)', () => {
 
     const steps = await findSteps();
     // The shipping query resolves after the first paint: the hidden step disappears once
-    // the digital method (requiresAddress: false) is in state.
-    await waitFor(() => expect(document.querySelector('li[data-step="1"]')).toBeNull());
+    // the digital method (requiresAddress: false) is in state and the payment step drops
+    // from ordinal 4 to 3.
+    await waitFor(() => expect(document.querySelector('li[data-step="4"]')).toBeNull());
     expect(
       within(steps)
         .getAllByRole('listitem')
         .map((item) => item.getAttribute('data-step')),
-    ).toEqual(['2', '3', '4']);
+    ).toEqual(['1', '2', '3']);
     // The hidden step cannot own the current marker either.
     expect(within(steps).getAllByRole('listitem').filter((item) => item.getAttribute('aria-current') === 'step')).toHaveLength(1);
 
@@ -450,6 +452,41 @@ describe('cart checkout steps (ADR §3.1 / §9.4)', () => {
         }),
       );
     });
+  });
+
+  it('numbers the visible steps 1…N with data-step equal to the badge (W5-5)', async () => {
+    shippingResponse = [{ ...shippingMethods[0]!, requiresAddress: false }];
+    addressesResponse = [];
+    signIn();
+    seedCart();
+    renderCart();
+
+    const steps = await findSteps();
+    await waitFor(() =>
+      expect(
+        within(steps)
+          .getAllByRole('listitem')
+          .map((item) => item.getAttribute('data-step')),
+      ).toEqual(['1', '2', '3']),
+    );
+
+    const items = within(steps).getAllByRole('listitem');
+    const badges = ['۱', '۲', '۳'];
+    for (const [index, item] of items.entries()) {
+      // The audit selector and the painted badge carry the same ordinal.
+      expect(item.getAttribute('data-step')).toBe(String(index + 1));
+      const badge = item.querySelector('section > div > span[aria-hidden="true"]');
+      if (item.getAttribute('data-step-state') === 'done') {
+        // A completed step paints a check instead of its number.
+        expect(badge?.querySelector('svg')).not.toBeNull();
+      } else {
+        expect(badge?.textContent).toBe(badges[index]);
+      }
+    }
+
+    // Contact is the first visible step without an address step, so it owns the sole marker.
+    expect(stepItem(steps, 1)).toHaveAttribute('data-step-state', 'current');
+    expect(items.filter((item) => item.getAttribute('aria-current') === 'step')).toHaveLength(1);
   });
 
   it('disables submit and shows the hint for a physical method with no address', async () => {

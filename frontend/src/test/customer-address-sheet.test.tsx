@@ -34,7 +34,7 @@ const savedAddress = {
   id: '22222222-2222-2222-2222-222222222222',
   title: 'زهرا محمدی',
   recipientName: 'زهرا محمدی',
-  phone: '+989121234567',
+  phone: null,
   province: 'تهران',
   city: 'تهران',
   addressLine: 'خیابان آزادی، کوچه ۱۲، پلاک ۵',
@@ -95,12 +95,6 @@ describe('CustomerAddressModal on BottomSheet (v0.2.5 Wave 2A)', () => {
     expect(recipient).toHaveAttribute('autocomplete', 'name');
     expect(recipient).toHaveAttribute('inputmode', 'text');
 
-    const phone = screen.getByLabelText('شماره تماس گیرنده');
-    expect(phone).toHaveAttribute('type', 'tel');
-    expect(phone).toHaveAttribute('inputmode', 'tel');
-    expect(phone).toHaveAttribute('autocomplete', 'tel');
-    expect(phone).toHaveAttribute('dir', 'ltr');
-
     const addressLine = screen.getByLabelText('نشانی کامل');
     expect(addressLine.tagName).toBe('TEXTAREA');
     expect(addressLine).toHaveAttribute('autocomplete', 'address-line1');
@@ -134,13 +128,35 @@ describe('CustomerAddressModal on BottomSheet (v0.2.5 Wave 2A)', () => {
     expect(window.localStorage.length).toBe(0);
   });
 
-  it('submits the unchanged payload, deriving the label when it is left blank', async () => {
+  // W5-2 — the contact phone is captured once, in the checkout «شماره تماس» step. The
+  // address sheet must not render the field or the «شماره من» shortcut, and the body
+  // it POSTs must not carry a `phone` member at all.
+  it('no longer captures a contact phone (W5-2)', async () => {
+    const user = userEvent.setup();
+    renderSheet();
+
+    expect(screen.queryByLabelText('شماره تماس گیرنده')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'شماره من' })).toBeNull();
+    expect(document.getElementById('addr-phone')).toBeNull();
+
+    await user.type(screen.getByLabelText('نام و نام خانوادگی گیرنده'), 'زهرا محمدی');
+    await user.type(screen.getByLabelText('استان'), 'تهران');
+    await user.type(screen.getByLabelText('شهر'), 'تهران');
+    await user.type(screen.getByLabelText('نشانی کامل'), 'خیابان آزادی، کوچه ۱۲، پلاک ۵');
+
+    await user.click(screen.getByRole('button', { name: 'ذخیره' }));
+
+    expect(postMock).toHaveBeenCalledTimes(1);
+    const init = postMock.mock.calls[0]?.[1] as unknown as { body?: object } | undefined;
+    expect(init?.body).not.toHaveProperty('phone');
+  });
+
+  it('submits the address payload without phone, deriving the label when it is left blank', async () => {
     const user = userEvent.setup();
     const onSaved = vi.fn();
     renderSheet(onSaved);
 
     await user.type(screen.getByLabelText('نام و نام خانوادگی گیرنده'), 'زهرا محمدی');
-    await user.type(screen.getByLabelText('شماره تماس گیرنده'), '09121234567');
     await user.type(screen.getByLabelText('استان'), 'تهران');
     await user.type(screen.getByLabelText('شهر'), 'تهران');
     await user.type(screen.getByLabelText('نشانی کامل'), 'خیابان آزادی، کوچه ۱۲، پلاک ۵');
@@ -155,7 +171,6 @@ describe('CustomerAddressModal on BottomSheet (v0.2.5 Wave 2A)', () => {
     expect(init?.body).toEqual({
       title: 'زهرا محمدی',
       recipientName: 'زهرا محمدی',
-      phone: '+989121234567',
       province: 'تهران',
       city: 'تهران',
       addressLine: 'خیابان آزادی، کوچه ۱۲، پلاک ۵',
@@ -164,6 +179,7 @@ describe('CustomerAddressModal on BottomSheet (v0.2.5 Wave 2A)', () => {
       postalCode: null,
       isDefault: true,
     });
+    expect(init?.body).not.toHaveProperty('phone');
     expect(onSaved).toHaveBeenCalledWith(savedAddress);
   });
 });

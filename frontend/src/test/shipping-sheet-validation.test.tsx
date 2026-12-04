@@ -13,9 +13,9 @@ import { setAppLanguage } from '@/shared/lib/i18n';
  * so typing `abc` invalidated the form with no visible reason. The field now owns an inline
  * error element and an `aria-describedby` link to it.
  *
- * W4-2 extends this file: the digital/instant switch defaults to on for a new method, off
- * for an existing `requiresAddress: false` method, and the submitted body carries the
- * boolean on both create and update.
+ * W5-1 — the sheet switch is `instantDelivery` (default off for a new method, on for an
+ * existing `requiresAddress: false` method) and the request body keeps
+ * `requiresAddress: !instantDelivery` on both create and update.
  */
 vi.mock('@/shared/api/client', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/shared/api/client')>();
@@ -98,19 +98,20 @@ describe('shipping method sheet — invalid free-above amount is announced', () 
   });
 });
 
-describe('shipping method sheet — digital/instant switch (W4-2)', () => {
-  it('defaults on for a new method and sends true in the create body', async () => {
+describe('shipping method sheet — instant-delivery switch (W5-1)', () => {
+  it('defaults off for a new method and sends requiresAddress: true', async () => {
     const user = userEvent.setup();
     renderSheet();
 
     const toggle = await screen.findByRole('switch', { name: SWITCH_LABEL });
-    expect(toggle).toHaveAttribute('aria-checked', 'true');
+    expect(toggle).toHaveAttribute('aria-checked', 'false');
     // The row keeps a real, persistent <label>, not just the accessible name.
     const label = document.querySelector('label[for="ship-requires-address"]');
     expect(label).not.toBeNull();
     expect(label?.textContent).toContain(SWITCH_LABEL);
+    // The hint is the positive instruction: turn it ON for digital pickup.
     expect(
-      screen.getByText('Turn off for digital goods or pickup at the shop.'),
+      screen.getByText('Turn on for digital products or in-person pickup.'),
     ).toBeInTheDocument();
 
     await user.type(screen.getByLabelText('Method name'), 'Express Post');
@@ -123,12 +124,29 @@ describe('shipping method sheet — digital/instant switch (W4-2)', () => {
     expect(body.requiresAddress).toBe(true);
   });
 
-  it('opens off for an edited digital method and sends false in the patch body', async () => {
+  it('sends requiresAddress: false once the merchant turns the switch on', async () => {
+    const user = userEvent.setup();
+    renderSheet();
+
+    const toggle = await screen.findByRole('switch', { name: SWITCH_LABEL });
+    await user.click(toggle);
+    expect(toggle).toHaveAttribute('aria-checked', 'true');
+
+    await user.type(screen.getByLabelText('Method name'), 'Instant delivery');
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+
+    await waitFor(() => expect(postMock).toHaveBeenCalledTimes(1));
+    const body = (postMock.mock.calls[0]?.[1] as unknown as { body: Record<string, unknown> })
+      .body;
+    expect(body.requiresAddress).toBe(false);
+  });
+
+  it('opens an existing instant method with the switch on and round-trips requiresAddress: false', async () => {
     const user = userEvent.setup();
     renderSheet(digitalMethod);
 
     const toggle = await screen.findByRole('switch', { name: SWITCH_LABEL });
-    expect(toggle).toHaveAttribute('aria-checked', 'false');
+    expect(toggle).toHaveAttribute('aria-checked', 'true');
 
     await user.click(screen.getByRole('button', { name: 'Save' }));
 
@@ -145,7 +163,7 @@ describe('shipping method sheet — digital/instant switch (W4-2)', () => {
 
     const toggle = await screen.findByRole('switch', { name: SWITCH_LABEL });
     await user.click(toggle);
-    expect(toggle).toHaveAttribute('aria-checked', 'true');
+    expect(toggle).toHaveAttribute('aria-checked', 'false');
     await user.click(screen.getByRole('button', { name: 'Save' }));
 
     await waitFor(() => expect(patchMock).toHaveBeenCalledTimes(1));

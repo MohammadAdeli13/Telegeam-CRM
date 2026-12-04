@@ -939,10 +939,10 @@ export interface components {
         CreateCustomerAddressRequest: {
             title: string;
             recipientName: string;
-            phone: string;
             province: string;
             city: string;
             addressLine: string;
+            phone?: null | string;
             plaque?: null | string;
             unit?: null | string;
             postalCode?: null | string;
@@ -1096,7 +1096,7 @@ export interface components {
             id: string;
             title: string;
             recipientName: string;
-            phone: string;
+            phone: null | string;
             province: string;
             city: string;
             addressLine: string;

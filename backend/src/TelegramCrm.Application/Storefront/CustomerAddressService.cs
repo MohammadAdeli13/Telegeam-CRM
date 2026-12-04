@@ -90,7 +90,7 @@ public sealed class CustomerAddressService
                 CustomerId = customer.Id,
                 Title = request.Title.Trim(),
                 RecipientName = request.RecipientName.Trim(),
-                Phone = request.Phone.Trim(),
+                Phone = string.IsNullOrWhiteSpace(request.Phone) ? string.Empty : request.Phone.Trim(),
                 Province = request.Province.Trim(),
                 City = request.City.Trim(),
                 AddressLine = request.AddressLine.Trim(),
@@ -155,7 +155,8 @@ public sealed class CustomerAddressService
 
             if (request.Phone is not null)
             {
-                address.Phone = request.Phone.Trim();
+                // The column is NOT NULL DEFAULT '': a blank phone persists as "" and reads back as null.
+                address.Phone = string.IsNullOrWhiteSpace(request.Phone) ? string.Empty : request.Phone.Trim();
             }
 
             if (request.Province is not null)
@@ -361,6 +362,7 @@ public sealed class CustomerAddressService
 
         if (existing is not null)
         {
+            // An existing customer keeps its phone: a null/blank address phone must never clear it.
             return existing;
         }
 
@@ -410,7 +412,8 @@ public sealed class CustomerAddressService
             a.Id,
             a.Title,
             a.RecipientName,
-            a.Phone,
+            // Column stays NOT NULL DEFAULT ''; a blank stored phone is exposed as null (W5-2).
+            string.IsNullOrWhiteSpace(a.Phone) ? null : a.Phone,
             a.Province,
             a.City,
             a.AddressLine,
