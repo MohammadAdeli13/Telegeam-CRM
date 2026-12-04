@@ -1,6 +1,6 @@
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { MemoryRouter, Outlet, Route, Routes } from 'react-router';
+import { MemoryRouter, Outlet, Route, Routes, useLocation } from 'react-router';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { AppProviders } from '@/app/providers';
 import { StorefrontCartPage } from '@/features/storefront/StorefrontCartPage';
@@ -41,6 +41,15 @@ vi.mock('@/shared/lib/telegram', async (importOriginal) => {
   };
 });
 
+// W4-2 — the unified submit calls `uploadOrderReceipt` after `POST /orders`; the mock
+// records the order so the tests can assert the call sequence and the failure path.
+const uploadOrderReceiptMock = vi.hoisted(() => vi.fn());
+
+vi.mock('@/shared/api/uploads', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/shared/api/uploads')>();
+  return { ...actual, uploadOrderReceipt: uploadOrderReceiptMock };
+});
+
 const browserTelegramEnv = {
   inTelegram: false,
   initDataRaw: null,
@@ -75,6 +84,7 @@ const shippingMethods = [
     price: 50000,
     freeAboveAmount: 200000,
     isPayAtDestination: false,
+    requiresAddress: true,
     estimatedDaysText: '۲ تا ۴ روز کاری',
     sortOrder: 0,
     isActive: true,
@@ -85,7 +95,7 @@ const address = {
   id: 'addr-1',
   title: 'خانه',
   recipientName: 'سارا محمدی',
-  phone: '+155****0001',
+  phone: '+15550000001',
   province: 'تهران',
   city: 'تهران',
   addressLine: 'خیابان ولیعصر، پلاک ۱۲',
@@ -109,13 +119,29 @@ const IDEMPOTENCY_KEY = 'ord-steps-key';
 
 /** Per-test knobs for the two stubbed queries. */
 let addressesResponse: typeof address[] = [];
+let shippingResponse = shippingMethods;
 let validationIsValid = true;
+/** Every order-side call in the order it happened: `orders` → `receipt`. */
+let callLog: string[] = [];
+let receiptUploadResult: { data?: unknown; error?: { code: string } } = { data: { id: 'order-1' } };
 
 const getMock = vi.mocked(apiClient.GET);
 const postMock = vi.mocked(apiClient.POST);
 
 function LayoutStub() {
   return <Outlet context={shop} />;
+}
+
+/** The placed-order page only needs to prove the route + the failure flag it receives. */
+function OrderDetailStub() {
+  const location = useLocation();
+  const failed =
+    (location.state as { receiptUploadFailed?: boolean } | null)?.receiptUploadFailed === true;
+  return (
+    <p data-testid="order-detail-stub">
+      order-detail-stub{failed ? ' receipt-failed' : ''}
+    </p>
+  );
 }
 
 function signIn() {
@@ -150,7 +176,7 @@ function renderCart() {
           <Routes>
             <Route path="/s/:shopSlug" element={<LayoutStub />}>
               <Route path="cart" element={<StorefrontCartPage />} />
-              <Route path="orders/:orderId" element={<p>order-detail-stub</p>} />
+              <Route path="orders/:orderId" element={<OrderDetailStub />} />
             </Route>
           </Routes>
         </StorefrontCartProvider>
@@ -177,13 +203,21 @@ describe('cart checkout steps (ADR §3.1 / §9.4)', () => {
     clearSession();
     window.sessionStorage.clear();
     addressesResponse = [address];
+    shippingResponse = shippingMethods;
     validationIsValid = true;
+    callLog = [];
+    receiptUploadResult = { data: { id: 'order-1' } };
     getMock.mockReset();
     postMock.mockReset();
+    uploadOrderReceiptMock.mockReset();
+    uploadOrderReceiptMock.mockImplementation(async () => {
+      callLog.push('receipt');
+      return receiptUploadResult as never;
+    });
 
     getMock.mockImplementation(async (path) => {
       if (path === '/api/v1/storefront/{shopSlug}/shipping-methods') {
-        return { data: shippingMethods, response: new Response() } as never;
+        return { data: shippingResponse, response: new Response() } as never;
       }
       if (path === '/api/v1/storefront/{shopSlug}/addresses') {
         return { data: addressesResponse, response: new Response() } as never;
@@ -217,6 +251,7 @@ describe('cart checkout steps (ADR §3.1 / §9.4)', () => {
         } as never;
       }
       if (path === '/api/v1/storefront/{shopSlug}/orders') {
+        callLog.push('orders');
         return {
           data: { id: 'order-1', orderNumber: 1001, status: 'Pending' },
           response: new Response(),
@@ -357,6 +392,9 @@ describe('cart checkout steps (ADR §3.1 / §9.4)', () => {
     seedCart();
     renderCart();
 
+    // Card-to-card now owns a mandatory receipt (W4-2); this case is about the header,
+    // so pay on delivery keeps the submit path free of the receipt gate.
+    await user.click(await screen.findByRole('button', { name: /پرداخت در محل/ }));
     const submit = await screen.findByRole('button', { name: 'ثبت نهایی سفارش' });
     await waitFor(() => {
       expect(submit).toBeEnabled();
@@ -375,5 +413,181 @@ describe('cart checkout steps (ADR §3.1 / §9.4)', () => {
       );
     });
     expect(await screen.findByText('order-detail-stub')).toBeInTheDocument();
+  });
+
+  // ── W4-2: address gate, receipt gate and the unified submit ──────────────────
+
+  it('hides the address step for a digital method and submits addressId: null', async () => {
+    const user = userEvent.setup();
+    shippingResponse = [{ ...shippingMethods[0]!, requiresAddress: false }];
+    addressesResponse = [];
+    signIn();
+    seedCart();
+    renderCart();
+
+    const steps = await findSteps();
+    // The shipping query resolves after the first paint: the hidden step disappears once
+    // the digital method (requiresAddress: false) is in state.
+    await waitFor(() => expect(document.querySelector('li[data-step="1"]')).toBeNull());
+    expect(
+      within(steps)
+        .getAllByRole('listitem')
+        .map((item) => item.getAttribute('data-step')),
+    ).toEqual(['2', '3', '4']);
+    // The hidden step cannot own the current marker either.
+    expect(within(steps).getAllByRole('listitem').filter((item) => item.getAttribute('aria-current') === 'step')).toHaveLength(1);
+
+    await user.click(await screen.findByRole('button', { name: /پرداخت در محل/ }));
+    const submit = await screen.findByRole('button', { name: 'ثبت نهایی سفارش' });
+    await waitFor(() => expect(submit).toBeEnabled());
+    await user.click(submit);
+
+    await waitFor(() => {
+      expect(postMock).toHaveBeenCalledWith(
+        '/api/v1/storefront/{shopSlug}/orders',
+        expect.objectContaining({
+          body: expect.objectContaining({ addressId: null }),
+        }),
+      );
+    });
+  });
+
+  it('disables submit and shows the hint for a physical method with no address', async () => {
+    addressesResponse = [];
+    signIn();
+    seedCart();
+    renderCart();
+
+    const steps = await findSteps();
+    expect(stepItem(steps, 1)).toHaveAttribute('data-step-state', 'current');
+    expect(
+      within(stepItem(steps, 1)).getByText(
+        'این روش ارسال به نشانی تحویل نیاز دارد؛ یک نشانی انتخاب کنید تا ثبت سفارش فعال شود.',
+      ),
+    ).toBeVisible();
+
+    const submit = await screen.findByRole('button', { name: 'ثبت نهایی سفارش' });
+    await waitFor(() => expect(submit).toBeDisabled());
+  });
+
+  it('blocks a card-to-card submit without a receipt and sends no order request', async () => {
+    const user = userEvent.setup();
+    signIn();
+    seedCart();
+    renderCart();
+
+    await findSteps();
+    const submit = await screen.findByRole('button', { name: 'ثبت نهایی سفارش' });
+    await waitFor(() => expect(submit).toBeEnabled());
+    await user.click(submit);
+
+    expect(
+      await screen.findByText('برای پرداخت کارت‌به‌کارت، تصویر فیش واریزی الزامی است.'),
+    ).toBeVisible();
+    // The message must be announced, not only painted: the field's error node is a live region.
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      'برای پرداخت کارت‌به‌کارت، تصویر فیش واریزی الزامی است.',
+    );
+    const orderCalls = postMock.mock.calls.filter(
+      (call) => (call as unknown[])[0] === '/api/v1/storefront/{shopSlug}/orders',
+    );
+    expect(orderCalls).toHaveLength(0);
+    expect(uploadOrderReceiptMock).not.toHaveBeenCalled();
+  });
+
+  it('submits the order and then the receipt, in that order', async () => {
+    const user = userEvent.setup();
+    signIn();
+    seedCart();
+    renderCart();
+
+    await findSteps();
+    const receiptInput = await screen.findByLabelText('ارسال تصویر فیش واریزی');
+    const receipt = new File([new Uint8Array([137, 80, 78, 71])], 'receipt.png', {
+      type: 'image/png',
+    });
+    await user.upload(receiptInput, receipt);
+
+    const submit = screen.getByRole('button', { name: 'ثبت نهایی سفارش' });
+    await waitFor(() => expect(submit).toBeEnabled());
+    await user.click(submit);
+
+    await waitFor(() => expect(callLog).toEqual(['orders', 'receipt']));
+    expect(uploadOrderReceiptMock).toHaveBeenCalledWith('demo-shop', 'order-1', receipt);
+    expect(await screen.findByTestId('order-detail-stub')).toHaveTextContent('order-detail-stub');
+    expect(screen.getByTestId('order-detail-stub')).not.toHaveTextContent('receipt-failed');
+  });
+
+  it('still lands on the placed order with the failure flag when the receipt upload fails', async () => {
+    const user = userEvent.setup();
+    receiptUploadResult = { error: { code: 'upload_failed' } };
+    signIn();
+    seedCart();
+    renderCart();
+
+    await findSteps();
+    await user.upload(
+      await screen.findByLabelText('ارسال تصویر فیش واریزی'),
+      new File([new Uint8Array([137, 80, 78, 71])], 'receipt.png', { type: 'image/png' }),
+    );
+    const submit = screen.getByRole('button', { name: 'ثبت نهایی سفارش' });
+    await waitFor(() => expect(submit).toBeEnabled());
+    await user.click(submit);
+
+    const stub = await screen.findByTestId('order-detail-stub');
+    expect(stub).toHaveTextContent('receipt-failed');
+    expect(callLog).toEqual(['orders', 'receipt']);
+  });
+
+  it('maps the backend 400 delivery_address_required to localized copy', async () => {
+    const user = userEvent.setup();
+    postMock.mockImplementation(async (path, init) => {
+      if (path === '/api/v1/storefront/{shopSlug}/cart/validate') {
+        const body = (
+          init as { body: { items: { productId: string; quantity: number }[] } }
+        ).body;
+        const subtotalAmount = body.items.reduce((sum, item) => sum + 120000 * item.quantity, 0);
+        return {
+          data: {
+            isValid: true,
+            items: body.items.map((item) => ({
+              productId: item.productId,
+              quantity: item.quantity,
+              unitPrice: 120000,
+              availableStock: 10,
+              isAvailable: true,
+              issue: null,
+            })),
+            subtotalAmount,
+            shippingAmount: 0,
+            totalAmount: subtotalAmount,
+            isShippingPayAtDestination: false,
+          },
+          response: new Response(),
+        } as never;
+      }
+      if (path === '/api/v1/storefront/{shopSlug}/orders') {
+        return {
+          error: { code: 'delivery_address_required' },
+          response: new Response(),
+        } as never;
+      }
+      return { data: null, response: new Response() } as never;
+    });
+
+    signIn();
+    seedCart();
+    renderCart();
+
+    await user.click(await screen.findByRole('button', { name: /پرداخت در محل/ }));
+    const submit = await screen.findByRole('button', { name: 'ثبت نهایی سفارش' });
+    await waitFor(() => expect(submit).toBeEnabled());
+    await user.click(submit);
+
+    // The raw server detail never reaches the UI: the allow-listed code resolves through
+    // `PROBLEM_CODE_KEYS` to the localized sentence.
+    expect(
+      await screen.findByText('این روش ارسال به نشانی تحویل نیاز دارد؛ یک نشانی انتخاب کنید.'),
+    ).toBeVisible();
   });
 });

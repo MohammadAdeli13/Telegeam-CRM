@@ -986,6 +986,7 @@ export interface components {
             /** Format: double */
             freeAboveAmount: null | number | string;
             isPayAtDestination: null | boolean;
+            requiresAddress: null | boolean;
             estimatedDaysText: null | string;
             /** Format: int32 */
             sortOrder: null | number | string;
@@ -1470,6 +1471,7 @@ export interface components {
             /** Format: double */
             freeAboveAmount: null | number | string;
             isPayAtDestination: boolean;
+            requiresAddress: boolean;
             estimatedDaysText: null | string;
             /** Format: int32 */
             sortOrder: number | string;
@@ -1567,6 +1569,7 @@ export interface components {
             /** Format: double */
             freeAboveAmount: null | number | string;
             isPayAtDestination: boolean;
+            requiresAddress: boolean;
             estimatedDaysText: null | string;
             /** Format: int32 */
             sortOrder: number | string;
@@ -1748,6 +1751,7 @@ export interface components {
             freeAboveAmount?: null | number | string;
             clearFreeAboveAmount?: null | boolean;
             isPayAtDestination?: null | boolean;
+            requiresAddress?: null | boolean;
             estimatedDaysText?: null | string;
             /** Format: int32 */
             sortOrder?: null | number | string;

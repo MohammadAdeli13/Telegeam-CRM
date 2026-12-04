@@ -21,7 +21,10 @@
     "insufficient_stock": "Not enough stock.",
     "invalid_status_transition": "That status change is not allowed.",
     "forbidden": "You do not have permission to do this.",
-    "tenant_isolation_violation": "You do not have access to this shop."
+    "tenant_isolation_violation": "You do not have access to this shop.",
+    "payload_too_large": "Image is too large (5 MB maximum).",
+    "upload_failed": "Upload failed. Please try again.",
+    "delivery_address_required": "This delivery method needs a shipping address; choose one to continue."
   },
   "currencies": {
     "IRT": "Toman (IRT)",
@@ -229,7 +232,10 @@
       "telegramIdValueLabel": "Telegram ID",
       "memberSinceLabel": "Customer since",
       "ordersCount": "{{count}} orders",
-      "removeTagLabel": "Delete tag {{name}}"
+      "removeTagLabel": "Delete tag {{name}}",
+      "chatByPhone": "Chat by phone number",
+      "copyTelegramId": "Copy Telegram ID",
+      "copyTelegramIdHint": "If Telegram will not open a chat from the numeric ID, the customer's privacy settings are blocking it — use their username instead."
     },
     "shipping": {
       "sectionTitle": "Shipping methods & rates",
@@ -249,7 +255,10 @@
       "payAtDestinationLabel": "Pay at destination (customer pays carrier directly)",
       "sortOrderLabel": "Sort order",
       "validationFreeAbove": "Free-above amount must be a valid non-negative number.",
-      "activeLabel": "Active in storefront"
+      "activeLabel": "Active in storefront",
+      "requiresAddressLabel": "Instant delivery / no address needed",
+      "requiresAddressHint": "Turn off for digital goods or pickup at the shop.",
+      "instantBadge": "Instant"
     },
     "checkoutSettings": {
       "sectionTitle": "Checkout, payment & order approval",
@@ -309,6 +318,7 @@
       "empty": "No extra custom fields configured.",
       "duplicateKey": "Field names must be unique.",
       "emptyKey": "Field name cannot be empty.",
+      "invalidKey": "The storefront can never publish this field name. Use lower-case letters, digits, dot, dash or underscore (max 64 chars), and avoid reserved internal names.",
       "sessionSectionTitle": "Session & Account",
       "currencyReadonlyHint": "The shop currency can only change through the currency change wizard so every price is converted safely.",
       "changeCurrencyCta": "Change currency",
@@ -384,6 +394,7 @@
     "aboutDetailsHeading": "Shop details",
     "aboutEmptyTitle": "Nothing here yet",
     "aboutEmptyDesc": "This shop has not published a description, shipping note or contact channel yet.",
+    "receiptUploadFailedHint": "Your order was placed, but the receipt image upload did not go through. Please upload it again on this page.",
     "cartAriaLabel": "Cart, {{count}} items",
     "menuTitle": "Menu",
     "openMenu": "Open menu",
@@ -525,7 +536,9 @@
       "stepCurrent": "In progress",
       "contactPrimaryHint": "Fastest option: your Telegram number fills in automatically.",
       "contactNotShared": "No number was received from Telegram. You can enter it manually.",
-      "receiptAfterOrderHint": "After placing the order you upload the transfer receipt on that order's page.",
+      "addressRequiredHint": "This delivery method needs a shipping address. Choose one to enable placing the order.",
+      "receiptHint": "Attach your transfer receipt here; it is sent together with the order.",
+      "receiptRequired": "A transfer receipt image is required for card-to-card payment.",
       "summaryTitle": "Payment summary"
     }
   },

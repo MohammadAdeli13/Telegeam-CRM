@@ -92,10 +92,23 @@
           "id": "77777777-7777-4777-8777-777777777771",
           "name": "پیک",
           "description": null,
-          "estimatedDaysText": "۱ روز",
-          "cost": 50000,
+          "price": 50000,
           "freeAboveAmount": 3000000,
-          "isPayAtDestination": false
+          "isPayAtDestination": false,
+          "requiresAddress": true,
+          "estimatedDaysText": "۱ روز",
+          "sortOrder": 0
+        },
+        {
+          "id": "77777777-7777-4777-8777-777777777772",
+          "name": "ارسال آنی (لینک دانلود)",
+          "description": null,
+          "price": 0,
+          "freeAboveAmount": null,
+          "isPayAtDestination": false,
+          "requiresAddress": false,
+          "estimatedDaysText": null,
+          "sortOrder": 1
         }
       ]
     },

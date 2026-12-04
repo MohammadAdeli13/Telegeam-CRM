@@ -52,6 +52,7 @@ public sealed record ShippingMethodDto(
     decimal Price,
     decimal? FreeAboveAmount,
     bool IsPayAtDestination,
+    bool RequiresAddress,
     string? EstimatedDaysText,
     int SortOrder,
     bool IsActive,
@@ -65,6 +66,7 @@ public sealed record CreateShippingMethodRequest(
     decimal Price,
     decimal? FreeAboveAmount,
     bool? IsPayAtDestination,
+    bool? RequiresAddress,
     string? EstimatedDaysText,
     int? SortOrder,
     bool? IsActive);
@@ -77,6 +79,7 @@ public sealed record UpdateShippingMethodRequest(
     decimal? FreeAboveAmount = null,
     bool? ClearFreeAboveAmount = null,
     bool? IsPayAtDestination = null,
+    bool? RequiresAddress = null,
     string? EstimatedDaysText = null,
     int? SortOrder = null,
     bool? IsActive = null);

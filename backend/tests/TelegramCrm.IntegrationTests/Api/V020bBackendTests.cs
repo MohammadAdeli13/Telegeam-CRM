@@ -196,12 +196,19 @@ public sealed class V020bBackendTests : IClassFixture<CrmApiFactory>
         var productB = await CreateProductAsync(merchantB, "شال", 100000m, 5);
 
         using var customer = await CreateCustomerClientAsync(98004);
+        var addressA = await CustomerAddressTestData.CreateAsync(customer, merchantA.Slug);
+        var addressB = await CustomerAddressTestData.CreateAsync(customer, merchantB.Slug);
 
         // Order #1 in Shop A -> OrderNumber = 1001, auto-Confirmed.
         using var reqA1 = CreateOrderRequest(
             merchantA.Slug,
             $"a1-{Guid.NewGuid():N}",
-            new { items = new[] { new { productId = productA, quantity = 2 } }, paymentMethod = "PayOnDelivery" });
+            new
+            {
+                items = new[] { new { productId = productA, quantity = 2 } },
+                paymentMethod = "PayOnDelivery",
+                addressId = addressA,
+            });
         var resA1 = await customer.SendAsync(reqA1);
         Assert.Equal(HttpStatusCode.Created, resA1.StatusCode);
         var ordA1 = await resA1.Content.ReadFromJsonAsync<OrderDetailDto>(_json);
@@ -219,7 +226,7 @@ public sealed class V020bBackendTests : IClassFixture<CrmApiFactory>
         using var reqA2 = CreateOrderRequest(
             merchantA.Slug,
             $"a2-{Guid.NewGuid():N}",
-            new { items = new[] { new { productId = productA, quantity = 1 } } });
+            new { items = new[] { new { productId = productA, quantity = 1 } }, addressId = addressA });
         var resA2 = await customer.SendAsync(reqA2);
         var ordA2 = await resA2.Content.ReadFromJsonAsync<OrderDetailDto>(_json);
         Assert.Equal(1002, ordA2!.OrderNumber);
@@ -238,7 +245,7 @@ public sealed class V020bBackendTests : IClassFixture<CrmApiFactory>
         using var reqB1 = CreateOrderRequest(
             merchantB.Slug,
             $"b1-{Guid.NewGuid():N}",
-            new { items = new[] { new { productId = productB, quantity = 1 } } });
+            new { items = new[] { new { productId = productB, quantity = 1 } }, addressId = addressB });
         var resB1 = await customer.SendAsync(reqB1);
         var ordB1 = await resB1.Content.ReadFromJsonAsync<OrderDetailDto>(_json);
         Assert.Equal(1001, ordB1!.OrderNumber);
@@ -276,7 +283,12 @@ public sealed class V020bBackendTests : IClassFixture<CrmApiFactory>
         using var orderReq = CreateOrderRequest(
             merchant.Slug,
             $"c2c-{Guid.NewGuid():N}",
-            new { items = new[] { new { productId, quantity = 1 } }, paymentMethod = "CardToCard" });
+            new
+            {
+                items = new[] { new { productId, quantity = 1 } },
+                paymentMethod = "CardToCard",
+                addressId = await CustomerAddressTestData.CreateAsync(customer, merchant.Slug),
+            });
         var placed = await customer.SendAsync(orderReq);
         Assert.Equal(HttpStatusCode.Created, placed.StatusCode);
         var order = await placed.Content.ReadFromJsonAsync<OrderDetailDto>(_json);
@@ -390,7 +402,12 @@ public sealed class V020bBackendTests : IClassFixture<CrmApiFactory>
         using var orderReq = CreateOrderRequest(
             merchant.Slug,
             $"exp-{Guid.NewGuid():N}",
-            new { items = new[] { new { productId, quantity = 2 } }, paymentMethod = "CardToCard" });
+            new
+            {
+                items = new[] { new { productId, quantity = 2 } },
+                paymentMethod = "CardToCard",
+                addressId = await CustomerAddressTestData.CreateAsync(customer, merchant.Slug),
+            });
         var placed = await customer.SendAsync(orderReq);
         Assert.Equal(HttpStatusCode.Created, placed.StatusCode);
         var order = await placed.Content.ReadFromJsonAsync<OrderDetailDto>(_json);

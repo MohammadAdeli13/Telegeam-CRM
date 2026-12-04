@@ -17,7 +17,9 @@ namespace TelegramCrm.Application.Storefront;
 /// Everything here is defensive: only the three known keys are surfaced verbatim, the support handle is
 /// validated instead of echoed (it becomes a link), and custom keys/values are filtered, truncated and capped
 /// so a merchant cannot publish arbitrary internal settings — or an unbounded payload — on a public route.
-/// No row identity (<c>Id</c>, <c>TenantId</c>, timestamps) ever reaches this projection.
+/// Keys are trimmed and lower-cased before every check, so a merchant-entered <c>Instagram </c> reaches the
+/// buyer as <c>instagram</c> instead of being silently dropped; the reserved-segment filter still runs on the
+/// normalized key. No row identity (<c>Id</c>, <c>TenantId</c>, timestamps) ever reaches this projection.
 /// </para>
 /// </remarks>
 public static partial class StorefrontAboutProjection
@@ -60,7 +62,7 @@ public static partial class StorefrontAboutProjection
 
         foreach (var setting in settings)
         {
-            var key = setting.Key;
+            var key = setting.Key.Trim().ToLowerInvariant();
             if (string.IsNullOrEmpty(key))
             {
                 continue;

@@ -739,7 +739,11 @@ public sealed class V021CurrencyAndTmaTests : IClassFixture<CrmApiFactory>, ICla
             HttpMethod.Post,
             new Uri($"/api/v1/storefront/{shop.Slug}/orders", UriKind.Relative))
         {
-            Content = JsonContent.Create(new { items = new[] { new { productId, quantity } } }),
+            Content = JsonContent.Create(new
+            {
+                items = new[] { new { productId, quantity } },
+                addressId = await CustomerAddressTestData.CreateAsync(customer, shop.Slug),
+            }),
         };
         request.Headers.Add("Idempotency-Key", $"qa-{Guid.NewGuid():N}");
 

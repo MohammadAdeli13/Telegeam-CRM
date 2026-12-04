@@ -85,8 +85,23 @@
           "price": 85000,
           "freeAboveAmount": 2500000,
           "isPayAtDestination": false,
+          "requiresAddress": true,
           "estimatedDaysText": "۲ تا ۴ روز کاری",
           "sortOrder": 0,
+          "isActive": true,
+          "createdAt": "2026-11-01T00:00:00.000Z",
+          "updatedAt": "2026-11-20T00:00:00.000Z"
+        },
+        {
+          "id": "33333333-3333-4333-8333-333333333302",
+          "name": "تحویل آنی دیجیتال",
+          "description": null,
+          "price": 0,
+          "freeAboveAmount": null,
+          "isPayAtDestination": false,
+          "requiresAddress": false,
+          "estimatedDaysText": null,
+          "sortOrder": 1,
           "isActive": true,
           "createdAt": "2026-11-01T00:00:00.000Z",
           "updatedAt": "2026-11-20T00:00:00.000Z"

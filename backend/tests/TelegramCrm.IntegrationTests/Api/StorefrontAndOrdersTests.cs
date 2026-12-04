@@ -77,6 +77,7 @@ public sealed class StorefrontAndOrdersTests : IClassFixture<CrmApiFactory>
         var merchant = await MerchantTestClient.CreateAsync(_factory, 91002);
         var productId = await CreateProductAsync(merchant, "Latte", price: 5.00m, stock: 10);
         using var customer = await CreateCustomerClientAsync(92002);
+        var addressId = await CustomerAddressTestData.CreateAsync(customer, merchant.Slug);
 
         // Missing Idempotency-Key -> 400.
         var missingKey = await customer.PostAsJsonAsync(
@@ -86,7 +87,7 @@ public sealed class StorefrontAndOrdersTests : IClassFixture<CrmApiFactory>
 
         // Default RequireOrderApproval=false -> auto-confirms on placement, stock drops 10 -> 8.
         var key = $"idem-{Guid.NewGuid():N}";
-        using var req1 = CreateOrderRequest(merchant.Slug, key, productId, quantity: 2);
+        using var req1 = CreateOrderRequest(merchant.Slug, key, productId, quantity: 2, addressId: addressId);
         var resp1 = await customer.SendAsync(req1);
         Assert.Equal(HttpStatusCode.Created, resp1.StatusCode);
         var order1 = await resp1.Content.ReadFromJsonAsync<OrderDetailDto>(_json);
@@ -96,7 +97,7 @@ public sealed class StorefrontAndOrdersTests : IClassFixture<CrmApiFactory>
         Assert.Equal(2, order1.StatusHistory.Count);
 
         // Replay with exact same Idempotency-Key -> 200 OK, same Id, stock stays 8.
-        using var req2 = CreateOrderRequest(merchant.Slug, key, productId, quantity: 2);
+        using var req2 = CreateOrderRequest(merchant.Slug, key, productId, quantity: 2, addressId: addressId);
         var resp2 = await customer.SendAsync(req2);
         Assert.Equal(HttpStatusCode.OK, resp2.StatusCode);
         var order2 = await resp2.Content.ReadFromJsonAsync<OrderDetailDto>(_json);
@@ -114,9 +115,11 @@ public sealed class StorefrontAndOrdersTests : IClassFixture<CrmApiFactory>
 
         using var customer1 = await CreateCustomerClientAsync(92003);
         using var customer2 = await CreateCustomerClientAsync(92004);
+        var address1 = await CustomerAddressTestData.CreateAsync(customer1, merchant.Slug);
+        var address2 = await CustomerAddressTestData.CreateAsync(customer2, merchant.Slug);
 
-        using var req1 = CreateOrderRequest(merchant.Slug, $"c1-{Guid.NewGuid():N}", productId, quantity: 3);
-        using var req2 = CreateOrderRequest(merchant.Slug, $"c2-{Guid.NewGuid():N}", productId, quantity: 3);
+        using var req1 = CreateOrderRequest(merchant.Slug, $"c1-{Guid.NewGuid():N}", productId, quantity: 3, addressId: address1);
+        using var req2 = CreateOrderRequest(merchant.Slug, $"c2-{Guid.NewGuid():N}", productId, quantity: 3, addressId: address2);
 
         var responses = await Task.WhenAll(customer1.SendAsync(req1), customer2.SendAsync(req2));
         var codes = responses.Select(r => r.StatusCode).OrderBy(c => c).ToList();
@@ -140,9 +143,10 @@ public sealed class StorefrontAndOrdersTests : IClassFixture<CrmApiFactory>
 
         var productId = await CreateProductAsync(merchant, "Backpack", price: 30m, stock: 5);
         using var customer = await CreateCustomerClientAsync(92005);
+        var addressId = await CustomerAddressTestData.CreateAsync(customer, merchant.Slug);
 
         // Order 1: place 2 (stock 5 -> 3), then customer cancels Pending -> stock 3 -> 5.
-        using var req1 = CreateOrderRequest(merchant.Slug, $"cancel-{Guid.NewGuid():N}", productId, quantity: 2);
+        using var req1 = CreateOrderRequest(merchant.Slug, $"cancel-{Guid.NewGuid():N}", productId, quantity: 2, addressId: addressId);
         var placed1 = await customer.SendAsync(req1);
         Assert.Equal(HttpStatusCode.Created, placed1.StatusCode);
         var order1 = await placed1.Content.ReadFromJsonAsync<OrderDetailDto>(_json);
@@ -165,7 +169,7 @@ public sealed class StorefrontAndOrdersTests : IClassFixture<CrmApiFactory>
         Assert.Equal(5, await GetMerchantProductStockAsync(merchant, productId));
 
         // Order 2: merchant confirms it, then customer tries to cancel -> 409.
-        using var req2 = CreateOrderRequest(merchant.Slug, $"confirm-{Guid.NewGuid():N}", productId, quantity: 1);
+        using var req2 = CreateOrderRequest(merchant.Slug, $"confirm-{Guid.NewGuid():N}", productId, quantity: 1, addressId: addressId);
         var placed2 = await customer.SendAsync(req2);
         var order2 = await placed2.Content.ReadFromJsonAsync<OrderDetailDto>(_json);
 
@@ -196,8 +200,9 @@ public sealed class StorefrontAndOrdersTests : IClassFixture<CrmApiFactory>
 
         using var customer1 = await CreateCustomerClientAsync(92006);
         using var customer2 = await CreateCustomerClientAsync(92007);
+        var address1 = await CustomerAddressTestData.CreateAsync(customer1, merchantB.Slug);
 
-        using var req = CreateOrderRequest(merchantB.Slug, $"iso-{Guid.NewGuid():N}", productB, quantity: 1);
+        using var req = CreateOrderRequest(merchantB.Slug, $"iso-{Guid.NewGuid():N}", productB, quantity: 1, addressId: address1);
         var placed = await customer1.SendAsync(req);
         var orderB = await placed.Content.ReadFromJsonAsync<OrderDetailDto>(_json);
 
@@ -264,7 +269,8 @@ public sealed class StorefrontAndOrdersTests : IClassFixture<CrmApiFactory>
         Assert.Equal(HttpStatusCode.OK, goodResp.StatusCode);
 
         // Place order (queues order.placed to merchant 91007) + confirm (queues order.status_changed to customer 92008).
-        using var orderReq = CreateOrderRequest(merchant.Slug, $"bot-{Guid.NewGuid():N}", productId, quantity: 1);
+        var addressId = await CustomerAddressTestData.CreateAsync(customer, merchant.Slug);
+        using var orderReq = CreateOrderRequest(merchant.Slug, $"bot-{Guid.NewGuid():N}", productId, quantity: 1, addressId: addressId);
         var orderResp = await customer.SendAsync(orderReq);
         var order = await orderResp.Content.ReadFromJsonAsync<OrderDetailDto>(_json);
 
@@ -311,7 +317,8 @@ public sealed class StorefrontAndOrdersTests : IClassFixture<CrmApiFactory>
         string shopSlug,
         string idempotencyKey,
         Guid productId,
-        int quantity)
+        int quantity,
+        Guid? addressId = null)
     {
         var req = new HttpRequestMessage(
             HttpMethod.Post,
@@ -321,6 +328,7 @@ public sealed class StorefrontAndOrdersTests : IClassFixture<CrmApiFactory>
             {
                 items = new[] { new { productId, quantity } },
                 note = "Deliver in evening",
+                addressId,
             }),
         };
         req.Headers.Add("Idempotency-Key", idempotencyKey);

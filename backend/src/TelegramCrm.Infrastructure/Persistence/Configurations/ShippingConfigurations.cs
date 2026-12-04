@@ -16,6 +16,7 @@ public sealed class ShippingMethodConfiguration : IEntityTypeConfiguration<Shipp
         builder.Property(e => e.Price).HasPrecision(18, 2).IsRequired();
         builder.Property(e => e.FreeAboveAmount).HasPrecision(18, 2);
         builder.Property(e => e.IsPayAtDestination).IsRequired().HasDefaultValue(false);
+        builder.Property(e => e.RequiresAddress).IsRequired().HasDefaultValue(true);
         builder.Property(e => e.EstimatedDaysText).HasMaxLength(80);
         builder.Property(e => e.SortOrder).IsRequired().HasDefaultValue(0);
         builder.Property(e => e.IsActive).IsRequired().HasDefaultValue(true);

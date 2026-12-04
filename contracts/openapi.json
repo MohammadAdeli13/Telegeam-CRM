@@ -4471,6 +4471,7 @@
           "price",
           "freeAboveAmount",
           "isPayAtDestination",
+          "requiresAddress",
           "estimatedDaysText",
           "sortOrder",
           "isActive"
@@ -4504,6 +4505,12 @@
             "format": "double"
           },
           "isPayAtDestination": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          },
+          "requiresAddress": {
             "type": [
               "null",
               "boolean"
@@ -6308,6 +6315,7 @@
           "price",
           "freeAboveAmount",
           "isPayAtDestination",
+          "requiresAddress",
           "estimatedDaysText",
           "sortOrder",
           "isActive",
@@ -6347,6 +6355,9 @@
             "format": "double"
           },
           "isPayAtDestination": {
+            "type": "boolean"
+          },
+          "requiresAddress": {
             "type": "boolean"
           },
           "estimatedDaysText": {
@@ -6676,6 +6687,7 @@
           "price",
           "freeAboveAmount",
           "isPayAtDestination",
+          "requiresAddress",
           "estimatedDaysText",
           "sortOrder"
         ],
@@ -6712,6 +6724,9 @@
             "format": "double"
           },
           "isPayAtDestination": {
+            "type": "boolean"
+          },
+          "requiresAddress": {
             "type": "boolean"
           },
           "estimatedDaysText": {
@@ -7510,6 +7525,12 @@
             ]
           },
           "isPayAtDestination": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          },
+          "requiresAddress": {
             "type": [
               "null",
               "boolean"

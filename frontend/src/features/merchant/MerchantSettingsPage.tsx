@@ -46,6 +46,25 @@ const ALLOWED_IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/webp', 'image/gif
 const IMAGE_ACCEPT = ALLOWED_IMAGE_TYPES.join(',');
 const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
 
+/**
+ * W4-6 — the storefront projection normalizes and then drops reserved keys, so a row
+ * this predicate rejects could never be published. Reject it at save time instead of
+ * storing a field the shop can never read.
+ */
+const PUBLIC_SETTING_KEY = /^[a-z0-9][a-z0-9_.-]{0,63}$/;
+const RESERVED_SEGMENT = /^(internal|secret|token|key|password)/;
+
+function normalizeSettingKey(raw: string): string {
+  return raw.trim().toLowerCase();
+}
+
+function isPublishableSettingKey(key: string): boolean {
+  if (!PUBLIC_SETTING_KEY.test(key) || key.startsWith('_')) {
+    return false;
+  }
+  return !key.split(/[._-]/).some((segment) => RESERVED_SEGMENT.test(segment));
+}
+
 function Feedback({ msg }: { msg: Msg | null }) {
   if (!msg) {
     return null;
@@ -576,9 +595,13 @@ export function MerchantSettingsPage() {
     }
 
     for (const row of customRows) {
-      const key = row.key.trim();
+      const key = normalizeSettingKey(row.key);
       if (!key) {
         setDetailsMsg({ ok: false, text: t('merchant.settings.emptyKey') });
+        return;
+      }
+      if (!isPublishableSettingKey(key)) {
+        setDetailsMsg({ ok: false, text: t('merchant.settings.invalidKey') });
         return;
       }
       if (seen.has(key)) {
@@ -944,6 +967,9 @@ export function MerchantSettingsPage() {
                   <div className="min-w-0 space-y-1">
                     <div className="flex flex-wrap items-center gap-2">
                       <p className="text-card-title text-foreground">{method.name}</p>
+                      {method.requiresAddress === false ? (
+                        <Badge variant="secondary">{t('merchant.shipping.instantBadge')}</Badge>
+                      ) : null}
                       {method.isPayAtDestination ? (
                         <Badge variant="secondary">{t('orders.payAtDestination')}</Badge>
                       ) : priceVal === 0 ? (

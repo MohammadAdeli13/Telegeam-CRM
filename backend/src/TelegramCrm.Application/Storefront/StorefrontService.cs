@@ -110,6 +110,7 @@ public sealed class StorefrontService
                 m.Price,
                 m.FreeAboveAmount,
                 m.IsPayAtDestination,
+                m.RequiresAddress,
                 m.EstimatedDaysText,
                 m.SortOrder))
             .ToListAsync(cancellationToken)
@@ -429,6 +430,16 @@ public sealed class StorefrontService
                 ?? throw new DomainException(
                     "shipping_method_not_found",
                     "The selected shipping method is not available.");
+        }
+
+        // A physical method must carry a saved address; an order with no shipping method is physical.
+        // This runs before the transaction opens so a rejected checkout never touches stock.
+        var requiresAddress = shippingMethod?.RequiresAddress ?? true;
+        if (requiresAddress && request.AddressId is null)
+        {
+            throw new DomainException(
+                "delivery_address_required",
+                "This shipping method requires a delivery address.");
         }
 
         var isInMemory = IsInMemory();
