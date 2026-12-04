@@ -5,8 +5,8 @@ using TelegramCrm.Application.Telegram;
 namespace TelegramCrm.UnitTests.Common;
 
 /// <summary>
-/// ADR-0003 §3.5: deep links are composed only from valid bot configuration, and the 64-character
-/// Telegram <c>startapp</c> budget is enforced rather than assumed.
+/// ADR-0003 §3.5: deep links are composed only from valid bot configuration, and the 512-character
+/// Telegram Mini App <c>startapp</c> budget is enforced rather than assumed.
 /// </summary>
 public sealed class MiniAppLinkBuilderTests
 {
@@ -30,20 +30,67 @@ public sealed class MiniAppLinkBuilderTests
 
             Assert.NotNull(link);
             Assert.Equal($"https://t.me/Tlgrm_CRM_bot/SHOP?startapp=shop_{slug}", link);
-            Assert.True(link.Length - "https://t.me/Tlgrm_CRM_bot/SHOP?startapp=".Length <= 64);
+            Assert.True(StartAppLength(link) <= MiniAppLinkBuilder.MaxStartAppLength);
         }
     }
 
-    [Fact]
-    public void ProductLink_IsProducedUpTo32Characters_AndNullBeyond()
+    [Theory]
+    [InlineData(3)]
+    [InlineData(32)]
+    [InlineData(33)]
+    [InlineData(40)]
+    public void ProductLink_IsProducedForEveryLegalSlugLength(int slugLength)
+    {
+        var builder = CreateBuilder();
+        var productId = Guid.NewGuid();
+        var slug = new string('a', slugLength);
+
+        var link = builder.BuildProductLink(slug, productId);
+
+        Assert.NotNull(link);
+        Assert.Equal($"https://t.me/Tlgrm_CRM_bot/SHOP?startapp=shop_{slug}__p_{ProductShortId.Encode(productId)}", link);
+        Assert.Equal(31 + slugLength, StartAppLength(link));
+        Assert.True(StartAppLength(link) <= MiniAppLinkBuilder.MaxStartAppLength);
+    }
+
+    [Theory]
+    [InlineData(41)] // first length past the 3..40 legal range
+    [InlineData(50)]
+    public void ProductLink_BeyondTheLegalSlugRange_IsNull_EvenThoughThePayloadWouldFit(int slugLength)
     {
         var builder = CreateBuilder();
         var productId = Guid.NewGuid();
 
-        Assert.NotNull(builder.BuildProductLink(new string('a', 3), productId));
-        Assert.NotNull(builder.BuildProductLink(new string('a', 32), productId));
-        Assert.Null(builder.BuildProductLink(new string('a', 33), productId));
-        Assert.Null(builder.BuildProductLink(new string('a', 40), productId));
+        // The budget is not what rejects these: a 50-character slug would need 81 characters of the
+        // 512 available. The 3..40 legality gate (IsValidSlug) is the bound that actually applies.
+        Assert.True(31 + slugLength <= MiniAppLinkBuilder.MaxStartAppLength);
+
+        Assert.Null(builder.BuildProductLink(new string('a', slugLength), productId));
+    }
+
+    [Fact]
+    public void StartAppBudget_Is512_AndTheProductSlugCeilingIsDerivedFromIt()
+    {
+        Assert.Equal(512, MiniAppLinkBuilder.MaxStartAppLength);
+        Assert.Equal(
+            MiniAppLinkBuilder.MaxStartAppLength - 5 - 4 - ProductShortId.Length,
+            MiniAppLinkBuilder.MaxProductLinkSlugLength);
+        Assert.Equal(481, MiniAppLinkBuilder.MaxProductLinkSlugLength);
+    }
+
+    [Fact]
+    public void ProductLink_WithATenCharacterSlug_CarriesTheRealWorld41CharacterPayload()
+    {
+        var builder = CreateBuilder();
+        var productId = Guid.NewGuid();
+
+        var link = builder.BuildProductLink("dsadasadca", productId);
+
+        Assert.NotNull(link);
+        Assert.Equal(41, StartAppLength(link));
+        Assert.Equal(
+            $"https://t.me/Tlgrm_CRM_bot/SHOP?startapp=shop_dsadasadca__p_{ProductShortId.Encode(productId)}",
+            link);
     }
 
     [Fact]
@@ -51,14 +98,18 @@ public sealed class MiniAppLinkBuilderTests
     {
         var builder = CreateBuilder();
         var productId = Guid.NewGuid();
-        var slug = new string('a', 32);
+        var slug = new string('a', 40);
 
         var link = builder.BuildProductLink(slug, productId);
 
         Assert.NotNull(link);
         const string marker = "?startapp=shop_";
         var startApp = link[(link.IndexOf(marker, StringComparison.Ordinal) + marker.Length)..];
-        Assert.True(startApp.Length <= 64);
+
+        // The marker consumes "shop_", so this slice is «slug + "__p_" + token»: 40 + 4 + 22 = 66.
+        Assert.Equal(66, startApp.Length);
+        Assert.Equal(71, startApp.Length + MiniAppLinkBuilder.ShopStartParamPrefix.Length);
+        Assert.True(startApp.Length <= MiniAppLinkBuilder.MaxStartAppLength);
 
         var token = startApp[(startApp.IndexOf("__p_", StringComparison.Ordinal) + 4)..];
         Assert.Equal(22, token.Length);
@@ -86,5 +137,13 @@ public sealed class MiniAppLinkBuilderTests
     {
         Assert.Null(CreateBuilder().BuildShopLink("ab"));
         Assert.Null(CreateBuilder().BuildShopLink(null));
+    }
+
+    private static int StartAppLength(string link)
+    {
+        const string marker = "?startapp=";
+        var index = link.IndexOf(marker, StringComparison.Ordinal);
+        Assert.True(index >= 0, $"No startapp payload in '{link}'.");
+        return link.Length - index - marker.Length;
     }
 }

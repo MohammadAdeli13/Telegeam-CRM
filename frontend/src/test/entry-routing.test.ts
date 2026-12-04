@@ -50,14 +50,16 @@ describe('Telegram entry routing (ADR-0003 §3.2)', () => {
     });
   });
 
-  it('flattens product links whose slug exceeds the 64-char budget', () => {
+  it('routes product links for every legal slug length to the product detail', () => {
     expect(parseStartParam(`shop_${'a'.repeat(33)}__p_${TOKEN_22}`)).toEqual({
-      kind: 'storefront',
+      kind: 'product',
       slug: 'a'.repeat(33),
+      productToken: TOKEN_22,
     });
     expect(parseStartParam(`shop_${'a'.repeat(40)}__p_${TOKEN_22}`)).toEqual({
-      kind: 'storefront',
+      kind: 'product',
       slug: 'a'.repeat(40),
+      productToken: TOKEN_22,
     });
   });
 
@@ -92,31 +94,30 @@ describe('browser fallback entry (ADR-0003 §3.8)', () => {
     expect(readShopSlugFromPath('/s/noor-gallery-extra-long-slug-name-here-123')).toBeNull();
   });
 
-  it('composes the product deep link from API-provided parts within the 64-char budget', () => {
+  it('composes the product deep link from API-provided parts within the 512-char startapp budget', () => {
     const link = buildProductMiniAppLink('noor-gallery', TOKEN_22);
 
     expect(link).toBe(
       `https://t.me/Tlgrm_CRM_bot/SHOP?startapp=shop_noor-gallery__p_${TOKEN_22}`,
     );
 
-    // Longest slug the backend will ever produce a product link for (ADR-0003 §3.3).
-    const slug32 = 'a'.repeat(32);
-    const startApp = startAppOf(buildProductMiniAppLink(slug32, TOKEN_22));
-    expect(startApp).toBe(`shop_${slug32}__p_${TOKEN_22}`);
-    expect(startApp.length).toBe(63);
-    expect(startApp.length).toBeLessThanOrEqual(64);
+    // The longest legal slug (40) is the worst case the backend can produce (ADR-0003 §8):
+    // 5 + 40 + 4 + 22 = 71 characters, far inside the 512-character Mini App limit.
+    const slug40 = 'a'.repeat(40);
+    const startApp = startAppOf(buildProductMiniAppLink(slug40, TOKEN_22));
+    expect(startApp).toBe(`shop_${slug40}__p_${TOKEN_22}`);
+    expect(startApp.length).toBe(71);
+    expect(startApp.length).toBeLessThanOrEqual(512);
   });
 
   /**
-   * Known defect (QA-5.9): the client-side composer applies no 64-character budget, so a shop slug
-   * longer than 32 characters produces a payload Telegram truncates. The backend correctly answers
-   * `miniAppProductUrl: null` for those slugs; `Merchant.ProductDto` does not expose that field
-   * (ADR-0003 D-T8), so the merchant UI must compose the link itself and cannot know the limit.
-   * Marked `fails` so the suite stays green while the defect is tracked; when it is fixed this test
-   * will report "expected to fail but passed" and must be flipped.
+   * ADR-0003 §8 (amendment A1): the Mini App `startapp` budget is 512 characters, so a 40-character
+   * slug yields a 71-character payload — legal and untruncated. The client composer needs no budget
+   * of its own; the backend owns the single bound (this test pins that the worst case stays sane).
    */
-  it.fails('does not compose an over-budget product payload for a 40-char slug', () => {
+  it('keeps the worst-case product payload far inside the 512-character limit', () => {
     const startApp = startAppOf(buildProductMiniAppLink('a'.repeat(40), TOKEN_22));
-    expect(startApp.length).toBeLessThanOrEqual(64);
+    expect(startApp.length).toBe(71);
+    expect(startApp.length).toBeLessThanOrEqual(512);
   });
 });

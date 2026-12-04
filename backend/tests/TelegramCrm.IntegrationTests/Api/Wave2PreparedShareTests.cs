@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using Microsoft.Extensions.Logging.Abstractions;
+using TelegramCrm.Application.Common;
 using TelegramCrm.Application.Telegram;
 using TelegramCrm.IntegrationTests.Support;
 
@@ -279,13 +280,87 @@ public sealed class Wave2PreparedShareTests : IClassFixture<CrmApiFactory>
     }
 
     [PostgresFact]
-    public async Task PreparedShare_ProductWithA33CharacterShopSlug_Is503_UnusableLinkNotAShopLink()
+    public async Task PreparedShare_ProductWithA41CharacterStartAppPayload_Is200()
     {
-        // 33 characters is a legal shop slug, but the product startapp payload would exceed Telegram's
-        // 64-character budget: MiniAppLinkBuilder.BuildProductLink returns null. That null must become
-        // 503 share_unavailable — never a prepared message carrying the shop link instead of the product.
+        // The payload from the incident: shop_dsadasadca__p_{token} — 5 + 10 + 4 + 22 = 41 characters,
+        // well inside Telegram's 512-character Mini App startapp limit. It used to be refused as
+        // "unusable" (503) because the code applied the legacy 64-character `start` cap; it must now
+        // return a prepared message whose text is the clean single-anchor share.
         using var factory = new CrmApiFactory();
-        var merchant = await MerchantTestClient.CreateAsync(factory, 99113, slug: new string('s', 33));
+        var merchant = await MerchantTestClient.CreateAsync(factory, 99113, slug: "dsadasadca");
+        const string productName = "Charm & <br>";
+        var productId = await CreateProductAsync(merchant, productName, price: 1250000m);
+        var commandsBefore = factory.PreparedMessageSender.Commands.Count;
+
+        var response = await PostShareAsync(
+            merchant.Client,
+            new { kind = "product", shopSlug = merchant.Slug, productId });
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+
+        var dto = await response.Content.ReadFromJsonAsync<PreparedShareDto>(_json);
+        Assert.Equal(factory.PreparedMessageSender.PreparedMessageId, dto!.PreparedMessageId);
+
+        var expectedUrl = new MiniAppLinkBuilder(
+                "Tlgrm_CRM_bot",
+                "SHOP",
+                NullLogger<MiniAppLinkBuilder>.Instance)
+            .BuildProductLink(merchant.Slug, productId);
+
+        Assert.NotNull(expectedUrl);
+        var startApp = expectedUrl![(expectedUrl.IndexOf('=') + 1)..];
+        Assert.Equal($"shop_dsadasadca__p_{ProductShortId.Encode(productId)}", startApp);
+        Assert.Equal(41, startApp.Length);
+
+        var command = factory.PreparedMessageSender.Commands[commandsBefore];
+        var expectedMessageText =
+            $"<a href=\"{expectedUrl}\">{WebUtility.HtmlEncode(productName)}</a>\n" +
+            $"{WebUtility.HtmlEncode("1,250,000 ریال")}";
+
+        Assert.Equal(expectedMessageText, command.MessageTextHtml);
+
+        // No raw URL line: the second line is the price only.
+        var lines = command.MessageTextHtml.Split('\n');
+        Assert.Equal(2, lines.Length);
+        Assert.DoesNotContain("https://", lines[1], StringComparison.Ordinal);
+        Assert.Equal(1, command.MessageTextHtml.Split("<a ").Length - 1);
+        Assert.Equal(1, command.MessageTextHtml.Split("</a>").Length - 1);
+    }
+
+    [PostgresFact]
+    public async Task PreparedShare_ProductWithAMaximumLengthShopSlug_Is200()
+    {
+        // The longest legal shop slug the API accepts is 40 characters (validation is ^[a-z0-9-]{3,40}$),
+        // so a 50-character slug cannot be created through POST /api/v1/merchants. At 40 the product
+        // payload is 5 + 40 + 4 + 22 = 71 characters — still far inside the 512-character budget.
+        using var factory = new CrmApiFactory();
+        var merchant = await MerchantTestClient.CreateAsync(factory, 99114, slug: new string('s', 40));
+        var productId = await CreateProductAsync(merchant, "Widget", price: 1000m);
+        var commandsBefore = factory.PreparedMessageSender.Commands.Count;
+
+        var response = await PostShareAsync(
+            merchant.Client,
+            new { kind = "product", shopSlug = merchant.Slug, productId });
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+
+        var command = factory.PreparedMessageSender.Commands[commandsBefore];
+        var payload = command.MessageTextHtml[
+            (command.MessageTextHtml.IndexOf("startapp=", StringComparison.Ordinal) + "startapp=".Length)..command.MessageTextHtml.IndexOf("\">", StringComparison.Ordinal)];
+
+        Assert.Equal(71, payload.Length);
+        Assert.StartsWith($"shop_{merchant.Slug}__p_", payload, StringComparison.Ordinal);
+        Assert.True(payload.Length <= MiniAppLinkBuilder.MaxStartAppLength);
+    }
+
+    [PostgresFact]
+    public async Task PreparedShare_ProductMiniAppLinkUnavailable_Is503_ShareUnavailable()
+    {
+        // Fail closed for products too: with an unusable link configuration the product share is 503
+        // share_unavailable and the Bot API is never called — never a prepared message carrying a
+        // shop link instead of the product link.
+        using var factory = new NoMiniAppLinkApiFactory();
+        var merchant = await MerchantTestClient.CreateAsync(factory, 99115);
         var productId = await CreateProductAsync(merchant, "Widget", price: 1000m);
         var commandsBefore = factory.PreparedMessageSender.Commands.Count;
 
@@ -295,16 +370,7 @@ public sealed class Wave2PreparedShareTests : IClassFixture<CrmApiFactory>
 
         Assert.Equal(HttpStatusCode.ServiceUnavailable, response.StatusCode);
         Assert.Equal("share_unavailable", (await ReadProblemAsync(response)).Code);
-
-        // Fail closed: the Bot API was never called, so no shop-link substitute can exist.
         Assert.Equal(commandsBefore, factory.PreparedMessageSender.Commands.Count);
-
-        // The shop link itself is still serviceable for this slug (only the product payload is too long).
-        var shopShare = await PostShareAsync(
-            merchant.Client,
-            new { kind = "shop", shopSlug = merchant.Slug });
-
-        Assert.Equal(HttpStatusCode.OK, shopShare.StatusCode);
     }
 
     [PostgresFact]

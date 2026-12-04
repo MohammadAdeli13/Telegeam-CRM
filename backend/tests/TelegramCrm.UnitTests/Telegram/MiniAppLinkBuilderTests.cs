@@ -6,13 +6,14 @@ using TelegramCrm.Application.Telegram;
 namespace TelegramCrm.UnitTests.Telegram;
 
 /// <summary>
-/// ADR-0003 §3.3 / §3.5 link composition and the 64-character <c>startapp</c> budget: the shop link
-/// always fits, the product link is produced only up to a 32-character slug, and a broken bot
-/// configuration degrades to "no link" instead of a half-built URL.
+/// ADR-0003 §3.3 / §3.5 link composition and the 512-character Mini App <c>startapp</c> budget: every
+/// legal slug (3..40) produces a shop and a product link, and a broken bot configuration degrades to
+/// "no link" instead of a half-built URL.
 /// </summary>
 /// <remarks>
 /// Complements <c>Common.MiniAppLinkBuilderTests</c> with the exact-string and boundary-length
-/// assertions the ADR fixes numerically (31 + len(slug), 45-char shop payload, 3/32/33/40 slugs).
+/// assertions: 31 + len(slug) for a product payload, 5 + len(slug) for a shop payload, and the
+/// real-world 41-character payload <c>shop_dsadasadca__p_{token}</c>.
 /// </remarks>
 public sealed partial class MiniAppLinkBuilderTests
 {
@@ -56,28 +57,75 @@ public sealed partial class MiniAppLinkBuilderTests
     }
 
     [Theory]
-    [InlineData(32, true)]
-    [InlineData(33, false)]
-    [InlineData(40, false)]
-    public void ProductLink_IsProducedOnlyWhileThePayloadFits(int slugLength, bool expected)
+    [InlineData(3)]
+    [InlineData(4)]
+    [InlineData(31)]
+    [InlineData(32)]
+    [InlineData(33)]
+    [InlineData(40)]
+    public void ProductLink_IsProducedForEveryLegalSlugLength_AndFitsTheBudget(int slugLength)
     {
         var slug = new string('b', slugLength);
         var productId = Guid.NewGuid();
 
         var link = Builder().BuildProductLink(slug, productId);
 
-        if (!expected)
-        {
-            Assert.Null(link);
-            return;
-        }
-
         Assert.NotNull(link);
         var startApp = StartAppOf(link!);
         Assert.Equal($"shop_{slug}__p_{ProductShortId.Encode(productId)}", startApp);
-        Assert.Equal(31 + slugLength, startApp.Length);
-        Assert.Equal(63, startApp.Length); // 32-char slug: 31 + 32
+        Assert.Equal(ProductPayloadLengthFor(slugLength), startApp.Length);
         Assert.True(startApp.Length <= MiniAppLinkBuilder.MaxStartAppLength);
+    }
+
+    [Fact]
+    public void StartAppBudget_IsThe512CharacterMiniAppLimit_AndTheSlugCeilingIsDerivedFromIt()
+    {
+        // 512 is the documented Mini App `startapp` limit ([A-Za-z0-9_-]); 64 belongs to the legacy
+        // `start` referral payload and is not the budget this builder composes against.
+        Assert.Equal(512, MiniAppLinkBuilder.MaxStartAppLength);
+
+        // 512 - len("shop_") - len("__p_") - 22 encoded token characters = 481.
+        Assert.Equal(
+            MiniAppLinkBuilder.MaxStartAppLength
+                - MiniAppLinkBuilder.ShopStartParamPrefix.Length
+                - MiniAppLinkBuilder.ProductStartParamSeparator.Length
+                - ProductShortId.Length,
+            MiniAppLinkBuilder.MaxProductLinkSlugLength);
+        Assert.Equal(481, MiniAppLinkBuilder.MaxProductLinkSlugLength);
+
+        // The derived ceiling is unreachable for legal slugs: the longest legal one (40) needs 71 chars.
+        Assert.True(MiniAppLinkBuilder.MaxProductLinkSlugLength > 40);
+        Assert.Equal(512, ProductPayloadLengthFor(MiniAppLinkBuilder.MaxProductLinkSlugLength));
+    }
+
+    [Fact]
+    public void ProductLink_WithATenCharacterSlug_ProducesTheObserved41CharacterPayload()
+    {
+        // The real-world payload from the incident: shop_dsadasadca__p_{token} — 5 + 10 + 4 + 22 = 41.
+        var productId = Guid.NewGuid();
+
+        var link = Builder().BuildProductLink("dsadasadca", productId);
+
+        Assert.NotNull(link);
+        var startApp = StartAppOf(link!);
+
+        Assert.Equal($"shop_dsadasadca__p_{ProductShortId.Encode(productId)}", startApp);
+        Assert.Equal(41, startApp.Length);
+        Assert.True(startApp.Length <= MiniAppLinkBuilder.MaxStartAppLength);
+    }
+
+    [Theory]
+    [InlineData(41)] // first length beyond the legal range
+    [InlineData(50)]
+    [InlineData(80)]
+    public void ProductLink_BeyondTheLegalSlugRange_IsRejectedByTheLegalityGate_NotByTheBudget(int slugLength)
+    {
+        // The budget is nowhere near: an 80-character slug would still only need a 111-character
+        // payload. These slugs are refused by IsValidSlug (3..40), which keeps the derived ceiling a
+        // purely defensive guard.
+        Assert.True(ProductPayloadLengthFor(slugLength) <= MiniAppLinkBuilder.MaxStartAppLength);
+
+        Assert.Null(Builder().BuildProductLink(new string('c', slugLength), Guid.NewGuid()));
     }
 
     [Fact]
@@ -230,6 +278,13 @@ public sealed partial class MiniAppLinkBuilderTests
             Assert.Equal(token, ProductShortId.Encode(decoded)); // canonical
         }
     }
+
+    /// <summary>Length of <c>shop_{slug}__p_{22-char token}</c>: 5 + slug + 4 + 22.</summary>
+    private static int ProductPayloadLengthFor(int slugLength) =>
+        MiniAppLinkBuilder.ShopStartParamPrefix.Length
+            + slugLength
+            + MiniAppLinkBuilder.ProductStartParamSeparator.Length
+            + ProductShortId.Length;
 
     private static string StartAppOf(string link)
     {

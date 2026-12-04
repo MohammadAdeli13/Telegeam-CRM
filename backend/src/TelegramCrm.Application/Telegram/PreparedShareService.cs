@@ -113,10 +113,11 @@ public sealed class PreparedShareService
             .ConfigureAwait(false)
             ?? throw new NotFoundException("product_not_found", "Product was not found.");
 
-        // A null link means the product link is unusable — a mis-configured bot username / Mini App short
-        // name, or a slug longer than MiniAppLinkBuilder.MaxProductLinkSlugLength. There is no fallback to a
-        // shop link: the request fails closed as 503 share_unavailable (ADR D-W2-4) and the client keeps its
-        // legacy share path.
+        // A null link means the product link is unusable — a mis-configured bot username or Mini App short
+        // name. The 512-character startapp budget cannot be exhausted by any legal shop slug (3..40), so
+        // there is no "slug too long" outcome for real input. There is no fallback to a shop link either:
+        // the request fails closed as 503 share_unavailable (ADR D-W2-4) and the client keeps its legacy
+        // share path.
         var url = _miniAppLinks.BuildProductLink(shop.Slug, product.Id)
             ?? throw Unavailable("The Mini App product link is not configured.");
 

@@ -269,24 +269,50 @@ public sealed class PreparedShareServiceTests
     }
 
     [Fact]
-    public async Task ProductShare_WithAnUnusableProductLink_Is503ShareUnavailable_NotAFallbackLink()
+    public async Task ProductShare_WithA33CharacterShopSlug_NowProducesAPreparedMessage()
     {
-        // A 33-character slug is legal (slugs are 3..40) and its shop link still fits the 64-character
-        // startapp budget, but the product payload does not — MiniAppLinkBuilder.BuildProductLink returns
-        // null, and the service must fail closed. Substituting the shop link here would silently share the
-        // wrong target (ADR D-W2-4 text is being corrected: null, not a fallback link).
+        // Regression pin for the hotfix: 33 characters is legal (slugs are 3..40) and, under the real
+        // 512-character startapp budget, the product payload (31 + 33 = 64 characters) fits. It used to
+        // be rejected as "unusable" and turned into 503; it must now reach Telegram.
         var bed = await TestBed.CreateAsync(slug: new string('s', 33));
 
-        var error = await Assert.ThrowsAsync<DomainException>(() =>
-            bed.Service.PrepareAsync(new PrepareShareRequest(
-                PreparedShareService.ProductKind,
-                bed.Slug,
-                bed.ProductId)));
+        var prepared = await bed.Service.PrepareAsync(
+            new PrepareShareRequest(PreparedShareService.ProductKind, bed.Slug, bed.ProductId));
 
-        Assert.Equal(PreparedShareService.ShareUnavailableCode, error.Code);
+        Assert.NotNull(bed.ExpectedProductUrl);
+        var command = Assert.Single(bed.Sender.Commands);
+        Assert.Equal(bed.Sender.PreparedMessageId, prepared.PreparedMessageId);
+        Assert.StartsWith($"<a href=\"{bed.ExpectedProductUrl}\">", command.MessageTextHtml, StringComparison.Ordinal);
+    }
 
-        // Nothing reached Telegram: no command with a shop link instead of the product link.
-        Assert.Empty(bed.Sender.Commands);
+    [Fact]
+    public async Task ProductShare_WithA41CharacterStartAppPayload_ProducesTheCleanAnchorMessage()
+    {
+        // The payload from the incident: shop_dsadasadca__p_{token} — 41 characters.
+        var bed = await TestBed.CreateAsync(slug: "dsadasadca", productName: "کیف چرمی", price: 1250000m);
+
+        var prepared = await bed.Service.PrepareAsync(
+            new PrepareShareRequest(PreparedShareService.ProductKind, bed.Slug, bed.ProductId));
+
+        var expectedUrl =
+            $"https://t.me/Tlgrm_CRM_bot/SHOP?startapp=shop_dsadasadca__p_{ProductShortId.Encode(bed.ProductId)}";
+        Assert.Equal(expectedUrl, bed.ExpectedProductUrl);
+
+        var payload = expectedUrl[(expectedUrl.IndexOf('=') + 1)..];
+        Assert.Equal($"shop_dsadasadca__p_{ProductShortId.Encode(bed.ProductId)}", payload);
+        Assert.Equal(41, payload.Length);
+
+        var command = Assert.Single(bed.Sender.Commands);
+        Assert.Equal(bed.Sender.PreparedMessageId, prepared.PreparedMessageId);
+
+        var expected = $"<a href=\"{expectedUrl}\">{WebUtility.HtmlEncode("کیف چرمی")}</a>\n" +
+            $"{WebUtility.HtmlEncode("1,250,000 ریال")}";
+        Assert.Equal(expected, command.MessageTextHtml);
+
+        // One anchor, and the second line is the price only — never a raw URL.
+        Assert.Equal(1, CountOccurrences(command.MessageTextHtml, "<a "));
+        Assert.Equal(1, CountOccurrences(command.MessageTextHtml, "</a>"));
+        Assert.DoesNotContain("https://", command.MessageTextHtml.Split('\n')[1], StringComparison.Ordinal);
     }
 
     [Fact]

@@ -202,6 +202,11 @@ Step 4 matters: base64url has 4 leftover encodings for the same 16 bytes (2 spar
 
 The frozen budget formula `6+slug+4+22 <= 64` resolves to `len(slug) <= 32`; literal arithmetic resolves to `len(slug) <= 33`. **Adopt the stricter bound: product deep links are only generated for `3 <= len(slug) <= 32`.** One character of headroom is kept deliberately (future parameters, and a defence against an off-by-one in a client that re-composes the string).
 
+> **Superseded by Amendment A1 (§8, 2026-12-03).** The 64-character figure belongs to the
+> legacy `start` referral payload, not to the Mini App `startapp` parameter, whose documented
+> limit is 512 characters. The bound below and `T-20` are historical; the live rule is in §8.
+
+
 **Reject/flatten behaviour (deterministic, no silent truncation)**
 
 - `MiniAppLinkBuilder.TryBuildProductLink(slug, token)` returns `null` when `len(slug) > 32`.
@@ -425,7 +430,7 @@ No `403` is introduced by this ADR. No `409` appears anywhere in the v0.2.1 surf
 | T-17 | Product read of tenant A's short id using tenant B's slug | `404 product_not_found` |
 | T-18 | `TenantSummary`/`MerchantShopDto`/`StorefrontShopDto` with bot config set | `miniAppUrl` non-null, exact format, `startapp=shop_{slug}` |
 | T-19 | Same three DTOs with bot config empty | `miniAppUrl` null, `200` (no 500, no half-built URL) |
-| T-20 | `ProductDto`/`StorefrontProductDetailDto` for a 32-char slug and a 40-char slug | `miniAppProductUrl` non-null (and ≤ 64-char `startapp`) / `null` |
+| T-20 | `ProductDto`/`StorefrontProductDetailDto` for a 32-char slug and a 40-char slug | `miniAppProductUrl` non-null (and ≤ 64-char `startapp`) / `null` — **superseded by §8 (A1)**: both are non-null and fit 512 characters |
 
 **Critical path:** open Mini App from bot button → `start_param` parsed → product detail renders by short id → add to cart → checkout, with the gate on throughout.
 
@@ -459,3 +464,44 @@ No `403` is introduced by this ADR. No `409` appears anywhere in the v0.2.1 surf
 | Q-T1 | Should `tma-redirect` be rate-limited per IP to blunt slug enumeration? | owner / `qasec` | No for v0.2.1; a slug is already public in every shared link. Revisit if logs show scanning |
 | Q-T2 | Should the merchant panel expose a QR code for the shop link? | owner | No — v0.2.5 |
 | Q-T3 | Do we need a `startapp` value for the merchant panel itself (e.g. `panel`)? | owner | No — no start param routes to `/merchant` already |
+
+---
+
+## 8. Amendment A1 — `startapp` budget corrected to 512 characters (2026-12-03)
+
+**Trigger.** A live Telegram share test produced the message via `@Tlgrm_CRM_bot` for a shop
+(`kind='shop'`) but fell back to a raw link for a product. The product payload
+`shop_dsadasadca__p_t6qXPfQRUUmFhRNO6ava4w` is 41 characters — legal, but rejected by the
+32-character slug ceiling of §3.3, so `BuildProductLink` returned `null` and
+`POST /api/v1/telegram/prepared-share` answered `503 share_unavailable`.
+
+**Correction.** Telegram documents **512 characters** (`[A-Za-z0-9_-]`) for the Mini App
+`startapp` query parameter; the 64-character cap quoted in §1/§2/§3.3 belongs to the legacy
+`start` referral payload. What this ADR fixes is the *shape* of the payload
+(`shop_{slug}` / `shop_{slug}__p_{22-char-token}`), not a 64-character ceiling.
+
+**Live rule (supersedes §3.3's bound and `T-20`'s second half):**
+
+| Item | Value |
+|---|---|
+| `MiniAppLinkBuilder.MaxStartAppLength` | `512` |
+| `MiniAppLinkBuilder.MaxProductLinkSlugLength` | `512 - 5 - 4 - 22 = 481` (derived from the constants, not hardcoded) |
+| Legal slug range | unchanged: `3..40` (`IsValidSlug`, `CK_Tenants_Slug`) |
+| Longest possible product payload | `31 + 40 = 71` characters — well inside the cap |
+| `miniAppProductUrl` | non-null for **every** legal slug; `null` only when the bot username or Mini App short name is unusable |
+| `503 share_unavailable` | still the answer when the link genuinely cannot be built (unusable configuration, Bot API failure) — never a shop-link substitute |
+
+`T-20` becomes: a 32-char and a 40-char slug both yield a non-null `miniAppProductUrl` whose
+`startapp` fits 512 characters.
+
+**Client-side entry parser aligned.** `frontend/src/shared/lib/telegram.ts` no longer flattens a
+`shop_{slug}__p_{token}` payload to the storefront above 32 slug characters
+(`PRODUCT_LINK_MAX_SLUG_LENGTH` removed). The `START_PARAM_PATTERN` slug group (`{3,40}`) remains
+the only legality bound; raising the backend ceiling in one place while the client dropped the token
+would have produced links that render as a product share but open the shop.
+
+
+**Kept from the original design.** The 22-character `Base64Url(Guid)` short id, server-side
+token encoding, the single composition point (`MiniAppLinkBuilder`), and the fail-closed
+behaviour stay exactly as decided. Only the numeric ceiling changes.
+

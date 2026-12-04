@@ -44,6 +44,15 @@
       }
     },
     {
+      "method": "POST",
+      "path": "/api/v1/telegram/prepared-share",
+      "status": 200,
+      "json": {
+        "preparedMessageId": "pm-audit-pdp-1",
+        "expiresAt": null
+      }
+    },
+    {
       "method": "GET",
       "path": "/api/v1/storefront/noor-gallery/products/33333333-3333-4333-8333-333333333333",
       "status": 200,
