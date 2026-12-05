@@ -1624,10 +1624,15 @@ export interface components {
             supportTelegram: null | string;
             supportTelegramAccounts: components["schemas"]["StorefrontSupportAccountDto"][];
             supportPhone: null | string;
+            supportPhones: string[];
             supportEmail: null | string;
+            supportEmails: string[];
             telegramChannel: null | string;
+            telegramChannels: string[];
             instagram: null | string;
+            instagrams: string[];
             website: null | string;
+            websites: string[];
             workingHours: null | string;
             shopAddress: null | string;
             shippingNote: null | string;

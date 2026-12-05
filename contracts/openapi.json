@@ -6853,10 +6853,15 @@
           "supportTelegram",
           "supportTelegramAccounts",
           "supportPhone",
+          "supportPhones",
           "supportEmail",
+          "supportEmails",
           "telegramChannel",
+          "telegramChannels",
           "instagram",
+          "instagrams",
           "website",
+          "websites",
           "workingHours",
           "shopAddress",
           "shippingNote",
@@ -6960,11 +6965,23 @@
               "string"
             ]
           },
+          "supportPhones": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
           "supportEmail": {
             "type": [
               "null",
               "string"
             ]
+          },
+          "supportEmails": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
           },
           "telegramChannel": {
             "type": [
@@ -6972,17 +6989,35 @@
               "string"
             ]
           },
+          "telegramChannels": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
           "instagram": {
             "type": [
               "null",
               "string"
             ]
           },
+          "instagrams": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
           "website": {
             "type": [
               "null",
               "string"
             ]
+          },
+          "websites": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
           },
           "workingHours": {
             "type": [

@@ -36,10 +36,12 @@ import {
 } from '@/shared/lib/telegram';
 import { Button } from '@/shared/ui/button';
 import { Card } from '@/shared/ui/card';
+import { ModalDialog } from '@/shared/ui/dialog';
 import { PaymentStatusBadge } from '@/shared/ui/payment-badge';
 import { SkeletonGroup } from '@/shared/ui/skeleton';
 import { EmptyState, ErrorState } from '@/shared/ui/state-views';
 import type { components } from '@/types/api';
+import { ReceiptReviewPanel } from './ReceiptReviewPanel';
 
 type OrderSummary = components['schemas']['OrderSummaryDto'];
 
@@ -71,6 +73,8 @@ export function MerchantDashboardPage() {
 
   const [copyState, setCopyState] = useState<'idle' | 'copied' | 'failed'>('idle');
   const [sharePending, setSharePending] = useState(false);
+  // W7-11 — the receipt under review, rendered in a dashboard-local modal.
+  const [reviewOrderId, setReviewOrderId] = useState<string | null>(null);
   const resetTimer = useRef<number | null>(null);
 
   useEffect(
@@ -267,12 +271,10 @@ export function MerchantDashboardPage() {
 
   const renderUrgentRow = (order: OrderSummary, kind: 'receipt' | 'order') => {
     const Icon = kind === 'receipt' ? FileCheck : ShoppingBag;
-    return (
-      <Link
-        key={`${kind}-${order.id}`}
-        to="/merchant/orders"
-        className="flex min-h-14 items-center gap-3 py-2.5 transition-colors hover:opacity-85"
-      >
+    const rowClass =
+      'flex min-h-14 w-full items-center gap-3 py-2.5 text-start transition-colors hover:opacity-85';
+    const rowContent = (
+      <>
         <span
           className={cn(
             'flex size-9 shrink-0 items-center justify-center rounded-control',
@@ -282,29 +284,51 @@ export function MerchantDashboardPage() {
         >
           <Icon className="size-4" />
         </span>
-        <span className="min-w-0 flex-1">
-          <span className="flex flex-wrap items-center gap-1.5">
+        <span className="min-w-0 flex-1 space-y-1">
+          {/* W7-11 — row 1 carries the code, the receipt badge and the FULL amount:
+              the amount is `whitespace-nowrap` and never `truncate`d, and the row
+              wraps instead of clipping, so «۲۰۰٬۷۰۰٬۰۰۰ تومان» stays readable. */}
+          <span className="flex flex-wrap items-center justify-between gap-2">
             <span className="tabular-nums text-sm font-semibold text-primary">
               #{formatOrderCode(order.id, order.orderNumber, lang)}
             </span>
             {kind === 'receipt' ? <PaymentStatusBadge status={order.paymentStatus} /> : null}
-          </span>
-          <span className="mt-0.5 block truncate text-caption tabular-nums text-muted-foreground [unicode-bidi:isolate]">
-            <bdi>{order.customerDisplayName ?? t('orders.guestCustomer')}</bdi>
-            <span aria-hidden="true"> · </span>
-            <bdi className="tabular-nums">
+            <bdi className="shrink-0 whitespace-nowrap tabular-nums text-sm font-bold text-foreground">
               {formatOrderMoney(order.totalAmount, order.currency, shopCurrency, lang)}
             </bdi>
-            <span aria-hidden="true"> · </span>
-            <bdi>{formatDate(order.placedAt, lang)}</bdi>
+          </span>
+          {/* Row 2 owns its own full width for the name and the date. */}
+          <span className="flex flex-wrap items-center gap-1.5 text-caption tabular-nums text-muted-foreground [unicode-bidi:isolate]">
+            <bdi>{order.customerDisplayName ?? t('orders.guestCustomer')}</bdi>
+            <span aria-hidden="true">·</span>
+            <bdi className="whitespace-nowrap">{formatDate(order.placedAt, lang)}</bdi>
           </span>
         </span>
-        <span className="text-caption shrink-0 text-primary">
-          {kind === 'receipt'
-            ? t('merchant.dashboard.urgentReceiptAction')
-            : t('merchant.dashboard.urgentOrderAction')}
+        <span className="text-caption flex shrink-0 items-center gap-1 text-primary">
+          <span className="whitespace-nowrap">
+            {kind === 'receipt'
+              ? t('merchant.dashboard.urgentReceiptAction')
+              : t('merchant.dashboard.urgentOrderAction')}
+          </span>
+          <ChevronIcon className="size-4 text-muted-foreground" aria-hidden="true" />
         </span>
-        <ChevronIcon className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+      </>
+    );
+
+    // W7-11 — a receipt row opens the review modal in place; only the other
+    // pending orders keep the one-tap route to the orders list.
+    return kind === 'receipt' ? (
+      <button
+        key={`${kind}-${order.id}`}
+        type="button"
+        className={rowClass}
+        onClick={() => setReviewOrderId(order.id)}
+      >
+        {rowContent}
+      </button>
+    ) : (
+      <Link key={`${kind}-${order.id}`} to="/merchant/orders" className={rowClass}>
+        {rowContent}
       </Link>
     );
   };
@@ -351,19 +375,7 @@ export function MerchantDashboardPage() {
         <>
           {urgentRows > 0 ? (
             <Card className="space-y-2">
-              <div className="flex items-center justify-between gap-2">
-                <h2 className="text-section-title text-foreground">{t('merchant.dashboard.urgentTitle')}</h2>
-                <Button asChild variant="outline" size="sm" className="shrink-0 gap-1">
-                  <Link to="/merchant/orders">
-                    <span>{t('merchant.dashboard.viewAllOrders')}</span>
-                    <ChevronIcon
-                      className="size-3.5 text-primary"
-                      strokeWidth={1.75}
-                      aria-hidden="true"
-                    />
-                  </Link>
-                </Button>
-              </div>
+              <h2 className="text-section-title text-foreground">{t('merchant.dashboard.urgentTitle')}</h2>
 
               <div className="divide-y divide-border">
                 {receiptOrders.length > 0 ? (
@@ -387,21 +399,9 @@ export function MerchantDashboardPage() {
           ) : null}
 
           <Card className="space-y-2">
-            <div className="flex items-center justify-between gap-2">
-              <h2 className="text-section-title text-foreground">
-                {t('merchant.dashboard.recentOrders')}
-              </h2>
-              <Button asChild variant="outline" size="sm" className="shrink-0 gap-1">
-                <Link to="/merchant/orders">
-                  <span>{t('merchant.dashboard.viewAllOrders')}</span>
-                  <ChevronIcon
-                    className="size-3.5 text-primary"
-                    strokeWidth={1.75}
-                    aria-hidden="true"
-                  />
-                </Link>
-              </Button>
-            </div>
+            <h2 className="text-section-title text-foreground">
+              {t('merchant.dashboard.recentOrders')}
+            </h2>
 
             {!recentOrdersQuery.data || recentOrdersQuery.data.items.length === 0 ? (
               <EmptyState
@@ -526,6 +526,65 @@ export function MerchantDashboardPage() {
           </p>
         ) : null}
       </Card>
+
+      {/* W7-11 — the receipt review happens here, not on a route change. */}
+      {reviewOrderId ? (
+        <ReceiptReviewModal
+          tenantKey={tenantKey}
+          orderId={reviewOrderId}
+          onClose={() => setReviewOrderId(null)}
+        />
+      ) : null}
     </div>
+  );
+}
+
+/**
+ * W7-11 — the dashboard's «بررسی فیش» surface. The detail query deliberately
+ * reuses the orders page's exact key (`['merchant', tenantKey, 'order-detail',
+ * id]`), so both surfaces read one cached order object; the shared
+ * `ReceiptReviewPanel` owns the decision mutation and the invalidation list, and
+ * its `onDecided` closes this dialog, which leaves the dashboard queries behind
+ * it marked stale (and therefore refetched).
+ */
+function ReceiptReviewModal({
+  tenantKey,
+  orderId,
+  onClose,
+}: {
+  tenantKey: string;
+  orderId: string;
+  onClose: () => void;
+}) {
+  const { t } = useTranslation();
+
+  const detailQuery = useQuery({
+    queryKey: ['merchant', tenantKey, 'order-detail', orderId],
+    queryFn: async () => {
+      const { data, error } = await apiClient.GET('/api/v1/merchant/orders/{id}', {
+        params: { path: { id: orderId } },
+      });
+      if (error || !data) {
+        throw new Error('Failed to load order detail');
+      }
+      return data;
+    },
+  });
+
+  return (
+    <ModalDialog open title={t('merchant.dashboard.urgentReceiptAction')} onClose={onClose}>
+      {detailQuery.isLoading ? (
+        <SkeletonGroup variant="row" count={3} />
+      ) : detailQuery.isError || !detailQuery.data ? (
+        <ErrorState onRetry={() => void detailQuery.refetch()} />
+      ) : (
+        <ReceiptReviewPanel
+          tenantKey={tenantKey}
+          orderId={orderId}
+          order={detailQuery.data}
+          onDecided={onClose}
+        />
+      )}
+    </ModalDialog>
   );
 }

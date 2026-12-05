@@ -7,7 +7,10 @@
  * three bundles against the DESIGN_SPEC §7 ceilings.
  *
  *   ENTRY_MAX    128,000 B   (125 kB)  — the entry chunk referenced by index.html
- *   TOTAL_JS_MAX 291,840 B   (285 kB)  — every emitted .js, entry included
+ *   TOTAL_JS_MAX 307,200 B   (300 kB)  — every emitted .js, entry included. Raised
+ *                                        from 291,840 B (285 kB) in Wave 7 with the
+ *                                        owner's explicit approval; see
+ *                                        docs/decisions/ADR-0006-total-js-ceiling-300kib.md
  *   CSS_MAX        8,704 B     (8.5 kB)  — post-cleanup ceiling (Chunk 5, C5-10)
  *
  * Usage: node scripts/check-bundle-budget.mjs [--dist <dir>]
@@ -21,7 +24,7 @@ import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
 export const ENTRY_MAX = 128000;
-export const TOTAL_JS_MAX = 291840;
+export const TOTAL_JS_MAX = 307200;
 /** DESIGN_SPEC §7 8.5 kB CSS ceiling. Chunk 5 (C5-10) flipped this from the 9,728 B
  *  migration ceiling in the commit that measured the legacy CSS deleted (8,645 B). */
 export const CSS_MAX = 8704;

@@ -44,10 +44,15 @@ const baseShop: StorefrontShop = {
   supportTelegram: 'noor_support',
   supportTelegramAccounts: [{ label: 'پشتیبانی فروش', username: 'noor_support' }],
   supportPhone: '09121234567',
+  supportPhones: [],
   supportEmail: 'support@noor.example',
+  supportEmails: [],
   telegramChannel: 'noor_gallery',
+  telegramChannels: [],
   instagram: 'noor.gallery',
+  instagrams: [],
   website: 'https://noor.example',
+  websites: [],
   workingHours: 'شنبه تا پنجشنبه، ۹ تا ۱۸',
   shopAddress: 'تهران، خیابان انقلاب، پلاک ۴۵',
   shippingNote: 'ارسال تهران ۲۴ ساعته است.',
@@ -62,10 +67,15 @@ const NO_CONTACT = {
   supportTelegram: null,
   supportTelegramAccounts: [],
   supportPhone: null,
+  supportPhones: [],
   supportEmail: null,
+  supportEmails: [],
   telegramChannel: null,
+  telegramChannels: [],
   instagram: null,
+  instagrams: [],
   website: null,
+  websites: [],
   workingHours: null,
   shopAddress: null,
 } satisfies Partial<StorefrontShop>;
@@ -308,5 +318,158 @@ describe('StorefrontAboutPage contact channels (W6-8)', () => {
     expect(screen.queryByRole('heading', { level: 2, name: 'راه‌های ارتباطی' })).toBeNull();
     // The bio alone keeps the page out of the empty state.
     expect(screen.queryByTestId('about-empty')).toBeNull();
+  });
+});
+
+describe('StorefrontAboutPage support account labels (W7-4)', () => {
+  it('renders the label inside its own button, on the CTA title row with the handle', () => {
+    renderAbout({
+      supportTelegramAccounts: [
+        { label: 'پشتیبانی فروش', username: 'noor_support' },
+        { label: 'پشتیبانی فنی', username: 'noor_tech' },
+      ],
+      supportTelegram: 'noor_support',
+    });
+
+    const first = screen.getByTestId('about-support');
+    const label = within(first).getByText('پشتیبانی فروش');
+    const handle = within(first).getByText('@noor_support');
+
+    // The label belongs to THIS button (not a paragraph below it) and shares the
+    // title row with the handle.
+    expect(first).toContainElement(label);
+    expect(label.parentElement).toContainElement(handle);
+    expect(handle).toHaveAttribute('dir', 'ltr');
+
+    // Each button is its own ≥44px target and keeps the label + handle in its name.
+    expect(first).toHaveClass('min-h-11');
+    expect(first).toHaveAccessibleName(/پشتیبانی فروش/);
+    expect(first).toHaveAccessibleName(/noor_support/);
+
+    // The second account's label is inside the second button, never the first.
+    const links = screen.getAllByRole('link', { name: /noor_tech/ });
+    expect(links).toHaveLength(1);
+    expect(within(links[0] as HTMLElement).getByText('پشتیبانی فنی')).toBeInTheDocument();
+  });
+});
+
+describe('StorefrontAboutPage multi-value channels (W7-1/W7-5)', () => {
+  it('renders every entry of every channel, each one independently actionable', () => {
+    renderAbout({
+      supportPhones: ['09121234567', '02188776655'],
+      supportEmails: ['sales@noor.example', 'support@noor.example'],
+      telegramChannels: ['noor_gallery', 'noor_offers'],
+      instagrams: ['noor.gallery', 'noor.cafe'],
+      websites: ['https://noor.example', 'https://shop.noor.example'],
+    });
+
+    // Phone — one tel: per value, Latin digits in the href.
+    expect(screen.getByRole('link', { name: /09121234567/ })).toHaveAttribute(
+      'href',
+      'tel:09121234567',
+    );
+    expect(screen.getByRole('link', { name: /02188776655/ })).toHaveAttribute(
+      'href',
+      'tel:02188776655',
+    );
+    // E-mail — one mailto: per value.
+    expect(screen.getByRole('link', { name: /sales@noor\.example/ })).toHaveAttribute(
+      'href',
+      'mailto:sales@noor.example',
+    );
+    expect(screen.getByRole('link', { name: /support@noor\.example/ })).toHaveAttribute(
+      'href',
+      'mailto:support@noor.example',
+    );
+    // Telegram channel and Instagram — one profile link per handle.
+    expect(screen.getByRole('link', { name: /@noor_gallery/ })).toHaveAttribute(
+      'href',
+      'https://t.me/noor_gallery',
+    );
+    expect(screen.getByRole('link', { name: /@noor_offers/ })).toHaveAttribute(
+      'href',
+      'https://t.me/noor_offers',
+    );
+    expect(screen.getByRole('link', { name: /@noor\.gallery/ })).toHaveAttribute(
+      'href',
+      'https://instagram.com/noor.gallery',
+    );
+    expect(screen.getByRole('link', { name: /@noor\.cafe/ })).toHaveAttribute(
+      'href',
+      'https://instagram.com/noor.cafe',
+    );
+    // Website — both absolute https URLs, in a new tab.
+    const shopSite = screen.getByRole('link', { name: /shop\.noor\.example/ });
+    expect(shopSite).toHaveAttribute('href', 'https://shop.noor.example');
+    expect(shopSite).toHaveAttribute('target', '_blank');
+  });
+
+  it('lists the values under the title, isolated LTR and never truncated', () => {
+    renderAbout({ supportPhones: ['09121234567', '02188776655'] });
+
+    const contactCard = screen.getByRole('heading', { level: 2, name: 'راه‌های ارتباطی' })
+      .parentElement as HTMLElement;
+
+    // The icon is centred with the title in one row (not floating between two lines).
+    const title = within(contactCard).getByText('تماس تلفنی');
+    const titleRow = title.parentElement as HTMLElement;
+    expect(titleRow).toHaveClass('items-center');
+    expect(titleRow.querySelector('svg')).not.toBeNull();
+    expect(title.className).toContain('text-start');
+
+    // Values render BELOW that title, one line each, as isolated LTR machine values.
+    const values = within(contactCard).getAllByText(/^(0\d+)$/);
+    expect(values).toHaveLength(2);
+    for (const value of values) {
+      expect(value.tagName).toBe('BDI');
+      expect(value).toHaveAttribute('dir', 'ltr');
+      expect(value.className).toContain('[unicode-bidi:isolate]');
+      expect(value.className).toContain('break-words');
+      expect(value.className).not.toContain('truncate');
+      expect(value.className).not.toContain('break-all');
+    }
+    expect(within(titleRow).queryByText(/^(0\d+)$/)).toBeNull();
+  });
+
+  it('never renders a stored non-https website entry', () => {
+    renderAbout({ websites: ['javascript:alert(1)', 'http://noor.example'] });
+
+    expect(screen.queryByRole('link', { name: /javascript/ })).toBeNull();
+    expect(screen.queryByRole('link', { name: /http:\/\/noor\.example/ })).toBeNull();
+  });
+});
+
+describe('StorefrontAboutPage logo frame (W7-6)', () => {
+  it('uses the emitted size-16 frame with no breakpoint variant', () => {
+    renderAbout({ logoUrl: 'https://cdn.noor.example/logo.png' });
+
+    const logo = document.querySelector('header img') as HTMLImageElement;
+    const frame = logo.parentElement as HTMLElement;
+    expect(frame).toHaveClass('size-16');
+    expect(frame).toHaveClass('rounded-control');
+    // Built at runtime on purpose: Tailwind's scanner reads source text, so writing the
+    // forbidden utility literally here would make it emit the selector this test forbids.
+    const forbiddenStep = ['size', '20'].join('-');
+    const forbiddenBreakpoint = ['sm', 'size-'].join(':');
+    expect(frame.className).not.toContain(forbiddenStep);
+    expect(frame.className).not.toContain(forbiddenBreakpoint);
+    expect(logo).toHaveClass('object-cover');
+
+    // The title block keeps its own width rules so a long name wraps, never overflows.
+    const heading = screen.getByRole('heading', { level: 1, name: 'نور گالری' });
+    expect(heading).toHaveClass('break-words');
+    expect(heading.parentElement).toHaveClass('min-w-0');
+  });
+
+  it('scales the placeholder icon inside the same frame', () => {
+    renderAbout({ logoUrl: null });
+
+    const header = screen
+      .getByRole('heading', { level: 1, name: 'نور گالری' })
+      .closest('header') as HTMLElement;
+    const frame = header.firstElementChild as HTMLElement;
+    expect(frame).toHaveClass('size-16');
+    const icon = frame.querySelector('svg') as SVGElement;
+    expect(icon.getAttribute('class')).toContain('size-8');
   });
 });

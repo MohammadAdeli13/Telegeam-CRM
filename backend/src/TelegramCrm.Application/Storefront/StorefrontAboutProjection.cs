@@ -28,6 +28,13 @@ namespace TelegramCrm.Application.Storefront;
 /// are settings, not merchant-authored labels. The legacy <c>support_telegram</c> key keeps its exact old
 /// meaning and mirrors the first account's handle, so a client built before W6-8 keeps working.
 /// </para>
+/// <para>
+/// W7-1 adds the multi-value twins of the five contact scalars (<c>support_phones</c>, <c>support_emails</c>,
+/// <c>telegram_channels</c>, <c>instagram_profiles</c>, <c>websites</c>), stored on the same key/value table as
+/// JSON string arrays. They are consumed settings too: never repeated in <c>customFields</c>. A channel's list
+/// wins when it holds at least one usable entry, a shop that only ever wrote the scalar still gets a one-item
+/// list, and the scalar field always mirrors the list's first entry so an old client keeps working.
+/// </para>
 /// </remarks>
 public static partial class StorefrontAboutProjection
 {
@@ -55,6 +62,21 @@ public static partial class StorefrontAboutProjection
     /// <summary>Setting key holding the shop's website (<c>https://</c> only).</summary>
     public const string WebsiteKey = "website";
 
+    /// <summary>Setting key holding the JSON array of support phone numbers (W7-1).</summary>
+    public const string SupportPhonesKey = "support_phones";
+
+    /// <summary>Setting key holding the JSON array of support e-mail addresses (W7-1).</summary>
+    public const string SupportEmailsKey = "support_emails";
+
+    /// <summary>Setting key holding the JSON array of Telegram channel handles (W7-1).</summary>
+    public const string TelegramChannelsKey = "telegram_channels";
+
+    /// <summary>Setting key holding the JSON array of Instagram handles (W7-1).</summary>
+    public const string InstagramProfilesKey = "instagram_profiles";
+
+    /// <summary>Setting key holding the JSON array of website URLs (W7-1).</summary>
+    public const string WebsitesKey = "websites";
+
     /// <summary>Setting key holding the shop's working hours (free text).</summary>
     public const string WorkingHoursKey = "working_hours";
 
@@ -63,6 +85,15 @@ public static partial class StorefrontAboutProjection
 
     /// <summary>Setting key holding the shipping note.</summary>
     public const string ShippingNoteKey = "shipping_note";
+
+    /// <summary>Every key this projection consumes; none of them may reach `customFields` (F-5).</summary>
+    public static readonly IReadOnlyList<string> ConsumedKeys =
+    [
+        StoreBioKey, SupportTelegramKey, SupportTelegramAccountsKey,
+        SupportPhoneKey, SupportPhonesKey, SupportEmailKey, SupportEmailsKey,
+        TelegramChannelKey, TelegramChannelsKey, InstagramKey, InstagramProfilesKey,
+        WebsiteKey, WebsitesKey, WorkingHoursKey, ShopAddressKey, ShippingNoteKey,
+    ];
 
     /// <summary>Maximum number of custom fields exposed on the public shop payload.</summary>
     public const int MaxCustomFields = 20;
@@ -90,6 +121,16 @@ public static partial class StorefrontAboutProjection
 
     /// <summary>Maximum length of the exposed website URL.</summary>
     public const int MaxWebsiteLength = 300;
+
+    /// <summary>Maximum number of values accepted per multi-value contact channel (W7-1).</summary>
+    public const int MaxContactListItems = 5;
+
+    /// <summary>
+    /// Maximum length of one Telegram channel handle. The accepted handle grammar
+    /// (<see cref="SupportHandleRegex"/>) already caps it at 32 characters; the constant exists so the write-side
+    /// validator and the projection reject an over-long entry on the same rule.
+    /// </summary>
+    public const int MaxTelegramChannelLength = 32;
 
     /// <summary>Maximum length of the exposed working-hours text.</summary>
     public const int MaxWorkingHoursLength = 200;
@@ -123,6 +164,11 @@ public static partial class StorefrontAboutProjection
         string? telegramChannel = null;
         string? instagram = null;
         string? website = null;
+        string? supportPhonesJson = null;
+        string? supportEmailsJson = null;
+        string? telegramChannelsJson = null;
+        string? instagramProfilesJson = null;
+        string? websitesJson = null;
         string? workingHours = null;
         string? shopAddress = null;
         string? shippingNote = null;
@@ -152,17 +198,32 @@ public static partial class StorefrontAboutProjection
                 case SupportPhoneKey:
                     supportPhone ??= NullIfEmpty(Truncate(display, MaxSupportPhoneLength));
                     continue;
+                case SupportPhonesKey:
+                    supportPhonesJson ??= display;
+                    continue;
                 case SupportEmailKey:
                     supportEmail ??= NullIfEmpty(Truncate(display, MaxSupportEmailLength));
+                    continue;
+                case SupportEmailsKey:
+                    supportEmailsJson ??= display;
                     continue;
                 case TelegramChannelKey:
                     telegramChannel ??= NormalizeAccountHandle(display);
                     continue;
+                case TelegramChannelsKey:
+                    telegramChannelsJson ??= display;
+                    continue;
                 case InstagramKey:
                     instagram ??= NullIfEmpty(Truncate(display, MaxInstagramLength));
                     continue;
+                case InstagramProfilesKey:
+                    instagramProfilesJson ??= display;
+                    continue;
                 case WebsiteKey:
                     website ??= NormalizeWebsite(display);
+                    continue;
+                case WebsitesKey:
+                    websitesJson ??= display;
                     continue;
                 case WorkingHoursKey:
                     workingHours ??= NullIfEmpty(Truncate(display, MaxWorkingHoursLength));
@@ -184,6 +245,26 @@ public static partial class StorefrontAboutProjection
 
             customFields.TryAdd(key, Truncate(display, MaxCustomFieldValueLength));
         }
+
+        // W7-1: one list per contact channel. The list is authoritative when it holds a usable entry,
+        // otherwise the already-projected legacy scalar becomes the one-item list, and the scalar field is
+        // re-pointed at item 1 so both shapes always agree.
+        var supportPhones = ResolveContactChannel(supportPhonesJson, supportPhone, StorefrontContactChannel.Phone);
+        supportPhone = supportPhones.Count > 0 ? supportPhones[0] : null;
+
+        var supportEmails = ResolveContactChannel(supportEmailsJson, supportEmail, StorefrontContactChannel.Email);
+        supportEmail = supportEmails.Count > 0 ? supportEmails[0] : null;
+
+        var telegramChannels = ResolveContactChannel(
+            telegramChannelsJson, telegramChannel, StorefrontContactChannel.TelegramChannel);
+        telegramChannel = telegramChannels.Count > 0 ? telegramChannels[0] : null;
+
+        var instagramProfiles = ResolveContactChannel(
+            instagramProfilesJson, instagram, StorefrontContactChannel.Instagram);
+        instagram = instagramProfiles.Count > 0 ? instagramProfiles[0] : null;
+
+        var websites = ResolveContactChannel(websitesJson, website, StorefrontContactChannel.Website);
+        website = websites.Count > 0 ? websites[0] : null;
 
         var legacyHandle = NormalizeSupportTelegram(legacySupportTelegram);
         IReadOnlyList<StorefrontSupportAccountDto> accounts = ParseSupportAccounts(supportAccountsJson);
@@ -210,10 +291,15 @@ public static partial class StorefrontAboutProjection
             supportTelegram,
             accounts,
             supportPhone,
+            supportPhones,
             supportEmail,
+            supportEmails,
             telegramChannel,
+            telegramChannels,
             instagram,
+            instagramProfiles,
             website,
+            websites,
             workingHours,
             shopAddress,
             shippingNote,
@@ -255,6 +341,81 @@ public static partial class StorefrontAboutProjection
         }
 
         return ReadAccounts(document.RootElement);
+    }
+
+    /// <summary>
+    /// Reads a W7-1 multi-value contact setting (<c>support_phones</c>, <c>support_emails</c>,
+    /// <c>telegram_channels</c>, <c>instagram_profiles</c>, <c>websites</c>) as a JSON array of strings.
+    /// </summary>
+    /// <remarks>
+    /// Defensive in the same way <see cref="ParseSupportAccounts"/> is: bad JSON, a non-array document, a
+    /// non-string entry and an entry that cannot be published are dropped rather than surfaced, duplicates are
+    /// not repeated, and the result never exceeds <see cref="MaxContactListItems"/>. A value stored as a JSON
+    /// string wrapping the array is unwrapped once, mirroring the merchant panel's <c>jsonb</c> writes.
+    /// </remarks>
+    /// <param name="raw">The stored setting value (raw or JSON-string-wrapped array document).</param>
+    /// <param name="channel">Which contact channel the entries belong to; drives the per-entry rules.</param>
+    public static IReadOnlyList<string> ParseContactList(string? raw, StorefrontContactChannel channel)
+    {
+        if (string.IsNullOrWhiteSpace(raw))
+        {
+            return [];
+        }
+
+        using var document = TryParseJson(raw);
+        if (document is null)
+        {
+            return [];
+        }
+
+        if (document.RootElement.ValueKind == JsonValueKind.String)
+        {
+            var inner = document.RootElement.GetString();
+            if (string.IsNullOrWhiteSpace(inner))
+            {
+                return [];
+            }
+
+            using var innerDocument = TryParseJson(inner);
+            return innerDocument is null ? [] : ReadContactEntries(innerDocument.RootElement, channel);
+        }
+
+        return ReadContactEntries(document.RootElement, channel);
+    }
+
+    /// <summary>
+    /// Normalises one entry of a multi-value contact channel exactly the way the public payload renders it, or
+    /// returns <c>null</c> when the entry must not be published: a blank, an invalid Telegram handle, a website
+    /// that is not an absolute <c>https:</c> URL, an e-mail without <c>@</c>, or an over-long value.
+    /// </summary>
+    /// <remarks>
+    /// An over-long entry is dropped rather than truncated — unlike the legacy scalar fields, whose truncation
+    /// predates W7-1 — because half a phone number or half an e-mail is not the value the merchant wrote. The
+    /// write-side validator rejects it with <c>400</c>, so this only tolerates a hand-edited row.
+    /// </remarks>
+    public static string? NormalizeContactEntry(string? raw, StorefrontContactChannel channel)
+    {
+        if (string.IsNullOrWhiteSpace(raw))
+        {
+            return null;
+        }
+
+        var value = raw.Trim();
+
+        return channel switch
+        {
+            StorefrontContactChannel.Phone =>
+                value.Length <= MaxSupportPhoneLength ? value : null,
+            StorefrontContactChannel.Email =>
+                value.Length <= MaxSupportEmailLength && value.Contains('@') ? value : null,
+            StorefrontContactChannel.TelegramChannel =>
+                NormalizeAccountHandle(value) is { Length: <= MaxTelegramChannelLength } handle ? handle : null,
+            StorefrontContactChannel.Instagram =>
+                value.Length <= MaxInstagramLength ? value : null,
+            StorefrontContactChannel.Website =>
+                value.Length <= MaxWebsiteLength ? NormalizeWebsite(value) : null,
+            _ => null,
+        };
     }
 
     /// <summary>
@@ -377,6 +538,63 @@ public static partial class StorefrontAboutProjection
         return accounts;
     }
 
+    private static List<string> ReadContactEntries(JsonElement root, StorefrontContactChannel channel)
+    {
+        if (root.ValueKind != JsonValueKind.Array)
+        {
+            return [];
+        }
+
+        var entries = new List<string>(MaxContactListItems);
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        foreach (var entry in root.EnumerateArray())
+        {
+            if (entries.Count >= MaxContactListItems)
+            {
+                break;
+            }
+
+            var value = entry.ValueKind == JsonValueKind.String
+                ? NormalizeContactEntry(entry.GetString(), channel)
+                : null;
+
+            if (value is null || !seen.Add(value))
+            {
+                continue;
+            }
+
+            entries.Add(value);
+        }
+
+        return entries;
+    }
+
+    /// <summary>
+    /// Resolves one contact channel of W7-1: the list wins when it holds at least one usable entry, otherwise
+    /// the already-projected legacy scalar becomes a one-item list. Returns an empty list when neither shape
+    /// holds a publishable value, so the projection never invents an entry.
+    /// </summary>
+    /// <remarks>
+    /// The scalar is not re-normalised here: the projection already applied the channel's scalar rules (handle
+    /// validation, the <c>https:</c> prefix, and the legacy truncation), and re-checking a truncated value —
+    /// an e-mail cut at 254 characters may no longer contain its <c>@</c> — would silently drop a value that
+    /// existing clients still read.
+    /// </remarks>
+    private static IReadOnlyList<string> ResolveContactChannel(
+        string? rawList,
+        string? scalar,
+        StorefrontContactChannel channel)
+    {
+        var entries = ParseContactList(rawList, channel);
+        if (entries.Count > 0)
+        {
+            return entries;
+        }
+
+        return scalar is null ? [] : [scalar];
+    }
+
     private static JsonDocument? TryParseJson(string text)
     {
         try
@@ -455,16 +673,43 @@ public static partial class StorefrontAboutProjection
     private static partial Regex CustomFieldKeyRegex();
 }
 
+/// <summary>
+/// The five multi-value contact channels of W7-1. Each channel has a legacy scalar setting key and a JSON
+/// string-array setting key; the channel kind decides how an entry is validated and rendered.
+/// </summary>
+public enum StorefrontContactChannel
+{
+    /// <summary>Support phone number — free text, capped at <see cref="StorefrontAboutProjection.MaxSupportPhoneLength"/>.</summary>
+    Phone,
+
+    /// <summary>Support e-mail address — must contain <c>@</c>.</summary>
+    Email,
+
+    /// <summary>Telegram channel handle — normalised through <see cref="StorefrontAboutProjection.NormalizeAccountHandle"/>.</summary>
+    TelegramChannel,
+
+    /// <summary>Instagram profile — free text, capped at <see cref="StorefrontAboutProjection.MaxInstagramLength"/>.</summary>
+    Instagram,
+
+    /// <summary>Website URL — absolute <c>https:</c> only.</summary>
+    Website,
+}
+
 /// <summary>Projected «About &amp; Support» content of one shop, ready to append to <see cref="StorefrontShopDto"/>.</summary>
 public sealed record StorefrontAboutContent(
     string? StoreBio,
     string? SupportTelegram,
     IReadOnlyList<StorefrontSupportAccountDto> SupportTelegramAccounts,
     string? SupportPhone,
+    IReadOnlyList<string> SupportPhones,
     string? SupportEmail,
+    IReadOnlyList<string> SupportEmails,
     string? TelegramChannel,
+    IReadOnlyList<string> TelegramChannels,
     string? Instagram,
+    IReadOnlyList<string> Instagrams,
     string? Website,
+    IReadOnlyList<string> Websites,
     string? WorkingHours,
     string? ShopAddress,
     string? ShippingNote,

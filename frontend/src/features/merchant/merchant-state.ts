@@ -1,4 +1,30 @@
+import type { QueryClient } from '@tanstack/react-query';
 import type { OrderStatusValue } from '@/shared/ui/status-badge';
+
+/**
+ * Every tenant-scoped cache slice an order mutation invalidates. One declaration for
+ * both surfaces (the orders page and the dashboard receipt modal), so the two lists
+ * can never drift apart.
+ */
+export function invalidateOrderCaches(
+  queryClient: QueryClient,
+  tenantKey: string,
+  orderId: string,
+): void {
+  for (const slice of ['order-detail', 'order-history']) {
+    void queryClient.invalidateQueries({ queryKey: ['merchant', tenantKey, slice, orderId] });
+  }
+  for (const slice of [
+    'orders',
+    'order-count',
+    'order-total',
+    'kpi-pending-orders',
+    'recent-orders',
+    'products',
+  ]) {
+    void queryClient.invalidateQueries({ queryKey: ['merchant', tenantKey, slice] });
+  }
+}
 
 const ALLOWED_TRANSITIONS: Record<OrderStatusValue, readonly OrderStatusValue[]> = {
   Pending: ['Confirmed', 'Cancelled'],

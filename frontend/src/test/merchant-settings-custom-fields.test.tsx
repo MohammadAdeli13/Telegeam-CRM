@@ -147,6 +147,21 @@ function pick<T>(items: T[], index: number): T {
   return item;
 }
 
+/**
+ * W7-2 — every settings section is a collapsed native `<details>`, so a test that types
+ * into a field must open its section first (a closed section also hides its content from
+ * `toBeVisible`). Clicking the summary is what a user does, so jsdom's own toggle runs.
+ */
+async function openSection(user: ReturnType<typeof userEvent.setup>, id: string) {
+  const summary = await screen.findByTestId(`settings-section-${id}`);
+  const details = summary.closest('details') as HTMLDetailsElement;
+  if (!details.open) {
+    await user.click(summary);
+  }
+  expect(details.open).toBe(true);
+  return details;
+}
+
 afterEach(() => {
   clearSession();
 });
@@ -157,6 +172,7 @@ async function addCustomRow(
   key: string,
   value: string,
 ) {
+  await openSection(user, 'details');
   await user.click(await screen.findByRole('button', { name: 'Advanced custom settings' }));
   await user.click(screen.getByRole('button', { name: 'Add custom field' }));
   await user.type(screen.getByLabelText('Field name'), key);
@@ -167,6 +183,7 @@ describe('merchant settings — custom field keys (W4-6)', () => {
   it('normalizes the key before saving so the storefront can publish it', async () => {
     const user = userEvent.setup();
     renderSettings();
+    await openSection(user, 'details');
 
     await addCustomRow(user, 'Gift_wrap ', 'https://instagram.com/noor');
     await user.click(screen.getByRole('button', { name: 'Save' }));
@@ -183,6 +200,7 @@ describe('merchant settings — custom field keys (W4-6)', () => {
   it('refuses a reserved key instead of storing a field the storefront drops', async () => {
     const user = userEvent.setup();
     renderSettings();
+    await openSection(user, 'details');
 
     await addCustomRow(user, 'Internal_Notes', 'private');
     await user.click(screen.getByRole('button', { name: 'Save' }));
@@ -196,6 +214,7 @@ describe('merchant settings — custom field keys (W4-6)', () => {
   });
 
   it('flags a method that ships without an address with the instant badge', async () => {
+    const user = userEvent.setup();
     mockRoutes['/api/v1/merchant/shipping-methods'] = [
       {
         id: '00000000-0000-4000-8000-000000000301',
@@ -213,6 +232,7 @@ describe('merchant settings — custom field keys (W4-6)', () => {
       },
     ];
     renderSettings();
+    await openSection(user, 'shipping');
 
     expect(await screen.findByText('Digital delivery')).toBeVisible();
     expect(screen.getByText('Instant')).toBeVisible();
@@ -238,6 +258,7 @@ describe('merchant settings — support accounts & contact channels (W6-8)', () 
     ];
     const user = userEvent.setup();
     renderSettings();
+    await openSection(user, 'details');
 
     const handles = await screen.findAllByLabelText('Telegram handle');
     expect(handles).toHaveLength(2);
@@ -285,6 +306,7 @@ describe('merchant settings — support accounts & contact channels (W6-8)', () 
     mockRoutes['/api/v1/merchant/settings'] = [setting('support_telegram', '@legacy_shop')];
     const user = userEvent.setup();
     renderSettings();
+    await openSection(user, 'details');
 
     const handles = await screen.findAllByLabelText('Telegram handle');
     expect(handles).toHaveLength(1);
@@ -305,6 +327,7 @@ describe('merchant settings — support accounts & contact channels (W6-8)', () 
   it('adds rows up to five, then disables the button and shows the cap hint', async () => {
     const user = userEvent.setup();
     renderSettings();
+    await openSection(user, 'details');
 
     expect(await screen.findAllByLabelText('Telegram handle')).toHaveLength(1);
     const add = screen.getByRole('button', { name: 'Add support account' });
@@ -326,6 +349,7 @@ describe('merchant settings — support accounts & contact channels (W6-8)', () 
     ];
     const user = userEvent.setup();
     renderSettings();
+    await openSection(user, 'details');
 
     expect(await screen.findAllByLabelText('Telegram handle')).toHaveLength(2);
     await user.click(screen.getByRole('button', { name: 'Remove support account 1' }));
@@ -344,6 +368,7 @@ describe('merchant settings — support accounts & contact channels (W6-8)', () 
   it('refuses an invalid handle, phone, email and non-https website before the PUT', async () => {
     const user = userEvent.setup();
     renderSettings();
+    await openSection(user, 'details');
 
     const handle = pick(await screen.findAllByLabelText('Telegram handle'), 0);
     await user.type(handle, 'ab');
@@ -371,6 +396,7 @@ describe('merchant settings — support accounts & contact channels (W6-8)', () 
     ];
     const user = userEvent.setup();
     renderSettings();
+    await openSection(user, 'details');
 
     expect(await screen.findByLabelText('Support phone')).toHaveValue('+989121234567');
     await user.click(screen.getByRole('button', { name: 'Advanced custom settings' }));
@@ -383,6 +409,7 @@ describe('merchant settings — support accounts & contact channels (W6-8)', () 
   it('refuses a structured key typed into the custom-fields accordion', async () => {
     const user = userEvent.setup();
     renderSettings();
+    await openSection(user, 'details');
 
     await addCustomRow(user, 'Website ', 'https://noor.example');
     await user.click(screen.getByRole('button', { name: 'Save' }));

@@ -1,0 +1,236 @@
+import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { AlertTriangle, CheckCircle2, CreditCard, XCircle, ZoomIn } from 'lucide-react';
+import { useState } from 'react';
+import { useTranslation } from 'react-i18next';
+import { invalidateOrderCaches } from '@/features/merchant/merchant-state';
+import { apiClient, problemMessage } from '@/shared/api/client';
+import { formatDateTime, formatMoney, formatOrderCode } from '@/shared/lib/format';
+import { normalizeLanguage } from '@/shared/lib/i18n';
+import { triggerHaptic } from '@/shared/lib/telegram';
+import { Button } from '@/shared/ui/button';
+import { Input } from '@/shared/ui/input';
+import { Label } from '@/shared/ui/label';
+import { LightboxImage } from '@/shared/ui/lightbox-image';
+import { PaymentStatusBadge } from '@/shared/ui/payment-badge';
+import type { components } from '@/types/api';
+
+type OrderDetail = components['schemas']['OrderDetailDto'];
+
+/**
+ * W7-9 / W7-11 — the card-to-card receipt review block, one component for both
+ * surfaces: the orders-page detail region and the dashboard «بررسی فیش» modal.
+ *
+ * It owns the whole review: the bank-verification banner (order number and
+ * amount as two identical start-aligned label/value columns — the `#code` is an
+ * isolated `<bdi dir="ltr">` run, never a `dir`-flipped block that jumps to the
+ * opposite edge), the payment header with its status badge, the receipt
+ * thumbnail that opens the lightbox, the stored rejection reason, and the
+ * approve / reject-with-reason buttons behind one
+ * `POST /merchant/orders/{id}/payment-decision` mutation. A successful decision
+ * invalidates every order-derived slice and calls `onDecided` so the caller can
+ * close its own surface (the dashboard modal).
+ *
+ * A non-card-to-card order renders nothing: the caller keeps its own layout.
+ */
+export function ReceiptReviewPanel({
+  tenantKey,
+  orderId,
+  order,
+  onDecided,
+}: {
+  tenantKey: string;
+  orderId: string;
+  order: OrderDetail;
+  onDecided?: () => void;
+}) {
+  const { t, i18n } = useTranslation();
+  const queryClient = useQueryClient();
+  const lang = normalizeLanguage(i18n.language);
+
+  const [rejectReason, setRejectReason] = useState('');
+  const [paymentError, setPaymentError] = useState<string | null>(null);
+  const [receiptOpen, setReceiptOpen] = useState(false);
+
+  const paymentDecisionMutation = useMutation({
+    mutationFn: async (approve: boolean) => {
+      const { data, error } = await apiClient.POST(
+        '/api/v1/merchant/orders/{id}/payment-decision',
+        {
+          params: { path: { id: orderId } },
+          body: {
+            approve,
+            reason: approve ? null : rejectReason.trim() || null,
+          },
+        },
+      );
+      if (error || !data) {
+        throw error ?? new Error('Payment decision failed');
+      }
+      return data;
+    },
+    onSuccess: () => {
+      triggerHaptic('success');
+      setRejectReason('');
+      setPaymentError(null);
+      invalidateOrderCaches(queryClient, tenantKey, orderId);
+      onDecided?.();
+    },
+    onError: (err) => {
+      triggerHaptic('error');
+      setPaymentError(problemMessage(err, t));
+    },
+  });
+
+  if (order.paymentMethod !== 'CardToCard') {
+    return null;
+  }
+
+  // Receipt that the merchant still has to check against the bank.
+  const awaitingBankReview = order.paymentStatus === 'ReceiptSubmitted';
+  const receiptImages = order.receiptUrl
+    ? [{ src: order.receiptUrl, alt: t('orders.receiptImageAlt') }]
+    : [];
+
+  return (
+    <div className="space-y-3">
+      {/* Bank-verification banner: the merchant must match this amount in the bank. */}
+      {awaitingBankReview ? (
+        <div
+          role="status"
+          className="space-y-2 rounded-control border border-warning-foreground/40 bg-warning-soft p-3 text-warning-foreground"
+        >
+          <div className="flex items-start gap-2">
+            <AlertTriangle className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+            <p className="text-caption font-semibold">{t('orders.fakeReceiptWarning')}</p>
+          </div>
+          {/* W6-5 + W7-9 — two balanced columns plus one full-width timestamp: each
+              label/value pair is one start-aligned block, so no value escapes to the
+              opposite edge in either direction. */}
+          <dl className="grid grid-cols-2 gap-2 text-xs">
+            <div className="min-w-0 space-y-0.5">
+              <dt className="whitespace-nowrap">{t('orders.bankVerificationAmountLabel')}</dt>
+              <dd className="text-sm font-bold text-foreground">
+                <bdi className="tabular-nums">
+                  {formatMoney(order.totalAmount, order.currency, lang)}
+                </bdi>
+              </dd>
+            </div>
+            <div className="min-w-0 space-y-0.5">
+              <dt className="whitespace-nowrap">{t('orders.bankVerificationOrderRefLabel')}</dt>
+              <dd className="text-sm font-bold text-foreground">
+                <bdi dir="ltr" className="tabular-nums">
+                  #{formatOrderCode(order.id, order.orderNumber, lang)}
+                </bdi>
+              </dd>
+            </div>
+            {order.receiptSubmittedAt ? (
+              <div className="col-span-2 min-w-0 space-y-0.5">
+                <dt className="whitespace-nowrap">{t('orders.receiptSubmittedAtLabel')}</dt>
+                <dd className="tabular-nums whitespace-nowrap font-semibold text-foreground">
+                  {formatDateTime(order.receiptSubmittedAt, lang)}
+                </dd>
+              </div>
+            ) : null}
+          </dl>
+        </div>
+      ) : null}
+
+      {/* Card-to-Card receipt review: the thumbnail opens the full-screen lightbox. */}
+      <div className="space-y-3 rounded-control border border-primary/30 bg-background p-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <CreditCard className="size-4 text-primary" aria-hidden="true" />
+            <h3 className="text-sm font-semibold text-foreground">
+              {t('orders.paymentTitle')} ({t('orders.paymentMethods.CardToCard')})
+            </h3>
+          </div>
+          <PaymentStatusBadge status={order.paymentStatus} />
+        </div>
+
+        {order.receiptUrl ? (
+          <div className="space-y-2">
+            <button
+              type="button"
+              onClick={() => {
+                triggerHaptic('selection');
+                setReceiptOpen(true);
+              }}
+              aria-label={t('orders.zoomReceipt')}
+              className="block min-h-11 w-full cursor-pointer overflow-hidden rounded-control border border-input bg-muted"
+            >
+              <img
+                src={order.receiptUrl}
+                alt={t('orders.receiptImageAlt')}
+                className="max-h-64 w-full object-contain"
+              />
+            </button>
+            <p className="text-caption flex items-center gap-1.5 text-muted-foreground">
+              <ZoomIn className="size-3.5 shrink-0" aria-hidden="true" />
+              <span>{t('orders.tapToZoomReceipt')}</span>
+            </p>
+          </div>
+        ) : null}
+
+        {order.paymentStatus === 'Rejected' && order.paymentRejectionReason ? (
+          <p className="rounded-control border border-destructive/40 bg-destructive/10 px-3 py-2 text-xs text-destructive">
+            <strong>{t('orders.rejectionReasonTitle')}:</strong> {order.paymentRejectionReason}
+          </p>
+        ) : null}
+
+        {order.status === 'Pending' && order.paymentStatus === 'ReceiptSubmitted' ? (
+          <div className="space-y-3 border-t border-border pt-3">
+            <div className="space-y-1">
+              <Label htmlFor="payment-reject-reason">{t('orders.rejectReasonLabel')}</Label>
+              <Input
+                id="payment-reject-reason"
+                maxLength={500}
+                value={rejectReason}
+                onChange={(e) => setRejectReason(e.target.value)}
+                placeholder={t('orders.rejectReasonPlaceholder')}
+              />
+            </div>
+
+            {paymentError ? (
+              <p role="status" className="text-xs text-destructive">
+                {paymentError}
+              </p>
+            ) : null}
+
+            <div className="grid grid-cols-2 gap-2">
+              <Button
+                type="button"
+                size="sm"
+                disabled={paymentDecisionMutation.isPending}
+                onClick={() => paymentDecisionMutation.mutate(true)}
+              >
+                <CheckCircle2 className="size-4" aria-hidden="true" />
+                <span>
+                  {paymentDecisionMutation.isPending
+                    ? t('orders.paymentDecisionBusy')
+                    : t('orders.approvePayment')}
+                </span>
+              </Button>
+              <Button
+                type="button"
+                variant="destructive"
+                size="sm"
+                disabled={paymentDecisionMutation.isPending}
+                onClick={() => paymentDecisionMutation.mutate(false)}
+              >
+                <XCircle className="size-4" aria-hidden="true" />
+                <span>{t('orders.rejectPayment')}</span>
+              </Button>
+            </div>
+          </div>
+        ) : null}
+      </div>
+
+      <LightboxImage
+        open={receiptOpen}
+        onClose={() => setReceiptOpen(false)}
+        images={receiptImages}
+        title={t('orders.receiptImageAlt')}
+      />
+    </div>
+  );
+}

@@ -114,7 +114,19 @@ function renderSettings() {
   );
 }
 
+/** W7-2 — the settings sections are collapsed `<details>`; open the currency one first. */
+async function openCurrencySection(user: ReturnType<typeof userEvent.setup>) {
+  const summary = await screen.findByTestId('settings-section-currency');
+  const details = summary.closest('details') as HTMLDetailsElement;
+  if (!details.open) {
+    await user.click(summary);
+  }
+  expect(details.open).toBe(true);
+  return details;
+}
+
 async function openCurrencySheet(user: ReturnType<typeof userEvent.setup>) {
+  await openCurrencySection(user);
   const trigger = await screen.findByRole('button', { name: 'Change currency' });
   await user.click(trigger);
   return screen.getByRole('dialog', { name: 'Change shop currency' });
@@ -142,6 +154,7 @@ describe('currency change as a BottomSheet (UX-01)', () => {
   it('opens from the settings CTA as a labelled modal dialog', async () => {
     const user = userEvent.setup();
     renderSettings();
+    await openCurrencySection(user);
 
     const trigger = await screen.findByRole('button', { name: 'Change currency' });
     expect(trigger).toHaveAttribute('aria-haspopup', 'dialog');
@@ -241,6 +254,7 @@ describe('currency change as a BottomSheet (UX-01)', () => {
     renderSettings();
 
     // Closed: the wizard is not mounted anywhere on the page.
+    await openCurrencySection(user);
     await screen.findByRole('button', { name: 'Change currency' });
     expect(screen.queryByLabelText('New currency')).toBeNull();
     expect(screen.queryByRole('button', { name: 'Close' })).toBeNull();
