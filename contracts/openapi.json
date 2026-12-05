@@ -2158,6 +2158,53 @@
         ]
       }
     },
+    "/api/v1/merchant/customers/{id}/refresh-telegram": {
+      "post": {
+        "tags": [
+          "Merchant.Customers"
+        ],
+        "summary": "Read the customer's Telegram handle from the Bot API on demand (5-minute cooldown).",
+        "operationId": "Merchant_Customers_RefreshTelegram",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CustomerTelegramRefreshDto"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "Bearer": [ ]
+          }
+        ]
+      }
+    },
     "/api/v1/merchant/customers/{id}/tags": {
       "post": {
         "tags": [
@@ -2525,6 +2572,20 @@
             "schema": {
               "type": "string",
               "format": "uuid"
+            }
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "paymentStatus",
+            "in": "query",
+            "schema": {
+              "type": "string"
             }
           }
         ],
@@ -5088,6 +5149,25 @@
         },
         "description": "One order in a customer's order history."
       },
+      "CustomerTelegramRefreshDto": {
+        "required": [
+          "telegramUsername",
+          "synced"
+        ],
+        "type": "object",
+        "properties": {
+          "telegramUsername": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "synced": {
+            "type": "boolean"
+          }
+        },
+        "description": "Response body of `POST /merchant/customers/{id}/refresh-telegram` (W6-3): the handle the shop holds now,\nplus whether a live Bot API `getChat` read succeeded during this call. `telegramUsername` is always\nthe database value; `synced` is false on cooldown, timeout, chat-not-found and an unconfigured token."
+      },
       "HealthResponse": {
         "required": [
           "status",
@@ -6771,6 +6851,14 @@
           "miniAppUrl",
           "storeBio",
           "supportTelegram",
+          "supportTelegramAccounts",
+          "supportPhone",
+          "supportEmail",
+          "telegramChannel",
+          "instagram",
+          "website",
+          "workingHours",
+          "shopAddress",
           "shippingNote",
           "customFields"
         ],
@@ -6860,6 +6948,54 @@
               "string"
             ]
           },
+          "supportTelegramAccounts": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/StorefrontSupportAccountDto"
+            }
+          },
+          "supportPhone": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "supportEmail": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "telegramChannel": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "instagram": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "website": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "workingHours": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "shopAddress": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
           "shippingNote": {
             "type": [
               "null",
@@ -6874,6 +7010,25 @@
           }
         },
         "description": "Public shop metadata returned by `GET /storefront/{shopSlug}`."
+      },
+      "StorefrontSupportAccountDto": {
+        "required": [
+          "label",
+          "username"
+        ],
+        "type": "object",
+        "properties": {
+          "label": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "username": {
+            "type": "string"
+          }
+        },
+        "description": "One support Telegram account of the shop (W6-8): a validated, normalised bare handle plus the merchant's\noptional role text («پشتیبانی فنی»), which is `null` when unset."
       },
       "SwitchTenantRequest": {
         "required": [

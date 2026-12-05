@@ -193,7 +193,12 @@
       "validationName": "Name must be at least 2 characters.",
       "validationPrice": "Price must be a valid non-negative number.",
       "validationStock": "Stock must be a valid non-negative integer.",
-      "validationDelta": "Stock adjustment must be a non-zero integer."
+      "validationDelta": "Stock adjustment must be a non-zero integer.",
+      "editAction": "Edit",
+      "stockAction": "Stock",
+      "shareAction": "Share",
+      "moreActions": "More",
+      "manageImagesAction": "Manage images"
     },
     "customers": {
       "title": "Customers & Tags",
@@ -236,7 +241,8 @@
       "chatByPhone": "Chat by phone number",
       "copyTelegramId": "Copy Telegram ID",
       "copyUsername": "Copy username",
-      "copyTelegramIdHint": "If Telegram didn't open the chat by ID, the customer's privacy settings have blocked it."
+      "copyTelegramIdHint": "If Telegram didn't open the chat by ID, the customer's privacy settings have blocked it.",
+      "refreshingTelegram": "Refreshing Telegram handle…"
     },
     "shipping": {
       "sectionTitle": "Shipping methods & rates",
@@ -258,7 +264,7 @@
       "validationFreeAbove": "Free-above amount must be a valid non-negative number.",
       "activeLabel": "Active in storefront",
       "requiresAddressLabel": "Instant delivery / no address needed",
-      "requiresAddressHint": "Turn on for digital products or in-person pickup.",
+      "requiresAddressHint": "Turn on for digital products or services that don't require a shipping address.",
       "instantBadge": "Instant"
     },
     "checkoutSettings": {
@@ -286,7 +292,7 @@
       "profileTitle": "Shop profile",
       "profileDesc": "Configure your shop name, default language, and display currency.",
       "shopNameLabel": "Shop name",
-      "shopSlugReadonly": "Shop address",
+      "shopSlugReadonly": "Shop identifier",
       "saveProfile": "Save profile",
       "profileSaved": "Shop profile saved.",
       "showStockCount": "Show exact stock count to customers",
@@ -326,7 +332,36 @@
       "storefrontLinkTitle": "Shop Mini App link",
       "storefrontLinkDesc": "Share this link in your channel or customer chats so the Mini App opens directly.",
       "storefrontLinkUnavailable": "The Mini App link is not configured on the server yet. It will appear here once the bot is configured.",
-      "openInTelegram": "Open in Telegram"
+      "openInTelegram": "Open in Telegram",
+      "supportAccountsTitle": "Telegram support accounts",
+      "supportAccountsDesc": "Add up to 5 accounts for support, sales or delivery follow-up; the first account is the shop’s main support handle.",
+      "supportAccountLabel": "Label (optional)",
+      "supportAccountLabelPlaceholder": "e.g. Sales support",
+      "supportAccountUsername": "Telegram handle",
+      "supportAccountUsernamePlaceholder": "@my_support",
+      "addSupportAccount": "Add support account",
+      "removeSupportAccount": "Remove support account",
+      "supportContactTitle": "Shop contact channels",
+      "supportContactDesc": "These appear to customers on the storefront “About & Support” page.",
+      "supportPhoneLabel": "Support phone",
+      "supportPhonePlaceholder": "e.g. +989123456789",
+      "supportEmailLabel": "Support email",
+      "supportEmailPlaceholder": "support@example.com",
+      "telegramChannelLabel": "Shop Telegram channel",
+      "telegramChannelPlaceholder": "@my_channel",
+      "instagramLabel": "Instagram",
+      "instagramPlaceholder": "@my_shop",
+      "websiteLabel": "Website",
+      "websitePlaceholder": "https://example.com",
+      "workingHoursLabel": "Working hours",
+      "workingHoursPlaceholder": "e.g. Sat–Thu, 9:00–18:00",
+      "shopAddressLabel": "Shop address",
+      "shopAddressPlaceholder": "e.g. 10 Valiasr St., Tehran",
+      "supportAccountsMax": "You can add up to 5 support accounts.",
+      "validationSupportUsername": "Enter a valid Telegram handle (e.g. @my_support).",
+      "validationSupportEmail": "Enter a valid email address.",
+      "validationSupportPhone": "Enter a valid phone number.",
+      "validationSupportWebsite": "Website must start with https://."
     },
     "currencyWizard": {
       "title": "Change shop currency",
@@ -540,7 +575,15 @@
       "receiptHint": "Attach your transfer receipt here; it is sent together with the order.",
       "receiptRequired": "A transfer receipt image is required for card-to-card payment.",
       "summaryTitle": "Payment summary"
-    }
+    },
+    "aboutContactHeading": "Contact us",
+    "aboutCallCta": "Call us",
+    "aboutEmailCta": "Email us",
+    "aboutChannelCta": "Telegram channel",
+    "aboutInstagramCta": "Instagram",
+    "aboutWebsiteCta": "Website",
+    "aboutWorkingHoursLabel": "Working hours",
+    "aboutAddressLabel": "Shop address"
   },
   "common": {
     "save": "Save",
@@ -587,7 +630,7 @@
     "paymentStatuses": {
       "NotRequired": "Not required",
       "AwaitingReceipt": "Awaiting receipt",
-      "ReceiptSubmitted": "Receipt submitted",
+      "ReceiptSubmitted": "Receipt under review",
       "Verified": "Payment verified",
       "Rejected": "Receipt rejected"
     },
@@ -658,13 +701,14 @@
     "viewDetails": "Details",
     "filterStatusLabel": "Filter by processing status",
     "filterPaymentLabel": "Filter by payment status",
-    "paymentFilterScopeHint": "This filter narrows the orders shown on this page only.",
     "processingStatusColumn": "Processing status",
     "paymentStatusColumn": "Payment status",
     "noPrepaymentRequired": "No prepayment",
     "bankVerificationAmountLabel": "Transfer amount",
-    "bankVerificationOrderRefLabel": "Order number for bank matching",
+    "bankVerificationOrderRefLabel": "Order number",
     "receiptSubmittedAtLabel": "Receipt submitted at",
-    "tapToZoomReceipt": "Tap the image to read it full screen"
+    "tapToZoomReceipt": "Tap the image to read it full screen",
+    "searchPlaceholder": "Search by order number, name or customer ID…",
+    "searchClear": "Clear search"
   }
 }

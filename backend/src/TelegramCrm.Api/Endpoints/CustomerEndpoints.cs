@@ -44,6 +44,12 @@ public static class CustomerEndpoints
             .Produces<PagedResult<CustomerOrderDto>>(StatusCodes.Status200OK)
             .ProducesProblem(StatusCodes.Status404NotFound);
 
+        group.MapPost("/{id:guid}/refresh-telegram", RefreshTelegramAsync)
+            .WithName("Merchant_Customers_RefreshTelegram")
+            .WithSummary("Read the customer's Telegram handle from the Bot API on demand (5-minute cooldown).")
+            .Produces<CustomerTelegramRefreshDto>(StatusCodes.Status200OK)
+            .ProducesProblem(StatusCodes.Status404NotFound);
+
         group.MapPost("/{id:guid}/tags", AttachTagAsync)
             .WithName("Merchant_Customers_AttachTag")
             .WithSummary("Attach a tag to a customer.")
@@ -129,6 +135,15 @@ public static class CustomerEndpoints
             .ConfigureAwait(false);
 
         return TypedResults.Ok(result);
+    }
+
+    private static async Task<Ok<CustomerTelegramRefreshDto>> RefreshTelegramAsync(
+        Guid id,
+        CustomerService service,
+        CancellationToken cancellationToken)
+    {
+        var refreshed = await service.RefreshTelegramAsync(id, cancellationToken).ConfigureAwait(false);
+        return TypedResults.Ok(refreshed);
     }
 
     private static async Task<Results<Ok<CustomerDto>, ValidationProblem>> AttachTagAsync(

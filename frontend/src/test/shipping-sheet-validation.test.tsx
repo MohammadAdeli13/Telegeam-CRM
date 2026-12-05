@@ -111,7 +111,7 @@ describe('shipping method sheet — instant-delivery switch (W5-1)', () => {
     expect(label?.textContent).toContain(SWITCH_LABEL);
     // The hint is the positive instruction: turn it ON for digital pickup.
     expect(
-      screen.getByText('Turn on for digital products or in-person pickup.'),
+      screen.getByText("Turn on for digital products or services that don't require a shipping address."),
     ).toBeInTheDocument();
 
     await user.type(screen.getByLabelText('Method name'), 'Express Post');

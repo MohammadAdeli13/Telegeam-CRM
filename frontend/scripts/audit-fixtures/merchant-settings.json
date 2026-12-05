@@ -67,10 +67,54 @@
       "path": "/api/v1/merchant/settings",
       "status": 200,
       "json": [
-        { "key": "support_telegram", "value": "\"@noor_support\"" },
-        { "key": "store_bio", "value": "\"قهوه تخصصی با ارسال روزانه\"" },
-        { "key": "shipping_note", "value": "\"پیک همان‌روز در تهران\"" },
-        { "key": "instagram_id", "value": "\"@noor_gallery\"" }
+        {
+          "key": "support_telegram",
+          "value": "\"@noor_support\""
+        },
+        {
+          "key": "support_telegram_accounts",
+          "value": "\"[{\\\"label\\\": \\\"پشتیبانی فروش\\\", \\\"username\\\": \\\"noor_support\\\"}, {\\\"label\\\": \\\"پیگیری ارسال\\\", \\\"username\\\": \\\"noor_delivery\\\"}]\""
+        },
+        {
+          "key": "support_phone",
+          "value": "\"+989121234567\""
+        },
+        {
+          "key": "support_email",
+          "value": "\"support@noor.example\""
+        },
+        {
+          "key": "telegram_channel",
+          "value": "\"@noor_channel\""
+        },
+        {
+          "key": "instagram",
+          "value": "\"noor.gallery\""
+        },
+        {
+          "key": "website",
+          "value": "\"https://noor.example\""
+        },
+        {
+          "key": "working_hours",
+          "value": "\"شنبه تا پنجشنبه، ۹ تا ۱۸\""
+        },
+        {
+          "key": "shop_address",
+          "value": "\"تهران، خیابان ولیعصر، پلاک ۱۲۸\""
+        },
+        {
+          "key": "store_bio",
+          "value": "\"قهوه تخصصی با ارسال روزانه\""
+        },
+        {
+          "key": "shipping_note",
+          "value": "\"پیک همان‌روز در تهران\""
+        },
+        {
+          "key": "warranty",
+          "value": "\"۷ روز ضمانت بازگشت\""
+        }
       ]
     },
     {
@@ -113,6 +157,9 @@
     "selector": "#settings-shop-name",
     "min": 1,
     "url": null,
-    "forbid": ["[role=alert]", "[aria-busy=true]"]
+    "forbid": [
+      "[role=alert]",
+      "[aria-busy=true]"
+    ]
   }
 }

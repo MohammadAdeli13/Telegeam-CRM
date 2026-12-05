@@ -1,18 +1,19 @@
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
-  ArrowUpDown,
+  Boxes,
   Check,
   ChevronDown,
   Copy,
   FolderOpen,
   ImagePlus,
+  MoreHorizontal,
   Package,
   Pencil,
   Plus,
   RefreshCw,
   Search,
-  Send,
+  Share2,
   Star,
   Trash2,
   Upload,
@@ -44,6 +45,7 @@ import {
   triggerHaptic,
 } from '@/shared/lib/telegram';
 import { Badge } from '@/shared/ui/badge';
+import { BottomSheet } from '@/shared/ui/bottom-sheet';
 import { Button } from '@/shared/ui/button';
 import { Card } from '@/shared/ui/card';
 import { ConfirmDialog } from '@/shared/ui/confirm-dialog';
@@ -301,6 +303,8 @@ export function MerchantProductsPage() {
   );
   const [stockProduct, setStockProduct] = useState<ProductDto | null>(null);
   const [imagesProduct, setImagesProduct] = useState<ProductDto | null>(null);
+  /** W6-7 — the row whose «⋯» sheet is open (manage images / copy link / delete). */
+  const [menuProduct, setMenuProduct] = useState<ProductDto | null>(null);
   const [pendingDelete, setPendingDelete] = useState<
     { kind: 'product' | 'category'; id: string; name: string } | null
   >(null);
@@ -685,157 +689,134 @@ export function MerchantProductsPage() {
             />
           ) : (
             <>
-              <Card className="p-0">
-                <ul className="divide-y divide-border">
-                  {productsQuery.data.items.map((product) => {
-                    const stock = toNumber(product.stock);
-                    const thumb = product.primaryImageUrl ?? fallbackImage;
-                    const copied = copiedId === product.id;
-                    return (
-                      <li key={product.id} className="space-y-2 p-3">
-                        <div className="flex items-start gap-3">
-                          <div className="flex size-10 shrink-0 items-center justify-center overflow-hidden rounded-control border border-border bg-muted">
-                            {thumb ? (
-                              <img
-                                src={thumb}
-                                alt={product.name}
-                                loading="lazy"
-                                className="size-full object-cover"
-                              />
-                            ) : (
-                              <Package
-                                className="size-5 text-muted-foreground"
-                                aria-hidden="true"
-                              />
-                            )}
-                          </div>
-
-                          <div className="min-w-0 flex-1">
-                            <h2 className="truncate text-card-title text-foreground">
-                              {product.name}
-                            </h2>
-                            <p className="truncate text-caption text-muted-foreground">
-                              {categoryName(product.categoryId) ?? '—'} ·{' '}
-                              <span
-                                dir="ltr"
-                                className="tabular-nums font-semibold text-primary [unicode-bidi:isolate]"
-                              >
-                                {formatMoney(product.price, currency, lang)}
-                              </span>
-                            </p>
-                            <div className="mt-1 flex flex-wrap items-center gap-1">
-                              <Badge variant={stock > 0 ? 'success' : 'destructive'}>
-                                <span>{t('merchant.catalog.stockLabel')}</span>
-                                <span className="tabular-nums">{formatNumber(stock, lang)}</span>
-                              </Badge>
-                              <Badge variant={product.isActive ? 'default' : 'secondary'}>
-                                {product.isActive ? t('common.active') : t('common.inactive')}
-                              </Badge>
-                            </div>
-                          </div>
+              <ul className="space-y-2.5">
+                {productsQuery.data.items.map((product) => {
+                  const stock = toNumber(product.stock);
+                  const thumb = product.primaryImageUrl ?? fallbackImage;
+                  return (
+                    <li
+                      key={product.id}
+                      className="rounded-control border border-border bg-card p-3"
+                    >
+                      <div className="flex items-start gap-3">
+                        <div className="flex size-14 shrink-0 items-center justify-center overflow-hidden rounded-control bg-muted">
+                          {thumb ? (
+                            <img
+                              src={thumb}
+                              alt={product.name}
+                              loading="lazy"
+                              className="size-full object-cover"
+                            />
+                          ) : (
+                            <Package className="size-5 text-muted-foreground" aria-hidden="true" />
+                          )}
                         </div>
 
-                        <div className="flex items-center justify-end gap-1 border-t border-border pt-2">
-                          <Button
-                            type="button"
-                            variant="outline"
-                            size="icon"
-                            aria-label={t('merchant.catalog.stockAdjustButton')}
-                            onClick={() => setStockProduct(product)}
-                          >
-                            <ArrowUpDown className="size-4" aria-hidden="true" />
-                          </Button>
-                          <Button
-                            type="button"
-                            variant="outline"
-                            size="icon"
-                            aria-label={t('merchant.catalog.imagesButton')}
-                            onClick={() => setImagesProduct(product)}
-                          >
-                            <ImagePlus className="size-4" aria-hidden="true" />
-                          </Button>
-                          <Button
-                            type="button"
-                            variant="outline"
-                            size="icon"
-                            aria-label={t('merchant.catalog.editProduct')}
-                            onClick={() => openProductSheet(product)}
-                          >
-                            <Pencil className="size-4" aria-hidden="true" />
-                          </Button>
-                          <Button
-                            type="button"
-                            variant="outline"
-                            size="icon"
-                            disabled={!product.miniAppProductUrl}
-                            aria-label={
-                              copied
-                                ? t('merchant.linkCopied')
-                                : t('merchant.catalog.copyProductLink')
-                            }
-                            onClick={() => void copyLink(product)}
-                          >
-                            {copied ? (
-                              <Check
-                                className="size-4 text-success-foreground"
-                                aria-hidden="true"
-                              />
-                            ) : (
-                              <Copy className="size-4" aria-hidden="true" />
-                            )}
-                          </Button>
-                          {canShare ? (
-                            <Button
-                              type="button"
-                              variant="outline"
-                              size="icon"
-                              disabled={!product.miniAppProductUrl || sharingProductId === product.id}
-                              aria-label={t('merchant.catalog.shareProduct')}
-                              aria-busy={sharingProductId === product.id}
-                              onPointerDown={() => {
-                                warmRowShare(product.id);
-                              }}
-                              onPointerEnter={() => {
-                                warmRowShare(product.id);
-                              }}
-                              onFocus={() => {
-                                warmRowShare(product.id);
-                              }}
-                              onClick={() => void shareRow(product)}
+                        <div className="min-w-0 flex-1 space-y-1">
+                          <h2 className="truncate text-card-title font-semibold text-foreground">
+                            {product.name}
+                          </h2>
+                          {/* BiDi: the money run and the category run are siblings of a
+                              wrapping row, each isolated — «VPN · تومان ۵۰۰,۰۰۰» can never form.
+                              The money run must NOT carry `dir="ltr"`: the fa currency unit is
+                              appended after the digits, and an LTR base paints the unit to the
+                              right of the number, which reads as «تومان ۵۰۰,۰۰۰». `<bdi>` isolates
+                              the run and keeps the paragraph's RTL order (number first). */}
+                          <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                            <bdi className="tabular-nums whitespace-nowrap text-base font-bold text-foreground">
+                              {formatMoney(product.price, currency, lang)}
+                            </bdi>
+                            <Badge variant="secondary" className="whitespace-nowrap">
+                              <bdi>{categoryName(product.categoryId) ?? '—'}</bdi>
+                            </Badge>
+                            <Badge
+                              variant={stock > 0 ? 'success' : 'destructive'}
+                              className="whitespace-nowrap"
                             >
-                              {sharingProductId === product.id ? (
-                                <RefreshCw
-                                  className="size-4 animate-spin"
-                                  aria-hidden="true"
-                                />
-                              ) : (
-                                <Send className="size-4" aria-hidden="true" />
-                              )}
-                            </Button>
-                          ) : null}
+                              <span>{t('merchant.catalog.stockLabel')}</span>
+                              <span className="tabular-nums">{formatNumber(stock, lang)}</span>
+                            </Badge>
+                            <Badge
+                              variant={product.isActive ? 'default' : 'secondary'}
+                              className="whitespace-nowrap"
+                            >
+                              {product.isActive ? t('common.active') : t('common.inactive')}
+                            </Badge>
+                          </div>
+                        </div>
+                      </div>
+
+                      <div className="mt-2 flex items-center gap-1">
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          className="min-w-0 flex-1 px-2"
+                          aria-label={t('merchant.catalog.editProduct')}
+                          onClick={() => openProductSheet(product)}
+                        >
+                          <Pencil className="size-4 shrink-0" aria-hidden="true" />
+                          <span className="truncate">{t('merchant.catalog.editAction')}</span>
+                        </Button>
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          className="min-w-0 flex-1 px-2"
+                          onClick={() => setStockProduct(product)}
+                        >
+                          <Boxes className="size-4 shrink-0" aria-hidden="true" />
+                          <span className="truncate">{t('merchant.catalog.stockAction')}</span>
+                        </Button>
+                        {canShare ? (
                           <Button
                             type="button"
-                            variant="ghost"
-                            size="icon"
-                            aria-label={t('common.delete')}
-                            disabled={deleteProductMutation.isPending}
-                            onClick={() =>
-                              setPendingDelete({
-                                kind: 'product',
-                                id: product.id,
-                                name: product.name,
-                              })
+                            variant="outline"
+                            size="sm"
+                            className="min-w-0 flex-1 px-2"
+                            disabled={
+                              !product.miniAppProductUrl || sharingProductId === product.id
                             }
-                            className="text-destructive-soft-foreground"
+                            aria-label={t('merchant.catalog.shareProduct')}
+                            aria-busy={sharingProductId === product.id}
+                            onPointerDown={() => {
+                              warmRowShare(product.id);
+                            }}
+                            onPointerEnter={() => {
+                              warmRowShare(product.id);
+                            }}
+                            onFocus={() => {
+                              warmRowShare(product.id);
+                            }}
+                            onClick={() => void shareRow(product)}
                           >
-                            <Trash2 className="size-4" aria-hidden="true" />
+                            {sharingProductId === product.id ? (
+                              <RefreshCw
+                                className="size-4 shrink-0 animate-spin"
+                                aria-hidden="true"
+                              />
+                            ) : (
+                              <Share2 className="size-4 shrink-0" aria-hidden="true" />
+                            )}
+                            <span className="truncate">{t('merchant.catalog.shareAction')}</span>
                           </Button>
-                        </div>
-                      </li>
-                    );
-                  })}
-                </ul>
-              </Card>
+                        ) : null}
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="icon"
+                          className="shrink-0"
+                          aria-label={`${t('merchant.catalog.moreActions')}: ${product.name}`}
+                          aria-haspopup="dialog"
+                          onClick={() => setMenuProduct(product)}
+                        >
+                          <MoreHorizontal className="size-4" aria-hidden="true" />
+                        </Button>
+                      </div>
+                    </li>
+                  );
+                })}
+              </ul>
 
               <Pagination
                 page={toNumber(productsQuery.data.page, 1)}
@@ -875,58 +856,56 @@ export function MerchantProductsPage() {
               }
             />
           ) : (
-            <Card className="p-0">
-              <ul className="divide-y divide-border">
-                {categories.map((category) => (
-                  <li
-                    key={category.id}
-                    className="flex items-center justify-between gap-2 p-3"
-                  >
-                    <div className="min-w-0">
-                      <h2 className="truncate text-card-title text-foreground">
-                        {category.name}
-                      </h2>
-                      {category.nameEn ? (
-                        <p dir="ltr" className="truncate text-caption text-muted-foreground">
-                          {category.nameEn}
-                        </p>
-                      ) : null}
-                    </div>
-                    <div className="flex shrink-0 items-center gap-1">
-                      <Badge variant={category.isActive ? 'default' : 'secondary'}>
-                        {category.isActive ? t('common.active') : t('common.inactive')}
-                      </Badge>
-                      <Button
-                        type="button"
-                        variant="outline"
-                        size="icon"
-                        aria-label={t('common.edit')}
-                        onClick={() => setCategorySheet({ editing: category })}
-                      >
-                        <Pencil className="size-4" aria-hidden="true" />
-                      </Button>
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="icon"
-                        aria-label={t('common.delete')}
-                        disabled={deleteCategoryMutation.isPending}
-                        onClick={() =>
-                          setPendingDelete({
-                            kind: 'category',
-                            id: category.id,
-                            name: category.name,
-                          })
-                        }
-                        className="text-destructive-soft-foreground"
-                      >
-                        <Trash2 className="size-4" aria-hidden="true" />
-                      </Button>
-                    </div>
-                  </li>
-                ))}
-              </ul>
-            </Card>
+            <ul className="space-y-2.5">
+              {categories.map((category) => (
+                <li
+                  key={category.id}
+                  className="flex items-center justify-between gap-2 rounded-control border border-border bg-card p-3"
+                >
+                  <div className="min-w-0">
+                    <h2 className="truncate text-card-title text-foreground">
+                      {category.name}
+                    </h2>
+                    {category.nameEn ? (
+                      <p dir="ltr" className="truncate text-caption text-muted-foreground">
+                        {category.nameEn}
+                      </p>
+                    ) : null}
+                  </div>
+                  <div className="flex shrink-0 items-center gap-1">
+                    <Badge variant={category.isActive ? 'default' : 'secondary'}>
+                      {category.isActive ? t('common.active') : t('common.inactive')}
+                    </Badge>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="icon"
+                      aria-label={t('common.edit')}
+                      onClick={() => setCategorySheet({ editing: category })}
+                    >
+                      <Pencil className="size-4" aria-hidden="true" />
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon"
+                      aria-label={t('common.delete')}
+                      disabled={deleteCategoryMutation.isPending}
+                      onClick={() =>
+                        setPendingDelete({
+                          kind: 'category',
+                          id: category.id,
+                          name: category.name,
+                        })
+                      }
+                      className="text-destructive-soft-foreground"
+                    >
+                      <Trash2 className="size-4" aria-hidden="true" />
+                    </Button>
+                  </div>
+                </li>
+              ))}
+            </ul>
           )}
         </div>
       )}
@@ -959,6 +938,77 @@ export function MerchantProductsPage() {
           }
         }}
       />
+
+      {/* W6-7 — the per-row «⋯» sheet. Manage images, copy link, and a
+          visually separated destructive delete (delete still confirms). */}
+      <BottomSheet
+        open={menuProduct !== null}
+        onClose={() => setMenuProduct(null)}
+        title={menuProduct?.name ?? ''}
+      >
+        <div className="space-y-2 pb-2">
+          <Button
+            type="button"
+            variant="outline"
+            className="w-full justify-start"
+            onClick={() => {
+              if (!menuProduct) {
+                return;
+              }
+              setImagesProduct(menuProduct);
+              setMenuProduct(null);
+            }}
+          >
+            <ImagePlus className="size-4 shrink-0" aria-hidden="true" />
+            <span className="truncate">{t('merchant.catalog.manageImagesAction')}</span>
+          </Button>
+
+          <Button
+            type="button"
+            variant="outline"
+            className="w-full justify-start"
+            disabled={!menuProduct?.miniAppProductUrl}
+            onClick={() => {
+              if (menuProduct) {
+                void copyLink(menuProduct);
+              }
+            }}
+          >
+            {menuProduct && copiedId === menuProduct.id ? (
+              <Check className="size-4 shrink-0 text-success-foreground" aria-hidden="true" />
+            ) : (
+              <Copy className="size-4 shrink-0" aria-hidden="true" />
+            )}
+            <span className="truncate">
+              {menuProduct && copiedId === menuProduct.id
+                ? t('merchant.linkCopied')
+                : t('merchant.catalog.copyProductLink')}
+            </span>
+          </Button>
+
+          <div className="mt-2 border-t border-border pt-2">
+            <Button
+              type="button"
+              variant="ghost"
+              className="w-full justify-start text-destructive-soft-foreground"
+              onClick={() => {
+                if (!menuProduct) {
+                  return;
+                }
+                setPendingDelete({
+                  kind: 'product',
+                  id: menuProduct.id,
+                  name: menuProduct.name,
+                });
+                setMenuProduct(null);
+              }}
+            >
+              <Trash2 className="size-4 shrink-0" aria-hidden="true" />
+              <span className="truncate">{t('merchant.catalog.deleteProductTitle')}</span>
+            </Button>
+          </div>
+        </div>
+      </BottomSheet>
     </div>
   );
 }

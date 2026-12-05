@@ -123,6 +123,12 @@ function imageFile(name: string, type = 'image/png'): File {
   return new File(['pixels'], name, { type, lastModified: 1733000000000 });
 }
 
+async function openRowMenu(user: ReturnType<typeof userEvent.setup>) {
+  // W6-7 — the row's secondary actions live behind one labelled «⋯» sheet.
+  await user.click(await screen.findByRole('button', { name: /^More:/ }));
+  await user.click(await screen.findByRole('button', { name: 'Manage images' }));
+}
+
 async function openImagesPanel() {
   const user = userEvent.setup();
   render(
@@ -133,7 +139,7 @@ async function openImagesPanel() {
     </AppProviders>,
   );
 
-  await user.click(await screen.findByRole('button', { name: 'Images' }));
+  await openRowMenu(user);
   await screen.findByRole('dialog');
   const input = document.getElementById('image-file') as HTMLInputElement;
   return { user, input };
@@ -235,7 +241,7 @@ describe('merchant image upload queue', () => {
         </MemoryRouter>
       </AppProviders>,
     );
-    await user.click(await screen.findByRole('button', { name: 'Images' }));
+    await openRowMenu(user);
     await screen.findByRole('dialog');
     const input = document.getElementById('image-file') as HTMLInputElement;
 
@@ -282,7 +288,7 @@ describe('merchant image upload queue', () => {
       </AppProviders>,
     );
 
-    await user.click(await screen.findByRole('button', { name: 'Images' }));
+    await openRowMenu(user);
     const input = document.getElementById('image-file') as HTMLInputElement;
     await user.upload(input, imageFile('mug-side.png'));
     await screen.findByText('mug-side.png');

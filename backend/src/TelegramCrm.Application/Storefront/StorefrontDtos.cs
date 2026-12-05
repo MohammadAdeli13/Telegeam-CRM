@@ -20,8 +20,22 @@ public sealed record StorefrontShopDto(
     string? MiniAppUrl,
     string? StoreBio,
     string? SupportTelegram,
+    IReadOnlyList<StorefrontSupportAccountDto> SupportTelegramAccounts,
+    string? SupportPhone,
+    string? SupportEmail,
+    string? TelegramChannel,
+    string? Instagram,
+    string? Website,
+    string? WorkingHours,
+    string? ShopAddress,
     string? ShippingNote,
     IReadOnlyList<StorefrontCustomFieldDto> CustomFields);
+
+/// <summary>
+/// One support Telegram account of the shop (W6-8): a validated, normalised bare handle plus the merchant's
+/// optional role text («پشتیبانی فنی»), which is <c>null</c> when unset.
+/// </summary>
+public sealed record StorefrontSupportAccountDto(string? Label, string Username);
 
 /// <summary>One merchant-authored public label/value pair shown on the storefront «About &amp; Support» page.</summary>
 public sealed record StorefrontCustomFieldDto(string Key, string Value);

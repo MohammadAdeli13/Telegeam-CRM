@@ -47,6 +47,8 @@ public class CrmApiFactory : WebApplicationFactory<Program>
 
     public FakeTelegramPreparedMessageSender PreparedMessageSender { get; } = new();
 
+    public FakeTelegramChatLookup ChatLookup { get; } = new();
+
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
         builder.UseEnvironment("Development");
@@ -89,7 +91,8 @@ public class CrmApiFactory : WebApplicationFactory<Program>
                     d.ServiceType == typeof(IAppDbContext) ||
                     d.ServiceType == typeof(DbContextOptions<CrmDbContext>) ||
                     d.ServiceType == typeof(ITelegramBotSender) ||
-                    d.ServiceType == typeof(ITelegramPreparedMessageSender))
+                    d.ServiceType == typeof(ITelegramPreparedMessageSender) ||
+                    d.ServiceType == typeof(ITelegramChatLookup))
                 .ToList();
 
             foreach (var descriptor in descriptorsToRemove)
@@ -99,6 +102,7 @@ public class CrmApiFactory : WebApplicationFactory<Program>
 
             services.AddSingleton<ITelegramBotSender>(TelegramSender);
             services.AddSingleton<ITelegramPreparedMessageSender>(PreparedMessageSender);
+            services.AddSingleton<ITelegramChatLookup>(ChatLookup);
 
             services.AddScoped(sp =>
             {

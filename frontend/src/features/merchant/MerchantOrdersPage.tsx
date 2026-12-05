@@ -9,12 +9,14 @@ import {
   CreditCard,
   MapPin,
   RefreshCw,
+  Search,
   ShoppingBag,
   Truck,
+  X,
   XCircle,
   ZoomIn,
 } from 'lucide-react';
-import { useRef, useState, type KeyboardEvent } from 'react';
+import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useAuth } from '@/features/auth/auth-context';
 import { apiClient, extractProblemCode, problemMessage } from '@/shared/api/client';
@@ -30,7 +32,6 @@ import {
 import { getDirection, normalizeLanguage } from '@/shared/lib/i18n';
 import { copyTextToClipboard, triggerHaptic } from '@/shared/lib/telegram';
 import { Button } from '@/shared/ui/button';
-import { Card } from '@/shared/ui/card';
 import { FilterChips } from '@/shared/ui/filter-chips';
 import { Input } from '@/shared/ui/input';
 import { Label } from '@/shared/ui/label';
@@ -40,11 +41,12 @@ import { PaymentStatusBadge } from '@/shared/ui/payment-badge';
 import { SkeletonGroup } from '@/shared/ui/skeleton';
 import { EmptyState, ErrorState } from '@/shared/ui/state-views';
 import { OrderStatusBadge, type OrderStatusValue } from '@/shared/ui/status-badge';
-import type { components } from '@/types/api';
+import type { components, operations } from '@/types/api';
 import { getNextOrderStatuses, ORDER_STATUS_LIST } from './merchant-state';
 
 type OrderDetail = components['schemas']['OrderDetailDto'];
 type OrdersPage = components['schemas']['PagedResultOfOrderSummaryDto'];
+type OrdersListQuery = NonNullable<operations['Merchant_Orders_List']['parameters']['query']>;
 
 /**
  * TASKS.md C4-5..C4-9 (chunk-4 wave C4-B) — merchant orders: status tabs with
@@ -52,35 +54,98 @@ type OrdersPage = components['schemas']['PagedResultOfOrderSummaryDto'];
  * a failed count shows no number, never a fake zero), rows as `main ol > li`
  * with a 44 px expand button whose region holds the detail grid moved out of the
  * deleted modal path (L2), and optimistic transitions (ADR §6.4: snapshot,
- * patch, rollback, inline `role="status"` failure, 409 refetch). The fulfilment
- * and payment axes stay two separately labelled badges in every row.
+ * patch, rollback, inline `role="status"` failure, 409 refetch).
+ *
+ * W6-5 — each row is its own card in a `space-y-3` list (no `divide-y`, no
+ * trailing divider, W6-2): `#code` (LTR-isolated) and the total (a `<bdi>` run)
+ * bracket the top row, the name/date/city line isolates each fragment so a Latin
+ * name can never reorder the Persian date, and the two status axes sit on one
+ * compact badge row without repeating the column headings. The paginator is the
+ * only footer and renders nothing when a single page holds every order.
+ *
+ * W6-6 — the debounced (~300 ms) search box writes `q` to the server, and the
+ * payment axis moved server-side (`paymentStatus`) too: one query key carries
+ * every filter, so the list, the six per-status counts and the "All" total all
+ * come from the same server-side scope and no page-local filtering/subtraction
+ * is left.
  */
 
 /** Payment statuses in the order they are offered as filter chips. */
 const PAYMENT_FILTER_ORDER = ['AwaitingReceipt', 'ReceiptSubmitted', 'Verified', 'Rejected'] as const;
 type PaymentFilterValue = (typeof PAYMENT_FILTER_ORDER)[number];
 
-async function fetchOrdersPage(query: { page: number; pageSize: number; status?: OrderStatusValue }) {
-  const { data, error } = await apiClient.GET('/api/v1/merchant/orders', { params: { query } });
+/** `~300 ms` is the repo-wide debounce for server-backed search boxes. */
+const SEARCH_DEBOUNCE_MS = 300;
+
+type OrdersFilters = {
+  status?: OrderStatusValue;
+  payment?: PaymentFilterValue;
+  search: string;
+};
+
+/**
+ * One `GET /merchant/orders` query, filters composed exactly as the backend
+ * expects. Empty axes are omitted (an empty `paymentStatus` string would parse
+ * to nothing server-side and answer 400), so a plain unfiltered list is still
+ * byte-for-byte the pre-W6-6 request.
+ */
+function buildOrdersQuery(
+  page: number,
+  pageSize: number,
+  filters: OrdersFilters,
+): OrdersListQuery {
+  const query: OrdersListQuery = { page, pageSize };
+  if (filters.status) {
+    query.status = filters.status;
+  }
+  if (filters.payment) {
+    query.paymentStatus = filters.payment;
+  }
+  const term = filters.search.trim();
+  if (term) {
+    query.q = term;
+  }
+  return query;
+}
+
+async function fetchOrdersPage(page: number, pageSize: number, filters: OrdersFilters) {
+  const { data, error } = await apiClient.GET('/api/v1/merchant/orders', {
+    params: { query: buildOrdersQuery(page, pageSize, filters) },
+  });
   if (error || !data) {
     throw new Error('Failed to load orders');
   }
   return data;
 }
 
-/** Nudges one cached per-status count, only when that count is already real. */
-function bumpCount(queryClient: QueryClient, key: readonly unknown[], delta: number) {
-  const current = queryClient.getQueryData<number>(key);
-  if (typeof current === 'number') {
-    queryClient.setQueryData(key, Math.max(0, current + delta));
-  }
+/**
+ * Nudges every cached total for one status (all `q`/`paymentStatus` variants),
+ * only where that count is already real.
+ */
+function bumpCount(
+  queryClient: QueryClient,
+  tenantKey: string,
+  status: string,
+  delta: number,
+) {
+  queryClient.setQueriesData<number>(
+    { queryKey: ['merchant', tenantKey, 'order-count', status] },
+    (current) => (typeof current === 'number' ? Math.max(0, current + delta) : current),
+  );
 }
 
 /** One cached per-status total; `enabled` is decided by the caller (C4-A3). */
-function useOrderStatusCount(tenantKey: string, status: OrderStatusValue, enabled: boolean) {
+function useOrderStatusCount(
+  tenantKey: string,
+  status: OrderStatusValue,
+  enabled: boolean,
+  payment?: PaymentFilterValue,
+  search = '',
+) {
+  const scope = search.trim();
   return useQuery({
-    queryKey: ['merchant', tenantKey, 'order-count', status] as const,
-    queryFn: async () => toNumber((await fetchOrdersPage({ page: 1, pageSize: 1, status })).total),
+    queryKey: ['merchant', tenantKey, 'order-count', status, payment ?? 'any', scope] as const,
+    queryFn: async () => toNumber((await fetchOrdersPage(1, 1, { status, payment, search: scope })).total),
     enabled,
     staleTime: 60_000,
   });
@@ -90,31 +155,60 @@ export function MerchantOrdersPage() {
   const { t, i18n } = useTranslation();
   const { session } = useAuth();
   const lang = normalizeLanguage(i18n.language);
-  const queryClient = useQueryClient();
   const activeShop = session?.activeTenant;
   const tenantKey = activeShop?.id ?? 'none';
 
   const [statusFilter, setStatusFilter] = useState<OrderStatusValue | undefined>(undefined);
   const [paymentFilter, setPaymentFilter] = useState<PaymentFilterValue | undefined>(undefined);
+  const [searchInput, setSearchInput] = useState('');
+  const [searchTerm, setSearchTerm] = useState('');
   const [page, setPage] = useState(1);
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const [copiedLink, setCopiedLink] = useState(false);
 
+  // W6-6 — the input stays instant for typing; only the debounced term reaches
+  // the query key, so a 5-character search costs one request, not five.
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      setSearchTerm(searchInput);
+      setPage(1);
+    }, SEARCH_DEBOUNCE_MS);
+    return () => {
+      window.clearTimeout(timer);
+    };
+  }, [searchInput]);
+
+  const activeFilters: OrdersFilters = {
+    status: statusFilter,
+    payment: paymentFilter,
+    search: searchTerm,
+  };
+
   const ordersQuery = useQuery({
-    queryKey: ['merchant', tenantKey, 'orders', page, statusFilter ?? 'all'],
-    queryFn: () => fetchOrdersPage({ page, pageSize: 20, status: statusFilter }),
+    queryKey: [
+      'merchant',
+      tenantKey,
+      'orders',
+      page,
+      statusFilter ?? 'all',
+      paymentFilter ?? 'any',
+      searchTerm.trim(),
+    ],
+    queryFn: () => fetchOrdersPage(page, 20, activeFilters),
   });
 
   // Six real per-status totals (request §6.2): ordinary `useQuery` calls, in
   // ORDER_STATUS_LIST order. `pageSize=1` keeps each call cheap and a failed
-  // one never blocks the list or the other tabs.
+  // one never blocks the list or the other tabs. They carry the same `q` /
+  // `paymentStatus` scope as the list, so a count never describes a different
+  // result set than the rows under it.
   const countEnabled = Boolean(activeShop);
-  const countPending = useOrderStatusCount(tenantKey, 'Pending', countEnabled);
-  const countConfirmed = useOrderStatusCount(tenantKey, 'Confirmed', countEnabled);
-  const countPreparing = useOrderStatusCount(tenantKey, 'Preparing', countEnabled);
-  const countShipped = useOrderStatusCount(tenantKey, 'Shipped', countEnabled);
-  const countDelivered = useOrderStatusCount(tenantKey, 'Delivered', countEnabled);
-  const countCancelled = useOrderStatusCount(tenantKey, 'Cancelled', countEnabled);
+  const countPending = useOrderStatusCount(tenantKey, 'Pending', countEnabled, paymentFilter, searchTerm);
+  const countConfirmed = useOrderStatusCount(tenantKey, 'Confirmed', countEnabled, paymentFilter, searchTerm);
+  const countPreparing = useOrderStatusCount(tenantKey, 'Preparing', countEnabled, paymentFilter, searchTerm);
+  const countShipped = useOrderStatusCount(tenantKey, 'Shipped', countEnabled, paymentFilter, searchTerm);
+  const countDelivered = useOrderStatusCount(tenantKey, 'Delivered', countEnabled, paymentFilter, searchTerm);
+  const countCancelled = useOrderStatusCount(tenantKey, 'Cancelled', countEnabled, paymentFilter, searchTerm);
   const countQueries = [
     countPending,
     countConfirmed,
@@ -124,16 +218,19 @@ export function MerchantOrdersPage() {
     countCancelled,
   ];
 
-  // The "All" tab reads the unfiltered list query's own total; while a status
-  // tab is active, the last cached unfiltered page answers and a cold cache
-  // simply shows no number.
-  const unfilteredTotal = queryClient.getQueryData<OrdersPage>(
-    ['merchant', tenantKey, 'orders', 1, 'all'],
-  )?.total;
+  // The "All" tab is the server total of the same `q`/`paymentStatus` scope with
+  // no status filter: while the unfiltered list itself is on screen its own
+  // total answers, and a status tab asks for that one unfiltered total (one
+  // cheap `pageSize=1` request) instead of reading a possibly-cold cache.
+  const allTotalQuery = useQuery({
+    queryKey: ['merchant', tenantKey, 'order-total', paymentFilter ?? 'any', searchTerm.trim()],
+    queryFn: async () =>
+      toNumber((await fetchOrdersPage(1, 1, { payment: paymentFilter, search: searchTerm })).total),
+    enabled: countEnabled && statusFilter !== undefined,
+    staleTime: 60_000,
+  });
   const allTotal = statusFilter
-    ? unfilteredTotal !== undefined
-      ? toNumber(unfilteredTotal)
-      : undefined
+    ? allTotalQuery.data
     : ordersQuery.data
       ? toNumber(ordersQuery.data.total)
       : undefined;
@@ -197,13 +294,13 @@ export function MerchantOrdersPage() {
   };
 
   const items = ordersQuery.data?.items ?? [];
-  const paymentOptions = PAYMENT_FILTER_ORDER.filter((value) =>
-    items.some((order) => order.paymentStatus === value),
-  ).map((value) => ({ value, label: t(`orders.paymentStatuses.${value}`) }));
-  const visibleItems = paymentFilter
-    ? items.filter((order) => order.paymentStatus === paymentFilter)
-    : items;
-  const hasActiveFilter = Boolean(statusFilter || paymentFilter);
+  // The payment axis is server-side now, so the chip set is the fixed enum in
+  // its reading order — never "only the values visible on this page".
+  const paymentOptions = PAYMENT_FILTER_ORDER.map((value) => ({
+    value,
+    label: t(`orders.paymentStatuses.${value}`),
+  }));
+  const hasActiveFilter = Boolean(statusFilter || paymentFilter || searchTerm.trim());
 
   return (
     <div className="space-y-4">
@@ -218,6 +315,41 @@ export function MerchantOrdersPage() {
           <RefreshCw className="size-4" aria-hidden="true" />
           <span>{t('common.refresh')}</span>
         </Button>
+      </div>
+
+      {/* W6-6 — server-backed search. `dir="auto"` follows the typed script, the
+          clear button is 44 px and only exists when there is something to
+          clear, and `ps-9`/`pe-11` keep the glyph and the ✕ off the text. */}
+      <div className="relative">
+        <Search
+          className="pointer-events-none absolute start-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground"
+          aria-hidden="true"
+        />
+        <Input
+          type="search"
+          dir="auto"
+          value={searchInput}
+          onChange={(event) => setSearchInput(event.target.value)}
+          placeholder={t('orders.searchPlaceholder')}
+          aria-label={t('common.search')}
+          className="ps-9 pe-11"
+        />
+        {searchInput ? (
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon"
+            aria-label={t('orders.searchClear')}
+            onClick={() => {
+              setSearchInput('');
+              setSearchTerm('');
+              setPage(1);
+            }}
+            className="absolute end-0 top-1/2 -translate-y-1/2 text-muted-foreground"
+          >
+            <X className="size-4" aria-hidden="true" />
+          </Button>
+        ) : null}
       </div>
 
       {/* Count-bearing status tabs — real tab semantics over the shared filter state. */}
@@ -259,32 +391,26 @@ export function MerchantOrdersPage() {
       </div>
 
       {/* The count-bearing status tabs are the ONLY status control (D-C5-1). The
-          payment axis is independent, so it keeps its own row and scope hint. */}
-      <div className="space-y-2">
-        {/* FilterChips renders null for an empty option set, so no wrapper is needed. */}
-        <FilterChips<PaymentFilterValue>
-          mode="single"
-          ariaLabel={t('orders.filterPaymentLabel')}
-          options={paymentOptions}
-          selected={paymentFilter ? [paymentFilter] : []}
-          onClear={() => {
-            if (paymentFilter) {
-              setPaymentFilter(undefined);
-            }
-          }}
-          onToggle={(value) => {
-            if (value !== paymentFilter) {
-              setPaymentFilter(value);
-            }
-          }}
-        />
-
-        {paymentFilter ? (
-          <p className="text-caption text-muted-foreground">
-            {t('orders.paymentFilterScopeHint')}
-          </p>
-        ) : null}
-      </div>
+          payment axis is independent, so it keeps its own chip row; the obsolete
+          «this page only» hint is gone with the shortened payment labels. */}
+      <FilterChips<PaymentFilterValue>
+        mode="single"
+        ariaLabel={t('orders.filterPaymentLabel')}
+        options={paymentOptions}
+        selected={paymentFilter ? [paymentFilter] : []}
+        onClear={() => {
+          if (paymentFilter) {
+            setPaymentFilter(undefined);
+            setPage(1);
+          }
+        }}
+        onToggle={(value) => {
+          if (value !== paymentFilter) {
+            setPaymentFilter(value);
+            setPage(1);
+          }
+        }}
+      />
 
       <div
         id="orders-status-panel"
@@ -296,7 +422,7 @@ export function MerchantOrdersPage() {
           <SkeletonGroup variant="row" count={4} />
         ) : ordersQuery.isError ? (
           <ErrorState onRetry={() => void ordersQuery.refetch()} />
-        ) : !ordersQuery.data || visibleItems.length === 0 ? (
+        ) : !ordersQuery.data || items.length === 0 ? (
           <EmptyState
             icon={<ShoppingBag className="size-6" aria-hidden="true" />}
             title={hasActiveFilter ? t('app.emptyTitle') : t('orders.emptyAll')}
@@ -320,68 +446,80 @@ export function MerchantOrdersPage() {
             }
           />
         ) : (
-          <Card className="overflow-hidden p-0">
-            <ol className="divide-y divide-border">
-              {visibleItems.map((order) => {
+          <>
+            <ol className="space-y-3">
+              {items.map((order) => {
                 const isOpen = expandedId === order.id;
                 return (
-                  <li key={order.id} className="space-y-3 p-3">
-                    <div className="flex items-start justify-between gap-2">
+                  <li
+                    key={order.id}
+                    className="space-y-3 rounded-control border border-border bg-card p-3"
+                  >
+                    {/* W6-5 — the code and the money anchor the row's two ends; the
+                        `#` code is an LTR run so the glyph never drifts to the wrong
+                        edge, the total is a `<bdi>` so the unit keeps its own order. */}
+                    <div className="flex items-start justify-between gap-3">
                       <div className="min-w-0 space-y-1">
                         <p
                           id={`orders-row-${order.id}`}
-                          className="tabular-nums text-sm font-bold text-primary"
+                          dir="ltr"
+                          className="tabular-nums text-base font-bold text-primary [unicode-bidi:isolate]"
                         >
                           #{formatOrderCode(order.id, order.orderNumber, lang)}
                         </p>
-                        <p className="text-caption tabular-nums text-muted-foreground">
-                          {order.customerDisplayName ?? t('orders.guestCustomer')} ·{' '}
-                          {formatDate(order.placedAt, lang)}
-                          {order.shippingCity ? ` · ${order.shippingCity}` : ''}
+                        {/* Name, date and city are isolated runs: a Latin name can never
+                            drag the Persian date apart, and the date never breaks
+                            mid-number (`whitespace-nowrap`). */}
+                        <p className="text-caption text-muted-foreground [unicode-bidi:isolate]">
+                          <bdi>{order.customerDisplayName ?? t('orders.guestCustomer')}</bdi>
+                          <span aria-hidden="true"> · </span>
+                          <span className="tabular-nums whitespace-nowrap">
+                            {formatDate(order.placedAt, lang)}
+                          </span>
+                          {order.shippingCity ? (
+                            <>
+                              <span aria-hidden="true"> · </span>
+                              <bdi>{order.shippingCity}</bdi>
+                            </>
+                          ) : null}
                         </p>
                       </div>
-                      {/* Row money is shell-neutral: brand blue stays on tier-1 only. */}
-                      <span className="tabular-nums shrink-0 text-sm font-bold text-foreground">
-                        {formatMoney(order.totalAmount, order.currency, lang)}
-                      </span>
-                      <Button
-                        type="button"
-                        variant="outline"
-                        size="icon"
-                        className="shrink-0"
-                        onClick={() => setExpandedId(isOpen ? null : order.id)}
-                        aria-expanded={isOpen}
-                        aria-controls={`orders-detail-${order.id}`}
-                        aria-label={t('orders.viewDetails')}
-                      >
-                        {/* Disclosure flip is vertical and direction-neutral in both scripts. */}
-                        <ChevronDown
-                          className={cn('size-4', isOpen && 'rotate-180')}
-                          aria-hidden="true"
-                        />
-                      </Button>
+                      <div className="flex shrink-0 items-center gap-2">
+                        {/* Row money is shell-neutral: brand blue stays on tier-1 only. */}
+                        <bdi className="tabular-nums whitespace-nowrap text-base font-bold text-foreground">
+                          {formatMoney(order.totalAmount, order.currency, lang)}
+                        </bdi>
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="icon"
+                          className="shrink-0"
+                          onClick={() => setExpandedId(isOpen ? null : order.id)}
+                          aria-expanded={isOpen}
+                          aria-controls={`orders-detail-${order.id}`}
+                          aria-label={t('orders.viewDetails')}
+                        >
+                          {/* Disclosure flip is vertical and direction-neutral in both scripts. */}
+                          <ChevronDown
+                            className={cn('size-4', isOpen && 'rotate-180')}
+                            aria-hidden="true"
+                          />
+                        </Button>
+                      </div>
                     </div>
 
-                    {/* Fulfilment axis and payment axis, each with its own label. */}
-                    <div className="grid grid-cols-2 gap-3 border-t border-border pt-2.5">
-                      <div className="min-w-0 space-y-1">
-                        <p className="text-caption text-muted-foreground">
-                          {t('orders.processingStatusColumn')}
-                        </p>
-                        <OrderStatusBadge status={order.status} />
-                      </div>
-                      <div className="min-w-0 space-y-1">
-                        <p className="text-caption text-muted-foreground">
-                          {t('orders.paymentStatusColumn')}
-                        </p>
-                        {order.paymentStatus && order.paymentStatus !== 'NotRequired' ? (
-                          <PaymentStatusBadge status={order.paymentStatus} />
-                        ) : (
-                          <span className="text-caption text-muted-foreground">
-                            {t('orders.noPrepaymentRequired')}
-                          </span>
-                        )}
-                      </div>
+                    {/* Fulfilment axis and payment axis as two compact single-line
+                        badges — the tabs above the list carry the headings, so the row
+                        repeats neither label. */}
+                    <div className="flex flex-wrap items-center gap-2 whitespace-nowrap">
+                      <OrderStatusBadge status={order.status} />
+                      {order.paymentStatus && order.paymentStatus !== 'NotRequired' ? (
+                        <PaymentStatusBadge status={order.paymentStatus} />
+                      ) : (
+                        <span className="text-caption text-muted-foreground">
+                          {t('orders.noPrepaymentRequired')}
+                        </span>
+                      )}
                     </div>
 
                     {order.trackingCode ? (
@@ -404,7 +542,7 @@ export function MerchantOrdersPage() {
                         id={`orders-detail-${order.id}`}
                         role="region"
                         aria-labelledby={`orders-row-${order.id}`}
-                        className="space-y-3 border-t border-border p-3"
+                        className="space-y-3 border-t border-border pt-3"
                       >
                         <OrderDetailRegion tenantKey={tenantKey} orderId={order.id} />
                       </div>
@@ -414,17 +552,17 @@ export function MerchantOrdersPage() {
               })}
             </ol>
 
+            {/* W6-2 — the footer is the paginator itself: it renders nothing on a
+                single page, so the list ends flush on the last card. */}
             {ordersQuery.data ? (
-              <div className="border-t border-border px-3 py-2">
-                <Pagination
-                  page={toNumber(ordersQuery.data.page, 1)}
-                  pageSize={toNumber(ordersQuery.data.pageSize, 20)}
-                  total={toNumber(ordersQuery.data.total, 0)}
-                  onPageChange={setPage}
-                />
-              </div>
+              <Pagination
+                page={toNumber(ordersQuery.data.page, 1)}
+                pageSize={toNumber(ordersQuery.data.pageSize, 20)}
+                total={toNumber(ordersQuery.data.total, 0)}
+                onPageChange={setPage}
+              />
             ) : null}
-          </Card>
+          </>
         )}
       </div>
     </div>
@@ -485,6 +623,7 @@ function OrderDetailRegion({ tenantKey, orderId }: { tenantKey: string; orderId:
     void queryClient.invalidateQueries({ queryKey: ['merchant', tenantKey, 'order-history', orderId] });
     void queryClient.invalidateQueries({ queryKey: ['merchant', tenantKey, 'orders'] });
     void queryClient.invalidateQueries({ queryKey: ['merchant', tenantKey, 'order-count'] });
+    void queryClient.invalidateQueries({ queryKey: ['merchant', tenantKey, 'order-total'] });
     void queryClient.invalidateQueries({ queryKey: ['merchant', tenantKey, 'kpi-pending-orders'] });
     void queryClient.invalidateQueries({ queryKey: ['merchant', tenantKey, 'recent-orders'] });
     void queryClient.invalidateQueries({ queryKey: ['merchant', tenantKey, 'products'] });
@@ -536,8 +675,8 @@ function OrderDetailRegion({ tenantKey, orderId }: { tenantKey: string; orderId:
         }
       }
       if (fromStatus && fromStatus !== targetStatus) {
-        bumpCount(queryClient, ['merchant', tenantKey, 'order-count', fromStatus], -1);
-        bumpCount(queryClient, ['merchant', tenantKey, 'order-count', targetStatus], 1);
+        bumpCount(queryClient, tenantKey, fromStatus, -1);
+        bumpCount(queryClient, tenantKey, targetStatus, 1);
       }
       if (detailSnapshot) {
         queryClient.setQueryData(detailKey, { ...detailSnapshot, status: targetStatus });
@@ -649,21 +788,30 @@ function OrderDetailRegion({ tenantKey, orderId }: { tenantKey: string; orderId:
             <AlertTriangle className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
             <p className="text-caption font-semibold">{t('orders.fakeReceiptWarning')}</p>
           </div>
+          {/* W6-5 — two balanced columns plus one full-width timestamp: each value
+              is its own isolated run, so no label has to wrap to a second line. */}
           <dl className="grid grid-cols-2 gap-2 text-xs">
             <div className="min-w-0 space-y-0.5">
-              <dt>{t('orders.bankVerificationAmountLabel')}</dt>
-              <dd className="tabular-nums text-sm font-bold text-foreground">
-                {formatMoney(order.totalAmount, order.currency, lang)}
+              <dt className="whitespace-nowrap">{t('orders.bankVerificationAmountLabel')}</dt>
+              <dd className="text-sm font-bold text-foreground">
+                <bdi className="tabular-nums">
+                  {formatMoney(order.totalAmount, order.currency, lang)}
+                </bdi>
               </dd>
             </div>
             <div className="min-w-0 space-y-0.5">
-              <dt>{t('orders.bankVerificationOrderRefLabel')}</dt>
-              <dd className="tabular-nums text-sm font-bold text-foreground">#{orderCode}</dd>
+              <dt className="whitespace-nowrap">{t('orders.bankVerificationOrderRefLabel')}</dt>
+              <dd
+                dir="ltr"
+                className="tabular-nums text-sm font-bold text-foreground [unicode-bidi:isolate]"
+              >
+                #{orderCode}
+              </dd>
             </div>
             {order.receiptSubmittedAt ? (
               <div className="col-span-2 min-w-0 space-y-0.5">
-                <dt>{t('orders.receiptSubmittedAtLabel')}</dt>
-                <dd className="tabular-nums font-semibold text-foreground">
+                <dt className="whitespace-nowrap">{t('orders.receiptSubmittedAtLabel')}</dt>
+                <dd className="tabular-nums whitespace-nowrap font-semibold text-foreground">
                   {formatDateTime(order.receiptSubmittedAt, lang)}
                 </dd>
               </div>

@@ -44,6 +44,8 @@ public sealed class OrderService
         int? pageSize,
         string? status,
         Guid? customerId,
+        string? q = null,
+        string? paymentStatus = null,
         CancellationToken cancellationToken = default)
     {
         _ = RequireTenantId();
@@ -61,9 +63,26 @@ public sealed class OrderService
             query = query.Where(o => o.Status == parsedStatus);
         }
 
+        if (!string.IsNullOrWhiteSpace(paymentStatus))
+        {
+            if (!Enum.TryParse<PaymentStatus>(paymentStatus.Trim(), ignoreCase: true, out var parsedPaymentStatus))
+            {
+                throw new DomainException(
+                    "invalid_payment_status_filter",
+                    $"Unknown payment status '{paymentStatus}'.");
+            }
+
+            query = query.Where(o => o.PaymentStatus == parsedPaymentStatus);
+        }
+
         if (customerId.HasValue)
         {
             query = query.Where(o => o.CustomerId == customerId.Value);
+        }
+
+        if (!string.IsNullOrWhiteSpace(q))
+        {
+            query = ApplyTextSearch(query, q);
         }
 
         var total = await query.CountAsync(cancellationToken).ConfigureAwait(false);
@@ -851,6 +870,38 @@ public sealed class OrderService
                     h.Reason,
                     h.OccurredAt))
                 .ToList());
+
+    /// <summary>
+    /// W6-6 free-text search over the caller's orders: order number (with or without a leading «#», Persian/
+    /// Arabic digits normalised to ASCII), customer display name, customer Telegram username, customer phone and
+    /// the tracking code. Composes with the status/payment/customer filters in the same tenant-scoped query.
+    /// </summary>
+    private static IQueryable<Order> ApplyTextSearch(IQueryable<Order> query, string rawTerm)
+    {
+        var normalized = DigitNormalizer.ToAsciiDigits(rawTerm);
+        var pattern = SearchPattern.Contains(normalized);
+
+        // Orders are matched by number, not by text, so «#1003», «1003» and «۱۰۰۳» all reach order 1003:
+        // drop the decorative «#» and compare the ASCII digit run against the number's text form.
+        var orderNumberTerm = normalized.Trim().TrimStart('#').Trim();
+        var matchesOrderNumber = orderNumberTerm.Length > 0 && orderNumberTerm.All(char.IsAsciiDigit);
+
+#pragma warning disable CA1304, CA1311, CA1305
+        // CA1305 is suppressed for one reason: OrderNumber is a non-negative int, and int.ToString() yields the
+        // same ASCII digits in every culture — the comparison is against an already-normalised ASCII digit run.
+        return query.Where(o =>
+            (o.TrackingCode != null &&
+             EF.Functions.Like(o.TrackingCode.ToLower(), pattern, SearchPattern.EscapeChar)) ||
+            (matchesOrderNumber && o.OrderNumber.ToString().Contains(orderNumberTerm)) ||
+            (o.Customer != null &&
+             ((o.Customer.DisplayName != null &&
+               EF.Functions.Like(o.Customer.DisplayName.ToLower(), pattern, SearchPattern.EscapeChar)) ||
+              (o.Customer.TelegramUsername != null &&
+               EF.Functions.Like(o.Customer.TelegramUsername.ToLower(), pattern, SearchPattern.EscapeChar)) ||
+              (o.Customer.Phone != null &&
+               EF.Functions.Like(o.Customer.Phone.ToLower(), pattern, SearchPattern.EscapeChar)))));
+#pragma warning restore CA1304, CA1311, CA1305
+    }
 
     private Guid RequireTenantId() =>
         _tenantContext.TenantId is { } id && id != Guid.Empty

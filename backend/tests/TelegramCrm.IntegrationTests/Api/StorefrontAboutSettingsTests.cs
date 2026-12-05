@@ -143,6 +143,86 @@ public sealed class StorefrontAboutSettingsTests : IClassFixture<CrmApiFactory>
         }
     }
 
+    // W6-8: the structured contact block reaches the anonymous payload field-by-field, with the legacy
+    // scalar mirroring the first account, and none of the new keys leaking into customFields.
+    [PostgresFact]
+    public async Task About_StructuredContactBlock_RoundTripsAndLeaksNoSettingRowIdentity()
+    {
+        var merchant = await MerchantTestClient.CreateAsync(_factory, 93006);
+
+        var accounts = JsonSerializer.Serialize(new object[]
+        {
+            new { label = "فنی", username = "@noor_support" },
+            new { label = (string?)null, username = "https://t.me/noor_tech" },
+        });
+
+        await PutSettingsAsync(
+            merchant,
+            ("store_bio", JsonString("کیف چرمی دست‌ساز")),
+            ("support_telegram_accounts", accounts),
+            ("support_telegram", JsonString("noor_support")),
+            ("support_phone", JsonString("+989120000001")),
+            ("support_email", JsonString("support@noor.example")),
+            ("telegram_channel", JsonString("@noor_channel")),
+            ("instagram", JsonString("noor.gallery")),
+            ("website", JsonString("https://noor.example")),
+            ("working_hours", JsonString("شنبه تا پنجشنبه ۹ تا ۱۸")),
+            ("shop_address", JsonString("تهران، خیابان ولی‌عصر")),
+            ("warranty", JsonString("۱۲ ماه")));
+
+        var rowIds = await LoadSettingRowIdsAsync(merchant.TenantId);
+        Assert.Equal(11, rowIds.Count);
+
+        var (status, body) = await GetShopRawAsync(merchant.Slug);
+        Assert.Equal(HttpStatusCode.OK, status);
+
+        var shop = JsonSerializer.Deserialize<ShopDto>(body, _json)!;
+
+        Assert.Equal(["noor_support", "noor_tech"], shop.SupportTelegramAccounts.Select(a => a.Username).ToArray());
+        Assert.Equal("فنی", shop.SupportTelegramAccounts[0].Label);
+        Assert.Null(shop.SupportTelegramAccounts[1].Label);
+        Assert.Equal("noor_support", shop.SupportTelegram);
+        Assert.Equal("+989120000001", shop.SupportPhone);
+        Assert.Equal("support@noor.example", shop.SupportEmail);
+        Assert.Equal("noor_channel", shop.TelegramChannel);
+        Assert.Equal("noor.gallery", shop.Instagram);
+        Assert.Equal("https://noor.example", shop.Website);
+        Assert.Equal("شنبه تا پنجشنبه ۹ تا ۱۸", shop.WorkingHours);
+        Assert.Equal("تهران، خیابان ولی‌عصر", shop.ShopAddress);
+        Assert.Equal("warranty", Assert.Single(shop.CustomFields).Key);
+
+        Assert.DoesNotContain("tenantId", body, StringComparison.OrdinalIgnoreCase);
+        foreach (var rowId in rowIds)
+        {
+            Assert.DoesNotContain(rowId.ToString(), body, StringComparison.OrdinalIgnoreCase);
+        }
+    }
+
+    [PostgresFact]
+    public async Task About_MoreThanFiveSupportAccounts_IsRejectedWith400()
+    {
+        var merchant = await MerchantTestClient.CreateAsync(_factory, 93007);
+
+        var accounts = JsonSerializer.Serialize(
+            Enumerable.Range(1, 6).Select(index => new { label = (string?)null, username = $"noor_{index}" }));
+
+        var response = await merchant.Client.PutAsJsonAsync(
+            new Uri("/api/v1/merchant/settings", UriKind.Relative),
+            new
+            {
+                settings = new[]
+                {
+                    new { key = "support_telegram_accounts", value = accounts },
+                },
+            });
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+
+        // Nothing was written: the whole set is replaced or not at all.
+        var (_, body) = await GetShopRawAsync(merchant.Slug);
+        Assert.Empty(JsonSerializer.Deserialize<ShopDto>(body, _json)!.SupportTelegramAccounts);
+    }
+
     private static string JsonString(string value) => JsonSerializer.Serialize(value);
 
     private static async Task PutSettingsAsync(
@@ -198,8 +278,18 @@ public sealed class StorefrontAboutSettingsTests : IClassFixture<CrmApiFactory>
         string Slug,
         string? StoreBio,
         string? SupportTelegram,
+        List<SupportAccountDto> SupportTelegramAccounts,
+        string? SupportPhone,
+        string? SupportEmail,
+        string? TelegramChannel,
+        string? Instagram,
+        string? Website,
+        string? WorkingHours,
+        string? ShopAddress,
         string? ShippingNote,
         List<CustomFieldDto> CustomFields);
+
+    private sealed record SupportAccountDto(string? Label, string Username);
 
     private sealed record CustomFieldDto(string Key, string Value);
 }

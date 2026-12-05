@@ -33,7 +33,7 @@ export function PaymentStatusBadge({ status }: { status?: string | null }) {
   const Icon = meta.icon;
 
   return (
-    <Badge variant={meta.variant}>
+    <Badge variant={meta.variant} className="whitespace-nowrap">
       <Icon className="size-4" strokeWidth={1.75} aria-hidden="true" />
       <span>{t(`orders.paymentStatuses.${key}`)}</span>
     </Badge>

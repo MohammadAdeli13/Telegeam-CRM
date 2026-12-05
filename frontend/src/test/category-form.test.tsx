@@ -140,6 +140,12 @@ async function openCategoriesTab(user: ReturnType<typeof userEvent.setup>) {
   await user.click(await screen.findByRole('button', { name: /^Categories/ }));
 }
 
+async function openImagesPanel(user: ReturnType<typeof userEvent.setup>) {
+  // W6-7 — manage-images moved behind the row's «⋯» sheet.
+  await user.click(await screen.findByRole('button', { name: /^More:/ }));
+  await user.click(await screen.findByRole('button', { name: 'Manage images' }));
+}
+
 function capturedBody(call: unknown): Record<string, unknown> {
   const [, options] = call as [string, { body?: Record<string, unknown> }];
   return options?.body ?? {};
@@ -483,7 +489,7 @@ describe('product dialogs (C5-6/C5-7)', () => {
     const user = userEvent.setup();
     renderProducts();
 
-    await user.click(await screen.findByRole('button', { name: 'Images' }));
+    await openImagesPanel(user);
     await screen.findByAltText('Mug front');
 
     // The native control is still the real picker: same id, label-linked, keyboard
@@ -524,7 +530,7 @@ describe('product dialogs (C5-6/C5-7)', () => {
     const user = userEvent.setup();
     renderProducts();
 
-    await user.click(await screen.findByRole('button', { name: 'Images' }));
+    await openImagesPanel(user);
 
     expect(await screen.findByAltText('Mug front')).toBeInTheDocument();
     // 3-up tile grid (`grid-cols-3`, DESIGN_SPEC §6.7 / C5-A7).

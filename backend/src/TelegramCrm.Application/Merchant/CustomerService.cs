@@ -1,5 +1,7 @@
 using Microsoft.EntityFrameworkCore;
+using TelegramCrm.Application.Abstractions;
 using TelegramCrm.Application.Common;
+using TelegramCrm.Application.Telegram;
 using TelegramCrm.Domain.Entities;
 using TelegramCrm.Domain.Exceptions;
 
@@ -12,9 +14,19 @@ namespace TelegramCrm.Application.Merchant;
 /// </summary>
 public sealed class CustomerService : MerchantServiceBase
 {
-    public CustomerService(IAppDbContext db, ITenantContext tenantContext, IClock clock)
+    private readonly ITelegramChatLookup _chatLookup;
+    private readonly TelegramChatRefreshCooldown _refreshCooldown;
+
+    public CustomerService(
+        IAppDbContext db,
+        ITenantContext tenantContext,
+        IClock clock,
+        ITelegramChatLookup chatLookup,
+        TelegramChatRefreshCooldown refreshCooldown)
         : base(db, tenantContext, clock)
     {
+        _chatLookup = chatLookup;
+        _refreshCooldown = refreshCooldown;
     }
 
     public async Task<PagedResult<CustomerDto>> ListAsync(
@@ -158,6 +170,58 @@ public sealed class CustomerService : MerchantServiceBase
         await Db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
 
         return ToDto(customer);
+    }
+
+    /// <summary>
+    /// On-demand Telegram-handle refresh for one customer (W6-3). The merchant taps «چت مستقیم» on a customer
+    /// whose card only shows the numeric id; this reads <c>getChat</c> once, so the next tap can open
+    /// <c>https://t.me/{username}</c>. There is no background job: the cooldown, not a schedule, bounds the reads.
+    /// </summary>
+    /// <remarks>
+    /// A customer outside the caller's tenant is indistinguishable from a missing one — the tenant filter simply
+    /// returns no row, so both produce <c>404 customer_not_found</c>. Inside the cooldown window the database
+    /// value is returned untouched with <c>Synced = false</c> and the Bot API is not called at all.
+    /// </remarks>
+    public async Task<CustomerTelegramRefreshDto> RefreshTelegramAsync(
+        Guid id,
+        CancellationToken cancellationToken = default)
+    {
+        var customer = await Db.Customers
+            .FirstOrDefaultAsync(c => c.Id == id, cancellationToken)
+            .ConfigureAwait(false)
+            ?? throw NotFound(id);
+
+        if (!_refreshCooldown.TryAcquire(TenantId, customer.Id))
+        {
+            return new CustomerTelegramRefreshDto(customer.TelegramUsername, Synced: false);
+        }
+
+        var liveUsername = TelegramUsernameHelper.Normalize(
+            await _chatLookup.GetChatUsernameAsync(customer.TelegramUserId, cancellationToken).ConfigureAwait(false));
+
+        // The caller aborted (WebView closed, tap superseded): give the slot back so the next tap is not
+        // silently answered from the cache for the next five minutes.
+        if (cancellationToken.IsCancellationRequested)
+        {
+            _refreshCooldown.Release(TenantId, customer.Id);
+            return new CustomerTelegramRefreshDto(customer.TelegramUsername, Synced: false);
+        }
+
+        // A handle that does not match the Bot API's own username grammar is treated like "no answer": the
+        // column is rendered directly as a t.me link, so it must never receive an unvalidated string.
+        if (!TelegramUsernameHelper.IsValid(liveUsername))
+        {
+            return new CustomerTelegramRefreshDto(customer.TelegramUsername, Synced: false);
+        }
+
+        if (!string.Equals(liveUsername, customer.TelegramUsername, StringComparison.Ordinal))
+        {
+            customer.TelegramUsername = liveUsername;
+            customer.UpdatedAt = Clock.UtcNow;
+            await Db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+        }
+
+        return new CustomerTelegramRefreshDto(customer.TelegramUsername, Synced: true);
     }
 
     /// <summary>A customer's order history, newest first.</summary>

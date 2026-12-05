@@ -193,7 +193,12 @@
       "validationName": "نام باید حداقل ۲ کاراکتر باشد.",
       "validationPrice": "قیمت باید عدد معتبر و غیرمنفی باشد.",
       "validationStock": "موجودی باید عدد صحیح و غیرمنفی باشد.",
-      "validationDelta": "تغییر موجودی باید عدد صحیح و غیر از صفر باشد."
+      "validationDelta": "تغییر موجودی باید عدد صحیح و غیر از صفر باشد.",
+      "editAction": "ویرایش",
+      "stockAction": "موجودی",
+      "shareAction": "اشتراک",
+      "moreActions": "بیشتر",
+      "manageImagesAction": "مدیریت تصاویر"
     },
     "customers": {
       "title": "مشتریان و برچسب‌ها",
@@ -236,7 +241,8 @@
       "chatByPhone": "چت با شمارهٔ ثبت‌شده",
       "copyTelegramId": "کپی آیدی تلگرام",
       "copyUsername": "کپی نام کاربری",
-      "copyTelegramIdHint": "اگر تلگرام چت را با آیدی باز نکرد، تنظیمات حریم خصوصی مشتری آن را مسدود کرده است."
+      "copyTelegramIdHint": "اگر تلگرام چت را با آیدی باز نکرد، تنظیمات حریم خصوصی مشتری آن را مسدود کرده است.",
+      "refreshingTelegram": "در حال به‌روزرسانی آیدی تلگرام…"
     },
     "shipping": {
       "sectionTitle": "روش‌ها و تعرفه ارسال",
@@ -258,7 +264,7 @@
       "validationFreeAbove": "مبلغ ارسال رایگان باید عدد معتبر و غیرمنفی باشد.",
       "activeLabel": "فعال در ویترین",
       "requiresAddressLabel": "ارسال آنی / بدون نیاز به آدرس",
-      "requiresAddressHint": "برای محصولات دیجیتال یا تحویل حضوری روشن کنید",
+      "requiresAddressHint": "برای محصولات دیجیتال یا خدماتی که نیاز به ارسال فیزیکی و آدرس ندارند روشن کنید",
       "instantBadge": "ارسال آنی"
     },
     "checkoutSettings": {
@@ -286,7 +292,7 @@
       "profileTitle": "مشخصات پایه فروشگاه",
       "profileDesc": "نام، زبان پیش‌فرض و واحد پول فروشگاه.",
       "shopNameLabel": "نام فروشگاه",
-      "shopSlugReadonly": "آدرس فروشگاه",
+      "shopSlugReadonly": "شناسه یکتای فروشگاه",
       "saveProfile": "ذخیره مشخصات",
       "profileSaved": "مشخصات فروشگاه ذخیره شد.",
       "showStockCount": "نمایش تعداد دقیق موجودی به مشتریان",
@@ -326,7 +332,36 @@
       "storefrontLinkTitle": "لینک مینی‌اپ فروشگاه",
       "storefrontLinkDesc": "این لینک را در کانال یا چت مشتری‌ها بگذارید تا مینی‌اپ مستقیم باز شود.",
       "storefrontLinkUnavailable": "لینک مینی‌اپ هنوز روی سرور تنظیم نشده است. بعد از پیکربندی ربات، همین‌جا نمایش داده می‌شود.",
-      "openInTelegram": "باز کردن در تلگرام"
+      "openInTelegram": "باز کردن در تلگرام",
+      "supportAccountsTitle": "اکانت‌های تلگرام پشتیبانی",
+      "supportAccountsDesc": "تا ۵ اکانت برای پشتیبانی، فروش یا پیگیری ارسال اضافه کنید؛ اکانت اول همان آیدی پشتیبانی اصلی فروشگاه است.",
+      "supportAccountLabel": "برچسب (اختیاری)",
+      "supportAccountLabelPlaceholder": "مثلاً پشتیبانی فروش",
+      "supportAccountUsername": "آیدی تلگرام",
+      "supportAccountUsernamePlaceholder": "@my_support",
+      "addSupportAccount": "افزودن اکانت پشتیبانی",
+      "removeSupportAccount": "حذف اکانت پشتیبانی",
+      "supportContactTitle": "راه‌های ارتباطی فروشگاه",
+      "supportContactDesc": "این راه‌ها در صفحه «معرفی و ارتباط با فروشگاه» به مشتری نمایش داده می‌شود.",
+      "supportPhoneLabel": "شماره تماس پشتیبانی",
+      "supportPhonePlaceholder": "مثلاً: +۹۸۹۱۲۳۴۵۶۷۸۹",
+      "supportEmailLabel": "ایمیل پشتیبانی",
+      "supportEmailPlaceholder": "support@example.com",
+      "telegramChannelLabel": "کانال تلگرام فروشگاه",
+      "telegramChannelPlaceholder": "@my_channel",
+      "instagramLabel": "اینستاگرام",
+      "instagramPlaceholder": "@my_shop",
+      "websiteLabel": "وب‌سایت",
+      "websitePlaceholder": "https://example.com",
+      "workingHoursLabel": "ساعات پاسخگویی",
+      "workingHoursPlaceholder": "مثلاً: شنبه تا پنجشنبه، ۹ تا ۱۸",
+      "shopAddressLabel": "آدرس فروشگاه",
+      "shopAddressPlaceholder": "مثلاً: تهران، خیابان ولیعصر، پلاک ۱۰",
+      "supportAccountsMax": "حداکثر ۵ اکانت پشتیبانی می‌توانید اضافه کنید.",
+      "validationSupportUsername": "آیدی تلگرام معتبر وارد کنید (مثلاً @my_support).",
+      "validationSupportEmail": "ایمیل معتبر وارد کنید.",
+      "validationSupportPhone": "شماره تماس معتبر وارد کنید.",
+      "validationSupportWebsite": "آدرس وب‌سایت باید با https:// شروع شود."
     },
     "currencyWizard": {
       "title": "تغییر واحد پول فروشگاه",
@@ -540,7 +575,15 @@
       "receiptHint": "تصویر فیش واریزی را همین‌جا پیوست کنید؛ همراه ثبت سفارش ارسال می‌شود.",
       "receiptRequired": "برای پرداخت کارت‌به‌کارت، تصویر فیش واریزی الزامی است.",
       "summaryTitle": "خلاصه پرداخت"
-    }
+    },
+    "aboutContactHeading": "راه‌های ارتباطی",
+    "aboutCallCta": "تماس تلفنی",
+    "aboutEmailCta": "ایمیل",
+    "aboutChannelCta": "کانال تلگرام",
+    "aboutInstagramCta": "اینستاگرام",
+    "aboutWebsiteCta": "وب‌سایت",
+    "aboutWorkingHoursLabel": "ساعات پاسخگویی",
+    "aboutAddressLabel": "آدرس فروشگاه"
   },
   "common": {
     "save": "ذخیره",
@@ -586,8 +629,8 @@
     },
     "paymentStatuses": {
       "NotRequired": "پیش‌پرداخت لازم نیست",
-      "AwaitingReceipt": "در انتظار فیش واریزی",
-      "ReceiptSubmitted": "فیش ارسال‌شده (در انتظار بررسی)",
+      "AwaitingReceipt": "در انتظار فیش",
+      "ReceiptSubmitted": "فیش در انتظار بررسی",
       "Verified": "پرداخت تأییدشده",
       "Rejected": "فیش ردشده"
     },
@@ -658,13 +701,14 @@
     "viewDetails": "جزئیات",
     "filterStatusLabel": "فیلتر وضعیت پردازش سفارش",
     "filterPaymentLabel": "فیلتر وضعیت پرداخت",
-    "paymentFilterScopeHint": "این فیلتر فقط سفارش‌های همین صفحه را محدود می‌کند.",
     "processingStatusColumn": "وضعیت پردازش",
     "paymentStatusColumn": "وضعیت پرداخت",
     "noPrepaymentRequired": "بدون پیش‌پرداخت",
     "bankVerificationAmountLabel": "مبلغ واریز",
-    "bankVerificationOrderRefLabel": "شماره سفارش برای تطبیق با بانک",
+    "bankVerificationOrderRefLabel": "شماره سفارش",
     "receiptSubmittedAtLabel": "زمان ارسال فیش",
-    "tapToZoomReceipt": "برای خواندن، تصویر را لمس کنید"
+    "tapToZoomReceipt": "برای خواندن، تصویر را لمس کنید",
+    "searchPlaceholder": "جست‌وجوی شماره سفارش، نام یا آیدی مشتری…",
+    "searchClear": "پاک کردن جست‌وجو"
   }
 }

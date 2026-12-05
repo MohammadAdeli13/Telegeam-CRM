@@ -127,6 +127,7 @@ public sealed class OpenApiContractTests : IClassFixture<CrmApiFactory>
             "/api/v1/merchant/customers",
             "/api/v1/merchant/customers/{id}",
             "/api/v1/merchant/customers/{id}/orders",
+            "/api/v1/merchant/customers/{id}/refresh-telegram",
             "/api/v1/merchant/customers/{id}/tags",
             "/api/v1/merchant/customers/{id}/tags/{tagId}",
             "/api/v1/merchant/tags",

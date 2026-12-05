@@ -55,10 +55,12 @@ public static class MerchantOrderEndpoints
         int? page = null,
         int? pageSize = null,
         string? status = null,
-        Guid? customerId = null)
+        Guid? customerId = null,
+        string? q = null,
+        string? paymentStatus = null)
     {
         var result = await service
-            .ListMerchantOrdersAsync(page, pageSize, status, customerId, cancellationToken)
+            .ListMerchantOrdersAsync(page, pageSize, status, customerId, q, paymentStatus, cancellationToken)
             .ConfigureAwait(false);
 
         return TypedResults.Ok(result);

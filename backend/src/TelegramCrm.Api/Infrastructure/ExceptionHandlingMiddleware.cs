@@ -114,6 +114,7 @@ public sealed partial class ExceptionHandlingMiddleware
     private static int StatusFor(string code) => code switch
     {
         "idempotency_key_required" or "invalid_status_filter" or "invalid_status" or "invalid_payment_method"
+            or "invalid_payment_status_filter"
             or "currency_change_requires_conversion_endpoint" or "currency_unchanged" or "unsupported_currency"
             or "invalid_conversion_mode" or "mode_not_supported_for_currency_pair" or "exchange_rate_required"
             or "invalid_exchange_rate" or "exchange_rate_not_allowed" or "acknowledge_no_conversion_required"

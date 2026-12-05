@@ -1,0 +1,22 @@
+namespace TelegramCrm.Application.Abstractions;
+
+/// <summary>
+/// On-demand Bot API <c>getChat</c> read used to fill in a customer's missing Telegram handle (W6-3).
+/// There is deliberately no cache, no background job and no cron: the Mini App asks for one customer at a
+/// time, when the merchant taps «چت مستقیم».
+/// </summary>
+/// <remarks>
+/// Failures are values, not exceptions: this call sits behind a user gesture that must never surface an
+/// error toast, so every unusable outcome — <c>chat not found</c>, <c>403</c>, any non-2xx answer, timeout,
+/// cancellation and an unconfigured bot token — must be reported as <c>null</c>. Implementations never throw.
+/// </remarks>
+public interface ITelegramChatLookup
+{
+    /// <summary>
+    /// Returns the chat's <c>username</c> (a bare handle, no leading <c>@</c>) or <c>null</c> when the
+    /// handle cannot be read for any reason.
+    /// </summary>
+    /// <param name="telegramUserId">The customer's numeric Telegram user id (the Bot API <c>chat_id</c>).</param>
+    /// <param name="cancellationToken">Caller's cancellation token; cancellation is reported as <c>null</c>.</param>
+    Task<string?> GetChatUsernameAsync(long telegramUserId, CancellationToken cancellationToken = default);
+}
