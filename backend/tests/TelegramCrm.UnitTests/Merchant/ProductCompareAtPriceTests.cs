@@ -1,0 +1,228 @@
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging.Abstractions;
+using TelegramCrm.Application.Abstractions;
+using TelegramCrm.Application.Common;
+using TelegramCrm.Application.Merchant;
+using TelegramCrm.Application.Telegram;
+using TelegramCrm.Domain.Entities;
+using TelegramCrm.Domain.Exceptions;
+using TelegramCrm.Infrastructure.Persistence;
+
+namespace TelegramCrm.UnitTests.Merchant;
+
+/// <summary>
+/// Wave 9 — <c>Product.CompareAtPrice</c> validation in <see cref="ProductService"/>: create rejects
+/// <c>&lt;= Price</c> and accepts a strictly greater value (or none), and update validates the
+/// <em>effective</em> pair after the patch — a PATCH that only lowers <c>Price</c> is refused when the
+/// stored compare-at price would no longer be greater, a PATCH that only moves <c>CompareAtPrice</c> is
+/// measured against the stored price, and an explicit clear bypasses the comparison.
+/// </summary>
+public sealed class ProductCompareAtPriceTests
+{
+    private static readonly Guid _tenantId = Guid.Parse("44444444-4444-4444-4444-444444444444");
+
+    [Theory]
+    [InlineData(100.00)]
+    [InlineData(99.99)]
+    public async Task Create_WithCompareAtPriceNotAbovePrice_IsRejected(decimal compareAtPrice)
+    {
+        var (db, tenantContext) = CreateContext();
+        await using var _ = db;
+        var categoryId = await SeedCategoryAsync(db);
+        var service = CreateService(db, tenantContext);
+
+        var exception = await Assert.ThrowsAsync<DomainException>(() => service.CreateAsync(
+            new CreateProductRequest(categoryId, "Phone", null, null, 100.00m, compareAtPrice, 5, null)));
+
+        Assert.Equal("invalid_compare_at_price", exception.Code);
+        Assert.Empty(db.Products);
+    }
+
+    [Fact]
+    public async Task Create_WithCompareAtPriceAbovePrice_SucceedsAndPersistsIt()
+    {
+        var (db, tenantContext) = CreateContext();
+        await using var _ = db;
+        var categoryId = await SeedCategoryAsync(db);
+        var service = CreateService(db, tenantContext);
+
+        var created = await service.CreateAsync(
+            new CreateProductRequest(categoryId, "Phone", null, null, 100.00m, 149.00m, 5, null));
+
+        Assert.Equal(149.00m, created.CompareAtPrice);
+        Assert.Equal(149.00m, (await LoadStoredAsync(db, created.Id)).CompareAtPrice);
+    }
+
+    [Fact]
+    public async Task Create_WithoutCompareAtPrice_Succeeds()
+    {
+        var (db, tenantContext) = CreateContext();
+        await using var _ = db;
+        var categoryId = await SeedCategoryAsync(db);
+        var service = CreateService(db, tenantContext);
+
+        var created = await service.CreateAsync(
+            new CreateProductRequest(categoryId, "Phone", null, null, 100.00m, null, 5, null));
+
+        Assert.Null(created.CompareAtPrice);
+        Assert.Null((await LoadStoredAsync(db, created.Id)).CompareAtPrice);
+    }
+
+    [Fact]
+    public async Task Update_LoweringPriceBelowTheStoredCompareAtPrice_IsRefused()
+    {
+        var (db, tenantContext) = CreateContext();
+        await using var _ = db;
+        var categoryId = await SeedCategoryAsync(db);
+        var service = CreateService(db, tenantContext);
+        var created = await service.CreateAsync(
+            new CreateProductRequest(categoryId, "Phone", null, null, 100.00m, 120.00m, 5, null));
+
+        // Price is the only patched field; the stored compare-at price (120) is the effective one.
+        var exception = await Assert.ThrowsAsync<DomainException>(
+            () => service.UpdateAsync(created.Id, Patch(price: 130.00m)));
+
+        Assert.Equal("invalid_compare_at_price", exception.Code);
+
+        var stored = await LoadStoredAsync(db, created.Id);
+        Assert.Equal(100.00m, stored.Price);
+        Assert.Equal(120.00m, stored.CompareAtPrice);
+    }
+
+    [Fact]
+    public async Task Update_ChangingOnlyCompareAtPrice_IsValidatedAgainstTheStoredPrice()
+    {
+        var (db, tenantContext) = CreateContext();
+        await using var _ = db;
+        var categoryId = await SeedCategoryAsync(db);
+        var service = CreateService(db, tenantContext);
+        var created = await service.CreateAsync(
+            new CreateProductRequest(categoryId, "Phone", null, null, 100.00m, 120.00m, 5, null));
+
+        var exception = await Assert.ThrowsAsync<DomainException>(
+            () => service.UpdateAsync(created.Id, Patch(compareAtPrice: 100.00m)));
+
+        Assert.Equal("invalid_compare_at_price", exception.Code);
+
+        var accepted = await service.UpdateAsync(created.Id, Patch(compareAtPrice: 135.00m));
+
+        Assert.Equal(135.00m, accepted.CompareAtPrice);
+        Assert.Equal(135.00m, (await LoadStoredAsync(db, created.Id)).CompareAtPrice);
+    }
+
+    [Fact]
+    public async Task Update_WithoutTheField_LeavesTheStoredCompareAtPriceUntouched()
+    {
+        var (db, tenantContext) = CreateContext();
+        await using var _ = db;
+        var categoryId = await SeedCategoryAsync(db);
+        var service = CreateService(db, tenantContext);
+        var created = await service.CreateAsync(
+            new CreateProductRequest(categoryId, "Phone", null, null, 100.00m, 120.00m, 5, null));
+
+        var patched = await service.UpdateAsync(created.Id, Patch(name: "Phone 2"));
+
+        Assert.Equal("Phone 2", patched.Name);
+        Assert.Equal(120.00m, patched.CompareAtPrice);
+    }
+
+    [Fact]
+    public async Task Update_ClearCompareAtPrice_SetsNullAndSkipsTheComparison()
+    {
+        var (db, tenantContext) = CreateContext();
+        await using var _ = db;
+        var categoryId = await SeedCategoryAsync(db);
+        var service = CreateService(db, tenantContext);
+        var created = await service.CreateAsync(
+            new CreateProductRequest(categoryId, "Phone", null, null, 100.00m, 120.00m, 5, null));
+
+        // Raising the price above the stored compare-at price would fail without the clear flag.
+        var refused = await Assert.ThrowsAsync<DomainException>(
+            () => service.UpdateAsync(created.Id, Patch(price: 130.00m)));
+        Assert.Equal("invalid_compare_at_price", refused.Code);
+
+        var cleared = await service.UpdateAsync(
+            created.Id,
+            Patch(price: 130.00m, clearCompareAtPrice: true));
+
+        Assert.Equal(130.00m, cleared.Price);
+        Assert.Null(cleared.CompareAtPrice);
+        Assert.Null((await LoadStoredAsync(db, created.Id)).CompareAtPrice);
+    }
+
+    private static UpdateProductRequest Patch(
+        string? name = null,
+        decimal? price = null,
+        decimal? compareAtPrice = null,
+        bool? clearCompareAtPrice = null) =>
+        new(
+            CategoryId: null,
+            Name: name,
+            NameEn: null,
+            Description: null,
+            Price: price,
+            CompareAtPrice: compareAtPrice,
+            ClearCompareAtPrice: clearCompareAtPrice,
+            IsActive: null);
+
+    private static (CrmDbContext Db, TenantContext TenantContext) CreateContext()
+    {
+        var tenantContext = new TenantContext();
+        tenantContext.SetTenant(_tenantId);
+
+        var options = new DbContextOptionsBuilder<CrmDbContext>()
+            .UseInMemoryDatabase($"product-compare-at-{Guid.NewGuid()}")
+            .AddInterceptors(new TenantGuardInterceptor(tenantContext))
+            .Options;
+
+        return (new CrmDbContext(options, tenantContext), tenantContext);
+    }
+
+    private static ProductService CreateService(CrmDbContext db, TenantContext tenantContext) =>
+        new(
+            db,
+            tenantContext,
+            new SystemClock(),
+            new StubFileStorage(),
+            new MiniAppLinkBuilder("Tlgrm_CRM_bot", "SHOP", NullLogger<MiniAppLinkBuilder>.Instance));
+
+    private static async Task<Guid> SeedCategoryAsync(CrmDbContext db)
+    {
+        var category = new Category
+        {
+            TenantId = _tenantId,
+            Name = "Electronics",
+            Slug = "electronics",
+            CreatedAt = DateTimeOffset.UtcNow,
+            UpdatedAt = DateTimeOffset.UtcNow,
+        };
+
+        db.Categories.Add(category);
+        await db.SaveChangesAsync();
+        db.ChangeTracker.Clear();
+        return category.Id;
+    }
+
+    private static async Task<Product> LoadStoredAsync(CrmDbContext db, Guid id)
+    {
+        db.ChangeTracker.Clear();
+        return await db.Products.SingleAsync(p => p.Id == id);
+    }
+
+    private sealed class StubFileStorage : IFileStorageService
+    {
+        public Task<string> SaveAsync(
+            Guid tenantId,
+            string entity,
+            Guid entityId,
+            string fileName,
+            Stream content,
+            CancellationToken cancellationToken = default) =>
+            Task.FromResult($"{tenantId}/{entity}/{entityId}/{fileName}");
+
+        public Task DeleteAsync(Guid tenantId, string storagePath, CancellationToken cancellationToken = default) =>
+            Task.CompletedTask;
+
+        public string GetPublicUrl(string storagePath) => $"/files/{storagePath}";
+    }
+}

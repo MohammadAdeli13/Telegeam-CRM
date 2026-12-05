@@ -126,6 +126,7 @@ public sealed record StorefrontProductSummaryDto(
     string Name,
     string? NameEn,
     decimal Price,
+    decimal? CompareAtPrice,
     int Stock,
     string? PrimaryImageUrl,
     string ShortId);
@@ -138,6 +139,7 @@ public sealed record StorefrontProductDetailDto(
     string? NameEn,
     string? Description,
     decimal Price,
+    decimal? CompareAtPrice,
     int Stock,
     IReadOnlyList<StorefrontProductImageDto> Images,
     string ShortId,

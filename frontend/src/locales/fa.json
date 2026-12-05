@@ -13,6 +13,28 @@
     "persian": "فارسی",
     "english": "English"
   },
+  "filters": {
+    "button": "فیلترها",
+    "sort": "مرتب‌سازی",
+    "clear": "پاک‌سازی",
+    "apply": "اعمال فیلتر",
+    "activeCount": "{{count}} فیلتر فعال",
+    "onlyAvailable": "فقط کالاهای موجود",
+    "onlyDiscounted": "فقط کالاهای تخفیف‌دار",
+    "lowStock": "کم‌موجودی",
+    "priceMin": "کمترین قیمت",
+    "priceMax": "بیشترین قیمت",
+    "status": "وضعیت",
+    "category": "دسته‌بندی",
+    "orderStatus": "وضعیت سفارش",
+    "receiptStatus": "وضعیت پرداخت"
+  },
+  "sort": {
+    "newest": "جدیدترین",
+    "priceAsc": "ارزان‌ترین",
+    "priceDesc": "گران‌ترین",
+    "biggestDiscount": "بیشترین تخفیف"
+  },
   "errors": {
     "slug_taken": "این نشانی قبلاً استفاده شده است.",
     "concurrency_conflict": "این مورد هم‌زمان توسط کاربر دیگری تغییر کرد؛ فهرست به‌روزرسانی شد.",
@@ -22,7 +44,9 @@
     "tenant_isolation_violation": "دسترسی به این فروشگاه مجاز نیست.",
     "payload_too_large": "حجم تصویر بیش از حد مجاز است (حداکثر ۵ مگابایت).",
     "upload_failed": "بارگذاری انجام نشد؛ یک بار دیگر تلاش کنید.",
-    "delivery_address_required": "این روش ارسال به نشانی تحویل نیاز دارد؛ یک نشانی انتخاب کنید."
+    "delivery_address_required": "این روش ارسال به نشانی تحویل نیاز دارد؛ یک نشانی انتخاب کنید.",
+    "invalid_compare_at_price": "قیمت قبل از تخفیف باید بیشتر از قیمت فعلی باشد.",
+    "invalid_price_range": "بازهٔ قیمت معتبر نیست؛ کمترین قیمت نباید از بیشترین بیشتر باشد."
   },
   "currencies": {
     "IRT": "تومان",
@@ -190,7 +214,11 @@
       "stockAction": "موجودی",
       "shareAction": "اشتراک",
       "moreActions": "بیشتر",
-      "manageImagesAction": "مدیریت تصاویر"
+      "manageImagesAction": "مدیریت تصاویر",
+      "compareAtPrice": "قیمت قبل از تخفیف",
+      "compareAtPriceHint": "اختیاری؛ اگر پر شود باید از قیمت فعلی بیشتر باشد",
+      "compareAtPricePercent": "{{percent}}٪ تخفیف",
+      "validationCompareAtPrice": "قیمت قبل از تخفیف باید بیشتر از قیمت فعلی باشد."
     },
     "customers": {
       "title": "مشتریان و برچسب‌ها",
@@ -561,7 +589,9 @@
     "aboutInstagramCta": "اینستاگرام",
     "aboutWebsiteCta": "وب‌سایت",
     "aboutWorkingHoursLabel": "ساعات پاسخگویی",
-    "aboutAddressLabel": "آدرس فروشگاه"
+    "aboutAddressLabel": "آدرس فروشگاه",
+    "discountBadge": "{{percent}}٪ تخفیف",
+    "previousPrice": "قیمت قبل از تخفیف"
   },
   "common": {
     "save": "ذخیره",

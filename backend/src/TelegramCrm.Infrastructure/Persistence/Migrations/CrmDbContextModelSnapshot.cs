@@ -538,6 +538,10 @@ namespace TelegramCrm.Infrastructure.Persistence.Migrations
                     b.Property<Guid>("CategoryId")
                         .HasColumnType("uuid");
 
+                    b.Property<decimal?>("CompareAtPrice")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)");
+
                     b.Property<DateTimeOffset>("CreatedAt")
                         .HasColumnType("timestamp with time zone");
 
@@ -586,6 +590,8 @@ namespace TelegramCrm.Infrastructure.Persistence.Migrations
 
                     b.ToTable("Products", null, t =>
                         {
+                            t.HasCheckConstraint("CK_Products_CompareAtPrice", "\"CompareAtPrice\" IS NULL OR \"CompareAtPrice\" > \"Price\"");
+
                             t.HasCheckConstraint("CK_Products_Price", "\"Price\" >= 0");
 
                             t.HasCheckConstraint("CK_Products_Stock", "\"Stock\" >= 0");

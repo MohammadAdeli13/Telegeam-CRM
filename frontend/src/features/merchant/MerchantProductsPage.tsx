@@ -25,7 +25,7 @@ import { useTranslation } from 'react-i18next';
 import { z } from 'zod';
 import { useAuth } from '@/features/auth/auth-context';
 import { consumePreparedShareId, warmPreparedShare } from '@/features/storefront/prepared-share-cache';
-import { apiClient, extractProblemCode, problemMessage } from '@/shared/api/client';
+import { apiClient, extractProblemCode, extractProblemMessage, problemMessage } from '@/shared/api/client';
 import { uploadProductImage } from '@/shared/api/uploads';
 import { cn } from '@/shared/lib/cn';
 import {
@@ -50,6 +50,7 @@ import { Button } from '@/shared/ui/button';
 import { ConfirmDialog } from '@/shared/ui/confirm-dialog';
 import { ModalDialog } from '@/shared/ui/dialog';
 import { FilterChips } from '@/shared/ui/filter-chips';
+import { FilterSheet, FilterToolbar } from '@/shared/ui/filter-toolbar';
 import { Input } from '@/shared/ui/input';
 import { Label } from '@/shared/ui/label';
 import { Pagination } from '@/shared/ui/pagination';
@@ -68,6 +69,41 @@ const IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/webp', 'image/gif'];
 const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
 /** Product images are picked in bulk, but ten is the most a phone gallery flow can show. */
 const MAX_QUEUED_IMAGES = 10;
+
+/** Wave 9 §3.2 — the merchant product list's server-side orderings (`sortBy`). */
+const PRODUCT_SORTS = ['newest', 'price_asc', 'price_desc', 'name'] as const;
+type ProductSort = (typeof PRODUCT_SORTS)[number];
+
+/**
+ * «کم‌موجودی» is the API's `lowStockBelow`; the sheet offers one threshold, so the
+ * number lives here instead of leaking into the sheet's copy.
+ */
+const LOW_STOCK_THRESHOLD = 5;
+
+type ProductStatusFilter = 'all' | 'active' | 'inactive';
+
+/** The four filter axes the sheet edits; the sort lives in the toolbar itself. */
+interface ProductFilterDraft {
+  status: ProductStatusFilter;
+  categoryId: string | undefined;
+  onSaleOnly: boolean;
+  lowStockOnly: boolean;
+}
+
+const EMPTY_PRODUCT_FILTERS: ProductFilterDraft = {
+  status: 'all',
+  categoryId: undefined,
+  onSaleOnly: false,
+  lowStockOnly: false,
+};
+
+/** §1.3 — `-N%` run: the sign stays glued to the digits in both directions. */
+function discountPercent(price: number, compareAtPrice: number): number {
+  if (!(compareAtPrice > 0) || compareAtPrice <= price) {
+    return 0;
+  }
+  return Math.round(((compareAtPrice - price) / compareAtPrice) * 100);
+}
 
 interface QueuedImage {
   id: string;
@@ -283,8 +319,13 @@ export function MerchantProductsPage() {
   const [tab, setTab] = useState<'products' | 'categories'>('products');
   const [searchTerm, setSearchTerm] = useState('');
   const [categoryFilter, setCategoryFilter] = useState<string | undefined>(undefined);
-  const [statusFilter, setStatusFilter] = useState<'all' | 'active' | 'inactive'>('all');
+  const [statusFilter, setStatusFilter] = useState<ProductStatusFilter>('all');
+  const [sortBy, setSortBy] = useState<ProductSort>('newest');
+  const [onSaleOnly, setOnSaleOnly] = useState(false);
+  const [lowStockOnly, setLowStockOnly] = useState(false);
   const [page, setPage] = useState(1);
+  /** `null` = the sheet is closed; otherwise the four axes being edited, uncommitted. */
+  const [filterDraft, setFilterDraft] = useState<ProductFilterDraft | null>(null);
 
   const [productSheet, setProductSheet] = useState<{ editing: ProductDto | null } | null>(null);
   const [categorySheet, setCategorySheet] = useState<{ editing: CategoryDto | null } | null>(
@@ -386,6 +427,9 @@ export function MerchantProductsPage() {
       page,
       categoryFilter ?? 'all',
       statusFilter,
+      sortBy,
+      onSaleOnly,
+      lowStockOnly,
       searchTerm.trim(),
     ],
     queryFn: async () => {
@@ -397,6 +441,11 @@ export function MerchantProductsPage() {
             categoryId: categoryFilter,
             q: searchTerm.trim() || undefined,
             isActive: statusFilter === 'all' ? undefined : statusFilter === 'active',
+            sortBy,
+            // Wave 9 §3.2 — the two boolean axes; an unset switch omits its param
+            // so the request stays byte-for-byte the pre-Wave-9 one.
+            onSaleOnly: onSaleOnly || undefined,
+            lowStockBelow: lowStockOnly ? LOW_STOCK_THRESHOLD : undefined,
           },
         },
       });
@@ -406,6 +455,45 @@ export function MerchantProductsPage() {
       return data;
     },
   });
+
+  /** The four axes live in one draft so the sheet can be «پاکسازی»d before «اعمال». */
+  const committedFilters: ProductFilterDraft = {
+    status: statusFilter,
+    categoryId: categoryFilter,
+    onSaleOnly,
+    lowStockOnly,
+  };
+  const activeFilterCount = [
+    statusFilter !== 'all',
+    categoryFilter !== undefined,
+    onSaleOnly,
+    lowStockOnly,
+  ].filter(Boolean).length;
+
+  const commitFilters = (next: ProductFilterDraft) => {
+    setStatusFilter(next.status);
+    setCategoryFilter(next.categoryId);
+    setOnSaleOnly(next.onSaleOnly);
+    setLowStockOnly(next.lowStockOnly);
+    setPage(1);
+  };
+
+  const sortOptions = PRODUCT_SORTS.map((value) => ({
+    value,
+    label:
+      value === 'newest'
+        ? t('sort.newest')
+        : value === 'price_asc'
+          ? t('sort.priceAsc')
+          : value === 'price_desc'
+            ? t('sort.priceDesc')
+            : // `sort.name` is not in the locale yet (the merchant lane may not edit
+              // it); the product-name ordering is the Persian `Name` column, so the
+              // catalog's own label reads correctly until the key lands.
+              i18n.exists('sort.name')
+              ? t('sort.name')
+              : t('merchant.catalog.nameFaLabel'),
+  }));
 
   const categories = categoriesQuery.data ?? [];
   const categoryName = (id: string) => {
@@ -571,72 +659,65 @@ export function MerchantProductsPage() {
 
       {tab === 'products' ? (
         <div className="space-y-3">
-          <div className="grid grid-cols-1 gap-2 sm:grid-cols-[1fr_auto]">
-            <div className="relative">
-              <Search
-                className="pointer-events-none absolute start-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground"
-                aria-hidden="true"
-              />
-              <Input
-                type="search"
-                value={searchTerm}
-                onChange={(event) => {
-                  setSearchTerm(event.target.value);
+          {/* Wave 9 §3.3 — one search field, one clear control of the page's own
+              (the base layer hides the WebView's `::-webkit-search-cancel-button`).
+              No `dir="auto"`: the field inherits the page direction, and
+              `text-start` keeps the placeholder beside the leading glyph. */}
+          <div className="relative">
+            <Search
+              className="pointer-events-none absolute start-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground"
+              aria-hidden="true"
+            />
+            <Input
+              type="search"
+              value={searchTerm}
+              onChange={(event) => {
+                setSearchTerm(event.target.value);
+                setPage(1);
+              }}
+              placeholder={t('merchant.catalog.searchProducts')}
+              aria-label={t('common.search')}
+              className="ps-9 pe-11 text-start"
+            />
+            {searchTerm ? (
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                aria-label={t('orders.searchClear')}
+                onClick={() => {
+                  setSearchTerm('');
                   setPage(1);
                 }}
-                placeholder={t('merchant.catalog.searchProducts')}
-                aria-label={t('common.search')}
-                className="ps-9"
-              />
-            </div>
-
-            <div
-              role="group"
-              aria-label={t('merchant.catalog.statusFilterAll')}
-              className="grid grid-cols-3 gap-1 rounded-control border border-border bg-card p-1"
-            >
-              {(['all', 'active', 'inactive'] as const).map((mode) => (
-                <button
-                  key={mode}
-                  type="button"
-                  aria-pressed={statusFilter === mode}
-                  onClick={() => {
-                    triggerHaptic('selection');
-                    setStatusFilter(mode);
-                    setPage(1);
-                  }}
-                  className={cn(
-                    'min-h-11 cursor-pointer rounded-badge px-2 text-caption font-medium transition-colors',
-                    statusFilter === mode
-                      ? 'bg-primary-soft text-primary-soft-foreground'
-                      : 'text-muted-foreground',
-                  )}
-                >
-                  {mode === 'all' ? t('merchant.catalog.statusFilterAll') : t(`common.${mode}`)}
-                </button>
-              ))}
-            </div>
+                className="absolute end-0 top-1/2 -translate-y-1/2 text-muted-foreground"
+              >
+                <X className="size-4" aria-hidden="true" />
+              </Button>
+            ) : null}
           </div>
 
-          {categories.length > 0 ? (
-            <FilterChips
-              mode="single"
-              ariaLabel={t('merchant.catalog.categoryLabel')}
-              options={categories.map((category) => ({
-                value: category.id,
-                label: categoryLabel(category, lang),
-              }))}
-              selected={categoryFilter ? [categoryFilter] : []}
-              onToggle={(id) => {
-                setCategoryFilter(id);
-                setPage(1);
-              }}
-              onClear={() => {
-                setCategoryFilter(undefined);
-                setPage(1);
-              }}
-            />
-          ) : null}
+          {/* Wave 9 §3.2 — the status row and the category chips collapsed into the
+              one shared toolbar: a sort menu, one «فیلترها» control carrying the
+              active-filter count, and the result count. The list starts directly
+              under this row — no empty band, no second filter strip. */}
+          <FilterToolbar
+            sortOptions={sortOptions}
+            sortValue={sortBy}
+            onSortChange={(value) => {
+              triggerHaptic('selection');
+              setSortBy(value as ProductSort);
+              setPage(1);
+            }}
+            activeCount={activeFilterCount}
+            onOpenFilters={() => setFilterDraft(committedFilters)}
+            trailing={
+              productsQuery.data
+                ? t('common.itemsCount', {
+                    count: formatNumber(productsQuery.data.total, lang),
+                  })
+                : undefined
+            }
+          />
 
           {productsQuery.isLoading ? (
             <LoadingState rows={3} />
@@ -659,6 +740,10 @@ export function MerchantProductsPage() {
                 {productsQuery.data.items.map((product) => {
                   const stock = toNumber(product.stock);
                   const thumb = product.primaryImageUrl ?? fallbackImage;
+                  const discount = discountPercent(
+                    toNumber(product.price),
+                    toNumber(product.compareAtPrice),
+                  );
                   return (
                     <li
                       key={product.id}
@@ -692,6 +777,23 @@ export function MerchantProductsPage() {
                             <bdi className="tabular-nums whitespace-nowrap text-base font-bold text-foreground">
                               {formatMoney(product.price, currency, lang)}
                             </bdi>
+                            {/* Wave 9 §2 — a discounted row reads current price, then the
+                                struck-through previous one, then the `-N%` pill. Every run
+                                is its own `<bdi>` so «۱۲,۰۰۰ تومان» and «۱۰,۰۰۰ تومان» can
+                                never merge into one bidi paragraph, and the badge is the
+                                subtle shared pill (border + soft tint), never a filled CTA. */}
+                            {discount > 0 ? (
+                              <>
+                                <bdi className="tabular-nums whitespace-nowrap text-caption text-muted-foreground line-through">
+                                  {formatMoney(product.compareAtPrice ?? 0, currency, lang)}
+                                </bdi>
+                                <Badge variant="success" className="whitespace-nowrap">
+                                  <bdi dir="ltr" className="tabular-nums">
+                                    {`-${formatNumber(discount, lang)}%`}
+                                  </bdi>
+                                </Badge>
+                              </>
+                            ) : null}
                             <Badge variant="secondary" className="whitespace-nowrap">
                               <bdi>{categoryName(product.categoryId) ?? '—'}</bdi>
                             </Badge>
@@ -792,6 +894,77 @@ export function MerchantProductsPage() {
               />
             </>
           )}
+
+          {/* Wave 9 §3.2 — status, category, «فقط تخفیف‌دار» and «کم‌موجودی» in the one
+              shared sheet. The draft is committed by «اعمال فیلتر»; «پاک‌سازی» commits
+              the empty set at once (so the list behind the scrim already matches the
+              reset controls) and stays open for a different pick. */}
+          <FilterSheet
+            open={filterDraft !== null}
+            onClose={() => setFilterDraft(null)}
+            title={t('filters.button')}
+            onClear={() => {
+              setFilterDraft(EMPTY_PRODUCT_FILTERS);
+              commitFilters(EMPTY_PRODUCT_FILTERS);
+            }}
+            onApply={() => {
+              if (filterDraft) {
+                commitFilters(filterDraft);
+              }
+              setFilterDraft(null);
+            }}
+          >
+            {filterDraft ? (
+              <div className="space-y-4 pb-2">
+                <div className="space-y-2">
+                  <h3 className="text-label text-foreground">{t('filters.status')}</h3>
+                  <FilterChips<ProductStatusFilter>
+                    mode="single"
+                    ariaLabel={t('filters.status')}
+                    options={[
+                      { value: 'active', label: t('common.active') },
+                      { value: 'inactive', label: t('common.inactive') },
+                    ]}
+                    selected={filterDraft.status === 'all' ? [] : [filterDraft.status]}
+                    onClear={() => setFilterDraft({ ...filterDraft, status: 'all' })}
+                    onToggle={(status) => setFilterDraft({ ...filterDraft, status })}
+                  />
+                </div>
+
+                {categories.length > 0 ? (
+                  <div className="space-y-2">
+                    <h3 className="text-label text-foreground">{t('filters.category')}</h3>
+                    <FilterChips<string>
+                      mode="single"
+                      ariaLabel={t('filters.category')}
+                      options={categories.map((category) => ({
+                        value: category.id,
+                        label: categoryLabel(category, lang),
+                      }))}
+                      selected={filterDraft.categoryId ? [filterDraft.categoryId] : []}
+                      onClear={() => setFilterDraft({ ...filterDraft, categoryId: undefined })}
+                      onToggle={(categoryId) => setFilterDraft({ ...filterDraft, categoryId })}
+                    />
+                  </div>
+                ) : null}
+
+                <div className="space-y-2">
+                  <VisibilityRow
+                    id="product-filter-on-sale"
+                    label={t('filters.onlyDiscounted')}
+                    checked={filterDraft.onSaleOnly}
+                    onChange={(next) => setFilterDraft({ ...filterDraft, onSaleOnly: next })}
+                  />
+                  <VisibilityRow
+                    id="product-filter-low-stock"
+                    label={t('filters.lowStock')}
+                    checked={filterDraft.lowStockOnly}
+                    onChange={(next) => setFilterDraft({ ...filterDraft, lowStockOnly: next })}
+                  />
+                </div>
+              </div>
+            ) : null}
+          </FilterSheet>
         </div>
       ) : (
         <div className="space-y-2.5">
@@ -1164,26 +1337,58 @@ function CategoryPanel({
   );
 }
 
-const productSchema = z.object({
-  categoryId: z.string().min(1),
-  name: z.string().trim().min(2).max(200),
-  nameEn: z.string().trim().max(200),
-  price: z
-    .string()
-    .trim()
-    .refine((v) => {
-      const normalized = toLatinDigits(v);
-      return normalized.length > 0 && !Number.isNaN(Number(normalized)) && Number(normalized) >= 0;
-    }),
-  stock: z
-    .string()
-    .trim()
-    .refine((v) => /^\d+$/.test(toLatinDigits(v))),
-  description: z.string().max(4000),
-  isActive: z.boolean(),
-});
+const productSchema = z
+  .object({
+    categoryId: z.string().min(1),
+    name: z.string().trim().min(2).max(200),
+    nameEn: z.string().trim().max(200),
+    price: z
+      .string()
+      .trim()
+      .refine((v) => {
+        const normalized = toLatinDigits(v);
+        return normalized.length > 0 && !Number.isNaN(Number(normalized)) && Number(normalized) >= 0;
+      }),
+    /**
+     * Wave 9 §2 — optional «قیمت قبل از تخفیف». Empty clears it; when present it
+     * must be strictly greater than the price in the same form (the cross-field
+     * check below, because zod cannot see a sibling from a field-level refine).
+     */
+    compareAtPrice: z.string().trim(),
+    stock: z
+      .string()
+      .trim()
+      .refine((v) => /^\d+$/.test(toLatinDigits(v))),
+    description: z.string().max(4000),
+    isActive: z.boolean(),
+  })
+  .superRefine((values, ctx) => {
+    const raw = toLatinDigits(values.compareAtPrice).trim();
+    if (raw === '') {
+      return;
+    }
+    const compareAt = Number(raw);
+    const price = Number(toLatinDigits(values.price).trim());
+    if (!Number.isFinite(compareAt) || !(compareAt > price)) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['compareAtPrice'],
+        message: 'invalid_compare_at_price',
+      });
+    }
+  });
 
 type ProductFormValues = z.infer<typeof productSchema>;
+
+/** `''` → null, otherwise the parsed number (the schema proves it is a valid one). */
+function parsedOptionalNumber(raw: string): number | null {
+  const normalized = toLatinDigits(raw).trim();
+  if (normalized === '') {
+    return null;
+  }
+  const parsed = Number(normalized);
+  return Number.isFinite(parsed) ? parsed : null;
+}
 
 function ProductPanel({
   tenantKey,
@@ -1202,11 +1407,15 @@ function ProductPanel({
   const queryClient = useQueryClient();
   const lang = normalizeLanguage(i18n.language);
   const [serverError, setServerError] = useState<string | null>(null);
+  /** Raw 400 detail for the compare-at field: diagnostics only, never visible copy. */
+  const [compareAtDetail, setCompareAtDetail] = useState<string | null>(null);
 
   const {
     register,
     watch,
     setValue,
+    setError,
+    clearErrors,
     handleSubmit,
     formState: { errors },
   } = useForm<ProductFormValues>({
@@ -1216,33 +1425,46 @@ function ProductPanel({
       name: editing?.name ?? '',
       nameEn: editing?.nameEn ?? '',
       price: editing ? String(toNumber(editing.price)) : '',
+      compareAtPrice:
+        editing?.compareAtPrice != null ? String(toNumber(editing.compareAtPrice)) : '',
       stock: editing ? String(toNumber(editing.stock)) : '0',
       description: editing?.description ?? '',
       isActive: editing ? editing.isActive : true,
     },
   });
 
+  // Live discount preview while a valid «قیمت قبل از تخفیف» is typed.
+  const typedCompareAt = parsedOptionalNumber(watch('compareAtPrice') ?? '');
+  const typedPrice = parsedOptionalNumber(watch('price') ?? '');
+  const livePercent =
+    typedCompareAt !== null && typedPrice !== null ? discountPercent(typedPrice, typedCompareAt) : 0;
+
   const mutation = useMutation({
     mutationFn: async (values: ProductFormValues) => {
+      const compareAtPrice = parsedOptionalNumber(values.compareAtPrice);
       const body = {
         categoryId: values.categoryId,
         name: values.name,
         nameEn: values.nameEn || null,
         description: values.description.trim() || null,
         price: Number(toLatinDigits(values.price)),
+        compareAtPrice,
         isActive: values.isActive,
       };
 
       // `UpdateProductRequest` has no `stock`: inventory moves only through the
-      // stock-adjust sheet, so the PATCH body never carries it.
+      // stock-adjust sheet, so the PATCH body never carries it. `clearCompareAtPrice`
+      // is set when the field is emptied, so a PATCH really removes a stored value.
       const result = editing
         ? await apiClient.PATCH('/api/v1/merchant/products/{id}', {
             params: { path: { id: editing.id } },
-            body,
+            body: { ...body, clearCompareAtPrice: compareAtPrice === null },
           })
         : await apiClient.POST('/api/v1/merchant/products', {
             body: {
               ...body,
+              // Required-but-nullable on create: an unset discount must still be sent.
+              compareAtPrice,
               stock: Math.max(0, Number.parseInt(toLatinDigits(values.stock), 10) || 0),
             },
           });
@@ -1258,6 +1480,14 @@ function ProductPanel({
     },
     onError: (error) => {
       triggerHaptic('error');
+      // Wave 9 §2 — the API's `invalid_compare_at_price` belongs on the field, not in
+      // the generic banner. The raw detail is kept on the input as diagnostics.
+      if (extractProblemCode(error) === 'invalid_compare_at_price') {
+        setCompareAtDetail(extractProblemMessage(error, '') || null);
+        setServerError(null);
+        setError('compareAtPrice', { type: 'server', message: 'invalid_compare_at_price' });
+        return;
+      }
       setServerError(problemMessage(error, t));
     },
   });
@@ -1269,7 +1499,12 @@ function ProductPanel({
       busy={mutation.isPending}
       error={serverError}
       onClose={onClose}
-      onSubmit={(event) => void handleSubmit((values) => mutation.mutate(values))(event)}
+      onSubmit={(event) =>
+        void handleSubmit((values) => {
+          setCompareAtDetail(null);
+          mutation.mutate(values);
+        })(event)
+      }
     >
       <Field id="prod-category" label={t('merchant.catalog.categoryLabel')}>
         <Select id="prod-category" {...register('categoryId')}>
@@ -1331,6 +1566,47 @@ function ProductPanel({
           </Field>
         ) : null}
       </div>
+
+      {/* Wave 9 §2 — «قیمت قبل از تخفیف» sits directly under the price. The helper
+          slot previews the computed discount live once the typed value is valid, and
+          the field error is the same localized copy the API's
+          `invalid_compare_at_price` maps to. */}
+      <Field
+        id="prod-compare-at"
+        label={t('merchant.catalog.compareAtPrice')}
+        error={errors.compareAtPrice ? t('merchant.catalog.validationCompareAtPrice') : null}
+        hint={
+          livePercent > 0
+            ? t('merchant.catalog.compareAtPricePercent', {
+                percent: formatNumber(livePercent, lang),
+              })
+            : t('merchant.catalog.compareAtPriceHint')
+        }
+      >
+        <Input
+          id="prod-compare-at"
+          type="number"
+          inputMode="numeric"
+          min={0}
+          dir="ltr"
+          autoComplete="off"
+          aria-invalid={Boolean(errors.compareAtPrice)}
+          aria-describedby={
+            errors.compareAtPrice ? 'prod-compare-at-error' : 'prod-compare-at-hint'
+          }
+          data-error-detail={compareAtDetail ?? undefined}
+          {...register('compareAtPrice', {
+            onChange: () => {
+              // A server-mapped error belongs to the value that was rejected; the
+              // moment the merchant edits the field, drop it (and its diagnostic).
+              if (compareAtDetail) {
+                setCompareAtDetail(null);
+                clearErrors('compareAtPrice');
+              }
+            },
+          })}
+        />
+      </Field>
 
       {editing ? (
         <p className="text-caption text-muted-foreground">{t('merchant.catalog.editStockHint')}</p>

@@ -1,53 +1,83 @@
 import { useQuery } from '@tanstack/react-query';
-import { Info, Search, SearchX, X } from 'lucide-react';
+import { Search, SearchX, X } from 'lucide-react';
 import { useEffect, useState, type FormEvent } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Link, useNavigate, useOutletContext, useParams, useSearchParams } from 'react-router';
+import { useNavigate, useOutletContext, useParams, useSearchParams } from 'react-router';
 import { ProductCardV2 } from '@/features/storefront/ProductCardV2';
 import { apiClient } from '@/shared/api/client';
 import { formatNumber, toNumber } from '@/shared/lib/format';
 import { normalizeLanguage } from '@/shared/lib/i18n';
 import { Button } from '@/shared/ui/button';
 import { FilterChips } from '@/shared/ui/filter-chips';
+import { FilterSheet, FilterToolbar, type SortOption } from '@/shared/ui/filter-toolbar';
 import { Input } from '@/shared/ui/input';
+import { Label } from '@/shared/ui/label';
 import { Pagination } from '@/shared/ui/pagination';
-import {
-  SegmentedControl,
-  type SegmentedControlOption,
-} from '@/shared/ui/segmented-control';
 import { SkeletonGroup } from '@/shared/ui/skeleton';
 import { ErrorState } from '@/shared/ui/state-views';
+import { Switch } from '@/shared/ui/switch';
 import type { components } from '@/types/api';
 import { useStorefrontCart } from './cart-context';
 
 type StorefrontShop = components['schemas']['StorefrontShopDto'];
 
-type SortBy = 'newest' | 'price_asc' | 'price_desc';
-
-const STOCK_FILTER = 'in-stock';
+type SortBy = 'newest' | 'price_asc' | 'price_desc' | 'discount_desc';
 
 /** Page size requested from the API; the footer renders the response's own range. */
 const PAGE_SIZE = 20;
 
 /**
- * Storefront shop window (PLP) — DESIGN_SPEC §4 (mobile-first, 360–375 px),
- * §6.3 (filter chips + segmented sort) and §6.8 (product card grid).
+ * Wave 9 §3.1 — the catalogue chrome is ONE toolbar row under the search field:
+ * a sort menu, a «فیلترها» control with the active-count badge, and the result
+ * count as the trailing node. The old shop title / lede / about CTA left the page
+ * body (the chrome's brand link and ≡ menu still own the shop routes), and the
+ * category chips, sort segments and in-stock chip moved into the shared sheet.
  *
  * State ownership:
  *  - server data  → TanStack Query (`categories`, `products`), never copied into
  *    component state;
- *  - URL state    → `?q=` is owned by this page's own search field (Wave 8: the
- *    chrome carries no search any more) and read by the products query;
- *  - local UI     → category, page, sort order and the in-stock toggle.
+ *  - URL state    → `?q=` is owned by this page's own search field and read by
+ *    the products query;
+ *  - local UI     → `filters` (APPLIED, drives the query), `draft` (the sheet's
+ *    working copy), `filtersOpen`, `page`, `sortBy` and the search input.
  *
- * Filter semantics are unchanged from v0.2.1: one category at a time
- * (`categoryId`), `sortBy` in `newest | price_asc | price_desc`, `inStockOnly`
- * as an optional boolean, and every filter change resets the page to 1.
+ * Filter semantics: one category at a time, an in-stock switch, a discounted-only
+ * switch (`onSaleOnly`) and inclusive price bounds (`minPrice`/`maxPrice`). The
+ * sheet's «اعمال فیلتر» is the ONLY writer of `filters`; «پاکسازی» resets the
+ * draft in place so the shopper can review before applying. `activeCount` counts
+ * one point per active control, plus one point per non-empty price bound (so a
+ * min+max pair counts as two). Every apply/sort resets the page to 1.
  *
  * The empty branch is a designed card with `data-testid="catalog-empty"` — a
  * state a shopper can reason about and recover from, not an `ErrorState`
  * (`role="alert"` is reserved for real failures, acceptance C2-A7).
  */
+interface CatalogueFilters {
+  categoryId?: string;
+  inStockOnly: boolean;
+  onSaleOnly: boolean;
+  minPrice: string;
+  maxPrice: string;
+}
+
+const EMPTY_FILTERS: CatalogueFilters = {
+  categoryId: undefined,
+  inStockOnly: false,
+  onSaleOnly: false,
+  minPrice: '',
+  maxPrice: '',
+};
+
+/** A price bound is only meaningful as a finite, non-negative number. */
+function parsePriceBound(raw: string): number | undefined {
+  const trimmed = raw.trim();
+  if (trimmed === '') {
+    return undefined;
+  }
+  const value = Number(trimmed);
+  return Number.isFinite(value) && value >= 0 ? value : undefined;
+}
+
 export function StorefrontCatalogPage() {
   const { t, i18n } = useTranslation();
   const { shopSlug = '' } = useParams();
@@ -57,10 +87,11 @@ export function StorefrontCatalogPage() {
   const [searchParams] = useSearchParams();
   const searchTerm = (searchParams.get('q') ?? '').trim();
 
-  const [selectedCategoryId, setSelectedCategoryId] = useState<string | undefined>(undefined);
+  const [filters, setFilters] = useState<CatalogueFilters>(EMPTY_FILTERS);
+  const [draft, setDraft] = useState<CatalogueFilters>(EMPTY_FILTERS);
+  const [filtersOpen, setFiltersOpen] = useState(false);
   const [page, setPage] = useState(1);
   const [sortBy, setSortBy] = useState<SortBy>('newest');
-  const [inStockOnly, setInStockOnly] = useState(false);
   // The field mirrors `?q=`: the URL stays the source of truth, the input only
   // holds what the shopper is typing until the form is submitted.
   const [searchInput, setSearchInput] = useState(searchTerm);
@@ -70,6 +101,20 @@ export function StorefrontCatalogPage() {
   }, [searchTerm]);
 
   const lang = normalizeLanguage(i18n.language);
+
+  const minPrice = parsePriceBound(filters.minPrice);
+  const maxPrice = parsePriceBound(filters.maxPrice);
+  // A bound is counted once, whether or not the other end is filled.
+  const activeFilterCount =
+    (filters.categoryId ? 1 : 0) +
+    (filters.inStockOnly ? 1 : 0) +
+    (filters.onSaleOnly ? 1 : 0) +
+    (minPrice !== undefined ? 1 : 0) +
+    (maxPrice !== undefined ? 1 : 0);
+
+  const draftMin = parsePriceBound(draft.minPrice);
+  const draftMax = parsePriceBound(draft.maxPrice);
+  const priceRangeInvalid = draftMin !== undefined && draftMax !== undefined && draftMin > draftMax;
 
   const categoriesQuery = useQuery({
     queryKey: ['storefront-categories', shopSlug],
@@ -89,22 +134,28 @@ export function StorefrontCatalogPage() {
       'storefront-products',
       shopSlug,
       page,
-      selectedCategoryId ?? 'all',
+      filters.categoryId ?? 'all',
       searchTerm,
       sortBy,
-      inStockOnly,
+      filters.inStockOnly,
+      filters.onSaleOnly,
+      minPrice ?? 'any',
+      maxPrice ?? 'any',
     ],
     queryFn: async () => {
       const { data, error } = await apiClient.GET('/api/v1/storefront/{shopSlug}/products', {
         params: {
           path: { shopSlug },
           query: {
-            categoryId: selectedCategoryId,
+            categoryId: filters.categoryId,
             q: searchTerm || undefined,
             page,
             pageSize: PAGE_SIZE,
             sortBy,
-            inStockOnly: inStockOnly || undefined,
+            inStockOnly: filters.inStockOnly || undefined,
+            onSaleOnly: filters.onSaleOnly || undefined,
+            minPrice,
+            maxPrice,
           },
         },
       });
@@ -115,10 +166,11 @@ export function StorefrontCatalogPage() {
     },
   });
 
-  const sortOptions: ReadonlyArray<SegmentedControlOption<SortBy>> = [
-    { value: 'newest', label: t('storefront.sortNewest') },
-    { value: 'price_asc', label: t('storefront.sortPriceAsc') },
-    { value: 'price_desc', label: t('storefront.sortPriceDesc') },
+  const sortOptions: ReadonlyArray<SortOption> = [
+    { value: 'newest', label: t('sort.newest') },
+    { value: 'price_asc', label: t('sort.priceAsc') },
+    { value: 'price_desc', label: t('sort.priceDesc') },
+    { value: 'discount_desc', label: t('sort.biggestDiscount') },
   ];
 
   const categoryOptions = (categoriesQuery.data ?? []).map((category) => ({
@@ -127,20 +179,46 @@ export function StorefrontCatalogPage() {
   }));
 
   const items = productsQuery.data?.items ?? [];
-  // The API already applies `inStockOnly`; the grid repeats the filter so a stale
-  // page that was fetched before the toggle can never render a sold-out card.
-  const visibleItems = inStockOnly ? items.filter((item) => toNumber(item.stock) > 0) : items;
+  // The API already applies the filters; the grid repeats them so a stale page
+  // fetched before a switch can never render a sold-out or full-price card.
+  const visibleItems = items.filter((item) => {
+    if (filters.inStockOnly && toNumber(item.stock) <= 0) {
+      return false;
+    }
+    if (filters.onSaleOnly) {
+      const itemPrice = toNumber(item.price);
+      const compareAt =
+        item.compareAtPrice === null || item.compareAtPrice === undefined
+          ? null
+          : toNumber(item.compareAtPrice);
+      if (compareAt === null || compareAt <= itemPrice) {
+        return false;
+      }
+    }
+    return true;
+  });
 
   const total = toNumber(productsQuery.data?.total, 0);
   const pageNumber = toNumber(productsQuery.data?.page, 1);
   const pageSize = toNumber(productsQuery.data?.pageSize, PAGE_SIZE);
   const rangeFrom = total === 0 ? 0 : (pageNumber - 1) * pageSize + 1;
   const rangeTo = Math.min(pageNumber * pageSize, total);
-  const hasFilters = Boolean(searchTerm || selectedCategoryId || inStockOnly);
+  const hasFilters = Boolean(searchTerm || activeFilterCount > 0);
 
+  const resultSummary =
+    productsQuery.isSuccess && total > 0
+      ? searchTerm
+        ? t('storefront.searchResultsFor', {
+            total: formatNumber(total, lang),
+            term: searchTerm,
+          })
+        : t('storefront.resultCount', { total: formatNumber(total, lang) })
+      : '';
+
+  /** Full reset (the empty-state CTA): applied + draft + `?q=`. */
   const clearFilters = () => {
-    setSelectedCategoryId(undefined);
-    setInStockOnly(false);
+    setFilters(EMPTY_FILTERS);
+    setDraft(EMPTY_FILTERS);
     setPage(1);
     if (searchTerm) {
       void navigate({ pathname: `/s/${shopSlug}`, search: '' }, { replace: true });
@@ -148,6 +226,42 @@ export function StorefrontCatalogPage() {
       // Nothing was filtered (an empty shop, not an over-filtered one): keep the
       // control meaningful by re-reading the catalogue instead of doing nothing.
       void productsQuery.refetch();
+    }
+  };
+
+  /** The sheet opens on a copy of the applied state, so a cancel changes nothing. */
+  const openFilters = () => {
+    setDraft(filters);
+    setFiltersOpen(true);
+  };
+
+  /** «پاکسازی» resets the draft only — nothing reaches the query until apply. */
+  const clearDraftFilters = () => {
+    setDraft({ ...EMPTY_FILTERS });
+  };
+
+  /** «اعمال فیلتر» is the only writer of the applied filter state. */
+  const applyFilters = () => {
+    const nextMin = parsePriceBound(draft.minPrice);
+    const nextMax = parsePriceBound(draft.maxPrice);
+    if (nextMin !== undefined && nextMax !== undefined && nextMin > nextMax) {
+      return;
+    }
+    setFilters({
+      categoryId: draft.categoryId,
+      inStockOnly: draft.inStockOnly,
+      onSaleOnly: draft.onSaleOnly,
+      minPrice: nextMin !== undefined ? String(nextMin) : '',
+      maxPrice: nextMax !== undefined ? String(nextMax) : '',
+    });
+    setFiltersOpen(false);
+    setPage(1);
+  };
+
+  const handleSortChange = (next: string) => {
+    if (sortOptions.some((option) => option.value === next)) {
+      setSortBy(next as SortBy);
+      setPage(1);
     }
   };
 
@@ -172,24 +286,12 @@ export function StorefrontCatalogPage() {
 
   return (
     <div className="space-y-3 pb-2">
+      {/* The shop name is carried by the header brand; a screen-reader h1 keeps the
+          route's document outline intact without re-introducing the removed title. */}
+      <h1 className="sr-only">{shop.name}</h1>
+
       <header className="space-y-2">
-        {/* Shop name and the compact about/support CTA share the top row; the CTA
-            keeps a 44 px target and never wraps, so the two cannot collide at 375 px. */}
-        <div className="flex items-center justify-between gap-2">
-          <h1 className="min-w-0 text-page-title text-foreground">{shop.name}</h1>
-          <Link
-            to={`/s/${shopSlug}/about`}
-            aria-label={t('storefront.aboutCompactAria')}
-            className="inline-flex min-h-11 shrink-0 items-center gap-1 rounded-control border border-border bg-muted px-2 text-caption text-foreground"
-          >
-            <Info className="size-4 shrink-0" strokeWidth={1.75} aria-hidden="true" />
-            <span>{t('storefront.aboutCompact')}</span>
-          </Link>
-        </div>
-
-        <p className="text-body text-muted-foreground">{t('storefront.catalogLede')}</p>
-
-        {/* The full search field lives here now (the chrome keeps none): the field
+        {/* The full search field lives here (the chrome keeps none): the field
             inherits the page direction so the Persian placeholder and text start at
             the right, next to the magnifier, and English starts at the left. No
             `dir="auto"`: an empty auto-direction field resolves to LTR and strands
@@ -223,57 +325,118 @@ export function StorefrontCatalogPage() {
             </Button>
           ) : null}
         </form>
+
+        {/* Wave 9 §3.1 — one row: sort menu · filters (with active count) · result count. */}
+        <FilterToolbar
+          sortOptions={sortOptions}
+          sortValue={sortBy}
+          onSortChange={handleSortChange}
+          activeCount={activeFilterCount}
+          onOpenFilters={openFilters}
+          trailing={
+            resultSummary ? (
+              <span aria-live="polite" className="block truncate tabular-nums">
+                {resultSummary}
+              </span>
+            ) : undefined
+          }
+        />
       </header>
 
-      {categoryOptions.length > 0 ? (
-        <FilterChips
-          mode="single"
-          ariaLabel={t('storefront.categoriesLabel')}
-          options={categoryOptions}
-          selected={selectedCategoryId ? [selectedCategoryId] : []}
-          onToggle={(categoryId) => {
-            setSelectedCategoryId(categoryId);
-            setPage(1);
-          }}
-          onClear={() => {
-            setSelectedCategoryId(undefined);
-            setPage(1);
-          }}
-        />
-      ) : null}
+      <FilterSheet
+        open={filtersOpen}
+        onClose={() => setFiltersOpen(false)}
+        title={t('filters.button')}
+        onClear={clearDraftFilters}
+        onApply={applyFilters}
+        applyDisabled={priceRangeInvalid}
+      >
+        <div className="space-y-4">
+          {categoryOptions.length > 0 ? (
+            <section className="space-y-2">
+              <h2 className="text-label text-foreground">{t('filters.category')}</h2>
+              <FilterChips
+                mode="single"
+                ariaLabel={t('storefront.categoriesLabel')}
+                options={categoryOptions}
+                selected={draft.categoryId ? [draft.categoryId] : []}
+                onToggle={(categoryId) => {
+                  setDraft((current) => ({ ...current, categoryId }));
+                }}
+                onClear={() => {
+                  setDraft((current) => ({ ...current, categoryId: undefined }));
+                }}
+              />
+            </section>
+          ) : null}
 
-      <SegmentedControl
-        ariaLabel={t('storefront.sortLabel')}
-        value={sortBy}
-        options={sortOptions}
-        onChange={(next) => {
-          setSortBy(next);
-          setPage(1);
-        }}
-      />
+          <div className="space-y-1">
+            <div className="flex min-h-11 items-center justify-between gap-2">
+              <label htmlFor="catalog-filter-stock" className="text-body text-foreground">
+                {t('filters.onlyAvailable')}
+              </label>
+              <Switch
+                id="catalog-filter-stock"
+                checked={draft.inStockOnly}
+                onCheckedChange={(next) => {
+                  setDraft((current) => ({ ...current, inStockOnly: next }));
+                }}
+                ariaLabel={t('filters.onlyAvailable')}
+              />
+            </div>
+            <div className="flex min-h-11 items-center justify-between gap-2">
+              <label htmlFor="catalog-filter-sale" className="text-body text-foreground">
+                {t('filters.onlyDiscounted')}
+              </label>
+              <Switch
+                id="catalog-filter-sale"
+                checked={draft.onSaleOnly}
+                onCheckedChange={(next) => {
+                  setDraft((current) => ({ ...current, onSaleOnly: next }));
+                }}
+                ariaLabel={t('filters.onlyDiscounted')}
+              />
+            </div>
+          </div>
 
-      <div className="flex items-center justify-between gap-2">
-        <p aria-live="polite" className="text-caption tabular-nums text-muted-foreground">
-          {productsQuery.isSuccess && total > 0
-            ? searchTerm
-              ? t('storefront.searchResultsFor', {
-                  total: formatNumber(total, lang),
-                  term: searchTerm,
-                })
-              : t('storefront.resultCount', { total: formatNumber(total, lang) })
-            : ''}
-        </p>
+          <div className="grid grid-cols-2 gap-2">
+            <div>
+              <Label htmlFor="catalog-filter-price-min">{t('filters.priceMin')}</Label>
+              <Input
+                id="catalog-filter-price-min"
+                type="number"
+                min={0}
+                inputMode="numeric"
+                value={draft.minPrice}
+                onChange={(event) => {
+                  setDraft((current) => ({ ...current, minPrice: event.target.value }));
+                }}
+                aria-invalid={priceRangeInvalid || undefined}
+              />
+            </div>
+            <div>
+              <Label htmlFor="catalog-filter-price-max">{t('filters.priceMax')}</Label>
+              <Input
+                id="catalog-filter-price-max"
+                type="number"
+                min={0}
+                inputMode="numeric"
+                value={draft.maxPrice}
+                onChange={(event) => {
+                  setDraft((current) => ({ ...current, maxPrice: event.target.value }));
+                }}
+                aria-invalid={priceRangeInvalid || undefined}
+              />
+            </div>
+          </div>
 
-        <FilterChips
-          ariaLabel={t('storefront.stockFilterLabel')}
-          options={[{ value: STOCK_FILTER, label: t('storefront.inStockOnlyLabel') }]}
-          selected={inStockOnly ? [STOCK_FILTER] : []}
-          onToggle={() => {
-            setInStockOnly((current) => !current);
-            setPage(1);
-          }}
-        />
-      </div>
+          {priceRangeInvalid ? (
+            <p role="alert" className="text-caption text-destructive">
+              {t('errors.invalid_price_range')}
+            </p>
+          ) : null}
+        </div>
+      </FilterSheet>
 
       {productsQuery.isLoading ? (
         <SkeletonGroup variant="card" count={6} />
@@ -304,6 +467,10 @@ export function StorefrontCatalogPage() {
               const title = lang === 'en' && product.nameEn ? product.nameEn : product.name;
               const stock = toNumber(product.stock);
               const price = toNumber(product.price);
+              const compareAtPrice =
+                product.compareAtPrice === null || product.compareAtPrice === undefined
+                  ? null
+                  : toNumber(product.compareAtPrice);
               const quantity = getQuantity(product.id);
               const imageUrl = product.primaryImageUrl ?? shop.defaultProductImageUrl ?? null;
 
@@ -314,6 +481,7 @@ export function StorefrontCatalogPage() {
                     id: product.id,
                     name: title,
                     price,
+                    compareAtPrice,
                     currency: shop.currency,
                     imageUrl,
                     stock,

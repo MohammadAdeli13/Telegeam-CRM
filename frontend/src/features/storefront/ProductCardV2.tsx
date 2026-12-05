@@ -6,6 +6,7 @@ import { formatMoney, formatNumber, toNumber } from '@/shared/lib/format';
 import { triggerHaptic } from '@/shared/lib/telegram';
 import { Badge } from '@/shared/ui/badge';
 import { Button } from '@/shared/ui/button';
+import { AvailabilityBadge } from '@/shared/ui/status-badge';
 
 /**
  * Storefront product card — DESIGN_SPEC §6.8 (Saleor minimalism), the visual
@@ -32,12 +33,19 @@ import { Button } from '@/shared/ui/button';
  *
  * Price stays `text-foreground`: brand blue is reserved for Tier-1 moments
  * (DESIGN_SPEC §1) and the price is not one of them.
+ *
+ * Wave 9 §2 — when `compareAtPrice` is a number above `price`, the footer shows
+ * the struck previous price, the final price and a subtle percent pill. Both
+ * money runs are `<bdi>`-isolated (no `dir="ltr"` on a money string: the fa unit
+ * is appended after the digits and must keep that logical order inside RTL).
  */
 export interface ProductCardV2Props {
   product: {
     id: string;
     name: string;
     price: number | string;
+    /** Pre-discount price; renders only when it is strictly above `price`. */
+    compareAtPrice?: number | null;
     currency: string;
     imageUrl?: string | null;
     stock: number;
@@ -75,6 +83,21 @@ export function ProductCardV2({
   const inCart = quantity > 0;
   const atMax = quantity >= stock;
   const inactive = disabled || outOfStock;
+
+  const price = toNumber(product.price);
+  const compareAtPrice = product.compareAtPrice ?? null;
+  const hasDiscount =
+    typeof compareAtPrice === 'number' &&
+    Number.isFinite(compareAtPrice) &&
+    compareAtPrice > price;
+  const discountPercent = hasDiscount
+    ? Math.round(((compareAtPrice - price) / compareAtPrice) * 100)
+    : 0;
+  const availabilityLabel = outOfStock
+    ? t('storefront.outOfStock')
+    : showStockCount
+      ? t('storefront.inStock', { count: formatNumber(stock, language) })
+      : t('storefront.inStockOnly');
 
   const handleAdd = () => {
     triggerHaptic('light');
@@ -123,25 +146,37 @@ export function ProductCardV2({
           </div>
         )}
 
-        <Badge
-          variant={outOfStock ? 'destructive' : 'success'}
-          className="pointer-events-none absolute start-2 top-2 z-10"
-        >
-          {outOfStock
-            ? t('storefront.outOfStock')
-            : showStockCount
-              ? t('storefront.inStock', { count: formatNumber(stock, language) })
-              : t('storefront.inStockOnly')}
-        </Badge>
+        <span className="pointer-events-none absolute start-2 top-2 z-10 inline-flex">
+          <AvailabilityBadge available={!outOfStock} label={availabilityLabel} />
+        </span>
       </div>
 
       {/* Info footer. `mt-auto` on the price keeps prices aligned across a row. */}
       <div className="flex flex-1 flex-col gap-1.5 p-3">
         <h3 className="line-clamp-2 text-card-title text-foreground">{product.name}</h3>
 
-        <p className="mt-auto text-body font-bold tabular-nums text-foreground">
-          {formatMoney(product.price, product.currency, language)}
-        </p>
+        <div className="mt-auto space-y-0.5">
+          {hasDiscount ? (
+            <p className="text-caption tabular-nums text-muted-foreground line-through">
+              <span className="sr-only">{t('storefront.previousPrice')}: </span>
+              <bdi>{formatMoney(compareAtPrice, product.currency, language)}</bdi>
+            </p>
+          ) : null}
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+            <p>
+              <bdi className="text-body font-bold tabular-nums text-foreground">
+                {formatMoney(price, product.currency, language)}
+              </bdi>
+            </p>
+            {hasDiscount ? (
+              <Badge variant="default" className="shrink-0 whitespace-nowrap tabular-nums">
+                {t('storefront.discountBadge', {
+                  percent: formatNumber(discountPercent, language),
+                })}
+              </Badge>
+            ) : null}
+          </div>
+        </div>
 
         {/* Action slot (z-20 beats the stretched link): quick-add or the stepper. */}
         <div className="relative z-20 flex h-11 min-w-11 items-center justify-end">

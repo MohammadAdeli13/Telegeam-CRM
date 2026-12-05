@@ -127,7 +127,8 @@
             "createdAt": "2026-11-02T09:00:00.000Z",
             "updatedAt": "2026-11-28T09:00:00.000Z",
             "shortId": "AbCdEfGhIjKlMnOpQrStUv",
-            "miniAppProductUrl": "https://t.me/audit_bot/noor-gallery?startapp=p-AbCdEfGhIjKlMnOpQrStUv"
+            "miniAppProductUrl": "https://t.me/audit_bot/noor-gallery?startapp=p-AbCdEfGhIjKlMnOpQrStUv",
+            "compareAtPrice": 326667
           },
           {
             "id": "55555555-5555-4555-8555-555555555502",
@@ -142,7 +143,8 @@
             "createdAt": "2026-11-03T09:00:00.000Z",
             "updatedAt": "2026-11-27T09:00:00.000Z",
             "shortId": "WxYzAbCdEfGhIjKlMnOpQr",
-            "miniAppProductUrl": "https://t.me/audit_bot/noor-gallery?startapp=p-WxYzAbCdEfGhIjKlMnOpQr"
+            "miniAppProductUrl": "https://t.me/audit_bot/noor-gallery?startapp=p-WxYzAbCdEfGhIjKlMnOpQr",
+            "compareAtPrice": 1186667
           },
           {
             "id": "55555555-5555-4555-8555-555555555503",
@@ -249,6 +251,9 @@
     "selector": "main img",
     "min": 3,
     "url": null,
-    "forbid": ["[role=alert]", "[aria-busy=true]"]
+    "forbid": [
+      "[role=alert]",
+      "[aria-busy=true]"
+    ]
   }
 }

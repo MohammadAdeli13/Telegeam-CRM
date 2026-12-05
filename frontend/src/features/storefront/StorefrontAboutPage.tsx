@@ -344,8 +344,8 @@ export function StorefrontAboutPage() {
             <dl className="space-y-2 border-t border-border pt-3">
               {infoRows.map((row) => (
                 <div key={row.label} className="space-y-0.5 text-start">
-                  <dt className="text-caption text-muted-foreground">{row.label}</dt>
-                  <dd className="break-words text-body text-foreground">
+                  <dt className="text-label text-foreground">{row.label}</dt>
+                  <dd className="break-words text-body text-muted-foreground">
                     <span dir="auto" className="[unicode-bidi:isolate]">
                       {row.value}
                     </span>
@@ -376,8 +376,8 @@ export function StorefrontAboutPage() {
           <dl className="space-y-2">
             {customFields.map((field) => (
               <div key={field.key} className="space-y-0.5 text-start">
-                <dt className="text-caption text-muted-foreground">{field.key}</dt>
-                <dd className="break-words text-body text-foreground text-start">
+                <dt className="text-label text-foreground">{field.key}</dt>
+                <dd className="break-words text-start text-body text-muted-foreground">
                   {isIdentifierValue(field.value) ? (
                     <span dir="ltr" className="[unicode-bidi:isolate]">
                       {field.value}

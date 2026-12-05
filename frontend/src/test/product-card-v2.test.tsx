@@ -144,6 +144,41 @@ describe('ProductCardV2', () => {
   });
 });
 
+describe('ProductCardV2 discount price (Wave 9 §2)', () => {
+  beforeEach(() => {
+    setAppLanguage('fa');
+  });
+
+  it('renders the struck previous price, the final price and the percent badge', () => {
+    renderCard({ product: { ...baseProduct, price: 120000, compareAtPrice: 150000 } });
+
+    const previous = screen.getByText(formatMoney(150000, 'IRT', 'fa'));
+    expect(previous.tagName).toBe('BDI');
+    // Money is never `dir="ltr"`: the unit follows the digits in logical order.
+    expect(previous).not.toHaveAttribute('dir');
+    expect(previous.parentElement).toHaveClass('line-through');
+    expect(previous.parentElement).toHaveClass('text-caption');
+    expect(previous.parentElement).toHaveClass('tabular-nums');
+
+    const finalPrice = screen.getByText(formatMoney(120000, 'IRT', 'fa'));
+    expect(finalPrice.tagName).toBe('BDI');
+    expect(finalPrice).not.toHaveAttribute('dir');
+    expect(finalPrice).toHaveClass('font-bold');
+    expect(finalPrice).toHaveClass('tabular-nums');
+
+    // (150000 - 120000) / 150000 = 20 %.
+    expect(screen.getByText('۲۰٪ تخفیف')).toBeInTheDocument();
+  });
+
+  it('ignores a compare-at price that is not strictly above the price', () => {
+    renderCard({ product: { ...baseProduct, price: 120000, compareAtPrice: 120000 } });
+
+    expect(screen.queryByText(/تخفیف/)).toBeNull();
+    expect(screen.queryByText(formatMoney(120000, 'IRT', 'fa'))).toBeInTheDocument();
+    expect(screen.queryByText(/قیمت قبل از تخفیف/)).toBeNull();
+  });
+});
+
 /**
  * Layering contract of the stretched link.
  *

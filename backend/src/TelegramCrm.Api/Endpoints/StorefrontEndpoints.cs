@@ -191,11 +191,24 @@ public static class StorefrontEndpoints
         Guid? categoryId = null,
         string? q = null,
         string? sortBy = null,
-        bool? inStockOnly = null)
+        bool? inStockOnly = null,
+        decimal? minPrice = null,
+        decimal? maxPrice = null,
+        bool? onSaleOnly = null)
     {
         _ = shopSlug;
         var result = await service
-            .ListProductsAsync(page, pageSize, categoryId, q, sortBy, inStockOnly, cancellationToken)
+            .ListProductsAsync(
+                page,
+                pageSize,
+                categoryId,
+                q,
+                sortBy,
+                inStockOnly,
+                minPrice,
+                maxPrice,
+                onSaleOnly,
+                cancellationToken)
             .ConfigureAwait(false);
 
         return TypedResults.Ok(result);

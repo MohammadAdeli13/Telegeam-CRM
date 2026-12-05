@@ -530,3 +530,46 @@ describe('StorefrontAboutPage logo frame (W7-6)', () => {
     expect(icon.getAttribute('class')).toContain('size-8');
   });
 });
+
+describe('StorefrontAboutPage field typography (Wave 9 §3.6)', () => {
+  it('uses the same label/value hierarchy as the contact cards for every info row', () => {
+    renderAbout({});
+
+    const contactCard = screen.getByRole('heading', { level: 2, name: 'راه‌های ارتباطی' })
+      .parentElement as HTMLElement;
+
+    // Field title: text-label (600) + foreground; value: text-body + muted.
+    const hours = within(contactCard).getByText('ساعات پاسخگویی');
+    expect(hours.tagName).toBe('DT');
+    expect(hours).toHaveClass('text-label');
+    expect(hours).toHaveClass('text-foreground');
+    expect(hours).not.toHaveClass('text-caption');
+
+    const hoursValue = within(contactCard).getByText('شنبه تا پنجشنبه، ۹ تا ۱۸');
+    const hoursRow = hoursValue.closest('dd');
+    expect(hoursRow).not.toBeNull();
+    expect(hoursRow).toHaveClass('text-body');
+    expect(hoursRow).toHaveClass('text-muted-foreground');
+  });
+
+  it('no longer inverts the custom-field <dl> hierarchy', () => {
+    renderAbout({});
+
+    const key = screen.getByText('address');
+    expect(key.tagName).toBe('DT');
+    expect(key).toHaveClass('text-label');
+    expect(key).toHaveClass('text-foreground');
+
+    const value = screen.getByText('تهران، خیابان ولیعصر، پلاک ۱۲۸');
+    const valueCell = value.closest('dd');
+    expect(valueCell).not.toBeNull();
+    expect(valueCell).toHaveClass('text-body');
+    expect(valueCell).toHaveClass('text-muted-foreground');
+    expect(valueCell).not.toHaveClass('text-foreground');
+
+    // Machine-shaped custom values stay isolated LTR.
+    const phone = screen.getByText('+982****5678');
+    expect(phone).toHaveAttribute('dir', 'ltr');
+    expect(phone.className).toContain('[unicode-bidi:isolate]');
+  });
+});

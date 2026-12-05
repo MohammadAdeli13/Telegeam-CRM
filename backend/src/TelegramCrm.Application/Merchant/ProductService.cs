@@ -29,15 +29,25 @@ public sealed class ProductService : MerchantServiceBase
         _miniAppLinks = miniAppLinks;
     }
 
+    /// <summary>
+    /// Filtered, sorted, paged back-office catalogue. <paramref name="sortBy"/> is one of
+    /// <c>newest</c> (default), <c>price_asc</c>, <c>price_desc</c>, <c>name</c>; anything else is
+    /// rejected with <c>invalid_sort_by</c>. <paramref name="lowStockBelow"/> selects products with
+    /// <c>0 &lt; Stock &lt;= lowStockBelow</c> (out-of-stock rows are never "low stock").
+    /// </summary>
     public async Task<PagedResult<ProductDto>> ListAsync(
         int? page,
         int? pageSize,
         Guid? categoryId,
         string? q,
         bool? isActive,
+        string? sortBy = null,
+        bool? onSaleOnly = null,
+        int? lowStockBelow = null,
         CancellationToken cancellationToken = default)
     {
         var (normalizedPage, normalizedSize) = Paging.Normalize(page, pageSize);
+        var normalizedSort = sortBy?.Trim().ToLowerInvariant();
 
         var query = Db.Products.AsNoTracking();
 
@@ -61,9 +71,29 @@ public sealed class ProductService : MerchantServiceBase
             query = query.Where(p => p.IsActive == isActive.Value);
         }
 
+        if (onSaleOnly == true)
+        {
+            query = query.Where(p => p.CompareAtPrice != null && p.CompareAtPrice > p.Price);
+        }
+
+        if (lowStockBelow.HasValue)
+        {
+            query = query.Where(p => p.Stock > 0 && p.Stock <= lowStockBelow.Value);
+        }
+
+        var ordered = normalizedSort switch
+        {
+            null or "" or "newest" => query.OrderByDescending(p => p.CreatedAt).ThenBy(p => p.Name),
+            "price_asc" => query.OrderBy(p => p.Price).ThenBy(p => p.Name),
+            "price_desc" => query.OrderByDescending(p => p.Price).ThenBy(p => p.Name),
+            "name" => query.OrderBy(p => p.Name),
+            _ => throw new DomainException(
+                "invalid_sort_by",
+                "sortBy must be one of: newest, price_asc, price_desc, name."),
+        };
+
         var total = await query.CountAsync(cancellationToken).ConfigureAwait(false);
-        var products = await query
-            .OrderBy(p => p.Name)
+        var products = await ordered
             .Skip((normalizedPage - 1) * normalizedSize)
             .Take(normalizedSize)
             .Include(p => p.Images)
@@ -96,6 +126,7 @@ public sealed class ProductService : MerchantServiceBase
         CancellationToken cancellationToken = default)
     {
         await EnsureCategoryExistsAsync(request.CategoryId, cancellationToken).ConfigureAwait(false);
+        EnsureValidCompareAtPrice(request.Price, request.CompareAtPrice);
 
         var now = Clock.UtcNow;
         var product = new Product
@@ -106,6 +137,7 @@ public sealed class ProductService : MerchantServiceBase
             NameEn = request.NameEn?.Trim(),
             Description = request.Description,
             Price = request.Price,
+            CompareAtPrice = request.CompareAtPrice,
             Stock = request.Stock,
             IsActive = request.IsActive ?? true,
             CreatedAt = now,
@@ -128,6 +160,17 @@ public sealed class ProductService : MerchantServiceBase
             .FirstOrDefaultAsync(p => p.Id == id, cancellationToken)
             .ConfigureAwait(false)
             ?? throw NotFound(id);
+
+        // Validate the post-patch pair before mutating anything: the effective price is the patched
+        // one (or the stored one), and the effective compare-at price is the cleared value, the
+        // patched value, or the stored one. A PATCH that only lowers Price must still respect the
+        // stored CompareAtPrice, and the database check constraint mirrors this rule.
+        var effectivePrice = request.Price ?? product.Price;
+        var effectiveCompareAtPrice = request.ClearCompareAtPrice == true
+            ? null
+            : request.CompareAtPrice ?? product.CompareAtPrice;
+
+        EnsureValidCompareAtPrice(effectivePrice, effectiveCompareAtPrice);
 
         if (request.CategoryId.HasValue && request.CategoryId.Value != product.CategoryId)
         {
@@ -153,6 +196,15 @@ public sealed class ProductService : MerchantServiceBase
         if (request.Price.HasValue)
         {
             product.Price = request.Price.Value;
+        }
+
+        if (request.ClearCompareAtPrice == true)
+        {
+            product.CompareAtPrice = null;
+        }
+        else if (request.CompareAtPrice.HasValue)
+        {
+            product.CompareAtPrice = request.CompareAtPrice.Value;
         }
 
         if (request.IsActive.HasValue)
@@ -269,6 +321,20 @@ public sealed class ProductService : MerchantServiceBase
     private static NotFoundException NotFound(Guid id) =>
         new("product_not_found", $"Product '{id}' was not found.");
 
+    /// <summary>
+    /// Enforces <c>CompareAtPrice &gt; Price</c> strictly when a compare-at price is present — the
+    /// application-side mirror of <c>CK_Products_CompareAtPrice</c>.
+    /// </summary>
+    private static void EnsureValidCompareAtPrice(decimal price, decimal? compareAtPrice)
+    {
+        if (compareAtPrice.HasValue && compareAtPrice.Value <= price)
+        {
+            throw new DomainException(
+                "invalid_compare_at_price",
+                "The compare-at price must be strictly greater than the price.");
+        }
+    }
+
     private ProductDto ToDto(Product p, string? shopSlug)
     {
         var primary = p.Images
@@ -283,6 +349,7 @@ public sealed class ProductService : MerchantServiceBase
             p.NameEn,
             p.Description,
             p.Price,
+            p.CompareAtPrice,
             p.Stock,
             p.IsActive,
             primary is null ? null : _storage.GetPublicUrl(primary.StoragePath),

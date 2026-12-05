@@ -109,7 +109,8 @@
           }
         ],
         "shortId": "noor-esp",
-        "miniAppProductUrl": null
+        "miniAppProductUrl": null,
+        "compareAtPrice": 2400000
       }
     }
   ],
@@ -117,6 +118,9 @@
     "selector": "[data-testid=\"product-gallery-thumbnails\"]",
     "min": 1,
     "url": null,
-    "forbid": ["[role=alert]", "[aria-busy=true]"]
+    "forbid": [
+      "[role=alert]",
+      "[aria-busy=true]"
+    ]
   }
 }

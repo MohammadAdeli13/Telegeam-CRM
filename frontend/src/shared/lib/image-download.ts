@@ -1,17 +1,23 @@
-import { downloadFileViaBridge } from './telegram';
+import { downloadFileViaBridge, isInsideTelegram } from './telegram';
 
 /**
- * Saving a product image (Wave 8, item 1).
+ * Saving a product image (Wave 8 item 1, hardened in Wave 9 item 4).
  *
  * The primary path is Telegram's own downloader (`WebApp.downloadFile`, Bot API
  * 8.0) — inside the Mini App it is the only path that reliably writes a file the
- * user can then open in their gallery. Everything else is a fallback that keeps
- * the control alive in an ordinary browser tab: a plain `<a download>` with the
- * same absolute URL, then `openLink` when even that throws.
+ * user can then open in their gallery. It is gated on the Mini App context, the
+ * method and the client version; a plain browser tab defines `downloadFile` too,
+ * where the call is a silent no-op. A refusal callback (`accepted === false`) is
+ * treated as a refusal, not a success.
  *
- * Both the URL and the file name are computed here so the three call sites (gallery
- * popup, lightbox) cannot drift: the URL is always absolute, and the name is always
- * derived from the product title plus the image position.
+ * On ANY unsupported / refused / thrown path the WebView's `openLink` is called
+ * synchronously in the same tick, so the control is never dead, and the outcome
+ * is reported through `onOutcome` (and returned) so the caller can surface a
+ * visible toast/banner instead of failing silently.
+ *
+ * Both the URL and the file name are computed here so the call sites cannot
+ * drift: the URL is always absolute and the name is derived from the product
+ * title plus the image position.
  */
 
 /**
@@ -22,6 +28,9 @@ import { downloadFileViaBridge } from './telegram';
  * anchor click or the WebView's link opener.
  */
 const ALLOWED_IMAGE_SCHEMES = new Set(['http:', 'https:', 'blob:']);
+
+/** What happened to one download; the caller renders refused/unsupported. */
+export type DownloadOutcome = 'downloaded' | 'browser' | 'refused' | 'unsupported' | 'blocked';
 
 /** True when the resolved URL may be handed to the downloader. */
 export function isSafeImageUrl(src: string): boolean {
@@ -89,17 +98,59 @@ export function imageDownloadName(title: string, src: string, index: number): st
   return `${cleaned || 'image'}-${index + 1}${suffix}`;
 }
 
-/** Bridge → anchor download → `openLink`. Never throws, never a dead control. */
-export function downloadImage(src: string, fileName: string): void {
-  const url = absoluteImageUrl(src);
+/** Bridge (gated) → `openLink` fallback → `<a download>` for a plain browser. */
+export function downloadImage(
+  src: string,
+  fileName: string,
+  onOutcome?: (outcome: DownloadOutcome) => void,
+): DownloadOutcome {
+  const notify = (outcome: DownloadOutcome): DownloadOutcome => {
+    try {
+      onOutcome?.(outcome);
+    } catch {
+      // A broken feedback handler must never break the download.
+    }
+    return outcome;
+  };
 
   // An unsafe or unparsable URL never reaches a click sink (W8 security review).
+  const url = absoluteImageUrl(src);
   if (!url) {
-    return;
+    return notify('blocked');
   }
 
-  if (downloadFileViaBridge(url, fileName)) {
-    return;
+  if (isInsideTelegram()) {
+    let settled = false;
+    let outcome: DownloadOutcome = 'downloaded';
+    const settle = (next: DownloadOutcome): DownloadOutcome => {
+      if (settled) return outcome;
+      settled = true;
+      outcome = notify(next);
+      return outcome;
+    };
+    const openLinkNow = (next: DownloadOutcome): DownloadOutcome => {
+      try {
+        window.Telegram?.WebApp?.openLink?.(url);
+      } catch {
+        // The bridge refused the opener too: the outcome still reaches the
+        // caller, which renders the visible feedback.
+      }
+      return settle(next);
+    };
+
+    const issued = downloadFileViaBridge(url, fileName, (accepted) => {
+      if (accepted) {
+        settle('downloaded');
+        return;
+      }
+      openLinkNow('refused');
+    });
+
+    if (!issued) {
+      return openLinkNow('unsupported');
+    }
+    // A synchronous refusal callback has already replaced this optimistic value.
+    return outcome;
   }
 
   try {
@@ -108,20 +159,18 @@ export function downloadImage(src: string, fileName: string): void {
     anchor.download = fileName;
     anchor.rel = 'noopener';
     document.body.append(anchor);
-    anchor.click();
-    anchor.remove();
-    return;
-  } catch {
-    // Fall through to the WebView's own link opener below.
-  }
-
-  const openLink = typeof window === 'undefined' ? undefined : window.Telegram?.WebApp?.openLink;
-  if (typeof openLink === 'function') {
     try {
-      openLink(url);
-    } catch {
-      // The download genuinely cannot be issued on this client; stay silent
-      // rather than surface a raw bridge error.
+      anchor.click();
+    } finally {
+      anchor.remove();
     }
+    return notify('browser');
+  } catch {
+    try {
+      window.Telegram?.WebApp?.openLink?.(url);
+    } catch {
+      // No opener available; the outcome is still reported.
+    }
+    return notify('unsupported');
   }
 }

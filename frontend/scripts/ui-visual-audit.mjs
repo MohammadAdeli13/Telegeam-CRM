@@ -21,11 +21,12 @@ import os from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { evaluateTouchTarget, TOUCH_TARGET_MIN } from './lib/audit-touch-target.mjs';
+import { evaluateThemeTokens, THEME_TOKEN_NAMES } from './lib/theme-invariants.mjs';
 
 const USAGE = `Usage:
   node scripts/ui-visual-audit.mjs --base-url <origin> --route <path> [--out-dir <dir>] [--mock-tma]
       [--fixtures <path> | --init-data <raw>] [--expect <selector>] [--expect-min <n>]
-      [--hostile-tg-theme] [--probe <selector>]...
+      [--hostile-tg-theme] [--tg-theme <profile>] [--probe <selector>]...
 
 Flags:
   --base-url <origin>   Required. Origin of a running dev/preview server (no trailing slash).
@@ -37,8 +38,11 @@ Flags:
   --init-data <raw>     Optional. Server-signed initData for a real stack (excludes --fixtures).
   --expect <selector>   Optional. Override the fixture's readback selector.
   --expect-min <n>      Optional. Override the fixture's minimum match count (default 1).
-  --hostile-tg-theme    Optional. Seed the D-C5-10 hostile WebView values on the root and record
-                        the resolved --background/--card/--primary/--foreground (a mismatch fails).
+  --tg-theme <profile>  Optional. Seeds a real Telegram client palette (green-amoled | white-blue |
+                        hostile) into window.Telegram.WebApp.themeParams, forces the profile's
+                        colorScheme, leaves the app in automatic (inherited) mode, and fails the mode
+                        unless the resolved tokens clear the WCAG/hue/surface invariants.
+  --hostile-tg-theme    Deprecated alias of --tg-theme hostile.
   --probe <selector>    Optional, repeatable. Record each match's rect top/height plus
                         scrollWidth/clientWidth. A leaf text node that overflows, ellipsizes
                         or wraps fails the mode (D-C5-2); a container node is geometry-only.
@@ -78,6 +82,91 @@ const MODES = [
   { name: 'en-light', lang: 'en', theme: 'light', dir: 'ltr' },
   { name: 'en-dark', lang: 'en', theme: 'dark', dir: 'ltr' },
 ];
+
+/**
+ * Wave 9 — real Telegram client palettes. `themeParams` is what the client hands
+ * `Telegram.WebApp`; the app resolves and guards it at runtime, so the audit
+ * judges the *resolved* tokens (contrast/hue/surface) rather than fixed literals.
+ *
+ *  - green-amoled: an Android AMOLED client with a green accent and one flat
+ *    black surface for canvas + cards (the level-separation guard must derive a
+ *    visible card and popover, and `success` must move off the green accent).
+ *  - white-blue: the default light client; `info` collides with the accent.
+ *  - hostile: every value is a mid-grey — text is unreadable and all hues collide.
+ */
+const THEME_PROFILES = {
+  'green-amoled': {
+    name: 'green-amoled',
+    scheme: 'dark',
+    expectInheritedCanvas: true,
+    themeParams: {
+      bg_color: '#000000',
+      secondary_bg_color: '#000000',
+      section_bg_color: '#000000',
+      text_color: '#FFFFFF',
+      hint_color: '#708499',
+      subtitle_text_color: '#708499',
+      link_color: '#62B15C',
+      button_color: '#76C442',
+      button_text_color: '#FFFFFF',
+      accent_text_color: '#76C442',
+      destructive_text_color: '#FF6B6B',
+    },
+  },
+  'white-blue': {
+    name: 'white-blue',
+    scheme: 'light',
+    expectInheritedCanvas: true,
+    themeParams: {
+      bg_color: '#FFFFFF',
+      secondary_bg_color: '#F1F5F9',
+      section_bg_color: '#F1F5F9',
+      text_color: '#000000',
+      hint_color: '#707579',
+      subtitle_text_color: '#707579',
+      link_color: '#2481CC',
+      button_color: '#2AABEE',
+      button_text_color: '#FFFFFF',
+      accent_text_color: '#2AABEE',
+      destructive_text_color: '#E53935',
+    },
+  },
+  hostile: {
+    name: 'hostile',
+    scheme: 'dark',
+    // Every surface is mid-grey: no 4.5:1 pair exists, so the engine repairs the
+    // canvas instead of inheriting it. The check expects the repair, not equality.
+    expectInheritedCanvas: false,
+    themeParams: {
+      bg_color: '#777777',
+      secondary_bg_color: '#7A7A7A',
+      section_bg_color: '#7A7A7A',
+      text_color: '#7C7C7C',
+      hint_color: '#808080',
+      subtitle_text_color: '#808080',
+      link_color: '#8A8A8A',
+      button_color: '#888888',
+      button_text_color: '#8C8C8C',
+      accent_text_color: '#8A8A8A',
+      destructive_text_color: '#8C8C8C',
+    },
+  },
+};
+
+/**
+ * Under `--tg-theme` the client palette (not the manual toggle) owns the mode, so
+ * the matrix collapses to one mode per language for that palette's scheme.
+ */
+function modesFor(options) {
+  if (!options.tgTheme) {
+    return MODES;
+  }
+  const { scheme } = options.tgTheme;
+  return [
+    { name: `fa-${scheme}`, lang: 'fa', theme: scheme, dir: 'rtl' },
+    { name: `en-${scheme}`, lang: 'en', theme: scheme, dir: 'ltr' },
+  ];
+}
 
 /** §4.4 — these five keys, in this order, always present in `report.json`. */
 const CHECK_NAMES = [
@@ -141,6 +230,7 @@ function parseArgs(argv) {
     expect: null,
     expectMin: null,
     hostileTgTheme: false,
+    tgTheme: null,
     probes: [],
   };
   const known = new Set([
@@ -153,6 +243,7 @@ function parseArgs(argv) {
     'expect',
     'expect-min',
     'hostile-tg-theme',
+    'tg-theme',
     'probe',
   ]);
 
@@ -178,7 +269,7 @@ function parseArgs(argv) {
         usageError(`--${name} does not take a value`);
       }
       if (name === 'mock-tma') options.mockTma = true;
-      else options.hostileTgTheme = true;
+      else options.tgTheme = THEME_PROFILES.hostile;
       continue;
     }
 
@@ -197,7 +288,13 @@ function parseArgs(argv) {
     else if (name === 'init-data') options.initData = value;
     else if (name === 'expect') options.expect = value;
     else if (name === 'probe') options.probes.push(value);
-    else options.expectMin = value;
+    else if (name === 'tg-theme') {
+      const profile = THEME_PROFILES[value];
+      if (!profile) {
+        usageError(`unknown --tg-theme profile: ${value} (expected ${Object.keys(THEME_PROFILES).join(' | ')})`);
+      }
+      options.tgTheme = profile;
+    } else options.expectMin = value;
   }
 
   if (!options.baseUrl) usageError('--base-url is required');
@@ -227,12 +324,12 @@ function parseArgs(argv) {
     route,
     outDir: options.outDir ? path.resolve(options.outDir) : path.join('/tmp', 'ui-audit', slugForRoute(route)),
     // A signed initData also needs the Telegram shim, otherwise the app never reads it.
-    mockTma: options.mockTma || Boolean(options.initData),
+    mockTma: options.mockTma || Boolean(options.initData) || Boolean(options.tgTheme),
     initData: options.initData,
     expect: options.expect,
     expectMin,
     fixtures: options.fixtures ? path.resolve(options.fixtures) : null,
-    hostileTgTheme: options.hostileTgTheme,
+    tgTheme: options.tgTheme,
     probes: options.probes,
   };
 }
@@ -934,79 +1031,65 @@ async function checkStickyHeaderZOrder(page) {
 /* -------------------------------------------------------------- runner */
 
 /**
- * D-C5-10 — the DESIGN_SPEC §2 literals the palette must resolve to in each
- * mode. Compared as lowercased hex strings against the computed custom
- * properties, so a re-introduced WebView binding (or an inline hostile seed)
- * shows up as a real mismatch rather than a screenshot nobody diffs.
+ * Wave 9 — the resolved-theme gate.
+ *
+ * `--tg-theme` seeds a real client palette into `WebApp.themeParams` and leaves
+ * the app in automatic mode, so the tokens on `html` are whatever the engine
+ * produced. This check asserts the *outcome*, not a fixed literal: the seeded
+ * canvas colour must be inherited, every WCAG pair must clear its floor, the
+ * elevation ramp must be visible, and no status role may sit within 40° of the
+ * accent hue. The maths lives in `scripts/lib/theme-invariants.mjs` (unit tested).
  */
-const DS_V2_TOKENS = {
-  light: { background: '#f4f7f5', card: '#ffffff', primary: '#124559', foreground: '#01161e' },
-  dark: { background: '#0d1014', card: '#151a21', primary: '#19768a', foreground: '#f3f5f8' },
-};
-
-/** The hostile values a Telegram Android AMOLED + green client used to inject. */
-const HOSTILE_TG_SEED = {
-  '--tg-theme-bg-color': '#000000',
-  '--tg-theme-secondary-bg-color': '#000000',
-  '--tg-theme-button-color': '#76c442',
-  '--tg-theme-text-color': '#000000',
-};
-
-async function checkHostileTheme(page, mode) {
-  const measured = await page.evaluate(() => {
+async function checkTelegramTheme(page, profile) {
+  const measured = await page.evaluate((tokenNames) => {
     const style = getComputedStyle(document.documentElement);
-    const read = (name) => style.getPropertyValue(name).trim();
-    return {
-      background: read('--background'),
-      card: read('--card'),
-      primary: read('--primary'),
-      foreground: read('--foreground'),
-      seeded: {
-        bg: read('--tg-theme-bg-color'),
-        secondaryBg: read('--tg-theme-secondary-bg-color'),
-        button: read('--tg-theme-button-color'),
-        text: read('--tg-theme-text-color'),
-      },
-    };
-  });
+    const tokens = {};
+    for (const name of tokenNames) {
+      tokens[name] = style.getPropertyValue(name).trim();
+    }
+    const injected = window.Telegram?.WebApp?.themeParams ?? {};
+    return { tokens, injected };
+  }, THEME_TOKEN_NAMES);
 
-  const expected = DS_V2_TOKENS[mode.theme];
-  /** `#fff` and `#ffffff` are the same colour; the minifier emits the short form. */
-  const normalizeHex = (value) => {
+  const invariants = evaluateThemeTokens(measured.tokens, { mode: profile.scheme });
+  const parts = invariants.checks.map(
+    (check) => `${check.name} ${check.actual === null ? '(unresolved)' : check.actual}${check.pass ? '' : ` < ${check.floor}`}`,
+  );
+
+  let pass = invariants.pass;
+  const normalize = (value) => {
     const hex = (value ?? '').trim().toLowerCase();
     if (/^#[0-9a-f]{3}$/.test(hex)) {
       return `#${hex[1]}${hex[1]}${hex[2]}${hex[2]}${hex[3]}${hex[3]}`;
     }
     return hex;
   };
-  const parts = [];
-  let pass = true;
-  for (const token of ['background', 'card', 'primary', 'foreground']) {
-    const actual = normalizeHex(measured[token]);
-    const ok = actual === expected[token];
-    if (!ok) pass = false;
-    parts.push(`--${token} ${actual || '(unresolved)'}${ok ? '' : ` != ${expected[token]}`}`);
-  }
-  const seeded = measured.seeded;
-  const seedApplied =
-    seeded.bg.toLowerCase() === '#000000' &&
-    seeded.secondaryBg.toLowerCase() === '#000000' &&
-    seeded.button.toLowerCase() === '#76c442' &&
-    seeded.text.toLowerCase() === '#000000';
-  if (!seedApplied) {
+
+  // Proof the client palette actually reached the page and was inherited: the
+  // resolved canvas is the profile's bg_color, not the stylesheet's fallback.
+  const seededBg = normalize(profile.themeParams.bg_color);
+  const resolvedBg = normalize(measured.tokens['--background']);
+  if (profile.expectInheritedCanvas) {
+    if (resolvedBg !== seededBg) {
+      pass = false;
+      parts.push(`--background ${resolvedBg || '(unresolved)'} != seeded ${seededBg}`);
+    }
+  } else if (resolvedBg === seededBg) {
     pass = false;
-    parts.push('hostile seed was not applied to the root');
+    parts.push(`--background kept the unusable ${seededBg} instead of repairing it`);
+  }
+  const injectedBg = normalize(measured.injected.bg_color);
+  if (injectedBg !== seededBg) {
+    pass = false;
+    parts.push(`themeParams.bg_color ${injectedBg || '(missing)'} was not injected`);
   }
 
   return {
     pass,
+    profile: profile.name,
     detail: parts.join('; '),
-    tokens: {
-      background: measured.background,
-      card: measured.card,
-      primary: measured.primary,
-      foreground: measured.foreground,
-    },
+    tokens: measured.tokens,
+    checks: invariants.checks,
   };
 }
 
@@ -1111,15 +1194,16 @@ async function auditMode(browser, options, mode) {
     // §4.2(1) — determinism: the app reads lang/theme and the seeded session before the
     // first render. The fixture may not clobber the two mode keys.
     await context.addInitScript(
-      ({ lang, theme, mockTelegram, initData, session, storage, hostileSeed }) => {
+      ({ lang, theme, mockTelegram, initData, session, storage, tgTheme }) => {
         try {
           window.sessionStorage.setItem('telegram-crm:lang', lang);
-          // L-4 — the theme choice is persisted in `localStorage` with its manual
-          // flag, so the audit mode must be seeded where the provider reads it;
-          // a sessionStorage seed alone would leave every light/dark mode on the
-          // fallback scheme and the `themeCheck` would resolve the wrong literals.
-          window.localStorage.setItem('telegram-crm:theme', theme);
-          window.localStorage.setItem('telegram-crm:theme-manual', '1');
+          // L-4 / Wave 9 — the persisted pair means "the user overrode the client".
+          // A `--tg-theme` run must stay in automatic (inherited) mode, so the pair
+          // is seeded only for the plain 4-mode matrix.
+          if (!tgTheme) {
+            window.localStorage.setItem('telegram-crm:theme', theme);
+            window.localStorage.setItem('telegram-crm:theme-manual', '1');
+          }
 
           // §4.2(1) — the seeded session is what AuthProvider reads before bootstrap.
           if (session) {
@@ -1141,35 +1225,16 @@ async function auditMode(browser, options, mode) {
           // about:blank / storage disabled — the state wait below will fail loudly.
         }
 
-        if (hostileSeed) {
-          // D-C5-10 regression: the values a Telegram Android AMOLED + green client
-          // hands the Mini App. They land as inline custom properties on the root —
-          // the strongest form of the injection the old `var(--tg-theme-*, …)`
-          // layer honoured — so a resolved DS-v2 palette proves the binding is gone.
-          const seed = () => {
-            const root = document.documentElement;
-            if (!root) return false;
-            for (const [name, value] of Object.entries(hostileSeed)) {
-              root.style.setProperty(name, value);
-            }
-            return true;
-          };
-          if (!seed()) {
-            const timer = setInterval(() => {
-              if (seed()) clearInterval(timer);
-            }, 5);
-          }
-        }
-
         if (mockTelegram) {
           window.Telegram = {
             WebApp: {
               initData,
               initDataUnsafe: { user: { id: 1, language_code: 'en', username: 'audit_bot' } },
-              colorScheme: theme,
-              themeParams: {},
+              colorScheme: tgTheme ? tgTheme.scheme : theme,
+              themeParams: tgTheme ? tgTheme.themeParams : {},
               platform: 'android',
-              version: '7.0',
+              version: '8.0',
+              isVersionAtLeast: () => true,
               ready() {},
               expand() {},
               close() {},
@@ -1192,7 +1257,9 @@ async function auditMode(browser, options, mode) {
         initData: options.initData ?? DEFAULT_MOCK_INIT_DATA,
         session: fixture?.session ?? null,
         storage: fixture?.storage ?? null,
-        hostileSeed: options.hostileTgTheme ? HOSTILE_TG_SEED : null,
+        tgTheme: options.tgTheme
+          ? { scheme: options.tgTheme.scheme, themeParams: options.tgTheme.themeParams }
+          : null,
       },
     );
 
@@ -1323,8 +1390,8 @@ async function auditMode(browser, options, mode) {
     // Optional, route-specific gates. They are recorded outside the five-check
     // contract (the report always carries those five keys) and still fail the mode.
     let themeCheck = null;
-    if (options.hostileTgTheme) {
-      themeCheck = await checkHostileTheme(page, mode);
+    if (options.tgTheme) {
+      themeCheck = await checkTelegramTheme(page, options.tgTheme);
       if (!themeCheck.pass) {
         failures.push({ check: 'theme-tokens', selector: 'html', detail: themeCheck.detail });
       }
@@ -1357,12 +1424,12 @@ async function auditMode(browser, options, mode) {
 }
 
 /** §4.5 — 2x2 contact sheet, built inside Playwright from base64 data URIs. */
-async function writeContactSheet(browser, outDir) {
+async function writeContactSheet(browser, outDir, modes) {
   const context = await browser.newContext({ viewport: { width: 810, height: 1200 } });
   const page = await context.newPage();
 
   try {
-    const cells = MODES.map((mode) => {
+    const cells = modes.map((mode) => {
       const file = path.join(outDir, `${mode.name}.png`);
       const base64 = fs.readFileSync(file).toString('base64');
       return { label: mode.name, src: `data:image/png;base64,${base64}` };
@@ -1426,8 +1493,9 @@ async function main() {
       throw new Error(`could not launch Chromium: ${error instanceof Error ? error.message : String(error)}`);
     }
 
+    const auditModes = modesFor(options);
     const modes = {};
-    for (const mode of MODES) {
+    for (const mode of auditModes) {
       const result = await withTimeout(auditMode(browser, options, mode), MODE_TIMEOUT_MS, `mode ${mode.name}`);
       modes[mode.name] = result;
       const failedChecks = [
@@ -1446,17 +1514,17 @@ async function main() {
       route: options.route,
       outDir: options.outDir,
       generatedAt: new Date().toISOString(),
-      hostileTgTheme: options.hostileTgTheme,
+      tgTheme: options.tgTheme?.name ?? null,
       probe: options.probes,
       modes,
     };
     fs.writeFileSync(path.join(options.outDir, 'report.json'), `${JSON.stringify(report, null, 2)}\n`, 'utf8');
 
-    await writeContactSheet(browser, options.outDir);
+    await writeContactSheet(browser, options.outDir, auditModes);
 
-    const allPass = MODES.every((mode) => modes[mode.name].pass === true);
+    const allPass = auditModes.every((mode) => modes[mode.name].pass === true);
     process.stdout.write(`report: ${path.join(options.outDir, 'report.json')}\n`);
-    process.stdout.write(`screenshots: ${MODES.map((mode) => `${mode.name}.png`).join(', ')}, contact-sheet.png\n`);
+    process.stdout.write(`screenshots: ${auditModes.map((mode) => `${mode.name}.png`).join(', ')}, contact-sheet.png\n`);
     process.exitCode = allPass ? 0 : 1;
   } finally {
     if (browser) {

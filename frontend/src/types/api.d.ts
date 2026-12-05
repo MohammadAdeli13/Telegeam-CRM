@@ -990,6 +990,8 @@ export interface components {
             description: null | string;
             /** Format: double */
             price: number | string;
+            /** Format: double */
+            compareAtPrice: null | number | string;
             /** Format: int32 */
             stock: number | string;
             isActive: null | boolean;
@@ -1462,6 +1464,8 @@ export interface components {
             description: null | string;
             /** Format: double */
             price: number | string;
+            /** Format: double */
+            compareAtPrice: null | number | string;
             /** Format: int32 */
             stock: number | string;
             isActive: boolean;
@@ -1553,6 +1557,8 @@ export interface components {
             description: null | string;
             /** Format: double */
             price: number | string;
+            /** Format: double */
+            compareAtPrice: null | number | string;
             /** Format: int32 */
             stock: number | string;
             images: components["schemas"]["StorefrontProductImageDto"][];
@@ -1579,6 +1585,8 @@ export interface components {
             nameEn: null | string;
             /** Format: double */
             price: number | string;
+            /** Format: double */
+            compareAtPrice: null | number | string;
             /** Format: int32 */
             stock: number | string;
             primaryImageUrl: null | string;
@@ -1782,7 +1790,10 @@ export interface components {
             description: null | string;
             /** Format: double */
             price: null | number | string;
-            isActive: null | boolean;
+            /** Format: double */
+            compareAtPrice?: null | number | string;
+            clearCompareAtPrice?: null | boolean;
+            isActive?: null | boolean;
         };
         /** @description Request body of `PUT /merchant/settings` — replaces the whole set. */
         UpdateSettingsRequest: {
@@ -2681,6 +2692,9 @@ export interface operations {
                 categoryId?: string;
                 q?: string;
                 isActive?: boolean;
+                sortBy?: string;
+                onSaleOnly?: boolean;
+                lowStockBelow?: number | string;
             };
             header?: never;
             path?: never;
@@ -3826,6 +3840,9 @@ export interface operations {
                 q?: string;
                 sortBy?: string;
                 inStockOnly?: boolean;
+                minPrice?: number | string;
+                maxPrice?: number | string;
+                onSaleOnly?: boolean;
             };
             header?: never;
             path: {

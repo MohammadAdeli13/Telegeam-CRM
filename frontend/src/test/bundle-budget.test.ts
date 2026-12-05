@@ -40,14 +40,17 @@ describe('DESIGN_SPEC §7 bundle budget constants', () => {
     expect(constant('TOTAL_JS_MAX')).toBe(307200);
   });
 
-  it('holds CSS at the 8.5 kB post-cleanup ceiling', () => {
+  it('holds CSS at the Wave 9 ceiling of 8.75 kB', () => {
     // §7: the 9.5 kB ceiling existed only because the legacy v0.2.5 stylesheet still
-    // shipped. Chunk 5 (C5-10) flipped it in the commit that measured the legacy CSS
-    // deleted, so the constant and the §7 invariant are now the same number.
-    expect(Math.round(8.5 * KIB)).toBe(8704);
-    expect(constant('CSS_MAX')).toBe(8.5 * KIB);
-    expect(constant('CSS_MAX')).toBe(8704);
-    expect(SOURCE).toContain('Chunk 5');
+    // shipped; Chunk 5 (C5-10) dropped it to 8.5 kB (8,704 B). Wave 9 raised it by
+    // the minimum amount (8,704 → 8,960 B, +256 B) because the shared filter
+    // toolbar, the `--popover` sort menu and the discount markup measured 48 B over
+    // the old ceiling. The owner's cap for this wave was 9,472 B; entry and total
+    // JS ceilings did not move.
+    expect(Math.round(8.75 * KIB)).toBe(8960);
+    expect(constant('CSS_MAX')).toBe(8.75 * KIB);
+    expect(constant('CSS_MAX')).toBe(8960);
+    expect(SOURCE).toContain('Wave 9');
   });
 
   it('keeps the two JS ceilings untouched by the CSS flip', () => {

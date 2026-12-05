@@ -209,87 +209,58 @@ describe('MerchantOrdersPage (chunk-4 wave C4-B)', () => {
     clipboardMock.mockResolvedValue(true);
   });
 
-  it('renders the status tabs with real counts and full tab semantics', async () => {
-    mockApiWithCounts();
-    renderPage();
+  /** Wave 9 §3.2 — both filter axes live in the shared sheet now. */
+  async function openFilters(user: ReturnType<typeof userEvent.setup>) {
+    await user.click(await screen.findByRole('button', { name: /فیلترها/ }));
+    const sheet = await screen.findByRole('dialog');
+    const apply = () =>
+      user.click(within(sheet).getByRole('button', { name: 'اعمال فیلتر' }));
+    return { sheet, apply };
+  }
 
-    // Await the data first: the counts render only once their queries resolve.
-    await screen.findByText('#۱۰۴۲');
-    const tablist = await screen.findByRole('tablist', { name: 'فیلتر وضعیت پردازش سفارش' });
-    expect(tablist).toHaveClass('overflow-x-auto', 'no-scrollbar');
-    const tabs = within(tablist).getAllByRole('tab');
-    expect(tabs).toHaveLength(7);
-
-    // "All" is selected by default; its count is the unfiltered list's total.
-    const allTab = within(tablist).getByRole('tab', { name: 'همه ۷' });
-    expect(allTab).toHaveAttribute('aria-selected', 'true');
-    expect(allTab).toHaveAttribute('tabindex', '0');
-
-    // Per-status counts come from the six real count queries (Persian digits).
-    const pendingTab = within(tablist).getByRole('tab', { name: 'در انتظار تأیید ۳' });
-    expect(pendingTab).toHaveAttribute('aria-selected', 'false');
-    expect(pendingTab).toHaveAttribute('tabindex', '-1');
-    expect(within(tablist).getByRole('tab', { name: 'تأیید شده ۵' })).toBeInTheDocument();
-    expect(within(tablist).getByRole('tab', { name: 'در حال آماده‌سازی ۲' })).toBeInTheDocument();
-    expect(within(tablist).getByRole('tab', { name: 'ارسال شده ۴' })).toBeInTheDocument();
-    expect(within(tablist).getByRole('tab', { name: 'تحویل شده ۸' })).toBeInTheDocument();
-    expect(within(tablist).getByRole('tab', { name: 'لغو شده ۱' })).toBeInTheDocument();
-
-    // The single tabpanel is labelled by its ACTIVE tab (D-C5-3): the tabs own the
-    // state, and every tab points at the one panel it controls.
-    for (const tab of tabs) {
-      expect(tab).toHaveAttribute('aria-controls', 'orders-status-panel');
-    }
-    expect(allTab).toHaveAttribute('id', 'orders-tab-all');
-    const panel = screen.getByRole('tabpanel');
-    expect(panel).toHaveAttribute('id', 'orders-status-panel');
-    expect(panel).toHaveAttribute('aria-labelledby', 'orders-tab-all');
-    expect(panel).not.toHaveAttribute('aria-label');
-    expect(panel).toHaveAccessibleName('همه ۷');
-  });
-
-  it('drives the server query from tab selection and moves selection with RTL arrows', async () => {
+  it('shows the per-status counts inside the filter sheet', async () => {
     const user = userEvent.setup();
     mockApiWithCounts();
     renderPage();
-
-    const tablist = await screen.findByRole('tablist', { name: 'فیلتر وضعیت پردازش سفارش' });
     await screen.findByText('#۱۰۴۲');
 
-    await user.click(within(tablist).getByRole('tab', { name: 'در انتظار تأیید ۳' }));
+    const { sheet } = await openFilters(user);
+    const group = within(sheet).getByRole('radiogroup', { name: 'وضعیت سفارش' });
+    expect(within(group).getAllByRole('radio')).toHaveLength(7);
+    // «همه» is the reset chip and carries the unfiltered total.
+    const reset = within(group).getByRole('radio', { name: /^همه/ });
+    expect(reset).toHaveAttribute('aria-checked', 'true');
+    // The unfiltered total lives in the toolbar's trailing slot, not on the chip.
+    expect(screen.getByText(/۷/)).toBeInTheDocument();
+    // The six per-status counts come from real server queries, never a page guess.
+    expect(within(group).getByRole('radio', { name: 'در انتظار تأیید ۳' })).toHaveAttribute(
+      'aria-checked',
+      'false',
+    );
+    for (const name of ['تأیید شده ۵', 'در حال آماده‌سازی ۲', 'ارسال شده ۴', 'تحویل شده ۸', 'لغو شده ۱']) {
+      expect(within(group).getByRole('radio', { name })).toBeInTheDocument();
+    }
+  });
+  it('applies the status axis from the sheet and sends it to the server', async () => {
+    const user = userEvent.setup();
+    mockApiWithCounts();
+    renderPage();
+    await screen.findByText('#۱۰۴۲');
+
+    const { sheet, apply } = await openFilters(user);
+    await user.click(within(sheet).getByRole('radio', { name: 'در انتظار تأیید ۳' }));
+    await apply();
+
     await waitFor(() => {
       expect(getMock).toHaveBeenCalledWith('/api/v1/merchant/orders', {
         params: { query: { page: 1, pageSize: 20, status: 'Pending' } },
       });
     });
-    const pendingTab = within(tablist).getByRole('tab', { name: 'در انتظار تأیید ۳' });
-    expect(pendingTab).toHaveAttribute('aria-selected', 'true');
-    expect(pendingTab).toHaveAttribute('tabindex', '0');
-    // The panel follows the active tab: its id is the selected tab's id.
-    const statusPanel = screen.getByRole('tabpanel');
-    expect(statusPanel).toHaveAttribute('aria-labelledby', 'orders-tab-Pending');
-    expect(statusPanel).toHaveAccessibleName('در انتظار تأیید ۳');
-    // The "All" tab keeps the unfiltered total while a status tab is active.
-    expect(within(tablist).getByRole('tab', { name: 'همه ۷' })).toBeInTheDocument();
-
-    // Persian is RTL: ArrowLeft is "forward", and focus moves with activation.
-    await user.keyboard('{ArrowLeft}');
-    const confirmedTab = within(tablist).getByRole('tab', { name: 'تأیید شده ۵' });
-    expect(confirmedTab).toHaveAttribute('aria-selected', 'true');
-    expect(confirmedTab).toHaveAttribute('tabindex', '0');
-    expect(pendingTab).toHaveAttribute('aria-selected', 'false');
-    await waitFor(() => {
-      expect(getMock).toHaveBeenCalledWith('/api/v1/merchant/orders', {
-        params: { query: { page: 1, pageSize: 20, status: 'Confirmed' } },
-      });
-    });
-
-    // ArrowRight walks back to the previous tab.
-    await user.keyboard('{ArrowRight}');
-    expect(pendingTab).toHaveAttribute('aria-selected', 'true');
+    // The toolbar announces the committed filter count, not a page-local state.
+    expect(screen.getByText('۱ فیلتر فعال')).toBeInTheDocument();
   });
-
   it('renders a failed count query without a number and never blocks the list', async () => {
+    const user = userEvent.setup();
     getMock.mockImplementation(async (path, options) => {
       if (path === '/api/v1/merchant/orders') {
         const query = (options as unknown as OrdersQueryOptions | undefined)?.params?.query;
@@ -301,50 +272,34 @@ describe('MerchantOrdersPage (chunk-4 wave C4-B)', () => {
       return { data: null, response: new Response() } as never;
     });
     renderPage();
+    await screen.findByText('#۱۰۴۲');
 
-    const tablist = await screen.findByRole('tablist', { name: 'فیلتر وضعیت پردازش سفارش' });
-    // The tab renders its label only — never a fabricated zero (C4-A3).
-    const pendingTab = await within(tablist).findByRole('tab', { name: 'در انتظار تأیید' });
-    expect(pendingTab.textContent).toBe('در انتظار تأیید');
-
-    // And the list is unaffected by the failed count query.
-    expect(await screen.findByText('#۱۰۴۲')).toBeInTheDocument();
+    const { sheet } = await openFilters(user);
+    // The chip renders its label only — never a fabricated zero (C4-A3).
+    const pending = within(sheet).getByRole('radio', { name: 'در انتظار تأیید' });
+    expect(pending.textContent).toBe('در انتظار تأیید');
+    expect(screen.getByText('#۱۰۴۲')).toBeInTheDocument();
   });
-
-  it('puts the payment filter in a snapping chip row and sends it to the server', async () => {
+  it('puts the payment filter in the sheet and sends it to the server', async () => {
     const user = userEvent.setup();
     mockApi();
     renderPage();
     await screen.findByRole('button', { name: 'جزئیات' });
 
-    // D-C5-1: the count-bearing tab strip is the ONLY status control; the old
-    // duplicate status chip row must not come back.
-    expect(screen.queryByRole('group', { name: 'فیلتر وضعیت پردازش سفارش' })).toBeNull();
+    const { sheet, apply } = await openFilters(user);
+    const paymentGroup = within(sheet).getByRole('radiogroup', { name: 'وضعیت پرداخت' });
+    // The whole enum plus the «همه» reset chip: the server decides the matches,
+    // so the strip can never shrink to what this page happens to contain.
+    expect(within(paymentGroup).getAllByRole('radio')).toHaveLength(5);
+    for (const name of ['در انتظار فیش', 'فیش در انتظار بررسی', 'پرداخت تأییدشده', 'فیش ردشده']) {
+      expect(within(paymentGroup).getByRole('radio', { name })).toBeInTheDocument();
+    }
 
-    const paymentGroup = screen.getByRole('group', { name: 'فیلتر وضعیت پرداخت' });
-    expect(paymentGroup).toHaveClass('snap-x', 'overflow-x-auto', 'no-scrollbar');
-
-    // W6-6 — the chip set is the whole payment enum plus the «همه» reset chip:
-    // the server decides which orders match, so the strip can never shrink to
-    // "only what this page happens to contain".
-    const chips = within(paymentGroup).getAllByRole('radio');
-    expect(chips).toHaveLength(5);
-    expect(within(paymentGroup).getByRole('radio', { name: 'در انتظار فیش' })).toBeInTheDocument();
-    expect(
-      within(paymentGroup).getByRole('radio', { name: 'فیش در انتظار بررسی' }),
-    ).toBeInTheDocument();
-    expect(within(paymentGroup).getByRole('radio', { name: 'پرداخت تأییدشده' })).toBeInTheDocument();
-    expect(within(paymentGroup).getByRole('radio', { name: 'فیش ردشده' })).toBeInTheDocument();
-
-    // W6-5/W6-6 — the shortened label fits one chip at 375 px, the deleted
-    // `orders.paymentFilterScopeHint` line is gone for good, and the choice is a
-    // request parameter instead of a page-local filter.
     await user.click(within(paymentGroup).getByRole('radio', { name: 'فیش در انتظار بررسی' }));
     expect(
       within(paymentGroup).getByRole('radio', { name: 'فیش در انتظار بررسی' }),
     ).toHaveAttribute('aria-checked', 'true');
-    expect(screen.queryByText(/همین صفحه را محدود/)).toBeNull();
-    expect(screen.getByText('#۱۰۴۲')).toBeInTheDocument();
+    await apply();
 
     await waitFor(() => {
       expect(getMock).toHaveBeenCalledWith('/api/v1/merchant/orders', {
@@ -352,7 +307,6 @@ describe('MerchantOrdersPage (chunk-4 wave C4-B)', () => {
       });
     });
   });
-
   it('never filters the server page client-side', async () => {
     const user = userEvent.setup();
     // The server answers with a `Verified` order while the `ReceiptSubmitted`
@@ -370,12 +324,13 @@ describe('MerchantOrdersPage (chunk-4 wave C4-B)', () => {
     renderPage();
     await screen.findByText('#۱۰۴۲');
 
-    await user.click(screen.getByRole('radio', { name: 'فیش در انتظار بررسی' }));
+    const { sheet, apply } = await openFilters(user);
+    await user.click(within(sheet).getByRole('radio', { name: 'فیش در انتظار بررسی' }));
+    await apply();
 
     expect(await screen.findByText('#۱۰۴۲')).toBeInTheDocument();
     expect(screen.queryByText('سفارشی با این فیلتر پیدا نشد.')).toBeNull();
   });
-
   it('debounces the search and sends the term as `q` once, at page 1', async () => {
     const user = userEvent.setup();
     mockApi();
@@ -434,12 +389,12 @@ describe('MerchantOrdersPage (chunk-4 wave C4-B)', () => {
     const user = userEvent.setup();
     mockApiWithCounts();
     renderPage();
-
-    const tablist = await screen.findByRole('tablist', { name: 'فیلتر وضعیت پردازش سفارش' });
     await screen.findByText('#۱۰۴۲');
 
-    await user.click(within(tablist).getByRole('tab', { name: 'در انتظار تأیید ۳' }));
-    await user.click(screen.getByRole('radio', { name: 'فیش در انتظار بررسی' }));
+    const { sheet, apply } = await openFilters(user);
+    await user.click(within(sheet).getByRole('radio', { name: 'در انتظار تأیید ۳' }));
+    await user.click(within(sheet).getByRole('radio', { name: 'فیش در انتظار بررسی' }));
+    await apply();
     await user.type(screen.getByRole('searchbox', { name: 'جست‌وجو' }), '۱۰۴۲');
 
     await waitFor(
@@ -459,7 +414,6 @@ describe('MerchantOrdersPage (chunk-4 wave C4-B)', () => {
       { timeout: 2000 },
     );
   });
-
   it('renders each order as a standalone card with an isolated code/money top row', async () => {
     mockApi();
     renderPage();
@@ -583,16 +537,14 @@ describe('MerchantOrdersPage (chunk-4 wave C4-B)', () => {
     expect(screen.getByRole('button', { name: 'بعدی' })).toBeEnabled();
   });
 
-  it('renders EmptyState when a status tab matches no orders', async () => {
+  it('renders EmptyState when a status filter matches no orders', async () => {
     const user = userEvent.setup();
-    // The payment chips are derived from the page's own rows, so they can never
-    // select themselves into an empty set; the empty-filter case that really
-    // occurs is a status tab whose server page is empty (C4-A3).
+    // A status whose server page is genuinely empty (C4-A3) — the derived chip
+    // set can never select itself into an empty result.
     getMock.mockImplementation(async (path, options) => {
       if (path === '/api/v1/merchant/orders') {
         const query = (options as unknown as OrdersQueryOptions | undefined)?.params?.query;
         if (query?.pageSize === 1 && query.status) {
-          // A real server zero for Delivered — the tab shows ۰, not a blank.
           const total = query.status === 'Delivered' ? 0 : (COUNTS[query.status] ?? 0);
           return { data: page([], total), response: new Response() } as never;
         }
@@ -604,16 +556,16 @@ describe('MerchantOrdersPage (chunk-4 wave C4-B)', () => {
       return { data: null, response: new Response() } as never;
     });
     renderPage();
-
-    const tablist = await screen.findByRole('tablist', { name: 'فیلتر وضعیت پردازش سفارش' });
     await screen.findByText('#۱۰۴۲');
-    await user.click(within(tablist).getByRole('tab', { name: 'تحویل شده ۰' }));
+
+    const { sheet, apply } = await openFilters(user);
+    await user.click(within(sheet).getByRole('radio', { name: 'تحویل شده ۰' }));
+    await apply();
 
     expect(await screen.findByText('چیزی پیدا نشد')).toBeInTheDocument();
     expect(screen.getByText('سفارشی با این فیلتر پیدا نشد.')).toBeInTheDocument();
     expect(screen.queryByText('#۱۰۴۲')).toBeNull();
   });
-
   it('renders ErrorState with retry when the list query fails', async () => {
     const user = userEvent.setup();
     getMock.mockImplementation(async (path) => {

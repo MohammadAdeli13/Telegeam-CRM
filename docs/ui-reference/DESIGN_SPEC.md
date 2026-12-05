@@ -7,8 +7,8 @@ Synthesized from: Mobile E-Commerce Dashboard Kit (Light + Dark) + Saleor Storef
 
 ## 1. Visual Identity & Brand Influence Policy
 
-- **Shell stays neutral.** Page background, cards, borders, muted panels, and body text MUST remain neutral graphite.
-- **Spend the petroleum-teal accent only on Tier-1 moments.** The accent has two roles (D-2 in §2): `--primary` is a **fill**, `--primary-text` is **ink**.
+- **Shell carries the client palette — guarded.** Page background, cards, borders and muted panels may inherit the Telegram client's colours, but only after the engine enforces §2's level separation, WCAG AA floors and semantic-hue separation; outside Telegram the neutral graphite palette in `tokens.css` applies. A raw client colour never reaches the page unguarded.
+- **Spend the accent only on Tier-1 moments.** The accent has two roles (D-2 in §2): `--primary` is a **fill**, `--primary-text` is **ink**.
   1. Primary CTAs (`New Product +`, `Save Changes`, `Add to Cart`, `Checkout`) — `bg-primary text-primary-foreground`
   2. Active segmented tab / active breadcrumb leaf / clickable record IDs (e.g. `#A-1042`) — `text-primary-text`
   3. Primary KPI figures (`text-kpi text-primary-text`) & `:focus-visible` rings (`ring`)
@@ -20,9 +20,24 @@ Synthesized from: Mobile E-Commerce Dashboard Kit (Light + Dark) + Saleor Storef
 
 ## 2. Color Tokens & Native Chrome Sync
 
-**Palette: Graphite-Petroleum.** Cool graphite surfaces with a petroleum-teal accent. Tokens live in `frontend/src/styles/tokens.css` and map to Tailwind semantic utilities; that stylesheet is the only file allowed to carry colour literals.
+**Palette: inherited from the client, then guarded.** Colour comes from the Telegram client at runtime and is validated before it paints. `frontend/src/lib/telegram-theme-engine.ts` is the single resolver: it reads `Telegram.WebApp.themeParams` and `colorScheme`, derives any surface the client did not supply, repairs contrast, and writes the resolved tokens as inline custom properties on `html`. `frontend/src/styles/tokens.css` is the **neutral fallback layer** (also used outside Telegram) and remains the only stylesheet allowed to carry colour literals.
 
-The palette is **sovereign** (D-C5-10): no `--tg-theme-*` binding exists, and `ThemeProvider` calls `themeParams.bindCssVars()` nowhere. Telegram's `colorScheme` is only the *initial* default; a manual light/dark toggle must produce exactly these values on any client. `syncTelegramChromeColors()` pushes `--card` (header) and `--background` (canvas) to `setHeaderColor`/`setBackgroundColor`.
+What is inherited and what is not:
+
+- **Inherited (colour only):** `bg_color`, `secondary_bg_color` / `section_bg_color`, `header_bg_color`, `text_color`, `hint_color` / `subtitle_text_color`, `link_color`, `button_color` / `button_text_color`, `accent_text_color`, `destructive_text_color`.
+- **Never inherited:** the font family (Vazirmatn / Inter), the §3 type scale, spacing, radius roles, shadows, and any background image. Telegram's `themeParams` can change the palette and nothing else.
+
+Engine rules (all measured, all pinned by `frontend/src/test/telegram-theme-engine.test.ts` and by the audit's `--tg-theme` profiles):
+
+1. **Mode** — `colorScheme`, else the luminance of `bg_color`, else dark. A manual toggle forces the requested mode and keeps the client's accent **hue** on a neutral surface ramp of that mode.
+2. **Three elevation levels.** `background` is the client canvas, `card` the secondary/section surface, `popover` one step above it. When the client supplies the same colour twice (AMOLED black, flat white) the engine walks lightness — hue preserved — until `contrast(background, card) >= 1.06`; in dark mode `contrast(card, popover) >= 1.04`. In light mode a menu is separated from a card by its `1px` border and shadow instead.
+3. **D-2 split survives.** `--primary` is a fill that must clear `4.5:1` against `--primary-foreground`; `--primary-text` is the accent as ink and must clear `4.5:1` on both `background` and `card`.
+4. **WCAG AA guard.** Every text pair below `4.5:1`, and `--input` below `3:1` on any surface, is corrected by moving **lightness only** — the client's hue is never replaced.
+5. **Hue separation from the accent (semantic collision avoidance).** The accent hue is compared with `success`, `info`, `warning` and `destructive`; any role closer than `40°` is rotated at least `45°` away (direction with more room) and re-checked for contrast. A green client therefore gets a mint/teal `success`, a blue client an indigo `info`, and a red client a shifted `destructive` — a status chip can never be mistaken for a theme-filled button.
+6. **Status pills are structural, not just tinted.** Availability, order-status and receipt chips render as `rounded-badge` + `bg-<role>-soft` + `border border-<role>-soft-foreground/40` + a leading dot or icon. `bg-primary` remains reserved for actions.
+7. **Native chrome follows the resolved tokens.** `syncTelegramChromeColors()` pushes the resolved `--card` (header) and `--background` (canvas) through `setHeaderColor` / `setBackgroundColor`, so the app bar can never disagree with the page it sits on.
+
+The fallback palette below is what ships outside Telegram (and what paints before the engine resolves). Its literals are DESIGN_SPEC values, and it clears the same invariants the engine enforces.
 
 | Semantic Token | Light Mode (Default) | Dark Mode (`.dark`) | Usage |
 | :--- | :--- | :--- | :--- |
@@ -42,18 +57,18 @@ The palette is **sovereign** (D-C5-10): no `--tg-theme-*` binding exists, and `T
 | `--primary-text` | `#124559` | `#4AC3DA` | **Ink role only** — links, order codes, active tab labels, KPI figures, price accents (`text-primary-text`); never used as a fill (D-2) |
 | `--primary-soft` | `rgba(18, 69, 89, 0.11)` | `rgba(74, 195, 218, 0.14)` | Active segmented tab pill bg, image dropzone tint (translucent in both modes) |
 | `--primary-soft-foreground` | `#124559` | `#4AC3DA` | Text/icons on `--primary-soft` |
-| `--success-foreground` | `#15803D` | `#34D399` | Status pill text & positive trend (`+10.6%`) |
-| `--success-soft` | `#DCFCE7` | `rgba(52, 211, 153, 0.14)` | Status pill bg (Available / Paid / Confirmed) |
+| `--success-foreground` | `#15803D` | `#22C55E` | Status pill text & positive trend (`+10.6%`) — dark value sits `48.5°` from the petroleum accent (D-5) |
+| `--success-soft` | `#DCFCE7` | `rgba(34, 197, 94, 0.14)` | Status pill bg (Available / Paid / Confirmed) |
 | `--warning-foreground` | `#B45309` | `#FBBF24` | Status pill text (Pending / Low stock) |
 | `--warning-soft` | `#FEF3C7` | `rgba(251, 191, 36, 0.15)` | Status pill bg |
-| `--info-foreground` | `#124559` | `#60BBE0` | Informational text/icons on `--info-soft` |
-| `--info-soft` | `#E0EDF2` | `rgba(96, 187, 224, 0.16)` | Informational banner / info chip tint |
+| `--info-foreground` | `#5B4BD6` | `#A99CF7` | Informational text/icons on `--info-soft` — indigo, `50°`/`58°` from the accent so a status chip never matches a theme button (D-4) |
+| `--info-soft` | `#EDEBFB` | `rgba(169, 156, 247, 0.16)` | Informational banner / info chip tint |
 | `--destructive` | `#B91C1C` | `#F87171` | Solid destructive fills (delete buttons), plus icon and border strokes (non-text, `>= 3:1`). NOT for error/negative text — see `--destructive-soft-foreground` |
 | `--destructive-foreground` | `#FFFFFF` | `#0D1014` | Text/icons on a solid `--destructive` fill — **inverted in dark** (D-3) |
 | `--destructive-soft` | `#FEE2E2` | `rgba(248, 113, 113, 0.15)` | Destructive badge / error banner tint |
 | `--destructive-soft-foreground` | `#B91C1C` | `#F87171` | Text/icons ON a `--destructive-soft` tint (error text, negative trend `-1.5%`, destructive badge label) |
 
-**Three deliberate derivations** (contract: `docs/requests/theme-graphite-petroleum.md` §2; the three raw-brief values that could not satisfy both the palette and WCAG AA were resolved without changing a surface, a text colour, or a component):
+**Five deliberate derivations** (contract: `docs/requests/wave9-tg-theme-discounts-ux.md` §1; the raw-brief values that could not satisfy both the palette and WCAG AA — or the semantic-hue rule — were resolved without changing a component):
 
 - **D-1 — `--input` is a control boundary, `--border` is decorative.** `#D4E0DC` on white is `1.36:1` and `#2A3441` on `#151A21` is `1.39:1`, so neither can serve as a field outline. `--border` keeps the brief's values (WCAG 1.4.11 exempts decorative separators); `--input` is derived inside the same petroleum family and clears `3:1` everywhere a control is drawn — light `#66818D`: card `4.13`, background `3.83`, muted `3.52`; dark `#62717E`: card `3.48`, background `3.80`, popover `3.12`.
 - **D-2 — `--primary` is a fill; text moves to `--primary-text`.** Dark `--primary` `#19768A` is `5.25:1` against `--primary-foreground` (the fill role) but only `3.33:1` as text on `#151A21`, so it can never be a text colour in dark. `--primary` keeps the brief's fill values; `--primary-text` carries the accent as ink — light `#124559` (`9.63` on background), dark `#4AC3DA` (`9.18` on background, `8.41` on card). Every `text-primary` utility is `text-primary-text`; `text-primary-foreground` and `text-primary-soft-foreground` are untouched.
@@ -61,7 +76,10 @@ The palette is **sovereign** (D-C5-10): no `--tg-theme-*` binding exists, and `T
 
 **Note — why `--destructive-soft-foreground` is a separate token:** one shared value cannot clear both roles. White on `#B91C1C` is `6.47:1` and `#B91C1C` on `#FEE2E2` is `5.30:1`, while the dark tint pair is `#F87171` on `rgba(248, 113, 113, 0.15)` over `#151A21` = `5.09:1`. `--destructive` is a fill/icon role; text on a destructive tint always comes from a `-foreground` pair.
 
-**Contrast Invariant (WCAG AA, measured on declared values; alpha rows composited over their surface):** normal text >= `4.5:1`, large text & UI borders/icons >= `3:1`, in BOTH light and dark. Never convey status by color alone (always pair with text label or icon). Contract rows live in `frontend/src/test/tokens-v2.test.ts`; the palette ships with the tightest margins at warning text on `--warning-soft` `4.51:1` (light) and success text on `--success-soft` `4.57:1` (light), `--input` on popover `3.12:1` (dark), and `primary-foreground` on `--primary` `5.25:1` (dark).
+- **D-4 — `info` ink moves off the accent.** The petroleum accent is `196.9°` (light) / `190.6°` (dark); the old info colour *was* the accent (`0°` apart), so an informational chip was indistinguishable from a primary pill — exactly the collision the owner reported. `--info-foreground` is now indigo: `#5B4BD6` light (`246.9°`, `50°` from the accent; `6.14:1` on the card, `5.22:1` on `#EDEBFB`) and `#A99CF7` dark (`58°`; `7.31:1` on the card, `5.49:1` on its tint).
+- **D-5 — dark `success` moves off the teal accent.** `#34D399` is `158.3°`, only `32.6°` from the dark accent — a «موجود» chip read as a theme button. `#22C55E` is `142°` (`48.5°` away, `7.67:1` on the card, `6.04:1` on its tint). Light `#15803D` (`142°`, `55°` away) is unchanged.
+
+**Contrast invariant (WCAG AA, measured on declared values; alpha rows composited over their surface):** normal text >= `4.5:1`, large text & UI borders/icons >= `3:1`, in BOTH light and dark. Never convey status by colour alone (always pair with a text label and/or dot). Contract rows live in `frontend/src/test/tokens-v2.test.ts`; the palette ships with the tightest margins at warning text on `--warning-soft` `4.51:1` (light), `--input` on popover `3.12:1` (dark), `primary-foreground` on `--primary` `5.25:1` (dark) and info ink on its tint `5.22:1` (light) / `5.49:1` (dark).
 
 
 ---
@@ -158,5 +176,5 @@ Always build from `frontend/src/components/ui/` primitives (`Button`, `Input`, `
 ## 7. Motion & Performance Budget
 
 - **Animations:** Animate ONLY `transform` and `opacity` (`150ms` press/hover, `250ms` sheet/accordion). Respect `prefers-reduced-motion: reduce`. Active press feedback: `active:scale-[0.98] transition-transform duration-150`.
-- **Bundle Budget (Hard Gate):** Total JS <= `300 kB` gzip (`307,200 B`), Entry JS <= `125 kB` gzip (`128,000 B`), CSS <= `8.5 kB` gzip (`8,704 B`). Tree-shake `lucide-react` and Radix primitives; never import entire icon packs. The temporary migration ceiling is retired: the legacy v0.2.5 stylesheet is deleted and `tokens.css` is the only stylesheet that declares design tokens (Chunk 5).
+- **Bundle Budget (Hard Gate):** Total JS <= `300 kB` gzip (`307,200 B`), Entry JS <= `125 kB` gzip (`128,000 B`), CSS <= `8.75 kB` gzip (`8,960 B`). **CSS raise, 2026-12-05 (Wave 9):** `8,704 → 8,960 B` (+256 B, owner-approved cap 9,472 B) — the shared filter toolbar, `--popover` sort menu and discount markup measured 48 B over the old ceiling; entry and total JS ceilings did not move. Tree-shake `lucide-react` and Radix primitives; never import entire icon packs. The temporary migration ceiling is retired: the legacy v0.2.5 stylesheet is deleted and `tokens.css` is the only stylesheet that declares design tokens (Chunk 5).
   - **Total JS raise, 2026-12-05 (Wave 7):** `285 kB → 300 kB` (`291,840 → 307,200 B`), approved by the repository owner. Why: the sum over every lazy chunk was exhausted (768 B of headroom on a 291,072 B build) while the entry chunk still had ~15 kB free and CSS ~174 B, and Wave 8 was already queued; the alternative was to keep shrinking lazy pages that are already consolidated. **Entry and CSS ceilings did not move** — they stay at `125 kB` / `8.5 kB` and are still enforced per artifact, so a regression in the eagerly-loaded path cannot hide behind the wider total. Rationale, alternatives and the measurement are in `docs/decisions/ADR-0006-total-js-ceiling-300kib.md`; the constant and its pinned test move together.

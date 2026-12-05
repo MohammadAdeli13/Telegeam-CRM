@@ -127,6 +127,7 @@ public sealed record ProductDto(
     string? NameEn,
     string? Description,
     decimal Price,
+    decimal? CompareAtPrice,
     int Stock,
     bool IsActive,
     string? PrimaryImageUrl,
@@ -136,23 +137,38 @@ public sealed record ProductDto(
     string? MiniAppProductUrl);
 
 /// <summary>Request body of <c>POST /merchant/products</c>.</summary>
+/// <remarks>
+/// <c>CompareAtPrice</c> is optional; when present it must be strictly greater than <c>Price</c>,
+/// otherwise the request fails with <c>invalid_compare_at_price</c>.
+/// </remarks>
 public sealed record CreateProductRequest(
     Guid CategoryId,
     string Name,
     string? NameEn,
     string? Description,
     decimal Price,
+    decimal? CompareAtPrice,
     int Stock,
     bool? IsActive);
 
 /// <summary>Request body of <c>PATCH /merchant/products/{id}</c> — every field optional.</summary>
+/// <remarks>
+/// <c>CompareAtPrice</c> follows "absent = unchanged" PATCH semantics: omitting it keeps the stored
+/// value, and because a nullable field cannot distinguish "absent" from an explicit JSON <c>null</c>,
+/// clearing is expressed with <c>ClearCompareAtPrice: true</c> — which sets the column to <c>null</c>
+/// and skips the compare-at validation. A supplied <c>CompareAtPrice</c> (with
+/// <c>ClearCompareAtPrice</c> not <c>true</c>) is validated against the effective price after the
+/// patch, so lowering <c>Price</c> below the stored compare-at price is refused.
+/// </remarks>
 public sealed record UpdateProductRequest(
     Guid? CategoryId,
     string? Name,
     string? NameEn,
     string? Description,
     decimal? Price,
-    bool? IsActive);
+    decimal? CompareAtPrice = null,
+    bool? ClearCompareAtPrice = null,
+    bool? IsActive = null);
 
 /// <summary>Request body of <c>POST /merchant/products/{id}/stock-adjust</c>.</summary>
 public sealed record StockAdjustRequest(int Delta, string? Reason);
