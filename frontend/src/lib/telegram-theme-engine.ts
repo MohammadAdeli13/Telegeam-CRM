@@ -393,7 +393,16 @@ export function resolveTheme(input: TelegramThemeInput, opts?: { mode?: AppMode 
   // keeping the client's mid-grey secondary under a repaired dark canvas leaves
   // no room for a 4.5:1 text pair.
   const canvasRepaired = !neutral && bgHsl.l !== rgbToHsl(inheritedBg).l;
-  const cardCandidate = !neutral && !canvasRepaired && cardInherited ? rgbToHsl(cardInherited) : null;
+  // QA M2 — a secondary on the opposite side of mid-grey (white canvas + black
+  // card) makes every text pair unsatisfiable in one lightness direction: no ink
+  // can clear 4.5:1 on both surfaces. Such a client is treated as repaired and its
+  // secondaries are discarded, exactly like a mid-tone canvas.
+  const oppositeSide = (candidate: Rgb) =>
+    (luminance(candidate) - 0.5) * (luminance(inheritedBg) - 0.5) < 0;
+  const cardCandidate =
+    !neutral && !canvasRepaired && cardInherited && !oppositeSide(cardInherited)
+      ? rgbToHsl(cardInherited)
+      : null;
   const cardHsl = neutral
     ? stepAway(bgHsl, bgRgb, direction, SURFACE_FLOOR)
     : buildSurface(bgHsl, cardCandidate, bgRgb, direction, SURFACE_FLOOR);
@@ -402,13 +411,21 @@ export function resolveTheme(input: TelegramThemeInput, opts?: { mode?: AppMode 
   // The popover is the next elevation step: only a distinct `section_bg_color`
   // can supply it, otherwise the ramp guard derives it from the card.
   const popoverInherited =
-    !neutral && !canvasRepaired && secondary && section && params.secondary_bg_color !== params.section_bg_color
+    !neutral &&
+    !canvasRepaired &&
+    secondary &&
+    section &&
+    params.secondary_bg_color !== params.section_bg_color &&
+    !oppositeSide(section)
       ? section
       : null;
   const popoverCandidate = popoverInherited ? rgbToHsl(popoverInherited) : null;
+  // QA M1 — the ramp must *continue past the card*. Deriving it from the canvas
+  // let a light client place the popover between the canvas and the card
+  // (#ffffff page / #fefefe menu), so the sort menu was invisible against the page.
   const popoverHsl = neutral
     ? stepAway(cardHsl, cardRgb, direction, SURFACE_FLOOR)
-    : buildSurface(bgHsl, popoverCandidate, cardRgb, direction, SURFACE_FLOOR);
+    : buildSurface(cardHsl, popoverCandidate, cardRgb, direction, SURFACE_FLOOR);
   const popoverRgb = hslToRgb(popoverHsl);
 
   const surfaceList = [bgRgb, cardRgb, popoverRgb];

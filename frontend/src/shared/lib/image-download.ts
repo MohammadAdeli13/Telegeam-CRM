@@ -138,12 +138,33 @@ export function downloadImage(
       return settle(next);
     };
 
+    /**
+     * QA M3 — Bot API 8.0 resolves the save dialog asynchronously, so by the time a
+     * refusal arrives the tap's activation is gone and `openLink` may be swallowed.
+     * An `<a download>` click does not need activation, so the refusal path uses it.
+     */
+    const anchorFallback = (next: DownloadOutcome): DownloadOutcome => {
+      try {
+        const anchor = document.createElement('a');
+        anchor.href = url;
+        anchor.download = fileName;
+        anchor.rel = 'noopener';
+        anchor.style.display = 'none';
+        document.body.appendChild(anchor);
+        anchor.click();
+        anchor.remove();
+      } catch {
+        // The visible outcome below is the guarantee; the browser is best effort.
+      }
+      return settle(next);
+    };
+
     const issued = downloadFileViaBridge(url, fileName, (accepted) => {
       if (accepted) {
         settle('downloaded');
         return;
       }
-      openLinkNow('refused');
+      anchorFallback('refused');
     });
 
     if (!issued) {

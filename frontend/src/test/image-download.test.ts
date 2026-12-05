@@ -142,19 +142,27 @@ describe('image download bridge gate (Wave 9 item 4)', () => {
     expectReportedOnce(onOutcome, 'unsupported');
   });
 
-  it('treats accepted === false as a refusal and opens the link', () => {
+  it('treats accepted === false as a refusal and falls back to an anchor click', () => {
+    // QA M3 — the 8.0 refusal callback is asynchronous, so the tap's activation is
+    // gone by then; `openLink` can be swallowed. The fallback is an <a download>
+    // click, which needs no activation, and the outcome still reaches the caller.
     const download = vi.fn((_url: string, _fileName: string, callback?: (accepted: boolean) => void) => {
       callback?.(false);
     });
     installWebApp({ version: true, download });
+    const clicked: string[] = [];
+    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (
+      this: HTMLAnchorElement,
+    ) {
+      clicked.push(this.download);
+    });
     const onOutcome = vi.fn();
 
     const outcome = downloadImage(IMAGE, FILE, onOutcome);
 
     expect(download).toHaveBeenCalledTimes(1);
     expect(download).toHaveBeenCalledWith(IMAGE, FILE, expect.any(Function));
-    expect(openLinkMock).toHaveBeenCalledTimes(1);
-    expect(openLinkMock).toHaveBeenCalledWith(IMAGE);
+    expect(clicked).toEqual([FILE]);
     expect(outcome).toBe('refused');
     expectReportedOnce(onOutcome, 'refused');
   });

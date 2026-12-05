@@ -65,11 +65,15 @@ export function SortMenu({ options, value, onChange, className }: SortMenuProps)
   }, [open]);
 
   // Move focus into the menu so keyboard users land on the current option.
+  // QA M4 — keyed on `open` only: producers pass a fresh `options` array every
+  // render, and depending on its identity stole focus back to the active item on
+  // each background refetch while the user was tabbing through the menu.
   useEffect(() => {
     if (!open) return;
     const index = Math.max(0, options.findIndex((option) => option.value === value));
     itemRefs.current[index]?.focus({ preventScroll: true });
-  }, [open, options, value]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- focus only when the menu opens
+  }, [open]);
 
   const choose = (next: string) => {
     triggerHaptic('selection');

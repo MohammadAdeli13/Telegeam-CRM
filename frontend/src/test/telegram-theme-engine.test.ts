@@ -391,3 +391,38 @@ describe('telegram-theme-engine — mid-tone client repair', () => {
   });
 });
 
+/**
+ * QA findings M1/M2 — the two inputs that used to slip past the guards:
+ * a light client whose popover was derived from the canvas (menu invisible on the
+ * page) and a client whose card sits on the opposite luminance side of its canvas
+ * (no ink can clear 4.5:1 on both surfaces).
+ */
+describe('telegram-theme-engine — ramp ordering and opposite-side secondaries', () => {
+  it('keeps the popover past the card instead of between canvas and card (M1)', () => {
+    const theme = resolveTheme(WHITE_BLUE);
+    const y = (token: string) => luminance(theme.tokens[token] ?? '');
+    // white-blue: white canvas, light-grey section -> the ramp walks darker.
+    expect(y('card')).toBeLessThan(y('background'));
+    expect(y('popover')).toBeLessThan(y('card'));
+    expect(contrast(theme.tokens.popover ?? '', theme.tokens.card ?? '')).toBeGreaterThanOrEqual(1.05);
+    expect(contrast(theme.tokens.popover ?? '', theme.tokens.background ?? '')).toBeGreaterThanOrEqual(1.1);
+  });
+
+  it('discards a secondary on the opposite luminance side and still clears every floor (M2)', () => {
+    const theme = resolveTheme({
+      colorScheme: 'light',
+      themeParams: {
+        bg_color: '#FFFFFF',
+        secondary_bg_color: '#000000',
+        section_bg_color: '#000000',
+        text_color: '#777777',
+        hint_color: '#808080',
+        button_color: '#2AABEE',
+      },
+    });
+    expect(theme.source).toBe('telegram');
+    expect(theme.tokens.card).not.toBe('#000000');
+    expectFloors(theme);
+  });
+});
+
