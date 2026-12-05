@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next';
 import { cn } from '@/shared/lib/cn';
 import { Button } from './button';
 import { useOverlayBehaviour } from './overlay-behaviour';
+import { useSheetDrag } from './use-sheet-drag';
 
 export function ModalDialog({
   open,
@@ -23,7 +24,11 @@ export function ModalDialog({
   const { t } = useTranslation();
   // ADR-0004 §3.4 — scroll lock, Escape, BackButton and focus handling come from the
   // single overlay arbiter; this component adds no keydown/scroll-lock/BackButton code.
+  // Focus lands on the dialog container (`tabIndex={-1}`), never on the first input:
+  // no field may raise the on-screen keyboard just because the popup opened.
   const { containerRef } = useOverlayBehaviour({ open, onClose });
+  // W8-10b — the sheet shape dismisses on a downward swipe from `scrollTop <= 0`.
+  const drag = useSheetDrag({ open, onClose });
 
   if (!open) {
     return null;
@@ -44,15 +49,24 @@ export function ModalDialog({
       }}
     >
       <div
+        {...drag}
         className={cn(
-          'safe-bottom max-h-[90dvh] w-full overflow-y-auto rounded-t-card border border-border bg-card p-4 pb-6 text-foreground shadow-xl sm:max-w-lg sm:rounded-card sm:p-5',
+          'safe-bottom max-h-[90dvh] w-full touch-pan-y overflow-y-auto overscroll-contain rounded-t-card border border-border bg-card p-4 pb-6 text-foreground shadow-xl sm:max-w-lg sm:rounded-card sm:p-5',
           className,
         )}
       >
         <div className="mx-auto mb-3 h-1 w-10 rounded-full bg-border sm:hidden" aria-hidden="true" />
+        {/* W8-10a — the title sits in its own 44 px centred row, exactly as tall as the
+            × button's box, so their centre lines coincide even when a description sits
+            below; no vertical padding on either side shifts the icon. */}
         <div className="mb-4 flex items-start justify-between gap-3 border-b border-border pb-3">
           <div className="min-w-0">
-            <h2 className="text-base font-bold text-foreground">{title}</h2>
+            {/* The 44 px title row matches the 44 px × button box, so the title's
+                centre and the icon's centre are the same horizontal line — also when
+                a description sits below, because it lives outside this row. */}
+            <div className="flex min-h-11 items-center">
+              <h2 data-testid="dialog-title" className="text-base font-bold text-foreground">{title}</h2>
+            </div>
             {description ? (
               <p className="mt-0.5 text-xs text-muted-foreground">{description}</p>
             ) : null}
@@ -63,6 +77,7 @@ export function ModalDialog({
             size="icon"
             onClick={onClose}
             aria-label={t('common.close')}
+            data-testid="dialog-close"
             className="shrink-0"
           >
             <X className="size-4" aria-hidden="true" />

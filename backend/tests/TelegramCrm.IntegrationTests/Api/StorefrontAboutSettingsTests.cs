@@ -96,6 +96,56 @@ public sealed class StorefrontAboutSettingsTests : IClassFixture<CrmApiFactory>
         Assert.Equal(300, shop.CustomFields[1].Value.Length);
     }
 
+    // W8-7: a Persian (or any printable) custom-field NAME reaches the buyer verbatim, trimmed, while a name
+    // carrying a control character is refused by the settings validator up front (400) — it is never stored,
+    // so it can never be silently dropped at the projection either.
+    [PostgresFact]
+    public async Task About_ArbitraryCustomFieldNames_RoundTripVerbatim_AndAKeyWithAControlCharacterIsRejected()
+    {
+        var merchant = await MerchantTestClient.CreateAsync(_factory, 93018);
+
+        await PutSettingsAsync(
+            merchant,
+            ("store_bio", JsonString("bio")),
+            ("Size Guide", JsonString("S / M / L")),
+            ("  Warranty  ", JsonString("۱۲ ماه")),
+            ("راهنمای سایز", JsonString("S / M / L")),
+            ("گارانتی ویژه", JsonString("۲۴ ماه")));
+
+        var (status, body) = await GetShopRawAsync(merchant.Slug);
+        Assert.Equal(HttpStatusCode.OK, status);
+
+        var shop = JsonSerializer.Deserialize<ShopDto>(body, _json)!;
+        var customKeys = shop.CustomFields.Select(field => field.Key).ToArray();
+
+        // The names are published exactly as the merchant wrote them (trimmed only), ordered by Ordinal.
+        Assert.Equal(
+            ["Size Guide", "Warranty", "راهنمای سایز", "گارانتی ویژه"],
+            customKeys);
+        Assert.Equal("۱۲ ماه", shop.CustomFields[1].Value);
+        Assert.Equal("۲۴ ماه", shop.CustomFields[3].Value);
+
+        // A control character in the name is a 400 with a message naming the rule.
+        var rejected = await merchant.Client.PutAsJsonAsync(
+            new Uri("/api/v1/merchant/settings", UriKind.Relative),
+            new
+            {
+                settings = new[] { new { key = "a\u0001b", value = JsonString("hidden") } },
+            });
+
+        Assert.Equal(HttpStatusCode.BadRequest, rejected.StatusCode);
+        Assert.Contains(
+            "control characters",
+            await rejected.Content.ReadAsStringAsync(),
+            StringComparison.OrdinalIgnoreCase);
+
+        // Nothing was written: the whole set is replaced or not at all, and the bad name is nowhere.
+        var (_, afterBody) = await GetShopRawAsync(merchant.Slug);
+        var after = JsonSerializer.Deserialize<ShopDto>(afterBody, _json)!;
+        Assert.Equal(customKeys, after.CustomFields.Select(field => field.Key).ToArray());
+        Assert.DoesNotContain(after.CustomFields, field => field.Key.Contains('\u0001'));
+    }
+
     // (e): a brand-new shop has no settings rows at all.
     [PostgresFact]
     public async Task About_ShopWithoutSettings_ReturnsNullsAndAnEmptyCustomFieldArray()

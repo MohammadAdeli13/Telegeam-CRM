@@ -1,0 +1,122 @@
+{
+  "name": "storefront-product-detail-6",
+  "session": null,
+  "api": [
+    {
+      "method": "POST",
+      "path": "/api/v1/auth/telegram",
+      "status": 200,
+      "json": {
+        "accessToken": "audit-token-storefront",
+        "expiresAt": "2027-01-01T00:00:00.000Z",
+        "user": {
+          "id": "11111111-1111-4111-8111-111111111111",
+          "telegramUserId": 100000001,
+          "firstName": "Noor",
+          "lastName": "Shopper",
+          "username": "audit_bot",
+          "languageCode": "fa"
+        },
+        "tenants": [],
+        "activeTenant": null
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/storefront/noor-gallery",
+      "status": 200,
+      "json": {
+        "id": "22222222-2222-4222-8222-222222222222",
+        "slug": "noor-gallery",
+        "name": "گالری نور",
+        "defaultLanguage": "fa",
+        "currency": "IRR",
+        "logoUrl": null,
+        "defaultProductImageUrl": null,
+        "requireOrderApproval": false,
+        "enableCardToCard": true,
+        "enablePayOnDelivery": true,
+        "cardNumber": null,
+        "cardHolderName": null,
+        "bankName": null,
+        "paymentExpiryMinutes": 60,
+        "miniAppUrl": "https://t.me/Tlgrm_CRM_bot/noor-gallery"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/telegram/prepared-share",
+      "status": 200,
+      "json": {
+        "preparedMessageId": "pm-audit-pdp-1",
+        "expiresAt": null
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/storefront/noor-gallery/products/33333333-3333-4333-8333-333333333333",
+      "status": 200,
+      "json": {
+        "id": "33333333-3333-4333-8333-333333333333",
+        "categoryId": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa1",
+        "name": "قهوه اسپرسو نور",
+        "nameEn": "Noor Espresso",
+        "description": "ترکیب عربیکا و روبوستا با رُست متوسط؛ مناسب اسپرسو و موکاپات.",
+        "price": 1850000,
+        "stock": 12,
+        "images": [
+          {
+            "id": "66666666-6666-4666-8666-666666666661",
+            "url": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a8XQAAAAASUVORK5CYII=",
+            "altText": null,
+            "sortOrder": 0,
+            "isPrimary": true
+          },
+          {
+            "id": "66666666-6666-4666-8666-666666666662",
+            "url": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a8XQAAAAASUVORK5CYII=",
+            "altText": null,
+            "sortOrder": 1,
+            "isPrimary": false
+          },
+          {
+            "id": "66666666-6666-4666-8666-666666666663",
+            "url": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a8XQAAAAASUVORK5CYII=",
+            "altText": null,
+            "sortOrder": 2,
+            "isPrimary": false
+          },
+          {
+            "id": "66666666-6666-4666-8666-666666666664",
+            "url": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a8XQAAAAASUVORK5CYII=",
+            "altText": null,
+            "sortOrder": 3,
+            "isPrimary": false
+          },
+          {
+            "id": "66666666-6666-4666-8666-666666666665",
+            "url": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a8XQAAAAASUVORK5CYII=",
+            "altText": null,
+            "sortOrder": 4,
+            "isPrimary": false
+          },
+          {
+            "id": "66666666-6666-4666-8666-666666666666",
+            "url": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a8XQAAAAASUVORK5CYII=",
+            "altText": null,
+            "sortOrder": 5,
+            "isPrimary": false
+          }
+        ],
+        "shortId": "noor-esp",
+        "miniAppProductUrl": null
+      }
+    }
+  ],
+  "expect": {
+    "selector": "[data-testid=\"product-gallery-thumbnails\"]",
+    "min": 1,
+    "url": null,
+    "forbid": ["[role=alert]", "[aria-busy=true]"]
+  }
+}

@@ -318,9 +318,13 @@ export function MerchantOrdersPage() {
         </Button>
       </div>
 
-      {/* W6-6 — server-backed search. `dir="auto"` follows the typed script, the
-          clear button is 44 px and only exists when there is something to
-          clear, and `ps-9`/`pe-11` keep the glyph and the ✕ off the text. */}
+      {/* W6-6 — server-backed search, clear button 44 px, `ps-9`/`pe-11` keep the
+          glyph and the ✕ off the text.
+          W8-9 — no `dir="auto"`: an empty `dir="auto"` input resolves to LTR, which
+          started the Persian placeholder on the left while the icon sat on the right
+          (and flipped `ps-9` to the wrong side). The input now inherits the page
+          direction, `text-start` puts the text next to the icon, and English still
+          starts at the left. */}
       <div className="relative">
         <Search
           className="pointer-events-none absolute start-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground"
@@ -328,12 +332,11 @@ export function MerchantOrdersPage() {
         />
         <Input
           type="search"
-          dir="auto"
           value={searchInput}
           onChange={(event) => setSearchInput(event.target.value)}
           placeholder={t('orders.searchPlaceholder')}
           aria-label={t('common.search')}
-          className="ps-9 pe-11"
+          className="ps-9 pe-11 text-start"
         />
         {searchInput ? (
           <Button

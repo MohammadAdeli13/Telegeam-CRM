@@ -212,12 +212,31 @@ public sealed class AttachTagRequestValidator : AbstractValidator<AttachTagReque
 /// <summary>Validates <c>PUT /merchant/settings</c>.</summary>
 public sealed class UpdateSettingsRequestValidator : AbstractValidator<UpdateSettingsRequest>
 {
+    /// <summary>
+    /// The <c>ShopSettings.Key</c> column width (varchar 120). A key may carry surrounding spaces, so this guards
+    /// the raw value; without it a padded key that trims to 64 characters would fail at the INSERT instead.
+    /// </summary>
+    private const int _maxRawSettingKeyLength = 120;
+
     public UpdateSettingsRequestValidator()
     {
         RuleFor(x => x.Settings).NotNull();
         RuleForEach(x => x.Settings).ChildRules(setting =>
         {
-            setting.RuleFor(s => s.Key).NotEmpty().MaximumLength(120);
+            // W8-7: the key is the field NAME a buyer sees, so every rule below runs on the trimmed form the
+            // storefront publishes — a padded name is fine, an over-long or control-carrying one is not. Every
+            // internal key is far shorter than the cap, so the blanket rule needs no vocabulary exceptions.
+            setting.RuleFor(s => s.Key)
+                .Cascade(CascadeMode.Stop)
+                .NotEmpty()
+                .WithMessage("Setting key must not be empty.")
+                .Must(key => key.Trim().Length <= StorefrontAboutProjection.MaxCustomFieldKeyLength)
+                .WithMessage(
+                    $"Setting key must be at most {StorefrontAboutProjection.MaxCustomFieldKeyLength} characters after trimming.")
+                .Must(key => key.Length <= _maxRawSettingKeyLength)
+                .WithMessage($"Setting key must be at most {_maxRawSettingKeyLength} characters, including surrounding spaces.")
+                .Must(key => !HasControlCharacter(key))
+                .WithMessage("Setting key must not contain control characters.");
             setting.RuleFor(s => s.Value)
                 .NotEmpty()
                 .Must(IsValidJson)
@@ -291,13 +310,23 @@ public sealed class UpdateSettingsRequestValidator : AbstractValidator<UpdateSet
                 .When(s => IsKey(s.Key, StorefrontAboutProjection.WebsitesKey));
         });
         RuleFor(x => x.Settings)
-            .Must(list => list.Select(s => s.Key).Distinct(StringComparer.Ordinal).Count() == list.Count)
+            // The storefront trims before publishing, so a name that collapses after trimming is a duplicate:
+            // " Warranty " and "Warranty" are one field to the buyer, and silently dropping one of them would
+            // leave the merchant believing two fields were saved. Comparison stays Ordinal on the trimmed names.
+            .Must(list => list.Select(s => s.Key?.Trim()).Distinct(StringComparer.Ordinal).Count() == list.Count)
             .WithMessage("Setting keys must be unique.")
             .When(x => x.Settings is not null);
     }
 
     private static bool IsKey(string rawKey, string expected) =>
         string.Equals(rawKey.Trim(), expected, StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// The C0 controls and DEL — exactly the characters the storefront projection refuses to publish in a field
+    /// name, so a name the buyer would never see cannot be stored either.
+    /// </summary>
+    private static bool HasControlCharacter(string key) =>
+        key.Any(character => character < ' ' || character == '\u007F');
 
     /// <summary>Unwraps the <c>jsonb</c> string form so the value is compared as the merchant wrote it.</summary>
     private static string DisplayValue(string value) =>

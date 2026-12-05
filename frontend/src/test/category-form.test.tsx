@@ -562,3 +562,107 @@ describe('product dialogs (C5-6/C5-7)', () => {
     });
   });
 });
+
+/**
+ * W8-5/W8-6 — the four editors are `ModalDialog` surfaces, not inline panels.
+ *
+ * Each opening must leave focus on the dialog container (the overlay arbiter's
+ * `tabIndex={-1}` target) — never on an `<input>`/`<textarea>`, because a focused
+ * field raises the on-screen keyboard the moment the popup appears. The list stays
+ * mounted behind the scrim, so the editor can never be mistaken for a list region.
+ */
+function expectFocusOnDialog(dialog: HTMLElement): void {
+  const active = document.activeElement;
+  expect(active).not.toBeNull();
+  expect(['INPUT', 'TEXTAREA', 'SELECT']).not.toContain(active?.tagName ?? '');
+  expect(dialog.contains(active as Node)).toBe(true);
+}
+
+describe('product/category editors open as modals without raising the keyboard (W8-5/W8-6)', () => {
+  beforeEach(() => {
+    setAppLanguage('en', { explicit: false });
+    mockRoutes['/api/v1/merchant/categories'] = {
+      items: [category],
+      page: 1,
+      pageSize: 100,
+      total: 1,
+    };
+    mockRoutes['/api/v1/merchant/products'] = {
+      items: [product],
+      page: 1,
+      pageSize: 20,
+      total: 1,
+    };
+    mockRoutes['/api/v1/merchant/products/{productId}/images'] = [];
+    window.Telegram = { WebApp: { initData: 'query_id=AAH&hash=deadbeef', HapticFeedback: haptic } };
+    seedMerchantSession();
+  });
+
+  afterEach(() => {
+    delete window.Telegram;
+    clearSession();
+  });
+
+  it('edit product: dialog owns focus, #product-name lives in the modal', async () => {
+    const user = userEvent.setup();
+    renderProducts();
+
+    await user.click(await screen.findByRole('button', { name: 'Edit product' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Edit product' });
+
+    expectFocusOnDialog(dialog);
+    const nameInput = document.getElementById('product-name');
+    expect(nameInput).not.toBeNull();
+    expect(dialog.contains(nameInput)).toBe(true);
+    // Not inline: the list is still rendered and does not own the editor.
+    expect(document.querySelector('li #product-name')).toBeNull();
+    expect(document.querySelector('ul')?.contains(dialog)).toBe(false);
+    expect(screen.getByRole('heading', { name: product.name })).toBeInTheDocument();
+    expect(document.activeElement).not.toBe(nameInput);
+  });
+
+  it('stock: dialog owns focus and the delta field stays untouched', async () => {
+    const user = userEvent.setup();
+    renderProducts();
+
+    await user.click(await screen.findByRole('button', { name: 'Stock' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Adjust inventory stock' });
+
+    expectFocusOnDialog(dialog);
+    const delta = document.getElementById('stock-delta');
+    expect(delta).not.toBeNull();
+    expect(dialog.contains(delta)).toBe(true);
+    expect(document.activeElement).not.toBe(delta);
+  });
+
+  it('images: dialog owns focus and the file picker is not auto-focused', async () => {
+    const user = userEvent.setup();
+    renderProducts();
+
+    await openImagesPanel(user);
+    const dialog = await screen.findByRole('dialog', { name: 'Product images' });
+
+    expectFocusOnDialog(dialog);
+    const fileInput = document.getElementById('image-file');
+    expect(fileInput).not.toBeNull();
+    expect(dialog.contains(fileInput)).toBe(true);
+    expect(document.activeElement).not.toBe(fileInput);
+  });
+
+  it('edit category: dialog owns focus, the name field lives in the modal', async () => {
+    const user = userEvent.setup();
+    renderProducts();
+    await openCategoriesTab(user);
+
+    await user.click(await screen.findByRole('button', { name: 'Edit' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Edit category' });
+
+    expectFocusOnDialog(dialog);
+    const nameInput = document.getElementById('cat-name-fa');
+    expect(nameInput).not.toBeNull();
+    expect(dialog.contains(nameInput)).toBe(true);
+    expect(document.querySelector('li #cat-name-fa')).toBeNull();
+    expect(document.activeElement).not.toBe(nameInput);
+    expect(screen.getByRole('heading', { name: category.name })).toBeInTheDocument();
+  });
+});

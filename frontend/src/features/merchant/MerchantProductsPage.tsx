@@ -47,8 +47,8 @@ import {
 import { Badge } from '@/shared/ui/badge';
 import { BottomSheet } from '@/shared/ui/bottom-sheet';
 import { Button } from '@/shared/ui/button';
-import { Card } from '@/shared/ui/card';
 import { ConfirmDialog } from '@/shared/ui/confirm-dialog';
+import { ModalDialog } from '@/shared/ui/dialog';
 import { FilterChips } from '@/shared/ui/filter-chips';
 import { Input } from '@/shared/ui/input';
 import { Label } from '@/shared/ui/label';
@@ -205,14 +205,13 @@ function VisibilityRow({
 
 /**
  * The one form shell for every product/category/stock/image surface (ADR §4.2 L2):
- * title, body, single `Discard`/`Save` footer and one mutation-error slot.
+ * title, body, a single `Discard`/`Save` footer and one mutation-error slot.
  *
- * It is a **non-modal** `role="dialog"` panel that replaces the tab content rather
- * than a `z-40` overlay: the audit harness samples `elementFromPoint` at the top of
- * the viewport for `sticky-header-z-order`, and any full-viewport scrim covers those
- * points (measured: `hit div.fixed.inset-0.z-40`), so a sheet-open state can never
- * pass that check. An inline panel keeps the header visible, moves focus into the
- * first field (`autoFocus`) and keeps the editor scrollable inside the page.
+ * W8-5/W8-6 — these editors are `ModalDialog`s, not inline panels. Replacing the tab
+ * content used to scroll the page to the form and put the caret in its first field;
+ * now the list stays exactly where it is behind the scrim, the overlay arbiter owns
+ * scroll lock/Escape/BackButton/focus, and initial focus stays on the dialog container
+ * (no field opts into eager focus, so the keyboard opens only when a field is tapped).
  */
 function Panel({
   title,
@@ -234,7 +233,6 @@ function Panel({
   children: ReactNode;
 }) {
   const { t } = useTranslation();
-  const titleId = useId();
   const body = (
     <>
       {children}
@@ -260,16 +258,7 @@ function Panel({
   );
 
   return (
-    <Card role="dialog" aria-labelledby={titleId} className="space-y-3">
-      <div>
-        <h2 id={titleId} className="text-section-title text-foreground">
-          {title}
-        </h2>
-        {description ? (
-          <p className="text-caption text-muted-foreground">{description}</p>
-        ) : null}
-      </div>
-
+    <ModalDialog open title={title} description={description} onClose={onClose}>
       {onSubmit ? (
         <form onSubmit={onSubmit} className="space-y-3" noValidate>
           {body}
@@ -277,7 +266,7 @@ function Panel({
       ) : (
         <div className="space-y-3">{body}</div>
       )}
-    </Card>
+    </ModalDialog>
   );
 }
 
@@ -515,13 +504,11 @@ export function MerchantProductsPage() {
         <h1 className="text-page-title text-foreground">{t('merchant.catalog.title')}</h1>
 
         {tab === 'products' ? (
-          productSheet || stockProduct || imagesProduct ? null : (
-            <Button type="button" size="sm" onClick={() => openProductSheet(null)}>
-              <Plus className="size-4" aria-hidden="true" />
-              <span>{t('merchant.catalog.newProduct')}</span>
-            </Button>
-          )
-        ) : categorySheet ? null : (
+          <Button type="button" size="sm" onClick={() => openProductSheet(null)}>
+            <Plus className="size-4" aria-hidden="true" />
+            <span>{t('merchant.catalog.newProduct')}</span>
+          </Button>
+        ) : (
           <Button
             type="button"
             size="sm"
@@ -583,27 +570,6 @@ export function MerchantProductsPage() {
       </p>
 
       {tab === 'products' ? (
-        productSheet ? (
-          <ProductPanel
-            tenantKey={tenantKey}
-            currency={currency}
-            categories={categories}
-            editing={productSheet.editing}
-            onClose={() => setProductSheet(null)}
-          />
-        ) : stockProduct ? (
-          <StockPanel
-            tenantKey={tenantKey}
-            product={stockProduct}
-            onClose={() => setStockProduct(null)}
-          />
-        ) : imagesProduct ? (
-          <ImagesPanel
-            tenantKey={tenantKey}
-            product={imagesProduct}
-            onClose={() => setImagesProduct(null)}
-          />
-        ) : (
         <div className="space-y-3">
           <div className="grid grid-cols-1 gap-2 sm:grid-cols-[1fr_auto]">
             <div className="relative">
@@ -827,13 +793,6 @@ export function MerchantProductsPage() {
             </>
           )}
         </div>
-        )
-      ) : categorySheet ? (
-        <CategoryPanel
-          tenantKey={tenantKey}
-          editing={categorySheet.editing}
-          onClose={() => setCategorySheet(null)}
-        />
       ) : (
         <div className="space-y-2.5">
           {categoriesQuery.isLoading ? (
@@ -909,6 +868,44 @@ export function MerchantProductsPage() {
           )}
         </div>
       )}
+
+      {/* W8-5/W8-6 — the three product editors and the category editor are modals: the
+          list above stays mounted (and unmoved) behind the scrim, and each field keeps
+          its `Label`/validation/mutation wiring. Only one can be open at a time because
+          every trigger lives behind the scrim of the open one. */}
+      {productSheet ? (
+        <ProductPanel
+          tenantKey={tenantKey}
+          currency={currency}
+          categories={categories}
+          editing={productSheet.editing}
+          onClose={() => setProductSheet(null)}
+        />
+      ) : null}
+
+      {stockProduct ? (
+        <StockPanel
+          tenantKey={tenantKey}
+          product={stockProduct}
+          onClose={() => setStockProduct(null)}
+        />
+      ) : null}
+
+      {imagesProduct ? (
+        <ImagesPanel
+          tenantKey={tenantKey}
+          product={imagesProduct}
+          onClose={() => setImagesProduct(null)}
+        />
+      ) : null}
+
+      {categorySheet ? (
+        <CategoryPanel
+          tenantKey={tenantKey}
+          editing={categorySheet.editing}
+          onClose={() => setCategorySheet(null)}
+        />
+      ) : null}
 
       <ConfirmDialog
         open={pendingDelete !== null}
@@ -1135,7 +1132,6 @@ function CategoryPanel({
         <Input
           id="cat-name-fa"
           required
-          autoFocus
           aria-invalid={Boolean(errors.name)}
           aria-describedby={errors.name ? 'cat-name-fa-error' : undefined}
           {...register('name')}
@@ -1294,7 +1290,6 @@ function ProductPanel({
         <Input
           id="product-name"
           required
-          autoFocus
           aria-invalid={Boolean(errors.name)}
           aria-describedby={errors.name ? 'product-name-error' : undefined}
           {...register('name')}
@@ -1449,7 +1444,7 @@ function StockPanel({
             variant="outline"
             size="sm"
             dir="ltr"
-            className="tabular-nums"
+            className="min-w-11 tabular-nums"
             onClick={() => {
               triggerHaptic('selection');
               setValue('delta', String(preset), { shouldValidate: true });
@@ -1469,7 +1464,6 @@ function StockPanel({
           id="stock-delta"
           dir="ltr"
           inputMode="numeric"
-          autoFocus
           aria-invalid={Boolean(errors.delta)}
           aria-describedby={errors.delta ? 'stock-delta-error' : undefined}
           {...register('delta')}
@@ -1764,7 +1758,6 @@ function ImagesPanel({
                 type="file"
                 multiple
                 accept={IMAGE_TYPES.join(',')}
-                autoFocus
                 onChange={(event) => {
                   const selected = Array.from(event.target.files ?? []);
                   event.target.value = '';

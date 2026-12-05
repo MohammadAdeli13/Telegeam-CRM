@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query';
-import { ChevronRight, Info, SearchX } from 'lucide-react';
-import { useState } from 'react';
+import { Info, Search, SearchX, X } from 'lucide-react';
+import { useEffect, useState, type FormEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, useNavigate, useOutletContext, useParams, useSearchParams } from 'react-router';
 import { ProductCardV2 } from '@/features/storefront/ProductCardV2';
@@ -9,6 +9,7 @@ import { formatNumber, toNumber } from '@/shared/lib/format';
 import { normalizeLanguage } from '@/shared/lib/i18n';
 import { Button } from '@/shared/ui/button';
 import { FilterChips } from '@/shared/ui/filter-chips';
+import { Input } from '@/shared/ui/input';
 import { Pagination } from '@/shared/ui/pagination';
 import {
   SegmentedControl,
@@ -35,8 +36,8 @@ const PAGE_SIZE = 20;
  * State ownership:
  *  - server data  → TanStack Query (`categories`, `products`), never copied into
  *    component state;
- *  - URL state    → `?q=` is owned by the layout's header search and read here;
- *    this page deliberately renders no second search field;
+ *  - URL state    → `?q=` is owned by this page's own search field (Wave 8: the
+ *    chrome carries no search any more) and read by the products query;
  *  - local UI     → category, page, sort order and the in-stock toggle.
  *
  * Filter semantics are unchanged from v0.2.1: one category at a time
@@ -60,6 +61,13 @@ export function StorefrontCatalogPage() {
   const [page, setPage] = useState(1);
   const [sortBy, setSortBy] = useState<SortBy>('newest');
   const [inStockOnly, setInStockOnly] = useState(false);
+  // The field mirrors `?q=`: the URL stays the source of truth, the input only
+  // holds what the shopper is typing until the form is submitted.
+  const [searchInput, setSearchInput] = useState(searchTerm);
+
+  useEffect(() => {
+    setSearchInput(searchTerm);
+  }, [searchTerm]);
 
   const lang = normalizeLanguage(i18n.language);
 
@@ -143,30 +151,78 @@ export function StorefrontCatalogPage() {
     }
   };
 
+  /** `?q=` is the only owner of the term; the form writes it and the query reads it. */
+  const submitSearch = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const term = searchInput.trim();
+    void navigate(
+      { pathname: `/s/${shopSlug}`, search: term ? `?q=${encodeURIComponent(term)}` : '' },
+      { replace: true },
+    );
+    setPage(1);
+  };
+
+  const clearSearch = () => {
+    setSearchInput('');
+    setPage(1);
+    if (searchTerm) {
+      void navigate({ pathname: `/s/${shopSlug}`, search: '' }, { replace: true });
+    }
+  };
+
   return (
     <div className="space-y-3 pb-2">
-      <header className="space-y-1">
-        <h1 className="text-page-title text-foreground">{shop.name}</h1>
-        <p className="text-body text-muted-foreground">{t('storefront.catalogLede')}</p>
-        {/* W4-5 — the About & Support entry reads as a control (soft surface +
-            border + trailing chevron) instead of ghost body copy. It sits under
-            the lede (never on the filter row) so the chips/segmented control keep
-            their full width; `min-h-11` keeps the 44 px touch target. */}
-        <Link
-          to={`/s/${shopSlug}/about`}
-          aria-label={t('storefront.aboutLinkAria')}
-          className="flex min-h-11 w-full items-center justify-between gap-2 rounded-control border border-border bg-muted px-3 py-2 text-start text-caption text-foreground"
-        >
-          <span className="flex min-w-0 items-center gap-2">
+      <header className="space-y-2">
+        {/* Shop name and the compact about/support CTA share the top row; the CTA
+            keeps a 44 px target and never wraps, so the two cannot collide at 375 px. */}
+        <div className="flex items-center justify-between gap-2">
+          <h1 className="min-w-0 text-page-title text-foreground">{shop.name}</h1>
+          <Link
+            to={`/s/${shopSlug}/about`}
+            aria-label={t('storefront.aboutCompactAria')}
+            className="inline-flex min-h-11 shrink-0 items-center gap-1 rounded-control border border-border bg-muted px-2 text-caption text-foreground"
+          >
             <Info className="size-4 shrink-0" strokeWidth={1.75} aria-hidden="true" />
-            <span className="min-w-0">{t('storefront.aboutLink')}</span>
-          </span>
-          <ChevronRight
-            className="size-4 shrink-0 text-muted-foreground rtl:rotate-180"
+            <span>{t('storefront.aboutCompact')}</span>
+          </Link>
+        </div>
+
+        <p className="text-body text-muted-foreground">{t('storefront.catalogLede')}</p>
+
+        {/* The full search field lives here now (the chrome keeps none): the field
+            inherits the page direction so the Persian placeholder and text start at
+            the right, next to the magnifier, and English starts at the left. No
+            `dir="auto"`: an empty auto-direction field resolves to LTR and strands
+            the icon on the wrong side (W8-9/W8-3). The clear control only exists
+            when there is something to clear. */}
+        <form role="search" onSubmit={submitSearch} className="relative">
+          <Search
+            className="pointer-events-none absolute start-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground"
             strokeWidth={1.75}
             aria-hidden="true"
           />
-        </Link>
+          <Input
+            type="search"
+            autoComplete="off"
+            value={searchInput}
+            onChange={(event) => setSearchInput(event.target.value)}
+            placeholder={t('storefront.searchPlaceholder')}
+            aria-label={t('storefront.searchLabel')}
+            className="ps-9 pe-11 text-start"
+          />
+          {searchInput ? (
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              aria-label={t('storefront.searchClear')}
+              onClick={clearSearch}
+              className="absolute end-0 top-1/2 -translate-y-1/2 text-muted-foreground"
+            >
+              <X className="size-4" aria-hidden="true" />
+            </Button>
+          ) : null}
+        </form>
       </header>
 
       {categoryOptions.length > 0 ? (

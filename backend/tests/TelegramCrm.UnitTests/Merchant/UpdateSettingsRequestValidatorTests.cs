@@ -249,6 +249,152 @@ public sealed class UpdateSettingsRequestValidatorTests
             failure => failure.ErrorMessage.Contains("valid Telegram handles", StringComparison.Ordinal));
     }
 
+    // -----------------------------------------------------------------------
+    // W8-7 — custom-field NAMES: trimmed, at most 64 characters, no control chars
+    // -----------------------------------------------------------------------
+
+    [Theory]
+    [InlineData("راهنمای سایز")]
+    [InlineData("Size Guide")]
+    [InlineData("گارانتی ویژه")]
+    [InlineData("  Warranty  ")]
+    public void Accepts_APrintableName(string key)
+    {
+        var result = Validate((key, JsonString("m")));
+
+        Assert.True(result.IsValid, Describe(result));
+    }
+
+    [Fact]
+    public void Accepts_AKeyThatReachesExactly64Characters_AfterTrimming()
+    {
+        var key = "   " + new string('ک', StorefrontAboutProjection.MaxCustomFieldKeyLength) + "   ";
+
+        var result = Validate((key, JsonString("m")));
+
+        Assert.True(result.IsValid, Describe(result));
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(5)]
+    public void Rejects_AKeyLongerThanTheCap_AfterTrimming(int padding)
+    {
+        var key = new string(' ', padding)
+            + new string('ک', StorefrontAboutProjection.MaxCustomFieldKeyLength + 1)
+            + new string(' ', padding);
+
+        var result = Validate((key, JsonString("m")));
+
+        Assert.False(result.IsValid);
+        Assert.Contains(
+            result.Errors,
+            failure => failure.ErrorMessage.Contains("at most 64 characters after trimming", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void Rejects_AKeyWhosePaddingWouldNotFitTheColumn()
+    {
+        // 128 characters, of which only 8 survive the trim: the name is legal but the row would not fit.
+        var key = new string(' ', 120) + "warranty";
+
+        var result = Validate((key, JsonString("m")));
+
+        Assert.False(result.IsValid);
+        Assert.Contains(
+            result.Errors,
+            failure => failure.ErrorMessage.Contains("including surrounding spaces", StringComparison.Ordinal));
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("   ")]
+    [InlineData("\u00A0\u2003")]
+    public void Rejects_AnEmptyKey(string key)
+    {
+        var result = Validate((key, JsonString("m")));
+
+        Assert.False(result.IsValid);
+        Assert.Contains(
+            result.Errors,
+            failure => failure.ErrorMessage.Contains("must not be empty", StringComparison.Ordinal));
+    }
+
+    [Theory]
+    [InlineData("a\u0001b")]
+    [InlineData("nul\u0000")]
+    [InlineData("del\u007F")]
+    [InlineData("tab\tinside")]
+    public void Rejects_AKeyWithAControlCharacter(string key)
+    {
+        var result = Validate((key, JsonString("m")));
+
+        Assert.False(result.IsValid);
+        Assert.Contains(
+            result.Errors,
+            failure => failure.ErrorMessage.Contains("control characters", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void StillRejects_DuplicateKeys()
+    {
+        var result = Validate(("warranty", JsonString("۱۲ ماه")), ("warranty", JsonString("۶ ماه")));
+
+        Assert.False(result.IsValid);
+        Assert.Contains(
+            result.Errors,
+            failure => failure.ErrorMessage.Contains("must be unique", StringComparison.Ordinal));
+    }
+
+    [Theory]
+    [InlineData("warranty", " warranty ")]
+    [InlineData(" Warranty", "Warranty ")]
+    public void StillRejects_ADuplicateThatOnlyDiffersBySurroundingSpace(string first, string second)
+    {
+        var result = Validate((first, JsonString("۱۲ ماه")), (second, JsonString("۶ ماه")));
+
+        Assert.False(result.IsValid);
+        Assert.Contains(
+            result.Errors,
+            failure => failure.ErrorMessage.Contains("must be unique", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void StillAccepts_NamesThatStayDifferentAfterTrimming()
+    {
+        var result = Validate(
+            ("Warranty", JsonString("۱۲ ماه")),
+            ("warranty", JsonString("۶ ماه")),
+            ("  Size Guide  ", JsonString("S / M / L")));
+
+        Assert.True(result.IsValid, Describe(result));
+    }
+
+    [Fact]
+    public void StillAccepts_TheExistingInternalAndReservedKeys()
+    {
+        var result = Validate(
+            (StorefrontAboutProjection.SupportTelegramAccountsKey, AccountsJson(1)),
+            (StorefrontAboutProjection.SupportPhonesKey, JsonArray("+989****0001")),
+            (StorefrontAboutProjection.StoreBioKey, JsonString("کیف چرمی")),
+            ("card_number", JsonString("6037-9975-0000-0000")),
+            ("_internal", JsonString("hidden")),
+            ("secret_note", JsonString("hidden")),
+            ("internal.notes", JsonString("hidden")));
+
+        Assert.True(result.IsValid, Describe(result));
+    }
+
+    [Fact]
+    public void TheEntireInternalVocabulary_FitsInsideTheCap_SoNoSpecialCasingIsNeeded()
+    {
+        Assert.All(
+            StorefrontAboutProjection.ConsumedKeys,
+            key => Assert.True(
+                key.Length <= StorefrontAboutProjection.MaxCustomFieldKeyLength,
+                $"{key} is longer than the custom-field name cap."));
+    }
+
     private static IEnumerable<(string Key, string ValidEntry)> ContactListKeys()
     {
         yield return (StorefrontAboutProjection.SupportPhonesKey, "+989120000001");

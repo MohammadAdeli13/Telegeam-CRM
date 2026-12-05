@@ -88,11 +88,14 @@ type SectionId =
   | 'session';
 
 /**
- * W6-8 / W7-1 — every structured key the shop-info section renders itself. A row
- * with one of these names would be stored twice (once structured, once as a custom
- * field) and the storefront projection only reads the structured copy.
+ * W6-8 / W7-1 / W8-7 — every structured key the shop-info section renders itself. This is
+ * an exact mirror of `StorefrontAboutProjection.ConsumedKeys` (16 keys) in
+ * `backend/src/TelegramCrm.Application/Storefront/StorefrontAboutProjection.cs`: the
+ * projection matches them case-insensitively and never repeats them in `customFields`,
+ * so saving one as a custom field would write the same setting twice and the buyer would
+ * see the structured value only. Keep the two lists in step.
  */
-const KNOWN_KEYS = new Set([
+const CONSUMED_KEYS = new Set([
   'support_telegram',
   'support_telegram_accounts',
   'support_phone',
@@ -141,22 +144,49 @@ const IMAGE_ACCEPT = ALLOWED_IMAGE_TYPES.join(',');
 const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
 
 /**
- * W4-6 — the storefront projection normalizes and then drops reserved keys, so a row
- * this predicate rejects could never be published. Reject it at save time instead of
- * storing a field the shop can never read.
+ * W8-7 — the custom-field NAME is buyer-facing copy now, not a slug. This mirrors the
+ * backend gate in `backend/src/TelegramCrm.Application/Storefront/StorefrontAboutProjection.cs`
+ * (`MaxCustomFieldKeyLength` + `CustomFieldKeyRegex` = `\A[^\x00-\x1F\x7F]{1,64}\z`):
+ * any printable character is accepted — Persian, Arabic, upper/lower Latin, digits,
+ * spaces and punctuation — the name is trimmed once and published verbatim. Only the
+ * C0 controls and DEL are refused here; empty, over-long and reserved names are
+ * rejected by the predicates below.
  */
-const PUBLIC_SETTING_KEY = /^[a-z0-9][a-z0-9_.-]{0,63}$/;
+const CUSTOM_KEY_MAX_LENGTH = 64;
+
+/** C0 controls (`\0..\x1F`) and DEL (`\x7F`) are the only characters refused (W8-7). */
+function hasControlCharacter(value: string): boolean {
+  for (let index = 0; index < value.length; index += 1) {
+    const code = value.charCodeAt(index);
+    if (code <= 0x1f || code === 0x7f) {
+      return true;
+    }
+  }
+  return false;
+}
 const RESERVED_SEGMENT = /^(internal|secret|token|key|password)/;
 
+/** Trim only: the spelling the merchant typed is what the storefront publishes. */
 function normalizeSettingKey(raw: string): string {
-  return raw.trim().toLowerCase();
+  return raw.trim();
 }
 
+/**
+ * Same gate as the projection: 1–64 printable UTF-16 units, no leading `_`, and no
+ * `._-`-separated segment starting with an internal prefix (matched case-insensitively,
+ * exactly like the backend, while the published name keeps its original case).
+ */
 function isPublishableSettingKey(key: string): boolean {
-  if (!PUBLIC_SETTING_KEY.test(key) || key.startsWith('_')) {
+  if (key.length === 0 || key.length > CUSTOM_KEY_MAX_LENGTH || hasControlCharacter(key)) {
     return false;
   }
-  return !key.split(/[._-]/).some((segment) => RESERVED_SEGMENT.test(segment));
+  if (key.startsWith('_')) {
+    return false;
+  }
+  return !key
+    .toLowerCase()
+    .split(/[._-]/)
+    .some((segment) => RESERVED_SEGMENT.test(segment));
 }
 
 /**
@@ -850,7 +880,7 @@ export function MerchantSettingsPage() {
       setShippingNote(read('shipping_note'));
       setCustomRows(
         settings
-          .filter((item) => !KNOWN_KEYS.has(item.key))
+          .filter((item) => !CONSUMED_KEYS.has(item.key.trim().toLowerCase()))
           .map((item, index) => ({
             id: `${tenantKey}-custom-${index}-${item.key}`,
             key: item.key,
@@ -1143,6 +1173,9 @@ export function MerchantSettingsPage() {
       }
     }
 
+    // W8-7 — the name is buyer-facing copy: trim once, keep the merchant's spelling and
+    // script (no lower-casing, no transliteration), and reject only what the projection
+    // would drop. Reserved/consumed matching stays case-insensitive like the backend.
     const seen = new Set<string>();
     const payload: ShopSettingDto[] = [];
     const push = (key: string, value: string, preserve: boolean) => {
@@ -1192,6 +1225,7 @@ export function MerchantSettingsPage() {
     pushText('shipping_note', shippingNote);
 
     for (const row of customRows) {
+      // Verbatim: `راهنمای سایز` / `Size Guide` are stored exactly as typed (trimmed once).
       const key = normalizeSettingKey(row.key);
       if (!key) {
         setDetailsMsg({ ok: false, text: t('merchant.settings.emptyKey') });
@@ -1201,9 +1235,9 @@ export function MerchantSettingsPage() {
         setDetailsMsg({ ok: false, text: t('merchant.settings.invalidKey') });
         return;
       }
-      // A structured key belongs to its own block above; saving it as a custom field too
-      // would write the same name twice and the storefront only reads the structured copy.
-      if (KNOWN_KEYS.has(key) || seen.has(key)) {
+      // A consumed key belongs to its own block above (matched case-insensitively, exactly
+      // like the projection); a repeated custom name would hit the (TenantId, Key) index.
+      if (CONSUMED_KEYS.has(key.toLowerCase()) || seen.has(key)) {
         setDetailsMsg({ ok: false, text: t('merchant.settings.duplicateKey') });
         return;
       }
@@ -1834,7 +1868,8 @@ export function MerchantSettingsPage() {
                         key: 'key',
                         label: t('merchant.settings.keyLabel'),
                         value: row.key,
-                        ltr: true,
+                        // W8-7 — no forced LTR: the name may be Persian, so the field follows
+                        // the page direction instead of pinning a Latin run.
                         onChange: (next) => patchRow(setCustomRows, row.id, { key: next }),
                       },
                       {

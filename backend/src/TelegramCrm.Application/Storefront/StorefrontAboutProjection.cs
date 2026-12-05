@@ -17,9 +17,11 @@ namespace TelegramCrm.Application.Storefront;
 /// Everything here is defensive: only the known keys are surfaced verbatim, support handles are validated
 /// instead of echoed (they become links), and custom keys/values are filtered, truncated and capped so a
 /// merchant cannot publish arbitrary internal settings — or an unbounded payload — on a public route.
-/// Keys are trimmed and lower-cased before every check, so a merchant-entered <c>Instagram </c> reaches the
-/// buyer as <c>instagram</c> instead of being silently dropped; the reserved-segment filter still runs on the
-/// normalized key. No row identity (<c>Id</c>, <c>TenantId</c>, timestamps) ever reaches this projection.
+/// Keys are trimmed before every check, then the consumed keys are matched case-insensitively, so a
+/// merchant-entered <c>Instagram </c> reaches the buyer as <c>instagram</c> instead of being silently dropped.
+/// A custom key, by contrast, is published with the merchant's own spelling (W8-7): «راهنمای سایز» stays
+/// «راهنمای سایز», and <c>Size Guide</c> stays <c>Size Guide</c> — neither lower-cased nor transliterated. No
+/// row identity (<c>Id</c>, <c>TenantId</c>, timestamps) ever reaches this projection.
 /// </para>
 /// <para>
 /// The structured contact keys of W6-8 (<c>support_telegram_accounts</c>, <c>support_phone</c>,
@@ -101,6 +103,13 @@ public static partial class StorefrontAboutProjection
     /// <summary>Maximum length of one exposed custom field value.</summary>
     public const int MaxCustomFieldValueLength = 300;
 
+    /// <summary>
+    /// Maximum length of one exposed custom-field name, measured on the trimmed key. Persian/Arabic text counts
+    /// one UTF-16 code unit per letter, exactly like <see cref="string.Length"/>; the public-key regex and this
+    /// constant must agree (the regex is written with the same <c>64</c>).
+    /// </summary>
+    public const int MaxCustomFieldKeyLength = 64;
+
     /// <summary>Maximum length of the free-text bio and shipping note exposed on the public shop payload.</summary>
     public const int MaxLongTextLength = 2000;
 
@@ -176,11 +185,14 @@ public static partial class StorefrontAboutProjection
 
         foreach (var setting in settings)
         {
-            var key = setting.Key.Trim().ToLowerInvariant();
-            if (string.IsNullOrEmpty(key))
+            var customKey = setting.Key.Trim();
+            if (customKey.Length == 0)
             {
                 continue;
             }
+
+            // Consumed keys are matched case-insensitively; a custom field keeps the merchant's own spelling.
+            var key = customKey.ToLowerInvariant();
 
             var display = ParseSettingDisplayValue(setting.Value).Trim();
 
@@ -238,12 +250,12 @@ public static partial class StorefrontAboutProjection
                     break;
             }
 
-            if (display.Length == 0 || !IsPublicCustomKey(key))
+            if (display.Length == 0 || !IsPublicCustomKey(customKey, key))
             {
                 continue;
             }
 
-            customFields.TryAdd(key, Truncate(display, MaxCustomFieldValueLength));
+            customFields.TryAdd(customKey, Truncate(display, MaxCustomFieldValueLength));
         }
 
         // W7-1: one list per contact channel. The list is authoritative when it holds a usable entry,
@@ -618,8 +630,13 @@ public static partial class StorefrontAboutProjection
         return Truncate(display, MaxWebsiteLength);
     }
 
-    private static bool IsPublicCustomKey(string key) =>
-        CustomFieldKeyRegex().IsMatch(key) && !IsReservedKey(key);
+    /// <summary>
+    /// The single public gate for a custom-field name (W8-7): the trimmed key must survive the character/length
+    /// grammar and must not be reserved. <paramref name="normalizedKey"/> is the lower-cased form, so the
+    /// reserved-segment filter keeps its case-insensitive meaning while the published key stays verbatim.
+    /// </summary>
+    private static bool IsPublicCustomKey(string key, string normalizedKey) =>
+        CustomFieldKeyRegex().IsMatch(key) && !IsReservedKey(normalizedKey);
 
     /// <summary>
     /// A key is reserved when it starts with <c>_</c> or when any <c>._-</c>-separated segment starts with
@@ -669,7 +686,14 @@ public static partial class StorefrontAboutProjection
     [GeneratedRegex("^[A-Za-z][A-Za-z0-9_]{3,31}$", RegexOptions.CultureInvariant)]
     private static partial Regex SupportHandleRegex();
 
-    [GeneratedRegex("^[a-z0-9][a-z0-9_.-]{0,63}$", RegexOptions.CultureInvariant)]
+    /// <summary>
+    /// Any printable character, 1–<see cref="MaxCustomFieldKeyLength"/> UTF-16 code units: Persian, Arabic,
+    /// upper/lower Latin, digits, spaces and punctuation all pass; the C0 controls and DEL
+    /// (<c>\0..\x1F</c>, <c>\x7F</c>) do not — a name carrying one is never published. Input is already
+    /// trimmed, and <c>\z</c> (not <c>$</c>) closes the match so a trailing newline cannot slip through.
+    /// Keep the <c>64</c> in step with <see cref="MaxCustomFieldKeyLength"/>.
+    /// </summary>
+    [GeneratedRegex(@"\A[^\x00-\x1F\x7F]{1,64}\z", RegexOptions.CultureInvariant)]
     private static partial Regex CustomFieldKeyRegex();
 }
 

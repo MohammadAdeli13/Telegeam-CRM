@@ -3,7 +3,9 @@ import {
   ArrowLeft,
   ArrowRight,
   ChevronDown,
+  Download,
   Minus,
+  MoreHorizontal,
   Package,
   Plus,
   Share2,
@@ -16,6 +18,7 @@ import { buildProductMiniAppLink } from '@/app/tma-entry';
 import { apiClient } from '@/shared/api/client';
 import { formatMoney, formatNumber, toNumber } from '@/shared/lib/format';
 import { getDirection, normalizeLanguage } from '@/shared/lib/i18n';
+import { downloadImage, imageDownloadName } from '@/shared/lib/image-download';
 import { swipeDirection } from '@/shared/lib/swipe';
 import {
   canShareMessage,
@@ -26,6 +29,7 @@ import {
 } from '@/shared/lib/telegram';
 import { Badge } from '@/shared/ui/badge';
 import { Button } from '@/shared/ui/button';
+import { ModalDialog } from '@/shared/ui/dialog';
 import { LightboxImage } from '@/shared/ui/lightbox-image';
 import { useOverlayCount } from '@/shared/ui/overlay-behaviour';
 import { SkeletonGroup } from '@/shared/ui/skeleton';
@@ -87,6 +91,10 @@ export function StorefrontProductDetailPage() {
     setActiveSlide(0);
   }, [productId]);
   const [lightboxOpen, setLightboxOpen] = useState(false);
+  // The lightbox can be opened from the primary image or from any entry of the
+  // all-images popup, so its start position is its own state, never `activeSlide`.
+  const [lightboxIndex, setLightboxIndex] = useState(0);
+  const [allImagesOpen, setAllImagesOpen] = useState(false);
   const [stagedQuantity, setStagedQuantity] = useState(1);
   const [justAdded, setJustAdded] = useState(false);
   const [shareStatus, setShareStatus] = useState<'idle' | 'copied' | 'failed'>('idle');
@@ -216,6 +224,17 @@ export function StorefrontProductDetailPage() {
   const moveSlide = (step: number) => {
     setActiveSlide((current) => Math.min(Math.max(current + step, 0), slides.length - 1));
     triggerHaptic('selection');
+  };
+
+  /** Opens the shared viewer at an explicit position (primary tap or popup pick). */
+  const openLightbox = (index: number) => {
+    setLightboxIndex(index);
+    setLightboxOpen(true);
+  };
+
+  /** Bridge-first download; the file name always carries the product title. */
+  const handleDownload = (src: string, index: number) => {
+    downloadImage(src, imageDownloadName(title, src, index));
   };
 
   /**
@@ -362,52 +381,101 @@ export function StorefrontProductDetailPage() {
         </Button>
       </div>
 
-      {/* Gallery: a centred square frame on the neutral mat. Tap opens the lightbox;
-          swipe or arrow keys switch slides (vertical pan stays with the page). */}
+      {/* Gallery: one centred square on the neutral mat. With more than one image
+          a thumbnail column sits on the start edge (right in RTL) and swaps the
+          primary; above three images a dots button opens the all-images popup.
+          Tap opens the viewer; swipe or arrow keys switch slides (the vertical
+          pan always stays with the page). */}
       <div className="space-y-2">
         {currentSlide ? (
-          <div className="mx-auto aspect-square w-full max-w-[260px] overflow-hidden rounded-card border border-border bg-muted">
-            <div
-              role="group"
-              aria-label={t('storefront.galleryLabel')}
-              tabIndex={0}
-              data-testid="product-gallery-track"
-              onPointerDown={(event) => {
-                swipeStart.current = { x: event.clientX, y: event.clientY };
-                swipedRef.current = false;
-              }}
-              onPointerUp={handleGalleryPointerUp}
-              onPointerCancel={() => {
-                swipeStart.current = null;
-              }}
-              onKeyDown={handleGalleryKeyDown}
-              className="relative size-full touch-pan-y overflow-hidden focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
-            >
-              <button
-                type="button"
-                onClick={() => {
-                  if (swipedRef.current) {
-                    swipedRef.current = false;
-                    return;
-                  }
-                  triggerHaptic('selection');
-                  setLightboxOpen(true);
+          <div className="flex items-start justify-between gap-2">
+            {slides.length > 1 ? (
+              <div className="flex shrink-0 flex-col gap-2" data-testid="product-gallery-thumbnails">
+                {slides.slice(1, 3).map((slide, offset) => (
+                  <button
+                    key={slide.id}
+                    type="button"
+                    onClick={() => {
+                      setActiveSlide(offset + 1);
+                      triggerHaptic('selection');
+                    }}
+                    aria-label={t('storefront.showImage', {
+                      index: formatNumber(offset + 2, lang),
+                    })}
+                    data-testid="product-gallery-thumbnail"
+                    className="block size-16 overflow-hidden rounded-control border border-border bg-muted"
+                  >
+                    <img
+                      src={slide.url}
+                      alt=""
+                      loading="lazy"
+                      draggable={false}
+                      className="size-full object-cover"
+                    />
+                  </button>
+                ))}
+
+                {slides.length > 3 ? (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      triggerHaptic('selection');
+                      setAllImagesOpen(true);
+                    }}
+                    aria-label={t('storefront.showAllImages')}
+                    aria-haspopup="dialog"
+                    data-testid="product-gallery-more"
+                    className="grid size-16 place-items-center rounded-control border border-border bg-muted text-muted-foreground"
+                  >
+                    <MoreHorizontal className="size-5" strokeWidth={1.75} aria-hidden="true" />
+                  </button>
+                ) : null}
+              </div>
+            ) : null}
+
+            <div className="mx-auto aspect-square w-full max-w-[260px] min-w-0 flex-1 overflow-hidden rounded-card border border-border bg-muted">
+              <div
+                role="group"
+                aria-label={t('storefront.galleryLabel')}
+                tabIndex={0}
+                data-testid="product-gallery-track"
+                onPointerDown={(event) => {
+                  swipeStart.current = { x: event.clientX, y: event.clientY };
+                  swipedRef.current = false;
                 }}
-                aria-label={t('storefront.galleryOpenImage', {
-                  index: formatNumber(activeIndex + 1, lang),
-                })}
-                data-testid="product-gallery-slide"
-                className="block size-full cursor-pointer bg-muted"
+                onPointerUp={handleGalleryPointerUp}
+                onPointerCancel={() => {
+                  swipeStart.current = null;
+                }}
+                onKeyDown={handleGalleryKeyDown}
+                className="relative size-full touch-pan-y overflow-hidden focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
               >
-                <img
-                  key={currentSlide.id}
-                  src={currentSlide.url}
-                  alt={currentSlide.alt}
-                  loading="eager"
-                  draggable={false}
-                  className="size-full object-cover"
-                />
-              </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (swipedRef.current) {
+                      swipedRef.current = false;
+                      return;
+                    }
+                    triggerHaptic('selection');
+                    openLightbox(activeIndex);
+                  }}
+                  aria-label={t('storefront.galleryOpenImage', {
+                    index: formatNumber(activeIndex + 1, lang),
+                  })}
+                  data-testid="product-gallery-slide"
+                  className="block size-full cursor-pointer bg-muted"
+                >
+                  <img
+                    key={currentSlide.id}
+                    src={currentSlide.url}
+                    alt={currentSlide.alt}
+                    loading="eager"
+                    draggable={false}
+                    className="size-full object-cover"
+                  />
+                </button>
+              </div>
             </div>
           </div>
         ) : (
@@ -564,13 +632,55 @@ export function StorefrontProductDetailPage() {
         </div>
       </StickyActionBar>
 
+      {/* Every image in one grid, each with its own download control. Picking one
+          hands the position to the shared viewer (the gallery's primary does not
+          jump, so closing the viewer returns to exactly where the shopper was). */}
+      <ModalDialog
+        open={allImagesOpen}
+        onClose={() => setAllImagesOpen(false)}
+        title={t('storefront.allImages')}
+        description={title}
+      >
+        <ul className="grid grid-cols-3 gap-2">
+          {slides.map((slide, index) => (
+            <li key={slide.id} className="flex flex-col gap-1">
+              <button
+                type="button"
+                onClick={() => {
+                  setAllImagesOpen(false);
+                  openLightbox(index);
+                }}
+                aria-label={t('storefront.galleryOpenImage', {
+                  index: formatNumber(index + 1, lang),
+                })}
+                data-testid="product-gallery-all-image"
+                className="block aspect-square w-full overflow-hidden rounded-control border border-border bg-muted"
+              >
+                <img src={slide.url} alt="" loading="lazy" className="size-full object-cover" />
+              </button>
+              <Button
+                type="button"
+                variant="outline"
+                size="icon"
+                className="w-full"
+                aria-label={t('common.downloadImage', { index: formatNumber(index + 1, lang) })}
+                onClick={() => handleDownload(slide.url, index)}
+              >
+                <Download className="size-4" strokeWidth={1.75} aria-hidden="true" />
+              </Button>
+            </li>
+          ))}
+        </ul>
+      </ModalDialog>
+
       <LightboxImage
         open={lightboxOpen}
         onClose={() => setLightboxOpen(false)}
         images={lightboxImages}
-        initialIndex={activeIndex}
+        initialIndex={lightboxIndex}
         title={title}
         showThumbnails={lightboxImages.length > 1}
+        onDownload={(image, index) => handleDownload(image.src, index)}
       />
     </div>
   );

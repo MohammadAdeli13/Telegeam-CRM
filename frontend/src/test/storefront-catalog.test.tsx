@@ -104,14 +104,14 @@ function LayoutStub() {
   return <Outlet context={shop} />;
 }
 
-function renderCatalogue() {
+function renderCatalogue(entry = '/s/demo-shop') {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
   });
 
   return render(
     <QueryClientProvider client={client}>
-      <MemoryRouter initialEntries={['/s/demo-shop']}>
+      <MemoryRouter initialEntries={[entry]}>
         <StorefrontCartProvider shopSlug="demo-shop">
           <Routes>
             <Route path="/s/:shopSlug" element={<LayoutStub />}>
@@ -240,25 +240,71 @@ describe('StorefrontCatalogPage (v0.2.5 Wave 2A)', () => {
     ).toBeInTheDocument();
   });
 
-  it('renders the about entry as a link control with a 44 px touch target', async () => {
+  it('keeps the about CTA compact, beside the shop name, with a 44 px target', async () => {
     renderCatalogue();
 
     await screen.findByText('قهوه اسپرسو');
 
-    // W4-5 — same route, same accessible name as before, but it reads as a control.
+    // Wave 8 item 3 — same route, short label, and the accessible name still says
+    // what the page is about (the visible text is only «معرفی و ارتباط»).
     const about = screen.getByRole('link', { name: 'معرفی و ارتباط با فروشگاه' });
     expect(about).toHaveAttribute('href', '/s/demo-shop/about');
+    expect(about.textContent).toBe('معرفی و ارتباط');
     expect(about).toHaveClass('min-h-11');
-    expect(about).toHaveClass('w-full');
-    expect(about).toHaveClass('justify-between');
+    expect(about).toHaveClass('inline-flex');
+    expect(about).toHaveClass('shrink-0');
     expect(about).toHaveClass('rounded-control');
     expect(about).toHaveClass('bg-muted');
     expect(about).toHaveClass('border');
     expect(about).toHaveClass('text-caption');
-    // The whole label is rendered, never truncated away.
-    expect(about.textContent).toContain('معرفی و ارتباط با فروشگاه');
-    // One directional glyph that mirrors through the CSS `rtl:` variant.
-    expect(about.querySelectorAll('svg')).toHaveLength(2);
-    expect(about.querySelector('svg[class*="rtl:rotate-180"]')).not.toBeNull();
+
+    // Same row as the page title, never a full-width block under the lede.
+    const heading = screen.getByRole('heading', { level: 1, name: 'فروشگاه نمایشی' });
+    expect(heading.parentElement).toBe(about.parentElement);
+    expect(about).not.toHaveClass('w-full');
+  });
+
+  it('renders the full search field below the lede and writes ?q= into the query', async () => {
+    const user = userEvent.setup();
+    renderCatalogue();
+
+    await screen.findByText('قهوه اسپرسو');
+
+    const search = screen.getByRole('searchbox', { name: 'جست‌وجوی محصول' });
+    expect(search).toHaveAttribute('type', 'search');
+    // The field sits under the lede sentence, not in the chrome.
+    expect(search.closest('header')).not.toBeNull();
+    expect(screen.queryByRole('button', { name: 'پاک کردن جست‌وجو' })).toBeNull();
+    // W8-3/W8-9 — the field follows the page direction (no `dir="auto"`: an empty
+    // auto-direction input resolves to LTR and strands the magnifier on the wrong
+    // side in Persian), so the placeholder starts next to the magnifier.
+    expect(search).not.toHaveAttribute('dir');
+    expect(search).toHaveClass('text-start');
+
+    await user.type(search, 'قهوه{Enter}');
+
+    await waitFor(() => {
+      expect(productQueries().at(-1)?.q).toBe('قهوه');
+    });
+    expect(productQueries().at(-1)?.page).toBe(1);
+
+    const clear = await screen.findByRole('button', { name: 'پاک کردن جست‌وجو' });
+    await user.click(clear);
+
+    await waitFor(() => {
+      expect(productQueries().at(-1)?.q).toBeUndefined();
+    });
+    expect(screen.queryByRole('button', { name: 'پاک کردن جست‌وجو' })).toBeNull();
+    expect(screen.getByRole('searchbox', { name: 'جست‌وجوی محصول' })).toHaveValue('');
+  });
+
+  it('reads an incoming ?q= from the URL and prefills the field', async () => {
+    renderCatalogue('/s/demo-shop?q=tea');
+
+    await screen.findByText('قهوه اسپرسو');
+
+    expect(screen.getByRole('searchbox', { name: 'جست‌وجوی محصول' })).toHaveValue('tea');
+    expect(productQueries().at(-1)?.q).toBe('tea');
+    expect(screen.getByText(/نتیجه برای/)).toBeInTheDocument();
   });
 });

@@ -35,6 +35,11 @@ type StorefrontSupportAccount = components['schemas']['StorefrontSupportAccountD
  * title line, with `@username` on that same row (the first one keeps
  * `data-testid="about-support"`).
  *
+ * W8-8 — alignment: a support row is `justify-between`, so icon + label stay on the
+ * start edge and the handle fills from the end edge (left in RTL). Every contact value
+ * is an LTR run that owns the row (`dir="ltr"` + `text-start`, which is the left edge),
+ * one line per entry, wrapping instead of truncating.
+ *
  * W7-5 — the five contact channels come from one descriptor array instead of five
  * copy-pasted blocks: icon centred with its title, values listed below the title,
  * each value its own actionable line (`tel:`, `mailto:`, `openTelegramLink`, anchor).
@@ -236,8 +241,11 @@ export function StorefrontAboutPage() {
                 <li key={`${handle}-${index}`}>
                   {/* W7-4 — one real t.me button per account; the label lives inside it
                       on the CTA title line and the audit fixture pins `about-support`
-                      on the first one. */}
-                  <Button asChild variant="outline" className="w-full justify-start">
+                      on the first one.
+                      W8-8 — two balanced ends: icon + label sit on the start edge, the
+                      handle is pushed to the end (left in RTL) by the row's
+                      `justify-between` and keeps its own LTR isolation. */}
+                  <Button asChild variant="outline" className="w-full justify-between">
                     <a
                       href={url}
                       data-testid={index === 0 ? 'about-support' : undefined}
@@ -251,22 +259,22 @@ export function StorefrontAboutPage() {
                         openTelegramLink(url);
                       }}
                     >
-                      <MessageCircle
-                        className="size-4 shrink-0"
-                        strokeWidth={1.75}
-                        aria-hidden="true"
-                      />
-                      <span className="flex min-w-0 flex-1 items-center gap-2 text-start">
+                      <span className="flex min-w-0 items-center gap-2 text-start">
+                        <MessageCircle
+                          className="size-4 shrink-0"
+                          strokeWidth={1.75}
+                          aria-hidden="true"
+                        />
                         <span className="min-w-0 truncate text-label text-foreground">
                           {label || t('storefront.aboutSupportCta')}
                         </span>
-                        <bdi
-                          dir="ltr"
-                          className="shrink-0 text-caption text-muted-foreground [unicode-bidi:isolate]"
-                        >
-                          @{handle}
-                        </bdi>
                       </span>
+                      <bdi
+                        dir="ltr"
+                        className="shrink-0 text-caption text-muted-foreground [unicode-bidi:isolate]"
+                      >
+                        @{handle}
+                      </bdi>
                     </a>
                   </Button>
                 </li>
@@ -313,11 +321,14 @@ export function StorefrontAboutPage() {
                               }
                             : undefined
                         }
-                        className="flex min-h-11 items-center rounded-control px-2 text-start"
+                        className="flex min-h-11 w-full items-center rounded-control px-2"
                       >
+                        {/* W8-8 — the value owns the full row and renders as an LTR run, so
+                            its logical start is the left edge on both page directions.
+                            One line per entry, wrapping (never truncating) at 375 px. */}
                         <bdi
                           dir="ltr"
-                          className="min-w-0 break-words tabular-nums text-caption text-muted-foreground [unicode-bidi:isolate]"
+                          className="min-w-0 flex-1 break-words text-start tabular-nums text-caption text-muted-foreground [unicode-bidi:isolate]"
                         >
                           {value}
                         </bdi>
