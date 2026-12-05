@@ -3431,3 +3431,12 @@ PostgreSQL 16 (`crm-pg-test`, port 55432) → format clean, build 0 warnings, 36
 No merge, no deploy; merge style when approved is a merge commit, never squash/rebase. Rollback: revert the
 `487c2bf..53a827b` range on `main` — no migration and no contract change, so nothing to unwind in the database or
 in generated clients.
+
+**CI flake closed (delivery blocker).** The docs-only status commit `e5671a3` failed `frontend-build` once on
+`src/test/cart-checkout-steps.test.tsx:387` (`element could not be found in the document`) and passed on rerun.
+Root cause: that case took a node handle from `findByText` and then asserted attachment, but `/cart/validate` is
+keyed on the cart signature, so a late cart hydration issues a second validate and unmounts the banner — the held
+node is detached when it is asserted. Fixed in the test only (no app code, no production behaviour): one
+`waitFor` that re-queries with `queryByText` and asserts both the banner and the disabled CTA on every poll.
+Verified: `pnpm typecheck` clean, `cart-checkout-steps.test.tsx` 14/14 five consecutive times, full
+`verify-local.sh frontend` green with the same bundle numbers (113,040 · 292,875 · 8,493 — a test file adds 0 B).

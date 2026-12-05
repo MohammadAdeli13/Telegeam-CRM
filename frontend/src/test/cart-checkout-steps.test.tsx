@@ -381,10 +381,19 @@ describe('cart checkout steps (ADR §3.1 / §9.4)', () => {
     renderCart();
 
     const submit = await screen.findByRole('button', { name: 'ثبت نهایی سفارش' });
-    await waitFor(() => {
-      expect(submit).toBeDisabled();
-    });
-    expect(await screen.findByText('چند قلم از سبد نیاز به اصلاح دارد.')).toBeInTheDocument();
+    // The CTA is disabled by three independent conditions (pending mutation, invalid server-side
+    // validation, missing address), so `toBeDisabled` alone does not prove the validation branch
+    // ran. Wait for the validation-driven banner first — it only renders once `/cart/validate`
+    // resolves — then assert the CTA state. Re-query on every poll: the validate query is keyed on
+    // the cart signature, so a late cart hydration issues a second validate and re-creates the
+    // paragraph; a node captured once can already be detached when it is asserted.
+    await waitFor(
+      () => {
+        expect(screen.queryByText('چند قلم از سبد نیاز به اصلاح دارد.')).toBeInTheDocument();
+        expect(submit).toBeDisabled();
+      },
+      { timeout: 5_000 },
+    );
   });
 
   it('sends the cart-store idempotency key as the Idempotency-Key header', async () => {
