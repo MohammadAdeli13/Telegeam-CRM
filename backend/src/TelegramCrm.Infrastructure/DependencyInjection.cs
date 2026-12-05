@@ -134,6 +134,20 @@ public static class DependencyInjection
                 client => client.Timeout = HttpTelegramPreparedMessageSender.RequestTimeout)
             .RemoveAllLoggers();
 
+        // On-demand Telegram-handle refresh (W6-3): one getChat read per customer per 5-minute window, from a
+        // user-facing tap that must never hang — hence the 2.5 s budget and the same no-retry shape.
+        //
+        // RemoveAllLoggers is the same security requirement (CWE-532): the request URI is
+        // https://api.telegram.org/bot{token}/getChat?chat_id=…, which the framework's HttpClient logging
+        // handlers emit at Information — the default level. Without it every «چت مستقیم» tap writes the bot
+        // token to the application log. The lookup logs its own outcomes (event ids 2200-2203) without the URI.
+        services.AddHttpClient<ITelegramChatLookup, HttpTelegramChatLookup>(
+                client => client.Timeout = HttpTelegramChatLookup.RequestTimeout)
+            .RemoveAllLoggers();
+
+        // Process-local by design: the cooldown only bounds Bot API traffic from double taps and retry loops.
+        services.AddSingleton<TelegramChatRefreshCooldown>();
+
         services.AddSingleton<OutboxProcessor>();
         services.AddHostedService<OutboxWorker>();
 

@@ -217,6 +217,13 @@ public sealed record CreateTagRequest(string Name);
 /// <summary>Request body of <c>POST /merchant/customers/{id}/tags</c>.</summary>
 public sealed record AttachTagRequest(Guid TagId);
 
+/// <summary>
+/// Response body of <c>POST /merchant/customers/{id}/refresh-telegram</c> (W6-3): the handle the shop holds now,
+/// plus whether a live Bot API <c>getChat</c> read succeeded during this call. <c>telegramUsername</c> is always
+/// the database value; <c>synced</c> is false on cooldown, timeout, chat-not-found and an unconfigured token.
+/// </summary>
+public sealed record CustomerTelegramRefreshDto(string? TelegramUsername, bool Synced);
+
 /// <summary>One order in a customer's order history.</summary>
 public sealed record CustomerOrderDto(
     Guid Id,

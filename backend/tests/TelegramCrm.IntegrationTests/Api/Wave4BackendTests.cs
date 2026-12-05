@@ -172,7 +172,8 @@ public sealed class Wave4BackendTests : IClassFixture<CrmApiFactory>
     {
         var merchant = await MerchantTestClient.CreateAsync(_factory, 94005);
 
-        // The merchant panel may send the key exactly as typed; the projection owns the normalization.
+        // W4-6 owned this as a custom key; from W6-8 `instagram` is a structured contact channel, so the same
+        // merchant input must land in the dedicated field and never be repeated as a custom field.
         foreach (var typedKey in new[] { "instagram", " Instagram " })
         {
             var put = await merchant.Client.PutAsJsonAsync(
@@ -182,14 +183,16 @@ public sealed class Wave4BackendTests : IClassFixture<CrmApiFactory>
                     settings = new[]
                     {
                         new { key = typedKey, value = JsonSerializer.Serialize("https://instagram.com/noor") },
+                        new { key = "warranty", value = JsonSerializer.Serialize("۱۲ ماه") },
                     },
                 });
             Assert.Equal(HttpStatusCode.OK, put.StatusCode);
 
             var shop = await GetShopAsync(merchant.Slug);
+            Assert.Equal("https://instagram.com/noor", shop.Instagram);
+
             var field = Assert.Single(shop.CustomFields);
-            Assert.Equal("instagram", field.Key);
-            Assert.Equal("https://instagram.com/noor", field.Value);
+            Assert.Equal("warranty", field.Key);
         }
     }
 
@@ -292,7 +295,7 @@ public sealed class Wave4BackendTests : IClassFixture<CrmApiFactory>
         bool IsPayAtDestination,
         bool RequiresAddress);
 
-    private sealed record ShopDto(string Slug, List<CustomFieldDto> CustomFields);
+    private sealed record ShopDto(string Slug, string? Instagram, List<CustomFieldDto> CustomFields);
 
     private sealed record CustomFieldDto(string Key, string Value);
 

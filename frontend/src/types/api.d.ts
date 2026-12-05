@@ -428,6 +428,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/merchant/customers/{id}/refresh-telegram": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Read the customer's Telegram handle from the Bot API on demand (5-minute cooldown). */
+        post: operations["Merchant_Customers_RefreshTelegram"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/merchant/customers/{id}/tags": {
         parameters: {
             query?: never;
@@ -1139,6 +1156,15 @@ export interface components {
             /** Format: date-time */
             placedAt: string;
         };
+        /**
+         * @description Response body of `POST /merchant/customers/{id}/refresh-telegram` (W6-3): the handle the shop holds now,
+         *     plus whether a live Bot API `getChat` read succeeded during this call. `telegramUsername` is always
+         *     the database value; `synced` is false on cooldown, timeout, chat-not-found and an unconfigured token.
+         */
+        CustomerTelegramRefreshDto: {
+            telegramUsername: null | string;
+            synced: boolean;
+        };
         /** @description Health payload. */
         HealthResponse: {
             status: string;
@@ -1596,8 +1622,24 @@ export interface components {
             miniAppUrl: null | string;
             storeBio: null | string;
             supportTelegram: null | string;
+            supportTelegramAccounts: components["schemas"]["StorefrontSupportAccountDto"][];
+            supportPhone: null | string;
+            supportEmail: null | string;
+            telegramChannel: null | string;
+            instagram: null | string;
+            website: null | string;
+            workingHours: null | string;
+            shopAddress: null | string;
             shippingNote: null | string;
             customFields: components["schemas"]["StorefrontCustomFieldDto"][];
+        };
+        /**
+         * @description One support Telegram account of the shop (W6-8): a validated, normalised bare handle plus the merchant's
+         *     optional role text («پشتیبانی فنی»), which is `null` when unset.
+         */
+        StorefrontSupportAccountDto: {
+            label: null | string;
+            username: string;
         };
         /** @description Request body of `POST /api/v1/auth/switch-tenant`. */
         SwitchTenantRequest: {
@@ -3231,6 +3273,37 @@ export interface operations {
             };
         };
     };
+    Merchant_Customers_RefreshTelegram: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CustomerTelegramRefreshDto"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
     Merchant_Customers_AttachTag: {
         parameters: {
             query?: never;
@@ -3458,6 +3531,8 @@ export interface operations {
                 pageSize?: number | string;
                 status?: string;
                 customerId?: string;
+                q?: string;
+                paymentStatus?: string;
             };
             header?: never;
             path?: never;

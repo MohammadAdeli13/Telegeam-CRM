@@ -1,6 +1,7 @@
 using System.Text.Json;
 using FluentValidation;
 using TelegramCrm.Application.Common;
+using TelegramCrm.Application.Storefront;
 
 namespace TelegramCrm.Application.Merchant;
 
@@ -221,11 +222,97 @@ public sealed class UpdateSettingsRequestValidator : AbstractValidator<UpdateSet
                 .NotEmpty()
                 .Must(IsValidJson)
                 .WithMessage("Setting value must be a valid JSON document.");
+
+            // W6-8: the structured contact block is published verbatim on the public storefront, so a
+            // hand-written API call must not be able to publish an unusable link or an unbounded list.
+            setting.RuleFor(s => s.Value)
+                .Must(v => ReadSupportAccounts(v).Count <= StorefrontAboutProjection.MaxSupportAccounts)
+                .WithMessage($"support_telegram_accounts may contain at most {StorefrontAboutProjection.MaxSupportAccounts} accounts.")
+                .When(s => IsKey(s.Key, StorefrontAboutProjection.SupportTelegramAccountsKey));
+
+            setting.RuleFor(s => s.Value)
+                .Must(HasOnlyValidSupportHandles)
+                .WithMessage("Every support account must carry a usable Telegram username.")
+                .When(s => IsKey(s.Key, StorefrontAboutProjection.SupportTelegramAccountsKey));
+
+            setting.RuleFor(s => s.Value)
+                .Must(v => DisplayValue(v).Contains('@'))
+                .WithMessage("support_email must contain '@'.")
+                .When(s => IsKey(s.Key, StorefrontAboutProjection.SupportEmailKey));
+
+            setting.RuleFor(s => s.Value)
+                .Must(v => DisplayValue(v).StartsWith("https://", StringComparison.Ordinal))
+                .WithMessage("website must be an absolute https:// URL.")
+                .When(s => IsKey(s.Key, StorefrontAboutProjection.WebsiteKey));
+
+            setting.RuleFor(s => s.Value)
+                .Must(v => StorefrontAboutProjection.NormalizeAccountHandle(DisplayValue(v)) is not null)
+                .WithMessage("telegram_channel must be a valid Telegram handle.")
+                .When(s => IsKey(s.Key, StorefrontAboutProjection.TelegramChannelKey));
         });
         RuleFor(x => x.Settings)
             .Must(list => list.Select(s => s.Key).Distinct(StringComparer.Ordinal).Count() == list.Count)
             .WithMessage("Setting keys must be unique.")
             .When(x => x.Settings is not null);
+    }
+
+    private static bool IsKey(string rawKey, string expected) =>
+        string.Equals(rawKey.Trim(), expected, StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>Unwraps the <c>jsonb</c> string form so the value is compared as the merchant wrote it.</summary>
+    private static string DisplayValue(string value) =>
+        StorefrontAboutProjection.ParseSettingDisplayValue(value).Trim();
+
+    private static bool HasOnlyValidSupportHandles(string value) =>
+        ReadSupportAccounts(value)
+            .All(account => StorefrontAboutProjection.NormalizeAccountHandle(account.Username) is not null);
+
+    /// <summary>
+    /// Reads the raw account entries — before the projection's dedupe/cap — so the validator can reject the
+    /// whole save instead of silently trimming it. Lifetimes are local: only the strings leave the document.
+    /// </summary>
+    private static List<(string? Label, string? Username)> ReadSupportAccounts(string value)
+    {
+        var display = DisplayValue(value);
+        var accounts = new List<(string? Label, string? Username)>();
+
+        if (display.Length == 0)
+        {
+            return accounts;
+        }
+
+        JsonDocument? document;
+        try
+        {
+            document = JsonDocument.Parse(display);
+        }
+        catch (JsonException)
+        {
+            // The JSON-document rule already reports this; an unusable array is simply empty here.
+            return accounts;
+        }
+
+        using (document)
+        {
+            if (document.RootElement.ValueKind != JsonValueKind.Array)
+            {
+                return accounts;
+            }
+
+            foreach (var entry in document.RootElement.EnumerateArray())
+            {
+                var isObject = entry.ValueKind == JsonValueKind.Object;
+                accounts.Add((
+                    isObject && entry.TryGetProperty("label", out var label) && label.ValueKind == JsonValueKind.String
+                        ? label.GetString()
+                        : null,
+                    isObject && entry.TryGetProperty("username", out var username) && username.ValueKind == JsonValueKind.String
+                        ? username.GetString()
+                        : null));
+            }
+        }
+
+        return accounts;
     }
 
     private static bool IsValidJson(string? value)

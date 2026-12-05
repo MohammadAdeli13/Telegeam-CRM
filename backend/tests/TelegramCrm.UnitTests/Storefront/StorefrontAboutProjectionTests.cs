@@ -147,17 +147,17 @@ public sealed class StorefrontAboutProjectionTests
     }
 
     [Theory]
-    [InlineData("Instagram")]
-    [InlineData("instagram ")]
-    [InlineData(" INSTAGRAM")]
+    [InlineData("Warranty")]
+    [InlineData("warranty ")]
+    [InlineData(" WARRANTY")]
     public void Project_NormalizesTheKeyBeforeThePublicChecks(string rawKey)
     {
         var content = StorefrontAboutProjection.Project(
-            Settings((rawKey, JsonString("https://instagram.com/noor"))));
+            Settings((rawKey, JsonString("۱۲ ماه گارانتی"))));
 
         var field = Assert.Single(content.CustomFields);
-        Assert.Equal("instagram", field.Key);
-        Assert.Equal("https://instagram.com/noor", field.Value);
+        Assert.Equal("warranty", field.Key);
+        Assert.Equal("۱۲ ماه گارانتی", field.Value);
     }
 
     [Fact]
@@ -165,13 +165,13 @@ public sealed class StorefrontAboutProjectionTests
     {
         var content = StorefrontAboutProjection.Project(
             Settings(
-                ("Instagram", JsonString("https://instagram.com/noor")),
-                ("instagram ", JsonString("https://instagram.com/other")),
-                ("INSTAGRAM", JsonString("https://instagram.com/third"))));
+                ("Warranty", JsonString("۱۲ ماه")),
+                ("warranty ", JsonString("۶ ماه")),
+                ("WARRANTY", JsonString("۳ ماه"))));
 
         var field = Assert.Single(content.CustomFields);
-        Assert.Equal("instagram", field.Key);
-        Assert.Equal("https://instagram.com/noor", field.Value);
+        Assert.Equal("warranty", field.Key);
+        Assert.Equal("۱۲ ماه", field.Value);
     }
 
     [Fact]
@@ -281,6 +281,214 @@ public sealed class StorefrontAboutProjectionTests
         Assert.False(char.IsHighSurrogate(content.StoreBio[^1]));
         Assert.False(char.IsHighSurrogate(content.ShippingNote[^1]));
     }
+
+    // -----------------------------------------------------------------------
+    // W6-8 — support accounts and the structured contact channels
+    // -----------------------------------------------------------------------
+
+    [Fact]
+    public void Project_ReadsTheWholeStructuredContactBlock()
+    {
+        var content = StorefrontAboutProjection.Project(
+            Settings(
+                (StorefrontAboutProjection.SupportTelegramAccountsKey, AccountsJson(
+                    (null, "noor_support"),
+                    ("فنی", "noor_tech"))),
+                (StorefrontAboutProjection.SupportPhoneKey, JsonString("+989121110001")),
+                (StorefrontAboutProjection.SupportEmailKey, JsonString("support@noor.example")),
+                (StorefrontAboutProjection.TelegramChannelKey, JsonString("@noor_channel")),
+                (StorefrontAboutProjection.InstagramKey, JsonString("noor.gallery")),
+                (StorefrontAboutProjection.WebsiteKey, JsonString("https://noor.example")),
+                (StorefrontAboutProjection.WorkingHoursKey, JsonString("شنبه تا پنجشنبه ۹ تا ۱۸")),
+                (StorefrontAboutProjection.ShopAddressKey, JsonString("تهران، خیابان ولی‌عصر"))));
+
+        Assert.Equal(["noor_support", "noor_tech"], content.SupportTelegramAccounts.Select(a => a.Username));
+        Assert.Equal("فنی", content.SupportTelegramAccounts[1].Label);
+        Assert.Null(content.SupportTelegramAccounts[0].Label);
+        Assert.Equal("+989121110001", content.SupportPhone);
+        Assert.Equal("support@noor.example", content.SupportEmail);
+        Assert.Equal("noor_channel", content.TelegramChannel);
+        Assert.Equal("noor.gallery", content.Instagram);
+        Assert.Equal("https://noor.example", content.Website);
+        Assert.Equal("شنبه تا پنجشنبه ۹ تا ۱۸", content.WorkingHours);
+        Assert.Equal("تهران، خیابان ولی‌عصر", content.ShopAddress);
+        Assert.Empty(content.CustomFields);
+    }
+
+    [Fact]
+    public void Project_MirrorsTheFirstAccountIntoTheLegacyScalar_WhenTheScalarIsAbsent()
+    {
+        var content = StorefrontAboutProjection.Project(
+            Settings(
+                (StorefrontAboutProjection.SupportTelegramAccountsKey, AccountsJson(
+                    (null, "noor_support"),
+                    (null, "noor_tech")))));
+
+        Assert.Equal("noor_support", content.SupportTelegram);
+        Assert.Equal(2, content.SupportTelegramAccounts.Count);
+    }
+
+    [Fact]
+    public void Project_PrefersTheValidLegacyScalar_WhenBothFormsArePresent()
+    {
+        var content = StorefrontAboutProjection.Project(
+            Settings(
+                (StorefrontAboutProjection.SupportTelegramKey, JsonString("@noor_support")),
+                (StorefrontAboutProjection.SupportTelegramAccountsKey, AccountsJson((null, "noor_other")))));
+
+        Assert.Equal("noor_support", content.SupportTelegram);
+        Assert.Equal("noor_other", Assert.Single(content.SupportTelegramAccounts).Username);
+    }
+
+    [Fact]
+    public void Project_FallsBackToTheLegacyScalar_WhenTheAccountArrayIsEmpty()
+    {
+        var content = StorefrontAboutProjection.Project(
+            Settings(
+                (StorefrontAboutProjection.SupportTelegramKey, JsonString("@noor_support")),
+                (StorefrontAboutProjection.SupportTelegramAccountsKey, "[]")));
+
+        var account = Assert.Single(content.SupportTelegramAccounts);
+        Assert.Null(account.Label);
+        Assert.Equal("noor_support", account.Username);
+        Assert.Equal("noor_support", content.SupportTelegram);
+    }
+
+    [Fact]
+    public void Project_CapsSupportAccountsAtFive_KeepingTheFirstFiveValidOnes()
+    {
+        var content = StorefrontAboutProjection.Project(
+            Settings(
+                (StorefrontAboutProjection.SupportTelegramAccountsKey, AccountsJson(
+                    (null, "noor_1"),
+                    (null, "noor_2"),
+                    (null, "noor_3"),
+                    (null, "noor_4"),
+                    (null, "noor_5"),
+                    (null, "noor_6"),
+                    (null, "noor_7")))));
+
+        Assert.Equal(5, content.SupportTelegramAccounts.Count);
+        Assert.Equal("noor_5", content.SupportTelegramAccounts[^1].Username);
+        Assert.Equal("noor_1", content.SupportTelegram);
+    }
+
+    [Fact]
+    public void Project_DropsInvalidAndDuplicateSupportAccounts()
+    {
+        var content = StorefrontAboutProjection.Project(
+            Settings(
+                (StorefrontAboutProjection.SupportTelegramAccountsKey, AccountsJson(
+                    (null, "noor_support"),
+                    (null, "bad handle"),
+                    (null, "@noor_support"),
+                    ("", "Noor_Support"),
+                    (null, "noor_tech")))));
+
+        Assert.Equal(["noor_support", "noor_tech"], content.SupportTelegramAccounts.Select(a => a.Username));
+    }
+
+    [Fact]
+    public void Project_NormalizesAccountHandleShapes_AndTrimsAndCapsTheLabel()
+    {
+        var longLabel = new string('ل', 60);
+
+        var content = StorefrontAboutProjection.Project(
+            Settings(
+                (StorefrontAboutProjection.SupportTelegramAccountsKey, AccountsJson(
+                    ("  فنی  ", "@noor_support"),
+                    (null, "t.me/noor_tech"),
+                    (null, "https://t.me/noor_sales"),
+                    (longLabel, "noor_admin")))));
+
+        Assert.Equal(["noor_support", "noor_tech", "noor_sales", "noor_admin"], content.SupportTelegramAccounts.Select(a => a.Username));
+        Assert.Equal("فنی", content.SupportTelegramAccounts[0].Label);
+        Assert.Null(content.SupportTelegramAccounts[1].Label);
+        Assert.Equal(StorefrontAboutProjection.MaxSupportAccountLabelLength, content.SupportTelegramAccounts[3].Label!.Length);
+    }
+
+    [Theory]
+    [InlineData("not json")]
+    [InlineData("{\"accounts\":[]}")]
+    [InlineData("\"garbage\"")]
+    [InlineData("42")]
+    public void Project_WithUnusableAccountJson_ExposesNoAccountsAndDoesNotThrow(string raw)
+    {
+        var content = StorefrontAboutProjection.Project(
+            Settings((StorefrontAboutProjection.SupportTelegramAccountsKey, raw)));
+
+        Assert.Empty(content.SupportTelegramAccounts);
+        Assert.Null(content.SupportTelegram);
+    }
+
+    [Fact]
+    public void Project_AcceptsTheAccountArrayStoredAsAJsonString()
+    {
+        var stored = JsonString(JsonSerializer.Serialize(new[] { new { label = "فنی", username = "noor_support" } }));
+
+        var content = StorefrontAboutProjection.Project(
+            Settings((StorefrontAboutProjection.SupportTelegramAccountsKey, stored)));
+
+        var account = Assert.Single(content.SupportTelegramAccounts);
+        Assert.Equal("noor_support", account.Username);
+        Assert.Equal("فنی", account.Label);
+    }
+
+    [Fact]
+    public void Project_DoesNotRepeatTheStructuredKeysInCustomFields()
+    {
+        var content = StorefrontAboutProjection.Project(
+            Settings(
+                (StorefrontAboutProjection.SupportTelegramKey, JsonString("noor_support")),
+                (StorefrontAboutProjection.SupportTelegramAccountsKey, AccountsJson((null, "noor_support"))),
+                (StorefrontAboutProjection.SupportPhoneKey, JsonString("+989121110001")),
+                (StorefrontAboutProjection.SupportEmailKey, JsonString("support@noor.example")),
+                (StorefrontAboutProjection.TelegramChannelKey, JsonString("noor_channel")),
+                (StorefrontAboutProjection.InstagramKey, JsonString("noor.gallery")),
+                (StorefrontAboutProjection.WebsiteKey, JsonString("https://noor.example")),
+                (StorefrontAboutProjection.WorkingHoursKey, JsonString("۹ تا ۱۸")),
+                (StorefrontAboutProjection.ShopAddressKey, JsonString("تهران")),
+                ("warranty", JsonString("۱۲ ماه"))));
+
+        Assert.Equal(["warranty"], content.CustomFields.Select(f => f.Key));
+    }
+
+    [Theory]
+    [InlineData("http://noor.example")]
+    [InlineData("noor.example")]
+    [InlineData("javascript:alert(1)")]
+    [InlineData("https://")]
+    public void Project_RejectsAWebsiteThatIsNotAnAbsoluteHttpsUrl(string raw)
+    {
+        var content = StorefrontAboutProjection.Project(
+            Settings((StorefrontAboutProjection.WebsiteKey, JsonString(raw))));
+
+        Assert.Null(content.Website);
+        Assert.DoesNotContain(content.CustomFields, f => f.Value == raw);
+    }
+
+    [Fact]
+    public void Project_TruncatesEveryStructuredContactFieldToItsCap()
+    {
+        var content = StorefrontAboutProjection.Project(
+            Settings(
+                (StorefrontAboutProjection.SupportPhoneKey, JsonString(new string('1', 60))),
+                (StorefrontAboutProjection.SupportEmailKey, JsonString(new string('e', 400))),
+                (StorefrontAboutProjection.InstagramKey, JsonString(new string('i', 200))),
+                (StorefrontAboutProjection.WebsiteKey, JsonString("https://" + new string('w', 400))),
+                (StorefrontAboutProjection.WorkingHoursKey, JsonString(new string('h', 400))),
+                (StorefrontAboutProjection.ShopAddressKey, JsonString(new string('a', 400)))));
+
+        Assert.Equal(StorefrontAboutProjection.MaxSupportPhoneLength, content.SupportPhone!.Length);
+        Assert.Equal(StorefrontAboutProjection.MaxSupportEmailLength, content.SupportEmail!.Length);
+        Assert.Equal(StorefrontAboutProjection.MaxInstagramLength, content.Instagram!.Length);
+        Assert.Equal(StorefrontAboutProjection.MaxWebsiteLength, content.Website!.Length);
+        Assert.Equal(StorefrontAboutProjection.MaxWorkingHoursLength, content.WorkingHours!.Length);
+        Assert.Equal(StorefrontAboutProjection.MaxShopAddressLength, content.ShopAddress!.Length);
+    }
+
+    private static string AccountsJson(params (string? Label, string Username)[] accounts) =>
+        JsonSerializer.Serialize(accounts.Select(account => new { label = account.Label, username = account.Username }));
 
     private static string JsonString(string value) => JsonSerializer.Serialize(value);
 

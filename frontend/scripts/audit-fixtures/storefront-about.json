@@ -46,10 +46,28 @@
         "supportTelegram": "noor_support",
         "shippingNote": "ارسال در تهران ۲۴ ساعته و در شهرستان‌ها ۲ تا ۴ روز کاری است. سفارش‌های ثبت‌شده بعد از ساعت ۱۸ روز کاری بعد پردازش می‌شوند.",
         "customFields": [
-          { "key": "address", "value": "تهران، خیابان ولیعصر، پلاک ۱۲۸، طبقه همکف" },
-          { "key": "instagram", "value": "https://instagram.com/noor" },
-          { "key": "phone", "value": "+982112345678" }
-        ]
+          {
+            "key": "warranty",
+            "value": "۷ روز ضمانت بازگشت"
+          }
+        ],
+        "supportTelegramAccounts": [
+          {
+            "label": "پشتیبانی فروش",
+            "username": "noor_support"
+          },
+          {
+            "label": "پیگیری ارسال",
+            "username": "noor_delivery"
+          }
+        ],
+        "supportPhone": "+989121234567",
+        "supportEmail": "support@noor.example",
+        "telegramChannel": "noor_channel",
+        "instagram": "noor.gallery",
+        "website": "https://noor.example",
+        "workingHours": "شنبه تا پنجشنبه، ۹ تا ۱۸",
+        "shopAddress": "تهران، خیابان ولیعصر، پلاک ۱۲۸"
       }
     },
     {
@@ -57,10 +75,34 @@
       "path": "/api/v1/storefront/noor-gallery/categories",
       "status": 200,
       "json": [
-        { "id": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa1", "name": "قهوه", "nameEn": "Coffee", "slug": "coffee", "sortOrder": 0 },
-        { "id": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa2", "name": "چای", "nameEn": "Tea", "slug": "tea", "sortOrder": 1 },
-        { "id": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa3", "name": "شیرینی", "nameEn": "Pastries", "slug": "pastries", "sortOrder": 2 },
-        { "id": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa4", "name": "هدیه", "nameEn": "Gifts", "slug": "gifts", "sortOrder": 3 }
+        {
+          "id": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa1",
+          "name": "قهوه",
+          "nameEn": "Coffee",
+          "slug": "coffee",
+          "sortOrder": 0
+        },
+        {
+          "id": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa2",
+          "name": "چای",
+          "nameEn": "Tea",
+          "slug": "tea",
+          "sortOrder": 1
+        },
+        {
+          "id": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa3",
+          "name": "شیرینی",
+          "nameEn": "Pastries",
+          "slug": "pastries",
+          "sortOrder": 2
+        },
+        {
+          "id": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa4",
+          "name": "هدیه",
+          "nameEn": "Gifts",
+          "slug": "gifts",
+          "sortOrder": 3
+        }
       ]
     },
     {
@@ -120,6 +162,9 @@
     "selector": "[data-testid=\"about-support\"]",
     "min": 1,
     "url": null,
-    "forbid": ["[role=alert]", "[aria-busy=true]"]
+    "forbid": [
+      "[role=alert]",
+      "[aria-busy=true]"
+    ]
   }
 }

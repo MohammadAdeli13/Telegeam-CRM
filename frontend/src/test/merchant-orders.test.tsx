@@ -6,6 +6,7 @@ import { AppProviders } from '@/app/providers';
 import { MerchantOrdersPage } from '@/features/merchant/MerchantOrdersPage';
 import { apiClient } from '@/shared/api/client';
 import { clearSession, setSession, type StoredSession } from '@/shared/api/session';
+import { formatDate, formatMoney } from '@/shared/lib/format';
 import '@/shared/lib/i18n';
 import { setAppLanguage } from '@/shared/lib/i18n';
 
@@ -16,6 +17,12 @@ import { setAppLanguage } from '@/shared/lib/i18n';
  * from the six cached `pageSize=1` queries, "All" from the unfiltered list
  * total, RTL arrow navigation with roving tabIndex), the two chip filter axes,
  * and the list-level states (skeleton, error + retry, filtered empty state).
+ *
+ * W6-5 — rows are standalone cards: the `#code` (LTR-isolated) and the total
+ * (isolated `<bdi>` run) bracket the top row, name/date/city are separate
+ * isolated runs with a `whitespace-nowrap` date, and the two status axes share
+ * one compact badge row with no repeated per-card headings. W6-2 — the paginator
+ * is the only footer and renders nothing on a single page.
  *
  * The expanded-row detail grid, receipt lightbox, payment decisions and the
  * optimistic status transitions live in `merchant-orders-detail.test.tsx`.
@@ -117,7 +124,37 @@ function page<T>(items: T[], total: number) {
 }
 
 /** Query options the page sends to `GET /api/v1/merchant/orders`. */
-type OrdersQueryOptions = { params?: { query?: { pageSize?: number; status?: string } } };
+type OrdersListQuery = {
+  page?: number;
+  pageSize?: number;
+  status?: string;
+  customerId?: string;
+  q?: string;
+  paymentStatus?: string;
+};
+
+type OrdersQueryOptions = { params?: { query?: OrdersListQuery } };
+
+/** Every `/merchant/orders` query the page has sent so far, in call order. */
+function sentQueries(): OrdersListQuery[] {
+  const queries: OrdersListQuery[] = [];
+  for (const call of getMock.mock.calls) {
+    const [path, options] = call as unknown as [string, OrdersQueryOptions | undefined];
+    if (path !== '/api/v1/merchant/orders') {
+      continue;
+    }
+    const query = options?.params?.query;
+    if (query) {
+      queries.push(query);
+    }
+  }
+  return queries;
+}
+
+/** The list request only (the per-status counts and the total use `pageSize=1`). */
+function sentListQueries(): OrdersListQuery[] {
+  return sentQueries().filter((query) => query.pageSize !== 1);
+}
 
 /** Per-status totals served to the six `pageSize=1` count queries (C4-A3). */
 const COUNTS: Record<string, number> = {
@@ -274,7 +311,7 @@ describe('MerchantOrdersPage (chunk-4 wave C4-B)', () => {
     expect(await screen.findByText('#۱۰۴۲')).toBeInTheDocument();
   });
 
-  it('puts the payment filter in a snapping chip row that scrolls at 360 px', async () => {
+  it('puts the payment filter in a snapping chip row and sends it to the server', async () => {
     const user = userEvent.setup();
     mockApi();
     renderPage();
@@ -286,30 +323,232 @@ describe('MerchantOrdersPage (chunk-4 wave C4-B)', () => {
 
     const paymentGroup = screen.getByRole('group', { name: 'فیلتر وضعیت پرداخت' });
     expect(paymentGroup).toHaveClass('snap-x', 'overflow-x-auto', 'no-scrollbar');
-    expect(within(paymentGroup).getAllByRole('radio')).toHaveLength(2);
 
-    // The payment axis says out loud that it only narrows this page.
-    await user.click(
-      within(paymentGroup).getByRole('radio', { name: 'فیش ارسال‌شده (در انتظار بررسی)' }),
-    );
-    expect(screen.getByText(/همین صفحه را محدود/)).toBeInTheDocument();
+    // W6-6 — the chip set is the whole payment enum plus the «همه» reset chip:
+    // the server decides which orders match, so the strip can never shrink to
+    // "only what this page happens to contain".
+    const chips = within(paymentGroup).getAllByRole('radio');
+    expect(chips).toHaveLength(5);
+    expect(within(paymentGroup).getByRole('radio', { name: 'در انتظار فیش' })).toBeInTheDocument();
     expect(
-      within(paymentGroup).getByRole('radio', { name: 'فیش ارسال‌شده (در انتظار بررسی)' }),
+      within(paymentGroup).getByRole('radio', { name: 'فیش در انتظار بررسی' }),
+    ).toBeInTheDocument();
+    expect(within(paymentGroup).getByRole('radio', { name: 'پرداخت تأییدشده' })).toBeInTheDocument();
+    expect(within(paymentGroup).getByRole('radio', { name: 'فیش ردشده' })).toBeInTheDocument();
+
+    // W6-5/W6-6 — the shortened label fits one chip at 375 px, the deleted
+    // `orders.paymentFilterScopeHint` line is gone for good, and the choice is a
+    // request parameter instead of a page-local filter.
+    await user.click(within(paymentGroup).getByRole('radio', { name: 'فیش در انتظار بررسی' }));
+    expect(
+      within(paymentGroup).getByRole('radio', { name: 'فیش در انتظار بررسی' }),
     ).toHaveAttribute('aria-checked', 'true');
+    expect(screen.queryByText(/همین صفحه را محدود/)).toBeNull();
+    expect(screen.getByText('#۱۰۴۲')).toBeInTheDocument();
+
+    await waitFor(() => {
+      expect(getMock).toHaveBeenCalledWith('/api/v1/merchant/orders', {
+        params: { query: { page: 1, pageSize: 20, paymentStatus: 'ReceiptSubmitted' } },
+      });
+    });
   });
 
-  it('keeps fulfilment and payment status on two separately labelled row axes', async () => {
+  it('never filters the server page client-side', async () => {
+    const user = userEvent.setup();
+    // The server answers with a `Verified` order while the `ReceiptSubmitted`
+    // chip is selected — a page-local filter would hide it, the server one keeps
+    // whatever the backend decided.
+    getMock.mockImplementation(async (path) => {
+      if (path === '/api/v1/merchant/orders') {
+        return {
+          data: page([{ ...orderSummary, paymentStatus: 'Verified' }], 1),
+          response: new Response(),
+        } as never;
+      }
+      return { data: null, response: new Response() } as never;
+    });
+    renderPage();
+    await screen.findByText('#۱۰۴۲');
+
+    await user.click(screen.getByRole('radio', { name: 'فیش در انتظار بررسی' }));
+
+    expect(await screen.findByText('#۱۰۴۲')).toBeInTheDocument();
+    expect(screen.queryByText('سفارشی با این فیلتر پیدا نشد.')).toBeNull();
+  });
+
+  it('debounces the search and sends the term as `q` once, at page 1', async () => {
+    const user = userEvent.setup();
     mockApi();
     renderPage();
     await screen.findByText('#۱۰۴۲');
 
-    expect(screen.getAllByText('وضعیت پردازش').length).toBeGreaterThanOrEqual(1);
-    expect(screen.getAllByText('وضعیت پرداخت').length).toBeGreaterThanOrEqual(1);
-    // "در انتظار تأیید" is the fulfilment status, the receipt text is the payment status.
-    expect(screen.getAllByText('در انتظار تأیید').length).toBeGreaterThanOrEqual(1);
-    expect(
-      screen.getAllByText('فیش ارسال‌شده (در انتظار بررسی)').length,
-    ).toBeGreaterThanOrEqual(1);
+    const search = screen.getByRole('searchbox', { name: 'جست‌وجو' });
+    expect(search).toHaveAttribute('dir', 'auto');
+
+    await user.type(search, '۱۰۴۲');
+
+    // The input is instant, the request is not: nothing carries a `q` yet.
+    expect(sentListQueries().filter((query) => query.q)).toHaveLength(0);
+
+    await waitFor(
+      () => {
+        const withTerm = sentListQueries().filter((query) => query.q);
+        expect(withTerm).toHaveLength(1);
+        expect(withTerm[0]).toEqual({ page: 1, pageSize: 20, q: '۱۰۴۲' });
+      },
+      { timeout: 2000 },
+    );
+  });
+
+  it('clears the term from the ✕ button (44 px, only when non-empty)', async () => {
+    const user = userEvent.setup();
+    mockApi();
+    renderPage();
+    await screen.findByText('#۱۰۴۲');
+
+    const search = screen.getByRole('searchbox', { name: 'جست‌وجو' });
+    // No clear control while the field is empty.
+    expect(screen.queryByRole('button', { name: 'پاک کردن جست‌وجو' })).toBeNull();
+
+    await user.type(search, 'سارا');
+    const clear = await screen.findByRole('button', { name: 'پاک کردن جست‌وجو' });
+    expect(clear).toHaveClass('size-11');
+
+    await user.click(clear);
+
+    expect(search).toHaveValue('');
+    expect(screen.queryByRole('button', { name: 'پاک کردن جست‌وجو' })).toBeNull();
+    await waitFor(() => {
+      const listQueries = sentListQueries();
+      const lastQuery = listQueries[listQueries.length - 1];
+      expect(lastQuery?.q).toBeUndefined();
+    });
+  });
+
+  it('composes status, paymentStatus and q in one server query', async () => {
+    const user = userEvent.setup();
+    mockApiWithCounts();
+    renderPage();
+
+    const tablist = await screen.findByRole('tablist', { name: 'فیلتر وضعیت پردازش سفارش' });
+    await screen.findByText('#۱۰۴۲');
+
+    await user.click(within(tablist).getByRole('tab', { name: 'در انتظار تأیید ۳' }));
+    await user.click(screen.getByRole('radio', { name: 'فیش در انتظار بررسی' }));
+    await user.type(screen.getByRole('searchbox', { name: 'جست‌وجو' }), '۱۰۴۲');
+
+    await waitFor(
+      () => {
+        expect(getMock).toHaveBeenCalledWith('/api/v1/merchant/orders', {
+          params: {
+            query: {
+              page: 1,
+              pageSize: 20,
+              status: 'Pending',
+              paymentStatus: 'ReceiptSubmitted',
+              q: '۱۰۴۲',
+            },
+          },
+        });
+      },
+      { timeout: 2000 },
+    );
+  });
+
+  it('renders each order as a standalone card with an isolated code/money top row', async () => {
+    mockApi();
+    renderPage();
+    const code = await screen.findByText('#۱۰۴۲');
+
+    // W6-5 / W6-2 — standalone cards in a spaced list: no `divide-y`, no
+    // trailing hairline, no outer `Card p-0` wrapper.
+    const list = screen.getByRole('list');
+    expect(list).toHaveClass('space-y-3');
+    expect(list.className).not.toContain('divide-y');
+    const card = code.closest('li');
+    expect(card).toHaveClass('rounded-control', 'border', 'border-border', 'bg-card', 'p-3');
+    expect(document.querySelector('.divide-y')).toBeNull();
+
+    // Order code: LTR + isolated so the `#` never drifts to the wrong edge.
+    expect(code).toHaveAttribute('dir', 'ltr');
+    expect(code).toHaveClass('tabular-nums', 'text-base', 'font-bold', 'text-primary');
+    expect(code.className).toContain('[unicode-bidi:isolate]');
+
+    // Name and date are separate isolated runs; the Persian date never breaks.
+    const name = card?.querySelector('bdi');
+    expect(name).toHaveTextContent('سارا محمدی');
+    const date = Array.from(card?.querySelectorAll('span') ?? []).find(
+      (node) => node.textContent === formatDate(orderSummary.placedAt, 'fa'),
+    );
+    expect(date).toHaveClass('tabular-nums', 'whitespace-nowrap');
+
+    // The total is its own run on the opposite side of the top row.
+    const total = Array.from(card?.querySelectorAll('bdi') ?? []).find(
+      (node) =>
+        node.textContent === formatMoney(orderSummary.totalAmount, orderSummary.currency, 'fa'),
+    );
+    expect(total).toHaveClass('tabular-nums', 'whitespace-nowrap', 'text-base', 'font-bold');
+  });
+
+  it('keeps the same BiDi isolation in the English (LTR) locale', async () => {
+    setAppLanguage('en');
+    mockApi();
+    renderPage();
+
+    const code = await screen.findByText('#1042');
+    expect(code).toHaveAttribute('dir', 'ltr');
+    expect(code.className).toContain('[unicode-bidi:isolate]');
+
+    const card = code.closest('li');
+    expect(card?.querySelector('bdi')).toHaveTextContent('سارا محمدی');
+    const date = Array.from(card?.querySelectorAll('span') ?? []).find(
+      (node) => node.textContent === formatDate(orderSummary.placedAt, 'en'),
+    );
+    expect(date).toHaveClass('whitespace-nowrap');
+  });
+
+  it('pairs the two status badges on one bottom row and repeats no headings', async () => {
+    mockApi();
+    renderPage();
+    const card = (await screen.findByText('#۱۰۴۲')).closest('li');
+    if (!card) {
+      throw new Error('order card not found');
+    }
+
+    // The tab strip above the list carries the axis labels; the row does not
+    // repeat «وضعیت پردازش» / «وضعیت پرداخت» per card.
+    expect(within(card).queryByText('وضعیت پردازش')).toBeNull();
+    expect(within(card).queryByText('وضعیت پرداخت')).toBeNull();
+
+    const fulfilment = within(card).getByText('در انتظار تأیید');
+    const payment = within(card).getByText('فیش در انتظار بررسی');
+    // Both labels live on the same bottom row (their nearest block ancestor is
+    // the shared badge row) and each keeps its icon, so status is never
+    // colour-alone.
+    const badgeRow = fulfilment.closest('div');
+    expect(badgeRow).toBe(payment.closest('div'));
+    expect(badgeRow?.querySelectorAll('svg')).toHaveLength(2);
+    expect(badgeRow).toHaveClass('whitespace-nowrap');
+  });
+
+  it('hides the paginator on a single page and shows it only for a longer list', async () => {
+    mockApi();
+    const first = renderPage();
+    await screen.findByText('#۱۰۴۲');
+    expect(screen.queryByRole('button', { name: 'قبلی' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'بعدی' })).toBeNull();
+    first.unmount();
+
+    getMock.mockImplementation(async (path) => {
+      if (path === '/api/v1/merchant/orders') {
+        return { data: page([orderSummary], 45), response: new Response() } as never;
+      }
+      return { data: null, response: new Response() } as never;
+    });
+    renderPage();
+    await screen.findByText('#۱۰۴۲');
+    expect(screen.getByRole('button', { name: 'قبلی' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'بعدی' })).toBeEnabled();
   });
 
   it('renders EmptyState when a status tab matches no orders', async () => {

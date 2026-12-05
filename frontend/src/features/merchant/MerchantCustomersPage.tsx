@@ -1,9 +1,10 @@
 import { zodResolver } from '@hookform/resolvers/zod';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
 import {
   Check,
   ChevronDown,
   Copy,
+  Loader2,
   MessageCircle,
   Pencil,
   Phone,
@@ -14,7 +15,14 @@ import {
   User,
   Users,
 } from 'lucide-react';
-import { useMemo, useState, type FormEvent, type MouseEvent } from 'react';
+import {
+  useCallback,
+  useMemo,
+  useRef,
+  useState,
+  type FormEvent,
+  type MouseEvent,
+} from 'react';
 import { useForm } from 'react-hook-form';
 import { useTranslation } from 'react-i18next';
 import { z } from 'zod';
@@ -61,11 +69,14 @@ import type { components } from '@/types/api';
  * inline panel — no modal remains on this page. The row quick action is a real
  * anchor so the audit marker (`a[href^="https://t.me/"]`) matches the DOM;
  * `resolveChatHref` is unchanged: username → `https://t.me/<username>`, phone →
- * `tel:`, else the numeric Telegram id. Mutations stay non-optimistic with
- * inline `role="status"` errors, and every query key keeps its tenant prefix.
+ * `https://t.me/+<e164>`, else the numeric Telegram id. W6-3 adds an on-demand
+ * handle refresh behind both chat surfaces (see `useDirectChatAction`).
+ * Mutations stay non-optimistic with inline `role="status"` errors, and every
+ * query key keeps its tenant prefix.
  */
 
 type CustomerDto = components['schemas']['CustomerDto'];
+type PagedCustomerDto = components['schemas']['PagedResultOfCustomerDto'];
 type TagDto = components['schemas']['TagDto'];
 
 /** Tag lists can repeat an id after an optimistic refresh; never render a chip twice. */
@@ -138,6 +149,231 @@ function handleChatOpen(event: MouseEvent<HTMLAnchorElement>, href: string): voi
   openTelegramLink(href);
 }
 
+type ChatCustomer = ChatTarget & { id: string; displayName: string | null };
+
+/**
+ * W6-3 — client-side mirror of the server cooldown: at most one live Bot API
+ * read per customer per five minutes, shared by the row icon and the card CTA.
+ */
+const TELEGRAM_REFRESH_COOLDOWN_MS = 5 * 60 * 1000;
+const telegramRefreshedAt = new Map<string, number>();
+
+function claimTelegramRefresh(customerId: string): boolean {
+  const last = telegramRefreshedAt.get(customerId);
+  if (last !== undefined && Date.now() - last < TELEGRAM_REFRESH_COOLDOWN_MS) {
+    return false;
+  }
+  telegramRefreshedAt.set(customerId, Date.now());
+  return true;
+}
+
+/**
+ * W6-3 — `POST …/refresh-telegram` is the only way to learn a handle the shop
+ * never captured. It answers with the database value (a bare handle or null)
+ * plus `synced`. Every failure — a 404 for an id outside the tenant, a timeout,
+ * an unconfigured token — stays silent on purpose: the tap keeps the cached
+ * handle instead of surfacing an error the merchant cannot act on.
+ */
+async function readTelegramHandle(customerId: string): Promise<string | null> {
+  try {
+    const { data, error } = await apiClient.POST(
+      '/api/v1/merchant/customers/{id}/refresh-telegram',
+      { params: { path: { id: customerId } } },
+    );
+    if (error || !data?.telegramUsername) {
+      return null;
+    }
+    return normalizeTelegramUsername(data.telegramUsername) || null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Merges a live handle into both cached surfaces (the paged list and the
+ * expanded row's detail) so the next tap resolves `https://t.me/<handle>`
+ * without a refetch.
+ */
+function mergeTelegramHandle(
+  queryClient: QueryClient,
+  tenantKey: string,
+  customerId: string,
+  username: string,
+): void {
+  queryClient.setQueriesData<PagedCustomerDto>(
+    { queryKey: ['merchant', tenantKey, 'customers'] },
+    (current) => {
+      if (!current || !Array.isArray(current.items)) {
+        return current;
+      }
+      const patchable = current.items.some(
+        (item) => item.id === customerId && item.telegramUsername !== username,
+      );
+      if (!patchable) {
+        return current;
+      }
+      return {
+        ...current,
+        items: current.items.map((item) =>
+          item.id === customerId ? { ...item, telegramUsername: username } : item,
+        ),
+      };
+    },
+  );
+  queryClient.setQueriesData<CustomerDto>(
+    { queryKey: ['merchant', tenantKey, 'customer-detail', customerId] },
+    (current) =>
+      current && current.telegramUsername !== username
+        ? { ...current, telegramUsername: username }
+        : current,
+  );
+}
+
+/**
+ * W6-3 — one handler for the row icon and the card CTA.
+ *
+ * A customer with a cached handle (or a registered phone) opens the cached
+ * `https://t.me/…` link synchronously inside the tap and refreshes the cache in
+ * the background only (5-minute cooldown, never a second navigation). A
+ * numeric-id customer has no link Telegram can resolve by name, so the tap asks
+ * the Bot API first: spinner → `openTelegramLink('https://t.me/<handle>')`, and
+ * when the read still returns nothing the `tg://user?id=…` link stays the
+ * fallback.
+ */
+function useDirectChatAction({ tenantKey, customer }: { tenantKey: string; customer: ChatCustomer }) {
+  const queryClient = useQueryClient();
+  const [refreshing, setRefreshing] = useState(false);
+  const inFlightRef = useRef(false);
+
+  const cachedHandle = customer.telegramUsername
+    ? normalizeTelegramUsername(customer.telegramUsername)
+    : '';
+  const href = resolveChatHref(customer);
+  // A handle or a registered phone already gives a link the client can open.
+  const opensFromCache = !href.startsWith('tg://');
+
+  const rememberHandle = useCallback(
+    (handle: string) => mergeTelegramHandle(queryClient, tenantKey, customer.id, handle),
+    [queryClient, tenantKey, customer.id],
+  );
+
+  const onClick = (event: MouseEvent<HTMLAnchorElement>) => {
+    triggerHaptic('light');
+    event.preventDefault();
+
+    if (inFlightRef.current) {
+      return;
+    }
+
+    if (opensFromCache) {
+      // No `await` before this call: the tap must never become a dead button.
+      openTelegramLink(href);
+      if (!cachedHandle || !claimTelegramRefresh(customer.id)) {
+        return;
+      }
+      void readTelegramHandle(customer.id).then((handle) => {
+        // The cached link already opened in this gesture, so a changed handle
+        // only refreshes the cache — the tap never opens the chat twice.
+        if (handle && handle.toLowerCase() !== cachedHandle.toLowerCase()) {
+          rememberHandle(handle);
+        }
+      });
+      return;
+    }
+
+    inFlightRef.current = true;
+    setRefreshing(true);
+    void readTelegramHandle(customer.id)
+      .then((handle) => {
+        if (handle) {
+          rememberHandle(handle);
+          openTelegramLink(buildTelegramChatUrl(handle, customer.telegramUserId));
+          return;
+        }
+        // Still no handle: fall back to the numeric-id deep link. The helper
+        // sends `tg://` through `location.href` — never `WebApp.openLink`,
+        // which Android's WebView rejects.
+        openTelegramLink(href);
+      })
+      .finally(() => {
+        inFlightRef.current = false;
+        setRefreshing(false);
+      });
+  };
+
+  return { href, refreshing, onClick };
+}
+
+/** The row quick action: a real `a[href^="https://t.me/"]`, a button while busy. */
+function CustomerRowChatAction({
+  tenantKey,
+  customer,
+}: {
+  tenantKey: string;
+  customer: ChatCustomer;
+}) {
+  const { t } = useTranslation();
+  const chat = useDirectChatAction({ tenantKey, customer });
+
+  if (chat.refreshing) {
+    return (
+      <Button
+        type="button"
+        variant="outline"
+        size="icon"
+        className="shrink-0"
+        disabled
+        aria-label={t('merchant.customers.refreshingTelegram')}
+      >
+        <Loader2 className="size-4 animate-spin" aria-hidden="true" />
+      </Button>
+    );
+  }
+
+  return (
+    <Button asChild variant="outline" size="icon" className="shrink-0">
+      <a
+        href={chat.href}
+        onClick={chat.onClick}
+        aria-label={t('merchant.customers.directChatFor', {
+          name: customer.displayName ?? t('orders.guestCustomer'),
+        })}
+      >
+        <MessageCircle className="size-4 text-primary" aria-hidden="true" />
+      </a>
+    </Button>
+  );
+}
+
+/** The expanded card's «چت مستقیم» CTA — same handler, same cooldown. */
+function DirectChatCta({ tenantKey, customer }: { tenantKey: string; customer: ChatCustomer }) {
+  const { t } = useTranslation();
+  const chat = useDirectChatAction({ tenantKey, customer });
+
+  if (chat.refreshing) {
+    return (
+      <Button
+        type="button"
+        className="w-full"
+        disabled
+        aria-label={t('merchant.customers.refreshingTelegram')}
+      >
+        <Loader2 className="size-4 animate-spin" aria-hidden="true" />
+        <span>{t('merchant.customers.refreshingTelegram')}</span>
+      </Button>
+    );
+  }
+
+  return (
+    <Button asChild className="w-full">
+      <a href={chat.href} onClick={chat.onClick}>
+        <MessageCircle className="size-4" aria-hidden="true" />
+        <span>{t('merchant.customers.directChatCta')}</span>
+      </a>
+    </Button>
+  );
+}
+
 export function MerchantCustomersPage() {
   const { t } = useTranslation();
   const { session } = useAuth();
@@ -187,6 +423,10 @@ export function MerchantCustomersPage() {
 
   const tags = useMemo(() => dedupeById(tagsQuery.data ?? []), [tagsQuery.data]);
   const customers = customersQuery.data?.items ?? [];
+  // W6-2 — the footer only exists when there is a second page; otherwise the
+  // `border-t px-3 py-2` wrapper left a hairline + 8–12 px band under the last row.
+  const customersTotal = toNumber(customersQuery.data?.total, 0);
+  const customersPageSize = toNumber(customersQuery.data?.pageSize, 20);
 
   const openAddSheet = () => setSheet({ open: true, editing: null });
   const openEditSheet = (customer: CustomerDto) => setSheet({ open: true, editing: customer });
@@ -279,7 +519,6 @@ export function MerchantCustomersPage() {
           <ol className="divide-y divide-border">
             {customers.map((customer) => {
               const isOpen = expandedId === customer.id;
-              const chatHref = resolveChatHref(customer);
               const customerTags = dedupeById(customer.tags ?? []);
               return (
                 <li key={customer.id} className="space-y-3 p-3">
@@ -307,18 +546,11 @@ export function MerchantCustomersPage() {
                         ) : null}
                       </p>
                     </div>
-                    {/* The quick action is a real anchor: username → https://t.me/<u>, phone → https://t.me/+<digits>, id only → tg://user?id=… */}
-                    <Button asChild variant="outline" size="icon">
-                      <a
-                        href={chatHref}
-                        onClick={(event) => handleChatOpen(event, chatHref)}
-                        aria-label={t('merchant.customers.directChatFor', {
-                          name: customer.displayName ?? t('orders.guestCustomer'),
-                        })}
-                      >
-                        <MessageCircle className="size-4 text-primary" aria-hidden="true" />
-                      </a>
-                    </Button>
+                    {/* W6-3 — the quick action is still a real anchor
+                        (username → https://t.me/<u>, phone → https://t.me/+<digits>,
+                        id only → tg://user?id=…); the shared handler refreshes a
+                        missing handle on demand and swaps to a busy button. */}
+                    <CustomerRowChatAction tenantKey={tenantKey} customer={customer} />
                     <Button
                       type="button"
                       variant="outline"
@@ -366,12 +598,12 @@ export function MerchantCustomersPage() {
             })}
           </ol>
 
-          {customersQuery.data ? (
+          {customersTotal > customersPageSize ? (
             <div className="border-t border-border px-3 py-2">
               <Pagination
-                page={toNumber(customersQuery.data.page, 1)}
-                pageSize={toNumber(customersQuery.data.pageSize, 20)}
-                total={toNumber(customersQuery.data.total, 0)}
+                page={toNumber(customersQuery.data?.page, 1)}
+                pageSize={customersPageSize}
+                total={customersTotal}
                 onPageChange={setPage}
               />
             </div>
@@ -806,7 +1038,6 @@ function CustomerDetailRegion({
     () => new Set((customer?.tags ?? []).map((tag) => tag.id)),
     [customer],
   );
-  const chatHref = customer ? resolveChatHref(customer) : null;
   const phoneChatHref = customer ? resolvePhoneChatHref(customer) : null;
   const telegramUsername = customer?.telegramUsername
     ? normalizeTelegramUsername(customer.telegramUsername)
@@ -865,14 +1096,9 @@ function CustomerDetailRegion({
           </Button>
         </div>
 
-        {chatHref ? (
-          <Button asChild className="w-full">
-            <a href={chatHref} onClick={(event) => handleChatOpen(event, chatHref)}>
-              <MessageCircle className="size-4" aria-hidden="true" />
-              <span>{t('merchant.customers.directChatCta')}</span>
-            </a>
-          </Button>
-        ) : null}
+        {/* W6-3 — the bold CTA shares the row's handler: cached handle opens
+            synchronously, a numeric id refreshes first. */}
+        <DirectChatCta tenantKey={tenantKey} customer={customer} />
 
         {/* W4-8 — a registered phone is a second, independent chat path: the
             primary link never carries `tel:`, so an id-only customer is not
@@ -893,20 +1119,21 @@ function CustomerDetailRegion({
             <p className="text-muted-foreground">
               {t('merchant.customers.telegramIdValueLabel')}
             </p>
-            {/* W5-4 — the copy control sits on the value itself: same 44 px box
-                as every other icon button, no new utility family. */}
-            <div className="flex min-w-0 items-center gap-1">
+            {/* W6-1 — the value and its copy control are one inline row: the icon
+                follows the value on the end side and can never wrap below it or
+                land on the wrong edge in RTL. The 44 px box is `size="icon"`. */}
+            <div className="inline-flex min-w-0 max-w-full items-center gap-1.5">
               {telegramUsername ? (
                 <span
                   dir="ltr"
-                  className="min-w-0 max-w-full truncate self-start text-start font-semibold text-foreground [unicode-bidi:isolate]"
+                  className="min-w-0 truncate font-semibold text-foreground [unicode-bidi:isolate]"
                 >
                   @{telegramUsername}
                 </span>
               ) : (
                 <span
                   dir="ltr"
-                  className="min-w-0 max-w-full truncate self-start text-start font-semibold tabular-nums text-foreground [unicode-bidi:isolate]"
+                  className="min-w-0 truncate font-semibold tabular-nums text-foreground [unicode-bidi:isolate]"
                 >
                   {formatNumber(customer.telegramUserId, lang, { useGrouping: false })}
                 </span>

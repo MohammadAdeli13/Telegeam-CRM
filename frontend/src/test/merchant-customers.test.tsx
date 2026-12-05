@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within, act } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -55,6 +55,9 @@ vi.mock('@/shared/lib/telegram', async (importOriginal) => {
 const CUSTOMER_ID = '22222222-2222-2222-2222-222222222222';
 const PHONE_ONLY_ID = '33333333-3333-3333-3333-333333333333';
 const ID_ONLY_ID = '55555555-5555-5555-5555-555555555555';
+const REFRESH_ID = '66666666-6666-4666-8666-666666666661';
+const SYNC_ID = '77777777-7777-4777-8777-777777777771';
+const COOL_ID = '88888888-8888-4888-8888-888888888881';
 const CUSTOMER_TELEGRAM_ID = 777888999;
 const ORDER_ID = '44444444-4444-4444-4444-444444444444';
 
@@ -136,6 +139,45 @@ const mina = {
   updatedAt: '2026-11-18T08:00:00Z',
 };
 
+/** W6-3 — numeric id only; the live read is the only way to learn a handle. */
+const negar = {
+  id: REFRESH_ID,
+  telegramUserId: 321321321,
+  telegramUsername: null,
+  displayName: 'نگار تهرانی',
+  phone: null,
+  notes: null,
+  tags: [],
+  createdAt: '2026-11-10T08:00:00Z',
+  updatedAt: '2026-11-19T08:00:00Z',
+};
+
+/** W6-3 — a cached handle whose refresh request never settles during the test. */
+const sahar = {
+  id: SYNC_ID,
+  telegramUserId: 456456456,
+  telegramUsername: 'sahar_cached',
+  displayName: 'سحر کاشانی',
+  phone: null,
+  notes: null,
+  tags: [],
+  createdAt: '2026-11-11T08:00:00Z',
+  updatedAt: '2026-11-21T08:00:00Z',
+};
+
+/** W6-3 — a cached handle the client refreshes once, then cools down for 5 min. */
+const kowsar = {
+  id: COOL_ID,
+  telegramUserId: 654654654,
+  telegramUsername: 'kowsar_handle',
+  displayName: 'کوثر راد',
+  phone: null,
+  notes: null,
+  tags: [],
+  createdAt: '2026-11-12T08:00:00Z',
+  updatedAt: '2026-11-22T08:00:00Z',
+};
+
 const customerOrders = [
   {
     id: ORDER_ID,
@@ -153,17 +195,33 @@ const getMock = vi.mocked(apiClient.GET);
 const postMock = vi.mocked(apiClient.POST);
 const deleteMock = vi.mocked(apiClient.DELETE);
 
+/** A minimally-typed customer row for the list fixtures (W6-3 adds a few). */
+type CustomerFixture = {
+  id: string;
+  telegramUserId: number;
+  telegramUsername: string | null;
+  displayName: string;
+  phone: string | null;
+  notes: string | null;
+  tags: { id: string; name: string; createdAt: string }[];
+  createdAt: string;
+  updatedAt: string;
+};
+
 function page<T>(items: T[], total: number) {
   return { items, total, page: 1, pageSize: 20 };
 }
 
-function mockApi(detailCustomer: Record<string, unknown> = sara) {
+function mockApi(
+  detailCustomer: Record<string, unknown> = sara,
+  list: CustomerFixture[] = [sara, reza, mina],
+) {
   getMock.mockImplementation(async (path) => {
     if (path === '/api/v1/merchant/tags') {
       return { data: tags, response: new Response() } as never;
     }
     if (path === '/api/v1/merchant/customers') {
-      return { data: page([sara, reza, mina], 3), response: new Response() } as never;
+      return { data: page(list, list.length), response: new Response() } as never;
     }
     if (path === '/api/v1/merchant/customers/{id}') {
       return { data: detailCustomer, response: new Response() } as never;
@@ -266,26 +324,35 @@ describe('MerchantCustomersPage (chunk-4 wave C4-C)', () => {
     expect(phoneLink).toHaveAttribute('href', expected);
   });
 
-  it('keeps an id-only customer on tg:// and never routes it through openLink', async () => {
+  it('falls back to the tg://user?id= deep link (never openLink) when the refresh returns no handle (W6-3)', async () => {
     mockApi(mina);
     const openLink = vi.fn();
     window.Telegram = { WebApp: { openLink } };
+    postMock.mockImplementation(
+      async () =>
+        ({ data: { telegramUsername: null, synced: false }, response: new Response() }) as never,
+    );
     renderPage();
 
     const chatLink = await screen.findByRole('link', { name: 'چت مستقیم با مینا رضایی' });
     expect(chatLink).toHaveAttribute('href', `tg://user?id=${mina.telegramUserId}`);
 
-    // jsdom cannot navigate to a tg:// URL; swallow the default action so the
-    // assertion is about the handler, not the DOM. The anchor navigates itself:
-    // #30 sent this through `WebApp.openLink`, which Android's WebView rejects.
-    const swallow = (event: Event) => event.preventDefault();
-    document.addEventListener('click', swallow, true);
     fireEvent.click(chatLink);
-    document.removeEventListener('click', swallow, true);
 
+    // W6-3 — the tap asks the Bot API first; with no handle in the answer the
+    // numeric-id deep link is what opens. It still never goes through
+    // `WebApp.openLink` (W5-4: Android's WebView rejects that scheme there).
+    await waitFor(() => {
+      expect(openTelegramLinkMock).toHaveBeenCalledWith(`tg://user?id=${mina.telegramUserId}`);
+    });
     expect(hapticMock).toHaveBeenCalledWith('light');
     expect(openLink).not.toHaveBeenCalled();
-    expect(openTelegramLinkMock).not.toHaveBeenCalled();
+    expect(openTelegramLinkMock).not.toHaveBeenCalledWith(expect.stringContaining('https://t.me/'));
+
+    // The anchor — and its deep link — survives the refresh, so the next tap
+    // starts from the same place.
+    const stillNumeric = await screen.findByRole('link', { name: 'چت مستقیم با مینا رضایی' });
+    expect(stillNumeric).toHaveAttribute('href', `tg://user?id=${mina.telegramUserId}`);
   });
 
   it('copies the telegram id from the icon and flips it to a check mark', async () => {
@@ -566,15 +633,17 @@ describe('MerchantCustomersPage (chunk-4 wave C4-C)', () => {
 
     const region = await screen.findByRole('region', { name: 'سارا محمدی' });
     const run = (await within(region).findAllByText('@sara_m'))[0] as HTMLElement;
-    expect(run.className).toContain('self-start');
-    expect(run.className).toContain('text-start');
 
     // W3-2: the `dir="ltr"` run lives on the inner span — never on the block box.
-    // W5-4: the copy control sits on the same row as the value.
+    // W6-1: the run and its copy control now share one inline row (proved by the
+    // dedicated W6-1 case), so the run itself only truncates and isolates within it.
+    expect(run.className).toContain('truncate');
+    expect(run.className).toContain('[unicode-bidi:isolate]');
     const row = run.parentElement as HTMLElement;
     expect(row).not.toHaveAttribute('dir');
-    expect(row.className).toContain('min-w-0');
+    expect(row.className).toContain('inline-flex');
     expect(row.className).toContain('items-center');
+    expect(row.className).toContain('gap-1.5');
 
     const column = row.parentElement as HTMLElement;
     expect(column).not.toHaveAttribute('dir');
@@ -597,11 +666,170 @@ describe('MerchantCustomersPage (chunk-4 wave C4-C)', () => {
     expect(grid.className).toContain('sm:gap-3');
   });
 
+  it('keeps the Telegram value and its copy control on one inline row (W6-1)', async () => {
+    mockApi(sara);
+    const { unmount } = renderPage();
+
+    await expandCustomer(0);
+    const usernameRegion = await screen.findByRole('region', { name: 'سارا محمدی' });
+    await within(usernameRegion).findByRole('link', { name: 'چت مستقیم در تلگرام' });
+
+    const usernameValue = within(usernameRegion).getByText('@sara_m');
+    const usernameCopy = within(usernameRegion).getByRole('button', { name: 'کپی نام کاربری' });
+    const row = usernameValue.parentElement as HTMLElement;
+
+    // One row: the value and the icon button are siblings, so the icon can never
+    // wrap below the value or hang off the wrong edge in RTL.
+    expect(usernameCopy.parentElement).toBe(row);
+    expect(row.className).toContain('inline-flex');
+    expect(row.className).toContain('items-center');
+    expect(row.className).toContain('gap-1.5');
+    expect(usernameCopy.className).toContain('shrink-0');
+    expect(usernameCopy.className).toContain('size-11');
+    // «آیدی تلگرام» stays above the row, in the same start-aligned column.
+    const column = row.parentElement as HTMLElement;
+    expect(column.className).toContain('flex-col');
+    expect(column.className).toContain('text-start');
+    expect(column.firstElementChild?.textContent).toBe('آیدی تلگرام');
+    unmount();
+
+    // The numeric-id shape keeps its own aria-label and the same single row.
+    mockApi(mina);
+    renderPage();
+    await expandCustomer(2);
+    const idRegion = await screen.findByRole('region', { name: 'مینا رضایی' });
+    await within(idRegion).findByRole('link', { name: 'چت مستقیم در تلگرام' });
+
+    const idValue = within(idRegion).getByText(
+      formatNumber(mina.telegramUserId, 'fa', { useGrouping: false }),
+    );
+    const idCopy = within(idRegion).getByRole('button', { name: 'کپی آیدی تلگرام' });
+    expect(idCopy.parentElement).toBe(idValue.parentElement);
+    expect((idValue.parentElement as HTMLElement).className).toContain('inline-flex');
+  });
+
+  it('renders the pagination footer only when the list has a second page (W6-2)', async () => {
+    mockApi();
+    const { unmount } = renderPage();
+    await screen.findByText('سارا محمدی');
+
+    // Single page (total 3 <= pageSize 20): the card ends on the last row — no
+    // leftover `border-t px-3 py-2` band and no hairline under it.
+    const list = screen.getByRole('list');
+    expect((list.parentElement as HTMLElement).lastElementChild).toBe(list);
+    expect(screen.queryByRole('button', { name: 'قبلی' })).toBeNull();
+    unmount();
+
+    getMock.mockImplementation(async (path) => {
+      if (path === '/api/v1/merchant/tags') {
+        return { data: tags, response: new Response() } as never;
+      }
+      if (path === '/api/v1/merchant/customers') {
+        return { data: page([sara, reza, mina], 45), response: new Response() } as never;
+      }
+      return { data: null, response: new Response() } as never;
+    });
+    renderPage();
+
+    // More than one page: the footer comes back with its divider and its padding.
+    const previous = await screen.findByRole('button', { name: 'قبلی' });
+    const footer = previous.parentElement?.parentElement as HTMLElement;
+    expect(footer.className).toContain('border-t');
+    expect(footer.className).toContain('px-3');
+    expect(footer.className).toContain('py-2');
+    expect(screen.getByText('۱–۲۰ از ۴۵')).toBeInTheDocument();
+  });
+
   it('renders an announced skeleton list while the customers load', () => {
     getMock.mockImplementation(() => new Promise(() => {}) as never);
     renderPage();
 
     const status = screen.getByRole('status', { name: 'در حال بارگذاری...' });
     expect(status).toHaveAttribute('aria-busy', 'true');
+  });
+
+  it('refreshes a numeric-id customer, opens the fresh handle and merges it into the list (W6-3)', async () => {
+    mockApi(negar, [negar]);
+    let resolveRefresh: (value: unknown) => void = () => undefined;
+    const refresh = new Promise((resolve) => {
+      resolveRefresh = resolve;
+    });
+    postMock.mockImplementation(async () => (await refresh) as never);
+    renderPage();
+
+    const chatLink = await screen.findByRole('link', { name: 'چت مستقیم با نگار تهرانی' });
+    expect(chatLink).toHaveAttribute('href', `tg://user?id=${negar.telegramUserId}`);
+
+    fireEvent.click(chatLink);
+
+    // While the read is in flight the control is a disabled spinner named by the
+    // frozen locale string. It carries neither `aria-busy` nor `role=alert`: the
+    // ui-audit harness fails any page that shows either.
+    const busy = screen.getByRole('button', { name: 'در حال به‌روزرسانی آیدی تلگرام…' });
+    expect(busy).toBeDisabled();
+    expect(busy).not.toHaveAttribute('aria-busy');
+    expect(busy.querySelector('svg')?.getAttribute('class')).toContain('animate-spin');
+    expect(screen.queryByRole('link', { name: 'چت مستقیم با نگار تهرانی' })).toBeNull();
+
+    await act(async () => {
+      resolveRefresh({
+        data: { telegramUsername: 'negar_tg', synced: true },
+        response: new Response(),
+      });
+    });
+
+    expect(postMock).toHaveBeenCalledWith(
+      '/api/v1/merchant/customers/{id}/refresh-telegram',
+      { params: { path: { id: REFRESH_ID } } },
+    );
+    expect(openTelegramLinkMock).toHaveBeenCalledWith('https://t.me/negar_tg');
+    expect(openTelegramLinkMock).not.toHaveBeenCalledWith(expect.stringContaining('tg://'));
+
+    // The handle landed in the cached page, so the row is a t.me link now and
+    // the busy control is gone.
+    const refreshedLink = await screen.findByRole('link', { name: 'چت مستقیم با نگار تهرانی' });
+    expect(refreshedLink).toHaveAttribute('href', 'https://t.me/negar_tg');
+    expect(screen.queryByRole('button', { name: 'در حال به‌روزرسانی آیدی تلگرام…' })).toBeNull();
+  });
+
+  it('opens the cached handle synchronously while the refresh is still pending (W6-3)', async () => {
+    mockApi(sahar, [sahar]);
+    // Never resolves: the tap must not wait on the network for its link.
+    postMock.mockImplementation(() => new Promise<never>(() => undefined));
+    renderPage();
+
+    const chatLink = await screen.findByRole('link', { name: 'چت مستقیم با سحر کاشانی' });
+    expect(chatLink).toHaveAttribute('href', 'https://t.me/sahar_cached');
+
+    fireEvent.click(chatLink);
+
+    // Same tick, no spinner: the cached link opened before the promise settled.
+    expect(openTelegramLinkMock).toHaveBeenCalledWith('https://t.me/sahar_cached');
+    expect(postMock).toHaveBeenCalledWith(
+      '/api/v1/merchant/customers/{id}/refresh-telegram',
+      { params: { path: { id: SYNC_ID } } },
+    );
+    expect(screen.queryByRole('button', { name: 'در حال به‌روزرسانی آیدی تلگرام…' })).toBeNull();
+  });
+
+  it('suppresses a second refresh for the same customer inside the five-minute cooldown (W6-3)', async () => {
+    mockApi(kowsar, [kowsar]);
+    postMock.mockImplementation(
+      async () =>
+        ({ data: { telegramUsername: 'kowsar_handle', synced: true }, response: new Response() }) as never,
+    );
+    renderPage();
+
+    const chatLink = await screen.findByRole('link', { name: 'چت مستقیم با کوثر راد' });
+
+    fireEvent.click(chatLink);
+    await waitFor(() => {
+      expect(postMock).toHaveBeenCalledTimes(1);
+    });
+
+    // Second tap inside the window: the cached handle opens again, nothing is sent.
+    fireEvent.click(chatLink);
+    expect(openTelegramLinkMock).toHaveBeenCalledTimes(2);
+    expect(postMock).toHaveBeenCalledTimes(1);
   });
 });

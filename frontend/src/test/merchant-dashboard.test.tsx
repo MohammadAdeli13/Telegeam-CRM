@@ -267,7 +267,8 @@ describe('MerchantDashboardPage (v0.2.5 Wave 3B)', () => {
     expect(screen.getByText('سفارش‌های تازه در انتظار بررسی')).toBeInTheDocument();
 
     // The receipt row carries the payment status badge and its one-tap action verb.
-    expect(screen.getAllByText('فیش ارسال‌شده (در انتظار بررسی)').length).toBeGreaterThanOrEqual(1);
+    // W6-5 shortened the label to «فیش در انتظار بررسی» (orders.paymentStatuses.ReceiptSubmitted).
+    expect(screen.getAllByText('فیش در انتظار بررسی').length).toBeGreaterThanOrEqual(1);
     expect(screen.getByText('بررسی فیش')).toBeInTheDocument();
     expect(screen.getAllByText('بررسی سفارش')).toHaveLength(3);
 

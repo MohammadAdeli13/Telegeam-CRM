@@ -145,6 +145,8 @@ describe('merchant product native share/copy links (ADR-0003 §3.2)', () => {
     const user = userEvent.setup();
     renderRoute(<MerchantProductsPage />);
 
+    // W6-7 — copy lives in the row's «⋯» sheet.
+    await user.click(await screen.findByRole('button', { name: `More: ${PRODUCT_NAME}` }));
     await user.click(await screen.findByRole('button', { name: 'Copy product link' }));
 
     await waitFor(async () => {
@@ -170,8 +172,10 @@ describe('merchant product native share/copy links (ADR-0003 §3.2)', () => {
 
   it('never offers the Telegram share action outside Telegram', async () => {
     delete window.Telegram;
+    const user = userEvent.setup();
     renderRoute(<MerchantProductsPage />);
 
+    await user.click(await screen.findByRole('button', { name: `More: ${PRODUCT_NAME}` }));
     expect(await screen.findByRole('button', { name: 'Copy product link' })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Share product' })).toBeNull();
   });

@@ -10,10 +10,17 @@ import '@/shared/lib/i18n';
 import { setAppLanguage } from '@/shared/lib/i18n';
 
 /**
- * W4-6 — a merchant-entered `Instagram ` used to be stored verbatim and then dropped by
+ * Shop-info section of the merchant settings page.
+ *
+ * W4-6 — a merchant-entered `Gift_wrap ` used to be stored verbatim and then dropped by
  * the storefront projection, so `/s/:slug/about` never showed it. The key is now
  * normalized (`trim + lower-case`) and a key the projection could never publish is
  * refused *before* the PUT, with a visible reason instead of a silent loss.
+ *
+ * W6-8 — the section is now a structured editor: up to 5 Telegram support accounts
+ * (account 1 also mirrors into the legacy `support_telegram` key) plus the contact
+ * channels block, while `store_bio`, `shipping_note` and the custom-fields accordion
+ * keep working and no structured key may be saved twice.
  */
 const { mockRoutes } = vi.hoisted(() => ({
   mockRoutes: {} as Record<string, unknown>,
@@ -107,7 +114,20 @@ function renderSettings() {
   );
 }
 
+/** A `ShopSettingDto` whose value is the JSON document the API stores. */
+function setting(key: string, value: unknown) {
+  return { key, value: JSON.stringify(value) };
+}
+
 const putMock = vi.mocked(apiClient.PUT);
+
+/** The flat `settings` array the page sent, keyed for direct assertions. */
+function savedSettings(callIndex = 0): Record<string, string> {
+  const [, init] = putMock.mock.calls[callIndex] ?? [];
+  const body = (init as unknown as { body: { settings: Array<{ key: string; value: string }> } })
+    .body;
+  return Object.fromEntries(body.settings.map((item) => [item.key, item.value]));
+}
 
 beforeEach(() => {
   setAppLanguage('en');
@@ -117,6 +137,15 @@ beforeEach(() => {
   seedMerchantSession();
   putMock.mockClear();
 });
+
+/** `noUncheckedIndexedAccess` is on: fail loudly instead of passing `undefined` on. */
+function pick<T>(items: T[], index: number): T {
+  const item = items[index];
+  if (item === undefined) {
+    throw new Error(`Missing element at index ${index} (found ${items.length}).`);
+  }
+  return item;
+}
 
 afterEach(() => {
   clearSession();
@@ -139,17 +168,15 @@ describe('merchant settings — custom field keys (W4-6)', () => {
     const user = userEvent.setup();
     renderSettings();
 
-    await addCustomRow(user, 'Instagram ', 'https://instagram.com/noor');
+    await addCustomRow(user, 'Gift_wrap ', 'https://instagram.com/noor');
     await user.click(screen.getByRole('button', { name: 'Save' }));
 
     await waitFor(() => expect(putMock).toHaveBeenCalledTimes(1));
-    const [path, init] = putMock.mock.calls[0] ?? [];
+    const [path] = putMock.mock.calls[0] ?? [];
     expect(path).toBe('/api/v1/merchant/settings');
-    const body = (init as unknown as { body: { settings: Array<{ key: string; value: string }> } })
-      .body;
-    expect(body.settings).toEqual([
-      { key: 'instagram', value: JSON.stringify('https://instagram.com/noor') },
-    ]);
+    expect(savedSettings()).toEqual({
+      gift_wrap: JSON.stringify('https://instagram.com/noor'),
+    });
     expect(await screen.findByText('Changes saved.')).toBeInTheDocument();
   });
 
@@ -189,5 +216,178 @@ describe('merchant settings — custom field keys (W4-6)', () => {
 
     expect(await screen.findByText('Digital delivery')).toBeVisible();
     expect(screen.getByText('Instant')).toBeVisible();
+  });
+});
+
+describe('merchant settings — support accounts & contact channels (W6-8)', () => {
+  it('saves the account list and mirrors account 1 into the legacy support_telegram key', async () => {
+    mockRoutes['/api/v1/merchant/settings'] = [
+      setting('support_telegram_accounts', [
+        { label: 'Sales', username: 'sales_support' },
+        { label: null, username: 'delivery_help' },
+      ]),
+      setting('support_phone', '+989121234567'),
+      setting('support_email', 'support@noor.example'),
+      setting('telegram_channel', 'noor_channel'),
+      setting('instagram', 'noor.gallery'),
+      setting('website', 'https://noor.example'),
+      setting('working_hours', 'Sat-Thu, 9:00-18:00'),
+      setting('shop_address', 'Tehran, Valiasr St.'),
+      setting('store_bio', 'Specialty coffee'),
+      setting('shipping_note', 'Same-day courier'),
+    ];
+    const user = userEvent.setup();
+    renderSettings();
+
+    const handles = await screen.findAllByLabelText('Telegram handle');
+    expect(handles).toHaveLength(2);
+    expect(pick(handles, 0)).toHaveValue('sales_support');
+    expect(pick(handles, 1)).toHaveValue('delivery_help');
+    const labels = screen.getAllByLabelText('Label (optional)');
+    expect(pick(labels, 0)).toHaveValue('Sales');
+    expect(screen.getByLabelText('Support phone')).toHaveValue('+989121234567');
+    expect(screen.getByLabelText('Shop Telegram channel')).toHaveValue('noor_channel');
+    expect(screen.getByLabelText('Instagram')).toHaveValue('noor.gallery');
+    expect(screen.getByLabelText('Website')).toHaveValue('https://noor.example');
+    expect(screen.getByLabelText('Working hours')).toHaveValue('Sat-Thu, 9:00-18:00');
+    expect(screen.getByPlaceholderText('e.g. 10 Valiasr St., Tehran')).toHaveValue(
+      'Tehran, Valiasr St.',
+    );
+
+    // Any edit enables Save; renaming account 1 also proves the label round-trip.
+    const firstLabel = pick(labels, 0);
+    await user.clear(firstLabel);
+    await user.type(firstLabel, 'Sales team');
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+
+    await waitFor(() => expect(putMock).toHaveBeenCalledTimes(1));
+    const saved = savedSettings();
+    expect(JSON.parse(saved['support_telegram_accounts'] ?? '')).toEqual([
+      { label: 'Sales team', username: 'sales_support' },
+      { label: null, username: 'delivery_help' },
+    ]);
+    expect(JSON.parse(saved['support_telegram'] ?? '')).toBe('sales_support');
+    expect(JSON.parse(saved['support_phone'] ?? '')).toBe('+989121234567');
+    expect(JSON.parse(saved['support_email'] ?? '')).toBe('support@noor.example');
+    expect(JSON.parse(saved['telegram_channel'] ?? '')).toBe('noor_channel');
+    expect(JSON.parse(saved['instagram'] ?? '')).toBe('noor.gallery');
+    expect(JSON.parse(saved['website'] ?? '')).toBe('https://noor.example');
+    expect(JSON.parse(saved['working_hours'] ?? '')).toBe('Sat-Thu, 9:00-18:00');
+    expect(JSON.parse(saved['shop_address'] ?? '')).toBe('Tehran, Valiasr St.');
+    // The two pre-existing free-text keys are still written the same way.
+    expect(JSON.parse(saved['store_bio'] ?? '')).toBe('Specialty coffee');
+    expect(JSON.parse(saved['shipping_note'] ?? '')).toBe('Same-day courier');
+    // No structured key may leak into the custom-field rows.
+    expect(Object.keys(saved)).not.toContain('gift_wrap');
+  });
+
+  it('falls back to the legacy handle when no account array is stored', async () => {
+    mockRoutes['/api/v1/merchant/settings'] = [setting('support_telegram', '@legacy_shop')];
+    const user = userEvent.setup();
+    renderSettings();
+
+    const handles = await screen.findAllByLabelText('Telegram handle');
+    expect(handles).toHaveLength(1);
+    expect(pick(handles, 0)).toHaveValue('@legacy_shop');
+
+    // Any edit enables Save; the handle itself stays as loaded.
+    await user.type(screen.getByLabelText('Working hours'), '9:00-18:00');
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+
+    await waitFor(() => expect(putMock).toHaveBeenCalledTimes(1));
+    const saved = savedSettings();
+    expect(JSON.parse(saved['support_telegram_accounts'] ?? '')).toEqual([
+      { label: null, username: 'legacy_shop' },
+    ]);
+    expect(JSON.parse(saved['support_telegram'] ?? '')).toBe('legacy_shop');
+  });
+
+  it('adds rows up to five, then disables the button and shows the cap hint', async () => {
+    const user = userEvent.setup();
+    renderSettings();
+
+    expect(await screen.findAllByLabelText('Telegram handle')).toHaveLength(1);
+    const add = screen.getByRole('button', { name: 'Add support account' });
+    for (let index = 0; index < 4; index += 1) {
+      await user.click(add);
+    }
+
+    expect(screen.getAllByLabelText('Telegram handle')).toHaveLength(5);
+    expect(add).toBeDisabled();
+    expect(screen.getByText('You can add up to 5 support accounts.')).toBeVisible();
+  });
+
+  it('removes a support account row', async () => {
+    mockRoutes['/api/v1/merchant/settings'] = [
+      setting('support_telegram_accounts', [
+        { label: 'Sales', username: 'sales_support' },
+        { label: 'Delivery', username: 'delivery_help' },
+      ]),
+    ];
+    const user = userEvent.setup();
+    renderSettings();
+
+    expect(await screen.findAllByLabelText('Telegram handle')).toHaveLength(2);
+    await user.click(screen.getByRole('button', { name: 'Remove support account 1' }));
+    expect(screen.getAllByLabelText('Telegram handle')).toHaveLength(1);
+
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+
+    await waitFor(() => expect(putMock).toHaveBeenCalledTimes(1));
+    const saved = savedSettings();
+    expect(JSON.parse(saved['support_telegram_accounts'] ?? '')).toEqual([
+      { label: 'Delivery', username: 'delivery_help' },
+    ]);
+    expect(JSON.parse(saved['support_telegram'] ?? '')).toBe('delivery_help');
+  });
+
+  it('refuses an invalid handle, phone, email and non-https website before the PUT', async () => {
+    const user = userEvent.setup();
+    renderSettings();
+
+    const handle = pick(await screen.findAllByLabelText('Telegram handle'), 0);
+    await user.type(handle, 'ab');
+    await user.type(screen.getByLabelText('Support phone'), 'abc');
+    await user.type(screen.getByLabelText('Support email'), 'nope');
+    await user.type(screen.getByLabelText('Website'), 'http://example.com');
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+
+    expect(
+      (await screen.findAllByText('Enter a valid Telegram handle (e.g. @my_support).'))[0],
+    ).toBeVisible();
+    expect(screen.getByLabelText('Telegram handle')).toHaveAttribute('aria-invalid', 'true');
+    expect(screen.getByText('Enter a valid phone number.')).toBeVisible();
+    expect(screen.getByText('Enter a valid email address.')).toBeVisible();
+    expect(screen.getByText('Website must start with https://.')).toBeVisible();
+    expect(putMock).not.toHaveBeenCalled();
+  });
+
+  it('keeps the structured keys out of the custom-fields accordion', async () => {
+    mockRoutes['/api/v1/merchant/settings'] = [
+      setting('support_phone', '+989121234567'),
+      setting('website', 'https://noor.example'),
+      setting('store_bio', 'Specialty coffee'),
+      setting('gift_wrap', 'yes'),
+    ];
+    const user = userEvent.setup();
+    renderSettings();
+
+    expect(await screen.findByLabelText('Support phone')).toHaveValue('+989121234567');
+    await user.click(screen.getByRole('button', { name: 'Advanced custom settings' }));
+
+    const keyInputs = screen.getAllByLabelText('Field name');
+    expect(keyInputs).toHaveLength(1);
+    expect(keyInputs[0]).toHaveValue('gift_wrap');
+  });
+
+  it('refuses a structured key typed into the custom-fields accordion', async () => {
+    const user = userEvent.setup();
+    renderSettings();
+
+    await addCustomRow(user, 'Website ', 'https://noor.example');
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+
+    expect(await screen.findByText('Field names must be unique.')).toBeVisible();
+    expect(putMock).not.toHaveBeenCalled();
   });
 });

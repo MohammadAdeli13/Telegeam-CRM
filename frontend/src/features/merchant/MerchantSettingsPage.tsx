@@ -7,7 +7,14 @@ import { buildOpenInTelegramUrl } from '@/app/tma-entry';
 import { useAuth } from '@/features/auth/auth-context';
 import { apiClient, problemMessage } from '@/shared/api/client';
 import { uploadDefaultProductImage, uploadShopLogo } from '@/shared/api/uploads';
-import { formatMoney, toLatinDigits, toNumber } from '@/shared/lib/format';
+import {
+  formatMoney,
+  isValidOptionalPhone,
+  isValidOptionalTelegramUsername,
+  normalizeTelegramUsername,
+  toLatinDigits,
+  toNumber,
+} from '@/shared/lib/format';
 import { normalizeLanguage } from '@/shared/lib/i18n';
 import { copyTextToClipboard, openTelegramLink, triggerHaptic } from '@/shared/lib/telegram';
 import { Badge } from '@/shared/ui/badge';
@@ -37,11 +44,69 @@ interface CustomSettingRow {
   value: string;
 }
 
+/** W6-8 — one Telegram support account; `label` is optional merchant copy. */
+interface SupportAccountRow {
+  id: string;
+  label: string;
+  username: string;
+}
+
+/** W6-8 — the structured contact-channels block of `ShopSetting` keys. */
+interface ContactChannels {
+  phone: string;
+  email: string;
+  channel: string;
+  instagram: string;
+  website: string;
+  hours: string;
+  address: string;
+}
+
 /** Inline form feedback: one banner component for every section (DESIGN_SPEC §6.7). */
 type Msg = { ok: boolean; text: string };
 type ShopSection = 'profile' | 'checkout';
 
-const KNOWN_KEYS = new Set(['support_telegram', 'store_bio', 'shipping_note']);
+/**
+ * W6-8 — every structured key the shop-info section renders itself. A row with one
+ * of these names would be stored twice (once structured, once as a custom field)
+ * and the storefront projection only reads the structured copy.
+ */
+const KNOWN_KEYS = new Set([
+  'support_telegram',
+  'support_telegram_accounts',
+  'support_phone',
+  'support_email',
+  'telegram_channel',
+  'instagram',
+  'website',
+  'working_hours',
+  'shop_address',
+  'store_bio',
+  'shipping_note',
+]);
+
+/** W6-8 caps, mirrored from the `ShopSetting` contract. */
+const SUPPORT_ACCOUNT_LIMIT = 5;
+const SUPPORT_ACCOUNT_LABEL_MAX = 40;
+const SUPPORT_PHONE_MAX = 32;
+const SUPPORT_EMAIL_MAX = 254;
+const SUPPORT_HANDLE_MAX = 64;
+const SUPPORT_WEBSITE_MAX = 300;
+const SUPPORT_HOURS_MAX = 200;
+const SUPPORT_ADDRESS_MAX = 300;
+const SUPPORT_EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
+const SUPPORT_WEBSITE_PATTERN = /^https:\/\/[^\s.]+\.[^\s]+$/;
+
+const EMPTY_CONTACT: ContactChannels = {
+  phone: '',
+  email: '',
+  channel: '',
+  instagram: '',
+  website: '',
+  hours: '',
+  address: '',
+};
+
 const ALLOWED_IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/webp', 'image/gif'];
 const IMAGE_ACCEPT = ALLOWED_IMAGE_TYPES.join(',');
 const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
@@ -63,6 +128,85 @@ function isPublishableSettingKey(key: string): boolean {
     return false;
   }
   return !key.split(/[._-]/).some((segment) => RESERVED_SEGMENT.test(segment));
+}
+
+/**
+ * W6-8 — `support_telegram_accounts` is a JSON array inside a setting value, so it is
+ * parsed defensively: a hand-written or legacy value can never break this page.
+ */
+function toSupportAccountRow(value: unknown, index: number): SupportAccountRow | null {
+  if (typeof value !== 'object' || value === null) {
+    return null;
+  }
+  const record = value as Record<string, unknown>;
+  const username = typeof record.username === 'string' ? record.username : '';
+  if (!username.trim()) {
+    return null;
+  }
+  const label = typeof record.label === 'string' ? record.label : '';
+  return {
+    id: `acct-${index}-${username}`,
+    label: label.slice(0, SUPPORT_ACCOUNT_LABEL_MAX),
+    username,
+  };
+}
+
+/**
+ * W6-8 — reads the account list, falling back to the legacy `support_telegram` handle
+ * as a single unlabelled row (the same fallback the storefront projection applies).
+ * One empty row is always present so the handle field is never hidden from the merchant.
+ */
+function parseSupportAccounts(rawValue: string, legacyHandle: string): SupportAccountRow[] {
+  const rows: SupportAccountRow[] = [];
+  try {
+    const parsed: unknown = JSON.parse(rawValue);
+    if (Array.isArray(parsed)) {
+      for (const entry of parsed.slice(0, SUPPORT_ACCOUNT_LIMIT)) {
+        const row = toSupportAccountRow(entry, rows.length);
+        if (row) {
+          rows.push(row);
+        }
+      }
+    }
+  } catch {
+    // Malformed JSON behaves like an empty list; the legacy key still applies.
+  }
+  if (rows.length === 0 && legacyHandle.trim()) {
+    rows.push({ id: 'acct-legacy', label: '', username: legacyHandle.trim() });
+  }
+  return rows.length > 0 ? rows : [{ id: 'acct-empty', label: '', username: '' }];
+}
+
+function createSupportAccountRow(): SupportAccountRow {
+  return { id: `acct-${Date.now()}-${Math.random().toString(36).slice(2)}`, label: '', username: '' };
+}
+
+/** An account needs a handle; a row that carries a label but no handle is an error. */
+function isSupportHandleValid(row: SupportAccountRow): boolean {
+  const username = normalizeTelegramUsername(row.username);
+  if (!username) {
+    return !row.label.trim();
+  }
+  return isValidOptionalTelegramUsername(username);
+}
+
+function isSupportEmailValid(value: string): boolean {
+  const email = value.trim();
+  return !email || SUPPORT_EMAIL_PATTERN.test(email);
+}
+
+function isSupportWebsiteValid(value: string): boolean {
+  const website = value.trim();
+  return !website || SUPPORT_WEBSITE_PATTERN.test(website);
+}
+
+/** Stored as a bare handle: accepts `@handle`, `instagram.com/handle` and the full URL. */
+function normalizeInstagramHandle(raw: string): string {
+  return raw
+    .trim()
+    .replace(/^https?:\/\/(?:www\.)?instagram\.com\//i, '')
+    .replace(/^@+/, '')
+    .replace(/\/+$/, '');
 }
 
 function Feedback({ msg }: { msg: Msg | null }) {
@@ -276,12 +420,14 @@ export function MerchantSettingsPage() {
   const [shippingMsg, setShippingMsg] = useState<Msg | null>(null);
 
   // Shop info key/value editor
-  const [supportTelegram, setSupportTelegram] = useState('');
+  const [supportAccounts, setSupportAccounts] = useState<SupportAccountRow[]>([]);
+  const [contact, setContact] = useState<ContactChannels>(EMPTY_CONTACT);
   const [storeBio, setStoreBio] = useState('');
   const [shippingNote, setShippingNote] = useState('');
   const [customRows, setCustomRows] = useState<CustomSettingRow[]>([]);
   const [advancedOpen, setAdvancedOpen] = useState(false);
   const [detailsDirty, setDetailsDirty] = useState(false);
+  const [detailsChecked, setDetailsChecked] = useState(false);
   const [detailsMsg, setDetailsMsg] = useState<Msg | null>(null);
 
   // Currency sheet + link feedback
@@ -350,7 +496,19 @@ export function MerchantSettingsPage() {
       const map = new Map(settings.map((item) => [item.key, item.value]));
       const read = (key: string) =>
         map.has(key) ? parseSettingDisplayValue(map.get(key) ?? '') : '';
-      setSupportTelegram(read('support_telegram'));
+      const legacyHandle = read('support_telegram');
+      setSupportAccounts(
+        parseSupportAccounts(read('support_telegram_accounts'), legacyHandle),
+      );
+      setContact({
+        phone: read('support_phone'),
+        email: read('support_email'),
+        channel: read('telegram_channel'),
+        instagram: read('instagram'),
+        website: read('website'),
+        hours: read('working_hours'),
+        address: read('shop_address'),
+      });
       setStoreBio(read('store_bio'));
       setShippingNote(read('shipping_note'));
       setCustomRows(
@@ -363,6 +521,7 @@ export function MerchantSettingsPage() {
           })),
       );
       setDetailsDirty(false);
+      setDetailsChecked(false);
       setDetailsMsg(null);
     },
     [tenantKey],
@@ -576,6 +735,32 @@ export function MerchantSettingsPage() {
   const handleDetailsSubmit = (event: FormEvent) => {
     event.preventDefault();
     setDetailsMsg(null);
+    setDetailsChecked(true);
+
+    // W6-8 — the account list is the source of truth; a row that only carries a label
+    // (no handle) is an error, a completely empty row is ignored rather than saved.
+    const accounts = supportAccounts
+      .filter((row) => normalizeTelegramUsername(row.username) !== '' || row.label.trim() !== '')
+      .map((row) => ({
+        label: row.label.trim().slice(0, SUPPORT_ACCOUNT_LABEL_MAX),
+        username: normalizeTelegramUsername(row.username),
+      }));
+    if (accounts.some((account) => !account.username || !isValidOptionalTelegramUsername(account.username))) {
+      setDetailsMsg({ ok: false, text: t('merchant.settings.validationSupportUsername') });
+      return;
+    }
+    if (!isValidOptionalPhone(contact.phone)) {
+      setDetailsMsg({ ok: false, text: t('merchant.settings.validationSupportPhone') });
+      return;
+    }
+    if (!isSupportEmailValid(contact.email)) {
+      setDetailsMsg({ ok: false, text: t('merchant.settings.validationSupportEmail') });
+      return;
+    }
+    if (!isSupportWebsiteValid(contact.website)) {
+      setDetailsMsg({ ok: false, text: t('merchant.settings.validationSupportWebsite') });
+      return;
+    }
 
     const seen = new Set<string>();
     const payload: ShopSettingDto[] = [];
@@ -584,15 +769,36 @@ export function MerchantSettingsPage() {
       payload.push({ key, value: serializeSettingValue(value, { preserveStructuredJson: preserve }) });
     };
 
-    if (supportTelegram.trim()) {
-      push('support_telegram', supportTelegram, false);
+    if (accounts.length > 0) {
+      // The array is the structured value; the legacy key always mirrors account 1 so
+      // clients that predate W6-8 keep resolving the shop's main support handle.
+      const first = accounts[0];
+      push(
+        'support_telegram_accounts',
+        JSON.stringify(accounts.map((account) => ({ label: account.label || null, username: account.username }))),
+        true,
+      );
+      if (first) {
+        push('support_telegram', first.username, false);
+      }
     }
-    if (storeBio.trim()) {
-      push('store_bio', storeBio, false);
-    }
-    if (shippingNote.trim()) {
-      push('shipping_note', shippingNote, false);
-    }
+
+    const pushText = (key: string, value: string) => {
+      const trimmed = value.trim();
+      if (trimmed) {
+        push(key, trimmed, false);
+      }
+    };
+
+    pushText('support_phone', contact.phone);
+    pushText('support_email', contact.email);
+    pushText('telegram_channel', normalizeTelegramUsername(contact.channel));
+    pushText('instagram', normalizeInstagramHandle(contact.instagram));
+    pushText('website', contact.website);
+    pushText('working_hours', contact.hours);
+    pushText('shop_address', contact.address);
+    pushText('store_bio', storeBio);
+    pushText('shipping_note', shippingNote);
 
     for (const row of customRows) {
       const key = normalizeSettingKey(row.key);
@@ -604,7 +810,9 @@ export function MerchantSettingsPage() {
         setDetailsMsg({ ok: false, text: t('merchant.settings.invalidKey') });
         return;
       }
-      if (seen.has(key)) {
+      // A structured key belongs to its own block above; saving it as a custom field too
+      // would write the same name twice and the storefront only reads the structured copy.
+      if (KNOWN_KEYS.has(key) || seen.has(key)) {
         setDetailsMsg({ ok: false, text: t('merchant.settings.duplicateKey') });
         return;
       }
@@ -628,6 +836,20 @@ export function MerchantSettingsPage() {
   ) : null;
   const shippingMethods = shippingQuery.data ?? [];
   const brandingBusy = brandingMutation.isPending;
+  // One computed message per validated field: inline error, `aria-invalid` and
+  // `aria-describedby` all read the same value, so they can never disagree.
+  const phoneError =
+    detailsChecked && !isValidOptionalPhone(contact.phone)
+      ? t('merchant.settings.validationSupportPhone')
+      : null;
+  const emailError =
+    detailsChecked && !isSupportEmailValid(contact.email)
+      ? t('merchant.settings.validationSupportEmail')
+      : null;
+  const websiteError =
+    detailsChecked && !isSupportWebsiteValid(contact.website)
+      ? t('merchant.settings.validationSupportWebsite')
+      : null;
 
   return (
     <div className="mx-auto max-w-3xl space-y-4">
@@ -1041,23 +1263,266 @@ export function MerchantSettingsPage() {
           <ErrorState onRetry={() => void settingsQuery.refetch()} />
         ) : (
           <form onSubmit={handleDetailsSubmit} noValidate className="space-y-4">
-            <Field
-              id="setting-support-tg"
-              label={t('merchant.settings.supportTelegramLabel')}
-              error={detailsMsg && !detailsMsg.ok ? detailsMsg.text : null}
+            {/* W6-8 — up to 5 support accounts; account 1 also mirrors to the legacy
+                `support_telegram` key on save so older clients keep working. */}
+            <div
+              role="group"
+              aria-labelledby="settings-support-accounts-title"
+              className="space-y-3 rounded-control border border-border bg-background p-3"
             >
-              <Input
-                id="setting-support-tg"
-                dir="ltr"
-                value={supportTelegram}
-                aria-invalid={detailsMsg ? !detailsMsg.ok : undefined}
-                aria-describedby={detailsMsg && !detailsMsg.ok ? 'setting-support-tg-error' : undefined}
-                onChange={(event) => {
-                  setSupportTelegram(event.target.value);
-                  setDetailsDirty(true);
-                }}
-              />
-            </Field>
+              <div>
+                <h3 id="settings-support-accounts-title" className="text-label text-foreground">
+                  {t('merchant.settings.supportAccountsTitle')}
+                </h3>
+                <p className="mt-1 text-caption text-muted-foreground">
+                  {t('merchant.settings.supportAccountsDesc')}
+                </p>
+              </div>
+
+              <div className="space-y-2.5">
+                {supportAccounts.map((row, index) => {
+                  const handleError = detailsChecked && !isSupportHandleValid(row);
+                  return (
+                    <div
+                      key={row.id}
+                      className="grid grid-cols-1 gap-2 rounded-badge border border-border bg-card p-3 sm:grid-cols-[1fr_1.4fr_auto] sm:items-end"
+                    >
+                      <Field
+                        id={`acct-label-${row.id}`}
+                        label={t('merchant.settings.supportAccountLabel')}
+                      >
+                        <Input
+                          id={`acct-label-${row.id}`}
+                          value={row.label}
+                          maxLength={SUPPORT_ACCOUNT_LABEL_MAX}
+                          placeholder={t('merchant.settings.supportAccountLabelPlaceholder')}
+                          onChange={(event) => {
+                            const nextLabel = event.target.value;
+                            setSupportAccounts((prev) =>
+                              prev.map((item) =>
+                                item.id === row.id ? { ...item, label: nextLabel } : item,
+                              ),
+                            );
+                            setDetailsDirty(true);
+                          }}
+                        />
+                      </Field>
+
+                      <Field
+                        id={`acct-user-${row.id}`}
+                        label={t('merchant.settings.supportAccountUsername')}
+                        error={
+                          handleError ? t('merchant.settings.validationSupportUsername') : null
+                        }
+                      >
+                        <Input
+                          id={`acct-user-${row.id}`}
+                          dir="ltr"
+                          maxLength={SUPPORT_HANDLE_MAX}
+                          value={row.username}
+                          placeholder={t('merchant.settings.supportAccountUsernamePlaceholder')}
+                          aria-invalid={handleError || undefined}
+                          aria-describedby={handleError ? `acct-user-${row.id}-error` : undefined}
+                          onChange={(event) => {
+                            const nextUsername = event.target.value;
+                            setSupportAccounts((prev) =>
+                              prev.map((item) =>
+                                item.id === row.id ? { ...item, username: nextUsername } : item,
+                              ),
+                            );
+                            setDetailsDirty(true);
+                          }}
+                        />
+                      </Field>
+
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="icon"
+                        aria-label={`${t('merchant.settings.removeSupportAccount')} ${index + 1}`}
+                        onClick={() => {
+                          setSupportAccounts((prev) => prev.filter((item) => item.id !== row.id));
+                          setDetailsDirty(true);
+                        }}
+                        className="text-destructive-soft-foreground"
+                      >
+                        <Trash2 className="size-4" aria-hidden="true" />
+                      </Button>
+                    </div>
+                  );
+                })}
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  disabled={supportAccounts.length >= SUPPORT_ACCOUNT_LIMIT}
+                  onClick={() => {
+                    setSupportAccounts((prev) =>
+                      prev.length >= SUPPORT_ACCOUNT_LIMIT
+                        ? prev
+                        : [...prev, createSupportAccountRow()],
+                    );
+                    setDetailsDirty(true);
+                  }}
+                >
+                  {t('merchant.settings.addSupportAccount')}
+                </Button>
+                {supportAccounts.length >= SUPPORT_ACCOUNT_LIMIT ? (
+                  <p className="text-caption text-muted-foreground">
+                    {t('merchant.settings.supportAccountsMax')}
+                  </p>
+                ) : null}
+              </div>
+            </div>
+
+            {/* W6-8 — structured contact channels (rendered by the storefront About page). */}
+            <div
+              role="group"
+              aria-labelledby="settings-support-contact-title"
+              className="space-y-3 rounded-control border border-border bg-background p-3"
+            >
+              <div>
+                <h3 id="settings-support-contact-title" className="text-label text-foreground">
+                  {t('merchant.settings.supportContactTitle')}
+                </h3>
+                <p className="mt-1 text-caption text-muted-foreground">
+                  {t('merchant.settings.supportContactDesc')}
+                </p>
+              </div>
+
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <Field
+                  id="setting-support-phone"
+                  label={t('merchant.settings.supportPhoneLabel')}
+                  error={phoneError}
+                >
+                  <Input
+                    id="setting-support-phone"
+                    dir="ltr"
+                    type="tel"
+                    inputMode="tel"
+                    maxLength={SUPPORT_PHONE_MAX}
+                    value={contact.phone}
+                    placeholder={t('merchant.settings.supportPhonePlaceholder')}
+                    aria-invalid={phoneError ? true : undefined}
+                    aria-describedby={phoneError ? 'setting-support-phone-error' : undefined}
+                    onChange={(event) => {
+                      setContact((prev) => ({ ...prev, phone: event.target.value }));
+                      setDetailsDirty(true);
+                    }}
+                  />
+                </Field>
+
+                <Field
+                  id="setting-support-email"
+                  label={t('merchant.settings.supportEmailLabel')}
+                  error={emailError}
+                >
+                  <Input
+                    id="setting-support-email"
+                    dir="ltr"
+                    type="email"
+                    inputMode="email"
+                    autoComplete="off"
+                    maxLength={SUPPORT_EMAIL_MAX}
+                    value={contact.email}
+                    placeholder={t('merchant.settings.supportEmailPlaceholder')}
+                    aria-invalid={emailError ? true : undefined}
+                    aria-describedby={emailError ? 'setting-support-email-error' : undefined}
+                    onChange={(event) => {
+                      setContact((prev) => ({ ...prev, email: event.target.value }));
+                      setDetailsDirty(true);
+                    }}
+                  />
+                </Field>
+
+                <Field
+                  id="setting-telegram-channel"
+                  label={t('merchant.settings.telegramChannelLabel')}
+                >
+                  <Input
+                    id="setting-telegram-channel"
+                    dir="ltr"
+                    maxLength={SUPPORT_HANDLE_MAX}
+                    value={contact.channel}
+                    placeholder={t('merchant.settings.telegramChannelPlaceholder')}
+                    onChange={(event) => {
+                      setContact((prev) => ({ ...prev, channel: event.target.value }));
+                      setDetailsDirty(true);
+                    }}
+                  />
+                </Field>
+
+                <Field id="setting-instagram" label={t('merchant.settings.instagramLabel')}>
+                  <Input
+                    id="setting-instagram"
+                    dir="ltr"
+                    maxLength={SUPPORT_HANDLE_MAX}
+                    value={contact.instagram}
+                    placeholder={t('merchant.settings.instagramPlaceholder')}
+                    onChange={(event) => {
+                      setContact((prev) => ({ ...prev, instagram: event.target.value }));
+                      setDetailsDirty(true);
+                    }}
+                  />
+                </Field>
+
+                <Field
+                  id="setting-website"
+                  label={t('merchant.settings.websiteLabel')}
+                  error={websiteError}
+                >
+                  <Input
+                    id="setting-website"
+                    dir="ltr"
+                    type="url"
+                    inputMode="url"
+                    autoComplete="off"
+                    maxLength={SUPPORT_WEBSITE_MAX}
+                    value={contact.website}
+                    placeholder={t('merchant.settings.websitePlaceholder')}
+                    aria-invalid={websiteError ? true : undefined}
+                    aria-describedby={websiteError ? 'setting-website-error' : undefined}
+                    onChange={(event) => {
+                      setContact((prev) => ({ ...prev, website: event.target.value }));
+                      setDetailsDirty(true);
+                    }}
+                  />
+                </Field>
+
+                <Field
+                  id="setting-working-hours"
+                  label={t('merchant.settings.workingHoursLabel')}
+                >
+                  <Input
+                    id="setting-working-hours"
+                    maxLength={SUPPORT_HOURS_MAX}
+                    value={contact.hours}
+                    placeholder={t('merchant.settings.workingHoursPlaceholder')}
+                    onChange={(event) => {
+                      setContact((prev) => ({ ...prev, hours: event.target.value }));
+                      setDetailsDirty(true);
+                    }}
+                  />
+                </Field>
+
+                <Field id="setting-shop-address" label={t('merchant.settings.shopAddressLabel')}>
+                  <Input
+                    id="setting-shop-address"
+                    maxLength={SUPPORT_ADDRESS_MAX}
+                    value={contact.address}
+                    placeholder={t('merchant.settings.shopAddressPlaceholder')}
+                    onChange={(event) => {
+                      setContact((prev) => ({ ...prev, address: event.target.value }));
+                      setDetailsDirty(true);
+                    }}
+                  />
+                </Field>
+              </div>
+            </div>
 
             <Field id="setting-store-bio" label={t('merchant.settings.storeBioLabel')}>
               <Textarea
@@ -1184,7 +1649,7 @@ export function MerchantSettingsPage() {
               ) : null}
             </div>
 
-            {detailsMsg?.ok ? <Feedback msg={detailsMsg} /> : null}
+            {detailsMsg ? <Feedback msg={detailsMsg} /> : null}
 
             <FormActions
               dirty={detailsDirty}

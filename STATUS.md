@@ -3065,3 +3065,81 @@ username-case test, `L1`/`L2` fixed (stale `tel:` comment, `fa.json` newline), `
 chain and the 5-fixture audit matrix were re-run after those edits (781 tests; ALL-PASS 20:25–20:27Z). Round 2
 (closure): **B1–L3 all CLOSED, 0 new blocking findings → APPROVE.** Residual: the live Android client and any visual
 claim remain unverified here (`visual_review: skipped`), so neither is asserted.
+
+## 2026-12-05T00:05Z — `default` — Wave 6: live-Telegram usability (8 items) — branch `fix/wave6-live-usability`
+
+**Base** `main` @ `1a6a057` (PR #31 merged), clean tree. **No merge, no deploy.** Contract:
+`docs/requests/wave6-live-telegram-fixes.md` (W6-1 … W6-8). **No migration** — `Customer.TelegramUsername`,
+the order columns and the `ShopSetting` key/value table already existed.
+Budget going in: entry 112,469 / 128,000 B · total JS 284,325 / 291,840 B · **CSS 8,525 / 8,704 B (179 B)**.
+
+| # | Item | Result |
+|---|---|---|
+| W6-1 | copy-ID button fell below the «آیدی تلگرام» value and hung to the wrong edge | done — value (`dir="ltr"` + `[unicode-bidi:isolate]` + `truncate`) and the icon button are one `inline-flex items-center gap-1.5` row inside the start-aligned label column; tests pin the shared parent, `shrink-0`, and the numeric-id shape |
+| W6-2 | extra divider + blank strip under the last list row | done — root cause measured in the built CSS: Tailwind v4 `divide-y` is `:not(:last-child)`, so the line came from the pagination footer's unconditional `border-t`; customers footer now renders only when `total > pageSize`, orders and products became standalone cards in `space-y-2.5`/`space-y-3` with no wrapper card and no footer on a single page |
+| W6-3 | «چت مستقیم» never refreshed the handle; users who started the bot after the order kept a numeric id only | done — `POST /api/v1/merchant/customers/{id}/refresh-telegram` (`ITelegramChatLookup` → `HttpTelegramChatLookup`, 2.5 s typed client registered `.RemoveAllLoggers()`, 5-min in-process cooldown per tenant+customer, 200 + `synced:false` on timeout/chat-not-found/unconfigured token, 404 cross-tenant, `CustomerTelegramRefreshDto`); FE: numeric-id tap → spinner → POST → cache merge → `openTelegramLink`, still-null → existing `tg://user?id` anchor; cached handle → 5-min client cooldown and a **synchronous** `openTelegramLink` (covered by a test whose POST never resolves); token-leak guard test captures an `ILoggerProvider` and asserts neither token nor URI appears on the success path |
+| W6-4 | shipping switch hint said «یا تحویل حضوری» / "in-person pickup" | done — fa/en now «برای محصولات دیجیتال یا خدماتی که نیاز به ارسال فیزیکی و آدرس ندارند روشن کنید» / "Turn on for digital products or services that don't require a shipping address."; the W5-1 sheet test updated |
+| W6-5 | orders list: welded rows, BiDi-broken name/date, two-line status labels, repeated headings | done — standalone card: `#number` (isolated) + bold total on one row, name in `<bdi>` + `whitespace-nowrap` date on the next, two compact single-line badges (processing + payment) below, no per-card headings; bank-match card is a two-column grid with short labels («مبلغ واریز» / «شماره سفارش» / «زمان ارسال فیش»); payment labels shortened («فیش در انتظار بررسی», «در انتظار فیش» / "Receipt under review", "Awaiting receipt") |
+| W6-6 | no search in orders; payment filter was client-side over one page | done — `GET /merchant/orders` takes `q` (order number with/without `#`, Persian/Arabic digits normalised to ASCII, name, telegramUsername, phone, tracking code; case-insensitive contains) **and** `paymentStatus` (unknown → `400 invalid_payment_status_filter`), composed with `status`/`customerId` under the tenant; FE debounced (~300 ms) search box with `×` clear, filters and `q` in one server-side query key, no client-side row filtering |
+| W6-7 | products list: reversed price («VPN · تومان ۵۰۰,۰۰۰»), six unlabelled icon buttons | done — price and category are separate isolated runs (see the bidi correction below), 56×56 `size-14` neutral `bg-muted` thumbnail, prominent title/price, compact category+stock+active badges, and one non-wrapping action row at 375 px: «ویرایش» / «موجودی» / «اشتراک» + `⋯` menu (مدیریت تصاویر، کپی لینک محصول، حذف محصول destructively separated) |
+| W6-8 | support = one `support_telegram` handle; contact channels only as raw custom fields | done (no migration, backward compatible) — `support_telegram_accounts` JSON array (≤5, optional label) with row 1 mirrored into the legacy `support_telegram`; `support_phone`, `support_email`, `telegram_channel`, `instagram`, `website` (https only), `working_hours`, `shop_address`; `StorefrontShopDto` + projection expose them (structured keys excluded from `customFields`, legacy `supportTelegram` fallback preserved, validator rejects >5/invalid/ non-https); settings page gains the dynamic accounts list + labelled channel fields (custom-fields accordion kept, `KNOWN_KEYS` extended); `/s/:slug/about` renders every account as its own «گفتوگو در تلگرام» button with its role label plus clickable tel:/mailto:/channel/instagram/website rows and hours/address |
+
+**Gates on the delivered tree (real output; `/tmp/w6-*.log`, `/tmp/review-gates.txt`).**
+```
+dotnet build -c Release                Build succeeded · 0 Warning(s) · 0 Error(s)
+dotnet format --verify-no-changes      exit 0
+dotnet test (TEST_POSTGRES_CONNECTION_STRING=:55432)   Unit 280 passed/0 failed/0 skipped
+                                                       Integration 119 passed/0 failed/0 skipped
+openapi regen ×2                       contracts/openapi.json sha256 identical (f0c081da…); pnpm gen:api applied (+75 lines)
+pnpm typecheck / lint / tokens:check    exit 0 / exit 0 / 0 error(s), 0 warning(s)
+pnpm test                              68 files · 812 tests passed
+pnpm build && pnpm bundle:check        entry 113,859 ≤ 128,000 (14,141 free) · total JS 289,342 ≤ 291,840
+                                       (2,498 free) · CSS 8,521 ≤ 8,704 (183 free)  → +1,390 / +5,017 / −4 B
+ui:audit  6 runs × fa/en × light/dark, --mock-tma --hostile-tg-theme → ALL-PASS
+          /merchant/customers (list) · /merchant/customers (expanded card) · /merchant/orders
+          /merchant/products · /merchant/settings · /s/noor-gallery/about
+e2e full stack (docker compose :8090)  [E2E] 1/7 … 7/7 ALL E2E CHECKS PASSED!
+```
+
+**Correction made by the orchestrator at Gate 3 (BiDi).** The products price was first implemented per the contract's
+`dir="ltr"` instruction; a DOM probe showed that an LTR base paints the fa currency unit to the **right** of the digits
+(`digitsX 279 / unitX 337`), i.e. the reader meets «تومان» first — exactly the reported defect — while `<bdi>` keeps the
+paragraph direction (`unitX 279 / digitsX 314`, number first). The price is now a `<bdi>`, the test pins "no `dir`
+attribute", and no other `formatMoney` call site carries `dir="ltr"`.
+
+**Deviations / notes.**
+- The `backend` profile does not have the `telegram-miniapp-ui` skill installed; it followed the repo's own contract
+  command and the existing `HttpTelegramChatLookup`/prepared-share `RemoveAllLoggers` precedent instead.
+- Two pre-existing backend tests were re-pointed because W6-8 moves `instagram` from a custom field to a structured
+  channel (behaviour unchanged, only the key classification moved).
+- Locale keys dropped by the redesign (`orders.paymentFilterScopeHint`) were removed from both locales; keys that became
+  unreferenced (`orders.processingStatusColumn`, `orders.paymentStatusColumn`, `merchant.catalog.imagesButton`,
+  `merchant.catalog.stockAdjustButton`, `merchant.settings.supportTelegramLabel/Placeholder`) are left in place — parity
+  holds at 658 keys per file.
+- `merchant.settings.shopSlugReadonly` was reworded to «شناسه یکتای فروشگاه» / "Shop identifier": it collided with the
+  new `shopAddressLabel` (two controls, one accessible name) and used a term banned by the fa copy audit.
+- One `dotnet test` run in this pass reported 119 integration failures: the connection string I typed carried a masked
+  password. Re-run with the real one → 119/119 passed, 0 skipped. No code change involved.
+
+**QA (`qasec`, one round).** Verdict **APPROVE** on the diff, with two MEDIUM findings that were fixed before shipping:
+(M1) `HttpTelegramChatLookup` swallowed `OperationCanceledException` only when the *caller's* token was not cancelled,
+so a client abort threw and — because the cooldown slot was already taken — that customer's «چت مستقیم» stayed
+unsynced for five minutes; the catch is now unconditional (`null`, as the interface promises), `CustomerService`
+releases the slot via the new `TelegramChatRefreshCooldown.Release` when its own token was cancelled, and two unit
+tests pin it (`…WhenTheCallerAborts_ReturnsNullInsteadOfThrowing`, `Release_ReturnsTheSlot_…`). (M2) the review packet
+carried no backend gate output; `/tmp/review-gates.txt` now contains the build/format/unit(280)/integration(119) block
+and the openapi sha256. LOW/INFO accepted without change: numeric `paymentStatus` values parse (enum `TryParse`),
+`mailto:` keeps merchant free text, and several locale keys are now unreferenced.
+
+**Closure (`qasec`, resumed session).** `M1 CLOSED` — the catch is unconditional and pinned by
+`GetChatUsernameAsync_WhenTheCallerAborts_ReturnsNullInsteadOfThrowing` (residual LOW: a cancellation inside
+`ReadFromJsonAsync` is uncaught, but the response is already buffered, so it is not reachable in practice).
+`M2 CLOSED` — `Release` + the release-on-cancel branch in `CustomerService` are pinned by
+`Release_ReturnsTheSlot_SoAnAbortedCallDoesNotBurnTheWindow`, and the backend gate block now sits in the review packet.
+**Final verdict: APPROVE.**
+
+**Re-run after the closure fix (evidence on the shipped tree).** `dotnet build` 0/0 · `dotnet format` exit 0 ·
+Unit **280**/280 · Integration **119**/119 (0 skipped) · OpenAPI sha256 unchanged · compose stack rebuilt on `:8090` and
+`[E2E] 1/7 … 7/7 ALL E2E CHECKS PASSED!` again (`/tmp/w6-e2e2.log`). The frontend bundle hash is unchanged
+(`index-CIekWw1n.js`, `index-DWz6aUgf.css`, gzip 113,859 / 289,342 / 8,521 B), so the earlier 6-run audit matrix still
+describes the shipped frontend.

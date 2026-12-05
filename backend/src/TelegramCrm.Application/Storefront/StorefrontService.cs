@@ -89,6 +89,14 @@ public sealed class StorefrontService
             _miniAppLinks.BuildShopLink(tenant.Slug),
             about.StoreBio,
             about.SupportTelegram,
+            about.SupportTelegramAccounts,
+            about.SupportPhone,
+            about.SupportEmail,
+            about.TelegramChannel,
+            about.Instagram,
+            about.Website,
+            about.WorkingHours,
+            about.ShopAddress,
             about.ShippingNote,
             about.CustomFields);
     }
