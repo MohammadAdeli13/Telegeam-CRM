@@ -404,7 +404,7 @@ export function StorefrontProductDetailPage() {
         {currentSlide ? (
           <div
             className={`mx-auto grid w-full max-w-[346px] items-stretch gap-1.5 ${
-              slides.length > 1 ? 'grid-cols-[minmax(0,1fr)_5rem]' : 'grid-cols-1'
+              slides.length > 1 ? 'grid-cols-[5rem_minmax(0,1fr)]' : 'grid-cols-1'
             }`}
           >
             {slides.length > 1 ? (

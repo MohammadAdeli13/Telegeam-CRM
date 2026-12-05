@@ -1102,6 +1102,47 @@ async function checkTelegramTheme(page, profile) {
  * height legitimately spans several lines, so its geometry is recorded without a
  * fail.
  */
+
+/**
+ * Wave 9 §3.5 — the PDP gallery geometry, asserted as one unit.
+ *
+ * A mirrored RTL grid can pass any single ratio test while the main square is
+ * squeezed into the thumbnail column: measure first, then demand all three
+ * properties together — the main square dominates (>= 2x the side column), it is
+ * square within 4 px, and the side column matches its height within 2 px.
+ */
+async function checkGalleryGeometry(page) {
+  const measured = await page.evaluate(() => {
+    const main = document.querySelector('[data-testid="product-gallery-track"]');
+    const side = document.querySelector('[data-testid="product-gallery-thumbnails"]');
+    if (!main || !side) return null;
+    const m = main.getBoundingClientRect();
+    const s = side.getBoundingClientRect();
+    return { mainWidth: m.width, mainHeight: m.height, sideWidth: s.width, sideHeight: s.height };
+  });
+  if (!measured) {
+    return { present: false, pass: true, detail: 'route has no gallery' };
+  }
+  const round = (value) => Math.round(value);
+  const problems = [];
+  if (!(measured.mainWidth >= measured.sideWidth * 2)) {
+    problems.push(`main ${round(measured.mainWidth)}px is not >= 2x side ${round(measured.sideWidth)}px`);
+  }
+  if (Math.abs(measured.mainWidth - measured.mainHeight) > 4) {
+    problems.push(`main is not square (${round(measured.mainWidth)}x${round(measured.mainHeight)})`);
+  }
+  if (Math.abs(measured.sideHeight - measured.mainHeight) > 2) {
+    problems.push(`side height ${round(measured.sideHeight)} != main height ${round(measured.mainHeight)}`);
+  }
+  const size = `main ${round(measured.mainWidth)}x${round(measured.mainHeight)}, side ${round(measured.sideWidth)}x${round(measured.sideHeight)}`;
+  return {
+    present: true,
+    pass: problems.length === 0,
+    detail: problems.length === 0 ? size : `${size} — ${problems.join('; ')}`,
+    measurements: measured,
+  };
+}
+
 async function checkProbe(page, selector) {
   const measured = await page.evaluate((probeSelector) => {
     const nodes = [...document.querySelectorAll(probeSelector)];
@@ -1389,6 +1430,11 @@ async function auditMode(browser, options, mode) {
 
     // Optional, route-specific gates. They are recorded outside the five-check
     // contract (the report always carries those five keys) and still fail the mode.
+    const gallery = await checkGalleryGeometry(page);
+    if (!gallery.pass) {
+      failures.push({ check: 'gallery-geometry', selector: '[data-testid="product-gallery-track"]', detail: gallery.detail });
+    }
+
     let themeCheck = null;
     if (options.tgTheme) {
       themeCheck = await checkTelegramTheme(page, options.tgTheme);
@@ -1417,7 +1463,7 @@ async function auditMode(browser, options, mode) {
       unmatchedApi.length === 0 &&
       (themeCheck?.pass ?? true) &&
       probes.every((probe) => probe.pass);
-    return { pass, checks, failures, precondition, unmatchedApi, readiness, themeCheck, probes };
+    return { pass, checks, failures, precondition, unmatchedApi, readiness, themeCheck, gallery, probes };
   } finally {
     await context.close();
   }

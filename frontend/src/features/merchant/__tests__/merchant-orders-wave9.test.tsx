@@ -156,15 +156,14 @@ describe('MerchantOrdersPage — Wave 9 toolbar', () => {
     expect(screen.queryByRole('group', { name: 'Payment status' })).toBeNull();
 
     const search = screen.getByRole('searchbox', { name: 'Search' });
-    const sort = screen.getByRole('button', { name: 'Sort' });
     const filters = screen.getByRole('button', { name: 'Filters' });
     const list = screen.getByRole('list');
 
-    expect(sort.parentElement?.parentElement).toBe(filters.parentElement);
-    expect(follows(search, sort)).toBe(true);
+    // QA L2 — the orders endpoint has no `sortBy`, so a one-option menu would be a
+    // dead control and is not rendered at all.
+    expect(screen.queryByRole('button', { name: 'Sort' })).toBeNull();
+    expect(follows(search, filters)).toBe(true);
     expect(follows(filters, list)).toBe(true);
-
-    // The orders endpoint has no `sortBy`, so the menu lists the one ordering it serves.
     expect(screen.getByText('3 items')).toBeInTheDocument();
   });
 
@@ -221,13 +220,14 @@ describe('MerchantOrdersPage — Wave 9 toolbar', () => {
 
     await user.click(screen.getByRole('button', { name: /Filters/ }));
     sheet = await screen.findByRole('dialog', { name: 'Filters' });
+    // QA L3 — «Clear» resets the draft; «Apply filters» is the only writer.
     await user.click(within(sheet).getByRole('button', { name: 'Clear' }));
-
     expect(
       within(within(sheet).getByRole('group', { name: 'Order status' })).getByRole('radio', {
         name: 'All',
       }),
     ).toHaveAttribute('aria-checked', 'true');
+    await user.click(within(sheet).getByRole('button', { name: 'Apply filters' }));
 
     // The unfiltered scope is cached (30 s staleTime); a fresh term proves the reset.
     await user.type(screen.getByRole('searchbox', { name: 'Search' }), '1042');

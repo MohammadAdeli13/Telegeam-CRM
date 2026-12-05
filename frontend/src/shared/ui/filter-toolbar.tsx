@@ -97,7 +97,9 @@ export function SortMenu({ options, value, onChange, className }: SortMenuProps)
       >
         <span className="max-w-32 truncate">{selected?.label ?? t('filters.sort')}</span>
         <ChevronDown
-          className={cn('size-4 shrink-0', open ? 'rotate-180' : 'rtl:rotate-180')}
+          // Closed = pointing down in every direction; only `open` flips it.
+          // (The old `rtl:rotate-180` made Persian show an upward chevron.)
+          className={cn('size-4 shrink-0', open && 'rotate-180')}
           strokeWidth={1.75}
           aria-hidden="true"
         />
@@ -160,7 +162,11 @@ export function FilterToolbar({
 
   return (
     <div className="flex min-w-0 items-center gap-2">
-      <SortMenu options={sortOptions} value={sortValue} onChange={onSortChange} />
+      {/* QA L2 — one option means no choice; the endpoint has no sort key, so the
+          trigger is omitted instead of opening a menu that cannot change anything. */}
+      {sortOptions.length > 1 ? (
+        <SortMenu options={sortOptions} value={sortValue} onChange={onSortChange} />
+      ) : null}
       <Button
         type="button"
         variant="outline"

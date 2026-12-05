@@ -903,10 +903,8 @@ export function MerchantProductsPage() {
             open={filterDraft !== null}
             onClose={() => setFilterDraft(null)}
             title={t('filters.button')}
-            onClear={() => {
-              setFilterDraft(EMPTY_PRODUCT_FILTERS);
-              commitFilters(EMPTY_PRODUCT_FILTERS);
-            }}
+            // QA L3 — same contract as the catalogue: «پاک‌سازی» resets the draft only.
+            onClear={() => setFilterDraft(EMPTY_PRODUCT_FILTERS)}
             onApply={() => {
               if (filterDraft) {
                 commitFilters(filterDraft);

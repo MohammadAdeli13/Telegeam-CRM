@@ -265,7 +265,8 @@ describe('MerchantProductsPage — Wave 9 toolbar', () => {
     const reopened = await screen.findByRole('dialog', { name: 'Filters' });
     await user.click(within(reopened).getByRole('button', { name: 'Clear' }));
 
-    // The reset is committed at once, so the controls behind the scrim already show it.
+    // QA L3 — the reset lands in the draft; it is committed by «Apply filters».
+    await user.click(within(reopened).getByRole('button', { name: 'Apply filters' }));
     expect(within(reopened).getByRole('switch', { name: 'Discounted only' })).toHaveAttribute(
       'aria-checked',
       'false',

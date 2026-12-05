@@ -130,7 +130,11 @@ export function downloadImage(
     };
     const openLinkNow = (next: DownloadOutcome): DownloadOutcome => {
       try {
-        window.Telegram?.WebApp?.openLink?.(url);
+        // QA L6 — a merchant-controlled `data:image/svg+xml` must never be handed
+        // to the in-client opener; only real http(s) links leave the WebView.
+        if (/^https?:\/\//i.test(url)) {
+          window.Telegram?.WebApp?.openLink?.(url);
+        }
       } catch {
         // The bridge refused the opener too: the outcome still reaches the
         // caller, which renders the visible feedback.

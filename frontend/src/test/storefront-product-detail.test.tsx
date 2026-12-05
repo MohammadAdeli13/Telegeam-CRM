@@ -236,7 +236,10 @@ describe('StorefrontProductDetailPage (v0.2.5 Wave 2B)', () => {
     expect(gallery).toHaveClass('grid');
     expect(gallery).toHaveClass('items-stretch');
     expect(gallery).toHaveClass('gap-1.5');
-    expect(gallery).toHaveClass('grid-cols-[minmax(0,1fr)_5rem]');
+    // The 5rem column must be declared FIRST: the side column is the first grid
+    // child, so `[minmax(0,1fr)_5rem]` handed it the wide track in RTL and squeezed
+    // the main square into 80 px (the audit's gallery gate now proves >= 2x).
+    expect(gallery).toHaveClass('grid-cols-[5rem_minmax(0,1fr)]');
 
     const thumbs = within(column).getAllByRole('button', { name: /نمایش تصویر/ });
     expect(thumbs).toHaveLength(2);

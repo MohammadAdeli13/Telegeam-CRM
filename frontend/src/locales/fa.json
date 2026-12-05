@@ -33,7 +33,8 @@
     "newest": "جدیدترین",
     "priceAsc": "ارزان‌ترین",
     "priceDesc": "گران‌ترین",
-    "biggestDiscount": "بیشترین تخفیف"
+    "biggestDiscount": "بیشترین تخفیف",
+    "name": "نام"
   },
   "errors": {
     "slug_taken": "این نشانی قبلاً استفاده شده است.",

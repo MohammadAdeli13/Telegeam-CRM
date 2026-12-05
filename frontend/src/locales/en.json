@@ -33,7 +33,8 @@
     "newest": "Newest",
     "priceAsc": "Lowest price",
     "priceDesc": "Highest price",
-    "biggestDiscount": "Biggest discount"
+    "biggestDiscount": "Biggest discount",
+    "name": "Name"
   },
   "errors": {
     "slug_taken": "That address is already in use.",
