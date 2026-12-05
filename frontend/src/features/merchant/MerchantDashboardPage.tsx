@@ -218,7 +218,7 @@ export function MerchantDashboardPage() {
         : '—',
       icon: ShoppingBag,
       to: '/merchant/orders',
-      accent: 'text-primary',
+      accent: 'text-primary-text',
     },
     {
       key: 'pending',
@@ -236,7 +236,7 @@ export function MerchantDashboardPage() {
       value: productsSummary.data ? formatNumber(toNumber(productsSummary.data.total), lang) : '—',
       icon: Package,
       to: '/merchant/products',
-      accent: 'text-primary',
+      accent: 'text-primary-text',
     },
     {
       key: 'customers',
@@ -246,7 +246,7 @@ export function MerchantDashboardPage() {
         : '—',
       icon: Users,
       to: '/merchant/customers',
-      accent: 'text-primary',
+      accent: 'text-primary-text',
     },
   ] as const;
 
@@ -278,7 +278,7 @@ export function MerchantDashboardPage() {
         <span
           className={cn(
             'flex size-9 shrink-0 items-center justify-center rounded-control',
-            kind === 'receipt' ? 'bg-warning-soft text-warning-foreground' : 'bg-primary/15 text-primary',
+            kind === 'receipt' ? 'bg-warning-soft text-warning-foreground' : 'bg-primary/15 text-primary-text',
           )}
           aria-hidden="true"
         >
@@ -289,7 +289,7 @@ export function MerchantDashboardPage() {
               the amount is `whitespace-nowrap` and never `truncate`d, and the row
               wraps instead of clipping, so «۲۰۰٬۷۰۰٬۰۰۰ تومان» stays readable. */}
           <span className="flex flex-wrap items-center justify-between gap-2">
-            <span className="tabular-nums text-sm font-semibold text-primary">
+            <span className="tabular-nums text-sm font-semibold text-primary-text">
               #{formatOrderCode(order.id, order.orderNumber, lang)}
             </span>
             {kind === 'receipt' ? <PaymentStatusBadge status={order.paymentStatus} /> : null}
@@ -304,7 +304,7 @@ export function MerchantDashboardPage() {
             <bdi className="whitespace-nowrap">{formatDate(order.placedAt, lang)}</bdi>
           </span>
         </span>
-        <span className="text-caption flex shrink-0 items-center gap-1 text-primary">
+        <span className="text-caption flex shrink-0 items-center gap-1 text-primary-text">
           <span className="whitespace-nowrap">
             {kind === 'receipt'
               ? t('merchant.dashboard.urgentReceiptAction')
@@ -351,7 +351,7 @@ export function MerchantDashboardPage() {
                 </div>
                 {/* Tier-1 (DESIGN_SPEC §1): the KPI figure is the one blue moment. */}
                 <div className="flex items-center justify-between gap-2">
-                  <p className="text-page-title tabular-nums text-primary">{value}</p>
+                  <p className="text-page-title tabular-nums text-primary-text">{value}</p>
                   <ChevronIcon
                     className="size-4 shrink-0 text-muted-foreground"
                     strokeWidth={1.75}
@@ -420,7 +420,7 @@ export function MerchantDashboardPage() {
                   >
                     <span className="min-w-0">
                       <span className="flex flex-wrap items-center gap-1.5">
-                        <span className="tabular-nums text-sm font-semibold text-primary">
+                        <span className="tabular-nums text-sm font-semibold text-primary-text">
                           #{formatOrderCode(order.id, order.orderNumber, lang)}
                         </span>
                         <PaymentStatusBadge status={order.paymentStatus} />
@@ -452,7 +452,7 @@ export function MerchantDashboardPage() {
       <Card className="space-y-3">
         <div className="flex items-start gap-3">
           <span
-            className="flex size-9 shrink-0 items-center justify-center rounded-control bg-primary/15 text-primary"
+            className="flex size-9 shrink-0 items-center justify-center rounded-control bg-primary/15 text-primary-text"
             aria-hidden="true"
           >
             <Send className="size-4" />
@@ -501,10 +501,10 @@ export function MerchantDashboardPage() {
           {previewPath ? (
             <Button asChild variant="outline" className="w-full gap-1.5">
               <Link to={previewPath}>
-                <Store className="size-4 shrink-0 text-primary" aria-hidden="true" />
+                <Store className="size-4 shrink-0 text-primary-text" aria-hidden="true" />
                 <span>{t('merchant.previewStorefront')}</span>
                 <ChevronIcon
-                  className="ms-auto size-4 text-primary"
+                  className="ms-auto size-4 text-primary-text"
                   strokeWidth={1.75}
                   aria-hidden="true"
                 />

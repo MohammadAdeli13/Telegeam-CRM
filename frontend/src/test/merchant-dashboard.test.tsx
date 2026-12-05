@@ -435,20 +435,20 @@ describe('MerchantDashboardPage (v0.2.5 Wave 3B)', () => {
     expect(enTile.querySelector('svg.lucide-chevron-left')).toBeNull();
   });
 
-  it('keeps tabular-nums on every figure/money/date line and spends text-primary on tier-1 only', async () => {
+  it('keeps tabular-nums on every figure/money/date line and spends text-primary-text on tier-1 only', async () => {
     mockApi();
     renderDashboard();
     await screen.findByRole('link', { name: /کل سفارش‌ها/ });
 
-    // KPI figures (tier-1 #3): tabular-nums + text-primary on all four tiles.
+    // KPI figures (tier-1 #3): tabular-nums + text-primary-text on all four tiles.
     for (const name of [/کل سفارش‌ها/, /سفارش‌های در انتظار/, /محصولات/, /مشتریان/]) {
       const figure = screen.getByRole('link', { name }).querySelector('.text-page-title');
       expect(figure).not.toBeNull();
       expect(figure?.className).toContain('tabular-nums');
-      expect(figure?.className).toContain('text-primary');
+      expect(figure?.className).toContain('text-primary-text');
     }
 
-    // Row money is shell-neutral: tabular-nums, never text-primary. Await the
+    // Row money is shell-neutral: tabular-nums, never text-primary-text. Await the
     // recent-orders block first — the KPI link exists before the lists resolve.
     // Every row on the page carries its own isolated money element: 4 urgent
     // rows (receipt + new) and 3 recent orders.
@@ -457,7 +457,7 @@ describe('MerchantDashboardPage (v0.2.5 Wave 3B)', () => {
     expect(amounts).toHaveLength(7);
     for (const amount of amounts) {
       expect(amount.className).toContain('tabular-nums');
-      expect(amount.className).not.toContain('text-primary');
+      expect(amount.className).not.toContain('text-primary-text');
     }
 
     // The caption lines that carry money or a date are tabular too.
@@ -483,7 +483,7 @@ describe('MerchantDashboardPage (v0.2.5 Wave 3B)', () => {
       `#${formatNumber(1042, 'fa', { useGrouping: false })}`,
     );
     expect(code.className).toContain('tabular-nums');
-    expect(code.className).toContain('text-primary');
+    expect(code.className).toContain('text-primary-text');
   });
 
   it('converts a legacy IRR order snapshot into the shop unit in recent orders (W3-7)', async () => {

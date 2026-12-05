@@ -86,7 +86,7 @@ describe('ThemeProvider chrome sync (D-C5-10)', () => {
     expect(screen.getByTestId('theme')).toHaveTextContent('light');
     expect(document.documentElement.classList.contains('dark')).toBe(false);
     expect(setHeaderColor).toHaveBeenLastCalledWith('#FFFFFF');
-    expect(setBackgroundColor).toHaveBeenLastCalledWith('#F6F6F7');
+    expect(setBackgroundColor).toHaveBeenLastCalledWith('#F4F7F5');
   });
 
   it('syncs the dark DS v2 chrome when Telegram starts in dark', () => {
@@ -99,8 +99,8 @@ describe('ThemeProvider chrome sync (D-C5-10)', () => {
 
     expect(screen.getByTestId('theme')).toHaveTextContent('dark');
     expect(document.documentElement.classList.contains('dark')).toBe(true);
-    expect(setHeaderColor).toHaveBeenLastCalledWith('#1A1A1E');
-    expect(setBackgroundColor).toHaveBeenLastCalledWith('#111113');
+    expect(setHeaderColor).toHaveBeenLastCalledWith('#151A21');
+    expect(setBackgroundColor).toHaveBeenLastCalledWith('#0D1014');
   });
 
   it('follows theme_changed until the user overrides, then the manual choice wins', async () => {
@@ -115,13 +115,13 @@ describe('ThemeProvider chrome sync (D-C5-10)', () => {
     // Automatic mode: the client may still flip the scheme.
     emitThemeChanged('dark');
     expect(await screen.findByText('dark')).toBeInTheDocument();
-    expect(setHeaderColor).toHaveBeenLastCalledWith('#1A1A1E');
+    expect(setHeaderColor).toHaveBeenLastCalledWith('#151A21');
 
     // A manual toggle sets manualOverride and unsubscribes.
     await user.click(screen.getByRole('button', { name: 'toggle' }));
     expect(screen.getByTestId('theme')).toHaveTextContent('light');
     expect(setHeaderColor).toHaveBeenLastCalledWith('#FFFFFF');
-    expect(setBackgroundColor).toHaveBeenLastCalledWith('#F6F6F7');
+    expect(setBackgroundColor).toHaveBeenLastCalledWith('#F4F7F5');
     expect(listeners.get('themeChanged') ?? []).toHaveLength(0);
 
     // The client's next theme_changed must not repaint anything.
@@ -139,7 +139,7 @@ describe('ThemeProvider chrome sync (D-C5-10)', () => {
       (() =>
         ({
           getPropertyValue: (name: string) =>
-            name === '--card' ? '#fff' : name === '--background' ? '#f6f6f7' : '',
+            name === '--card' ? '#fff' : name === '--background' ? '#f4f7f5' : '',
         }) as unknown as CSSStyleDeclaration) as unknown as typeof window.getComputedStyle,
     );
     try {
@@ -149,7 +149,7 @@ describe('ThemeProvider chrome sync (D-C5-10)', () => {
         </ThemeProvider>,
       );
       expect(setHeaderColor).toHaveBeenLastCalledWith('#ffffff');
-      expect(setBackgroundColor).toHaveBeenLastCalledWith('#f6f6f7');
+      expect(setBackgroundColor).toHaveBeenLastCalledWith('#f4f7f5');
     } finally {
       spy.mockRestore();
     }
@@ -188,7 +188,7 @@ describe('ThemeProvider persisted manual override (L-4)', () => {
 
     expect(screen.getByTestId('theme')).toHaveTextContent('dark');
     expect(document.documentElement.classList.contains('dark')).toBe(true);
-    expect(setHeaderColor).toHaveBeenLastCalledWith('#1A1A1E');
+    expect(setHeaderColor).toHaveBeenLastCalledWith('#151A21');
     // manualOverride === true: no `themeChanged` subscription at all.
     expect(listeners.get('themeChanged') ?? []).toHaveLength(0);
     expect(window.localStorage.getItem(MANUAL_KEY)).toBe('1');
@@ -209,7 +209,7 @@ describe('ThemeProvider persisted manual override (L-4)', () => {
 
     expect(screen.getByTestId('theme')).toHaveTextContent('dark');
     expect(document.documentElement.classList.contains('dark')).toBe(true);
-    expect(setHeaderColor).toHaveBeenLastCalledWith('#1A1A1E');
+    expect(setHeaderColor).toHaveBeenLastCalledWith('#151A21');
     expect(window.localStorage.getItem(THEME_KEY)).toBe('dark');
   });
 

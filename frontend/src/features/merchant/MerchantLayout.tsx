@@ -77,13 +77,13 @@ const NAV_LINK_CLASS: Record<NavVariant, ({ isActive }: { isActive: boolean }) =
     cn(
       'flex min-h-11 items-center gap-3 rounded-control px-3 py-2 text-sm font-medium transition-colors',
       isActive
-        ? 'bg-primary/15 text-primary'
+        ? 'bg-primary/15 text-primary-text'
         : 'text-muted-foreground hover:bg-muted hover:text-foreground',
     ),
   mobile: ({ isActive }) =>
     cn(
       'relative flex min-h-14 min-w-0 flex-col items-center justify-center gap-1 px-0.5 py-1.5 transition-colors',
-      isActive ? 'text-primary' : 'text-muted-foreground hover:text-foreground',
+      isActive ? 'text-primary-text' : 'text-muted-foreground hover:text-foreground',
     ),
 };
 
@@ -154,7 +154,7 @@ export function MerchantLayout() {
           className="mb-5 flex min-h-11 items-center justify-between gap-2 rounded-control border border-transparent p-1.5 transition-colors hover:border-border hover:bg-muted"
         >
           <div className="flex min-w-0 items-center gap-2.5">
-            <div className="flex size-10 shrink-0 items-center justify-center overflow-hidden rounded-control bg-primary/15 text-primary">
+            <div className="flex size-10 shrink-0 items-center justify-center overflow-hidden rounded-control bg-primary/15 text-primary-text">
               {activeShop?.logoUrl ? (
                 <img src={activeShop.logoUrl} alt="" className="size-full object-cover" />
               ) : (
@@ -201,7 +201,7 @@ export function MerchantLayout() {
               aria-label={t('merchant.switchShop')}
               className="flex min-h-11 min-w-0 items-center gap-2 rounded-control pe-2 transition-colors hover:bg-muted"
             >
-              <div className="flex size-9 shrink-0 items-center justify-center overflow-hidden rounded-control bg-primary/15 text-primary">
+              <div className="flex size-9 shrink-0 items-center justify-center overflow-hidden rounded-control bg-primary/15 text-primary-text">
                 {activeShop?.logoUrl ? (
                   <img src={activeShop.logoUrl} alt="" className="size-full object-cover" />
                 ) : (

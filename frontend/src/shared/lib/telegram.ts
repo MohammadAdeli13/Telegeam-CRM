@@ -365,8 +365,8 @@ export function syncTelegramBackButton(visible: boolean, onBack: () => void): ()
  * function is a no-op.
  */
 const CHROME_FALLBACKS: Record<'dark' | 'light', { header: string; background: string }> = {
-  dark: { header: '#1A1A1E', background: '#111113' }, /* design-tokens-allow: setHeaderColor()/setBackgroundColor() take a hex string, not a CSS var — pre-paint fallback only */
-  light: { header: '#FFFFFF', background: '#F6F6F7' }, /* design-tokens-allow: setHeaderColor()/setBackgroundColor() take a hex string, not a CSS var — pre-paint fallback only */
+  dark: { header: '#151A21', background: '#0D1014' }, /* design-tokens-allow: setHeaderColor()/setBackgroundColor() take a hex string, not a CSS var — pre-paint fallback only */
+  light: { header: '#FFFFFF', background: '#F4F7F5' }, /* design-tokens-allow: setHeaderColor()/setBackgroundColor() take a hex string, not a CSS var — pre-paint fallback only */
 };
 
 const HEX_COLOR = /^#(?:[0-9a-f]{3}|[0-9a-f]{6}|[0-9a-f]{8})$/i;

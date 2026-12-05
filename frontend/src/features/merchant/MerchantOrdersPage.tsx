@@ -467,7 +467,7 @@ export function MerchantOrdersPage() {
                       <bdi
                         id={`orders-row-${order.id}`}
                         dir="ltr"
-                        className="shrink-0 tabular-nums text-base font-bold text-primary [unicode-bidi:isolate]"
+                        className="shrink-0 tabular-nums text-base font-bold text-primary-text [unicode-bidi:isolate]"
                       >
                         #{formatOrderCode(order.id, order.orderNumber, lang)}
                       </bdi>
@@ -525,7 +525,7 @@ export function MerchantOrdersPage() {
                     </div>
 
                     {order.trackingCode ? (
-                      <p className="text-caption flex items-center gap-1 text-primary">
+                      <p className="text-caption flex items-center gap-1 text-primary-text">
                         <Truck className="size-3.5 shrink-0" aria-hidden="true" />
                         <span dir="ltr" className="tabular-nums">
                           {order.trackingCode}
@@ -748,7 +748,7 @@ function OrderDetailRegion({ tenantKey, orderId }: { tenantKey: string; orderId:
       {order.shippingMethodNameSnapshot || order.shippingAddressSnapshot ? (
         <div className="space-y-2 rounded-control border border-border bg-background p-3">
           <div className="flex items-center gap-2">
-            <MapPin className="size-4 text-primary" aria-hidden="true" />
+            <MapPin className="size-4 text-primary-text" aria-hidden="true" />
             <h3 className="text-sm font-semibold text-foreground">{t('orders.shippingInfoTitle')}</h3>
           </div>
           <div className="space-y-1 text-xs">

@@ -476,7 +476,7 @@ describe('MerchantOrdersPage (chunk-4 wave C4-B)', () => {
 
     // Order code: LTR + isolated so the `#` never drifts to the wrong edge.
     expect(code).toHaveAttribute('dir', 'ltr');
-    expect(code).toHaveClass('tabular-nums', 'text-base', 'font-bold', 'text-primary');
+    expect(code).toHaveClass('tabular-nums', 'text-base', 'font-bold', 'text-primary-text');
     expect(code.className).toContain('[unicode-bidi:isolate]');
 
     // W7-7 — row 1 pairs the code with the total: both are fixed runs, so the

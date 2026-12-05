@@ -46,7 +46,7 @@ export function ProductDetailRef({
       <nav aria-label="مسیر" className="hidden px-4 pt-3 text-caption text-muted-foreground sm:block">
         <a href="/" className="hover:text-foreground">فروشگاه</a>
         <span aria-hidden="true" className="mx-2">/</span>
-        <span className="font-medium text-primary">{name}</span>
+        <span className="font-medium text-primary-text">{name}</span>
       </nav>
 
       <main className="mx-auto w-full max-w-md flex-1 px-4 py-4 lg:max-w-5xl lg:py-10">
@@ -89,7 +89,7 @@ export function ProductDetailRef({
 
             {/* Price block: 24px+ semibold, tabular numbers. */}
             <div className="flex flex-wrap items-baseline gap-2">
-              <span className="text-kpi text-primary">{price}</span>
+              <span className="text-kpi text-primary-text">{price}</span>
               {compareAtPrice ? (
                 <span className="text-body tabular-nums text-muted-foreground line-through">
                   {compareAtPrice}
