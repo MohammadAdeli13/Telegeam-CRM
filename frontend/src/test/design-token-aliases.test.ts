@@ -182,12 +182,29 @@ describe('the tokens the sweep now renders keep their WCAG floors', () => {
     return (Math.max(la, lb) + 0.05) / (Math.min(la, lb) + 0.05);
   }
 
-  function literal(mode: 'light' | 'dark', name: string): string {
+  /**
+   * Resolves a declared token to an opaque literal. Opaque rows return their hex;
+   * an alpha tint (the dark `-soft` rows) is composited over `--card` — the
+   * surface those pills/banners are drawn on — exactly as `tokens-v2.test.ts`
+   * does, so a re-tuned alpha still has to clear the floor.
+   */
+  function literal(mode: 'light' | 'dark', name: string, surface = 'card'): string {
     const value = (mode === 'light' ? LIGHT : DARK).get(name);
     if (!value) throw new Error(`tokens.css declares no --${name}`);
     const hex = /#[0-9a-fA-F]{6}/.exec(value);
-    if (!hex) throw new Error(`--${name} carries no #RRGGBB literal: ${value}`);
-    return hex[0];
+    if (hex) return hex[0];
+
+    const tint = /^rgba\(\s*(\d{1,3})\s*,\s*(\d{1,3})\s*,\s*(\d{1,3})\s*,\s*(0|1|0?\.\d+)\s*\)$/i.exec(value.trim());
+    if (!tint) throw new Error(`--${name} is neither a #RRGGBB literal nor an rgba() tint: ${value}`);
+    const base = literal(mode, surface);
+    const baseChannel = (index: number) => Number.parseInt(base.slice(1 + index * 2, 3 + index * 2), 16);
+    const alpha = Number.parseFloat(tint[4] ?? '');
+    const mixed = [1, 2, 3].map((position) =>
+      Math.round(
+        alpha * Number.parseInt(tint[position] ?? '', 10) + (1 - alpha) * baseChannel(position - 1),
+      ),
+    );
+    return `#${mixed.map((channel) => channel.toString(16).padStart(2, '0')).join('')}`;
   }
 
   const PAIRS: Array<[fg: string, bg: string, floor: number, label: string]> = [

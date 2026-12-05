@@ -284,7 +284,7 @@ function StorefrontShell({ shopSlug }: { shopSlug: string }) {
                   className={({ isActive }) =>
                     cn(
                       'relative flex min-h-14 flex-col items-center justify-center gap-1 px-2 py-1.5 text-caption font-medium transition-colors duration-150 motion-reduce:transition-none',
-                      isActive ? 'text-primary' : 'text-muted-foreground hover:text-foreground',
+                      isActive ? 'text-primary-text' : 'text-muted-foreground hover:text-foreground',
                     )
                   }
                 >

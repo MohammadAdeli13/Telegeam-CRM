@@ -139,7 +139,7 @@ export function ReceiptReviewPanel({
       <div className="space-y-3 rounded-control border border-primary/30 bg-background p-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2">
-            <CreditCard className="size-4 text-primary" aria-hidden="true" />
+            <CreditCard className="size-4 text-primary-text" aria-hidden="true" />
             <h3 className="text-sm font-semibold text-foreground">
               {t('orders.paymentTitle')} ({t('orders.paymentMethods.CardToCard')})
             </h3>

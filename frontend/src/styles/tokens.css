@@ -1,32 +1,42 @@
 /*
- * Design tokens v1.0 — DESIGN_SPEC §2/§3/§4.
+ * Design tokens v2 — Graphite-Petroleum.
  *
  * Single source of truth for every design token in the app: the palette, the
- * radius roles and the §3 type roles. Chunk 5 deleted the v0.2.5 `:root` /
- * `.dark` / `@theme inline` blocks from `src/index.css`, so this file is now the
- * only place a custom property may be declared — nothing is imported *after* it
- * that could win the cascade.
+ * radius roles and the §3 type roles. This file is the only place a custom
+ * property may be declared — nothing is imported after it that could win the
+ * cascade — and it is the only stylesheet allowed to contain colour literals.
  *
- * This is the only stylesheet allowed to contain colour literals.
+ * Graphite-Petroleum palette. Cool graphite surfaces (a deep near-black canvas,
+ * an elevated card, a slightly brighter popover) carry a petroleum-teal accent.
+ * Three rules define the layer:
  *
- * Chunk 5 close-out (ADR `adr-chunk5-merchant-products-settings` §4.2 L4 step 3):
- * the wave-A bridge is gone. The eight legacy-exclusive names, their seven
- * `@theme inline` colour mappings and the four `.type-*` classes had no call
- * sites left after the wave-B class-token sweep, so the file holds the
- * DESIGN_SPEC token layer and the §3 type roles — nothing else. Nothing may
- * re-introduce an alias here: the token gate, `tokens-v2.test.ts`,
- * `design-token-aliases.test.ts` and `css-layer-cleanup.test.ts` all assert the
- * legacy names are absent.
+ *  1. Fill vs. text split. `--primary` is a FILL: solid buttons, active pills,
+ *     solid badges, `border-primary` and ring offsets, always paired with
+ *     `--primary-foreground`. `--primary-text` is the accent as INK: links,
+ *     order codes, active tab labels, KPI figures and price accents. In dark
+ *     mode the fill is deliberately darker than the text accent (it only has to
+ *     clear the 4.5:1 text floor against `--primary-foreground`, while the
+ *     accent has to clear 4.5:1 as text on the card), so `--primary` must never
+ *     be used for text. Tailwind exposes the ink role as `text-primary-text`;
+ *     every former `text-primary` call site now names it.
+ *  2. Control boundary vs. decorative separator. `--input` is the field
+ *     outline and clears 3:1 against every surface a control is drawn on;
+ *     `--border` is a decorative separator (WCAG 1.4.11 exempt) and keeps the
+ *     brief's lighter values.
+ *  3. Soft tints carry alpha in dark mode. `--primary-soft`, `--success-soft`,
+ *     `--warning-soft`, `--info-soft` and `--destructive-soft` are translucent
+ *     over whatever surface they sit on in dark, so their `-foreground` pair is
+ *     measured after compositing (the contrast contract in `tokens-v2.test.ts`
+ *     does exactly that). Light mode keeps opaque tints.
  *
  * D-C5-10 palette sovereignty: no Telegram theme-variable binding survives. The
  * WebView used to overwrite these surfaces, so a manual theme toggle only moved
- * the soft/badge tokens while page/cards/header/nav kept Telegram's palette
- * (on AMOLED + green the primary buttons and KPI figures lost contrast). Every
- * row below is now the literal DESIGN_SPEC §2 hex. Telegram's `colorScheme` is
- * still the *initial* default only (`ThemeProvider.readInitialTheme`), and the
- * native chrome is synced from the tokens that actually paint
- * (`syncTelegramChromeColors`). `themeParams.bindCssVars()` is gone, so the
- * client cannot inject WebView theme variables onto the root either.
+ * the soft/badge tokens while page/cards/header/nav kept Telegram's palette.
+ * Every row below is now the literal DESIGN_SPEC §2 value. Telegram's
+ * `colorScheme` is still the *initial* default only (`ThemeProvider
+ * .readInitialTheme`), and the native chrome is synced from the tokens that
+ * actually paint (`syncTelegramChromeColors`). `themeParams.bindCssVars()` is
+ * gone, so the client cannot inject WebView theme variables onto the root.
  *
  * Collision rule (guard: `tokens-v2.test.ts`): a name must never be declared as
  * BOTH `--text-<name>` and `--color-<name>`. Tailwind resolves a bare
@@ -38,56 +48,67 @@
 @custom-variant dark (&:where(.dark, .dark *));
 
 :root {
-  /* §2 — light palette. Literal DESIGN_SPEC v2 hexes only: the WebView may not
-     repaint the shell, so a manual theme switch is the one source of truth. */
-  --background:                   #F6F6F7;
-  --foreground:                   #141416;
+  /* §2 — light palette. Literal DESIGN_SPEC values only (hex plus the one
+     translucent tint pair): the WebView may not repaint the shell, so a manual
+     theme switch is the one source of truth. */
+  --background:                   #F4F7F5;
+  --foreground:                   #01161E;
   --card:                         #FFFFFF;
-  --card-foreground:              #141416;
-  --muted:                        #F1F2F4;
-  --muted-foreground:             #59606E;
-  --primary:                      #1A73E8;
+  --card-foreground:              #01161E;
+  --popover:                      #FFFFFF;
+  --popover-foreground:           #01161E;
+  --muted:                        #E7EFEA;
+  --muted-foreground:             #41626E;
+  --border:                       #D4E0DC;
+  --input:                        #66818D;
+  --ring:                         #124559;
+  --primary:                      #124559;
   --primary-foreground:           #FFFFFF;
-  --border:                       #E4E5E9;
-  --ring:                         #1A73E8;
-  --destructive:                  #DC2626;
-
-  /* Static tokens — no Telegram surface exists for these; hexes are the spec values. */
-  --primary-soft:                 #E3F0FF;
-  --primary-soft-foreground:      #1558B0;
-  --input:                        #7E8694;
-  --success-soft:                 #DCFCE7;
+  --primary-text:                 #124559;
+  --primary-soft:                 rgba(18, 69, 89, 0.11);
+  --primary-soft-foreground:      #124559;
   --success-foreground:           #15803D;
-  --warning-soft:                 #FEF3C7;
+  --success-soft:                 #DCFCE7;
   --warning-foreground:           #B45309;
+  --warning-soft:                 #FEF3C7;
+  --info-foreground:              #124559;
+  --info-soft:                    #E0EDF2;
+  --destructive:                  #B91C1C;
+  --destructive-foreground:       #FFFFFF;
   --destructive-soft:             #FEE2E2;
   --destructive-soft-foreground:  #B91C1C;
-  --destructive-foreground:       #FFFFFF;
 }
 
 .dark {
-  --background:                   #111113;
-  --foreground:                   #F4F4F5;
-  --card:                         #1A1A1E;
-  --card-foreground:              #F4F4F5;
-  --muted:                        #242429;
-  --muted-foreground:             #A1A1AA;
-  --primary:                      #257AFD;
+  /* §2 — dark palette. The soft tints are translucent on purpose: they are
+     composited over the surface they sit on, so one tint reads correctly on the
+     canvas, the card and the popover alike. */
+  --background:                   #0D1014;
+  --foreground:                   #F3F5F8;
+  --card:                         #151A21;
+  --card-foreground:              #F3F5F8;
+  --popover:                      #1D242D;
+  --popover-foreground:           #F3F5F8;
+  --muted:                        #212A35;
+  --muted-foreground:             #96A1AF;
+  --border:                       #2A3441;
+  --input:                        #62717E;
+  --ring:                         #4AC3DA;
+  --primary:                      #19768A;
   --primary-foreground:           #FFFFFF;
-  --border:                       #2D2D33;
-  --ring:                         #3B82F6;
-  --destructive:                  #DC2626;
-
-  --primary-soft:                 #1C2E4A;
-  --primary-soft-foreground:      #93C5FD;
-  --input:                        #6B6D78;
-  --success-soft:                 #14532D;
-  --success-foreground:           #86EFAC;
-  --warning-soft:                 #451A03;
-  --warning-foreground:           #FCD34D;
-  --destructive-soft:             #450A0A;
-  --destructive-soft-foreground:  #FCA5A5;
-  --destructive-foreground:       #FFFFFF;
+  --primary-text:                 #4AC3DA;
+  --primary-soft:                 rgba(74, 195, 218, 0.14);
+  --primary-soft-foreground:      #4AC3DA;
+  --success-foreground:           #34D399;
+  --success-soft:                 rgba(52, 211, 153, 0.14);
+  --warning-foreground:           #FBBF24;
+  --warning-soft:                 rgba(251, 191, 36, 0.15);
+  --info-foreground:              #60BBE0;
+  --info-soft:                    rgba(96, 187, 224, 0.16);
+  --destructive:                  #F87171;
+  --destructive-foreground:       #0D1014;
+  --destructive-soft:             rgba(248, 113, 113, 0.15);
+  --destructive-soft-foreground:  #F87171;
 }
 
 @theme inline {
@@ -95,10 +116,13 @@
   --color-foreground:                var(--foreground);
   --color-card:                      var(--card);
   --color-card-foreground:           var(--card-foreground);
+  --color-popover:                   var(--popover);
+  --color-popover-foreground:        var(--popover-foreground);
   --color-muted:                     var(--muted);
   --color-muted-foreground:          var(--muted-foreground);
   --color-primary:                   var(--primary);
   --color-primary-foreground:        var(--primary-foreground);
+  --color-primary-text:              var(--primary-text);
   --color-primary-soft:              var(--primary-soft);
   --color-primary-soft-foreground:   var(--primary-soft-foreground);
   --color-border:                    var(--border);
@@ -107,6 +131,8 @@
   --color-success-foreground:        var(--success-foreground);
   --color-warning-soft:              var(--warning-soft);
   --color-warning-foreground:        var(--warning-foreground);
+  --color-info-soft:                 var(--info-soft);
+  --color-info-foreground:           var(--info-foreground);
   --color-destructive:               var(--destructive);
   --color-destructive-soft:          var(--destructive-soft);
   --color-destructive-soft-foreground: var(--destructive-soft-foreground);

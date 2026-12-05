@@ -219,7 +219,7 @@ function ChoiceRow({
       </span>
 
       {trailing ? (
-        <span className="tabular-nums shrink-0 text-caption font-bold text-primary">
+        <span className="tabular-nums shrink-0 text-caption font-bold text-primary-text">
           {trailing}
         </span>
       ) : null}
@@ -689,7 +689,7 @@ export function StorefrontCartPage() {
                   <div className="min-w-0 flex-1 space-y-1">
                     <Link
                       to={`/s/${shopSlug}/products/${item.productId}`}
-                      className="flex min-h-11 items-center text-card-title text-foreground hover:text-primary"
+                      className="flex min-h-11 items-center text-card-title text-foreground hover:text-primary-text"
                     >
                       <span className="line-clamp-2">{title}</span>
                     </Link>
@@ -697,7 +697,7 @@ export function StorefrontCartPage() {
                       {formatMoney(unitPrice, shop.currency, lang)} ×{' '}
                       {formatNumber(item.quantity, lang)}
                     </p>
-                    <p className="tabular-nums text-body font-bold text-primary">
+                    <p className="tabular-nums text-body font-bold text-primary-text">
                       {formatMoney(unitPrice * item.quantity, shop.currency, lang)}
                     </p>
                   </div>
@@ -1249,7 +1249,7 @@ export function StorefrontCartPage() {
             <dt className="text-muted-foreground">
               {validation ? t('storefront.verifiedTotal') : t('orders.total')}
             </dt>
-            <dd className="tabular-nums text-section-title font-bold text-primary">
+            <dd className="tabular-nums text-section-title font-bold text-primary-text">
               {formatMoney(effectiveTotal, shop.currency, lang)}
             </dd>
           </div>

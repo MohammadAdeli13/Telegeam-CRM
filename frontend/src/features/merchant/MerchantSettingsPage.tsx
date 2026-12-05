@@ -1610,7 +1610,7 @@ export function MerchantSettingsPage() {
                       ) : priceVal === 0 ? (
                         <Badge variant="secondary">{t('orders.shippingFree')}</Badge>
                       ) : (
-                        <span className="tabular-nums text-caption font-semibold text-primary">
+                        <span className="tabular-nums text-caption font-semibold text-primary-text">
                           {formatMoney(priceVal, shopCurrency, lang)}
                         </span>
                       )}

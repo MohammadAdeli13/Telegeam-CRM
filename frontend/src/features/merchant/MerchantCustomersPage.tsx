@@ -339,7 +339,7 @@ function CustomerRowChatAction({
           name: customer.displayName ?? t('orders.guestCustomer'),
         })}
       >
-        <MessageCircle className="size-4 text-primary" aria-hidden="true" />
+        <MessageCircle className="size-4 text-primary-text" aria-hidden="true" />
       </a>
     </Button>
   );
@@ -523,7 +523,7 @@ export function MerchantCustomersPage() {
               return (
                 <li key={customer.id} className="space-y-3 p-3">
                   <div className="flex items-start gap-2">
-                    <div className="flex size-11 shrink-0 items-center justify-center rounded-full bg-muted text-primary">
+                    <div className="flex size-11 shrink-0 items-center justify-center rounded-full bg-muted text-primary-text">
                       <User className="size-5" aria-hidden="true" />
                     </div>
                     <div className="min-w-0 flex-1 space-y-1">
@@ -535,7 +535,7 @@ export function MerchantCustomersPage() {
                       </p>
                       <p className="text-caption flex flex-wrap items-center gap-x-2 text-muted-foreground">
                         {customer.telegramUsername ? (
-                          <span className="font-medium text-primary" dir="ltr">
+                          <span className="font-medium text-primary-text" dir="ltr">
                             @{customer.telegramUsername}
                           </span>
                         ) : null}
@@ -1072,7 +1072,7 @@ function CustomerDetailRegion({
       {/* Profile header with the bold direct-chat CTA and the edit entry. */}
       <div className="space-y-3 rounded-control border border-border bg-muted p-3">
         <div className="flex items-center gap-3">
-          <div className="flex size-12 shrink-0 items-center justify-center rounded-full bg-primary/15 text-primary">
+          <div className="flex size-12 shrink-0 items-center justify-center rounded-full bg-primary/15 text-primary-text">
             <User className="size-6" aria-hidden="true" />
           </div>
           <div className="min-w-0 flex-1 space-y-0.5">
@@ -1242,7 +1242,7 @@ function CustomerDetailRegion({
                   <span className="tabular-nums text-sm font-semibold text-foreground">
                     #{formatOrderCode(order.id, order.orderNumber, lang)}
                   </span>
-                  <span className="tabular-nums text-sm font-bold text-primary">
+                  <span className="tabular-nums text-sm font-bold text-primary-text">
                     {/*
                       W3-7: the row formats with the order's own currency snapshot
                       against the shop's current unit, so a legacy IRR order in an

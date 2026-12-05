@@ -3440,3 +3440,57 @@ node is detached when it is asserted. Fixed in the test only (no app code, no pr
 `waitFor` that re-queries with `queryByText` and asserts both the banner and the disabled CTA on every poll.
 Verified: `pnpm typecheck` clean, `cart-checkout-steps.test.tsx` 14/14 five consecutive times, full
 `verify-local.sh frontend` green with the same bundle numbers (113,040 · 292,875 · 8,493 — a test file adds 0 B).
+
+## Wave GP — Graphite-Petroleum palette (frontend-only, Fast-Track)
+
+Branch `feat/theme-graphite-petroleum` from `d666a8e` (merge of PR #34). Palette swap only: no backend,
+no EF/entity/DTO change, no migration, no route or component-structure change, `AGENTS.md` untouched.
+Request contract (exact values + contrast table): `docs/requests/theme-graphite-petroleum.md`.
+24 files changed (+674 / −262) before this entry.
+
+- **G1 contract (frozen before the pass)** — the owner's palette is written down as 26 rows (light/dark) plus a
+  54-row contrast table, so the pass transcribes numbers instead of re-tuning hexes. Three values in the brief
+  cannot satisfy its own "AA everywhere" clause; each is resolved without touching a surface or a component and
+  is recorded as a derivation, not a silent edit:
+  - **D-1 `--input`** — the brief's `#D4E0DC`/`#2A3441` measure 1.36:1 and 1.39:1 against their surfaces, so they
+    are separators, not control boundaries (WCAG 1.4.11). `--border` keeps those exact values; `--input` is
+    derived in-family and clears 3:1 everywhere a control is drawn (light `#66818D` 4.13 / 3.83 / 3.52 · dark
+    `#62717E` 3.48 / 3.80 / 3.12 on card / canvas / popover).
+  - **D-2 fill vs ink** — dark `--primary` `#19768A` is 5.25:1 under `#FFFFFF` (the brief's 5.3:1) but 3.33:1 as
+    text on `#151A21`, so it can only ever be a fill. `--primary` stays the fill (38 CTA/solid-badge sites) and
+    the accent as text/icon moves to the new `--primary-text` (light `#124559` · dark `#4AC3DA`). All 70
+    `text-primary` utilities became `text-primary-text`; `text-primary-foreground` and
+    `text-primary-soft-foreground` are untouched (0 lines changed on them).
+  - **D-3 dark destructive foreground inverts** — `#F87171` under white is 2.77:1, so the solid destructive
+    button gets `--destructive-foreground: #0D1014` in dark (6.89:1 on the fill, 5.80:1 at `hover:bg-destructive/90`);
+    light keeps `#FFFFFF` on `#B91C1C` (6.47:1). Text/tint destructive keeps the bright `#F87171` (5.09 on `/15`,
+    5.50 on `/10`).
+- **G2 branch** — clean branch cut from `main` at `d666a8e` (no local branch creation needed on the remote).
+- **G3 implementation (one frontend pass, `frontend`)** — `tokens.css` 21 → 26 rows: the palette plus `--popover`/
+  `--popover-foreground`, `--primary-text`, `--info-soft`/`--info-foreground`; dark `--primary-soft` and every
+  `--*-soft` are translucent `rgba()` over the surface they sit on. `syncTelegramChromeColors` fallbacks resynced
+  (light header `#FFFFFF` / background `#F4F7F5`, dark header `#151A21` / background `#0D1014`).
+- **G4 verification (observed, this tree)** — `bash scripts/verify-local.sh frontend` → typecheck + ESLint clean,
+  `tokens:check` **0 errors / 0 warnings**, vitest **71 files / 988 tests passed**, build green, bundle budget
+  **entry 113,042 / total JS 292,864 / CSS 8,540** — all three ceilings PASS (CSS +47 B, 164 B headroom).
+  `ui:audit` 4-mode matrix (fa/en × light/dark, `--mock-tma --hostile-tg-theme`) over `/s/noor-gallery`,
+  `/s/noor-gallery/about`, `/merchant`, `/merchant/orders`, `/merchant/products`, `/merchant/settings`:
+  **6 routes × 4 modes = 24/24 PASS**, 120 structural checks; `themeCheck` resolves exactly
+  `#0d1014 / #151a21 / #19768a / #f3f5f8` under the hostile seed, so the palette keeps canvas sovereignty.
+  Stale-palette sweep: zero `#1a73e8` / `#257afd` / `#3b82f6` or old graphite greys in `frontend/src` or DESIGN_SPEC.
+  Tests stay contracts, not snapshots: `tokens-v2.test.ts` reads the declared values out of `tokens.css`, composites
+  alpha tints before measuring (a wrong `rgba` fails), and pins the D-2 split; `design-token-aliases.test.ts` uses
+  the same compositing; `theme-provider.test.tsx` asserts the new chrome literals.
+- **G5 review (`qasec`, independent)** — `/tmp/review.diff` + `/tmp/review-gates.txt`: **VERDICT: APPROVE — BLOCKING 0,
+  MEDIUM 0, LOW 4**. No code change was requested. The four LOWs: two doc drifts in DESIGN_SPEC (a stale `#021231`
+  next to `text-primary-text`, and the §2 heading still saying "Telegram WebApp Bridge" while the body states no
+  `--tg-theme-*` binding exists) were fixed doc-only after the verdict; the third (`rounded-lg` in the old tab
+  pattern) was the same doc drift and is corrected to `rounded-control`; the fourth is by contract — the four new
+  `--popover*` / `--info-*` rows have zero call sites today (dialogs and sheets still paint `bg-card`), kept because
+  §1 of the contract requires the full palette, recorded here so the next overlay/notification wave consumes
+  `bg-popover` or the rows are dropped. qasec also flagged, outside scope, that the unchecked switch boundary is
+  `border-border` (1.15:1 on the light card) — pre-existing, state is carried by `role="switch"` + knob position,
+  untouched by this wave.
+- **G6 delivery** — `devops` (sole GitHub authority, `deepseek/deepseek-v4.1-flash-1017-free` on tokenrouter)
+  commits, pushes and opens the PR to `main` — **no merge, no deploy**. PR number/CI status recorded in the
+  follow-up commit of this wave.

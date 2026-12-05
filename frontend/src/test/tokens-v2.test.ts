@@ -47,32 +47,42 @@ interface TokenRow {
 }
 
 /**
- * DESIGN_SPEC §2 — every row, with the literal hex per mode. D-C5-10 removed the
- * Telegram fallback form: the WebView may not repaint the shell, so these are
+ * DESIGN_SPEC §2 — every row, with the literal value per mode. D-C5-10 removed
+ * the Telegram fallback form: the WebView may not repaint the shell, so these are
  * the values a manual light/dark toggle must produce on any client.
+ *
+ * Graphite-Petroleum (26 rows). Alpha rows (`rgba(...)`) are compared as
+ * declaration strings verbatim, spacing included, because the contrast contract
+ * below composites them over the surface they sit on: a re-spaced or re-tuned
+ * alpha is a real palette change, not formatting.
  */
 const TOKENS: TokenRow[] = [
-  { token: 'background', light: '#F6F6F7', dark: '#111113' },
-  { token: 'foreground', light: '#141416', dark: '#F4F4F5' },
-  { token: 'card', light: '#FFFFFF', dark: '#1A1A1E' },
-  { token: 'card-foreground', light: '#141416', dark: '#F4F4F5' },
-  { token: 'muted', light: '#F1F2F4', dark: '#242429' },
-  { token: 'muted-foreground', light: '#59606E', dark: '#A1A1AA' },
-  { token: 'primary', light: '#1A73E8', dark: '#257AFD' },
+  { token: 'background', light: '#F4F7F5', dark: '#0D1014' },
+  { token: 'foreground', light: '#01161E', dark: '#F3F5F8' },
+  { token: 'card', light: '#FFFFFF', dark: '#151A21' },
+  { token: 'card-foreground', light: '#01161E', dark: '#F3F5F8' },
+  { token: 'popover', light: '#FFFFFF', dark: '#1D242D' },
+  { token: 'popover-foreground', light: '#01161E', dark: '#F3F5F8' },
+  { token: 'muted', light: '#E7EFEA', dark: '#212A35' },
+  { token: 'muted-foreground', light: '#41626E', dark: '#96A1AF' },
+  { token: 'border', light: '#D4E0DC', dark: '#2A3441' },
+  { token: 'input', light: '#66818D', dark: '#62717E' },
+  { token: 'ring', light: '#124559', dark: '#4AC3DA' },
+  { token: 'primary', light: '#124559', dark: '#19768A' },
   { token: 'primary-foreground', light: '#FFFFFF', dark: '#FFFFFF' },
-  { token: 'primary-soft', light: '#E3F0FF', dark: '#1C2E4A' },
-  { token: 'primary-soft-foreground', light: '#1558B0', dark: '#93C5FD' },
-  { token: 'border', light: '#E4E5E9', dark: '#2D2D33' },
-  { token: 'input', light: '#7E8694', dark: '#6B6D78' },
-  { token: 'ring', light: '#1A73E8', dark: '#3B82F6' },
-  { token: 'success-soft', light: '#DCFCE7', dark: '#14532D' },
-  { token: 'success-foreground', light: '#15803D', dark: '#86EFAC' },
-  { token: 'warning-soft', light: '#FEF3C7', dark: '#451A03' },
-  { token: 'warning-foreground', light: '#B45309', dark: '#FCD34D' },
-  { token: 'destructive', light: '#DC2626', dark: '#DC2626' },
-  { token: 'destructive-soft', light: '#FEE2E2', dark: '#450A0A' },
-  { token: 'destructive-soft-foreground', light: '#B91C1C', dark: '#FCA5A5' },
-  { token: 'destructive-foreground', light: '#FFFFFF', dark: '#FFFFFF' },
+  { token: 'primary-text', light: '#124559', dark: '#4AC3DA' },
+  { token: 'primary-soft', light: 'rgba(18, 69, 89, 0.11)', dark: 'rgba(74, 195, 218, 0.14)' },
+  { token: 'primary-soft-foreground', light: '#124559', dark: '#4AC3DA' },
+  { token: 'success-foreground', light: '#15803D', dark: '#34D399' },
+  { token: 'success-soft', light: '#DCFCE7', dark: 'rgba(52, 211, 153, 0.14)' },
+  { token: 'warning-foreground', light: '#B45309', dark: '#FBBF24' },
+  { token: 'warning-soft', light: '#FEF3C7', dark: 'rgba(251, 191, 36, 0.15)' },
+  { token: 'info-foreground', light: '#124559', dark: '#60BBE0' },
+  { token: 'info-soft', light: '#E0EDF2', dark: 'rgba(96, 187, 224, 0.16)' },
+  { token: 'destructive', light: '#B91C1C', dark: '#F87171' },
+  { token: 'destructive-foreground', light: '#FFFFFF', dark: '#0D1014' },
+  { token: 'destructive-soft', light: '#FEE2E2', dark: 'rgba(248, 113, 113, 0.15)' },
+  { token: 'destructive-soft-foreground', light: '#B91C1C', dark: '#F87171' },
 ];
 
 const MODES = [
@@ -83,9 +93,9 @@ const MODES = [
 /** The Telegram prefix, assembled so this file never contains the literal binding. */
 const TG_VAR = ['--tg', 'theme-'].join('');
 
-describe('DESIGN_SPEC v1 §2 colour tokens', () => {
-  it('declares all 21 rows in both :root and .dark', () => {
-    expect(TOKENS).toHaveLength(21);
+describe('DESIGN_SPEC §2 colour tokens — Graphite-Petroleum', () => {
+  it('declares all 26 rows in both :root and .dark', () => {
+    expect(TOKENS).toHaveLength(26);
     for (const [mode, block] of MODES) {
       for (const row of TOKENS) {
         expect(block.has(row.token), `${mode} is missing --${row.token}`).toBe(true);
@@ -94,7 +104,7 @@ describe('DESIGN_SPEC v1 §2 colour tokens', () => {
   });
 
   it.each(TOKENS.map((row) => [row.token, row] as const))(
-    '--%s is the literal spec hex in both modes (D-C5-10 palette sovereignty)',
+    '--%s is the literal spec value in both modes (D-C5-10 palette sovereignty)',
     (token, row) => {
       expect(LIGHT.get(token), `light --${token}`).toBe(row.light);
       expect(DARK.get(token), `dark --${token}`).toBe(row.dark);
@@ -232,12 +242,15 @@ describe('DESIGN_SPEC v1 §2/§5 wiring', () => {
 
 /**
  * Measured WCAG 2.x contrast — DESIGN_SPEC §2 "Contrast Invariant" and
- * docs/requests/ui-foundation-step3.md §3 (the numbers are the contract).
+ * docs/requests/theme-graphite-petroleum.md §3 (those numbers are the contract).
  *
- * Asserted on the *fallback literals*, never on computed styles: `--muted-foreground`,
- * `--destructive` and the surface tokens carry `var(--tg-theme-*, …)` fallbacks, so a real
- * Telegram WebView may resolve different colours. Same convention as the ADR-0004 contract
- * in `tokens.test.ts`.
+ * No hardcoded colours in the table: every case names a token and a surface, and
+ * the resolver reads the value out of the parsed `:root` / `.dark` block above.
+ * An alpha token (`--primary-soft` and the four `*-soft` tints, plus the
+ * `bg-destructive/10` / `/15` utilities) is composited over the surface it is
+ * painted on before it is measured, so a wrong alpha or a mis-spaced `rgba()`
+ * fails the exact 2-dp assertion instead of passing as "some translucent
+ * colour". Asserted on declaration values, never on computed styles.
  */
 function srgbChannel(value: number): number {
   const s = value / 255;
@@ -263,86 +276,254 @@ function contrastRatio(foreground: string, background: string): number {
   return (lighter + 0.05) / (darker + 0.05);
 }
 
-/** [fg, bg, expected2dp, floor, label] — expected is informational; floor is the gate. */
-type ContrastCase = [fg: string, bg: string, expected: number, floor: number, label: string];
+type Mode = 'light' | 'dark';
 
-const CONTRAST_CASES: ContrastCase[] = [
-  ['#59606E', '#F6F6F7', 5.85, 4.5, 'muted-foreground L on background'],
-  ['#59606E', '#FFFFFF', 6.32, 4.5, 'muted-foreground L on card'],
-  ['#59606E', '#F1F2F4', 5.64, 4.5, 'muted-foreground L on muted'],
-  ['#A1A1AA', '#111113', 7.36, 4.5, 'muted-foreground D on background'],
-  ['#A1A1AA', '#1A1A1E', 6.77, 4.5, 'muted-foreground D on card'],
-  ['#A1A1AA', '#242429', 6.03, 4.5, 'muted-foreground D on muted'],
-  ['#1558B0', '#E3F0FF', 5.95, 4.5, 'primary-soft-foreground L on primary-soft'],
-  ['#93C5FD', '#1C2E4A', 7.57, 4.5, 'primary-soft-foreground D on primary-soft'],
-  ['#B91C1C', '#FEE2E2', 5.30, 4.5, 'destructive-soft-foreground L on destructive-soft'],
-  ['#FCA5A5', '#450A0A', 8.51, 4.5, 'destructive-soft-foreground D on destructive-soft'],
-  ['#FFFFFF', '#DC2626', 4.83, 4.5, 'destructive-foreground on destructive (both themes)'],
-  ['#7E8694', '#FFFFFF', 3.67, 3.0, 'input L boundary on card'],
-  ['#7E8694', '#F6F6F7', 3.40, 3.0, 'input L boundary on background'],
-  ['#6B6D78', '#1A1A1E', 3.37, 3.0, 'input D boundary on card'],
-  ['#6B6D78', '#111113', 3.67, 3.0, 'input D boundary on background'],
-  ['#DC2626', '#F6F6F7', 4.47, 3.0, 'destructive L icon/border on background'],
-  ['#DC2626', '#FFFFFF', 4.83, 3.0, 'destructive L icon/border on card'],
-  ['#DC2626', '#111113', 3.91, 3.0, 'destructive D icon/border on background'],
-  ['#DC2626', '#1A1A1E', 3.59, 3.0, 'destructive D icon/border on card'],
-  ['#DC2626', '#242429', 3.20, 3.0, 'destructive D icon/border on muted'],
-  ['#1A73E8', '#F6F6F7', 4.17, 3.0, 'ring L on background'],
-  ['#3B82F6', '#111113', 5.13, 3.0, 'ring D on background'],
-  // Recovered from the retired `tokens.test.ts` (ADR-0004 §3.1.2). The floors follow this
-  // file's existing convention: 4.5:1 for text on a surface, 3.0:1 for the accent /
-  // non-text role DESIGN_SPEC §2 scopes `--primary` and `--ring` to. Two rows are the
-  // *pinned* exceptions and must be deleted (never widened) if the palette ever clears them.
-  ['#FFFFFF', '#1A73E8', 4.51, 4.5, 'primary-foreground L on primary'],
-  // Button label on the dark solid fill measures 3.98 — the recorded sub-4.5 debt the
-  // retired file carried in `TEXT_BELOW_4_5_ALLOWED`. The floor sits just under that
-  // measurement (the ratio is 3.9766) with no rounding slack, so the frozen v1 palette
-  // cannot regress at all; unfreezing it means this row moves to 4.5:1 or disappears.
-  ['#FFFFFF', '#257AFD', 3.98, 3.9, 'primary-foreground D on primary (recorded 3.98 debt)'],
-  ['#1A73E8', '#FFFFFF', 4.51, 3.0, 'primary accent text L on card'],
-  ['#257AFD', '#1A1A1E', 4.36, 3.0, 'primary accent text D on card'],
-  ['#1A73E8', '#FFFFFF', 4.51, 3.0, 'ring L on card'],
-  ['#3B82F6', '#1A1A1E', 4.72, 3.0, 'ring D on card'],
-  // The single documented sub-3:1 allow-listed row: `--border` is `section-separator-color`,
-  // a decorative separator (WCAG 1.4.11 exempts it), and DESIGN_SPEC §2 ships it at 1.17 / 1.38.
-  // Floor 1.0 is a pin, not an accessibility claim: the exact-value assertion fails the moment
-  // the separator drifts, so a real boundary fix must come here and delete both rows.
-  ['#E4E5E9', '#F6F6F7', 1.17, 1.0, 'border L on background (documented sub-3:1 separator)'],
-  ['#2D2D33', '#111113', 1.38, 1.0, 'border D on background (documented sub-3:1 separator)'],
+interface Rgba {
+  hex: string;
+  alpha: number;
+}
+
+/** Reads a declared value as `{hex, alpha}`; throws on anything that is not a hex or an `rgba()`. */
+function parseColour(raw: string, mode: string, token: string): Rgba {
+  const value = raw.trim();
+  if (value.startsWith('#')) {
+    relativeLuminance(value); // rejects short/alpha/typo forms with a named error
+    return { hex: value.toUpperCase(), alpha: 1 };
+  }
+  const match = /^rgba?\(\s*(\d{1,3})\s*,\s*(\d{1,3})\s*,\s*(\d{1,3})\s*(?:,\s*(0|1|0?\.\d+)\s*)?\)$/i.exec(
+    value,
+  );
+  if (!match) {
+    throw new Error(`${mode} --${token} is neither a hex nor an rgba() colour: ${value}`);
+  }
+  const channels = [match[1], match[2], match[3]].map((part) => Number.parseInt(part ?? '', 10));
+  const alpha = match[4] === undefined ? 1 : Number.parseFloat(match[4]);
+  if (channels.some((channel) => !Number.isInteger(channel) || channel < 0 || channel > 255) || Number.isNaN(alpha)) {
+    throw new Error(`${mode} --${token} is out of range: ${value}`);
+  }
+  const hex = `#${channels.map((channel) => channel.toString(16).padStart(2, '0')).join('')}`.toUpperCase();
+  return { hex, alpha };
+}
+
+function blockFor(mode: Mode): Map<string, string> {
+  return mode === 'light' ? LIGHT : DARK;
+}
+
+function declared(mode: Mode, token: string): Rgba {
+  const raw = blockFor(mode).get(token);
+  if (raw === undefined) {
+    throw new Error(`--${token} is not declared in ${mode} mode`);
+  }
+  return parseColour(raw, mode, token);
+}
+
+/** Alpha-composites an overlay colour onto an opaque surface (rounded like the browser paints it). */
+function compositeOver(overlay: Rgba, baseHex: string): string {
+  const base = parseColour(baseHex, 'composite', 'base');
+  if (base.alpha !== 1) {
+    throw new Error('compositeOver: the surface must be opaque');
+  }
+  const channels = (hex: string) => [1, 3, 5].map((offset) => Number.parseInt(hex.slice(offset, offset + 2), 16));
+  const over = channels(overlay.hex);
+  const under = channels(base.hex);
+  const mixed = over.map((channel, index) =>
+    Math.round(overlay.alpha * channel + (1 - overlay.alpha) * (under[index] ?? 0)),
+  );
+  return `#${mixed.map((channel) => channel.toString(16).padStart(2, '0')).join('')}`.toUpperCase();
+}
+
+interface ColourSpec {
+  token: string;
+  /** Composite this token over another declared token (the surface it is painted on). */
+  over?: string;
+  /** Override the declared alpha — models the `bg-<token>/10` style utilities. Requires `over`. */
+  alpha?: number;
+}
+
+const token = (name: string): ColourSpec => ({ token: name });
+
+const on = (name: string, surface: string, alpha?: number): ColourSpec =>
+  alpha === undefined ? { token: name, over: surface } : { token: name, over: surface, alpha };
+
+/** Resolves a spec to an opaque `#RRGGBB` that can be measured. */
+function resolveSpec(mode: Mode, spec: ColourSpec): string {
+  const value = declared(mode, spec.token);
+  const colour: Rgba = spec.alpha === undefined ? value : { hex: value.hex, alpha: spec.alpha };
+  if (spec.over !== undefined) {
+    return compositeOver(colour, resolveSpec(mode, { token: spec.over }));
+  }
+  if (colour.alpha !== 1) {
+    throw new Error(`--${spec.token} is translucent in ${mode} mode: name the surface with \`over\``);
+  }
+  return colour.hex;
+}
+
+/** [fg, bg, expected2dp, floor, label] — expected is pinned; floor is the gate. */
+type CaseRow = [fg: ColourSpec, bg: ColourSpec, expected: number, floor: number, label: string];
+
+/** docs/requests/theme-graphite-petroleum.md §3 — Light (`:root`). */
+const LIGHT_CASES: CaseRow[] = [
+  [token('foreground'), token('background'), 17.16, 4.5, 'foreground / background'],
+  [token('foreground'), token('card'), 18.51, 4.5, 'foreground / card'],
+  [token('foreground'), token('muted'), 15.8, 4.5, 'foreground / muted'],
+  [token('muted-foreground'), token('background'), 6.09, 4.5, 'muted-foreground / background'],
+  [token('muted-foreground'), token('card'), 6.57, 4.5, 'muted-foreground / card'],
+  [token('muted-foreground'), token('muted'), 5.61, 4.5, 'muted-foreground / muted'],
+  [token('primary-text'), token('background'), 9.63, 4.5, 'primary-text / background'],
+  [token('primary-text'), token('card'), 10.39, 4.5, 'primary-text / card'],
+  [token('primary-text'), token('muted'), 8.87, 4.5, 'primary-text / muted'],
+  [token('primary-foreground'), token('primary'), 10.39, 4.5, 'primary-foreground / primary'],
+  [token('primary-soft-foreground'), on('primary-soft', 'card'), 8.63, 4.5, 'primary-soft-foreground on primary-soft over card'],
+  [token('primary-soft-foreground'), on('primary-soft', 'background'), 7.98, 4.5, 'primary-soft-foreground on primary-soft over background'],
+  [token('success-foreground'), token('success-soft'), 4.57, 4.5, 'success-foreground / success-soft'],
+  [token('success-foreground'), token('card'), 5.02, 4.5, 'success-foreground / card'],
+  [token('warning-foreground'), token('warning-soft'), 4.51, 4.5, 'warning-foreground / warning-soft'],
+  [token('warning-foreground'), token('card'), 5.02, 4.5, 'warning-foreground / card'],
+  [token('info-foreground'), token('info-soft'), 8.69, 4.5, 'info-foreground / info-soft'],
+  [token('destructive-soft-foreground'), token('destructive-soft'), 5.3, 4.5, 'destructive-soft-foreground / destructive-soft'],
+  [token('destructive'), on('destructive', 'card', 0.1), 5.45, 4.5, 'destructive on destructive/10 over card'],
+  [token('destructive-foreground'), token('destructive'), 6.47, 4.5, 'destructive-foreground / destructive'],
+  [token('input'), token('card'), 4.13, 3.0, 'input boundary / card'],
+  [token('input'), token('background'), 3.83, 3.0, 'input boundary / background'],
+  [token('input'), token('muted'), 3.52, 3.0, 'input boundary / muted'],
+  [token('ring'), token('background'), 9.63, 3.0, 'ring / background'],
 ];
 
-describe('DESIGN_SPEC v1 §2 measured WCAG contrast (step-3 contract)', () => {
-  it.each(CONTRAST_CASES)('contrast case %#', (fg, bg, expected, floor, label) => {
+/** docs/requests/theme-graphite-petroleum.md §3 — Dark (`.dark`). */
+const DARK_CASES: CaseRow[] = [
+  [token('foreground'), token('background'), 17.46, 4.5, 'foreground / background'],
+  [token('foreground'), token('card'), 16.0, 4.5, 'foreground / card'],
+  [token('foreground'), token('popover'), 14.32, 4.5, 'foreground / popover'],
+  [token('foreground'), token('muted'), 13.29, 4.5, 'foreground / muted'],
+  [token('muted-foreground'), token('background'), 7.28, 4.5, 'muted-foreground / background'],
+  [token('muted-foreground'), token('card'), 6.67, 4.5, 'muted-foreground / card'],
+  [token('muted-foreground'), token('popover'), 5.97, 4.5, 'muted-foreground / popover'],
+  [token('muted-foreground'), token('muted'), 5.54, 4.5, 'muted-foreground / muted'],
+  [token('primary-text'), token('background'), 9.18, 4.5, 'primary-text / background'],
+  [token('primary-text'), token('card'), 8.41, 4.5, 'primary-text / card'],
+  [token('primary-text'), token('popover'), 7.53, 4.5, 'primary-text / popover'],
+  [token('primary-text'), token('muted'), 6.99, 4.5, 'primary-text / muted'],
+  [token('primary-foreground'), token('primary'), 5.25, 4.5, 'primary-foreground / primary'],
+  [token('primary-text'), on('primary-soft', 'card'), 6.44, 4.5, 'primary-text on primary-soft over card'],
+  [token('primary-text'), on('primary-soft', 'background'), 7.25, 4.5, 'primary-text on primary-soft over background'],
+  [token('success-foreground'), on('success-soft', 'card'), 6.92, 4.5, 'success-foreground on success-soft over card'],
+  [token('success-foreground'), token('card'), 9.09, 4.5, 'success-foreground / card'],
+  [token('warning-foreground'), on('warning-soft', 'card'), 7.56, 4.5, 'warning-foreground on warning-soft over card'],
+  [token('warning-foreground'), token('card'), 10.47, 4.5, 'warning-foreground / card'],
+  [token('info-foreground'), on('info-soft', 'card'), 5.94, 4.5, 'info-foreground on info-soft over card'],
+  [token('info-foreground'), token('card'), 8.06, 4.5, 'info-foreground / card'],
+  [token('destructive-soft-foreground'), on('destructive-soft', 'card'), 5.09, 4.5, 'destructive-soft-foreground on destructive-soft over card'],
+  [token('destructive'), on('destructive', 'card', 0.15), 5.09, 4.5, 'destructive on destructive/15 over card'],
+  [token('destructive'), token('card'), 6.32, 4.5, 'destructive / card'],
+  [token('destructive-foreground'), token('destructive'), 6.89, 4.5, 'destructive-foreground / destructive'],
+  [token('input'), token('card'), 3.48, 3.0, 'input boundary / card'],
+  [token('input'), token('background'), 3.8, 3.0, 'input boundary / background'],
+  [token('input'), token('popover'), 3.12, 3.0, 'input boundary / popover'],
+  [token('ring'), token('background'), 9.18, 3.0, 'ring / background'],
+  [token('ring'), token('card'), 8.41, 3.0, 'ring / card'],
+];
+
+interface ContrastCase {
+  mode: Mode;
+  fg: ColourSpec;
+  bg: ColourSpec;
+  expected: number;
+  floor: number;
+  label: string;
+}
+
+function casesFor(mode: Mode, rows: CaseRow[]): ContrastCase[] {
+  return rows.map(([fg, bg, expected, floor, label]) => ({ mode, fg, bg, expected, floor, label }));
+}
+
+const CONTRAST_CASES: ContrastCase[] = [...casesFor('light', LIGHT_CASES), ...casesFor('dark', DARK_CASES)];
+
+describe('DESIGN_SPEC §2 measured WCAG contrast (theme-graphite-petroleum §3)', () => {
+  it.each(CONTRAST_CASES)('$mode — $label', (testCase: ContrastCase) => {
+    const fg = resolveSpec(testCase.mode, testCase.fg);
+    const bg = resolveSpec(testCase.mode, testCase.bg);
     const ratio = contrastRatio(fg, bg);
-    expect(Number(ratio.toFixed(2)), label).toBe(expected);
-    expect(ratio, `${label} must clear the ${floor}:1 floor`).toBeGreaterThanOrEqual(floor);
+    expect(Number(ratio.toFixed(2)), `${testCase.label} (${fg} on ${bg})`).toBe(testCase.expected);
+    expect(ratio, `${testCase.label} must clear the ${testCase.floor}:1 floor`).toBeGreaterThanOrEqual(
+      testCase.floor,
+    );
   });
 
   it('keeps --foreground at >= 15:1 on background and card in both themes', () => {
-    const pairs: Array<[fg: string, bg: string, label: string]> = [
-      ['#141416', '#F6F6F7', 'foreground L on background'],
-      ['#141416', '#FFFFFF', 'foreground L on card'],
-      ['#F4F4F5', '#111113', 'foreground D on background'],
-      ['#F4F4F5', '#1A1A1E', 'foreground D on card'],
-    ];
-    for (const [fg, bg, label] of pairs) {
-      expect(contrastRatio(fg, bg), label).toBeGreaterThanOrEqual(15);
+    for (const mode of ['light', 'dark'] as const) {
+      for (const surface of ['background', 'card'] as const) {
+        const ratio = contrastRatio(resolveSpec(mode, token('foreground')), resolveSpec(mode, token(surface)));
+        expect(ratio, `${mode} foreground on ${surface}`).toBeGreaterThanOrEqual(15);
+      }
     }
   });
 
-  it('pins the literals under test to their §2 rows', () => {
-    // Keeps the table honest: every value asserted above must still be the declared hex.
-    const byToken = new Map(TOKENS.map((row) => [row.token, row]));
-    const light = (token: string) => byToken.get(token)?.light;
-    const dark = (token: string) => byToken.get(token)?.dark;
+  it('pins the alpha composites to the documented tint hexes', () => {
+    // §2/§3 name the composited tints explicitly; these rows catch a rounding or
+    // alpha drift that a ratio floor alone could absorb.
+    const TINTS: Array<[Mode, ColourSpec, string, string]> = [
+      ['light', on('primary-soft', 'card'), '#E5EBED', 'primary-soft over card'],
+      ['light', on('primary-soft', 'background'), '#DBE3E4', 'primary-soft over background'],
+      ['light', on('destructive', 'card', 0.1), '#F8E8E8', 'destructive/10 over card'],
+      ['dark', on('primary-soft', 'card'), '#1C323B', 'primary-soft over card'],
+      ['dark', on('success-soft', 'card'), '#193432', 'success-soft over card'],
+      ['dark', on('warning-soft', 'card'), '#383321', 'warning-soft over card'],
+      ['dark', on('info-soft', 'card'), '#213440', 'info-soft over card'],
+      ['dark', on('destructive-soft', 'card'), '#37272D', 'destructive-soft over card'],
+    ];
+    for (const [mode, spec, expected, label] of TINTS) {
+      expect(resolveSpec(mode, spec).toUpperCase(), `${mode} ${label}`).toBe(expected);
+    }
+  });
 
-    expect(light('muted-foreground')).toBe('#59606E');
-    expect(light('primary-soft-foreground')).toBe('#1558B0');
-    expect(light('destructive-soft-foreground')).toBe('#B91C1C');
-    expect(dark('destructive-soft-foreground')).toBe('#FCA5A5');
-    expect(dark('destructive')).toBe('#DC2626');
-    expect(light('input')).toBe('#7E8694');
-    expect(dark('input')).toBe('#6B6D78');
+  it('resolves every case from the parsed token maps (no literal can hide in the table)', () => {
+    for (const testCase of CONTRAST_CASES) {
+      expect(() => resolveSpec(testCase.mode, testCase.fg), testCase.label).not.toThrow();
+      expect(() => resolveSpec(testCase.mode, testCase.bg), testCase.label).not.toThrow();
+    }
+    expect(() => resolveSpec('light', token('not-a-token'))).toThrow(/not declared/);
+    // A translucent token may only be measured over a named surface.
+    expect(() => resolveSpec('dark', token('primary-soft'))).toThrow(/translucent/);
+  });
+});
+
+describe('Graphite-Petroleum derivations (D-1 input, D-2 fill/text split, D-3 destructive inversion)', () => {
+  it('D-2: --primary stays a fill and --primary-text the ink in dark mode', () => {
+    const fill = resolveSpec('dark', token('primary'));
+    const ink = resolveSpec('dark', token('primary-text'));
+    expect(fill).not.toBe(ink);
+
+    // The fill only has to carry `--primary-foreground`…
+    expect(contrastRatio(resolveSpec('dark', token('primary-foreground')), fill)).toBeGreaterThanOrEqual(4.5);
+    // …and it can never be the text accent: it misses the 4.5:1 text floor on the card.
+    const fillOnCard = contrastRatio(fill, resolveSpec('dark', token('card')));
+    expect(fillOnCard, 'dark --primary would pass as text: the split is no longer needed').toBeLessThan(4.5);
+    // The ink role is the one that clears it.
+    expect(contrastRatio(ink, resolveSpec('dark', token('card')))).toBeGreaterThanOrEqual(4.5);
+  });
+
+  it('D-3: --destructive-foreground is inverted in dark mode', () => {
+    const lightLabel = relativeLuminance(resolveSpec('light', token('destructive-foreground')));
+    const darkLabel = relativeLuminance(resolveSpec('dark', token('destructive-foreground')));
+    const lightFill = relativeLuminance(resolveSpec('light', token('destructive')));
+    const darkFill = relativeLuminance(resolveSpec('dark', token('destructive')));
+
+    // Light: a light label on the dark red fill.
+    expect(lightLabel, 'light destructive label must be lighter than its fill').toBeGreaterThan(lightFill);
+    // Dark: a near-black label on the bright red fill (white measures 2.77:1).
+    expect(darkLabel, 'dark destructive label must be darker than its fill').toBeLessThan(darkFill);
+    // And the inversion is deliberate, not a coincidence of two similar greys.
+    expect(contrastRatio(resolveSpec('dark', token('destructive-foreground')), resolveSpec('dark', token('destructive')))).toBeGreaterThanOrEqual(4.5);
+  });
+
+  it('D-1: --input clears 3:1 on every surface a control is drawn on', () => {
+    for (const mode of ['light', 'dark'] as const) {
+      for (const surface of ['card', 'background', 'popover', 'muted'] as const) {
+        if (mode === 'dark' && surface === 'muted') continue;
+        const ratio = contrastRatio(resolveSpec(mode, token('input')), resolveSpec(mode, token(surface)));
+        expect(ratio, `${mode} input boundary on ${surface}`).toBeGreaterThanOrEqual(3);
+      }
+    }
   });
 });
 

@@ -586,7 +586,7 @@ function PreviewTotalsRow({
           <p className="text-[11px] text-muted-foreground">
             {t('merchant.currencyWizard.afterTotal')}
           </p>
-          <p className="tabular-nums font-semibold text-primary">
+          <p className="tabular-nums font-semibold text-primary-text">
             {formatMoney(afterTotal, toCurrency, lang)}
           </p>
         </div>

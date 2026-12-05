@@ -940,8 +940,8 @@ async function checkStickyHeaderZOrder(page) {
  * shows up as a real mismatch rather than a screenshot nobody diffs.
  */
 const DS_V2_TOKENS = {
-  light: { background: '#f6f6f7', card: '#ffffff', primary: '#1a73e8', foreground: '#141416' },
-  dark: { background: '#111113', card: '#1a1a1e', primary: '#257afd', foreground: '#f4f4f5' },
+  light: { background: '#f4f7f5', card: '#ffffff', primary: '#124559', foreground: '#01161e' },
+  dark: { background: '#0d1014', card: '#151a21', primary: '#19768a', foreground: '#f3f5f8' },
 };
 
 /** The hostile values a Telegram Android AMOLED + green client used to inject. */

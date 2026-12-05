@@ -7,7 +7,7 @@ import { extendTailwindMerge } from 'tailwind-merge';
  * tailwind-merge does not know the §3 typography roles (`text-body`,
  * `text-caption`, …), so it would treat them as colours and keep both. Registering
  * them in the `text` theme group restores the two properties we rely on:
- *   cn('text-body', 'text-primary')  → both survive (size + colour)
+ *   cn('text-body', 'text-primary-text')  → both survive (size + colour)
  *   cn('text-body', 'text-caption')  → the later size wins
  */
 const twMerge = extendTailwindMerge({

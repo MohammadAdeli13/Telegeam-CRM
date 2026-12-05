@@ -115,7 +115,7 @@ function SectionCard({
             <Icon
               className={cn(
                 'size-4',
-                tone === 'primary' && 'text-primary',
+                tone === 'primary' && 'text-primary-text',
                 tone === 'success' && 'text-success-foreground',
                 tone === 'destructive' && 'text-destructive',
                 !tone && 'text-muted-foreground',
@@ -455,7 +455,7 @@ export function StorefrontOrderDetailPage() {
           ) : null}
           <div className="flex items-center justify-between gap-3 pt-1 text-sm">
             <dt className="text-muted-foreground">{t('orders.total')}</dt>
-            <dd className="tabular-nums text-lg font-bold text-primary">
+            <dd className="tabular-nums text-lg font-bold text-primary-text">
               {formatMoney(order.totalAmount, order.currency, lang)}
             </dd>
           </div>
@@ -495,7 +495,7 @@ export function StorefrontOrderDetailPage() {
                     done
                       ? 'border-success-foreground text-success-foreground'
                       : current
-                        ? 'border-primary text-primary'
+                        ? 'border-primary text-primary-text'
                         : 'border-border text-muted-foreground',
                   )}
                 >
@@ -694,7 +694,7 @@ export function StorefrontOrderDetailPage() {
           {order.paymentStatus === 'ReceiptSubmitted' ? (
             <p
               role="status"
-              className="rounded-control border border-primary/30 bg-primary/10 px-3 py-2 text-xs text-primary"
+              className="rounded-control border border-primary/30 bg-primary/10 px-3 py-2 text-xs text-primary-text"
             >
               {t('storefront.checkout.receiptSubmittedBanner')}
             </p>

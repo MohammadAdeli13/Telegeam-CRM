@@ -341,7 +341,7 @@ describe('cn() with the §3 typography roles', () => {
   ] as const;
 
   it.each(ROLES)('keeps text-%s when a colour is merged alongside it', (role) => {
-    expect(cn(`text-${role}`, 'text-primary')).toBe(`text-${role} text-primary`);
+    expect(cn(`text-${role}`, 'text-primary-text')).toBe(`text-${role} text-primary-text`);
   });
 
   it('lets a later size override an earlier one', () => {

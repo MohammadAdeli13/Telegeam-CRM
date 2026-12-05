@@ -133,7 +133,7 @@ export function StorefrontOrdersPage() {
                       <article className="relative isolate rounded-card border border-border bg-card">
                         <div className="pointer-events-none flex flex-col gap-1.5 p-3 pe-10">
                           <div className="flex flex-wrap items-center justify-between gap-2">
-                            <span className="tabular-nums text-sm font-bold text-primary">
+                            <span className="tabular-nums text-sm font-bold text-primary-text">
                               <span dir="ltr" className="inline-block [unicode-bidi:isolate]">
                                 {t('orders.orderCode', { code })}
                               </span>
@@ -154,7 +154,7 @@ export function StorefrontOrdersPage() {
                           </p>
 
                           {order.trackingCode ? (
-                            <p className="text-caption text-primary">
+                            <p className="text-caption text-primary-text">
                               <span dir="ltr" className="[unicode-bidi:isolate]">
                                 {order.trackingCode}
                               </span>
