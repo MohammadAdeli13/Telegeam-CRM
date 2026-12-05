@@ -3492,5 +3492,10 @@ Request contract (exact values + contrast table): `docs/requests/theme-graphite-
   `border-border` (1.15:1 on the light card) — pre-existing, state is carried by `role="switch"` + knob position,
   untouched by this wave.
 - **G6 delivery** — `devops` (sole GitHub authority, `deepseek/deepseek-v4.1-flash-1017-free` on tokenrouter)
-  commits, pushes and opens the PR to `main` — **no merge, no deploy**. PR number/CI status recorded in the
-  follow-up commit of this wave.
+  committed `2caefe4`, pushed the branch and opened **PR #35**
+  (https://github.com/MohammadAdeli13/Telegeam-CRM/pull/35) against `main` — **no merge, no deploy**.
+  25 files (+730 / −264). CI run **47552071649** on `2caefe4`: **7/7 jobs green** (`backend-build`,
+  `frontend-build`, `lint`, `contract-check`, `compose-config`, `e2e`, `ci-status`). Merge style when approved is
+  a merge commit, never squash/rebase. Rollback: revert the `d666a8e..2caefe4` range — no migration and no
+  contract change, so nothing to unwind in the database or in generated clients. CSS headroom is now 164 B
+  (8,540 / 8,704): the next palette or utility growth needs a bundle-budget decision first.
