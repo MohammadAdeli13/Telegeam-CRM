@@ -313,6 +313,19 @@ describe('MerchantOrdersPage detail region (chunk-4 wave C4-B)', () => {
 
     const amount = within(banner).getByText(formatMoney(900_000, 'IRT', 'fa'));
     expect(amount).toHaveClass('tabular-nums');
+
+    // W7-9 — «شماره سفارش» and its value form ONE start-aligned block exactly like
+    // «مبلغ واریز»: the `<dd>` keeps the document direction (no `dir` that would
+    // flip its text to the opposite edge) and only the `#code` run is isolated.
+    const orderRef = banner.querySelector('dd bdi[dir="ltr"]');
+    expect(orderRef).not.toBeNull();
+    expect(orderRef).toHaveTextContent(`#${formatOrderCode(ORDER_ID, 1042, 'fa')}`);
+    expect(orderRef).toHaveClass('tabular-nums');
+    const refCell = orderRef?.closest('dd') as HTMLElement;
+    expect(refCell).not.toHaveAttribute('dir');
+    expect(refCell.closest('div')).toHaveClass('min-w-0', 'space-y-0.5');
+    expect(amount.closest('div')).toHaveClass('min-w-0', 'space-y-0.5');
+    expect(amount.closest('div')).not.toBe(refCell.closest('div'));
   });
 
   it('approves the payment through the existing handler with approve=true and no reason', async () => {

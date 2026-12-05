@@ -3143,3 +3143,199 @@ Unit **280**/280 · Integration **119**/119 (0 skipped) · OpenAPI sha256 unchan
 `[E2E] 1/7 … 7/7 ALL E2E CHECKS PASSED!` again (`/tmp/w6-e2e2.log`). The frontend bundle hash is unchanged
 (`index-CIekWw1n.js`, `index-DWz6aUgf.css`, gzip 113,859 / 289,342 / 8,521 B), so the earlier 6-run audit matrix still
 describes the shipped frontend.
+
+## 2026-12-05T02:40Z — `architect` — Wave 7: design pass (W7-1 frozen contract + phase plan + bundle risk) — branch `feat/wave7-merchant-panel-support`
+
+**Files created/updated (design only — no production code, no build, no commit).**
+- `docs/requests/wave7-merchant-panel-support.md` — appended `## Backend design (frozen)`: F-1 setting keys and stored
+  JSON form, F-2 frozen `StorefrontShopDto` parameter order, F-3 list↔scalar sync algorithm, F-4 nine validator rules
+  with exact messages, F-5 consumed-key set, F-6 contract generation, F-7 test matrix (14 projection + 9 validator +
+  5 integration cases with file paths), F-8 five rejected alternatives, F-9 client obligations.
+- `docs/architecture/wave7-bundle-risk.md` — **new**. Per-item CSS risk table (naive selectors → emitted? → cheaper
+  alternative), a verified 37-selector deny list, JS measurement basis (5.0–6.6 gzip B per source line, measured per
+  chunk), per-item Δ estimates summing to **−30 B**, six ranked consolidation levers and a stop rule.
+- `TASKS.md` — appended `# Wave 7` (phase index P1–P6, per-phase task tables with owner/target files/gate, frozen
+  ceilings 128000/291840/8704, `ui:audit` 4×4 matrix, e2e on `:8090`, status ledger, constraints W7-C1…C5).
+
+**Verification performed.** All eight named file targets exist and are the right owners (`StorefrontAboutProjection.cs`
+471 L, `StorefrontDtos.cs` 177, `StorefrontService.cs` 954, `MerchantPanelValidators.cs` 335,
+`MerchantSettingsPage.tsx` 1735, `MerchantOrdersPage.tsx` 1199, `MerchantDashboardPage.tsx` 531,
+`StorefrontAboutPage.tsx` 394). Baseline re-measured with `check-bundle-budget.mjs`: 113,859 / 289,342 / 8,521 —
+identical to the request doc. `fa.json`/`en.json` both 658 leaves, no one-sided key. CSS selectors extracted from
+`dist/assets/index-DWz6aUgf.css` (417 distinct classes) to prove `size-16` exists while `size-20`, `break-all`,
+`text-end`, `rounded-md/lg`, `me-2`, `ps-2` do not. Single construction site confirmed for `StorefrontShopDto`
+(`StorefrontService.cs:69`) and `StorefrontAboutContent` (`StorefrontAboutProjection.cs:280`).
+
+**Request-doc defects reported to `default` (none blocking; all reflected in the frozen section).**
+1. "reserved-key set update" is the wrong mechanism — the five new keys must go in the projection's consumed-key
+   `switch`, **not** `_reservedKeyPrefixes` (a secrecy prefix filter that would also drop unrelated custom keys).
+2. "a list whose first entry is empty falls back to the scalar" is under-specified; frozen as "authoritative only
+   when the first entry is non-blank **and** usable", plus a `ConsumedKeys` list to make the no-leak invariant durable.
+3. "the six hand-written settings list groups" — there are **two** today (`supportAccounts`, `customRows`); W7-1
+   would add five naive copies, so the lever is "one builder for seven groups", which is a larger saving.
+4. Frontend test files are missing from the ownership map, yet `storefront-about.test.tsx` must gain the five DTO
+   fields and the settings tests must open the new accordion before querying. Recorded as W7-C5.
+5. `merchant-orders.json` / `merchant-dashboard.json` carry no 9-digit total (max 3,200,000), so the required
+   `ui:audit` case "expanded card with a 200,700,000 total" cannot be proven until the fixture changes (W7-G2).
+6. W7-11 needs `GET /merchant/orders/{id}` on the dashboard (the urgent row only holds an `OrderSummary`); frozen as
+   a tap-driven fetch owned by the modal host, not prefetched.
+7. `break-all` is the realistic accidental CSS addition (W7-5) — 183 B of CSS headroom is ~3–5 selector rules.
+
+**Open risks.** JS estimate is −30 B with all levers and ≈ +465 B without them (still inside the 2,498 B headroom);
+W7-2's accordion work is the only structurally *positive* item, so L1 (one dynamic-row builder) is mandatory, not
+optional.
+
+**In-flight implementation observed at 02:55Z (after the freeze, same worktree).** `backend` P1 and `frontend`
+Wave A landed uncommitted while this design pass was being written (17 files, +1,562/−319). Reviewed read-only
+against F-1…F-9: DTO field order/types, the single `StorefrontService` call site, the `supportTelegram*` precedence
+and the panel/modal split all match the frozen contract. Five divergences were reconciled in
+`## Backend design (frozen)` §F-10 (constants renamed, list-wins rule, drop-not-truncate on read, raw-element cap
+counting, panel path) — the code was right in all five, so the doc was amended rather than the code churned.
+One static check run against the in-flight frontend diff: **177 class tokens in the added JSX, 0 not present in
+`dist/assets/index-DWz6aUgf.css`** (so the CSS headroom is intact as of that snapshot). Nothing here is verified by
+a build — `default` still owns the gates.
+
+---
+
+## Wave 7 — final gates and delivery (2026-12-05, `default`)
+
+Scope: the whole uncommitted Wave-7 tree on `feat/wave7-merchant-panel-support` (base `main` @ `b1b3d02`),
+W7-1 … W7-11. Everything below is a command I ran on this tree after the last edit; nothing is quoted from an
+earlier wave.
+
+### W7-G0 — owner-approved bundle-ceiling change
+
+The owner approved option 2 explicitly: the sum over lazy chunks was exhausted while the entry chunk still had
+~15 kB free and CSS 183 B, and Wave 8 was already queued.
+
+| Constant | Before | After | Moved? |
+| --- | --- | --- | --- |
+| `TOTAL_JS_MAX` | 291,840 B (285 KiB) | **307,200 B (300 KiB)** | yes, owner-approved |
+| `ENTRY_MAX` | 128,000 B | **128,000 B** | no |
+| `CSS_MAX` | 8,704 B | **8,704 B** | no |
+
+Same reviewed change: `frontend/scripts/check-bundle-budget.mjs` (constant + header comment),
+`frontend/src/test/bundle-budget.test.ts` (**both** tests now pin `300 * KIB` / `307200`, so a silent revert is a
+visible diff), `docs/ui-reference/DESIGN_SPEC.md` §7, `docs/decisions/ADR-0006-total-js-ceiling-300kib.md`
+(measured before/after, four rejected alternatives incl. the L6 icon removal), and `AGENTS.md` (local-only: the
+repo excludes it through `.git/info/exclude`, so it does not travel with the merge — recorded in the ADR).
+
+L6 was **not** applied: the eight accordion triggers keep their leading icons. The "worthless +70 B tweak" could
+not be attributed to a specific hunk in an uncommitted tree (no per-file history, no backup, no patch artefact) and
+was therefore left untouched rather than reverted blind; with 16.0 kB of total headroom it no longer needs paying
+for.
+
+### W7-G1 — backend (real PostgreSQL 16, `crm-pg-test` on :55432)
+
+| Gate | Result |
+| --- | --- |
+| `dotnet format --verify-no-changes` | exit 0 |
+| `dotnet build -c Release` | **0 Warning(s), 0 Error(s)** |
+| `env -u APP_ENFORCE_TMA_ONLY … dotnet test -c Release --no-build` | Unit **328/328**, Integration **125/125**, 0 failed, 0 skipped |
+
+Round-1 review closures (all verified independently after the agent's run):
+`StorefrontAboutProjection.ConsumedKeys` now declares the 16 consumed keys in the frozen order and the leak guard is
+a `[Theory]` over it (16 cases; a mutation run — deleting the `WebsitesKey` arm — failed exactly that case, then the
+file was restored to a byte-identical hash); `Project_DropsABlankFirstEntryAndKeepsTheLaterValues`,
+`Project_DropsNonStringEntriesFromAContactList` (raw jsonb, not the `JsonArray` helper) and the integration
+`About_PluralKeyWithABlankFirstEntry_FallsBackToTheStoredScalar` (real `jsonb` round-trip) are in place.
+Unit arithmetic: 311 − 1 removed Fact + 16 theory cases + 2 new facts = **328**; integration 124 + 1 = **125**.
+
+Contract generation is idempotent: `contracts/openapi.json` sha256
+`320274465732463934d3824f0653abe2269772f24423faf001efca559239f11e` and `frontend/src/types/api.d.ts` sha256
+`b3cf4e5e138caaec106bb9ece4d78d5fe13aed20028acd0f2390abab182f7f42` are byte-identical after a second run of the
+`AGENTS.md` command.
+
+### W7-G2 — frontend, one chained gate
+
+`typecheck && lint && tokens:check && test -- --reporter=dot && build && bundle:check` → exit 0.
+
+- typecheck exit 0 · lint exit 0 (**0 errors, 0 warnings**) · `tokens:check` **0 error(s), 0 warning(s)**.
+- vitest **69 files / 873 tests passed** (52.40 s).
+- `build` exit 0 · `bundle:check` PASS: entry **112,925** / 128,000 (15,075 B) · total **291,165** / 307,200
+  (**16,035 B**) · CSS **8,521** / 8,704 (183 B) — `index-Dm3EhQeL.js`, `index-DWz6aUgf.css`.
+- Wave-7 spend vs `b1b3d02`: entry 113,859 → 112,925 (**−934 B**), total 289,342 → 291,165 (**+1,823 B**),
+  CSS 8,521 → **8,521 (0 B)**.
+- One measured CSS detail worth keeping: the `.size-20` rule that appeared mid-wave was **self-inflicted** — the
+  W7-6 guard wrote the forbidden utility literally in `storefront-about.test.tsx` and in a JSDoc comment, and
+  Tailwind v4's scanner read both, costing 9 gzip B and falsifying the doc's "absent selector" claim. Both
+  literals now build the token at runtime; `.size-20` is gone again and CSS returned to the exact baseline 8,521 B.
+
+### W7-G3 — `ui:audit`, 4 modes × 9 scenes = 36/36 (`--mock-tma --hostile-tg-theme`)
+
+Built app via `vite preview` on `127.0.0.1:4173` (both builds' hashes recorded above), fixtures under
+`frontend/scripts/audit-fixtures/`, contact sheets in `~/.hermes/cache/scratch/w7-audit-final2/<scene>/`.
+
+| route | fixture | scene (what it proves) | sheet |
+| --- | --- | --- | --- |
+| `/merchant` | merchant-dashboard | closed dashboard, KPI + urgent block (W7-11 host) | merchant-modal-closed |
+| `/merchant` | merchant-dashboard-receipt | **receipt modal open** on the dashboard, shared panel, close × | merchant-modal-open |
+| `/merchant/orders` | merchant-orders | list rows | orders-list |
+| `/merchant/orders` | merchant-orders-big | **card open with a 200,700,000 total**, 3 full-width rows (W7-7) | orders-card-open-big |
+| `/merchant/settings` | merchant-settings | **all eight sections closed by default**, icon + title + summary + chevron (W7-2) | settings-closed |
+| `/merchant/settings` | merchant-settings-profile | profile section open | settings-profile-open |
+| `/merchant/settings` | merchant-settings-details | details open, **3-row address Textarea** (W7-3) | settings-details-open |
+| `/merchant/settings` | merchant-settings-contact | contact channels open: 5 groups, `+` at cap, per-row delete (W7-1g) | settings-contact-open |
+| `/s/noor-gallery/about` | storefront-about | **size-16 logo**, labels inside their buttons, every channel value on its own line (W7-4/5/6) | storefront-about-multi |
+
+Each scene ran fa-light / fa-dark / en-light / en-dark. Two new fixtures were added for W7-11 and W7-3
+(`merchant-dashboard-receipt.json`, `merchant-settings-details.json`); `merchant-orders-big.json` and
+`merchant-settings-contact.json` carry the 9-digit total and the five plural channels. Full-page PNGs paint fixed
+chrome (the `z-30` bottom bar, the `z-50` sheet) at their viewport offset, so the mid-page bar in a tall sheet is a
+capture artefact, not an overlap — the DOM probes for overlap/z-order/overflow all passed in all four modes.
+
+### W7-G4 — full-stack e2e on `docker compose` (:8090), then teardown
+
+`docker compose build` + `up -d --wait` from this tree (proxy on `:8090` because the host's `:8080` is Hermes;
+`APP_ENFORCE_TMA_ONLY=false`, dummy bot token + webhook secret, fresh volume — the first `up` failed health on a
+stale `pgdata` password and was resolved with `down -v`).
+
+`E2E_BASE_URL=http://localhost:8090 node e2e/full-stack.mjs` → `1/7 Health & Nginx headers` · `2/7 seeded shop
+image via Nginx` · `2b/7 physical shipping + 400 delivery_address_required` · `3/7 storefront RTL/LTR` · `3b/7
+language persisted` · `3c/7 lightbox` · `4/7 cart validation + idempotent order` · `5/7 dashboard + Confirmed →
+Preparing` · `5b/7 card-to-card + >1.5 MB receipt through Nginx` · `6/7 TMA-blocked variant` · `7/7 zero uncaught
+page errors and zero console errors` → **ALL E2E CHECKS PASSED**.
+Then `docker compose down -v`: 0 containers, 0 volumes, port 8090 free.
+
+### W7-G5 — formal review (`qasec`), two rounds
+
+- **Round 1** (full diff: 30 tracked files +2,492/−1,062 plus all 10 untracked files read in full; independent
+  build/tests): **REJECT — 0 BLOCKING / 4 MEDIUM / 5 LOW / 8 INFO**. No security defect found; the four MEDIUMs
+  were record/contract items, not functional ones.
+- **Closures**: M1 W7-2 native-`<details>` deviation documented with its measurement (request doc §W7-2
+  reconciliation, TASKS.md row, ADR cross-ref) instead of rewriting eight sections and ~130 lines of tests for no
+  user-visible change; M2 F-5 `ConsumedKeys` + Theory guard; M3 three F-7 tests; M4 `viewAllOrders` restored
+  (626 leaves each). All five LOWs closed too: audit selector pinned to a disclosure trigger (negative case proven),
+  the toothless assertion rewritten to collapse-then-save, error-opens extended to branding/shipping/details,
+  orphan JSDoc deleted, client-side over-cap drop.
+- **Round 2** (38 min, 218 tool calls, re-read all 42 diff entries — 32 tracked + 10 untracked, nothing
+  skipped): **VERDICT: APPROVE — BLOCKING 0, MEDIUM 0, LOW 5, INFO 9**. All four MEDIUMs and all five round-1
+  LOWs re-verified CLOSED with file:line evidence, including a filtered re-run (18 cases: 16 `ConsumedKeys`
+  theory + 2 F-7 facts) and the integration blank-first case 1/1 on real PostgreSQL.
+- **Round-2 LOW/INFO disposition** (all record-level, none functional; the code was not touched after the
+  verdict, so the APPROVE still describes the shipped tree):
+  - LOW-1 stale "final" numbers in `wave7-bundle-risk.md` §4, ADR-0006 and the request doc → corrected to the
+    shipped 291,165 / 112,925 / 8,521 (+1,823 B; headroom 16,035 / 183 B), with the mid-wave snapshot kept as
+    history. LOW-2 the reconciliation claimed `aria-expanded` was pinned by a test — it is platform semantics
+    on `<summary>` and is asserted as `details.open`; wording corrected.
+  - LOW-3 `shopQuery.isError` still renders its retry inside the collapsed profile/checkout sections without
+    auto-opening → accepted as a follow-up, reachable by expanding the section (same class as the fixed LOW-c,
+    but it needs a product decision about *which* of the two sections should open).
+  - LOW-4 the 35 dead locale keys removed by the wave were unrecorded, and TASKS.md rows 509/523/551 still
+    carried pre-implementation names → TASKS.md corrected (`ReceiptReviewPanel.tsx`,
+    `MaxContactListItems`, W7-10 now states the key is kept **and** that the 35 unreferenced keys were
+    removed, verified path-by-path). LOW-5 `git diff --check` failed on a blank line at EOF of TASKS.md →
+    fixed; `git diff --check` exits 0.
+  - INFO-3 `pnpm test` rewrites `dist/` through `src/test/helpers/built-css.ts` (unminified), so `bundle:check`
+    must follow `pnpm build`; the final numbers above were re-measured on a fresh production build after the
+    last test run. INFO-5 dependency scan: `dotnet list package --vulnerable` clean; `pnpm audit --prod` reports
+    one pre-existing high (zod) and one moderate (i18next deepExtend) in untouched packages → its own PR.
+
+### W7-G6 — delivery
+
+`devops` (sole GitHub authority, `deepseek/deepseek-v4.1-flash-1017-free` on tokenrouter) commits the tree on
+`feat/wave7-merchant-panel-support`, pushes, and opens a PR to `main` — **no merge, no deploy**, merge commit
+style. **PR #33** — https://github.com/MohammadAdeli13/Telegeam-CRM/pull/33 — head `a7668d1`, base `b1b3d02`,
+42 files (+5,718 / −1,060). CI on `a7668d1`: **7/7 jobs green** (`backend-build`, `frontend-build`, `lint`,
+`contract-check`, `compose-config`, `e2e`, `ci-status`). No merge, no deploy. The PR body carries the W7-1…W7-11
+map, the budget table with the owner-approved ceiling change, the audit matrix and the e2e evidence.

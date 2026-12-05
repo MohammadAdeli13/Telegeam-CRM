@@ -31,7 +31,7 @@
         "name": "گالری نور",
         "defaultLanguage": "fa",
         "currency": "IRR",
-        "logoUrl": null,
+        "logoUrl": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAGAAAABgCAIAAABt+uBvAAACAUlEQVR42u3cMVbEMAwEUHZe7kFNQUPDvTgIR6PhQhS0y+LYmpHkjOu8tfwje9dK1rfnl/cnt78bTGAgAxnIQAYykIEM5GYgA8W3Iz2C78+vxxe8frwlhnfTb1b/FSnlpQNadMmSUgCF0yiZuEBUGg0TC0hGw2bCNjqkfrGNDqn3yCmWS0OabthSJzAebKkTGBV21YmKDRvrhESIvXXW43S5gwbUJX0Wo8UVdFZixkV0piP3GhQN1Dd95uI/isR9d+tU4Wac26xmlU0Ty7VHqZR5fHFKQiElfeZqEYEFw/GxHJUTp0IqoZEOI5XCgLp/u0+PCO3SR5xE6KijNPJWowAQ71YLkmgIaL8VenxcnmLZQOxZwP58Z5CBDGQgAxnIQGk/Mtmf7wyKAMp91z33R6Yig3izQLBJ9BSrAcS41Zoagy6DYscjq8CMAu23Tg+OSLoGRd12ZQFP/eDwd2zT+aivbSI8J3njTHn2nfbywqlUSiyKn/6vBilW5ftBp6ZClReoyj44AZW/77e7txpMoL5JNBE5ZD111FmaYr2MpqP1GsQE6pJEK3Eise/6OjFTrLLRemwoEkdNnchFuppRVDzxZ3ek76pibxWKx5feO1pEmdivzw9KBRIw9T6Bisq0zxlmsVLbnoI37XW5cxQvtJs3kJuBDGQgAxnIQAYy0GXbD9MHyt49zi+AAAAAAElFTkSuQmCC",
         "defaultProductImageUrl": null,
         "requireOrderApproval": false,
         "showStockCount": false,
@@ -61,13 +61,33 @@
             "username": "noor_delivery"
           }
         ],
-        "supportPhone": "+989121234567",
+        "supportPhone": "+989****4567",
         "supportEmail": "support@noor.example",
         "telegramChannel": "noor_channel",
         "instagram": "noor.gallery",
         "website": "https://noor.example",
         "workingHours": "شنبه تا پنجشنبه، ۹ تا ۱۸",
-        "shopAddress": "تهران، خیابان ولیعصر، پلاک ۱۲۸"
+        "shopAddress": "تهران، خیابان ولیعصر، پلاک ۱۲۸",
+        "supportPhones": [
+          "+989****4567",
+          "+982****1122"
+        ],
+        "supportEmails": [
+          "support@noor.example",
+          "orders@noor.example"
+        ],
+        "telegramChannels": [
+          "noor_channel",
+          "noor_offers"
+        ],
+        "instagrams": [
+          "noor.gallery",
+          "noor.studio"
+        ],
+        "websites": [
+          "https://noor.example",
+          "https://shop.noor.example"
+        ]
       }
     },
     {

@@ -154,8 +154,8 @@
     }
   ],
   "expect": {
-    "selector": "#settings-shop-name",
-    "min": 1,
+    "selector": "[data-testid^=\"settings-section-\"]",
+    "min": 8,
     "url": null,
     "forbid": [
       "[role=alert]",

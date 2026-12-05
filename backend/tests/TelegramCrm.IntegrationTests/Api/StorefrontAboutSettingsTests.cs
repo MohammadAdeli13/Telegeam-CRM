@@ -223,7 +223,190 @@ public sealed class StorefrontAboutSettingsTests : IClassFixture<CrmApiFactory>
         Assert.Empty(JsonSerializer.Deserialize<ShopDto>(body, _json)!.SupportTelegramAccounts);
     }
 
+    // W7-1: every contact channel accepts up to five values stored as a JSON string array on the existing
+    // ShopSetting key/value table — no schema change — while the legacy scalar keeps mirroring item 1.
+    [PostgresFact]
+    public async Task About_MultiValueContactChannels_RoundTripThroughShopSettings()
+    {
+        var merchant = await MerchantTestClient.CreateAsync(_factory, 93011);
+
+        await PutSettingsAsync(
+            merchant,
+            ("store_bio", JsonString("کیف چرمی دست‌ساز")),
+            ("support_phone", JsonString("+989120000009")),
+            ("support_phones", JsonArray("+989120000001", "+989120000002")),
+            ("support_email", JsonString("old@noor.example")),
+            ("support_emails", JsonArray("a@noor.example", "b@noor.example")),
+            ("telegram_channel", JsonString("@old_channel")),
+            ("telegram_channels", JsonArray("@noor_news", "t.me/noor_shop")),
+            ("instagram", JsonString("old.gallery")),
+            ("instagram_profiles", JsonArray("noor.gallery", "noor.store")),
+            ("website", JsonString("https://old.noor.example")),
+            ("websites", JsonArray("https://noor.example", "https://shop.noor.example")),
+            ("warranty", JsonString("۱۲ ماه")));
+
+        var rowIds = await LoadSettingRowIdsAsync(merchant.TenantId);
+        Assert.Equal(12, rowIds.Count);
+
+        var (status, body) = await GetShopRawAsync(merchant.Slug);
+        Assert.Equal(HttpStatusCode.OK, status);
+
+        var shop = JsonSerializer.Deserialize<ShopDto>(body, _json)!;
+
+        Assert.Equal(["+989120000001", "+989120000002"], shop.SupportPhones.ToArray());
+        Assert.Equal(["a@noor.example", "b@noor.example"], shop.SupportEmails.ToArray());
+        Assert.Equal(["noor_news", "noor_shop"], shop.TelegramChannels.ToArray());
+        Assert.Equal(["noor.gallery", "noor.store"], shop.Instagrams.ToArray());
+        Assert.Equal(["https://noor.example", "https://shop.noor.example"], shop.Websites.ToArray());
+
+        Assert.Equal("+989120000001", shop.SupportPhone);
+        Assert.Equal("a@noor.example", shop.SupportEmail);
+        Assert.Equal("noor_news", shop.TelegramChannel);
+        Assert.Equal("noor.gallery", shop.Instagram);
+        Assert.Equal("https://noor.example", shop.Website);
+
+        // The five list keys are consumed settings: they never become custom fields.
+        Assert.Equal("warranty", Assert.Single(shop.CustomFields).Key);
+
+        Assert.DoesNotContain("\"support_phones\"", body, StringComparison.Ordinal);
+        Assert.DoesNotContain("tenantId", body, StringComparison.OrdinalIgnoreCase);
+        foreach (var rowId in rowIds)
+        {
+            Assert.DoesNotContain(rowId.ToString(), body, StringComparison.OrdinalIgnoreCase);
+        }
+    }
+
+    [PostgresFact]
+    public async Task About_ScalarOnlyContactChannel_ComesBackAsAOneItemList()
+    {
+        var merchant = await MerchantTestClient.CreateAsync(_factory, 93012);
+
+        await PutSettingsAsync(
+            merchant,
+            ("support_phone", JsonString("+989120000001")),
+            ("support_email", JsonString("support@noor.example")),
+            ("telegram_channel", JsonString("@noor_channel")),
+            ("instagram", JsonString("noor.gallery")),
+            ("website", JsonString("https://noor.example")));
+
+        var shop = await GetShopAsync(merchant.Slug);
+
+        Assert.Equal(["+989120000001"], shop.SupportPhones.ToArray());
+        Assert.Equal(["support@noor.example"], shop.SupportEmails.ToArray());
+        Assert.Equal(["noor_channel"], shop.TelegramChannels.ToArray());
+        Assert.Equal(["noor.gallery"], shop.Instagrams.ToArray());
+        Assert.Equal(["https://noor.example"], shop.Websites.ToArray());
+    }
+
+    // F-3 across a real jsonb round-trip: the plural key is authoritative only when it holds a usable entry, so
+    // a list of blanks falls back to the stored scalar instead of publishing an empty contact.
+    [PostgresFact]
+    public async Task About_PluralKeyWithABlankFirstEntry_FallsBackToTheStoredScalar()
+    {
+        var merchant = await MerchantTestClient.CreateAsync(_factory, 93017);
+
+        await PutSettingsAsync(
+            merchant,
+            ("support_phone", JsonString("+989****0001")),
+            ("support_phones", "[\"\",\"  \"]"));
+
+        var shop = await GetShopAsync(merchant.Slug);
+
+        Assert.Equal(["+989****0001"], shop.SupportPhones.ToArray());
+        Assert.Equal("+989****0001", shop.SupportPhone);
+    }
+
+    [PostgresFact]
+    public async Task About_ContactChannels_AreIsolatedBetweenTenants()
+    {
+        var tenantA = await MerchantTestClient.CreateAsync(_factory, 93013);
+        var tenantB = await MerchantTestClient.CreateAsync(_factory, 93014);
+
+        await PutSettingsAsync(
+            tenantA,
+            ("support_phone", JsonString("+989120000011")),
+            ("support_phones", JsonArray("+989120000011", "+989120000012")),
+            ("websites", JsonArray("https://a.noor.example")));
+
+        await PutSettingsAsync(
+            tenantB,
+            ("support_phone", JsonString("+989120000021")),
+            ("support_phones", JsonArray("+989120000021")),
+            ("websites", JsonArray("https://b.noor.example")));
+
+        var shopA = await GetShopAsync(tenantA.Slug);
+        var shopB = await GetShopAsync(tenantB.Slug);
+
+        Assert.Equal(["+989120000011", "+989120000012"], shopA.SupportPhones.ToArray());
+        Assert.Equal(["https://a.noor.example"], shopA.Websites.ToArray());
+        Assert.Equal(["+989120000021"], shopB.SupportPhones.ToArray());
+        Assert.Equal(["https://b.noor.example"], shopB.Websites.ToArray());
+
+        Assert.DoesNotContain("+989120000021", string.Join('|', shopA.SupportPhones), StringComparison.Ordinal);
+        Assert.DoesNotContain("+989120000011", string.Join('|', shopB.SupportPhones), StringComparison.Ordinal);
+    }
+
+    [PostgresFact]
+    public async Task About_MoreThanFiveContactValues_IsRejectedWith400_AndNothingIsWritten()
+    {
+        var merchant = await MerchantTestClient.CreateAsync(_factory, 93015);
+        var sixPhones = JsonSerializer.Serialize(Enumerable.Range(1, 6).Select(index => $"+98912000000{index}"));
+
+        await PutSettingsAsync(merchant, ("store_bio", JsonString("bio")));
+
+        var response = await merchant.Client.PutAsJsonAsync(
+            new Uri("/api/v1/merchant/settings", UriKind.Relative),
+            new
+            {
+                settings = new[]
+                {
+                    new { key = "store_bio", value = JsonString("bio") },
+                    new { key = "support_phones", value = sixPhones },
+                },
+            });
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+
+        var shop = await GetShopAsync(merchant.Slug);
+        Assert.Empty(shop.SupportPhones);
+        Assert.Equal("bio", shop.StoreBio);
+    }
+
+    [PostgresFact]
+    public async Task About_AContactChannelValueThatIsNotAnArrayOfStrings_IsRejectedWith400()
+    {
+        var merchant = await MerchantTestClient.CreateAsync(_factory, 93016);
+
+        string[] unusableValues =
+        [
+            JsonString("+989120000001"),
+            JsonString("{\"phones\":[\"+989120000001\"]}"),
+            "[\"+989120000001\",42]",
+        ];
+
+        foreach (var unusable in unusableValues)
+        {
+            var response = await merchant.Client.PutAsJsonAsync(
+                new Uri("/api/v1/merchant/settings", UriKind.Relative),
+                new
+                {
+                    settings = new[]
+                    {
+                        new { key = "support_phones", value = unusable },
+                    },
+                });
+
+            Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+
+            var shop = await GetShopAsync(merchant.Slug);
+            Assert.Empty(shop.SupportPhones);
+            Assert.Null(shop.SupportPhone);
+        }
+    }
+
     private static string JsonString(string value) => JsonSerializer.Serialize(value);
+
+    private static string JsonArray(params string[] values) => JsonSerializer.Serialize(values);
 
     private static async Task PutSettingsAsync(
         MerchantTestClient merchant,
@@ -280,10 +463,15 @@ public sealed class StorefrontAboutSettingsTests : IClassFixture<CrmApiFactory>
         string? SupportTelegram,
         List<SupportAccountDto> SupportTelegramAccounts,
         string? SupportPhone,
+        List<string> SupportPhones,
         string? SupportEmail,
+        List<string> SupportEmails,
         string? TelegramChannel,
+        List<string> TelegramChannels,
         string? Instagram,
+        List<string> Instagrams,
         string? Website,
+        List<string> Websites,
         string? WorkingHours,
         string? ShopAddress,
         string? ShippingNote,

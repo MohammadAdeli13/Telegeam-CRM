@@ -487,6 +487,246 @@ public sealed class StorefrontAboutProjectionTests
         Assert.Equal(StorefrontAboutProjection.MaxShopAddressLength, content.ShopAddress!.Length);
     }
 
+    // -----------------------------------------------------------------------
+    // W7-1 — multi-value contact channels (no migration: JSON string arrays)
+    // -----------------------------------------------------------------------
+
+    [Fact]
+    public void Project_ReadsTheFiveContactLists_AndTheScalarMirrorsItemOne()
+    {
+        var content = StorefrontAboutProjection.Project(
+            Settings(
+                (StorefrontAboutProjection.SupportPhoneKey, JsonString("+989120000009")),
+                (StorefrontAboutProjection.SupportPhonesKey, JsonArray("+989120000001", "+989120000002")),
+                (StorefrontAboutProjection.SupportEmailKey, JsonString("old@noor.example")),
+                (StorefrontAboutProjection.SupportEmailsKey, JsonArray("a@noor.example", "b@noor.example")),
+                (StorefrontAboutProjection.TelegramChannelKey, JsonString("@old_channel")),
+                (StorefrontAboutProjection.TelegramChannelsKey, JsonArray("@noor_news", "t.me/noor_shop")),
+                (StorefrontAboutProjection.InstagramKey, JsonString("old.gallery")),
+                (StorefrontAboutProjection.InstagramProfilesKey, JsonArray("noor.gallery", "noor.store")),
+                (StorefrontAboutProjection.WebsiteKey, JsonString("https://old.noor.example")),
+                (StorefrontAboutProjection.WebsitesKey, JsonArray("https://noor.example", "https://shop.noor.example"))));
+
+        Assert.Equal(["+989120000001", "+989120000002"], content.SupportPhones);
+        Assert.Equal(["a@noor.example", "b@noor.example"], content.SupportEmails);
+        Assert.Equal(["noor_news", "noor_shop"], content.TelegramChannels);
+        Assert.Equal(["noor.gallery", "noor.store"], content.Instagrams);
+        Assert.Equal(["https://noor.example", "https://shop.noor.example"], content.Websites);
+
+        // The list is authoritative; the legacy scalar is re-pointed at item 1 instead of keeping a stale value.
+        Assert.Equal("+989120000001", content.SupportPhone);
+        Assert.Equal("a@noor.example", content.SupportEmail);
+        Assert.Equal("noor_news", content.TelegramChannel);
+        Assert.Equal("noor.gallery", content.Instagram);
+        Assert.Equal("https://noor.example", content.Website);
+        Assert.Empty(content.CustomFields);
+    }
+
+    [Fact]
+    public void Project_WithOnlyTheLegacyScalars_ReturnsOneItemLists()
+    {
+        var content = StorefrontAboutProjection.Project(
+            Settings(
+                (StorefrontAboutProjection.SupportPhoneKey, JsonString("+989****0001")),
+                (StorefrontAboutProjection.SupportEmailKey, JsonString("support@noor.example")),
+                (StorefrontAboutProjection.TelegramChannelKey, JsonString("@noor_channel")),
+                (StorefrontAboutProjection.InstagramKey, JsonString("noor.gallery")),
+                (StorefrontAboutProjection.WebsiteKey, JsonString("https://noor.example"))));
+
+        Assert.Equal(["+989****0001"], content.SupportPhones);
+        Assert.Equal(["support@noor.example"], content.SupportEmails);
+        Assert.Equal(["noor_channel"], content.TelegramChannels);
+        Assert.Equal(["noor.gallery"], content.Instagrams);
+        Assert.Equal(["https://noor.example"], content.Websites);
+    }
+
+    [Theory]
+    [InlineData("[]")]
+    [InlineData("[\"\"]")]
+    [InlineData("[\"   \"]")]
+    [InlineData("null")]
+    [InlineData("\"   \"")]
+    public void Project_FallsBackToTheScalar_WhenTheListIsEmptyOrBlank(string emptyListJson)
+    {
+        var content = StorefrontAboutProjection.Project(
+            Settings(
+                (StorefrontAboutProjection.SupportPhoneKey, JsonString("+989****0001")),
+                (StorefrontAboutProjection.SupportPhonesKey, emptyListJson)));
+
+        Assert.Equal(["+989****0001"], content.SupportPhones);
+        Assert.Equal("+989****0001", content.SupportPhone);
+    }
+
+    [Fact]
+    public void Project_WithNoContactSettingsAtAll_ReturnsEmptyListsAndNoInventedValues()
+    {
+        var content = StorefrontAboutProjection.Project([]);
+
+        Assert.Empty(content.SupportPhones);
+        Assert.Empty(content.SupportEmails);
+        Assert.Empty(content.TelegramChannels);
+        Assert.Empty(content.Instagrams);
+        Assert.Empty(content.Websites);
+        Assert.Null(content.SupportPhone);
+        Assert.Null(content.SupportEmail);
+        Assert.Null(content.TelegramChannel);
+        Assert.Null(content.Instagram);
+        Assert.Null(content.Website);
+    }
+
+    [Fact]
+    public void Project_DropsBlanksDuplicatesAndUnpublishableEntries_PerChannel()
+    {
+        var content = StorefrontAboutProjection.Project(
+            Settings(
+                (StorefrontAboutProjection.SupportPhonesKey, JsonArray("+989120000001", "  ", "+989120000001")),
+                (StorefrontAboutProjection.SupportEmailsKey, JsonArray("A@noor.example", "a@noor.example", "no-at-sign")),
+                (StorefrontAboutProjection.TelegramChannelsKey, JsonArray("@noor_news", "bad handle", "noor_news")),
+                (StorefrontAboutProjection.InstagramProfilesKey, JsonArray("noor.gallery", "noor.gallery", "noor.store")),
+                (StorefrontAboutProjection.WebsitesKey, JsonArray(
+                    "https://noor.example", "http://noor.example", "https://", "https://noor.example")),
+                (StorefrontAboutProjection.SupportPhoneKey, JsonString("+989120000099")),
+                (StorefrontAboutProjection.WebsiteKey, JsonString("https://scalar.noor.example"))));
+
+        Assert.Equal(["+989120000001"], content.SupportPhones);
+        Assert.Equal(["A@noor.example"], content.SupportEmails);
+        Assert.Equal(["noor_news"], content.TelegramChannels);
+        Assert.Equal(["noor.gallery", "noor.store"], content.Instagrams);
+        Assert.Equal(["https://noor.example"], content.Websites);
+
+        // A list that lost every entry falls back to its scalar; a list that kept one is authoritative.
+        Assert.Equal("+989120000001", content.SupportPhone);
+        Assert.Equal("https://noor.example", content.Website);
+    }
+
+    [Fact]
+    public void Project_DropsAnEntryLongerThanItsChannelCap_InsteadOfTruncatingIt()
+    {
+        var content = StorefrontAboutProjection.Project(
+            Settings(
+                (StorefrontAboutProjection.SupportPhonesKey, JsonArray(new string('1', 60), "+989120000001")),
+                (StorefrontAboutProjection.SupportEmailsKey, JsonArray(new string('e', 300) + "@noor.example")),
+                (StorefrontAboutProjection.InstagramProfilesKey, JsonArray(new string('i', 200))),
+                (StorefrontAboutProjection.WebsitesKey, JsonArray("https://" + new string('w', 400)))));
+
+        Assert.Equal(["+989120000001"], content.SupportPhones);
+        Assert.Empty(content.SupportEmails);
+        Assert.Empty(content.Instagrams);
+        Assert.Empty(content.Websites);
+    }
+
+    [Fact]
+    public void Project_CapsEachContactListAtFiveEntries_KeepingTheFirstFive()
+    {
+        var content = StorefrontAboutProjection.Project(
+            Settings(
+                (StorefrontAboutProjection.SupportPhonesKey, JsonArray(
+                    "+989120000001", "+989120000002", "+989120000003", "+989120000004", "+989120000005", "+989120000006")),
+                (StorefrontAboutProjection.InstagramProfilesKey, JsonArray(
+                    "noor_1", "noor_2", "noor_3", "noor_4", "noor_5", "noor_6", "noor_7"))));
+
+        Assert.Equal(StorefrontAboutProjection.MaxContactListItems, content.SupportPhones.Count);
+        Assert.Equal("+989120000005", content.SupportPhones[^1]);
+        Assert.Equal("+989120000001", content.SupportPhone);
+        Assert.Equal(5, content.Instagrams.Count);
+        Assert.Equal("noor_5", content.Instagrams[^1]);
+    }
+
+    [Theory]
+    [InlineData("not json")]
+    [InlineData("{\"phones\":[]}")]
+    [InlineData("42")]
+    [InlineData("\"garbage\"")]
+    public void Project_WithBadJsonOrANonArray_ExposesNoEntriesAndDoesNotThrow(string raw)
+    {
+        var content = StorefrontAboutProjection.Project(
+            Settings(
+                (StorefrontAboutProjection.SupportPhonesKey, raw),
+                (StorefrontAboutProjection.WebsitesKey, raw),
+                ("warranty", JsonString("۱۲ ماه"))));
+
+        Assert.Empty(content.SupportPhones);
+        Assert.Empty(content.Websites);
+        Assert.Null(content.SupportPhone);
+        Assert.Null(content.Website);
+        Assert.Equal(["warranty"], content.CustomFields.Select(f => f.Key));
+    }
+
+    [Fact]
+    public void Project_AcceptsAContactListStoredAsAJsonString()
+    {
+        var stored = JsonString(JsonArray("+989120000001", "+989120000002"));
+
+        var content = StorefrontAboutProjection.Project(
+            Settings((StorefrontAboutProjection.SupportPhonesKey, stored)));
+
+        Assert.Equal(["+989120000001", "+989120000002"], content.SupportPhones);
+        Assert.Equal("+989120000001", content.SupportPhone);
+    }
+
+    [Fact]
+    public void Project_DropsABlankFirstEntryAndKeepsTheLaterValues()
+    {
+        // The first entry of the array is blank, so it is not a value: the list starts at "b" and the scalar
+        // mirrors that, instead of publishing an empty contact.
+        var content = StorefrontAboutProjection.Project(
+            Settings((StorefrontAboutProjection.SupportPhonesKey, "[\"\",\"b\"]")));
+
+        Assert.Equal(["b"], content.SupportPhones);
+        Assert.Equal("b", content.SupportPhone);
+    }
+
+    [Fact]
+    public void Project_DropsNonStringEntriesFromAContactList()
+    {
+        // Written literally: JsonArray() serializes strings only and could not express the 1/null/object rows.
+        var content = StorefrontAboutProjection.Project(
+            Settings((StorefrontAboutProjection.SupportPhonesKey, "[\" ok \", 1, null, {\"x\":1}, \"ok2\"]")));
+
+        Assert.Equal(["ok", "ok2"], content.SupportPhones);
+        Assert.Equal("ok", content.SupportPhone);
+    }
+
+    [Theory]
+    [MemberData(nameof(ConsumedKeyCases))]
+    public void Project_DoesNotRepeatAnyConsumedKeyInCustomFields(string consumedKey)
+    {
+        var content = StorefrontAboutProjection.Project(
+            Settings(
+                (consumedKey, ValidStoredDocumentFor(consumedKey)),
+                ("warranty", JsonString("۱۲ ماه"))));
+
+        var customKeys = content.CustomFields.Select(f => f.Key).ToArray();
+
+        Assert.Equal(["warranty"], customKeys);
+        Assert.DoesNotContain(consumedKey, customKeys);
+    }
+
+    /// <summary>
+    /// One case per <see cref="StorefrontAboutProjection.ConsumedKeys"/> entry, so a key added to the projection
+    /// without being consumed — or dropped from the guard — fails here instead of leaking to buyers.
+    /// </summary>
+    public static IEnumerable<object[]> ConsumedKeyCases =>
+        StorefrontAboutProjection.ConsumedKeys.Select(key => new object[] { key });
+
+    /// <summary>
+    /// A valid stored document for <paramref name="key"/> in the shape the Mini App writes: a JSON array for the
+    /// plural/accounts keys, a JSON string for every scalar key. The value itself only has to be publishable —
+    /// the guard is about the key being consumed, not about what it renders as.
+    /// </summary>
+    private static string ValidStoredDocumentFor(string key) => key switch
+    {
+        StorefrontAboutProjection.SupportTelegramAccountsKey
+            or StorefrontAboutProjection.SupportPhonesKey
+            or StorefrontAboutProjection.SupportEmailsKey
+            or StorefrontAboutProjection.TelegramChannelsKey
+            or StorefrontAboutProjection.InstagramProfilesKey
+            or StorefrontAboutProjection.WebsitesKey => JsonArray("x"),
+        _ => JsonString("x"),
+    };
+
+    private static string JsonArray(params string[] values) => JsonSerializer.Serialize(values);
+
     private static string AccountsJson(params (string? Label, string Username)[] accounts) =>
         JsonSerializer.Serialize(accounts.Select(account => new { label = account.Label, username = account.Username }));
 

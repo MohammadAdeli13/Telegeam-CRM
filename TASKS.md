@@ -485,3 +485,182 @@ tests in-loop, one combined gate at the end, owner approval before `devops` ship
 | W2-5 | Edge-to-edge square imagery | **frontend** | `features/storefront/ProductCardV2.tsx`, `features/storefront/StorefrontProductDetailPage.tsx`, `src/test/product-card-v2.test.tsx` | Card media `aspect-square` + `object-cover` on the same neutral mat, image `pointer-events-none`; PDP centred `max-w-[260px] aspect-square` frame + `object-cover`, old `h-[260px]` mat deleted, swipe/keyboard/`touch-pan-y` and lightbox tap preserved; lightbox stays `object-contain`; `h1` + price inside 375×812; no horizontal overflow at 360 px |
 | W2-6 | Bundle recovery + «فعال» picker placement | **frontend** | `frontend/index.html`, `shared/lib/telegram.ts`, `package.json`, `pnpm-lock.yaml`, `features/auth/AuthPage.tsx`, `src/test/*` | `telegram-web-app.js` added to `<head>` before the module entry; `@tma.js/sdk-react` gone from code and lockfile; 16 value + 2 type exports unchanged (sorted `Object.keys` snapshot + type-level file); `isTMA()` = non-empty `WebApp.initData`; start_param precedence incl. launch hash; refcounted BackButton via `WebApp.BackButton`; `bundle:check` green with **≥ 4,000 B** total-JS headroom; picker badges in an end-side column with the row locator (button text = shop name) still working and no `aria-label` added |
 
+---
+
+# Wave 7 — merchant panel & storefront About wave (11 items) — appended
+
+- **Design input:** `docs/requests/wave7-merchant-panel-support.md` (items + `## Backend design (frozen)` F-1…F-9),
+  `docs/architecture/wave7-bundle-risk.md` (per-item CSS/JS risk, deny list, consolidation levers, Δ budget),
+  `AGENTS.md`, `docs/ui-reference/DESIGN_SPEC.md` §1/§3/§6.5/§7, `frontend/scripts/check-bundle-budget.mjs`
+  (ceilings: `128000` entry / `307200` total JS / `8704` CSS — the total-JS ceiling was raised from
+  `291840 B` (285 kB) to `307200 B` (300 kB) on 2026-12-05 by explicit owner decision; see ADR-0006).
+- **Branch:** `feat/wave7-merchant-panel-support` (already cut from `main` @ `b1b3d02`, PR #32 merged).
+  **No merge, no deploy.**
+- **Baseline (`bundle:check`, gzip -9, measured on this branch):** entry **113,859/128,000** (14,141 B) ·
+  total JS **289,342/291,840** (**2,498 B**) · CSS **8,521/8,704** (**183 B**). CSS headroom is the binding
+  constraint: only selectors already emitted in `dist/assets/index-DWz6aUgf.css` may be used.
+- **Rule:** waves run strictly in order and a phase does not start before the previous phase's gate is green with
+  real pasted output. A red `bundle:check` is a stop, not a warning. `TOTAL_JS_MAX` sums every emitted `.js`, so
+  code-splitting is not a budget lever.
+- **Status legend:** `☐` not started · `◐` in progress · `✅` done with pasted evidence · `✖` blocked (reason
+  required).
+
+## Wave 7 phase index
+
+| # | Phase | Owner | Depends on | Primary output | Gate |
+|---|---|---|---|---|---|
+| P1 | Backend W7-1 (five contact lists, no migration) | **backend** | frozen contract F-1…F-9 | projection + DTO + service call site + validator + `ConsumedKeys`, 3 test files extended, regenerated `contracts/openapi.json` | `dotnet format --verify-no-changes` · `dotnet build` 0/0 · unit + integration green on real PG16 · openapi regen idempotent |
+| P2 | Frontend Wave A — orders/dashboard + shared receipt panel | **frontend** | P1 contract merged into `api.d.ts` | `ReceiptReviewPanel.tsx` (**new**), W7-7/8/9/10/11 | `npx tsc --noEmit -p tsconfig.app.json` · `npx eslint <files>` · targeted `vitest run` on the 4 affected test files |
+| P3 | Frontend Wave B — settings multi-value + accordion + About page | **frontend** | P2 (shared locale files + the panel exist) | W7-1 client half, W7-2/3/4/5/6 | same three specialist commands on the settings/about surface |
+| P4 | Orchestrator gates | **default** | P1–P3 | single chained gate + `ui:audit` 4×4 + e2e on `:8090` + fixture updates | the frozen chain below, exit 0, with pasted numbers |
+| P5 | Security/quality review | **qasec** | P4 | one review round of the full diff | verdict APPROVE with 0 blocking |
+| P6 | PR delivery | **devops** | P5 | PR against `main`, merge commit style, **no merge, no deploy** | PR open, CI green, owner approval requested |
+
+### P1 — Backend W7-1 (`backend`)
+
+| Id | Task | Owner | Target files | Gate |
+|---|---|---|---|---|
+| W7-1a | Five key constants + `MaxContactListItems` + `ConsumedKeys`; `switch` cases for the five plural keys; `ReadContactList` + per-type normalisers; `Truncate`/dedupe/`Take(5)` per F-1/F-3 | **backend** | `Application/Storefront/StorefrontAboutProjection.cs` | F-7 projection tests green; no key reaches `customFields` |
+| W7-1b | `StorefrontShopDto` + `StorefrontAboutContent` gain the five `IReadOnlyList<string>` fields in the frozen F-2 order | **backend** | `Application/Storefront/StorefrontDtos.cs`, `Application/Storefront/StorefrontAboutProjection.cs` | build green; 28 → 33 parameters, `CustomFields` is argument 33 in the single call site |
+| W7-1c | Single call site passes the five lists (no extra query, no extra projection call) | **backend** | `Application/Storefront/StorefrontService.cs` | integration round-trip green |
+| W7-1d | Validator rules R2–R7c with the exact F-4 messages; `IsKey` reuse; `[]` accepted; blanks ignored-not-counted | **backend** | `Application/Merchant/MerchantPanelValidators.cs` | F-7 validator tests green; W6-8 `"at most 5"` message untouched |
+| W7-1e | Projection + validator tests (14 + 9 cases per F-7), integration tests (+5) and the private `ShopDto` record extended | **backend** | `backend/tests/TelegramCrm.UnitTests/Storefront/StorefrontAboutProjectionTests.cs`, `…/UnitTests/Merchant/UpdateSettingsRequestValidatorTests.cs`, `backend/tests/TelegramCrm.IntegrationTests/Api/StorefrontAboutSettingsTests.cs` | `env -u APP_ENFORCE_TMA_ONLY … dotnet test` green on real PostgreSQL 16 |
+| W7-1f | Regenerate the contract | **backend** | `contracts/openapi.json` (generated only) | regen idempotent: second run ⇒ `git diff --exit-code` = 0 |
+
+**Do:** implement F-1…F-9 verbatim; keep `MaxSupportAccounts` and its message untouched; keep the single
+`ShopSettings` read in `GetShopAsync`; keep every existing W6-8 test green without editing it.
+**Don't:** add a migration, a table, an entity, a new endpoint, a new DTO type, or a second `StorefrontShopDto`
+construction site; don't put the new keys in `_reservedKeyPrefixes`; don't truncate on write; don't change
+`SupportTelegram`/`SupportTelegramAccounts` precedence; don't hand-edit `contracts/openapi.json`.
+
+**Gate:**
+```
+dotnet format backend/TelegramCrm.sln --verify-no-changes
+dotnet build backend/TelegramCrm.sln                      # 0 warnings / 0 errors
+env -u APP_ENFORCE_TMA_ONLY TEST_POSTGRES_CONNECTION_STRING=... dotnet test backend/TelegramCrm.sln
+# openapi regen per AGENTS.md, then: git diff --exit-code contracts/openapi.json
+```
+
+### P2 — Frontend Wave A: orders + dashboard + shared receipt panel (`frontend`)
+
+| Id | Task | Owner | Target files | Gate |
+|---|---|---|---|---|
+| W7-A0 | Extract `<ReceiptReviewPanel>` from `OrderDetailRegion`: bank banner (W7-9 alignment), order number, amount, receipt image + lightbox, reject reason, approve/reject, the existing payment-decision mutation and its cache-invalidation list | **frontend** | `features/merchant/ReceiptReviewPanel.tsx` (**new**, colocated with its two merchant call sites — not `shared/ui`, which is domain-free), `features/merchant/MerchantOrdersPage.tsx` | orders-detail tests green; the panel is presentational + mutation only (host owns the detail query) |
+| W7-7 | Orders closed card → 3 full-width rows (code + total · name + date · badges + disclosure toggle), no clipped money at 9 digits | **frontend** | `features/merchant/MerchantOrdersPage.tsx`, `src/test/merchant-orders.test.tsx` | 375 px line check; no `truncate` on the total; toggle ≥ 44 px |
+| W7-8 | `orders.searchPlaceholder` shortened in **both** locales | **frontend** (A keys) | `locales/fa.json`, `locales/en.json` | no mid-word clip at 375 px; key parity holds |
+| W7-9 | Bank box: `text-start` label + value in one column, value `<bdi dir="ltr">` + `tabular-nums` (via W7-A0) | **frontend** | `features/merchant/ReceiptReviewPanel.tsx`, `features/merchant/MerchantOrdersPage.tsx` | RTL and LTR aligned; `#1002` sits under its own label |
+| W7-10 | Delete both «مشاهده همه سفارش‌ها» buttons | **frontend** | `features/merchant/MerchantDashboardPage.tsx` | `merchant.dashboard.viewAllOrders` becomes unreferenced and is **kept** in both locale files; the wave also removed 35 keys left with zero references (verified path-by-path, no dynamic lookup can produce them — recorded in the W7-G5 row and STATUS.md) |
+| W7-11 | «بررسی فیش» opens an on-dashboard `ModalDialog` hosting the shared panel; no navigation; closes after a decision; urgent rows stop clipping the amount | **frontend** | `features/merchant/MerchantDashboardPage.tsx`, `src/test/merchant-dashboard.test.tsx` | dialog primitive (no new dependency); detail fetch is tap-driven; dashboard + orders caches invalidated; name **and** full amount readable |
+
+**Do:** import `ModalDialog` from `shared/ui/dialog` and `LightboxImage` / `PaymentStatusBadge` from the existing
+shared chunks (files already emitted ⇒ 0 total-JS cost); keep the orders detail **inline** (it must not become a
+dialog — `merchant-orders-detail.test.tsx` pins "no dialog"); reuse the existing `invalidateOrderData` key list.
+**Don't:** add a dependency, a new icon that is not already imported in `src/`, a new route, or a prefetch on the
+dashboard; don't touch `locales` keys outside `orders.*` / `merchant.dashboard.*`; don't edit
+`frontend/src/types/api.d.ts`.
+
+**Gate:**
+```
+npx tsc --noEmit -p frontend/tsconfig.app.json
+npx eslint frontend/src/features/merchant/MerchantOrdersPage.tsx \
+           frontend/src/features/merchant/MerchantDashboardPage.tsx \
+           frontend/src/features/merchant/ReceiptReviewPanel.tsx
+npx vitest run frontend/src/test/merchant-orders.test.tsx \
+               frontend/src/test/merchant-orders-detail.test.tsx \
+               frontend/src/test/merchant-dashboard.test.tsx
+```
+
+### P3 — Frontend Wave B: settings multi-value, accordion, About page (`frontend`)
+
+| Id | Task | Owner | Target files | Gate |
+|---|---|---|---|---|
+| W7-1g | Settings half of W7-1: five repeatable channel groups (row 1 visible, `+` disabled at 5 with the max hint, per-row destructive delete, `dir="ltr"` on machine values); write the plural key **and** mirror item 1 to the scalar in the same PUT; omit both keys when empty; `KNOWN_KEYS` += 5 | **frontend** (B keys) | `features/merchant/MerchantSettingsPage.tsx`, `src/test/merchant-settings-*.test.tsx` | payload shape matches F-9 exactly; row 1 keeps today's accessible name; `+` at cap is disabled with the hint |
+| W7-2 | All eight sections become disclosures (`type="multiple"` equivalent), closed by default, trigger = icon + title + live summary; a section with a save/validation error opens automatically | **frontend** | `features/merchant/MerchantSettingsPage.tsx`, `src/test/merchant-settings-*.test.tsx` | keyboard + `aria-expanded` from the disclosure widget; the error-opens rule pinned by a test; existing per-section `<form>` submit unchanged. **Implemented as native `<details>`/`<summary>`, not Radix** — measured +8.1 kB gzip for `@radix-ui/react-accordion` (same figure that made Chunk 2 reject it); reconciliation recorded in the request doc §W7-2 and `ADR-0006` |
+| W7-3 | Shop address `Input` → shared `Textarea rows={3}` (keep `id`, `<Label>`, error wiring, `maxLength`) | **frontend** | `features/merchant/MerchantSettingsPage.tsx` | `Textarea` chunk already loaded by this page ⇒ 0 JS delta |
+| W7-4 | Support-account label moves **inside** its own button, `@username` on the same row; first account keeps `data-testid="about-support"`; `aria-label` keeps label + handle | **frontend** | `features/storefront/StorefrontAboutPage.tsx`, `src/test/storefront-about.test.tsx` | each button independent, ≥ 44 px; no label rendered outside the button |
+| W7-5 | Channel rows: icon aligned with the title, values below it, `text-start` + `<bdi dir="ltr">`, one per line, each independently actionable; every value of a multi-value channel rendered | **frontend** | `features/storefront/StorefrontAboutPage.tsx`, `src/test/storefront-about.test.tsx` | `tel:` / `mailto:` / `openTelegramLink` / `openLink` per value; nothing truncated away |
+| W7-6 | About header logo frame `size-9` → `size-16` (`rounded-control`, `object-cover`), title block `min-w-0 break-words`, placeholder icon scaled | **frontend** | `features/storefront/StorefrontAboutPage.tsx` | 375 px and desktop balanced; `size-20` is forbidden (adds CSS) |
+
+**Do:** build **one** generic dynamic-row builder and drive all seven row groups from it (support accounts, custom
+fields, and the five contact channels) — that is the only consolidation that pays for W7-2; derive the About
+contact card from one data array instead of five copy-pasted `<li>` blocks.
+**Don't:** add a `@theme` token, a spacing/opacity step, an arbitrary value, or any selector outside the emitted
+set (`docs/architecture/wave7-bundle-risk.md` §1.1 is the deny list — `break-all`, `size-20`, `text-end`,
+`rounded-md/lg`, `me-*`, `ps-2` are the realistic accidents); don't write `[]`; don't re-truncate on the client;
+don't touch `merchant.settings.*` keys owned by P2's range or vice versa.
+
+**Gate:**
+```
+npx tsc --noEmit -p frontend/tsconfig.app.json
+npx eslint frontend/src/features/merchant/MerchantSettingsPage.tsx \
+           frontend/src/features/storefront/StorefrontAboutPage.tsx
+npx vitest run frontend/src/test/storefront-about.test.tsx \
+               frontend/src/test/merchant-settings-custom-fields.test.tsx \
+               frontend/src/test/merchant-settings-stock-count.test.tsx \
+               frontend/src/test/merchant-settings-storefront-invalidation.test.tsx
+```
+
+### P4 — Orchestrator gates (`default`)
+
+| Id | Task | Owner | Target files | Gate |
+|---|---|---|---|---|
+| W7-G1 | Regenerate the contract client | **default** | `contracts/openapi.json`, `frontend/src/types/api.d.ts` | `pnpm --dir frontend gen:api` + `git diff --exit-code` on both, twice |
+| W7-G2 | Fixture updates for the audit matrix (see the gap list in `STATUS.md`): a 9-digit total row in `merchant-orders.json` **and** `merchant-dashboard.json`, multi-value lists in `storefront-about.json`, the five lists in `merchant-settings.json`, and accordion-open `interact` steps | **default** | `frontend/scripts/audit-fixtures/{merchant-orders,merchant-dashboard,storefront-about,merchant-settings}.json` | fixtures parse; every audited route renders with no unmatched `/api/**` |
+| W7-G3 | Single chained frontend gate | **default** | — | `pnpm --dir frontend typecheck && lint && tokens:check && test && build && node frontend/scripts/check-bundle-budget.mjs` |
+| W7-G4 | `ui:audit` 4 modes × 4 routes | **default** | — | `/merchant` (+ modal open) · `/merchant/orders` (+ expanded card with a 200,700,000 total) · `/merchant/settings` (closed + contact accordion open with multi values) · `/s/noor-gallery/about` (2 accounts + multi channels) — 16/16 mode runs pass |
+| W7-G5 | Full-stack e2e | **default** | — | docker compose on `:8090`, `E2E_BASE_URL=http://localhost:8090`, `APP_ENFORCE_TMA_ONLY=false`; teardown with `docker compose down -v` |
+
+**Ceilings:** entry JS ≤ **128,000 B** · total JS ≤ **307,200 B** (300 kB) · CSS ≤ **8,704 B**.
+The total-JS ceiling moved from `291,840 B` (285 kB) to `307,200 B` (300 kB) in W7-G0 by explicit owner
+decision (`ADR-0006`); the constant, its pinned test (`frontend/src/test/bundle-budget.test.ts`),
+DESIGN_SPEC §7 and AGENTS.md moved in the same reviewed change. **Entry and CSS did not move** and remain
+per-artifact hard gates. Branch-point headroom: 14,141 / 2,498 / **183**; the final W7 tree measures
+112,903 / 291,072 / 8,530 → 15,097 / **16,128** / 174.
+
+**CSS allowance:** verified absent from `dist/assets/index-DWz6aUgf.css` — `size-20`, `size-24`, `size-7`,
+`text-end`, `break-all`, `max-h-96`, `w-11`, `min-h-16`, `basis-1/2`, `overflow-visible`, `items-baseline`,
+`align-baseline`, `self-end`, `justify-self-end`, `content-start`, `tracking-tight`, `leading-6`,
+`border-s-2`, `border-e-2`, `rounded-lg`, `rounded-md`, `rounded-sm`, `shadow-sm`, `me-2`, `me-auto`, `ps-2`,
+`space-x-2`, `flex-nowrap`, `text-[13px]`, `text-[14px]`, `text-[15px]`, `bg-muted/50`, `capitalize`,
+`select-all`, `align-middle`, `break-inside-avoid`, `font-black`, `text-2xl`. Using any of them adds CSS; the
+emitted equivalents (`size-16`, `size-11`, `rounded-control`, `break-words`, `max-h-64`, `gap-*`, `ms-*`,
+`pe-*`, `text-caption`, `text-label`, `bg-muted`, `tabular-nums`, `whitespace-nowrap`, `truncate`) are free.
+
+**Gate:**
+```
+bash scripts/verify-local.sh all
+```
+
+### P5 — Security/quality review (`qasec`)
+
+| Id | Task | Owner | Target files | Gate |
+|---|---|---|---|---|
+| W7-Q1 | Review the full diff against F-1…F-9 and the wave contract: tenant isolation on the anonymous route, no internal key/column leak, validator-vs-projection split (reject on write / truncate on read), no `customFields` leakage, no physical-directional class, no hardcoded colour, RTL/LTR parity, 44 px targets, locale key parity at equal counts | **qasec** | whole diff | APPROVE with 0 blocking; every finding either fixed or explicitly accepted with a reason |
+
+### P6 — PR delivery (`devops`)
+
+| Id | Task | Owner | Target files | Gate |
+|---|---|---|---|---|
+| W7-D1 | Push `feat/wave7-merchant-panel-support`, open the PR against `main` with the budget table (before/after per item), the F-1…F-9 mapping, the audit matrix, and the e2e evidence | **devops** | — | PR open, CI green, **merge style = merge commit**, **no merge, no deploy** without explicit owner approval |
+
+## Wave 7 status ledger (append one row per phase, do not rewrite)
+
+| Phase | Owner | Gate result | total JS / entry / CSS gzip | Date (UTC) | Note |
+|---|---|---|---|---|---|
+| P1 design | `architect` | frozen contract delivered (F-1…F-9), targets verified, no code | 289,342 / 113,859 / 8,521 (baseline) | 2026-12-05 | 8/8 named files verified; 7 request-doc defects reported |
+| P1.5 ceiling | `default` | W7-G0: `TOTAL_JS_MAX` 291,840 → 307,200 B (owner-approved), constant + pinned test + §7 + AGENTS.md + `ADR-0006` in one change; `ENTRY_MAX`/`CSS_MAX` untouched | 291,072 / 112,903 / 8,530 (after) | 2026-12-05 | `bundle:check` PASS with 16,128 / 15,097 / 174 B headroom |
+| P2–P4 impl | `backend`, `frontend` | all 11 items implemented; backend Unit 328 / Integration 125 on real PostgreSQL, frontend 69 files / 873 tests | — | 2026-12-05 | Design deviations reconciled in F-10 (5) and §W7-2 (1) |
+| P5 review r1 | `qasec` | REJECT — 0 BLOCKING / 4 MEDIUM / 5 LOW / 8 INFO (full diff, 30 tracked + 10 untracked files) | 291,072 / 112,903 / 8,530 (measured) | 2026-12-05 | MEDIUMs were record/contract items, no security defect |
+| P5 review r2 | `qasec` | **APPROVE — 0 BLOCKING / 0 MEDIUM / 5 LOW / 9 INFO**; every r1 finding re-verified CLOSED | 291,165 / 112,925 / 8,521 (shipped) | 2026-12-05 | LOW/INFO fixes applied to records only after the verdict; code untouched |
+| P6 delivery | `devops` | branch pushed, **PR #33** to `main` opened; no merge, no deploy | — | 2026-12-05 | CI **7/7 green** on `a7668d1` |
+
+## Wave 7 carried-forward constraints
+
+| Id | Constraint | Owner |
+|---|---|---|
+| W7-C1 | No new npm dependency, no new Radix primitive, no new icon import that is not already imported in `src/`, no new `design-tokens-allow` | `frontend`, verified by `qasec` |
+| W7-C2 | No migration, no new table/entity, no new endpoint, no `router.tsx` / `MerchantLayout.tsx` diff. Two owner-approved exceptions to the old "no script diff" rule: (a) `check-bundle-budget.mjs` `TOTAL_JS_MAX` 291,840 → 307,200 B only, with its pinned test + §7 + ADR-0006 (W7-G0); (b) `ui-visual-audit.mjs` fixture-mode/interaction support for the 4×4 audit matrix (W7-G4). No other line of either script may change | `backend`, `devops` review |
+| W7-C3 | `contracts/openapi.json` and `frontend/src/types/api.d.ts` are generated only — never hand-edited | `backend`, `default` |
+| W7-C4 | Locale files are edited by P2 (`orders.*`, `merchant.dashboard.*`) then P3 (`merchant.settings.*`, `storefront.*`); the second writer re-reads the file; key sets stay identical | `frontend` |
+| W7-C5 | Frontend test files are owned by the wave that changes their route (`merchant-orders*.test.tsx` + `merchant-dashboard.test.tsx` → P2; `storefront-about.test.tsx` + `merchant-settings-*.test.tsx` → P3). The request doc's ownership map omitted them; it and this row are now aligned | `frontend`, `qasec` |
+| W7-C6 | `features/merchant/ReceiptReviewPanel.tsx` is the canonical shared receipt panel (not `shared/ui`). `shared/ui` stays domain-free; a second copy of the bank-banner JSX anywhere is a review blocker | `frontend`, `qasec` |

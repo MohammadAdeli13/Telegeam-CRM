@@ -249,6 +249,46 @@ public sealed class UpdateSettingsRequestValidator : AbstractValidator<UpdateSet
                 .Must(v => StorefrontAboutProjection.NormalizeAccountHandle(DisplayValue(v)) is not null)
                 .WithMessage("telegram_channel must be a valid Telegram handle.")
                 .When(s => IsKey(s.Key, StorefrontAboutProjection.TelegramChannelKey));
+
+            // W7-1: the five multi-value channels ride on the same key/value table as JSON string arrays.
+            // A non-array document, a non-string entry and a sixth entry are rejected outright — the write path
+            // never silently truncates, because the merchant would never learn that a value was dropped.
+            setting.RuleFor(s => s.Value)
+                .Must(IsStringArrayDocument)
+                .WithMessage(s => $"{s.Key} must be a JSON array of strings.")
+                .When(s => ContactChannelOfKey(s.Key) is not null);
+
+            setting.RuleFor(s => s.Value)
+                .Must(IsWithinContactListCap)
+                .WithMessage(s => $"{s.Key} may contain at most {StorefrontAboutProjection.MaxContactListItems} entries.")
+                .When(s => ContactChannelOfKey(s.Key) is not null);
+
+            setting.RuleFor(s => s.Value)
+                .Must(v => HasOnlyPublishableEntries(v, StorefrontContactChannel.Phone))
+                .WithMessage($"support_phones entries must be at most {StorefrontAboutProjection.MaxSupportPhoneLength} characters each.")
+                .When(s => IsKey(s.Key, StorefrontAboutProjection.SupportPhonesKey));
+
+            setting.RuleFor(s => s.Value)
+                .Must(v => HasOnlyPublishableEntries(v, StorefrontContactChannel.Email))
+                .WithMessage(
+                    $"support_emails entries must contain '@' and be at most {StorefrontAboutProjection.MaxSupportEmailLength} characters each.")
+                .When(s => IsKey(s.Key, StorefrontAboutProjection.SupportEmailsKey));
+
+            setting.RuleFor(s => s.Value)
+                .Must(v => HasOnlyPublishableEntries(v, StorefrontContactChannel.TelegramChannel))
+                .WithMessage("telegram_channels entries must be valid Telegram handles.")
+                .When(s => IsKey(s.Key, StorefrontAboutProjection.TelegramChannelsKey));
+
+            setting.RuleFor(s => s.Value)
+                .Must(v => HasOnlyPublishableEntries(v, StorefrontContactChannel.Instagram))
+                .WithMessage($"instagram_profiles entries must be at most {StorefrontAboutProjection.MaxInstagramLength} characters each.")
+                .When(s => IsKey(s.Key, StorefrontAboutProjection.InstagramProfilesKey));
+
+            setting.RuleFor(s => s.Value)
+                .Must(v => HasOnlyPublishableEntries(v, StorefrontContactChannel.Website))
+                .WithMessage(
+                    $"websites entries must be absolute https:// URLs of at most {StorefrontAboutProjection.MaxWebsiteLength} characters.")
+                .When(s => IsKey(s.Key, StorefrontAboutProjection.WebsitesKey));
         });
         RuleFor(x => x.Settings)
             .Must(list => list.Select(s => s.Key).Distinct(StringComparer.Ordinal).Count() == list.Count)
@@ -266,6 +306,117 @@ public sealed class UpdateSettingsRequestValidator : AbstractValidator<UpdateSet
     private static bool HasOnlyValidSupportHandles(string value) =>
         ReadSupportAccounts(value)
             .All(account => StorefrontAboutProjection.NormalizeAccountHandle(account.Username) is not null);
+
+    /// <summary>
+    /// Maps one of the W7-1 list keys to its channel, or <c>null</c> when the key is not a contact list. The key
+    /// is trimmed and lower-cased first, exactly like the storefront projection does.
+    /// </summary>
+    private static StorefrontContactChannel? ContactChannelOfKey(string rawKey) =>
+        rawKey.Trim().ToLowerInvariant() switch
+        {
+            StorefrontAboutProjection.SupportPhonesKey => StorefrontContactChannel.Phone,
+            StorefrontAboutProjection.SupportEmailsKey => StorefrontContactChannel.Email,
+            StorefrontAboutProjection.TelegramChannelsKey => StorefrontContactChannel.TelegramChannel,
+            StorefrontAboutProjection.InstagramProfilesKey => StorefrontContactChannel.Instagram,
+            StorefrontAboutProjection.WebsitesKey => StorefrontContactChannel.Website,
+            _ => null,
+        };
+
+    /// <summary>
+    /// A contact list is either an empty document (which clears the channel) or a JSON array whose every element
+    /// is a string. A bare scalar or an object — including one stored as a JSON string — is rejected rather than
+    /// coerced into a one-item list.
+    /// </summary>
+    private static bool IsStringArrayDocument(string value) =>
+        DisplayValue(value).Length == 0 || TryReadContactList(value, out _);
+
+    private static bool IsWithinContactListCap(string value) =>
+        CountContactEntries(value) <= StorefrontAboutProjection.MaxContactListItems;
+
+    /// <summary>
+    /// Every non-blank entry must survive the projection's per-channel rules, so a value the buyer would never
+    /// see cannot be stored either. Blank rows are allowed: the panel keeps a fresh row visible and the
+    /// projection drops it.
+    /// </summary>
+    private static bool HasOnlyPublishableEntries(string value, StorefrontContactChannel channel) =>
+        TryReadContactList(value, out var entries) &&
+        entries.All(entry => string.IsNullOrWhiteSpace(entry) ||
+            StorefrontAboutProjection.NormalizeContactEntry(entry, channel) is not null);
+
+    /// <summary>
+    /// Reads a contact-list document as strings, without the projection's dedupe/cap, so the validator can
+    /// reject the whole save instead of silently trimming it. An empty display yields an empty list; anything
+    /// that is not an array of strings yields <c>false</c>.
+    /// </summary>
+    private static bool TryReadContactList(string value, out List<string> entries)
+    {
+        entries = [];
+        var display = DisplayValue(value);
+        if (display.Length == 0)
+        {
+            return true;
+        }
+
+        JsonDocument? document;
+        try
+        {
+            document = JsonDocument.Parse(display);
+        }
+        catch (JsonException)
+        {
+            // The JSON-document rule already reports this.
+            return false;
+        }
+
+        using (document)
+        {
+            if (document.RootElement.ValueKind != JsonValueKind.Array)
+            {
+                return false;
+            }
+
+            entries = new List<string>();
+            foreach (var entry in document.RootElement.EnumerateArray())
+            {
+                if (entry.ValueKind != JsonValueKind.String)
+                {
+                    entries.Clear();
+                    return false;
+                }
+
+                entries.Add(entry.GetString() ?? string.Empty);
+            }
+
+            return true;
+        }
+    }
+
+    /// <summary>Number of raw array elements, so a sixth empty row still counts as an over-cap list.</summary>
+    private static int CountContactEntries(string value)
+    {
+        var display = DisplayValue(value);
+        if (display.Length == 0)
+        {
+            return 0;
+        }
+
+        JsonDocument? document;
+        try
+        {
+            document = JsonDocument.Parse(display);
+        }
+        catch (JsonException)
+        {
+            return 0;
+        }
+
+        using (document)
+        {
+            return document.RootElement.ValueKind == JsonValueKind.Array
+                ? document.RootElement.GetArrayLength()
+                : 0;
+        }
+    }
 
     /// <summary>
     /// Reads the raw account entries — before the projection's dedupe/cap — so the validator can reject the

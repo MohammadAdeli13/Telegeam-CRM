@@ -116,6 +116,17 @@ afterEach(() => {
   clearSession();
 });
 
+/** W7-2 — the settings sections are collapsed `<details>`; open the one under test. */
+async function openSection(user: ReturnType<typeof userEvent.setup>, id: string) {
+  const summary = await screen.findByTestId(`settings-section-${id}`);
+  const details = summary.closest('details') as HTMLDetailsElement;
+  if (!details.open) {
+    await user.click(summary);
+  }
+  expect(details.open).toBe(true);
+  return details;
+}
+
 describe('MerchantSettingsPage — storefront cache invalidation (W3-5)', () => {
   it('invalidates [storefront-shop, slug] after a successful settings save', async () => {
     const user = userEvent.setup();
@@ -129,6 +140,7 @@ describe('MerchantSettingsPage — storefront cache invalidation (W3-5)', () => 
       </AppProviders>,
     );
 
+    await openSection(user, 'details');
     const bio = await screen.findByLabelText('Short shop bio');
     await user.type(bio, 'قهوه تازه از سال ۱۳۹۸.');
     await user.click(within(bio.closest('form') as HTMLFormElement).getByRole('button', { name: 'Save' }));

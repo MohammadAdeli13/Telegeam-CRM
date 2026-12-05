@@ -1,4 +1,4 @@
-import { render, screen, within } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes } from 'react-router';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -6,7 +6,13 @@ import { AppProviders } from '@/app/providers';
 import { MerchantDashboardPage } from '@/features/merchant/MerchantDashboardPage';
 import { apiClient } from '@/shared/api/client';
 import { clearSession, setSession, type StoredSession } from '@/shared/api/session';
-import { formatMoney, formatNumber, formatOrderMoney } from '@/shared/lib/format';
+import {
+  formatDate,
+  formatMoney,
+  formatNumber,
+  formatOrderCode,
+  formatOrderMoney,
+} from '@/shared/lib/format';
 import '@/shared/lib/i18n';
 import { setAppLanguage } from '@/shared/lib/i18n';
 
@@ -156,6 +162,27 @@ const queueOrderC = makeOrder({
 });
 
 const getMock = vi.mocked(apiClient.GET);
+const postMock = vi.mocked(apiClient.POST);
+
+/** `GET /merchant/orders/{id}` — the payload the «بررسی فیش» modal renders. */
+const receiptOrderDetail = {
+  ...receiptOrder,
+  shippingMethodNameSnapshot: 'پست پیشتاز',
+  isShippingPayAtDestination: false,
+  recipientName: 'سارا محمدی',
+  recipientPhone: '09121234567',
+  shippingProvince: 'تهران',
+  shippingAddressSnapshot: 'خیابان ولیعصر، پلاک ۱۲',
+  shippingPostalCode: '1234567890',
+  receiptUrl: '/receipts/1042.jpg',
+  receiptSubmittedAt: '2026-11-29T10:00:00Z',
+  paymentVerifiedAt: null,
+  paymentRejectionReason: null,
+  paymentExpiresAt: null,
+  shippedAt: null,
+  items: [],
+  statusHistory: [],
+};
 
 type Payload = {
   productsTotal?: number;
@@ -179,7 +206,7 @@ function page<T>(items: T[], total: number, pageSize: number) {
   return { items, total, page: 1, pageSize };
 }
 
-function mockApi(payload: Payload = DEFAULT_PAYLOAD) {
+function mockApi(payload: Payload = DEFAULT_PAYLOAD, detailFails = false) {
   const merged = { ...DEFAULT_PAYLOAD, ...payload };
 
   getMock.mockImplementation(async (path, options) => {
@@ -204,8 +231,15 @@ function mockApi(payload: Payload = DEFAULT_PAYLOAD) {
         response: new Response(),
       } as never;
     }
+    if (path === '/api/v1/merchant/orders/{id}') {
+      if (detailFails) {
+        return { data: undefined, error: { detail: 'boom' }, response: new Response() } as never;
+      }
+      return { data: receiptOrderDetail, response: new Response() } as never;
+    }
     return { data: null, response: new Response() } as never;
   });
+  postMock.mockResolvedValue({ data: receiptOrderDetail, response: new Response() } as never);
 }
 
 function renderDashboard() {
@@ -226,6 +260,7 @@ describe('MerchantDashboardPage (v0.2.5 Wave 3B)', () => {
     clearSession();
     setSession(session);
     getMock.mockReset();
+    postMock.mockReset();
     clipboardMock.mockReset();
     clipboardMock.mockResolvedValue(true);
     hapticMock.mockReset();
@@ -433,9 +468,11 @@ describe('MerchantDashboardPage (v0.2.5 Wave 3B)', () => {
     expect(rowLinks.length).toBeGreaterThanOrEqual(5);
     for (const row of rowLinks) {
       // The status Badge is also a `text-caption` span now that the sweep landed, so
-      // pick the money/date line structurally (`block truncate`) rather than by the
-      // class under test — selecting on `tabular-nums` would assert nothing.
-      const caption = row.querySelector('span.text-caption.block');
+      // pick the money/date line structurally (`block truncate` on the recent rows,
+      // `flex` on the W7-11 two-line urgent rows) rather than by the class under
+      // test — selecting on `tabular-nums` would assert nothing.
+      const caption =
+        row.querySelector('span.text-caption.block') ?? row.querySelector('span.text-caption.flex');
       expect(caption).not.toBeNull();
       expect(caption?.className).toContain('tabular-nums');
     }
@@ -463,5 +500,128 @@ describe('MerchantDashboardPage (v0.2.5 Wave 3B)', () => {
     expect(await screen.findByText(converted)).toBeInTheDocument();
     // The unconverted rial label never renders for the same row.
     expect(screen.queryByText(formatMoney(900_000, 'IRR', 'fa'))).toBeNull();
+  });
+
+  it('opens the receipt review in a dashboard modal instead of navigating (W7-11)', async () => {
+    const user = userEvent.setup();
+    mockApi();
+    renderDashboard();
+
+    const review = await screen.findByRole('button', { name: /بررسی فیش/ });
+    // The receipt row is a button now: no route change, the review opens in place.
+    expect(review).not.toHaveAttribute('href');
+    await user.click(review);
+
+    const dialog = await screen.findByRole('dialog', { name: 'بررسی فیش' });
+    expect(dialog).toHaveAttribute('aria-modal', 'true');
+
+    // The shared panel renders the bank banner, both label/value columns and the
+    // approve / reject-with-reason decision inside the dialog.
+    const banner = await within(dialog).findByRole('status');
+    expect(banner).toHaveTextContent('مبلغ واریز');
+    expect(banner).toHaveTextContent(
+      `#${formatOrderCode(receiptOrder.id, receiptOrder.orderNumber, 'fa')}`,
+    );
+    expect(within(dialog).getByRole('button', { name: 'تأیید پرداخت' })).toBeInTheDocument();
+    expect(within(dialog).getByRole('button', { name: 'رد فیش' })).toBeInTheDocument();
+
+    // Same cache key as the orders page, so the detail object is shared.
+    expect(getMock).toHaveBeenCalledWith('/api/v1/merchant/orders/{id}', {
+      params: { path: { id: receiptOrder.id } },
+    });
+
+    // The explicit × close control dismisses the modal.
+    await user.click(within(dialog).getByRole('button', { name: 'بستن' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  });
+
+  it('records the decision in the modal, closes it and refetches the dashboard lists', async () => {
+    const user = userEvent.setup();
+    mockApi();
+    renderDashboard();
+
+    await user.click(await screen.findByRole('button', { name: /بررسی فیش/ }));
+    const dialog = await screen.findByRole('dialog', { name: 'بررسی فیش' });
+    const callsBefore = getMock.mock.calls.length;
+
+    await user.click(within(dialog).getByRole('button', { name: 'تأیید پرداخت' }));
+
+    await waitFor(() => {
+      expect(postMock).toHaveBeenCalledWith('/api/v1/merchant/orders/{id}/payment-decision', {
+        params: { path: { id: receiptOrder.id } },
+        body: { approve: true, reason: null },
+      });
+    });
+    expect(hapticMock).toHaveBeenCalledWith('success');
+    // The decision closes the dialog and leaves the dashboard slices invalidated,
+    // so the pending/recent lists refetch on their own.
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    await waitFor(() => expect(getMock.mock.calls.length).toBeGreaterThan(callsBefore));
+  });
+
+  it('rejects the receipt with a reason from the modal', async () => {
+    const user = userEvent.setup();
+    mockApi();
+    renderDashboard();
+
+    await user.click(await screen.findByRole('button', { name: /بررسی فیش/ }));
+    const dialog = await screen.findByRole('dialog', { name: 'بررسی فیش' });
+
+    await user.type(within(dialog).getByLabelText('دلیل رد فیش (اختیاری)'), 'مبلغ ناقص است');
+    await user.click(within(dialog).getByRole('button', { name: 'رد فیش' }));
+
+    await waitFor(() => {
+      expect(postMock).toHaveBeenCalledWith('/api/v1/merchant/orders/{id}/payment-decision', {
+        params: { path: { id: receiptOrder.id } },
+        body: { approve: false, reason: 'مبلغ ناقص است' },
+      });
+    });
+  });
+
+  it('renders a retryable error state inside the modal when the detail query fails', async () => {
+    const user = userEvent.setup();
+    mockApi(DEFAULT_PAYLOAD, true);
+    renderDashboard();
+
+    await user.click(await screen.findByRole('button', { name: /بررسی فیش/ }));
+
+    const dialog = await screen.findByRole('dialog', { name: 'بررسی فیش' });
+    expect(
+      await within(dialog).findByRole('alert', {}, { timeout: 5000 }),
+    ).toBeInTheDocument();
+    expect(within(dialog).getByRole('button', { name: 'تلاش مجدد' })).toBeInTheDocument();
+    // No decision control may render against an order we could not load.
+    expect(within(dialog).queryByRole('button', { name: 'تأیید پرداخت' })).toBeNull();
+  });
+
+  it('keeps a nine-digit urgent amount fully readable instead of clipping it (W7-11)', async () => {
+    const bigTotal = makeOrder({
+      id: '88888888-8888-8888-8888-888888888888',
+      orderNumber: 1060,
+      totalAmount: 200_700_000,
+      paymentStatus: 'ReceiptSubmitted',
+    });
+    mockApi({
+      pendingTotal: 1,
+      pendingItems: [bigTotal],
+      ordersTotal: 0,
+      orderItems: [],
+    });
+    renderDashboard();
+
+    const shown = formatOrderMoney(200_700_000, 'IRT', 'IRT', 'fa');
+    const amount = await screen.findByText(shown);
+    // The amount is a full, nowrap run — never `truncate`d — so the nine-digit
+    // total reads end to end.
+    expect(amount.tagName).toBe('BDI');
+    expect(amount).toHaveClass('whitespace-nowrap', 'tabular-nums', 'shrink-0', 'font-bold');
+    expect(amount.className).not.toContain('truncate');
+
+    // Row 1 holds code + amount; the name/date line sits on its own row below it.
+    const row1 = amount.closest('span.flex');
+    expect(row1).not.toBeNull();
+    const column = row1?.parentElement;
+    expect(column?.textContent).toContain('سارا محمدی');
+    expect(column?.textContent).toContain(formatDate(bigTotal.placedAt, 'fa'));
   });
 });

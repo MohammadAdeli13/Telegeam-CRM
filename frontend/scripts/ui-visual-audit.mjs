@@ -390,6 +390,33 @@ async function checkPrecondition(page, expectation) {
 /** §4.2(5) — click-by-role with per-language accessible names, then waitFor. */
 async function runInteractions(page, fixture, mode) {
   for (const [index, step] of (fixture?.interact ?? []).entries()) {
+    if (typeof step?.selector === 'string' && step.selector.length > 0) {
+      // Wave 7 — native <details>/<summary> disclosures have no stable ARIA role in
+      // every engine, and an order card's toggle carries a computed (row-specific) name,
+      // so a step may target a CSS selector instead of a role+name. A bare selector could
+      // click anything and silently bypass §4.2(5), so the escape hatch only accepts a
+      // real disclosure trigger: a <summary>, or a <button> that owns aria-expanded *and*
+      // aria-controls (the card toggler in MerchantOrdersPage).
+      const target = page.locator(step.selector).first();
+      const trigger = await target.evaluate((node) => ({
+        tag: node.tagName,
+        expands: node.getAttribute('aria-expanded'),
+        controls: node.getAttribute('aria-controls'),
+      }));
+      const isDisclosure =
+        trigger.tag === 'SUMMARY' ||
+        (trigger.tag === 'BUTTON' && trigger.expands !== null && trigger.controls !== null);
+      if (!isDisclosure) {
+        throw new Error(
+          `interact[${index}] selector "${step.selector}" resolved to <${String(trigger.tag).toLowerCase()}>, but a CSS-selector step may only click a disclosure trigger (<summary>, or <button aria-expanded aria-controls>)`,
+        );
+      }
+      await target.click();
+      if (typeof step.waitFor === 'string' && step.waitFor.length > 0) {
+        await page.waitForSelector(step.waitFor, { state: 'visible', timeout: STATE_TIMEOUT_MS });
+      }
+      continue;
+    }
     const role = typeof step.role === 'string' ? step.role : 'button';
     const name =
       typeof step.name === 'string' ? step.name : (step.name?.[mode.lang] ?? step.name?.en ?? null);

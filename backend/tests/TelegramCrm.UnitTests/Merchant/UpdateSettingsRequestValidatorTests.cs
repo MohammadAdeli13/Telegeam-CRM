@@ -111,6 +111,155 @@ public sealed class UpdateSettingsRequestValidatorTests
             failure => failure.ErrorMessage.Contains("valid JSON document", StringComparison.Ordinal));
     }
 
+    // -----------------------------------------------------------------------
+    // W7-1 — multi-value contact channels (stored as JSON string arrays)
+    // -----------------------------------------------------------------------
+
+    [Fact]
+    public void Validates_FiveValuesOnEveryContactListKey()
+    {
+        var result = Validate(
+            (StorefrontAboutProjection.SupportPhonesKey, JsonArray("+989120000001", "+989120000002", "+989120000003", "+989120000004", "+989120000005")),
+            (StorefrontAboutProjection.SupportEmailsKey, JsonArray("a@noor.example", "b@noor.example", "c@noor.example", "d@noor.example", "e@noor.example")),
+            (StorefrontAboutProjection.TelegramChannelsKey, JsonArray("@noor_1", "@noor_2", "@noor_3", "@noor_4", "@noor_5")),
+            (StorefrontAboutProjection.InstagramProfilesKey, JsonArray("noor_1", "noor_2", "noor_3", "noor_4", "noor_5")),
+            (StorefrontAboutProjection.WebsitesKey, JsonArray(
+                "https://a.noor.example", "https://b.noor.example", "https://c.noor.example", "https://d.noor.example", "https://e.noor.example")),
+            (StorefrontAboutProjection.SupportPhoneKey, JsonString("+989120000001")),
+            (StorefrontAboutProjection.WebsiteKey, JsonString("https://noor.example")));
+
+        Assert.True(result.IsValid, Describe(result));
+    }
+
+    [Fact]
+    public void Validates_AnEmptyArray_AsAClearedChannel()
+    {
+        var result = Validate(
+            (StorefrontAboutProjection.SupportPhonesKey, "[]"),
+            (StorefrontAboutProjection.SupportEmailsKey, "[]"),
+            (StorefrontAboutProjection.TelegramChannelsKey, "[]"),
+            (StorefrontAboutProjection.InstagramProfilesKey, "[]"),
+            (StorefrontAboutProjection.WebsitesKey, "[]"));
+
+        Assert.True(result.IsValid, Describe(result));
+    }
+
+    [Fact]
+    public void Validates_BlankRows_SoAFreshlyAddedFieldIsNotRejected()
+    {
+        var result = Validate(
+            (StorefrontAboutProjection.SupportPhonesKey, JsonArray("+989120000001", "", "   ")),
+            (StorefrontAboutProjection.SupportEmailsKey, JsonArray("a@noor.example", "")));
+
+        Assert.True(result.IsValid, Describe(result));
+    }
+
+    [Theory]
+    [InlineData("\"+989120000001\"")]
+    [InlineData("{\"value\":\"+989120000001\"}")]
+    [InlineData("42")]
+    public void Rejects_ANonArrayDocument(string value)
+    {
+        var result = Validate((StorefrontAboutProjection.SupportPhonesKey, value));
+
+        Assert.False(result.IsValid);
+        Assert.Contains(
+            result.Errors,
+            failure => failure.ErrorMessage.Contains("JSON array of strings", StringComparison.Ordinal));
+    }
+
+    [Theory]
+    [InlineData("[42]")]
+    [InlineData("[\"+989120000001\",{\"phone\":\"+989120000002\"}]")]
+    [InlineData("[null]")]
+    public void Rejects_ANonStringEntry(string value)
+    {
+        var result = Validate((StorefrontAboutProjection.SupportPhonesKey, value));
+
+        Assert.False(result.IsValid);
+        Assert.Contains(
+            result.Errors,
+            failure => failure.ErrorMessage.Contains("JSON array of strings", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void Rejects_MoreThanFiveEntries_OnEveryContactListKey()
+    {
+        foreach (var (key, entry) in ContactListKeys())
+        {
+            var result = Validate((key, JsonArray(Enumerable.Repeat(entry, 6).ToArray())));
+
+            Assert.False(result.IsValid);
+            Assert.Contains(
+                result.Errors,
+                failure => failure.ErrorMessage.Contains("at most 5", StringComparison.OrdinalIgnoreCase));
+        }
+    }
+
+    [Fact]
+    public void Rejects_AnEntryThatIsLongerThanItsChannelCap()
+    {
+        Assert.Contains(
+            Validate((StorefrontAboutProjection.SupportPhonesKey, JsonArray(new string('1', 40)))).Errors,
+            failure => failure.ErrorMessage.Contains("characters each", StringComparison.Ordinal));
+        Assert.Contains(
+            Validate((StorefrontAboutProjection.SupportEmailsKey, JsonArray(new string('e', 300) + "@noor.example"))).Errors,
+            failure => failure.ErrorMessage.Contains("characters each", StringComparison.Ordinal));
+        Assert.Contains(
+            Validate((StorefrontAboutProjection.InstagramProfilesKey, JsonArray(new string('i', 80)))).Errors,
+            failure => failure.ErrorMessage.Contains("characters each", StringComparison.Ordinal));
+        Assert.Contains(
+            Validate((StorefrontAboutProjection.WebsitesKey, JsonArray("https://" + new string('w', 400)))).Errors,
+            failure => failure.ErrorMessage.Contains("https://", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void Rejects_AListEntryWithoutAnAtSign()
+    {
+        var result = Validate(
+            (StorefrontAboutProjection.SupportEmailsKey, JsonArray("a@noor.example", "no-at-sign")));
+
+        Assert.False(result.IsValid);
+        Assert.Contains(
+            result.Errors,
+            failure => failure.ErrorMessage.Contains("must contain '@'", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void Rejects_AWebsiteListEntryThatIsNotHttps()
+    {
+        var result = Validate(
+            (StorefrontAboutProjection.WebsitesKey, JsonArray("https://noor.example", "http://noor.example")));
+
+        Assert.False(result.IsValid);
+        Assert.Contains(
+            result.Errors,
+            failure => failure.ErrorMessage.Contains("https://", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void Rejects_AnInvalidTelegramChannelListEntry()
+    {
+        var result = Validate(
+            (StorefrontAboutProjection.TelegramChannelsKey, JsonArray("@noor_news", "bad handle")));
+
+        Assert.False(result.IsValid);
+        Assert.Contains(
+            result.Errors,
+            failure => failure.ErrorMessage.Contains("valid Telegram handles", StringComparison.Ordinal));
+    }
+
+    private static IEnumerable<(string Key, string ValidEntry)> ContactListKeys()
+    {
+        yield return (StorefrontAboutProjection.SupportPhonesKey, "+989120000001");
+        yield return (StorefrontAboutProjection.SupportEmailsKey, "a@noor.example");
+        yield return (StorefrontAboutProjection.TelegramChannelsKey, "@noor_news");
+        yield return (StorefrontAboutProjection.InstagramProfilesKey, "noor.gallery");
+        yield return (StorefrontAboutProjection.WebsitesKey, "https://noor.example");
+    }
+
+    private static string JsonArray(params string[] values) => JsonSerializer.Serialize(values);
+
     private static string AccountsJson(int count) =>
         JsonSerializer.Serialize(Enumerable.Range(1, count)
             .Select(index => new { label = (string?)null, username = $"noor_{index}" }));

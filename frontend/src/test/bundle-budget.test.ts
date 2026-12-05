@@ -31,9 +31,13 @@ describe('DESIGN_SPEC §7 bundle budget constants', () => {
     expect(constant('ENTRY_MAX')).toBe(128000);
   });
 
-  it('pins the total-JS ceiling to 285 kB', () => {
-    expect(constant('TOTAL_JS_MAX')).toBe(285 * KIB);
-    expect(constant('TOTAL_JS_MAX')).toBe(291840);
+  it('pins the total-JS ceiling to 300 kB', () => {
+    // Wave 7 raised 285 kB → 300 kB (291,840 → 307,200 B) with the owner's explicit
+    // approval, because the lazy-chunk sum was exhausted (768 B) while entry had
+    // 15 kB free. The raise is its own reviewed diff: ADR-0006 +
+    // docs/requests/wave7-merchant-panel-support.md. ENTRY_MAX and CSS_MAX did not move.
+    expect(constant('TOTAL_JS_MAX')).toBe(300 * KIB);
+    expect(constant('TOTAL_JS_MAX')).toBe(307200);
   });
 
   it('holds CSS at the 8.5 kB post-cleanup ceiling', () => {
@@ -48,8 +52,9 @@ describe('DESIGN_SPEC §7 bundle budget constants', () => {
 
   it('keeps the two JS ceilings untouched by the CSS flip', () => {
     // The flip is CSS-only: a bigger entry/total ceiling would hide a JS regression.
+    // 291,840 → 307,200 happened later, in Wave 7, and is pinned by the test above.
     expect(constant('ENTRY_MAX')).toBe(128000);
-    expect(constant('TOTAL_JS_MAX')).toBe(291840);
+    expect(constant('TOTAL_JS_MAX')).toBe(307200);
   });
 
   it('is wired to the `bundle:check` package script', () => {

@@ -111,6 +111,17 @@ const patchMock = vi.mocked(apiClient.PATCH);
 const SWITCH_LABEL = 'Show exact stock count to customers';
 const SAVE_LABEL = 'Save checkout settings';
 
+/** W7-2 — the settings sections are collapsed `<details>`; open the one under test. */
+async function openSection(user: ReturnType<typeof userEvent.setup>, id: string) {
+  const summary = await screen.findByTestId(`settings-section-${id}`);
+  const details = summary.closest('details') as HTMLDetailsElement;
+  if (!details.open) {
+    await user.click(summary);
+  }
+  expect(details.open).toBe(true);
+  return details;
+}
+
 beforeEach(() => {
   setAppLanguage('en');
   mockRoutes['/api/v1/merchant/shop'] = shopProfile;
@@ -132,6 +143,7 @@ describe('showStockCount switch (R7 draft + single PATCH)', () => {
   it('hydrates from the server, exposes a >=44px switch and keeps its draft until Save', async () => {
     const user = userEvent.setup();
     renderSettings();
+    await openSection(user, 'checkout');
 
     const toggle = await screen.findByRole('switch', { name: SWITCH_LABEL });
     expect(toggle).toHaveAttribute('aria-checked', 'false');
@@ -171,6 +183,7 @@ describe('showStockCount switch (R7 draft + single PATCH)', () => {
   it('is keyboard operable: Space flips aria-checked', async () => {
     const user = userEvent.setup();
     renderSettings();
+    await openSection(user, 'checkout');
 
     const toggle = await screen.findByRole('switch', { name: SWITCH_LABEL });
     toggle.focus();
@@ -190,6 +203,7 @@ describe('showStockCount switch (R7 draft + single PATCH)', () => {
     } as never);
 
     renderSettings();
+    await openSection(user, 'checkout');
 
     const toggle = await screen.findByRole('switch', { name: SWITCH_LABEL });
     expect(toggle).toHaveAttribute('aria-checked', 'true');

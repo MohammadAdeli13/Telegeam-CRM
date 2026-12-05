@@ -384,6 +384,8 @@ describe('MerchantOrdersPage (chunk-4 wave C4-B)', () => {
 
     const search = screen.getByRole('searchbox', { name: 'جست‌وجو' });
     expect(search).toHaveAttribute('dir', 'auto');
+    // W7-8 — the shortened placeholder fits one line at 375 px.
+    expect(search).toHaveAttribute('placeholder', 'جست‌وجوی سفارش…');
 
     await user.type(search, '۱۰۴۲');
 
@@ -474,20 +476,35 @@ describe('MerchantOrdersPage (chunk-4 wave C4-B)', () => {
     expect(code).toHaveClass('tabular-nums', 'text-base', 'font-bold', 'text-primary');
     expect(code.className).toContain('[unicode-bidi:isolate]');
 
-    // Name and date are separate isolated runs; the Persian date never breaks.
-    const name = card?.querySelector('bdi');
-    expect(name).toHaveTextContent('سارا محمدی');
-    const date = Array.from(card?.querySelectorAll('span') ?? []).find(
-      (node) => node.textContent === formatDate(orderSummary.placedAt, 'fa'),
-    );
-    expect(date).toHaveClass('tabular-nums', 'whitespace-nowrap');
+    // W7-7 — row 1 pairs the code with the total: both are fixed runs, so the
+    // nine-digit amount can never squeeze anything else on this line.
+    const row1 = code.closest('div');
+    expect(row1).toHaveClass('flex', 'justify-between');
+    expect(code).toHaveClass('shrink-0');
 
-    // The total is its own run on the opposite side of the top row.
+    // The total is its own nowrap run on the opposite side of row 1 and is never
+    // `truncate`d, so it is always fully readable.
     const total = Array.from(card?.querySelectorAll('bdi') ?? []).find(
       (node) =>
         node.textContent === formatMoney(orderSummary.totalAmount, orderSummary.currency, 'fa'),
     );
     expect(total).toHaveClass('tabular-nums', 'whitespace-nowrap', 'text-base', 'font-bold');
+    expect(total?.className).not.toContain('truncate');
+    expect(total?.parentElement).toBe(row1);
+
+    // W7-7 row 2 — name, date and city own their own full-width line.
+    const name = Array.from(card?.querySelectorAll('bdi') ?? []).find(
+      (node) => node.textContent === 'سارا محمدی',
+    );
+    expect(name).toBeDefined();
+    const dateLine = name?.closest('p');
+    expect(dateLine).not.toBeNull();
+    expect(dateLine).not.toBe(row1);
+    expect(dateLine).toHaveClass('flex-wrap', 'text-caption');
+    const date = Array.from(dateLine?.querySelectorAll('span') ?? []).find(
+      (node) => node.textContent === formatDate(orderSummary.placedAt, 'fa'),
+    );
+    expect(date).toHaveClass('tabular-nums', 'whitespace-nowrap');
   });
 
   it('keeps the same BiDi isolation in the English (LTR) locale', async () => {
@@ -500,7 +517,10 @@ describe('MerchantOrdersPage (chunk-4 wave C4-B)', () => {
     expect(code.className).toContain('[unicode-bidi:isolate]');
 
     const card = code.closest('li');
-    expect(card?.querySelector('bdi')).toHaveTextContent('سارا محمدی');
+    const name = Array.from(card?.querySelectorAll('bdi') ?? []).find(
+      (node) => node.textContent === 'سارا محمدی',
+    );
+    expect(name).toBeDefined();
     const date = Array.from(card?.querySelectorAll('span') ?? []).find(
       (node) => node.textContent === formatDate(orderSummary.placedAt, 'en'),
     );
@@ -529,6 +549,15 @@ describe('MerchantOrdersPage (chunk-4 wave C4-B)', () => {
     expect(badgeRow).toBe(payment.closest('div'));
     expect(badgeRow?.querySelectorAll('svg')).toHaveLength(2);
     expect(badgeRow).toHaveClass('whitespace-nowrap');
+
+    // W7-7 row 3 — the disclosure toggle moved to the end of the same bottom
+    // edge, keeps its 44 px `size-11` target and cannot be flex-shrunk there.
+    const toggle = within(card).getByRole('button', { name: 'جزئیات' });
+    expect(toggle).toHaveClass('size-11', 'shrink-0');
+    const bottomRow = badgeRow?.parentElement;
+    expect(bottomRow).not.toBeNull();
+    expect(bottomRow).toHaveClass('flex', 'justify-between');
+    expect(toggle.parentElement).toBe(bottomRow);
   });
 
   it('hides the paginator on a single page and shows it only for a longer list', async () => {

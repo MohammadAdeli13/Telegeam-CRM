@@ -3,18 +3,14 @@ import type { QueryClient } from '@tanstack/react-query';
 import {
   AlertTriangle,
   Check,
-  CheckCircle2,
   ChevronDown,
   Copy,
-  CreditCard,
   MapPin,
   RefreshCw,
   Search,
   ShoppingBag,
   Truck,
   X,
-  XCircle,
-  ZoomIn,
 } from 'lucide-react';
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -23,7 +19,6 @@ import { apiClient, extractProblemCode, problemMessage } from '@/shared/api/clie
 import { cn } from '@/shared/lib/cn';
 import {
   formatDate,
-  formatDateTime,
   formatMoney,
   formatNumber,
   formatOrderCode,
@@ -35,14 +30,14 @@ import { Button } from '@/shared/ui/button';
 import { FilterChips } from '@/shared/ui/filter-chips';
 import { Input } from '@/shared/ui/input';
 import { Label } from '@/shared/ui/label';
-import { LightboxImage } from '@/shared/ui/lightbox-image';
 import { Pagination } from '@/shared/ui/pagination';
 import { PaymentStatusBadge } from '@/shared/ui/payment-badge';
 import { SkeletonGroup } from '@/shared/ui/skeleton';
 import { EmptyState, ErrorState } from '@/shared/ui/state-views';
 import { OrderStatusBadge, type OrderStatusValue } from '@/shared/ui/status-badge';
 import type { components, operations } from '@/types/api';
-import { getNextOrderStatuses, ORDER_STATUS_LIST } from './merchant-state';
+import { getNextOrderStatuses, invalidateOrderCaches, ORDER_STATUS_LIST } from './merchant-state';
+import { ReceiptReviewPanel } from './ReceiptReviewPanel';
 
 type OrderDetail = components['schemas']['OrderDetailDto'];
 type OrdersPage = components['schemas']['PagedResultOfOrderSummaryDto'];
@@ -57,11 +52,17 @@ type OrdersListQuery = NonNullable<operations['Merchant_Orders_List']['parameter
  * patch, rollback, inline `role="status"` failure, 409 refetch).
  *
  * W6-5 — each row is its own card in a `space-y-3` list (no `divide-y`, no
- * trailing divider, W6-2): `#code` (LTR-isolated) and the total (a `<bdi>` run)
- * bracket the top row, the name/date/city line isolates each fragment so a Latin
- * name can never reorder the Persian date, and the two status axes sit on one
- * compact badge row without repeating the column headings. The paginator is the
- * only footer and renders nothing when a single page holds every order.
+ * trailing divider, W6-2). W7-7 rebuilds the closed card as three independent
+ * full-width rows: the `#code` (an LTR-isolated `<bdi>`, never a `dir`-flipped
+ * block) and the total bracket row 1, the name/date/city line owns row 2, and
+ * the two status axes plus the disclosure toggle share row 3 — so a nine-digit
+ * total can no longer squeeze the customer line. The paginator is the only
+ * footer and renders nothing when a single page holds every order.
+ *
+ * W7-9/W7-11 — the card-to-card receipt review (bank banner, header, receipt
+ * thumbnail + lightbox, rejection reason, approve / reject) is one shared
+ * `ReceiptReviewPanel`, rendered here inside the expanded region and by the
+ * dashboard's «بررسی فیش» modal.
  *
  * W6-6 — the debounced (~300 ms) search box writes `q` to the server, and the
  * payment axis moved server-side (`paymentStatus`) too: one query key carries
@@ -453,73 +454,71 @@ export function MerchantOrdersPage() {
                 return (
                   <li
                     key={order.id}
-                    className="space-y-3 rounded-control border border-border bg-card p-3"
+                    className="space-y-2 rounded-control border border-border bg-card p-3"
                   >
-                    {/* W6-5 — the code and the money anchor the row's two ends; the
-                        `#` code is an LTR run so the glyph never drifts to the wrong
-                        edge, the total is a `<bdi>` so the unit keeps its own order. */}
-                    <div className="flex items-start justify-between gap-3">
-                      <div className="min-w-0 space-y-1">
-                        <p
-                          id={`orders-row-${order.id}`}
-                          dir="ltr"
-                          className="tabular-nums text-base font-bold text-primary [unicode-bidi:isolate]"
-                        >
-                          #{formatOrderCode(order.id, order.orderNumber, lang)}
-                        </p>
-                        {/* Name, date and city are isolated runs: a Latin name can never
-                            drag the Persian date apart, and the date never breaks
-                            mid-number (`whitespace-nowrap`). */}
-                        <p className="text-caption text-muted-foreground [unicode-bidi:isolate]">
-                          <bdi>{order.customerDisplayName ?? t('orders.guestCustomer')}</bdi>
-                          <span aria-hidden="true"> · </span>
-                          <span className="tabular-nums whitespace-nowrap">
-                            {formatDate(order.placedAt, lang)}
-                          </span>
-                          {order.shippingCity ? (
-                            <>
-                              <span aria-hidden="true"> · </span>
-                              <bdi>{order.shippingCity}</bdi>
-                            </>
-                          ) : null}
-                        </p>
-                      </div>
-                      <div className="flex shrink-0 items-center gap-2">
-                        {/* Row money is shell-neutral: brand blue stays on tier-1 only. */}
-                        <bdi className="tabular-nums whitespace-nowrap text-base font-bold text-foreground">
-                          {formatMoney(order.totalAmount, order.currency, lang)}
-                        </bdi>
-                        <Button
-                          type="button"
-                          variant="outline"
-                          size="icon"
-                          className="shrink-0"
-                          onClick={() => setExpandedId(isOpen ? null : order.id)}
-                          aria-expanded={isOpen}
-                          aria-controls={`orders-detail-${order.id}`}
-                          aria-label={t('orders.viewDetails')}
-                        >
-                          {/* Disclosure flip is vertical and direction-neutral in both scripts. */}
-                          <ChevronDown
-                            className={cn('size-4', isOpen && 'rotate-180')}
-                            aria-hidden="true"
-                          />
-                        </Button>
-                      </div>
+                    {/* W7-7 — three independent full-width rows. Row 1: the code at the
+                        start edge (an LTR-isolated `<bdi>`, never a `dir`-flipped block)
+                        and the total at the end, both nowrap — a nine-digit total can no
+                        longer squeeze the name/date line. */}
+                    <div className="flex items-center justify-between gap-3">
+                      <bdi
+                        id={`orders-row-${order.id}`}
+                        dir="ltr"
+                        className="shrink-0 tabular-nums text-base font-bold text-primary [unicode-bidi:isolate]"
+                      >
+                        #{formatOrderCode(order.id, order.orderNumber, lang)}
+                      </bdi>
+                      {/* Row money is shell-neutral: brand blue stays on tier-1 only. */}
+                      <bdi className="shrink-0 tabular-nums whitespace-nowrap text-base font-bold text-foreground">
+                        {formatMoney(order.totalAmount, order.currency, lang)}
+                      </bdi>
                     </div>
 
-                    {/* Fulfilment axis and payment axis as two compact single-line
-                        badges — the tabs above the list carry the headings, so the row
-                        repeats neither label. */}
-                    <div className="flex flex-wrap items-center gap-2 whitespace-nowrap">
-                      <OrderStatusBadge status={order.status} />
-                      {order.paymentStatus && order.paymentStatus !== 'NotRequired' ? (
-                        <PaymentStatusBadge status={order.paymentStatus} />
-                      ) : (
-                        <span className="text-caption text-muted-foreground">
-                          {t('orders.noPrepaymentRequired')}
-                        </span>
-                      )}
+                    {/* Row 2 — name, date and city own this full-width line: each is an
+                        isolated run, and the date never breaks mid-number. */}
+                    <p className="flex flex-wrap items-center gap-1.5 text-caption text-muted-foreground [unicode-bidi:isolate]">
+                      <bdi>{order.customerDisplayName ?? t('orders.guestCustomer')}</bdi>
+                      <span aria-hidden="true">·</span>
+                      <span className="tabular-nums whitespace-nowrap">
+                        {formatDate(order.placedAt, lang)}
+                      </span>
+                      {order.shippingCity ? (
+                        <>
+                          <span aria-hidden="true">·</span>
+                          <bdi>{order.shippingCity}</bdi>
+                        </>
+                      ) : null}
+                    </p>
+
+                    {/* Row 3 — both status axes at the start edge, the disclosure toggle
+                        at the end of the same bottom edge (44 px target). */}
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex flex-wrap items-center gap-2 whitespace-nowrap">
+                        <OrderStatusBadge status={order.status} />
+                        {order.paymentStatus && order.paymentStatus !== 'NotRequired' ? (
+                          <PaymentStatusBadge status={order.paymentStatus} />
+                        ) : (
+                          <span className="text-caption text-muted-foreground">
+                            {t('orders.noPrepaymentRequired')}
+                          </span>
+                        )}
+                      </div>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="icon"
+                        className="shrink-0"
+                        onClick={() => setExpandedId(isOpen ? null : order.id)}
+                        aria-expanded={isOpen}
+                        aria-controls={`orders-detail-${order.id}`}
+                        aria-label={t('orders.viewDetails')}
+                      >
+                        {/* Disclosure flip is vertical and direction-neutral in both scripts. */}
+                        <ChevronDown
+                          className={cn('size-4', isOpen && 'rotate-180')}
+                          aria-hidden="true"
+                        />
+                      </Button>
                     </div>
 
                     {order.trackingCode ? (
@@ -582,12 +581,9 @@ function OrderDetailRegion({ tenantKey, orderId }: { tenantKey: string; orderId:
   const [reason, setReason] = useState('');
   const [carrierName, setCarrierName] = useState('');
   const [trackingCode, setTrackingCode] = useState('');
-  const [rejectReason, setRejectReason] = useState('');
   const [confirmCancel, setConfirmCancel] = useState(false);
   const [trackingCopied, setTrackingCopied] = useState(false);
   const [transitionError, setTransitionError] = useState<string | null>(null);
-  const [paymentError, setPaymentError] = useState<string | null>(null);
-  const [receiptOpen, setReceiptOpen] = useState(false);
 
   const detailQuery = useQuery({
     queryKey: ['merchant', tenantKey, 'order-detail', orderId],
@@ -616,18 +612,9 @@ function OrderDetailRegion({ tenantKey, orderId }: { tenantKey: string; orderId:
     },
   });
 
-  // Every order-derived cache slice, tenant-prefixed. Inactive entries (the
-  // dashboard surfaces) are only marked stale, so this stays request-cheap.
-  const invalidateOrderData = () => {
-    void queryClient.invalidateQueries({ queryKey: ['merchant', tenantKey, 'order-detail', orderId] });
-    void queryClient.invalidateQueries({ queryKey: ['merchant', tenantKey, 'order-history', orderId] });
-    void queryClient.invalidateQueries({ queryKey: ['merchant', tenantKey, 'orders'] });
-    void queryClient.invalidateQueries({ queryKey: ['merchant', tenantKey, 'order-count'] });
-    void queryClient.invalidateQueries({ queryKey: ['merchant', tenantKey, 'order-total'] });
-    void queryClient.invalidateQueries({ queryKey: ['merchant', tenantKey, 'kpi-pending-orders'] });
-    void queryClient.invalidateQueries({ queryKey: ['merchant', tenantKey, 'recent-orders'] });
-    void queryClient.invalidateQueries({ queryKey: ['merchant', tenantKey, 'products'] });
-  };
+  // Every order-derived cache slice, tenant-prefixed — one declaration, shared with
+  // the dashboard receipt modal (`invalidateOrderCaches`).
+  const invalidateOrderData = () => invalidateOrderCaches(queryClient, tenantKey, orderId);
 
   const transitionMutation = useMutation({
     mutationFn: async (targetStatus: OrderStatusValue) => {
@@ -713,35 +700,6 @@ function OrderDetailRegion({ tenantKey, orderId }: { tenantKey: string; orderId:
     },
   });
 
-  const paymentDecisionMutation = useMutation({
-    mutationFn: async (approve: boolean) => {
-      const { data, error } = await apiClient.POST(
-        '/api/v1/merchant/orders/{id}/payment-decision',
-        {
-          params: { path: { id: orderId } },
-          body: {
-            approve,
-            reason: approve ? null : rejectReason.trim() || null,
-          },
-        },
-      );
-      if (error || !data) {
-        throw error ?? new Error('Payment decision failed');
-      }
-      return data;
-    },
-    onSuccess: () => {
-      triggerHaptic('success');
-      setRejectReason('');
-      setPaymentError(null);
-      invalidateOrderData();
-    },
-    onError: (err) => {
-      triggerHaptic('error');
-      setPaymentError(problemMessage(err, t));
-    },
-  });
-
   const order = detailQuery.data;
 
   if (detailQuery.isLoading) {
@@ -754,7 +712,6 @@ function OrderDetailRegion({ tenantKey, orderId }: { tenantKey: string; orderId:
 
   const nextStatuses = getNextOrderStatuses(order.status);
   const canMoveToShipped = nextStatuses.includes('Shipped');
-  const orderCode = formatOrderCode(order.id, order.orderNumber, lang);
 
   const handleCopyTracking = async () => {
     if (!order.trackingCode) {
@@ -768,154 +725,19 @@ function OrderDetailRegion({ tenantKey, orderId }: { tenantKey: string; orderId:
     }
   };
 
-  // Card-to-card receipt that the merchant still has to check against the bank.
-  const awaitingBankReview =
-    order.paymentMethod === 'CardToCard' && order.paymentStatus === 'ReceiptSubmitted';
-  const receiptImages = order.receiptUrl
-    ? [{ src: order.receiptUrl, alt: t('orders.receiptImageAlt') }]
-    : [];
   const timeline = historyQuery.data ?? order.statusHistory;
 
   return (
     <div className="space-y-3">
-      {/* Bank-verification banner: the merchant must match this amount in the bank. */}
-      {awaitingBankReview ? (
-        <div
-          role="status"
-          className="space-y-2 rounded-control border border-warning-foreground/40 bg-warning-soft p-3 text-warning-foreground"
-        >
-          <div className="flex items-start gap-2">
-            <AlertTriangle className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
-            <p className="text-caption font-semibold">{t('orders.fakeReceiptWarning')}</p>
-          </div>
-          {/* W6-5 — two balanced columns plus one full-width timestamp: each value
-              is its own isolated run, so no label has to wrap to a second line. */}
-          <dl className="grid grid-cols-2 gap-2 text-xs">
-            <div className="min-w-0 space-y-0.5">
-              <dt className="whitespace-nowrap">{t('orders.bankVerificationAmountLabel')}</dt>
-              <dd className="text-sm font-bold text-foreground">
-                <bdi className="tabular-nums">
-                  {formatMoney(order.totalAmount, order.currency, lang)}
-                </bdi>
-              </dd>
-            </div>
-            <div className="min-w-0 space-y-0.5">
-              <dt className="whitespace-nowrap">{t('orders.bankVerificationOrderRefLabel')}</dt>
-              <dd
-                dir="ltr"
-                className="tabular-nums text-sm font-bold text-foreground [unicode-bidi:isolate]"
-              >
-                #{orderCode}
-              </dd>
-            </div>
-            {order.receiptSubmittedAt ? (
-              <div className="col-span-2 min-w-0 space-y-0.5">
-                <dt className="whitespace-nowrap">{t('orders.receiptSubmittedAtLabel')}</dt>
-                <dd className="tabular-nums whitespace-nowrap font-semibold text-foreground">
-                  {formatDateTime(order.receiptSubmittedAt, lang)}
-                </dd>
-              </div>
-            ) : null}
-          </dl>
-        </div>
-      ) : null}
+      {/* W7-9 / W7-11 — the shared receipt review panel (bank banner, payment
+          status, receipt lightbox, approve / reject) is the same component the
+          dashboard «بررسی فیش» modal renders. */}
+      <ReceiptReviewPanel tenantKey={tenantKey} orderId={orderId} order={order} />
 
       {order.note ? (
         <div className="rounded-control border border-border bg-background p-3">
           <p className="text-caption font-medium text-muted-foreground">{t('orders.note')}</p>
           <p className="mt-1 text-sm text-foreground">{order.note}</p>
-        </div>
-      ) : null}
-
-      {/* Card-to-Card receipt review: the thumbnail opens the full-screen lightbox. */}
-      {order.paymentMethod === 'CardToCard' ? (
-        <div className="space-y-3 rounded-control border border-primary/30 bg-background p-3">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex items-center gap-2">
-              <CreditCard className="size-4 text-primary" aria-hidden="true" />
-              <h3 className="text-sm font-semibold text-foreground">
-                {t('orders.paymentTitle')} ({t('orders.paymentMethods.CardToCard')})
-              </h3>
-            </div>
-            <PaymentStatusBadge status={order.paymentStatus} />
-          </div>
-
-          {order.receiptUrl ? (
-            <div className="space-y-2">
-              <button
-                type="button"
-                onClick={() => {
-                  triggerHaptic('selection');
-                  setReceiptOpen(true);
-                }}
-                aria-label={t('orders.zoomReceipt')}
-                className="block min-h-11 w-full cursor-pointer overflow-hidden rounded-control border border-input bg-muted"
-              >
-                <img
-                  src={order.receiptUrl}
-                  alt={t('orders.receiptImageAlt')}
-                  className="max-h-64 w-full object-contain"
-                />
-              </button>
-              <p className="text-caption flex items-center gap-1.5 text-muted-foreground">
-                <ZoomIn className="size-3.5 shrink-0" aria-hidden="true" />
-                <span>{t('orders.tapToZoomReceipt')}</span>
-              </p>
-            </div>
-          ) : null}
-
-          {order.paymentStatus === 'Rejected' && order.paymentRejectionReason ? (
-            <p className="rounded-control border border-destructive/40 bg-destructive/10 px-3 py-2 text-xs text-destructive">
-              <strong>{t('orders.rejectionReasonTitle')}:</strong> {order.paymentRejectionReason}
-            </p>
-          ) : null}
-
-          {order.status === 'Pending' && order.paymentStatus === 'ReceiptSubmitted' ? (
-            <div className="space-y-3 border-t border-border pt-3">
-              <div className="space-y-1">
-                <Label htmlFor="payment-reject-reason">{t('orders.rejectReasonLabel')}</Label>
-                <Input
-                  id="payment-reject-reason"
-                  maxLength={500}
-                  value={rejectReason}
-                  onChange={(e) => setRejectReason(e.target.value)}
-                  placeholder={t('orders.rejectReasonPlaceholder')}
-                />
-              </div>
-
-              {paymentError ? (
-                <p role="status" className="text-xs text-destructive">
-                  {paymentError}
-                </p>
-              ) : null}
-
-              <div className="grid grid-cols-2 gap-2">
-                <Button
-                  type="button"
-                  size="sm"
-                  disabled={paymentDecisionMutation.isPending}
-                  onClick={() => paymentDecisionMutation.mutate(true)}
-                >
-                  <CheckCircle2 className="size-4" aria-hidden="true" />
-                  <span>
-                    {paymentDecisionMutation.isPending
-                      ? t('orders.paymentDecisionBusy')
-                      : t('orders.approvePayment')}
-                  </span>
-                </Button>
-                <Button
-                  type="button"
-                  variant="destructive"
-                  size="sm"
-                  disabled={paymentDecisionMutation.isPending}
-                  onClick={() => paymentDecisionMutation.mutate(false)}
-                >
-                  <XCircle className="size-4" aria-hidden="true" />
-                  <span>{t('orders.rejectPayment')}</span>
-                </Button>
-              </div>
-            </div>
-          ) : null}
         </div>
       ) : null}
 
@@ -1187,13 +1009,6 @@ function OrderDetailRegion({ tenantKey, orderId }: { tenantKey: string; orderId:
           })}
         </ol>
       </div>
-
-      <LightboxImage
-        open={receiptOpen}
-        onClose={() => setReceiptOpen(false)}
-        images={receiptImages}
-        title={t('orders.receiptImageAlt')}
-      />
     </div>
   );
 }
