@@ -652,7 +652,7 @@ bash scripts/verify-local.sh all
 | P2–P4 impl | `backend`, `frontend` | all 11 items implemented; backend Unit 328 / Integration 125 on real PostgreSQL, frontend 69 files / 873 tests | — | 2026-12-05 | Design deviations reconciled in F-10 (5) and §W7-2 (1) |
 | P5 review r1 | `qasec` | REJECT — 0 BLOCKING / 4 MEDIUM / 5 LOW / 8 INFO (full diff, 30 tracked + 10 untracked files) | 291,072 / 112,903 / 8,530 (measured) | 2026-12-05 | MEDIUMs were record/contract items, no security defect |
 | P5 review r2 | `qasec` | **APPROVE — 0 BLOCKING / 0 MEDIUM / 5 LOW / 9 INFO**; every r1 finding re-verified CLOSED | 291,165 / 112,925 / 8,521 (shipped) | 2026-12-05 | LOW/INFO fixes applied to records only after the verdict; code untouched |
-| P6 delivery | `devops` | branch pushed, PR to `main` opened; no merge, no deploy | — | 2026-12-05 | CI must be 7/7 |
+| P6 delivery | `devops` | branch pushed, **PR #33** to `main` opened; no merge, no deploy | — | 2026-12-05 | CI **7/7 green** on `a7668d1` |
 
 ## Wave 7 carried-forward constraints
 

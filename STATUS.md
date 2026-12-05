@@ -3335,4 +3335,7 @@ Then `docker compose down -v`: 0 containers, 0 volumes, port 8090 free.
 
 `devops` (sole GitHub authority, `deepseek/deepseek-v4.1-flash-1017-free` on tokenrouter) commits the tree on
 `feat/wave7-merchant-panel-support`, pushes, and opens a PR to `main` — **no merge, no deploy**, merge commit
-style. PR_PLACEHOLDER
+style. **PR #33** — https://github.com/MohammadAdeli13/Telegeam-CRM/pull/33 — head `a7668d1`, base `b1b3d02`,
+42 files (+5,718 / −1,060). CI on `a7668d1`: **7/7 jobs green** (`backend-build`, `frontend-build`, `lint`,
+`contract-check`, `compose-config`, `e2e`, `ci-status`). No merge, no deploy. The PR body carries the W7-1…W7-11
+map, the budget table with the owner-approved ceiling change, the audit matrix and the e2e evidence.
