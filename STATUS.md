@@ -3421,3 +3421,13 @@ Composite contact sheet: `/tmp/ui-audit/w8-changed-routes-contact-sheet.png` (84
 `devops` (sole GitHub authority, `deepseek/deepseek-v4.1-flash-1017-free` on tokenrouter) commits, pushes the
 branch and opens a PR to `main` — **no merge, no deploy**. PR number/CI status recorded in the follow-up commit
 of this wave.
+
+**PR #34** — https://github.com/MohammadAdeli13/Telegeam-CRM/pull/34 — head `53a827b`, base `487c2bf`,
+44 files (+3,606 / −496). CI on `53a827b` (run 47536763489): **7/7 jobs green** (`backend-build` 1m39s,
+`frontend-build` 1m23s, `lint` 1m03s, `contract-check` 17s, `compose-config` 17s, `e2e` 2m00s, `ci-status` 3s).
+Re-measured locally on the exact committed tree before push: `verify-local.sh frontend` → 71 files / 955 tests +
+all three ceilings PASS (entry 113,040 · total 292,875 · CSS 8,493); `verify-local.sh backend` against real
+PostgreSQL 16 (`crm-pg-test`, port 55432) → format clean, build 0 warnings, 363 unit + 126 integration, 0 skipped.
+No merge, no deploy; merge style when approved is a merge commit, never squash/rebase. Rollback: revert the
+`487c2bf..53a827b` range on `main` — no migration and no contract change, so nothing to unwind in the database or
+in generated clients.
