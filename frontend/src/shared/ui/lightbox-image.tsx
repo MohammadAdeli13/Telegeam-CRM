@@ -1,8 +1,10 @@
 import { useDirection } from '@radix-ui/react-direction';
-import { ChevronLeft, ChevronRight, ImageOff, X } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Download, ImageOff, X } from 'lucide-react';
 import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import { cn } from '@/shared/lib/cn';
+import { formatNumber } from '@/shared/lib/format';
+import { normalizeLanguage } from '@/shared/lib/i18n';
 import { swipeDirection, type SwipePoint } from '@/shared/lib/swipe';
 import { triggerHaptic } from '@/shared/lib/telegram';
 import { Button } from './button';
@@ -53,6 +55,11 @@ export interface LightboxImageProps {
   title?: string;
   /** Thumbnail strip under the image. Default `false`. */
   showThumbnails?: boolean;
+  /**
+   * Opt-in download control for the visible image (Wave 8, item 1). The overlay
+   * stays the only viewer; the caller owns URL/naming/fallback policy.
+   */
+  onDownload?: (image: LightboxImageSource, index: number) => void;
 }
 
 function clampIndex(index: number, total: number): number {
@@ -69,8 +76,10 @@ export function LightboxImage({
   initialIndex = 0,
   title,
   showThumbnails = false,
+  onDownload,
 }: LightboxImageProps) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
+  const lang = normalizeLanguage(i18n.language);
   const direction = useDirection();
   const total = images.length;
   const active = open && total > 0;
@@ -173,15 +182,30 @@ export function LightboxImage({
     >
       <div className="flex shrink-0 items-center justify-between gap-3 px-2 py-1">
         <p className="min-w-0 truncate text-caption text-muted-foreground">{title}</p>
-        <Button
-          type="button"
-          variant="ghost"
-          size="icon"
-          onClick={onClose}
-          aria-label={t('common.close')}
-        >
-          <X className="size-5" strokeWidth={1.75} aria-hidden="true" />
-        </Button>
+        <div className="flex shrink-0 items-center gap-1">
+          {onDownload && current ? (
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              onClick={() => onDownload(current, currentIndex)}
+              aria-label={t('common.downloadImage', {
+                index: formatNumber(currentIndex + 1, lang),
+              })}
+            >
+              <Download className="size-5" strokeWidth={1.75} aria-hidden="true" />
+            </Button>
+          ) : null}
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon"
+            onClick={onClose}
+            aria-label={t('common.close')}
+          >
+            <X className="size-5" strokeWidth={1.75} aria-hidden="true" />
+          </Button>
+        </div>
       </div>
 
       <div className="relative flex min-h-0 flex-1 items-center justify-center px-2">

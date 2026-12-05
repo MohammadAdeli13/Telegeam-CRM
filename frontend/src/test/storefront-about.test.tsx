@@ -336,10 +336,19 @@ describe('StorefrontAboutPage support account labels (W7-4)', () => {
     const handle = within(first).getByText('@noor_support');
 
     // The label belongs to THIS button (not a paragraph below it) and shares the
-    // title row with the handle.
+    // title row with the handle. W8-8 splits the row into two balanced ends:
+    // icon + label at the start, handle at the end (left in RTL).
     expect(first).toContainElement(label);
-    expect(label.parentElement).toContainElement(handle);
+    expect(first).toHaveClass('justify-between');
+    const rowSpan = label.parentElement as HTMLElement;
+    expect(rowSpan).toContainElement(label);
+    expect(rowSpan.querySelector('svg')).not.toBeNull();
+    // The handle is the row's second child, NOT nested inside the icon+label run.
+    expect(rowSpan).not.toContainElement(handle);
+    expect(handle.parentElement).toBe(first);
+    expect(first.lastElementChild).toBe(handle);
     expect(handle).toHaveAttribute('dir', 'ltr');
+    expect(handle.className).toContain('[unicode-bidi:isolate]');
 
     // Each button is its own ≥44px target and keeps the label + handle in its name.
     expect(first).toHaveClass('min-h-11');
@@ -425,6 +434,9 @@ describe('StorefrontAboutPage multi-value channels (W7-1/W7-5)', () => {
       expect(value).toHaveAttribute('dir', 'ltr');
       expect(value.className).toContain('[unicode-bidi:isolate]');
       expect(value.className).toContain('break-words');
+      // W8-8 — the value owns the row and its LTR start is the left edge.
+      expect(value.className).toContain('flex-1');
+      expect(value.className).toContain('text-start');
       expect(value.className).not.toContain('truncate');
       expect(value.className).not.toContain('break-all');
     }
@@ -436,6 +448,51 @@ describe('StorefrontAboutPage multi-value channels (W7-1/W7-5)', () => {
 
     expect(screen.queryByRole('link', { name: /javascript/ })).toBeNull();
     expect(screen.queryByRole('link', { name: /http:\/\/noor\.example/ })).toBeNull();
+  });
+});
+
+describe('StorefrontAboutPage alignment (W8-8)', () => {
+  it('keeps icon + title at the start and the handle at the end of a support row', () => {
+    renderAbout({});
+
+    const row = screen.getByTestId('about-support');
+    expect(row).toHaveClass('justify-between');
+    // Start run: the icon and the merchant label, in that order.
+    const startRun = row.firstElementChild as HTMLElement;
+    expect(startRun.tagName).toBe('SPAN');
+    expect(startRun.querySelector('svg')).not.toBeNull();
+    expect(within(startRun).getByText('پشتیبانی فروش')).toBeInTheDocument();
+    // End run: the bare handle, an isolated LTR machine value on the left edge.
+    const handle = within(row).getByText('@noor_support');
+    expect(row.lastElementChild).toBe(handle);
+    expect(handle).toHaveAttribute('dir', 'ltr');
+    expect(handle.className).toContain('[unicode-bidi:isolate]');
+    expect(handle.className).toContain('shrink-0');
+  });
+
+  it('left-aligns every contact value inside a full-width LTR row', () => {
+    renderAbout({
+      supportPhones: ['09121234567', '02188776655'],
+      supportEmails: ['sales@noor.example', 'support@noor.example'],
+    });
+
+    for (const [pattern, value] of [
+      [/09121234567/, '09121234567'],
+      [/02188776655/, '02188776655'],
+      [/sales@noor\.example/, 'sales@noor.example'],
+      [/support@noor\.example/, 'support@noor.example'],
+    ] as const) {
+      const link = screen.getByRole('link', { name: pattern });
+      expect(link).toHaveClass('w-full');
+      expect(link).toHaveClass('min-h-11');
+
+      const run = within(link).getByText(value);
+      expect(run).toHaveAttribute('dir', 'ltr');
+      expect(run.className).toContain('text-start');
+      expect(run.className).toContain('flex-1');
+      expect(run.className).toContain('break-words');
+      expect(run.className).not.toContain('truncate');
+    }
   });
 });
 

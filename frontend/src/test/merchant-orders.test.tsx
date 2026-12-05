@@ -383,7 +383,10 @@ describe('MerchantOrdersPage (chunk-4 wave C4-B)', () => {
     await screen.findByText('#۱۰۴۲');
 
     const search = screen.getByRole('searchbox', { name: 'جست‌وجو' });
-    expect(search).toHaveAttribute('dir', 'auto');
+    // W8-9 — the input follows the page direction (no `dir="auto"`), and `text-start`
+    // puts the placeholder + typed text next to the icon on the right in Persian.
+    expect(search).not.toHaveAttribute('dir');
+    expect(search).toHaveClass('text-start');
     // W7-8 — the shortened placeholder fits one line at 375 px.
     expect(search).toHaveAttribute('placeholder', 'جست‌وجوی سفارش…');
 

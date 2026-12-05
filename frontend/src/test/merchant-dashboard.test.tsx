@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes } from 'react-router';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -532,6 +532,39 @@ describe('MerchantDashboardPage (v0.2.5 Wave 3B)', () => {
 
     // The explicit × close control dismisses the modal.
     await user.click(within(dialog).getByRole('button', { name: 'بستن' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  });
+
+  it('dismisses the receipt modal on a downward swipe only from the top of the sheet (W8-10b)', async () => {
+    const user = userEvent.setup();
+    mockApi();
+    renderDashboard();
+
+    await user.click(await screen.findByRole('button', { name: /بررسی فیش/ }));
+    const dialog = await screen.findByRole('dialog', { name: 'بررسی فیش' });
+    const sheet = dialog.firstElementChild as HTMLElement;
+
+    // Scrolled: the touch belongs to the inner scroll and never dismisses the popup.
+    sheet.scrollTop = 40;
+    fireEvent.touchStart(sheet, { touches: [{ identifier: 0, clientX: 120, clientY: 80 }] });
+    fireEvent.touchMove(sheet, { touches: [{ identifier: 0, clientX: 120, clientY: 260 }] });
+    fireEvent.touchEnd(sheet, {
+      touches: [],
+      changedTouches: [{ identifier: 0, clientX: 120, clientY: 260 }],
+    });
+    expect(screen.getByRole('dialog', { name: 'بررسی فیش' })).toBeInTheDocument();
+    expect(sheet.style.transform).toBe('');
+
+    // At the top: the same downward drag follows the finger and closes on release.
+    sheet.scrollTop = 0;
+    fireEvent.touchStart(sheet, { touches: [{ identifier: 0, clientX: 120, clientY: 80 }] });
+    fireEvent.touchMove(sheet, { touches: [{ identifier: 0, clientX: 120, clientY: 200 }] });
+    expect(sheet.style.transform).toBe('translateY(120px)');
+    fireEvent.touchEnd(sheet, {
+      touches: [],
+      changedTouches: [{ identifier: 0, clientX: 120, clientY: 200 }],
+    });
+
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
   });
 

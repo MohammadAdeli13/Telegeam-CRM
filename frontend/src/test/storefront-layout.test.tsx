@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -9,19 +9,15 @@ import '@/shared/lib/i18n';
 import { setAppLanguage } from '@/shared/lib/i18n';
 
 /**
- * Storefront chrome (Chunk 2, `templates/storefront-header.ref.tsx`).
+ * Storefront chrome (Chunk 2 + Wave 8 item 2/4).
  *
- * The chrome carries the shop name (and nothing else about the shop): no `/s/`
- * path and no shop address in the rendered text. The cart entry point, the
- * theme/language controls (inside the menu overlay) and the search → `?q=`
- * wiring stay in place.
+ * The chrome carries the shop name, the language and theme controls and the menu
+ * trigger. Wave 8 removed the header search (the catalogue owns its own field)
+ * and the phone's cart icon (the bottom tab bar owns that destination); desktop
+ * keeps a cart entry because the tab bar is phone-only, and the menu sheet keeps
+ * everything reachable on 360–375 px.
  *
- * Two assertions changed with the Chunk 2 rebuild, both documented in the PR:
- *  1. the brand name uses the DESIGN_SPEC §3 role `text-card-title` instead of the
- *     retired v0.2.5 display class (`header.className` still carries `safe-top`
- *     and `sticky`);
- *  2. the theme/language controls moved into the menu overlay (one row, never a
- *     second toolbar), so the test opens the menu first.
+ * Assertions stay on roles and accessible names, never on component internals.
  */
 vi.mock('@/shared/api/client', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/shared/api/client')>();
@@ -91,7 +87,7 @@ function renderLayout() {
 
 describe('StorefrontLayout brand header (Chunk 2)', () => {
   beforeEach(() => {
-    setAppLanguage('fa');
+    setAppLanguage('fa', { explicit: false });
     getMock.mockReset();
     getMock.mockImplementation(
       async () => ({ data: shop, response: new Response() }) as never,
@@ -117,52 +113,80 @@ describe('StorefrontLayout brand header (Chunk 2)', () => {
     expect(chromeText).not.toContain('noor-gallery');
   });
 
-  it('keeps the cart entry point and holds the theme/language controls in the menu overlay', async () => {
+  it('replaces the search and cart icons with the language and theme controls', async () => {
     const user = userEvent.setup();
     renderLayout();
     await screen.findByText('catalog-stub');
 
-    const nav = screen.getAllByRole('navigation', { name: 'منوی فروشگاه' });
-    expect(nav.length).toBeGreaterThanOrEqual(1);
+    const header = screen.getByRole('banner');
+
+    // Wave 8 item 2 — the header search (open state, icon trigger and inline
+    // desktop form) is gone: the catalogue owns the only search field.
+    expect(within(header).queryByRole('searchbox')).toBeNull();
+    expect(screen.queryByRole('searchbox')).toBeNull();
+    expect(within(header).queryByRole('button', { name: 'جست‌وجو' })).toBeNull();
+
+    // ...and so is the phone's cart icon button. The surviving cart entry is
+    // desktop-only (`hidden` + `lg:flex`), because the tab bar covers the phone.
+    const headerCart = within(header).getByRole('link', { name: 'سبد خرید' });
+    expect(headerCart).toHaveClass('hidden');
+    expect(headerCart).toHaveClass('lg:flex');
+    expect(headerCart).toHaveAttribute('href', '/s/noor-gallery/cart');
+
+    // The two 44 px controls sit in the bar itself, not behind the menu.
+    const languageToggle = within(header).getByRole('button', { name: 'تغییر زبان' });
+    const themeToggle = within(header).getByRole('button', { name: 'تغییر پوسته روشن/تیره' });
+    expect(languageToggle.textContent).toBe('EN');
+
+    await user.click(languageToggle);
+    expect(document.documentElement.dir).toBe('ltr');
+    expect(within(header).getByRole('button', { name: 'Switch language' }).textContent).toBe('فا');
+
+    expect(document.documentElement.classList.contains('dark')).toBe(true);
+    await user.click(themeToggle);
+    expect(document.documentElement.classList.contains('dark')).toBe(false);
+  });
+
+  it('keeps the cart reachable from the desktop row and from the menu sheet', async () => {
+    const user = userEvent.setup();
+    renderLayout();
+    await screen.findByText('catalog-stub');
+
     const cartLinks = screen.getAllByRole('link', { name: 'سبد خرید' });
-    expect(cartLinks.length).toBeGreaterThanOrEqual(1);
+    expect(cartLinks.length).toBeGreaterThanOrEqual(2);
     for (const cartLink of cartLinks) {
       expect(cartLink).toHaveAttribute('href', '/s/noor-gallery/cart');
     }
 
-    // One row: the toolbar controls live behind the menu trigger.
-    expect(screen.queryByRole('button', { name: 'تغییر زبان' })).not.toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'باز کردن منو' }));
-
     const menu = await screen.findByRole('dialog', { name: 'منو' });
-    expect(within(menu).getByRole('button', { name: 'تغییر زبان' })).toBeInTheDocument();
-    expect(
-      within(menu).getByRole('button', { name: 'تغییر پوسته روشن/تیره' }),
-    ).toBeInTheDocument();
-    for (const entry of ['فروشگاه', 'سبد خرید', 'سفارش‌های من']) {
-      expect(within(menu).getAllByRole('link', { name: entry }).length).toBeGreaterThanOrEqual(1);
-    }
-
-    // W3-5 — the About & Support page is reachable from the menu overlay only;
-    // the bottom tab bar keeps its three shopping destinations, so the entry
-    // exists exactly once in the chrome.
-    const about = within(menu).getByRole('link', { name: 'معرفی و ارتباط' });
-    expect(about).toHaveAttribute('href', '/s/noor-gallery/about');
-    expect(screen.getAllByRole('link', { name: 'معرفی و ارتباط' })).toHaveLength(1);
+    expect(within(menu).getByRole('link', { name: 'سبد خرید' })).toHaveAttribute(
+      'href',
+      '/s/noor-gallery/cart',
+    );
   });
 
-  it('navigates to ?q= on search submit instead of filtering in the layout', async () => {
+  it('menu sheet drops the shop name and the theme/language block (Wave 8 item 4)', async () => {
     const user = userEvent.setup();
     renderLayout();
     await screen.findByText('catalog-stub');
 
-    const search = screen.getByRole('searchbox', { name: 'جست‌وجوی محصول' });
-    await user.type(search, 'coffee{Enter}');
+    await user.click(screen.getByRole('button', { name: 'باز کردن منو' }));
+    const menu = await screen.findByRole('dialog', { name: 'منو' });
 
-    await waitFor(() => {
-      expect(screen.getByTestId('catalog-search')).toHaveTextContent('?q=coffee');
-    });
-    // The layout itself renders no filtered result set.
-    expect(screen.getAllByText('catalog-stub')).toHaveLength(1);
+    // The sheet is the navigation list: title, then one row per destination.
+    expect(menu.textContent).not.toContain('نور گالری');
+    expect(within(menu).queryByRole('button', { name: 'تغییر زبان' })).toBeNull();
+    expect(within(menu).queryByRole('button', { name: 'تغییر پوسته روشن/تیره' })).toBeNull();
+    expect(menu.textContent).not.toContain('تغییر پوسته روشن/تیره');
+
+    for (const entry of ['فروشگاه', 'سبد خرید', 'سفارش‌های من']) {
+      expect(within(menu).getAllByRole('link', { name: entry }).length).toBeGreaterThanOrEqual(1);
+    }
+
+    // W3-5 — the About & Support page stays reachable from the sheet, exactly once.
+    const about = within(menu).getByRole('link', { name: 'معرفی و ارتباط' });
+    expect(about).toHaveAttribute('href', '/s/noor-gallery/about');
+    expect(screen.getAllByRole('link', { name: 'معرفی و ارتباط' })).toHaveLength(1);
   });
 });

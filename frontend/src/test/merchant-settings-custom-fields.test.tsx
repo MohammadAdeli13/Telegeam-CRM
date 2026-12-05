@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -14,8 +14,13 @@ import { setAppLanguage } from '@/shared/lib/i18n';
  *
  * W4-6 — a merchant-entered `Gift_wrap ` used to be stored verbatim and then dropped by
  * the storefront projection, so `/s/:slug/about` never showed it. The key is now
- * normalized (`trim + lower-case`) and a key the projection could never publish is
- * refused *before* the PUT, with a visible reason instead of a silent loss.
+ * validated against the projection's gate before the PUT, with a visible reason instead
+ * of a silent loss.
+ *
+ * W8-7 — the field NAME is buyer-facing copy: any printable characters (Persian, Arabic,
+ * upper/lower Latin, digits, spaces, punctuation) are accepted, trimmed once and stored
+ * verbatim. Only empty/whitespace-only, >64 characters, control characters, duplicates
+ * and the projection's reserved names are refused.
  *
  * W6-8 — the section is now a structured editor: up to 5 Telegram support accounts
  * (account 1 also mirrors into the legacy `support_telegram` key) plus the contact
@@ -179,8 +184,8 @@ async function addCustomRow(
   await user.type(screen.getByLabelText('Value'), value);
 }
 
-describe('merchant settings — custom field keys (W4-6)', () => {
-  it('normalizes the key before saving so the storefront can publish it', async () => {
+describe('merchant settings — custom field keys (W4-6 / W8-7)', () => {
+  it('trims the key but stores the merchant spelling verbatim (no lower-casing)', async () => {
     const user = userEvent.setup();
     renderSettings();
     await openSection(user, 'details');
@@ -192,9 +197,34 @@ describe('merchant settings — custom field keys (W4-6)', () => {
     const [path] = putMock.mock.calls[0] ?? [];
     expect(path).toBe('/api/v1/merchant/settings');
     expect(savedSettings()).toEqual({
-      gift_wrap: JSON.stringify('https://instagram.com/noor'),
+      Gift_wrap: JSON.stringify('https://instagram.com/noor'),
     });
     expect(await screen.findByText('Changes saved.')).toBeInTheDocument();
+  });
+
+  it('accepts a Persian name with a space and submits it verbatim', async () => {
+    const user = userEvent.setup();
+    renderSettings();
+    await openSection(user, 'details');
+
+    await addCustomRow(user, 'راهنمای سایز', '۳۸ تا ۴۲');
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+
+    await waitFor(() => expect(putMock).toHaveBeenCalledTimes(1));
+    expect(savedSettings()['راهنمای سایز']).toBe(JSON.stringify('۳۸ تا ۴۲'));
+    expect(await screen.findByText('Changes saved.')).toBeInTheDocument();
+  });
+
+  it('accepts an upper-case Latin name with punctuation and spaces', async () => {
+    const user = userEvent.setup();
+    renderSettings();
+    await openSection(user, 'details');
+
+    await addCustomRow(user, 'Size Guide (cm)', 'S / M / L');
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+
+    await waitFor(() => expect(putMock).toHaveBeenCalledTimes(1));
+    expect(savedSettings()['Size Guide (cm)']).toBe(JSON.stringify('S / M / L'));
   });
 
   it('refuses a reserved key instead of storing a field the storefront drops', async () => {
@@ -207,9 +237,67 @@ describe('merchant settings — custom field keys (W4-6)', () => {
 
     expect(
       await screen.findByText(
-        'The storefront can never publish this field name. Use lower-case letters, digits, dot, dash or underscore (max 64 chars), and avoid reserved internal names.',
+        'Field name must be 1–64 printable characters and must not use a reserved internal name.',
       ),
     ).toBeVisible();
+    expect(putMock).not.toHaveBeenCalled();
+  });
+
+  it('refuses a name carrying a control character', async () => {
+    const user = userEvent.setup();
+    renderSettings();
+    await openSection(user, 'details');
+    await user.click(screen.getByRole('button', { name: 'Advanced custom settings' }));
+    await user.click(screen.getByRole('button', { name: 'Add custom field' }));
+    const fieldName = screen.getByLabelText('Field name');
+    // `userEvent.type` drops control characters, so set the raw value the way the
+    // WebView would hand it over (paste / IME).
+    fireEvent.change(fieldName, { target: { value: 'نام\u0001سایز' } });
+    await user.type(screen.getByLabelText('Value'), 'x');
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+
+    expect(
+      await screen.findByText(
+        'Field name must be 1–64 printable characters and must not use a reserved internal name.',
+      ),
+    ).toBeVisible();
+    expect(putMock).not.toHaveBeenCalled();
+  });
+
+  it('refuses a name longer than 64 characters after trimming', async () => {
+    const user = userEvent.setup();
+    renderSettings();
+    await openSection(user, 'details');
+
+    await addCustomRow(user, `  ${'a'.repeat(65)}  `, 'x');
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+
+    expect(
+      await screen.findByText(
+        'Field name must be 1–64 printable characters and must not use a reserved internal name.',
+      ),
+    ).toBeVisible();
+    expect(putMock).not.toHaveBeenCalled();
+  });
+
+  it('refuses two custom rows with the same name', async () => {
+    const user = userEvent.setup();
+    renderSettings();
+    await openSection(user, 'details');
+
+    await user.click(screen.getByRole('button', { name: 'Advanced custom settings' }));
+    await user.click(screen.getByRole('button', { name: 'Add custom field' }));
+    await user.click(screen.getByRole('button', { name: 'Add custom field' }));
+
+    const names = screen.getAllByLabelText('Field name');
+    await user.type(pick(names, 0), 'راهنمای سایز');
+    await user.type(pick(names, 1), 'راهنمای سایز');
+    const values = screen.getAllByLabelText('Value');
+    await user.type(pick(values, 0), '۳۸');
+    await user.type(pick(values, 1), '۴۲');
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+
+    expect(await screen.findByText('Field names must be unique.')).toBeVisible();
     expect(putMock).not.toHaveBeenCalled();
   });
 

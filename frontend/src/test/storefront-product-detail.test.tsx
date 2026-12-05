@@ -1,7 +1,7 @@
-import { fireEvent, render, screen, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { MemoryRouter, Outlet, Route, Routes } from 'react-router';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { AppProviders } from '@/app/providers';
 import { buildProductMiniAppLink } from '@/app/tma-entry';
 import { StorefrontProductDetailPage } from '@/features/storefront/StorefrontProductDetailPage';
@@ -13,11 +13,13 @@ import { setAppLanguage } from '@/shared/lib/i18n';
 import { storageKeys } from './helpers/storage-keys';
 
 /**
- * Wave 2B — storefront product detail (TASKS.md row 2.3).
+ * Wave 2B — storefront product detail (TASKS.md row 2.3), and Wave 8 item 1:
+ * the thumbnail column, the all-images popup and the download control.
  *
- * The gallery, the lightbox counter, the share link (`buildProductMiniAppLink` only) and
- * the sticky primary action are asserted through roles and accessible names, never
- * through component internals.
+ * The gallery is asserted through roles and accessible names: one square frame
+ * for a single image, a stacked start-edge column of thumbnails 2 and 3 above
+ * that, a `MoreHorizontal` opener only when a fourth image exists, and the shared
+ * viewer for every enlargement.
  */
 vi.mock('@/shared/api/client', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/shared/api/client')>();
@@ -59,6 +61,15 @@ const shop = {
   miniAppUrl: null,
 };
 
+const images = [
+  { id: 'img-1', url: '/img/espresso-1.jpg', altText: 'نمای جلوی بسته', sortOrder: 0, isPrimary: true },
+  { id: 'img-2', url: '/img/espresso-2.jpg', altText: 'نمای پشت بسته', sortOrder: 1, isPrimary: false },
+  { id: 'img-3', url: '/img/espresso-3.jpg', altText: 'نمای کنار بسته', sortOrder: 2, isPrimary: false },
+  { id: 'img-4', url: '/img/espresso-4.jpg', altText: 'دانه‌های قهوه', sortOrder: 3, isPrimary: false },
+  { id: 'img-5', url: '/img/espresso-5.webp', altText: 'بسته‌بندی', sortOrder: 4, isPrimary: false },
+  { id: 'img-6', url: '/img/espresso-6.png', altText: 'دفترچه', sortOrder: 5, isPrimary: false },
+];
+
 const product = {
   id: '00000000-0000-0000-0000-000000000101',
   categoryId: 'cat-coffee',
@@ -67,10 +78,7 @@ const product = {
   description: 'ترکیب عربیکا و روبوستا با رُست متوسط.',
   price: 120000,
   stock: 5,
-  images: [
-    { id: 'img-1', url: '/img/espresso-1.jpg', altText: 'نمای جلوی بسته', sortOrder: 0, isPrimary: true },
-    { id: 'img-2', url: '/img/espresso-2.jpg', altText: 'نمای پشت بسته', sortOrder: 1, isPrimary: false },
-  ],
+  images: images.slice(0, 2),
   shortId: 'short1',
   miniAppProductUrl: null,
 };
@@ -114,6 +122,17 @@ function renderProductDetail(path = `/s/demo-shop/products/${product.id}`) {
   );
 }
 
+/** Serves the base product with a chosen number of images. */
+function useImages(count: number) {
+  getMock.mockImplementation(
+    async () =>
+      ({
+        data: { ...product, images: images.slice(0, count) },
+        response: new Response(),
+      }) as never,
+  );
+}
+
 describe('StorefrontProductDetailPage (v0.2.5 Wave 2B)', () => {
   beforeEach(() => {
     setAppLanguage('fa', { explicit: false });
@@ -127,14 +146,17 @@ describe('StorefrontProductDetailPage (v0.2.5 Wave 2B)', () => {
     );
   });
 
-  it('frames the gallery as a centred square, covers the image and keeps the vertical pan with the page', async () => {
+  afterEach(() => {
+    delete window.Telegram;
+    vi.restoreAllMocks();
+  });
+
+  it('keeps one centred square frame and no thumbnail column for a single image', async () => {
+    useImages(1);
     renderProductDetail();
 
-    await screen.findByRole('heading', { level: 1, name: 'قهوه اسپرسو' });
+    const track = await screen.findByRole('group', { name: 'گالری تصاویر محصول' });
 
-    const track = screen.getByRole('group', { name: 'گالری تصاویر محصول' });
-    // Wave 2 item 4: a centred 260 px square instead of a full-width grey mat; the
-    // frame height is unchanged so title + price stay above the fold on 375x812.
     const frame = track.parentElement as HTMLElement;
     expect(frame).not.toBeNull();
     expect(frame.className).toContain('aspect-square');
@@ -149,22 +171,138 @@ describe('StorefrontProductDetailPage (v0.2.5 Wave 2B)', () => {
     expect(track.className).not.toContain('touch-none');
     expect(track.className).not.toContain('overflow-x-auto');
 
-    const slide = within(track).getByRole('button', { name: /تصویر ۱/ });
-    expect(slide).toHaveAttribute('data-testid', 'product-gallery-slide');
     const image = within(track).getByRole('img');
     expect(image.className).toContain('object-cover');
     expect(image.className).not.toContain('object-contain');
 
-    // One image is on screen at a time; the counter says how many the product has.
-    expect(within(track).getAllByRole('button', { name: /بزرگنمایی تصویر/ })).toHaveLength(1);
-    expect(screen.getByText('۱ / ۲')).toBeInTheDocument();
+    expect(screen.queryByTestId('product-gallery-thumbnails')).toBeNull();
+    expect(screen.queryByTestId('product-gallery-more')).toBeNull();
+    expect(screen.queryByText('۱ / ۱')).toBeNull();
 
-    // Price and the sticky-bar total both come from `formatMoney`.
     const bar = screen.getByRole('group', { name: 'عملیات' });
     expect(within(bar).getByText(formatMoney(product.price, shop.currency, 'fa'))).toBeInTheDocument();
   });
 
+  it('stacks thumbnails for images 2 and 3 on the start edge, with no dots button at three', async () => {
+    useImages(3);
+    renderProductDetail();
+
+    const track = await screen.findByRole('group', { name: 'گالری تصاویر محصول' });
+    const column = screen.getByTestId('product-gallery-thumbnails');
+
+    // DOM order is the start edge: in RTL the column renders to the right of the frame.
+    expect(column.parentElement?.firstElementChild).toBe(column);
+    expect(column).toHaveClass('flex-col');
+    expect(column).toHaveClass('shrink-0');
+
+    const thumbs = within(column).getAllByRole('button', { name: /نمایش تصویر/ });
+    expect(thumbs).toHaveLength(2);
+    expect(thumbs[0]).toHaveAccessibleName('نمایش تصویر ۲');
+    expect(thumbs[1]).toHaveAccessibleName('نمایش تصویر ۳');
+    expect(thumbs[0]).toHaveClass('size-16');
+    expect(within(track).getByRole('img')).toHaveAttribute('src', '/img/espresso-1.jpg');
+    expect(screen.getByText('۱ / ۳')).toBeInTheDocument();
+
+    // Three images is still below the dots threshold.
+    expect(screen.queryByTestId('product-gallery-more')).toBeNull();
+  });
+
+  it('adds the dots opener only above three images', async () => {
+    useImages(6);
+    renderProductDetail();
+
+    const more = await screen.findByTestId('product-gallery-more');
+    expect(more).toHaveAccessibleName('نمایش همهٔ تصاویر');
+    expect(more).toHaveClass('size-16');
+    expect(more.querySelector('svg')).not.toBeNull();
+    expect(screen.getByTestId('product-gallery-thumbnails').lastElementChild).toBe(more);
+  });
+
+  it('swaps the primary image when a stacked thumbnail is tapped', async () => {
+    const user = userEvent.setup();
+    useImages(3);
+    renderProductDetail();
+
+    const track = await screen.findByRole('group', { name: 'گالری تصاویر محصول' });
+    expect(within(track).getByRole('img')).toHaveAttribute('src', '/img/espresso-1.jpg');
+
+    await user.click(screen.getByRole('button', { name: 'نمایش تصویر ۳' }));
+
+    expect(within(track).getByRole('img')).toHaveAttribute('src', '/img/espresso-3.jpg');
+    expect(screen.getByText('۳ / ۳')).toBeInTheDocument();
+    // The lightbox opener follows the swapped slide.
+    expect(
+      within(track).getByRole('button', { name: 'بزرگنمایی تصویر ۳' }),
+    ).toBeInTheDocument();
+  });
+
+  it('lists every image in the popup and opens the picked one in the viewer', async () => {
+    const user = userEvent.setup();
+    useImages(6);
+    renderProductDetail();
+
+    await user.click(await screen.findByTestId('product-gallery-more'));
+
+    const popup = await screen.findByRole('dialog', { name: 'همهٔ تصاویر' });
+    const entries = within(popup).getAllByTestId('product-gallery-all-image');
+    expect(entries).toHaveLength(6);
+    expect(within(popup).getAllByRole('button', { name: /بزرگنمایی تصویر/ })).toHaveLength(6);
+
+    await user.click(within(popup).getByRole('button', { name: 'بزرگنمایی تصویر ۴' }));
+
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog', { name: 'همهٔ تصاویر' })).toBeNull();
+    });
+    const viewer = await screen.findByRole('dialog', { name: 'قهوه اسپرسو' });
+    expect(within(viewer).getByRole('img')).toHaveAttribute('src', '/img/espresso-4.jpg');
+    expect(screen.getByText('4 / 6', { selector: '[aria-live="polite"]' })).toBeInTheDocument();
+  });
+
+  it('downloads through the WebApp bridge with an absolute URL and a safe file name', async () => {
+    const user = userEvent.setup();
+    const downloadFile = vi.fn();
+    window.Telegram = { WebApp: { downloadFile } };
+    useImages(6);
+    renderProductDetail();
+
+    await user.click(await screen.findByTestId('product-gallery-more'));
+    const popup = await screen.findByRole('dialog', { name: 'همهٔ تصاویر' });
+
+    await user.click(within(popup).getByRole('button', { name: 'بارگیری تصویر ۲' }));
+
+    expect(downloadFile).toHaveBeenCalledTimes(1);
+    expect(downloadFile).toHaveBeenCalledWith(
+      new URL('/img/espresso-2.jpg', window.location.origin).href,
+      'قهوه اسپرسو-2.jpg',
+    );
+  });
+
+  it('falls back to an anchor download when the bridge is absent', async () => {
+    const user = userEvent.setup();
+    const clicked: { element: HTMLAnchorElement | null } = { element: null };
+    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (
+      this: HTMLAnchorElement,
+    ) {
+      clicked.element = this;
+    });
+    useImages(3);
+    renderProductDetail();
+
+    await user.click(await screen.findByRole('button', { name: 'نمایش تصویر ۲' }));
+    await user.click(screen.getByRole('button', { name: 'بزرگنمایی تصویر ۲' }));
+
+    const viewer = await screen.findByRole('dialog', { name: 'قهوه اسپرسو' });
+    await user.click(within(viewer).getByRole('button', { name: 'بارگیری تصویر ۲' }));
+
+    expect(clicked.element).not.toBeNull();
+    expect(clicked.element?.href).toBe(
+      new URL('/img/espresso-2.jpg', window.location.origin).href,
+    );
+    expect(clicked.element?.download).toBe('قهوه اسپرسو-2.jpg');
+  });
+
   it('switches slides on a horizontal swipe but ignores a vertical gesture', async () => {
+    useImages(2);
     renderProductDetail();
 
     const track = await screen.findByRole('group', { name: 'گالری تصاویر محصول' });
@@ -181,8 +319,9 @@ describe('StorefrontProductDetailPage (v0.2.5 Wave 2B)', () => {
     ).toBeInTheDocument();
   });
 
-  it('opens the LightboxImage on tap with the live counter', async () => {
+  it('opens the LightboxImage on tap with the live counter and its download control', async () => {
     const user = userEvent.setup();
+    useImages(2);
     renderProductDetail();
 
     const track = await screen.findByRole('group', { name: 'گالری تصاویر محصول' });
@@ -195,6 +334,8 @@ describe('StorefrontProductDetailPage (v0.2.5 Wave 2B)', () => {
     // Close control stays the shared `common.close` copy.
     expect(within(dialog).getByRole('button', { name: 'بستن' })).toBeInTheDocument();
     expect(screen.getByText('1 / 2', { selector: '[aria-live="polite"]' })).toBeInTheDocument();
+    // Wave 8 — every viewed image can be saved from the viewer too.
+    expect(within(dialog).getByRole('button', { name: 'بارگیری تصویر ۱' })).toBeInTheDocument();
 
     // The sticky primary action hides while the overlay owns the screen (ADR §3.4 O-9).
     expect(screen.queryByRole('button', { name: /افزودن به سبد/ })).toBeNull();

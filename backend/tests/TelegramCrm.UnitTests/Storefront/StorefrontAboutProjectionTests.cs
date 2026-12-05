@@ -138,8 +138,9 @@ public sealed class StorefrontAboutProjectionTests
                 ("api_key", JsonString("hidden")),
                 ("password_hint", JsonString("hidden")),
                 ("token_bucket", JsonString("hidden")),
-                ("UPPER CASE", JsonString("hidden")),
-                ("has space", JsonString("hidden")),
+                (new string('x', StorefrontAboutProjection.MaxCustomFieldKeyLength + 1), JsonString("hidden")),
+                ("a\u0001b", JsonString("hidden")),
+                ("   ", JsonString("hidden")),
                 ("warranty", JsonString("visible"))));
 
         Assert.Equal(["warranty"], content.CustomFields.Select(f => f.Key));
@@ -147,31 +148,116 @@ public sealed class StorefrontAboutProjectionTests
     }
 
     [Theory]
-    [InlineData("Warranty")]
-    [InlineData("warranty ")]
-    [InlineData(" WARRANTY")]
-    public void Project_NormalizesTheKeyBeforeThePublicChecks(string rawKey)
+    [InlineData("Warranty ", "Warranty")]
+    [InlineData(" WARRANTY", "WARRANTY")]
+    [InlineData("  size_guide  ", "size_guide")]
+    public void Project_TrimsTheKeyAndPublishesItVerbatim(string rawKey, string expectedKey)
     {
         var content = StorefrontAboutProjection.Project(
             Settings((rawKey, JsonString("۱۲ ماه گارانتی"))));
 
         var field = Assert.Single(content.CustomFields);
-        Assert.Equal("warranty", field.Key);
+        Assert.Equal(expectedKey, field.Key);
         Assert.Equal("۱۲ ماه گارانتی", field.Value);
     }
 
     [Fact]
-    public void Project_CollapsesCaseVariantsOfTheSameKey_KeepingTheFirstValue()
+    public void Project_CollapsesIdenticalKeysAfterTrim_KeepingTheFirstValue()
     {
         var content = StorefrontAboutProjection.Project(
             Settings(
-                ("Warranty", JsonString("۱۲ ماه")),
-                ("warranty ", JsonString("۶ ماه")),
-                ("WARRANTY", JsonString("۳ ماه"))));
+                ("warranty", JsonString("۱۲ ماه")),
+                (" warranty ", JsonString("۶ ماه")),
+                ("warranty", JsonString("۳ ماه"))));
 
         var field = Assert.Single(content.CustomFields);
         Assert.Equal("warranty", field.Key);
         Assert.Equal("۱۲ ماه", field.Value);
+    }
+
+    // -----------------------------------------------------------------------
+    // W8-7 — custom-field NAMES: any printable character, published verbatim
+    // -----------------------------------------------------------------------
+
+    [Fact]
+    public void Project_PublishesAPersianKeyWithASpaceVerbatim()
+    {
+        var content = StorefrontAboutProjection.Project(
+            Settings(("راهنمای سایز", JsonString("S / M / L"))));
+
+        var field = Assert.Single(content.CustomFields);
+        Assert.Equal("راهنمای سایز", field.Key);
+        Assert.Equal("S / M / L", field.Value);
+    }
+
+    [Fact]
+    public void Project_PublishesLatinAndPersianKeysWithSpaces_AndKeepsTheOrdinalOrder()
+    {
+        var content = StorefrontAboutProjection.Project(
+            Settings(
+                ("Size Guide", JsonString("S / M / L")),
+                ("گارانتی ویژه", JsonString("۲۴ ماه")),
+                ("  Warranty  ", JsonString("۱۲ ماه"))));
+
+        // Ordinal over the verbatim keys: 'S' < 'W' < 'گ'.
+        Assert.Equal(
+            ["Size Guide", "Warranty", "گارانتی ویژه"],
+            content.CustomFields.Select(f => f.Key));
+        Assert.Equal("۱۲ ماه", content.CustomFields[1].Value);
+    }
+
+    [Fact]
+    public void Project_PublishesAKeyOfExactlyTheCap_AndDropsOneCharacterMore()
+    {
+        var exactlyAtCap = new string('ک', StorefrontAboutProjection.MaxCustomFieldKeyLength);
+        var oneOverCap = new string('ک', StorefrontAboutProjection.MaxCustomFieldKeyLength + 1);
+
+        var content = StorefrontAboutProjection.Project(
+            Settings(
+                (exactlyAtCap, JsonString("at cap")),
+                (oneOverCap, JsonString("over cap"))));
+
+        var field = Assert.Single(content.CustomFields);
+        Assert.Equal(exactlyAtCap, field.Key);
+        Assert.Equal("at cap", field.Value);
+    }
+
+    [Theory]
+    [InlineData("   ")]
+    [InlineData("a\u0001b")]
+    [InlineData("bell\u0007")]
+    [InlineData("del\u007F")]
+    [InlineData("tab\tinside")]
+    public void Project_DropsBlankAndControlCharacterKeys(string rawKey)
+    {
+        var content = StorefrontAboutProjection.Project(
+            Settings((rawKey, JsonString("hidden")), ("warranty", JsonString("visible"))));
+
+        Assert.Equal(["warranty"], content.CustomFields.Select(f => f.Key));
+    }
+
+    [Fact]
+    public void Project_PublishesADuplicateCustomKeyOnce_KeepingTheFirstValue()
+    {
+        var content = StorefrontAboutProjection.Project(
+            Settings(
+                ("راهنمای سایز", JsonString("اول")),
+                (" راهنمای سایز ", JsonString("دوم"))));
+
+        var field = Assert.Single(content.CustomFields);
+        Assert.Equal("راهنمای سایز", field.Key);
+        Assert.Equal("اول", field.Value);
+    }
+
+    [Fact]
+    public void Project_KeepsCaseVariantsAsDistinctCustomKeys_BecauseTheNameIsVerbatim()
+    {
+        var content = StorefrontAboutProjection.Project(
+            Settings(
+                ("Warranty", JsonString("۱۲ ماه")),
+                ("warranty", JsonString("۶ ماه"))));
+
+        Assert.Equal(["Warranty", "warranty"], content.CustomFields.Select(f => f.Key));
     }
 
     [Fact]
@@ -197,6 +283,22 @@ public sealed class StorefrontAboutProjectionTests
             Settings((rawKey, JsonString("hidden")), ("warranty", JsonString("visible"))));
 
         Assert.Equal(["warranty"], content.CustomFields.Select(f => f.Key));
+    }
+
+    [Theory]
+    [InlineData("support_telegram")]
+    [InlineData(" SUPPORT_TELEGRAM ")]
+    [InlineData("Shop_Address")]
+    [InlineData("Store_Bio")]
+    public void Project_StillDropsAConsumedKey_EvenWhenTheNameStaysVerbatim(string consumedKey)
+    {
+        var content = StorefrontAboutProjection.Project(
+            Settings(
+                (consumedKey, JsonString("noor_support")),
+                ("warranty", JsonString("visible"))));
+
+        Assert.Equal(["warranty"], content.CustomFields.Select(f => f.Key));
+        Assert.DoesNotContain(consumedKey, content.CustomFields.Select(f => f.Key));
     }
 
     [Fact]

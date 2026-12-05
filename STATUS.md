@@ -3339,3 +3339,104 @@ style. **PR #33** — https://github.com/MohammadAdeli13/Telegeam-CRM/pull/33 �
 42 files (+5,718 / −1,060). CI on `a7668d1`: **7/7 jobs green** (`backend-build`, `frontend-build`, `lint`,
 `contract-check`, `compose-config`, `e2e`, `ci-status`). No merge, no deploy. The PR body carries the W7-1…W7-11
 map, the budget table with the owner-approved ceiling change, the audit matrix and the e2e evidence.
+
+## Wave 8 — storefront gallery, header controls, modal ergonomics, Persian custom-field names
+
+Branch `feat/wave8-storefront-gallery-header` from `487c2bf` (merge of PR #33). Ten items, one backend
+change only (item 7, **no database migration**, no entity/DTO change — the OpenAPI contract sha256 and
+`api.d.ts` hash are byte-identical). Request contract: `docs/requests/wave8-storefront-gallery-header.md`.
+43 files changed, +3,466 / −496.
+
+- **W8-1 gallery** — `StorefrontProductDetailPage.tsx` keeps the single-image square layout; with >1 image the
+  primary sits beside a start-edge column of thumbs 2–3 (start = right in RTL), a ●●● button appears only when
+  >3 images and opens `ModalDialog` with the full image grid; every image (grid + lightbox) has a download
+  control using `WebApp.downloadFile(absUrl, safeName)` (`new URL(src, location.origin).href`, sanitised name
+  from the product title + index) with an anchor fallback and `openLink` last. One helper pair
+  (`shared/lib/image-download.ts`), one bridge function (`downloadFileViaBridge`), no new dependency.
+- **W8-2 header** — storefront header drops the search and cart icons; the shared `ToolbarControls`
+  (EN/فا language + theme) takes their place, matching `MerchantLayout`; cart stays reachable on `lg` and in the
+  menu sheet, the search entry point is the catalog page.
+- **W8-3 catalog** — the about/support CTA is compact («معرفی و ارتباط» / “About & contact”) in the shop-name
+  row with no wrap at 375 px in fa+en; the full search field (magnifier + clear ×) moved under the lede; the
+  header-driven search state and its dead code were deleted.
+- **W8-4 menu sheet** — the shop name under «منو» and the whole theme/language block were removed (moved to the
+  header); `frontend/e2e/full-stack.mjs` toggles language from the header now instead of opening the sheet.
+- **W8-5/6 modals** — product edit, stock, image management and category edit/add open as `ModalDialog`
+  popups (no inline expansion, no scroll jump); all four `autoFocus` sites removed (`grep autoFocus src/` = 0)
+  and initial focus stays on the dialog container (`tabIndex={-1}`), proven in `modal-dialog.test.tsx`.
+- **W8-7 custom-field names (full stack)** — the projection gate is now
+  `\A[^\x00-\x1F\x7F]{1,64}\z` on the trimmed key plus the reserved/consumed check, so Persian, upper-case
+  Latin, spaces and punctuation are accepted and published **verbatim**; `UpdateSettingsRequestValidator`
+  enforces the same 64-char/control-char rule server-side and its duplicate check compares trimmed keys. The
+  settings form mirrors the rule with short precise messages in both locales. Unit + integration tests cover
+  Persian/space names published, control chars, >64, duplicates, reserved keys (real PostgreSQL 16).
+- **W8-8 about page** — support rows keep icon+title at the start and fill the `@handle` from the left
+  (`justify-between` + `dir="ltr"` isolate); every contact-channel value (phone/email/telegram/instagram/
+  website, single or multiple) is left-aligned in a full-width row.
+- **W8-9 orders search** — `dir="auto"` removed (an empty auto-direction input resolves to LTR and stranded the
+  Persian placeholder on the left); the field now inherits the page direction with `text-start`, so fa text starts
+  at the right beside the magnifier and en at the left. DOM probe on the build: fa icon x=331/375 with
+  `padding-inline-start:36px`; en icon x=28.
+- **W8-10 modal header + swipe** — the title lives in its own 44 px cross-axis-centred row, exactly as tall as
+  the × button box: measured **ΔcenterY = 0.0 px in fa and en** with the committed guard
+  `frontend/scripts/modal-header-check.mjs` (`data-testid="dialog-title"/"dialog-close"`). `use-sheet-drag.ts`
+  dismisses the mobile sheet on a >70 px (or ≥~0.5 px/ms) downward pull only while `scrollTop <= 0`, follows the
+  finger, springs back below the threshold, ignores the gesture once the content is scrolled, and keeps
+  `overscroll-contain` so the WebView itself never drags.
+
+### W8-G5 — gates (orchestrator-measured)
+
+| gate | command | result |
+| --- | --- | --- |
+| frontend | `bash scripts/verify-local.sh frontend` | **71 files / 955 tests pass**, typecheck, lint, tokens 0/0, build ok |
+| budget | `check-bundle-budget.mjs` on a fresh production build | entry **113,040 / 128,000** · total **292,875 / 307,200** · CSS **8,493 / 8,704** (211 B headroom) — all green |
+| backend | `TEST_POSTGRES_CONNECTION_STRING=… bash scripts/verify-local.sh backend` | format clean, build 0 warnings, **363 unit + 126 integration, 0 skipped** |
+| contract | `sha256sum contracts/openapi.json frontend/src/types/api.d.ts` before/after | unchanged (`3202744…` / `b3cf4e5…`) — no regen needed |
+| e2e | compose on `:8090`, `node e2e/full-stack.mjs` | **ALL E2E CHECKS PASSED (7/7)**, then `docker compose down -v` → 0 containers, 0 volumes |
+| ui:audit | 13 routes × 4 modes (`--mock-tma --hostile-tg-theme`) on the built app | **all 13 PASS in fa/en × light/dark**; the stock popup's `touch-targets` failure (39×44 presets) was found and fixed with `min-w-11` |
+
+Composite contact sheet: `/tmp/ui-audit/w8-changed-routes-contact-sheet.png` (840×36,183, 13 bands), sliced into
+`w8-contact-sheet-part1..3.png` for review.
+
+### W8-G5b — formal review (`qasec`), two rounds
+
+- **Round 1** (full 4,513-line diff read, structured verdict): **REQUEST_CHANGES — 1 BLOCKING / 1 MEDIUM / 4 LOW**.
+  BLOCKING: the new catalog search field still carried `dir="auto"`, which resolves to LTR when empty and stranded
+  the Persian placeholder on the left (the exact item-9 defect, reintroduced on the new surface). MEDIUM: no
+  geometric evidence for item 3 (the menu-open run photographs the sheet, not the page). LOWs: no scheme
+  allowlist on the image download URL, raw-key duplicate check on the backend, Latin index in the lightbox
+  download label, and no committed regression guard for the modal header geometry.
+- **Closures**: catalog field now inherits the page direction + `text-start` with a regression assertion; a new
+  `storefront-catalog-page.json` fixture adds the missing 4-mode evidence (composite band 2); `image-download.ts`
+  gained an http/https/blob + `data:image` allowlist with tests proving `javascript:` never reaches a click sink;
+  the backend duplicate rule compares trimmed keys (negative control: reinstating the raw comparison fails exactly
+  the two new cases); the lightbox label uses `formatNumber`; and `frontend/scripts/modal-header-check.mjs` is the
+  committed geometry guard (with the audit harness's Playwright resolver, so it runs without a new dependency).
+- **Round 2**: **VERDICT: APPROVE — BLOCKING 0, MEDIUM 0, LOW 1**. The one LOW was the guard's bare `playwright`
+  import; it now walks `$PLAYWRIGHT_MODULE` → local → `~/.npm/_npx` → nvm and re-measured `delta=0.0px` in fa and
+  en after the change. No app code was touched after the verdict.
+
+### W8-G6 — delivery
+
+`devops` (sole GitHub authority, `deepseek/deepseek-v4.1-flash-1017-free` on tokenrouter) commits, pushes the
+branch and opens a PR to `main` — **no merge, no deploy**. PR number/CI status recorded in the follow-up commit
+of this wave.
+
+**PR #34** — https://github.com/MohammadAdeli13/Telegeam-CRM/pull/34 — head `53a827b`, base `487c2bf`,
+44 files (+3,606 / −496). CI on `53a827b` (run 47536763489): **7/7 jobs green** (`backend-build` 1m39s,
+`frontend-build` 1m23s, `lint` 1m03s, `contract-check` 17s, `compose-config` 17s, `e2e` 2m00s, `ci-status` 3s).
+Re-measured locally on the exact committed tree before push: `verify-local.sh frontend` → 71 files / 955 tests +
+all three ceilings PASS (entry 113,040 · total 292,875 · CSS 8,493); `verify-local.sh backend` against real
+PostgreSQL 16 (`crm-pg-test`, port 55432) → format clean, build 0 warnings, 363 unit + 126 integration, 0 skipped.
+No merge, no deploy; merge style when approved is a merge commit, never squash/rebase. Rollback: revert the
+`487c2bf..53a827b` range on `main` — no migration and no contract change, so nothing to unwind in the database or
+in generated clients.
+
+**CI flake closed (delivery blocker).** The docs-only status commit `e5671a3` failed `frontend-build` once on
+`src/test/cart-checkout-steps.test.tsx:387` (`element could not be found in the document`) and passed on rerun.
+Root cause: that case took a node handle from `findByText` and then asserted attachment, but `/cart/validate` is
+keyed on the cart signature, so a late cart hydration issues a second validate and unmounts the banner — the held
+node is detached when it is asserted. Fixed in the test only (no app code, no production behaviour): one
+`waitFor` that re-queries with `queryByText` and asserts both the banner and the disabled CTA on every poll.
+Verified: `pnpm typecheck` clean, `cart-checkout-steps.test.tsx` 14/14 five consecutive times, full
+`verify-local.sh frontend` green with the same bundle numbers (113,040 · 292,875 · 8,493 — a test file adds 0 B).

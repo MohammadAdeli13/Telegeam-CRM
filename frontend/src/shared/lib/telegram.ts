@@ -89,6 +89,8 @@ interface TelegramWebAppBridge {
   setBackgroundColor?: (color: string) => void;
   openTelegramLink?: (url: string) => void;
   openLink?: (url: string) => void;
+  /** Bot API 8.0 — saves a remote file through the client's own downloader. */
+  downloadFile?: (url: string, fileName: string) => void;
   requestContact?: (
     callback: (shared: boolean, payload?: TelegramContactRequestedEvent) => void,
   ) => void;
@@ -484,6 +486,27 @@ export function openTelegramUrl(url: string): void {
 /** Opens a Telegram link through the native WebView bridge when available. */
 export function openTelegramLink(url: string): void {
   openTelegramUrl(url);
+}
+
+/**
+ * Saves a remote file through Telegram's own downloader (Bot API 8.0).
+ *
+ * Returns whether the bridge accepted the call, so the caller can fall back to a
+ * plain `<a download>` when the shop is opened in an ordinary browser or the
+ * WebView refuses the URL. A bridge that is present but throws is a fallback
+ * case too, never a dead button.
+ */
+export function downloadFileViaBridge(url: string, fileName: string): boolean {
+  const downloadFile = getWebApp()?.downloadFile;
+  if (typeof downloadFile !== 'function') {
+    return false;
+  }
+  try {
+    downloadFile(url, fileName);
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 /**

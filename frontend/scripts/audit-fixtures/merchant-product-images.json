@@ -134,12 +134,20 @@
   "interact": [
     {
       "role": "button",
-      "name": { "fa": "تصاویر", "en": "Images" },
+      "name": {
+        "fa": "بیشتر: فنجان سرامیکی دست‌ساز",
+        "en": "More: فنجان سرامیکی دست‌ساز"
+      },
+      "waitFor": "[role=\"dialog\"]"
+    },
+    {
+      "role": "button",
+      "name": { "fa": "مدیریت تصاویر", "en": "Manage images" },
       "waitFor": "label[for=\"image-file\"]"
     }
   ],
   "expect": {
-    "selector": "label[for=\"image-file\"]",
+    "selector": "[role=\"dialog\"] label[for=\"image-file\"]",
     "min": 1,
     "url": null,
     "forbid": ["[role=alert]", "[aria-busy=true]"]
