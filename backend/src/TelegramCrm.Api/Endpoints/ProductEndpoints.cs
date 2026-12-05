@@ -63,10 +63,22 @@ public static class ProductEndpoints
         int? pageSize = null,
         Guid? categoryId = null,
         string? q = null,
-        bool? isActive = null)
+        bool? isActive = null,
+        string? sortBy = null,
+        bool? onSaleOnly = null,
+        int? lowStockBelow = null)
     {
         var result = await service
-            .ListAsync(page, pageSize, categoryId, q, isActive, cancellationToken)
+            .ListAsync(
+                page,
+                pageSize,
+                categoryId,
+                q,
+                isActive,
+                sortBy,
+                onSaleOnly,
+                lowStockBelow,
+                cancellationToken)
             .ConfigureAwait(false);
 
         return TypedResults.Ok(result);

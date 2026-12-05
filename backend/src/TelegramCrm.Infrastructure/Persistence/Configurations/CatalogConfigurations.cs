@@ -32,6 +32,7 @@ public sealed class ProductConfiguration : IEntityTypeConfiguration<Product>
         builder.Property(e => e.NameEn).HasMaxLength(200);
         builder.Property(e => e.Description).HasMaxLength(4000);
         builder.Property(e => e.Price).HasPrecision(18, 2).IsRequired();
+        builder.Property(e => e.CompareAtPrice).HasPrecision(18, 2);
         builder.Property(e => e.Stock).IsRequired();
         builder.Property(e => e.IsActive).IsRequired();
 
@@ -48,6 +49,9 @@ public sealed class ProductConfiguration : IEntityTypeConfiguration<Product>
         builder.ToTable(t =>
         {
             t.HasCheckConstraint("CK_Products_Price", "\"Price\" >= 0");
+            t.HasCheckConstraint(
+                "CK_Products_CompareAtPrice",
+                "\"CompareAtPrice\" IS NULL OR \"CompareAtPrice\" > \"Price\"");
             t.HasCheckConstraint("CK_Products_Stock", "\"Stock\" >= 0");
         });
     }

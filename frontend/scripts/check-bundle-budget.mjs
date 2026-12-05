@@ -11,7 +11,12 @@
  *                                        from 291,840 B (285 kB) in Wave 7 with the
  *                                        owner's explicit approval; see
  *                                        docs/decisions/ADR-0006-total-js-ceiling-300kib.md
- *   CSS_MAX        8,704 B     (8.5 kB)  — post-cleanup ceiling (Chunk 5, C5-10)
+ *   CSS_MAX        8,960 B     (8.75 kB) — Wave 9 raise (+256 B), owner-approved:
+ *                                 the shared filter toolbar / sort popover / discount
+ *                                 markup needed 48 B over the old 8,704 B and the
+ *                                 ceiling was lifted by the minimum amount that keeps
+ *                                 a real margin (the design system stays under 9 kB;
+ *                                 the owner's hard cap was 9,472 B).
  *
  * Usage: node scripts/check-bundle-budget.mjs [--dist <dir>]
  * Exit: 0 = under budget, 1 = over budget, 2 = harness error (dist missing, bad args).
@@ -27,7 +32,7 @@ export const ENTRY_MAX = 128000;
 export const TOTAL_JS_MAX = 307200;
 /** DESIGN_SPEC §7 8.5 kB CSS ceiling. Chunk 5 (C5-10) flipped this from the 9,728 B
  *  migration ceiling in the commit that measured the legacy CSS deleted (8,645 B). */
-export const CSS_MAX = 8704;
+export const CSS_MAX = 8960;
 
 const DEFAULT_DIST = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', 'dist');
 

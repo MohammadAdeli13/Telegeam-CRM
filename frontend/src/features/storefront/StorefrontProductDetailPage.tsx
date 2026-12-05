@@ -34,6 +34,7 @@ import { LightboxImage } from '@/shared/ui/lightbox-image';
 import { useOverlayCount } from '@/shared/ui/overlay-behaviour';
 import { SkeletonGroup } from '@/shared/ui/skeleton';
 import { ErrorState } from '@/shared/ui/state-views';
+import { AvailabilityBadge } from '@/shared/ui/status-badge';
 import { StickyActionBar } from '@/shared/ui/sticky-action-bar';
 import type { components } from '@/types/api';
 import { useStorefrontCart } from './cart-context';
@@ -194,10 +195,23 @@ export function StorefrontProductDetailPage() {
   const title = lang === 'en' && product.nameEn ? product.nameEn : product.name;
   const stock = Math.max(0, Math.trunc(toNumber(product.stock)));
   const price = toNumber(product.price);
+  const compareAtPrice =
+    product.compareAtPrice === null || product.compareAtPrice === undefined
+      ? null
+      : toNumber(product.compareAtPrice);
+  const hasDiscount = compareAtPrice !== null && compareAtPrice > price;
+  const discountPercent = hasDiscount
+    ? Math.round(((compareAtPrice - price) / compareAtPrice) * 100)
+    : 0;
   const inCartQty = getQuantity(product.id);
   const remainingAddable = Math.max(0, stock - inCartQty);
   const outOfStock = stock <= 0;
   const atLineCap = inCartQty >= Math.min(stock, MAX_PER_LINE);
+  const availabilityLabel = outOfStock
+    ? t('storefront.outOfStock')
+    : shop.showStockCount
+      ? t('storefront.inStock', { count: formatNumber(stock, lang) })
+      : t('storefront.inStockOnly');
 
   const slides: GallerySlide[] =
     product.images.length > 0
@@ -388,9 +402,16 @@ export function StorefrontProductDetailPage() {
           pan always stays with the page). */}
       <div className="space-y-2">
         {currentSlide ? (
-          <div className="flex items-start justify-between gap-2">
+          <div
+            className={`mx-auto grid w-full max-w-[346px] items-stretch gap-1.5 ${
+              slides.length > 1 ? 'grid-cols-[5rem_minmax(0,1fr)]' : 'grid-cols-1'
+            }`}
+          >
             {slides.length > 1 ? (
-              <div className="flex shrink-0 flex-col gap-2" data-testid="product-gallery-thumbnails">
+              <div
+                className="flex min-h-0 shrink-0 flex-col gap-1.5"
+                data-testid="product-gallery-thumbnails"
+              >
                 {slides.slice(1, 3).map((slide, offset) => (
                   <button
                     key={slide.id}
@@ -403,7 +424,7 @@ export function StorefrontProductDetailPage() {
                       index: formatNumber(offset + 2, lang),
                     })}
                     data-testid="product-gallery-thumbnail"
-                    className="block size-16 overflow-hidden rounded-control border border-border bg-muted"
+                    className="block min-h-0 w-full flex-1 overflow-hidden rounded-control border border-border bg-muted"
                   >
                     <img
                       src={slide.url}
@@ -425,7 +446,7 @@ export function StorefrontProductDetailPage() {
                     aria-label={t('storefront.showAllImages')}
                     aria-haspopup="dialog"
                     data-testid="product-gallery-more"
-                    className="grid size-16 place-items-center rounded-control border border-border bg-muted text-muted-foreground"
+                    className="grid min-h-0 w-full flex-1 place-items-center rounded-control border border-border bg-muted text-muted-foreground"
                   >
                     <MoreHorizontal className="size-5" strokeWidth={1.75} aria-hidden="true" />
                   </button>
@@ -433,7 +454,7 @@ export function StorefrontProductDetailPage() {
               </div>
             ) : null}
 
-            <div className="mx-auto aspect-square w-full max-w-[260px] min-w-0 flex-1 overflow-hidden rounded-card border border-border bg-muted">
+            <div className="relative mx-auto aspect-square w-full max-w-[260px] min-w-0 overflow-hidden rounded-card border border-border bg-muted">
               <div
                 role="group"
                 aria-label={t('storefront.galleryLabel')}
@@ -501,19 +522,30 @@ export function StorefrontProductDetailPage() {
       <div className="space-y-3">
         <div className="space-y-1">
           <h1 className="text-page-title text-foreground">{title}</h1>
-          <p className="text-kpi tabular-nums text-foreground">
-            {formatMoney(price, shop.currency, lang)}
-          </p>
+          {hasDiscount ? (
+            <p className="text-caption tabular-nums text-muted-foreground line-through">
+              <span className="sr-only">{t('storefront.previousPrice')}: </span>
+              <bdi>{formatMoney(compareAtPrice, shop.currency, lang)}</bdi>
+            </p>
+          ) : null}
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+            <p>
+              <bdi className="text-kpi tabular-nums text-foreground">
+                {formatMoney(price, shop.currency, lang)}
+              </bdi>
+            </p>
+            {hasDiscount ? (
+              <Badge variant="default" className="shrink-0 whitespace-nowrap tabular-nums">
+                {t('storefront.discountBadge', {
+                  percent: formatNumber(discountPercent, lang),
+                })}
+              </Badge>
+            ) : null}
+          </div>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <Badge variant={outOfStock ? 'destructive' : 'success'}>
-            {outOfStock
-              ? t('storefront.outOfStock')
-              : shop.showStockCount
-                ? t('storefront.inStock', { count: formatNumber(stock, lang) })
-                : t('storefront.inStockOnly')}
-          </Badge>
+          <AvailabilityBadge available={!outOfStock} label={availabilityLabel} />
           {inCartQty > 0 ? (
             <Badge variant="default">
               {t('storefront.inCart', { count: formatNumber(inCartQty, lang) })}

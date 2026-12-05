@@ -20,6 +20,12 @@ public class Product : Entity, ITenantOwned
 
     public decimal Price { get; set; }
 
+    /// <summary>
+    /// The pre-discount price shown struck through beside <see cref="Price"/>. Optional; when set it
+    /// must be strictly greater than <see cref="Price"/> (mirrored by <c>CK_Products_CompareAtPrice</c>).
+    /// </summary>
+    public decimal? CompareAtPrice { get; set; }
+
     public int Stock { get; set; }
 
     public bool IsActive { get; set; } = true;

@@ -13,6 +13,29 @@
     "persian": "فارسی",
     "english": "English"
   },
+  "filters": {
+    "button": "Filters",
+    "sort": "Sort",
+    "clear": "Clear",
+    "apply": "Apply filters",
+    "activeCount": "{{count}} active filters",
+    "onlyAvailable": "In stock only",
+    "onlyDiscounted": "Discounted only",
+    "lowStock": "Low stock",
+    "priceMin": "Minimum price",
+    "priceMax": "Maximum price",
+    "status": "Status",
+    "category": "Category",
+    "orderStatus": "Order status",
+    "receiptStatus": "Payment status"
+  },
+  "sort": {
+    "newest": "Newest",
+    "priceAsc": "Lowest price",
+    "priceDesc": "Highest price",
+    "biggestDiscount": "Biggest discount",
+    "name": "Name"
+  },
   "errors": {
     "slug_taken": "That address is already in use.",
     "concurrency_conflict": "This item was changed by another session. The list was refreshed.",
@@ -22,7 +45,9 @@
     "tenant_isolation_violation": "You do not have access to this shop.",
     "payload_too_large": "Image is too large (5 MB maximum).",
     "upload_failed": "Upload failed. Please try again.",
-    "delivery_address_required": "This delivery method needs a shipping address; choose one to continue."
+    "delivery_address_required": "This delivery method needs a shipping address; choose one to continue.",
+    "invalid_compare_at_price": "The compare-at price must be higher than the current price.",
+    "invalid_price_range": "That price range is not valid; the minimum cannot exceed the maximum."
   },
   "currencies": {
     "IRT": "Toman (IRT)",
@@ -190,7 +215,11 @@
       "stockAction": "Stock",
       "shareAction": "Share",
       "moreActions": "More",
-      "manageImagesAction": "Manage images"
+      "manageImagesAction": "Manage images",
+      "compareAtPrice": "Compare-at price",
+      "compareAtPriceHint": "Optional; when set it must be higher than the current price",
+      "compareAtPricePercent": "{{percent}}% off",
+      "validationCompareAtPrice": "The compare-at price must be higher than the current price."
     },
     "customers": {
       "title": "Customers & Tags",
@@ -561,7 +590,9 @@
     "aboutInstagramCta": "Instagram",
     "aboutWebsiteCta": "Website",
     "aboutWorkingHoursLabel": "Working hours",
-    "aboutAddressLabel": "Shop address"
+    "aboutAddressLabel": "Shop address",
+    "discountBadge": "{{percent}}% off",
+    "previousPrice": "Previous price"
   },
   "common": {
     "save": "Save",

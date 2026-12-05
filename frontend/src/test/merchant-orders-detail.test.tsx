@@ -464,7 +464,15 @@ describe('MerchantOrdersPage detail region (chunk-4 wave C4-B)', () => {
     if (!row) {
       throw new Error('order row not found');
     }
-    const tablist = screen.getByRole('tablist', { name: 'فیلتر وضعیت پردازش سفارش' });
+    // Wave 9 §3.2 — the per-status counts live inside the shared filter sheet.
+    const readCounts = async () => {
+      await user.click(screen.getByRole('button', { name: /فیلترها/ }));
+      const sheet = await screen.findByRole('dialog');
+      const text = sheet.textContent ?? '';
+      await user.keyboard('{Escape}');
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+      return text;
+    };
 
     await user.click(screen.getByRole('button', { name: 'تغییر به «تأیید شده»' }));
 
@@ -477,10 +485,10 @@ describe('MerchantOrdersPage detail region (chunk-4 wave C4-B)', () => {
     expect(
       screen.getByRole('button', { name: 'تغییر به «در حال آماده‌سازی»' }),
     ).toBeInTheDocument();
-    await waitFor(() => {
-      expect(within(tablist).getByRole('tab', { name: 'تأیید شده ۶' })).toBeInTheDocument();
-    });
-    expect(within(tablist).getByRole('tab', { name: 'در انتظار تأیید ۲' })).toBeInTheDocument();
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    const optimisticCounts = await readCounts();
+    expect(optimisticCounts).toMatch(/تأیید شده\s*۶/);
+    expect(optimisticCounts).toMatch(/در انتظار تأیید\s*۲/);
     expect(hapticMock).not.toHaveBeenCalledWith('error');
 
     rejectPatch({ code: 'stock_restored', detail: 'خطای آزمون: موجودی بازگردانی نشد' });
@@ -499,8 +507,10 @@ describe('MerchantOrdersPage detail region (chunk-4 wave C4-B)', () => {
       expect(within(row).getAllByText('در انتظار تأیید').length).toBeGreaterThanOrEqual(1);
     });
     expect(screen.getByRole('button', { name: 'تغییر به «تأیید شده»' })).toBeInTheDocument();
-    expect(within(tablist).getByRole('tab', { name: 'در انتظار تأیید ۳' })).toBeInTheDocument();
-    expect(within(tablist).getByRole('tab', { name: 'تأیید شده ۵' })).toBeInTheDocument();
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    const rolledBackCounts = await readCounts();
+    expect(rolledBackCounts).toMatch(/در انتظار تأیید\s*۳/);
+    expect(rolledBackCounts).toMatch(/تأیید شده\s*۵/);
   });
 
   it('rolls back a 409 concurrency conflict with the existing message and refetches', async () => {

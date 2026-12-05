@@ -48,10 +48,34 @@
       "path": "/api/v1/storefront/noor-gallery/categories",
       "status": 200,
       "json": [
-        { "id": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa1", "name": "قهوه", "nameEn": "Coffee", "slug": "coffee", "sortOrder": 0 },
-        { "id": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa2", "name": "چای", "nameEn": "Tea", "slug": "tea", "sortOrder": 1 },
-        { "id": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa3", "name": "شیرینی", "nameEn": "Pastries", "slug": "pastries", "sortOrder": 2 },
-        { "id": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa4", "name": "هدیه", "nameEn": "Gifts", "slug": "gifts", "sortOrder": 3 }
+        {
+          "id": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa1",
+          "name": "قهوه",
+          "nameEn": "Coffee",
+          "slug": "coffee",
+          "sortOrder": 0
+        },
+        {
+          "id": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa2",
+          "name": "چای",
+          "nameEn": "Tea",
+          "slug": "tea",
+          "sortOrder": 1
+        },
+        {
+          "id": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa3",
+          "name": "شیرینی",
+          "nameEn": "Pastries",
+          "slug": "pastries",
+          "sortOrder": 2
+        },
+        {
+          "id": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa4",
+          "name": "هدیه",
+          "nameEn": "Gifts",
+          "slug": "gifts",
+          "sortOrder": 3
+        }
       ]
     },
     {
@@ -68,7 +92,8 @@
             "price": 1850000,
             "stock": 12,
             "primaryImageUrl": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a8XQAAAAASUVORK5CYII=",
-            "shortId": "noor-esp"
+            "shortId": "noor-esp",
+            "compareAtPrice": 2312500
           },
           {
             "id": "55555555-5555-4555-8555-555555555551",
@@ -78,7 +103,8 @@
             "price": 980000,
             "stock": 8,
             "primaryImageUrl": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a8XQAAAAASUVORK5CYII=",
-            "shortId": "noor-trk"
+            "shortId": "noor-trk",
+            "compareAtPrice": 1225000
           },
           {
             "id": "55555555-5555-4555-8555-555555555552",
@@ -159,7 +185,13 @@
         "price": 1850000,
         "stock": 12,
         "images": [
-          { "id": "66666666-6666-4666-8666-666666666661", "url": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a8XQAAAAASUVORK5CYII=", "altText": null, "sortOrder": 0, "isPrimary": true }
+          {
+            "id": "66666666-6666-4666-8666-666666666661",
+            "url": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a8XQAAAAASUVORK5CYII=",
+            "altText": null,
+            "sortOrder": 0,
+            "isPrimary": true
+          }
         ],
         "shortId": "noor-esp",
         "miniAppProductUrl": null
@@ -170,6 +202,9 @@
     "selector": "main article",
     "min": 6,
     "url": null,
-    "forbid": ["[role=alert]", "[aria-busy=true]"]
+    "forbid": [
+      "[role=alert]",
+      "[aria-busy=true]"
+    ]
   }
 }

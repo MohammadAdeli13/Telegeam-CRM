@@ -12,7 +12,7 @@ import {
   Truck,
   X,
 } from 'lucide-react';
-import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
+import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useAuth } from '@/features/auth/auth-context';
 import { apiClient, extractProblemCode, problemMessage } from '@/shared/api/client';
@@ -24,10 +24,11 @@ import {
   formatOrderCode,
   toNumber,
 } from '@/shared/lib/format';
-import { getDirection, normalizeLanguage } from '@/shared/lib/i18n';
+import { normalizeLanguage } from '@/shared/lib/i18n';
 import { copyTextToClipboard, triggerHaptic } from '@/shared/lib/telegram';
 import { Button } from '@/shared/ui/button';
 import { FilterChips } from '@/shared/ui/filter-chips';
+import { FilterSheet, FilterToolbar } from '@/shared/ui/filter-toolbar';
 import { Input } from '@/shared/ui/input';
 import { Label } from '@/shared/ui/label';
 import { Pagination } from '@/shared/ui/pagination';
@@ -83,6 +84,14 @@ type OrdersFilters = {
   payment?: PaymentFilterValue;
   search: string;
 };
+
+/** Wave 9 §3.2 — the two axes the shared filter sheet edits before «اعمال فیلتر». */
+interface OrdersFilterDraft {
+  status: OrderStatusValue | undefined;
+  payment: PaymentFilterValue | undefined;
+}
+
+const EMPTY_ORDER_FILTERS: OrdersFilterDraft = { status: undefined, payment: undefined };
 
 /**
  * One `GET /merchant/orders` query, filters composed exactly as the backend
@@ -166,6 +175,8 @@ export function MerchantOrdersPage() {
   const [page, setPage] = useState(1);
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const [copiedLink, setCopiedLink] = useState(false);
+  /** `null` = the shared filter sheet is closed; otherwise its uncommitted draft. */
+  const [filterDraft, setFilterDraft] = useState<OrdersFilterDraft | null>(null);
 
   // W6-6 — the input stays instant for typing; only the debounced term reaches
   // the query key, so a 5-character search costs one request, not five.
@@ -219,67 +230,31 @@ export function MerchantOrdersPage() {
     countCancelled,
   ];
 
-  // The "All" tab is the server total of the same `q`/`paymentStatus` scope with
-  // no status filter: while the unfiltered list itself is on screen its own
-  // total answers, and a status tab asks for that one unfiltered total (one
-  // cheap `pageSize=1` request) instead of reading a possibly-cold cache.
-  const allTotalQuery = useQuery({
-    queryKey: ['merchant', tenantKey, 'order-total', paymentFilter ?? 'any', searchTerm.trim()],
-    queryFn: async () =>
-      toNumber((await fetchOrdersPage(1, 1, { payment: paymentFilter, search: searchTerm })).total),
-    enabled: countEnabled && statusFilter !== undefined,
-    staleTime: 60_000,
-  });
-  const allTotal = statusFilter
-    ? allTotalQuery.data
-    : ordersQuery.data
-      ? toNumber(ordersQuery.data.total)
-      : undefined;
+  // Wave 9 §3.2 — the tab strip is gone. The six per-status totals are now the
+  // sheet's option numbers, still from the same cached `pageSize=1` queries scoped
+  // to the current `q`/`paymentStatus`, so a count never describes a different
+  // result set than the rows under it.
+  const statusOptions = ORDER_STATUS_LIST.map((status, index) => ({
+    value: status,
+    label: t(`orders.statuses.${status}`),
+    count: countQueries[index]?.isError ? undefined : countQueries[index]?.data,
+  }));
 
-  const statusTabs = [
-    { key: 'all' as const, label: t('common.all'), count: allTotal },
-    ...ORDER_STATUS_LIST.map((status, index) => ({
-      key: status,
-      label: t(`orders.statuses.${status}`),
-      count: countQueries[index]?.isError ? undefined : countQueries[index]?.data,
-    })),
-  ];
+  const committedFilters: OrdersFilterDraft = { status: statusFilter, payment: paymentFilter };
+  const activeFilterCount = [statusFilter !== undefined, paymentFilter !== undefined].filter(
+    Boolean,
+  ).length;
 
-  const tabRefs = useRef<Array<HTMLButtonElement | null>>([]);
-  const activeTabKey: 'all' | OrderStatusValue = statusFilter ?? 'all';
-
-  const selectTab = (key: 'all' | OrderStatusValue) => {
-    if (key === activeTabKey) {
-      return;
-    }
-    triggerHaptic('selection');
-    setStatusFilter(key === 'all' ? undefined : key);
+  const commitFilters = (next: OrdersFilterDraft) => {
+    setStatusFilter(next.status);
+    setPaymentFilter(next.payment);
     setPage(1);
   };
 
-  // ARIA tabs pattern: roving tabIndex, direction-aware arrows with automatic
-  // activation (in RTL, ArrowLeft is "forward"); Home/End are optional and omitted.
-  const handleTabKeyDown = (event: KeyboardEvent<HTMLButtonElement>, index: number) => {
-    const rtl = getDirection(lang) === 'rtl';
-    const forwardKey = rtl ? 'ArrowLeft' : 'ArrowRight';
-    const backwardKey = rtl ? 'ArrowRight' : 'ArrowLeft';
-    let target: number | null = null;
-    if (event.key === forwardKey) {
-      target = (index + 1) % statusTabs.length;
-    } else if (event.key === backwardKey) {
-      target = (index - 1 + statusTabs.length) % statusTabs.length;
-    }
-    if (target === null) {
-      return;
-    }
-    event.preventDefault();
-    const tab = statusTabs[target];
-    if (!tab) {
-      return;
-    }
-    tabRefs.current[target]?.focus();
-    selectTab(tab.key);
-  };
+  // The orders endpoint has no `sortBy`: newest-first is the only ordering it
+  // serves, so the menu states that single server ordering instead of inventing an
+  // «oldest» that could only be applied to the rows of one page.
+  const sortOptions = [{ value: 'newest', label: t('sort.newest') }];
 
   const handleCopyStorefrontLink = async () => {
     const miniAppUrl = activeShop?.miniAppUrl;
@@ -356,72 +331,24 @@ export function MerchantOrdersPage() {
         ) : null}
       </div>
 
-      {/* Count-bearing status tabs — real tab semantics over the shared filter state. */}
-      <div
-        role="tablist"
-        aria-label={t('orders.filterStatusLabel')}
-        className="no-scrollbar flex snap-x gap-1 overflow-x-auto rounded-control border border-border bg-card p-1"
-      >
-        {statusTabs.map((tab, index) => {
-          const active = tab.key === activeTabKey;
-          return (
-            <button
-              key={tab.key}
-              id={`orders-tab-${tab.key}`}
-              ref={(node) => {
-                tabRefs.current[index] = node;
-              }}
-              type="button"
-              role="tab"
-              aria-selected={active}
-              aria-controls="orders-status-panel"
-              tabIndex={active ? 0 : -1}
-              onClick={() => selectTab(tab.key)}
-              onKeyDown={(event) => handleTabKeyDown(event, index)}
-              className={cn(
-                'flex min-h-11 shrink-0 cursor-pointer snap-start items-center gap-1.5 rounded-control px-3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-card',
-                active
-                  ? 'bg-primary-soft font-semibold text-primary-soft-foreground'
-                  : 'font-medium text-muted-foreground hover:bg-muted hover:text-foreground',
-              )}
-            >
-              <span className="tabular-nums">
-                {tab.label}
-                {tab.count !== undefined ? ` ${formatNumber(tab.count, lang)}` : ''}
-              </span>
-            </button>
-          );
-        })}
-      </div>
-
-      {/* The count-bearing status tabs are the ONLY status control (D-C5-1). The
-          payment axis is independent, so it keeps its own chip row; the obsolete
-          «this page only» hint is gone with the shortened payment labels. */}
-      <FilterChips<PaymentFilterValue>
-        mode="single"
-        ariaLabel={t('orders.filterPaymentLabel')}
-        options={paymentOptions}
-        selected={paymentFilter ? [paymentFilter] : []}
-        onClear={() => {
-          if (paymentFilter) {
-            setPaymentFilter(undefined);
-            setPage(1);
-          }
-        }}
-        onToggle={(value) => {
-          if (value !== paymentFilter) {
-            setPaymentFilter(value);
-            setPage(1);
-          }
-        }}
+      {/* Wave 9 §3.2 — the scrolling status tabs and the payment chip row collapsed
+          into the one shared toolbar: a sort menu, one «فیلترها» control carrying the
+          active-filter count, and the live total of the current scope. Both axes now
+          live in the sheet, and the list starts directly under this row. */}
+      <FilterToolbar
+        sortOptions={sortOptions}
+        sortValue="newest"
+        onSortChange={() => undefined}
+        activeCount={activeFilterCount}
+        onOpenFilters={() => setFilterDraft(committedFilters)}
+        trailing={
+          ordersQuery.data
+            ? t('common.itemsCount', { count: formatNumber(ordersQuery.data.total, lang) })
+            : undefined
+        }
       />
 
-      <div
-        id="orders-status-panel"
-        role="tabpanel"
-        aria-labelledby={`orders-tab-${activeTabKey}`}
-        className="space-y-3"
-      >
+      <div className="space-y-3">
         {ordersQuery.isLoading ? (
           <SkeletonGroup variant="row" count={4} />
         ) : ordersQuery.isError ? (
@@ -567,6 +494,63 @@ export function MerchantOrdersPage() {
           </>
         )}
       </div>
+
+      {/* Wave 9 §3.2 — both axes in the one shared sheet. Order status keeps its real
+          per-status totals as the option's trailing number; «اعمال فیلتر» commits the
+          draft, «پاک‌سازی» commits the empty set at once so the list behind the scrim
+          already matches the reset controls. */}
+      <FilterSheet
+        open={filterDraft !== null}
+        onClose={() => setFilterDraft(null)}
+        title={t('filters.button')}
+        // QA L3 — same contract as the catalogue: «پاک‌سازی» resets the draft only.
+        onClear={() => setFilterDraft(EMPTY_ORDER_FILTERS)}
+        onApply={() => {
+          if (filterDraft) {
+            commitFilters(filterDraft);
+          }
+          setFilterDraft(null);
+        }}
+      >
+        {filterDraft ? (
+          <div className="space-y-4 pb-2">
+            <div className="space-y-2">
+              <h3 className="text-label text-foreground">{t('filters.orderStatus')}</h3>
+              <FilterChips<OrderStatusValue>
+                mode="single"
+                ariaLabel={t('filters.orderStatus')}
+                options={statusOptions}
+                selected={filterDraft.status ? [filterDraft.status] : []}
+                onClear={() => setFilterDraft({ ...filterDraft, status: undefined })}
+                onToggle={(status) =>
+                  setFilterDraft({
+                    ...filterDraft,
+                    // A single-choice strip: re-tapping the active chip keeps it.
+                    status: filterDraft.status === status ? undefined : status,
+                  })
+                }
+              />
+            </div>
+
+            <div className="space-y-2">
+              <h3 className="text-label text-foreground">{t('filters.receiptStatus')}</h3>
+              <FilterChips<PaymentFilterValue>
+                mode="single"
+                ariaLabel={t('filters.receiptStatus')}
+                options={paymentOptions}
+                selected={filterDraft.payment ? [filterDraft.payment] : []}
+                onClear={() => setFilterDraft({ ...filterDraft, payment: undefined })}
+                onToggle={(payment) =>
+                  setFilterDraft({
+                    ...filterDraft,
+                    payment: filterDraft.payment === payment ? undefined : payment,
+                  })
+                }
+              />
+            </div>
+          </div>
+        ) : null}
+      </FilterSheet>
     </div>
   );
 }

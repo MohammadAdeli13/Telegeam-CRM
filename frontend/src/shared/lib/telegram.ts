@@ -79,9 +79,7 @@ interface TelegramWebAppBridge {
       username?: string;
     };
   };
-  themeParams?: {
-    bg_color?: string;
-  };
+  themeParams?: Record<string, string | undefined>;
   colorScheme?: 'dark' | 'light';
   ready?: () => void;
   expand?: () => void;
@@ -89,8 +87,12 @@ interface TelegramWebAppBridge {
   setBackgroundColor?: (color: string) => void;
   openTelegramLink?: (url: string) => void;
   openLink?: (url: string) => void;
-  /** Bot API 8.0 — saves a remote file through the client's own downloader. */
-  downloadFile?: (url: string, fileName: string) => void;
+  /**
+   * Bot API 8.0 — saves a remote file through the client's own downloader.
+   * The third argument receives whether the client accepted the URL; a refusal
+   * (`accepted === false`) is the caller's cue to fall back synchronously.
+   */
+  downloadFile?: (url: string, fileName: string, callback?: (accepted: boolean) => void) => void;
   requestContact?: (
     callback: (shared: boolean, payload?: TelegramContactRequestedEvent) => void,
   ) => void;
@@ -220,10 +222,10 @@ export function initTelegramEnvironment(): TelegramEnvironment {
     } catch {
       // Non-fatal outside full Telegram bridge.
     }
-    // D-C5-10 palette sovereignty: the bridge's `themeParams` is read for the
-    // initial scheme only. Its variables are never written onto the root — that
-    // used to let the client repaint the shell and defeat the manual theme
-    // toggle. The tokens own the palette now.
+    // Guarded inheritance (Wave 9 §1.1): the bridge's `themeParams` is read by
+    // `telegram-theme-engine`, which derives and guards every colour. Nothing
+    // binds the client's variables straight onto the root, and the static
+    // `tokens.css` palette remains the neutral fallback.
   }
 
   const initDataRaw = readRawInitData();
@@ -356,13 +358,14 @@ export function syncTelegramBackButton(visible: boolean, onBack: () => void): ()
 }
 
 /**
- * D-C5-10 / ADR-0004 §3.1.3 — syncs the native WebView chrome to the tokens the
- * shell actually paints: the top app bar is `bg-card`, the page canvas is
- * `--background`. The bridge accepts a hex colour only, hence the read; these
- * are the DESIGN_SPEC §2 literals, used solely when `getComputedStyle` cannot
- * resolve the custom property (first paint before the stylesheet applies, or
- * jsdom). Both calls are optional and guarded — outside a Telegram WebView the
- * function is a no-op.
+ * Wave 9 §1.9 — syncs the native WebView chrome to the tokens the shell
+ * actually paints: the top app bar is `--card`, the page canvas is
+ * `--background`. The provider applies the resolved theme first, so this reads
+ * the resolved inline custom property; the static map below is only the
+ * pre-paint fallback for when `stylesheets`/inline styles cannot resolve yet
+ * (first paint, or jsdom). The bridge accepts a hex colour only, hence the read.
+ * Both calls are optional and guarded — outside a Telegram WebView this is a
+ * no-op.
  */
 const CHROME_FALLBACKS: Record<'dark' | 'light', { header: string; background: string }> = {
   dark: { header: '#151A21', background: '#0D1014' }, /* design-tokens-allow: setHeaderColor()/setBackgroundColor() take a hex string, not a CSS var — pre-paint fallback only */
@@ -491,18 +494,39 @@ export function openTelegramLink(url: string): void {
 /**
  * Saves a remote file through Telegram's own downloader (Bot API 8.0).
  *
- * Returns whether the bridge accepted the call, so the caller can fall back to a
- * plain `<a download>` when the shop is opened in an ordinary browser or the
- * WebView refuses the URL. A bridge that is present but throws is a fallback
- * case too, never a dead button.
+ * Guarded in the Mini App context, on the method and on the client version — a
+ * plain browser tab defines `downloadFile` too, where the call is a silent
+ * no-op. The optional `onResult` receives the client's verdict so the caller can
+ * fall back and surface feedback when the URL is refused. Returns whether the
+ * bridge call was issued at all; a `false` return means the caller must take the
+ * fallback path synchronously, inside the same user gesture.
  */
-export function downloadFileViaBridge(url: string, fileName: string): boolean {
-  const downloadFile = getWebApp()?.downloadFile;
+export function downloadFileViaBridge(
+  url: string,
+  fileName: string,
+  onResult?: (accepted: boolean) => void,
+): boolean {
+  if (!isInsideTelegram()) {
+    return false;
+  }
+  const webApp = getWebApp();
+  const downloadFile = webApp?.downloadFile;
   if (typeof downloadFile !== 'function') {
     return false;
   }
+  let versionOk = false;
   try {
-    downloadFile(url, fileName);
+    versionOk = webApp?.isVersionAtLeast?.('8.0') === true;
+  } catch {
+    versionOk = false;
+  }
+  if (!versionOk) {
+    return false;
+  }
+  try {
+    downloadFile(url, fileName, (accepted) => {
+      onResult?.(accepted !== false);
+    });
     return true;
   } catch {
     return false;

@@ -77,6 +77,7 @@ const product = {
   nameEn: 'Espresso',
   description: 'ترکیب عربیکا و روبوستا با رُست متوسط.',
   price: 120000,
+  compareAtPrice: null,
   stock: 5,
   images: images.slice(0, 2),
   shortId: 'short1',
@@ -183,6 +184,38 @@ describe('StorefrontProductDetailPage (v0.2.5 Wave 2B)', () => {
     expect(within(bar).getByText(formatMoney(product.price, shop.currency, 'fa'))).toBeInTheDocument();
   });
 
+  it('renders the struck previous price and the discount pill in the buy box', async () => {
+    getMock.mockImplementation(
+      async () =>
+        ({
+          data: { ...product, compareAtPrice: 150000 },
+          response: new Response(),
+        }) as never,
+    );
+    renderProductDetail();
+
+    await screen.findByRole('heading', { level: 1, name: 'قهوه اسپرسو' });
+
+    const previous = screen.getByText(formatMoney(150000, shop.currency, 'fa'));
+    expect(previous.tagName).toBe('BDI');
+    // A money run is never LTR-pinned: the fa unit follows the digits in logical order.
+    expect(previous).not.toHaveAttribute('dir');
+    expect(previous.parentElement).toHaveClass('line-through');
+    expect(previous.parentElement).toHaveClass('text-caption');
+    expect(previous.parentElement).toHaveClass('tabular-nums');
+
+    // The buy-box run is the KPI one; the sticky bar repeats the same amount.
+    const current = screen
+      .getAllByText(formatMoney(product.price, shop.currency, 'fa'))
+      .find((element) => element.tagName === 'BDI' && element.classList.contains('text-kpi'));
+    expect(current).toBeDefined();
+    expect(current).not.toHaveAttribute('dir');
+    expect(current).toHaveClass('text-kpi');
+
+    // (150000 - 120000) / 150000 = 20 %.
+    expect(screen.getByText('۲۰٪ تخفیف')).toBeInTheDocument();
+  });
+
   it('stacks thumbnails for images 2 and 3 on the start edge, with no dots button at three', async () => {
     useImages(3);
     renderProductDetail();
@@ -194,12 +227,29 @@ describe('StorefrontProductDetailPage (v0.2.5 Wave 2B)', () => {
     expect(column.parentElement?.firstElementChild).toBe(column);
     expect(column).toHaveClass('flex-col');
     expect(column).toHaveClass('shrink-0');
+    expect(column).toHaveClass('min-h-0');
+
+    // Wave 9 §3.5 — the side column is one grid unit with the main square: the
+    // row stretches it and each cell is `flex-1 min-h-0`, so the three cells sum
+    // to the main square's height (the audit proves |side - main| <= 2 px).
+    const gallery = column.parentElement as HTMLElement;
+    expect(gallery).toHaveClass('grid');
+    expect(gallery).toHaveClass('items-stretch');
+    expect(gallery).toHaveClass('gap-1.5');
+    // The 5rem column must be declared FIRST: the side column is the first grid
+    // child, so `[minmax(0,1fr)_5rem]` handed it the wide track in RTL and squeezed
+    // the main square into 80 px (the audit's gallery gate now proves >= 2x).
+    expect(gallery).toHaveClass('grid-cols-[5rem_minmax(0,1fr)]');
 
     const thumbs = within(column).getAllByRole('button', { name: /نمایش تصویر/ });
     expect(thumbs).toHaveLength(2);
     expect(thumbs[0]).toHaveAccessibleName('نمایش تصویر ۲');
     expect(thumbs[1]).toHaveAccessibleName('نمایش تصویر ۳');
-    expect(thumbs[0]).toHaveClass('size-16');
+    for (const thumb of thumbs) {
+      expect(thumb).toHaveClass('flex-1');
+      expect(thumb).toHaveClass('min-h-0');
+      expect(thumb).toHaveClass('w-full');
+    }
     expect(within(track).getByRole('img')).toHaveAttribute('src', '/img/espresso-1.jpg');
     expect(screen.getByText('۱ / ۳')).toBeInTheDocument();
 
@@ -213,7 +263,8 @@ describe('StorefrontProductDetailPage (v0.2.5 Wave 2B)', () => {
 
     const more = await screen.findByTestId('product-gallery-more');
     expect(more).toHaveAccessibleName('نمایش همهٔ تصاویر');
-    expect(more).toHaveClass('size-16');
+    expect(more).toHaveClass('flex-1');
+    expect(more).toHaveClass('min-h-0');
     expect(more.querySelector('svg')).not.toBeNull();
     expect(screen.getByTestId('product-gallery-thumbnails').lastElementChild).toBe(more);
   });
@@ -261,7 +312,14 @@ describe('StorefrontProductDetailPage (v0.2.5 Wave 2B)', () => {
   it('downloads through the WebApp bridge with an absolute URL and a safe file name', async () => {
     const user = userEvent.setup();
     const downloadFile = vi.fn();
-    window.Telegram = { WebApp: { downloadFile } };
+    // Wave 9: the bridge is gated on a real Mini App context + Bot API 8.0.
+    window.Telegram = {
+      WebApp: {
+        initData: 'query_id=wave9&hash=test',
+        downloadFile,
+        isVersionAtLeast: () => true,
+      },
+    };
     useImages(6);
     renderProductDetail();
 
@@ -274,6 +332,7 @@ describe('StorefrontProductDetailPage (v0.2.5 Wave 2B)', () => {
     expect(downloadFile).toHaveBeenCalledWith(
       new URL('/img/espresso-2.jpg', window.location.origin).href,
       'قهوه اسپرسو-2.jpg',
+      expect.any(Function),
     );
   });
 

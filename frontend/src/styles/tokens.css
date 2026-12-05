@@ -29,14 +29,17 @@
  *     measured after compositing (the contrast contract in `tokens-v2.test.ts`
  *     does exactly that). Light mode keeps opaque tints.
  *
- * D-C5-10 palette sovereignty: no Telegram theme-variable binding survives. The
- * WebView used to overwrite these surfaces, so a manual theme toggle only moved
- * the soft/badge tokens while page/cards/header/nav kept Telegram's palette.
- * Every row below is now the literal DESIGN_SPEC §2 value. Telegram's
- * `colorScheme` is still the *initial* default only (`ThemeProvider
- * .readInitialTheme`), and the native chrome is synced from the tokens that
- * actually paint (`syncTelegramChromeColors`). `themeParams.bindCssVars()` is
- * gone, so the client cannot inject WebView theme variables onto the root.
+ * D-C5-10 palette sovereignty is superseded by the guarded inheritance engine
+ * (Wave 9 §1.2). The rows below are the neutral Graphite-Petroleum fallback:
+ * they stay in force outside Telegram, or when the client supplies no parseable
+ * background colour. Inside a client, `ThemeProvider` resolves the client's
+ * colour params through `src/lib/telegram-theme-engine.ts`, which enforces the
+ * surface ramp, the fill/ink split, the semantic hue floor and the WCAG floors
+ * before writing inline custom properties here — no client variable is bound
+ * straight onto the root, and a manual toggle resolves neutral surfaces in the
+ * requested mode while keeping the client's accent hue. The native chrome is
+ * synced from the resolved tokens (`syncTelegramChromeColors`), never from this
+ * static table.
  *
  * Collision rule (guard: `tokens-v2.test.ts`): a name must never be declared as
  * BOTH `--text-<name>` and `--color-<name>`. Tailwind resolves a bare
@@ -71,8 +74,8 @@
   --success-soft:                 #DCFCE7;
   --warning-foreground:           #B45309;
   --warning-soft:                 #FEF3C7;
-  --info-foreground:              #124559;
-  --info-soft:                    #E0EDF2;
+  --info-foreground:              #5B4BD6;
+  --info-soft:                    #EDEBFB;
   --destructive:                  #B91C1C;
   --destructive-foreground:       #FFFFFF;
   --destructive-soft:             #FEE2E2;
@@ -99,12 +102,12 @@
   --primary-text:                 #4AC3DA;
   --primary-soft:                 rgba(74, 195, 218, 0.14);
   --primary-soft-foreground:      #4AC3DA;
-  --success-foreground:           #34D399;
-  --success-soft:                 rgba(52, 211, 153, 0.14);
+  --success-foreground:           #22C55E;
+  --success-soft:                 rgba(34, 197, 94, 0.14);
   --warning-foreground:           #FBBF24;
   --warning-soft:                 rgba(251, 191, 36, 0.15);
-  --info-foreground:              #60BBE0;
-  --info-soft:                    rgba(96, 187, 224, 0.16);
+  --info-foreground:              #A99CF7;
+  --info-soft:                    rgba(169, 156, 247, 0.16);
   --destructive:                  #F87171;
   --destructive-foreground:       #0D1014;
   --destructive-soft:             rgba(248, 113, 113, 0.15);

@@ -145,6 +145,13 @@ public sealed class StorefrontService
             .ConfigureAwait(false);
     }
 
+    /// <summary>
+    /// Filtered, sorted, paged storefront catalogue. <paramref name="sortBy"/> accepts
+    /// <c>newest</c>, <c>price_asc</c>, <c>price_desc</c> and <c>discount_desc</c> (deepest
+    /// <c>CompareAtPrice - Price</c> first, products without a compare-at price last — an explicit
+    /// CASE, never the database's default NULL ordering). Price bounds are inclusive; an invalid
+    /// range is rejected before any query runs.
+    /// </summary>
     public async Task<PagedResult<StorefrontProductSummaryDto>> ListProductsAsync(
         int? page,
         int? pageSize,
@@ -152,11 +159,16 @@ public sealed class StorefrontService
         string? q,
         string? sortBy,
         bool? inStockOnly,
+        decimal? minPrice = null,
+        decimal? maxPrice = null,
+        bool? onSaleOnly = null,
         CancellationToken cancellationToken = default)
     {
         _ = RequireTenantId();
         var (normalizedPage, normalizedSize) = Paging.Normalize(page, pageSize);
         var normalizedSort = sortBy?.Trim().ToLowerInvariant();
+
+        EnsureValidPriceRange(minPrice, maxPrice);
 
         var query = _db.Products
             .AsNoTracking()
@@ -170,6 +182,23 @@ public sealed class StorefrontService
         if (inStockOnly == true)
         {
             query = query.Where(p => p.Stock > 0);
+        }
+
+        if (minPrice.HasValue)
+        {
+            query = query.Where(p => p.Price >= minPrice.Value);
+        }
+
+        if (maxPrice.HasValue)
+        {
+            query = query.Where(p => p.Price <= maxPrice.Value);
+        }
+
+        // A product is on sale only when it has a compare-at price strictly above its price; the
+        // explicit null guard keeps the predicate honest under nullable comparison semantics.
+        if (onSaleOnly == true)
+        {
+            query = query.Where(p => p.CompareAtPrice != null && p.CompareAtPrice > p.Price);
         }
 
         if (!string.IsNullOrWhiteSpace(q))
@@ -188,9 +217,17 @@ public sealed class StorefrontService
             "newest" => query.OrderByDescending(p => p.CreatedAt).ThenBy(p => p.Name),
             "price_asc" => query.OrderBy(p => p.Price).ThenBy(p => p.Name),
             "price_desc" => query.OrderByDescending(p => p.Price).ThenBy(p => p.Name),
+
+            // Depth of the discount: (CompareAtPrice - Price) DESC. The leading CASE sorts rows
+            // without a compare-at price into a trailing bucket regardless of provider defaults.
+            "discount_desc" => query
+                .OrderBy(p => p.CompareAtPrice == null ? 1 : 0)
+                .ThenByDescending(p => (p.CompareAtPrice ?? 0m) - p.Price)
+                .ThenBy(p => p.Name),
+
             _ => throw new DomainException(
                 "invalid_sort_by",
-                "sortBy must be one of: newest, price_asc, price_desc."),
+                "sortBy must be one of: newest, price_asc, price_desc, discount_desc."),
         };
 
         var total = await query.CountAsync(cancellationToken).ConfigureAwait(false);
@@ -216,6 +253,7 @@ public sealed class StorefrontService
                     p.Name,
                     p.NameEn,
                     p.Price,
+                    p.CompareAtPrice,
                     p.Stock,
                     primary is null ? null : _storage.GetPublicUrl(primary.StoragePath),
                     ProductShortId.Encode(p.Id));
@@ -273,6 +311,7 @@ public sealed class StorefrontService
             product.NameEn,
             product.Description,
             product.Price,
+            product.CompareAtPrice,
             product.Stock,
             images,
             ProductShortId.Encode(product.Id),
@@ -876,6 +915,27 @@ public sealed class StorefrontService
         await _db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
 
         return customer;
+    }
+
+    /// <summary>
+    /// Rejects a negative bound or an inverted range before any query is built, so the API answers
+    /// 400 <c>invalid_price_range</c> instead of silently returning an empty catalogue.
+    /// </summary>
+    private static void EnsureValidPriceRange(decimal? minPrice, decimal? maxPrice)
+    {
+        if (minPrice is < 0 || maxPrice is < 0)
+        {
+            throw new DomainException(
+                "invalid_price_range",
+                "minPrice and maxPrice must not be negative.");
+        }
+
+        if (minPrice.HasValue && maxPrice.HasValue && minPrice.Value > maxPrice.Value)
+        {
+            throw new DomainException(
+                "invalid_price_range",
+                "minPrice must not be greater than maxPrice.");
+        }
     }
 
     private static decimal ComputeShippingCost(ShippingMethod method, decimal subtotalAmount)

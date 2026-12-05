@@ -14,6 +14,7 @@ import {
   Trash2,
   User,
   Users,
+  X,
 } from 'lucide-react';
 import {
   useCallback,
@@ -469,8 +470,25 @@ export function MerchantCustomersPage() {
           }}
           placeholder={t('merchant.customers.searchPlaceholder')}
           aria-label={t('common.search')}
-          className="ps-9"
+          className="ps-9 pe-11 text-start"
         />
+        {/* Wave 9 §3.3 — the page's own clear control is the only one: the base layer
+            hides the WebView's `::-webkit-search-cancel-button`. */}
+        {searchTerm ? (
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon"
+            aria-label={t('orders.searchClear')}
+            onClick={() => {
+              setSearchTerm('');
+              setPage(1);
+            }}
+            className="absolute end-0 top-1/2 -translate-y-1/2 text-muted-foreground"
+          >
+            <X className="size-4" aria-hidden="true" />
+          </Button>
+        ) : null}
       </div>
 
       {tags.length > 0 ? (

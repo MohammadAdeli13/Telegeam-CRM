@@ -1,22 +1,34 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
-import { subscribeTelegramThemeChange, syncTelegramChromeColors } from './telegram';
+import {
+  applyTheme,
+  readTelegramThemeInput,
+  resolveTheme,
+  subscribeThemeChanged,
+} from '@/lib/telegram-theme-engine';
+import { syncTelegramChromeColors } from './telegram';
 import { ThemeContext, type ThemeMode } from './theme-context';
 
 /**
- * L-4 — the manual override survives app close/reopen.
+ * Wave 9 §1.2 — the provider owns the guarded-inheritance lifecycle.
  *
- * `sessionStorage` died with the WebView, so a merchant who picked dark was
- * flipped back to the client's scheme on the next launch. The theme and the
- * manual flag therefore live in `localStorage` (the owner-ratified exception to
- * the "do not change the localStorage write policy" rule — no other key is
- * added or removed) and every access is guarded, because storage can throw in
- * the Telegram WebView (private mode, quota, disabled storage).
+ * Colour is inherited from the client through `telegram-theme-engine` and
+ * applied as inline custom properties; font, type scale, spacing, radius and
+ * shadows never leave `tokens.css`. Automatic mode re-resolves on
+ * `themeChanged`; a manual toggle resolves the same Telegram accent hue against
+ * a neutral surface ramp in the requested mode.
+ *
+ * L-4 persistence is unchanged: the manual override survives app close/reopen
+ * in `localStorage`, guarded because storage can throw in the Telegram WebView
+ * (private mode, quota, disabled storage).
  *
  * Precedence on mount, in one direction only:
  *   1. a valid stored theme *with* the manual flag  → that theme, manual mode;
- *   2. otherwise Telegram's `colorScheme` (the `preferred` prop, else the live
- *      `Telegram.WebApp.colorScheme`)                → that scheme, automatic mode.
+ *   2. otherwise Telegram's `colorScheme`           → that scheme, automatic mode.
  * A `theme_changed` event can never outvote (1): manual mode never subscribes.
+ *
+ * Automatic mode writes NOTHING. The app-wide no-storage invariant (the
+ * storefront e2e asserts `localStorage.length === 0`) depends on it, and an
+ * eager write would also resurrect a scheme the client has since changed.
  */
 const THEME_KEY = 'telegram-crm:theme';
 const MANUAL_KEY = 'telegram-crm:theme-manual';
@@ -89,6 +101,9 @@ export function ThemeProvider({
   const [initial] = useState(() => readInitialTheme(initialTheme));
   const [theme, setThemeState] = useState<ThemeMode>(initial.theme);
   const [manualOverride, setManualOverride] = useState<boolean>(initial.manual);
+  // A themeChanged event can keep the same mode while the palette changes (a new
+  // accent on the same scheme), so a revision counter forces the resolve effect.
+  const [revision, setRevision] = useState(0);
 
   useEffect(() => {
     const root = document.documentElement;
@@ -97,17 +112,20 @@ export function ThemeProvider({
     } else {
       root.classList.remove('dark');
     }
+    // Resolve, apply, then sync: `syncTelegramChromeColors` reads the resolved
+    // `--card`/`--background` that were just written, not the static map.
+    const resolved = resolveTheme(
+      readTelegramThemeInput(),
+      manualOverride ? { mode: theme } : undefined,
+    );
+    applyTheme(resolved, root);
     syncTelegramChromeColors(theme);
-  }, [theme]);
+  }, [theme, manualOverride, revision]);
 
   /**
    * L-4 persistence — written **only** while the choice is the user's own.
-   *
-   * An automatic-mode mount must leave `localStorage` untouched: the app has an
-   * existing no-storage-policy invariant (the storefront e2e asserts
-   * `localStorage.length === 0`), and an eager write would also resurrect a
-   * scheme the client has changed since. Clearing on automatic mode keeps the
-   * pair atomic, so a stored theme can never outlive its flag.
+   * Clearing the pair in automatic mode keeps it atomic, so a stored theme can
+   * never outlive its flag.
    */
   useEffect(() => {
     if (manualOverride) {
@@ -123,8 +141,9 @@ export function ThemeProvider({
     if (manualOverride) {
       return;
     }
-    return subscribeTelegramThemeChange((scheme) => {
-      setThemeState(scheme);
+    return subscribeThemeChanged((input) => {
+      setThemeState(resolveTheme(input).mode);
+      setRevision((current) => current + 1);
     });
   }, [manualOverride]);
 
