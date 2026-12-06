@@ -1,3 +1,4 @@
+using System.Data.Common;
 using Microsoft.EntityFrameworkCore;
 using TelegramCrm.Application.Abstractions;
 using TelegramCrm.Application.Common;
@@ -14,6 +15,9 @@ namespace TelegramCrm.Application.Merchants;
 /// </summary>
 public sealed class MerchantService
 {
+    /// <summary>How many shops a single Telegram account may own (not merely belong to).</summary>
+    internal const int MaxShopsPerUser = 10;
+
     private readonly IAppDbContext _db;
     private readonly IClock _clock;
     private readonly IFileStorageService _storage;
@@ -37,6 +41,23 @@ public sealed class MerchantService
         CancellationToken cancellationToken = default)
     {
         var slug = request.Slug.Trim().ToLowerInvariant();
+
+        // Ownership, not membership: a staff member of ten shops may still open their own.
+        // TenantMember is tenant-owned, so the global filter is bypassed explicitly — otherwise this
+        // would count only the active tenant (and nothing at all for a tenant-less caller).
+        var ownedShops = await _db.TenantMembers
+            .IgnoreQueryFilters()
+            .CountAsync(
+                m => m.UserId == userId && m.Role == MemberRole.MerchantOwner,
+                cancellationToken)
+            .ConfigureAwait(false);
+
+        if (ownedShops >= MaxShopsPerUser)
+        {
+            throw new DomainException(
+                "shop_limit_reached",
+                $"A Telegram account may own at most {MaxShopsPerUser} shops.");
+        }
 
         var slugTaken = await _db.Tenants
             .IgnoreQueryFilters()
@@ -71,7 +92,16 @@ public sealed class MerchantService
             UpdatedAt = now,
         });
 
-        await _db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            await _db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+        }
+        catch (DbUpdateException ex) when (IsTenantsSlugRace(ex))
+        {
+            // The pre-check above is not atomic: a concurrent create can insert this slug between the
+            // probe and the insert, and the global unique index makes this one the loser.
+            throw new DomainException("slug_taken", $"The slug '{slug}' is already in use.", ex);
+        }
 
         return new MerchantDto(
             tenant.Id,
@@ -120,4 +150,14 @@ public sealed class MerchantService
 
     private string? ToPublicUrl(string? storagePath) =>
         string.IsNullOrWhiteSpace(storagePath) ? null : _storage.GetPublicUrl(storagePath);
+
+    /// <summary>
+    /// True only for the slug race: PostgreSQL <c>unique_violation</c> (SQLSTATE 23505) raised while an
+    /// inserted <see cref="Tenant"/> is pending. The check constraint on the same column reports
+    /// <c>check_violation</c> (23514) and every other <see cref="DbUpdateException"/> must keep
+    /// surfacing as an unhandled error rather than being relabelled as a duplicate slug.
+    /// </summary>
+    private static bool IsTenantsSlugRace(DbUpdateException exception) =>
+        exception.InnerException is DbException { SqlState: "23505" }
+        && exception.Entries.Any(e => e.State == EntityState.Added && e.Entity is Tenant);
 }

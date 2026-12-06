@@ -9,8 +9,10 @@ namespace TelegramCrm.Infrastructure.Persistence;
 /// <summary>
 /// Rejects any write that would break tenant isolation (contract v1.2 §6.3):
 /// <list type="bullet">
-/// <item>an insert of a tenant-owned row without a resolvable tenant throws;</item>
-/// <item>an insert whose <c>TenantId</c> differs from the resolved tenant throws;</item>
+/// <item>an insert of a tenant-owned row without a resolvable tenant throws, unless the row belongs
+/// to a tenant created in this same unit of work (onboarding bootstrap);</item>
+/// <item>an insert whose <c>TenantId</c> differs from the resolved tenant throws, unless the row
+/// belongs to a tenant created in this same unit of work (e.g. a second shop);</item>
 /// <item>an update that attempts to change <c>TenantId</c> throws.</item>
 /// </list>
 /// There is therefore no code path that writes a tenant-scoped row into the wrong tenant.
@@ -50,9 +52,11 @@ public sealed class TenantGuardInterceptor : SaveChangesInterceptor
 
         var resolved = _tenantContext.TenantId;
 
-        // Onboarding bootstrap: when a brand-new Tenant is inserted in this same unit of
-        // work, its first membership rows are legitimate even though the caller has no
-        // active tenant yet. Only tenants created in THIS SaveChanges are accepted.
+        // Onboarding bootstrap: a brand-new Tenant inserted in this same unit of work is legitimate
+        // for its membership rows regardless of an already-resolved tenant — a first shop (no active
+        // tenant yet) and a second shop (the token still carries the first shop's tenant) both land
+        // here. Tenant.Id is generated server-side, never client-supplied, and only tenants created in
+        // THIS SaveChanges are accepted, so the escape hatch cannot be used to reach a foreign tenant.
         var bootstrappedTenants = context.ChangeTracker
             .Entries<Tenant>()
             .Where(e => e.State == EntityState.Added)
@@ -64,14 +68,14 @@ public sealed class TenantGuardInterceptor : SaveChangesInterceptor
             switch (entry.State)
             {
                 case EntityState.Added:
+                    if (entry.Entity.TenantId != Guid.Empty &&
+                        bootstrappedTenants.Contains(entry.Entity.TenantId))
+                    {
+                        break;
+                    }
+
                     if (!resolved.HasValue || resolved.Value == Guid.Empty)
                     {
-                        if (entry.Entity.TenantId != Guid.Empty &&
-                            bootstrappedTenants.Contains(entry.Entity.TenantId))
-                        {
-                            break;
-                        }
-
                         throw new TenantIsolationException(
                             $"Cannot insert {entry.Entity.GetType().Name} without a resolved tenant.");
                     }

@@ -44,6 +44,11 @@ const t = (key: string) => i18n.t(key);
 const ALLOWED: Array<[string, string, string]> = [
   ['slug_taken', 'That address is already in use.', 'این نشانی قبلاً استفاده شده است.'],
   [
+    'shop_limit_reached',
+    'Each Telegram account can create up to 10 shops.',
+    'هر حساب تلگرام حداکثر می‌تواند ۱۰ فروشگاه بسازد.',
+  ],
+  [
     'concurrency_conflict',
     'This item was changed by another session. The list was refreshed.',
     'این مورد هم‌زمان توسط کاربر دیگری تغییر کرد؛ فهرست به‌روزرسانی شد.',
