@@ -42,6 +42,16 @@ interface TelegramCustomMethodPayload {
 type TelegramEventCallback = (payload?: unknown) => void;
 
 /**
+ * Bot API 8.0 `WebApp.downloadFile` params. The real client takes ONE object —
+ * `downloadFile({ url, file_name }, callback)` — never positional arguments, so
+ * the declaration and the call site must both use this shape.
+ */
+interface TelegramDownloadFileParams {
+  url: string;
+  file_name: string;
+}
+
+/**
  * W5-3 — the raw WebView bridge (`window.Telegram.WebView`) that sits next to
  * `WebApp`. Stage 2 of `requestContact` posts a custom method through it; the
  * script's own handler silently ignores unknown `req_id`s, so this is safe.
@@ -89,10 +99,15 @@ interface TelegramWebAppBridge {
   openLink?: (url: string) => void;
   /**
    * Bot API 8.0 — saves a remote file through the client's own downloader.
-   * The third argument receives whether the client accepted the URL; a refusal
+   *
+   * The single argument is the documented params object (`{ url, file_name }`);
+   * the callback receives whether the client accepted the URL, and a refusal
    * (`accepted === false`) is the caller's cue to fall back synchronously.
    */
-  downloadFile?: (url: string, fileName: string, callback?: (accepted: boolean) => void) => void;
+  downloadFile?: (
+    params: TelegramDownloadFileParams,
+    callback?: (accepted: boolean) => void,
+  ) => void;
   requestContact?: (
     callback: (shared: boolean, payload?: TelegramContactRequestedEvent) => void,
   ) => void;
@@ -496,8 +511,11 @@ export function openTelegramLink(url: string): void {
  *
  * Guarded in the Mini App context, on the method and on the client version — a
  * plain browser tab defines `downloadFile` too, where the call is a silent
- * no-op. The optional `onResult` receives the client's verdict so the caller can
- * fall back and surface feedback when the URL is refused. Returns whether the
+ * no-op. The call uses the documented object form
+ * (`downloadFile({ url, file_name }, callback)`): the real client ignores
+ * positional arguments, so the old three-positional call could never save
+ * anything. The optional `onResult` receives the client's verdict so the caller
+ * can fall back and surface feedback when the URL is refused. Returns whether the
  * bridge call was issued at all; a `false` return means the caller must take the
  * fallback path synchronously, inside the same user gesture.
  */
@@ -524,7 +542,7 @@ export function downloadFileViaBridge(
     return false;
   }
   try {
-    downloadFile(url, fileName, (accepted) => {
+    downloadFile({ url, file_name: fileName }, (accepted) => {
       onResult?.(accepted !== false);
     });
     return true;

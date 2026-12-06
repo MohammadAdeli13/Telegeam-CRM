@@ -25,6 +25,9 @@ const baseProduct: ProductCardV2Props['product'] = {
 const ADD_LABEL = 'افزودن به سبد';
 const INCREASE_LABEL = 'افزایش تعداد';
 const DECREASE_LABEL = 'کاهش تعداد';
+const REMOVE_LABEL = 'حذف از سبد';
+const OUT_OF_STOCK_LABEL = 'ناموجود';
+const LOW_STOCK_LABEL = 'موجودی محدود';
 
 function renderCard(overrides: Partial<ProductCardV2Props> = {}) {
   const props: ProductCardV2Props = {
@@ -101,7 +104,7 @@ describe('ProductCardV2', () => {
     expect(screen.getByText(formatMoney(baseProduct.price, 'IRT', 'fa'))).toBeInTheDocument();
   });
 
-  it('fires onAdd then onDecrement down to zero', async () => {
+  it('fires onAdd then removes down to zero through the qty-1 trash control', async () => {
     const user = userEvent.setup();
     const calls: string[] = [];
 
@@ -128,18 +131,38 @@ describe('ProductCardV2', () => {
       </MemoryRouter>,
     );
 
+    // B-1 — at qty 1 the end control is Remove (trash), not a bare `−`.
+    await user.click(
+      screen.getByRole('button', { name: `${REMOVE_LABEL} ${baseProduct.name}` }),
+    );
+    expect(calls).toEqual(['add', 'decrement']);
+  });
+
+  it('decrements a qty >= 2 line through the plain minus control', async () => {
+    const user = userEvent.setup();
+    const onDecrement = vi.fn();
+
+    renderCard({ quantityInCart: 2, product: { ...baseProduct, stock: 9 }, onDecrement });
+
     await user.click(
       screen.getByRole('button', { name: `${DECREASE_LABEL} ${baseProduct.name}` }),
     );
-    expect(calls).toEqual(['add', 'decrement']);
+
+    expect(onDecrement).toHaveBeenCalledTimes(1);
   });
 
   it('keeps the price visible but disables adding when out of stock', () => {
     renderCard({ product: { ...baseProduct, stock: 0 } });
 
-    const addButton = screen.getByRole('button', { name: `${ADD_LABEL} ${baseProduct.name}` });
-    expect(addButton).toBeDisabled();
-    expect(screen.getByText('ناموجود')).toBeInTheDocument();
+    const badge = screen.getByTestId('product-stock-badge');
+    expect(badge).toHaveTextContent(OUT_OF_STOCK_LABEL);
+    expect(badge).toHaveClass('pointer-events-none');
+
+    const soldOutButton = screen.getByRole('button', {
+      name: `${OUT_OF_STOCK_LABEL} ${baseProduct.name}`,
+    });
+    expect(soldOutButton).toBeDisabled();
+    expect(soldOutButton).toHaveTextContent(OUT_OF_STOCK_LABEL);
     expect(screen.getByText(formatMoney(baseProduct.price, 'IRT', 'fa'))).toBeInTheDocument();
   });
 });
@@ -337,8 +360,11 @@ describe('ProductCardV2 layering contract', () => {
     const soldOut = renderLayeringCard({ product: { ...imageProduct, stock: 0 } });
     expect(effectivePointerEvents(soldOut.link)).toBe('auto');
 
-    const addButton = screen.getByRole('button', { name: `${ADD_LABEL} ${imageProduct.name}` });
-    expect(addButton).toBeDisabled();
+    // B-1 — the label now names what the button says («ناموجود»); it stays disabled.
+    const soldOutButton = screen.getByRole('button', {
+      name: `${OUT_OF_STOCK_LABEL} ${imageProduct.name}`,
+    });
+    expect(soldOutButton).toBeDisabled();
   });
 
   it('quick-add and the stepper fire their handlers without navigating', async () => {
@@ -389,5 +415,116 @@ describe('ProductCardV2 layering contract', () => {
     );
     expect(onIncrement).toHaveBeenCalledTimes(1);
     expect(screen.getByTestId('location-probe')).toHaveTextContent('/s/demo-shop');
+  });
+});
+
+/**
+ * Wave 10 B-1 (Stitch screen 1) — the exception-only stock chip and the
+ * full-width action slot.
+ *
+ * A normal product carries no availability pill; only `stock === 0`
+ * («ناموجود», destructive) and `stock <= 5` (warning: «فقط N عدد» when the shop
+ * opted into counts, else «موجودی محدود») paint one. Every control fills the slot
+ * width so the price and the row height never move as the card morphs.
+ */
+describe('ProductCardV2 Wave 10 B-1 — stock chip and full-width action slot', () => {
+  beforeEach(() => {
+    setAppLanguage('fa');
+  });
+
+  it('paints no availability chip for a normal product', () => {
+    renderCard({ product: { ...baseProduct, stock: 12 } });
+
+    expect(screen.queryByTestId('product-stock-badge')).toBeNull();
+    expect(screen.queryByText(LOW_STOCK_LABEL)).toBeNull();
+    expect(screen.queryByText(OUT_OF_STOCK_LABEL)).toBeNull();
+  });
+
+  it('paints the low-stock chip without digits when the shop has not opted into counts', () => {
+    renderCard({ product: { ...baseProduct, stock: 3 }, showStockCount: false });
+
+    const badge = screen.getByTestId('product-stock-badge');
+    expect(badge).toHaveTextContent(LOW_STOCK_LABEL);
+    expect(badge.textContent).not.toMatch(/[0-9۰-۹]/);
+  });
+
+  it('paints the exact remaining count when the shop opted in', () => {
+    renderCard({ product: { ...baseProduct, stock: 3 }, showStockCount: true });
+
+    const badge = screen.getByTestId('product-stock-badge');
+    expect(badge).toHaveTextContent('فقط ۳ عدد');
+    expect(badge.textContent).toMatch(/[۰-۹]/);
+  });
+
+  it('keeps the stock chip out of hit-testing', () => {
+    renderCard({ product: { ...baseProduct, stock: 2 } });
+
+    expect(screen.getByTestId('product-stock-badge')).toHaveClass('pointer-events-none');
+  });
+
+  it('fills the action slot with the add button, then with the stepper', () => {
+    const { rerender } = renderCard({ product: { ...baseProduct, stock: 9 } });
+
+    const addButton = screen.getByRole('button', { name: `${ADD_LABEL} ${baseProduct.name}` });
+    expect(addButton.className).toContain('w-full');
+    expect(addButton.parentElement?.className).toContain('h-11');
+
+    rerender(
+      <MemoryRouter>
+        <ProductCardV2
+          product={{ ...baseProduct, stock: 9 }}
+          productHref="/s/demo-shop/products/p-1"
+          language="fa"
+          quantityInCart={1}
+          showStockCount={false}
+          onAdd={vi.fn()}
+          onIncrement={vi.fn()}
+          onDecrement={vi.fn()}
+        />
+      </MemoryRouter>,
+    );
+
+    const stepper = screen
+      .getByRole('button', { name: `${INCREASE_LABEL} ${baseProduct.name}` })
+      .parentElement as HTMLElement;
+    expect(stepper.className).toContain('w-full');
+    expect(stepper.className).toContain('h-11');
+  });
+
+  it('shows [+][1][trash] at qty 1 and [+][N][-] at qty 2, never both', () => {
+    const { rerender } = renderCard({ product: { ...baseProduct, stock: 9 }, quantityInCart: 1 });
+
+    // qty 1: plus at the start, remove (trash) at the end, no plain minus.
+    expect(
+      screen.getByRole('button', { name: `${INCREASE_LABEL} ${baseProduct.name}` }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole('button', { name: `${REMOVE_LABEL} ${baseProduct.name}` }),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole('button', { name: `${DECREASE_LABEL} ${baseProduct.name}` }),
+    ).toBeNull();
+
+    rerender(
+      <MemoryRouter>
+        <ProductCardV2
+          product={{ ...baseProduct, stock: 9 }}
+          productHref="/s/demo-shop/products/p-1"
+          language="fa"
+          quantityInCart={2}
+          showStockCount={false}
+          onAdd={vi.fn()}
+          onIncrement={vi.fn()}
+          onDecrement={vi.fn()}
+        />
+      </MemoryRouter>,
+    );
+
+    expect(
+      screen.getByRole('button', { name: `${DECREASE_LABEL} ${baseProduct.name}` }),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole('button', { name: `${REMOVE_LABEL} ${baseProduct.name}` }),
+    ).toBeNull();
   });
 });

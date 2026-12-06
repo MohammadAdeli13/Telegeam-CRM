@@ -1,0 +1,220 @@
+{
+  "name": "storefront-catalog-sort-open",
+  "session": null,
+  "api": [
+    {
+      "method": "POST",
+      "path": "/api/v1/auth/telegram",
+      "status": 200,
+      "json": {
+        "accessToken": "audit-token-storefront",
+        "expiresAt": "2027-01-01T00:00:00.000Z",
+        "user": {
+          "id": "11111111-1111-4111-8111-111111111111",
+          "telegramUserId": 100000001,
+          "firstName": "Noor",
+          "lastName": "Shopper",
+          "username": "audit_bot",
+          "languageCode": "fa"
+        },
+        "tenants": [],
+        "activeTenant": null
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/storefront/noor-gallery",
+      "status": 200,
+      "json": {
+        "id": "22222222-2222-4222-8222-222222222222",
+        "slug": "noor-gallery",
+        "name": "گالری نور",
+        "defaultLanguage": "fa",
+        "currency": "IRR",
+        "logoUrl": null,
+        "defaultProductImageUrl": null,
+        "requireOrderApproval": false,
+        "enableCardToCard": true,
+        "enablePayOnDelivery": true,
+        "cardNumber": null,
+        "cardHolderName": null,
+        "bankName": null,
+        "paymentExpiryMinutes": 60,
+        "miniAppUrl": "https://t.me/Tlgrm_CRM_bot/noor-gallery"
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/storefront/noor-gallery/categories",
+      "status": 200,
+      "json": [
+        {
+          "id": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa1",
+          "name": "قهوه",
+          "nameEn": "Coffee",
+          "slug": "coffee",
+          "sortOrder": 0
+        },
+        {
+          "id": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa2",
+          "name": "چای",
+          "nameEn": "Tea",
+          "slug": "tea",
+          "sortOrder": 1
+        },
+        {
+          "id": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa3",
+          "name": "شیرینی",
+          "nameEn": "Pastries",
+          "slug": "pastries",
+          "sortOrder": 2
+        },
+        {
+          "id": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa4",
+          "name": "هدیه",
+          "nameEn": "Gifts",
+          "slug": "gifts",
+          "sortOrder": 3
+        }
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/storefront/noor-gallery/products",
+      "status": 200,
+      "json": {
+        "items": [
+          {
+            "id": "33333333-3333-4333-8333-333333333333",
+            "categoryId": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa1",
+            "name": "قهوه اسپرسو نور",
+            "nameEn": "Noor Espresso",
+            "price": 1850000,
+            "stock": 12,
+            "primaryImageUrl": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a8XQAAAAASUVORK5CYII=",
+            "shortId": "noor-esp",
+            "compareAtPrice": 2312500
+          },
+          {
+            "id": "55555555-5555-4555-8555-555555555551",
+            "categoryId": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa1",
+            "name": "قهوه ترک",
+            "nameEn": "Turkish Coffee",
+            "price": 980000,
+            "stock": 8,
+            "primaryImageUrl": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a8XQAAAAASUVORK5CYII=",
+            "shortId": "noor-trk",
+            "compareAtPrice": 1225000
+          },
+          {
+            "id": "55555555-5555-4555-8555-555555555552",
+            "categoryId": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa2",
+            "name": "چای سیاه ممتاز",
+            "nameEn": "Premium Black Tea",
+            "price": 2450000,
+            "stock": 20,
+            "primaryImageUrl": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a8XQAAAAASUVORK5CYII=",
+            "shortId": "noor-blk"
+          },
+          {
+            "id": "55555555-5555-4555-8555-555555555553",
+            "categoryId": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa2",
+            "name": "چای سبز",
+            "nameEn": "Green Tea",
+            "price": 1200000,
+            "stock": 15,
+            "primaryImageUrl": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a8XQAAAAASUVORK5CYII=",
+            "shortId": "noor-grn"
+          },
+          {
+            "id": "55555555-5555-4555-8555-555555555554",
+            "categoryId": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa3",
+            "name": "شیرینی زعفرانی",
+            "nameEn": "Saffron Pastry",
+            "price": 3200000,
+            "stock": 6,
+            "primaryImageUrl": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a8XQAAAAASUVORK5CYII=",
+            "shortId": "noor-saf"
+          },
+          {
+            "id": "55555555-5555-4555-8555-555555555555",
+            "categoryId": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa3",
+            "name": "کیک شکلاتی",
+            "nameEn": "Chocolate Cake",
+            "price": 750000,
+            "stock": 11,
+            "primaryImageUrl": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a8XQAAAAASUVORK5CYII=",
+            "shortId": "noor-chc"
+          },
+          {
+            "id": "55555555-5555-4555-8555-555555555556",
+            "categoryId": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa4",
+            "name": "جعبه هدیه نور",
+            "nameEn": "Noor Gift Box",
+            "price": 1450000,
+            "stock": 4,
+            "primaryImageUrl": null,
+            "shortId": "noor-gft"
+          },
+          {
+            "id": "55555555-5555-4555-8555-555555555557",
+            "categoryId": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa1",
+            "name": "قهوه دمی",
+            "nameEn": "Brewed Coffee",
+            "price": 2600000,
+            "stock": 0,
+            "primaryImageUrl": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a8XQAAAAASUVORK5CYII=",
+            "shortId": "noor-brw"
+          }
+        ],
+        "total": 8,
+        "page": 1,
+        "pageSize": 8
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/storefront/noor-gallery/products/33333333-3333-4333-8333-333333333333",
+      "status": 200,
+      "json": {
+        "id": "33333333-3333-4333-8333-333333333333",
+        "categoryId": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa1",
+        "name": "قهوه اسپرسو نور",
+        "nameEn": "Noor Espresso",
+        "description": "ترکیب عربیکا و روبوستا با رُست متوسط؛ مناسب اسپرسو و موکاپات.",
+        "price": 1850000,
+        "stock": 12,
+        "images": [
+          {
+            "id": "66666666-6666-4666-8666-666666666661",
+            "url": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a8XQAAAAASUVORK5CYII=",
+            "altText": null,
+            "sortOrder": 0,
+            "isPrimary": true
+          }
+        ],
+        "shortId": "noor-esp",
+        "miniAppProductUrl": null
+      }
+    }
+  ],
+  "expect": {
+    "selector": "[role=\"menu\"] [role=\"menuitemradio\"]",
+    "min": 2,
+    "url": null,
+    "forbid": [
+      "[role=alert]",
+      "[aria-busy=true]"
+    ]
+  },
+  "interact": [
+    {
+      "role": "button",
+      "name": {
+        "fa": "مرتب‌سازی",
+        "en": "Sort"
+      },
+      "waitFor": "[role=\"menu\"]"
+    }
+  ]
+}

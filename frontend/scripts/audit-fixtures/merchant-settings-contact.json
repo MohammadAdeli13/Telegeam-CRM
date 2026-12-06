@@ -39,6 +39,13 @@
   "api": [
     {
       "method": "GET",
+      "path": "/api/v1/merchant/orders",
+      "query": { "page": 1, "pageSize": 1, "status": "Pending" },
+      "status": 200,
+      "json": { "items": [], "total": 2, "page": 1, "pageSize": 1 }
+    },
+    {
+      "method": "GET",
       "path": "/api/v1/merchant/shop",
       "status": 200,
       "json": {

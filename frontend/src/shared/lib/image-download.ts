@@ -16,8 +16,10 @@ import { downloadFileViaBridge, isInsideTelegram } from './telegram';
  * visible toast/banner instead of failing silently.
  *
  * Both the URL and the file name are computed here so the call sites cannot
- * drift: the URL is always absolute and the name is derived from the product
- * title plus the image position.
+ * drift: the URL is always absolute and carries `download=1` (the server answers
+ * that with `Content-Disposition: attachment`, so the save happens instead of an
+ * in-viewer open), and the name is derived from the product title plus the image
+ * position.
  */
 
 /**
@@ -71,6 +73,38 @@ export function absoluteImageUrl(src: string): string {
 const PATH_SEPARATOR = /[\\/:*?"<>|]/;
 
 /**
+ * The URL the downloader and every fallback must receive (Wave 10 A-5).
+ *
+ * The server answers `?download=1` with `Content-Disposition: attachment` and a
+ * real image `Content-Type`, so the client's downloader, the system downloader
+ * and a plain `<a download>` all save a file instead of opening a viewer tab.
+ * The flag is merged into the parsed URL — `searchParams.set()` replaces an
+ * existing `download` value and never appends a second `?` — so a URL that
+ * already carries `?v=2` keeps its query and gains exactly one `download=1`.
+ *
+ * `data:` and `blob:` URLs have no server behind them: appending a query to a
+ * data URI corrupts the base64 payload and a query changes the identity of a
+ * blob URL, so those pass through untouched. An unsafe scheme still resolves to
+ * an empty string (via `absoluteImageUrl`) and is never returned.
+ */
+export function downloadImageUrl(src: string): string {
+  const absolute = absoluteImageUrl(src);
+  if (!absolute) {
+    return '';
+  }
+  if (!/^https?:\/\//i.test(absolute)) {
+    return absolute;
+  }
+  try {
+    const parsed = new URL(absolute);
+    parsed.searchParams.set('download', '1');
+    return parsed.toString();
+  } catch {
+    return absolute;
+  }
+}
+
+/**
  * File name for the download: product title (path separators and control
  * characters stripped) plus the 1-based image position, keeping the source
  * extension so the saved file opens in the user's gallery.
@@ -98,7 +132,13 @@ export function imageDownloadName(title: string, src: string, index: number): st
   return `${cleaned || 'image'}-${index + 1}${suffix}`;
 }
 
-/** Bridge (gated) → `openLink` fallback → `<a download>` for a plain browser. */
+/**
+ * Bridge (gated) → `openLink` fallback → `<a download>` for a plain browser.
+ *
+ * Every sink receives `downloadImageUrl(src)` — the `?download=1` URL — so the
+ * server's `Content-Disposition: attachment` decides the save, whatever path the
+ * device ends up taking.
+ */
 export function downloadImage(
   src: string,
   fileName: string,
@@ -114,7 +154,7 @@ export function downloadImage(
   };
 
   // An unsafe or unparsable URL never reaches a click sink (W8 security review).
-  const url = absoluteImageUrl(src);
+  const url = downloadImageUrl(src);
   if (!url) {
     return notify('blocked');
   }

@@ -1143,6 +1143,85 @@ async function checkGalleryGeometry(page) {
   };
 }
 
+/**
+ * Wave 10 A-3 — the sort popover must never leave the viewport.
+ *
+ * `absolute end-0` anchored the menu to the wrapper's *end* edge, which in RTL is
+ * the physical left edge of a control that already sits at the far right of the
+ * toolbar — so the popover painted off the right side of the screen. The fix is
+ * one logical anchor (`start-0`), and this gate measures the result instead of
+ * trusting it: a rect that starts before 0 or ends past `innerWidth` /
+ * `innerHeight` (both axes, 1 px tolerance for sub-pixel rounding) fails the
+ * mode. A route with no open menu — every mode that does not open it — passes
+ * with `present: false`, exactly like the gallery gate.
+ */
+async function checkSortMenuContainment(page) {
+  const measured = await page.evaluate(() => {
+    const menu = document.querySelector('[role="menu"]');
+    if (!menu) return null;
+    const style = window.getComputedStyle(menu);
+    const rect = menu.getBoundingClientRect();
+    // A rendered-but-hidden popover would measure 0x0 at the origin and slip through
+    // the viewport test, so a non-positive box or a hidden/`display:none` menu counts
+    // as "not open" rather than "inside".
+    if (
+      style.display === 'none' ||
+      style.visibility === 'hidden' ||
+      rect.width < 1 ||
+      rect.height < 1
+    ) {
+      return { hidden: true, display: style.display, visibility: style.visibility, width: rect.width, height: rect.height };
+    }
+    return {
+      left: rect.left,
+      right: rect.right,
+      top: rect.top,
+      bottom: rect.bottom,
+      width: rect.width,
+      height: rect.height,
+      viewportWidth: window.innerWidth,
+      viewportHeight: window.innerHeight,
+    };
+  });
+
+  if (!measured) {
+    return { present: false, pass: true, detail: 'no open menu', measurements: null };
+  }
+
+  if (measured.hidden) {
+    return {
+      present: false,
+      pass: true,
+      detail: `menu is rendered but hidden (${measured.display}/${measured.visibility}, ${measured.width}x${measured.height})`,
+      measurements: measured,
+    };
+  }
+
+  const TOLERANCE = 1;
+  const round = (value) => Math.round(value * 10) / 10;
+  const rectText = `rect ${round(measured.left)},${round(measured.top)} → ${round(measured.right)},${round(measured.bottom)} (${round(measured.width)}x${round(measured.height)}) in ${measured.viewportWidth}x${measured.viewportHeight}`;
+  const problems = [];
+  if (measured.left < -TOLERANCE) {
+    problems.push(`left ${round(measured.left)}px is outside the viewport`);
+  }
+  if (measured.right > measured.viewportWidth + TOLERANCE) {
+    problems.push(`right ${round(measured.right)}px exceeds the ${measured.viewportWidth}px viewport`);
+  }
+  if (measured.top < -TOLERANCE) {
+    problems.push(`top ${round(measured.top)}px is outside the viewport`);
+  }
+  if (measured.bottom > measured.viewportHeight + TOLERANCE) {
+    problems.push(`bottom ${round(measured.bottom)}px exceeds the ${measured.viewportHeight}px viewport`);
+  }
+
+  return {
+    present: true,
+    pass: problems.length === 0,
+    detail: problems.length === 0 ? rectText : `${rectText} — ${problems.join('; ')}`,
+    measurements: measured,
+  };
+}
+
 async function checkProbe(page, selector) {
   const measured = await page.evaluate((probeSelector) => {
     const nodes = [...document.querySelectorAll(probeSelector)];
@@ -1435,6 +1514,11 @@ async function auditMode(browser, options, mode) {
       failures.push({ check: 'gallery-geometry', selector: '[data-testid="product-gallery-track"]', detail: gallery.detail });
     }
 
+    const sortMenu = await checkSortMenuContainment(page);
+    if (!sortMenu.pass) {
+      failures.push({ check: 'sort-menu-containment', selector: '[role="menu"]', detail: sortMenu.detail });
+    }
+
     let themeCheck = null;
     if (options.tgTheme) {
       themeCheck = await checkTelegramTheme(page, options.tgTheme);
@@ -1457,13 +1541,28 @@ async function auditMode(browser, options, mode) {
     await page.screenshot({ path: path.join(options.outDir, `${mode.name}.png`), fullPage: true });
 
     const checksPass = CHECK_NAMES.every((name) => checks[name]?.pass === true);
+    // The route gates are recorded in `failures` AND fold into `pass`: a gate that
+    // only writes a log line is not a gate (Wave 10 A-3).
+    const routeGatesPass = gallery.pass && sortMenu.pass;
     const pass =
       checksPass &&
+      routeGatesPass &&
       precondition.pass &&
       unmatchedApi.length === 0 &&
       (themeCheck?.pass ?? true) &&
       probes.every((probe) => probe.pass);
-    return { pass, checks, failures, precondition, unmatchedApi, readiness, themeCheck, gallery, probes };
+    return {
+      pass,
+      checks,
+      failures,
+      precondition,
+      unmatchedApi,
+      readiness,
+      themeCheck,
+      gallery,
+      sortMenu,
+      probes,
+    };
   } finally {
     await context.close();
   }
@@ -1546,6 +1645,8 @@ async function main() {
       modes[mode.name] = result;
       const failedChecks = [
         ...CHECK_NAMES.filter((name) => result.checks[name]?.pass !== true),
+        ...(result.gallery?.pass === false ? ['gallery-geometry'] : []),
+        ...(result.sortMenu?.pass === false ? ['sort-menu-containment'] : []),
         ...(result.precondition?.pass === false ? ['precondition'] : []),
         ...(result.unmatchedApi.length > 0 ? ['api-fixtures'] : []),
         ...(result.themeCheck && !result.themeCheck.pass ? ['theme-tokens'] : []),

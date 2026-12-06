@@ -1,4 +1,4 @@
-import { Minus, Package, Plus } from 'lucide-react';
+import { Minus, Package, Plus, Trash2 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router';
 import { cn } from '@/shared/lib/cn';
@@ -6,7 +6,6 @@ import { formatMoney, formatNumber, toNumber } from '@/shared/lib/format';
 import { triggerHaptic } from '@/shared/lib/telegram';
 import { Badge } from '@/shared/ui/badge';
 import { Button } from '@/shared/ui/button';
-import { AvailabilityBadge } from '@/shared/ui/status-badge';
 
 /**
  * Storefront product card — DESIGN_SPEC §6.8 (Saleor minimalism), the visual
@@ -14,11 +13,17 @@ import { AvailabilityBadge } from '@/shared/ui/status-badge';
  *
  * Structure, top → bottom: media tile (`aspect-square` on the neutral `bg-muted`
  * mat, image `object-cover` so storefront artwork runs edge to edge — DESIGN_SPEC
- * §6.8 wave-2 amendment) with the stock badge → info footer (`p-3`, 2-line title,
- * price, action slot).
+ * §6.8 wave-2 amendment) with an optional corner stock chip → info footer
+ * (`p-3`, 2-line title, price, full-width action slot).
+ *
+ * Wave 10 B-1 — the corner chip is *exception-only*: a normal product carries no
+ * «موجود» pill at all (the green state was noise on every card). Only an
+ * out-of-stock product (`destructive`) or a low-stock one (`warning`, `stock <= 5`,
+ * with `storefront.onlyNLeft` when the shop opted into exact counts and
+ * `storefront.limitedStock` otherwise) paints one.
  *
  * Layering inside the card (`isolate` scopes the whole scale, DESIGN_SPEC §5):
- *  1. media + `<img>` + stock badge are `pointer-events-none`, so the tile can
+ *  1. media + `<img>` + stock chip are `pointer-events-none`, so the tile can
  *     never swallow the tap regardless of paint order;
  *  2. the stretched `<Link className="absolute inset-0 z-10">` is the single hit
  *     target for "open product", and it sits above the media. It is
@@ -28,8 +33,9 @@ import { AvailabilityBadge } from '@/shared/ui/status-badge';
  *  3. the action slot is `relative z-20`, so quick-add / the quantity stepper win
  *     over the link and never navigate.
  *
- * The action slot has a fixed `h-11`, so morphing the quick-add button into the
- * `- / qty / +` stepper never shifts the price or the grid row.
+ * The action slot has a fixed `h-11` and every control fills its width, so
+ * morphing quick-add (`+ افزودن به سبد`) into the `+ / qty / −|trash` stepper —
+ * or into the disabled «ناموجود» button — never shifts the price or the grid row.
  *
  * Price stays `text-foreground`: brand blue is reserved for Tier-1 moments
  * (DESIGN_SPEC §1) and the price is not one of them.
@@ -39,6 +45,13 @@ import { AvailabilityBadge } from '@/shared/ui/status-badge';
  * money runs are `<bdi>`-isolated (no `dir="ltr"` on a money string: the fa unit
  * is appended after the digits and must keep that logical order inside RTL).
  */
+/**
+ * Wave 10 B-1 — stock at or below this paints the low-stock corner chip.
+ * Above it the card carries no availability pill at all.
+ */
+const LOW_STOCK_THRESHOLD = 5;
+
+/** Card contract — unchanged from Wave 9; only the action slot's width moved. */
 export interface ProductCardV2Props {
   product: {
     id: string;
@@ -96,8 +109,14 @@ export function ProductCardV2({
   const availabilityLabel = outOfStock
     ? t('storefront.outOfStock')
     : showStockCount
-      ? t('storefront.inStock', { count: formatNumber(stock, language) })
-      : t('storefront.inStockOnly');
+      ? t('storefront.onlyNLeft', { count: formatNumber(stock, language) })
+      : t('storefront.limitedStock');
+  /**
+   * Wave 10 B-1 — the chip is exception-only. A normal product renders none, so a
+   * grid no longer carries a green «موجود» on every tile; low stock is `<= 5`.
+   */
+  const lowStock = !outOfStock && stock <= LOW_STOCK_THRESHOLD;
+  const showStockChip = outOfStock || lowStock;
 
   const handleAdd = () => {
     triggerHaptic('light');
@@ -146,9 +165,19 @@ export function ProductCardV2({
           </div>
         )}
 
-        <span className="pointer-events-none absolute start-2 top-2 z-10 inline-flex">
-          <AvailabilityBadge available={!outOfStock} label={availabilityLabel} />
-        </span>
+        {showStockChip ? (
+          <span
+            className="pointer-events-none absolute start-2 top-2 z-10 inline-flex"
+            data-testid="product-stock-badge"
+          >
+            <Badge variant={outOfStock ? 'destructive' : 'warning'} className="whitespace-nowrap">
+              {outOfStock || !showStockCount ? (
+                <span className="size-1.5 rounded-full bg-current" aria-hidden="true" />
+              ) : null}
+              <span className="tabular-nums">{availabilityLabel}</span>
+            </Badge>
+          </span>
+        ) : null}
       </div>
 
       {/* Info footer. `mt-auto` on the price keeps prices aligned across a row. */}
@@ -178,35 +207,35 @@ export function ProductCardV2({
           </div>
         </div>
 
-        {/* Action slot (z-20 beats the stretched link): quick-add or the stepper. */}
-        <div className="relative z-20 flex h-11 min-w-11 items-center justify-end">
+        {/* Action slot (z-20 beats the stretched link): a full-width quick-add that
+            morphs into a full-width stepper. qty 1 ends in a trash (remove) control,
+            qty >= 2 ends in `−`; a sold-out card keeps the same height so a row of
+            cards stays aligned. */}
+        <div className="relative z-20 flex h-11 min-w-11 items-center">
           {outOfStock ? (
             <Button
               type="button"
               variant="secondary"
-              size="icon"
+              className="w-full shrink-0"
               disabled
+              aria-label={`${t('storefront.outOfStockButton')} ${product.name}`}
+            >
+              <Plus className="size-4 shrink-0" aria-hidden="true" />
+              <span>{t('storefront.outOfStockButton')}</span>
+            </Button>
+          ) : !inCart ? (
+            <Button
+              type="button"
+              className="w-full shrink-0"
+              onClick={handleAdd}
+              disabled={inactive}
               aria-label={`${t('storefront.addToCart')} ${product.name}`}
             >
-              <Plus className="size-4" aria-hidden="true" />
+              <Plus className="size-4 shrink-0" aria-hidden="true" />
+              <span>{t('storefront.addToCart')}</span>
             </Button>
-          ) : inCart ? (
-            <div className="flex items-center rounded-full bg-muted">
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon"
-                onClick={handleDecrement}
-                aria-label={`${t('storefront.decreaseQty')} ${product.name}`}
-              >
-                <Minus className="size-4" aria-hidden="true" />
-              </Button>
-              <span
-                aria-live="polite"
-                className="min-w-6 text-center text-body font-bold tabular-nums text-foreground"
-              >
-                {formatNumber(quantity, language)}
-              </span>
+          ) : (
+            <div className="flex h-11 w-full items-center justify-between rounded-control bg-muted">
               <Button
                 type="button"
                 variant="ghost"
@@ -214,20 +243,40 @@ export function ProductCardV2({
                 onClick={handleIncrement}
                 disabled={atMax || inactive}
                 aria-label={`${t('storefront.increaseQty')} ${product.name}`}
+                className="shrink-0"
               >
                 <Plus className="size-4" aria-hidden="true" />
               </Button>
+              <span
+                aria-live="polite"
+                className="min-w-6 text-center text-body font-bold tabular-nums text-foreground"
+              >
+                {formatNumber(quantity, language)}
+              </span>
+              {quantity === 1 ? (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon"
+                  onClick={handleDecrement}
+                  aria-label={`${t('storefront.removeItem')} ${product.name}`}
+                  className="shrink-0 text-destructive"
+                >
+                  <Trash2 className="size-4" aria-hidden="true" />
+                </Button>
+              ) : (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon"
+                  onClick={handleDecrement}
+                  aria-label={`${t('storefront.decreaseQty')} ${product.name}`}
+                  className="shrink-0"
+                >
+                  <Minus className="size-4" aria-hidden="true" />
+                </Button>
+              )}
             </div>
-          ) : (
-            <Button
-              type="button"
-              size="icon"
-              onClick={handleAdd}
-              disabled={inactive}
-              aria-label={`${t('storefront.addToCart')} ${product.name}`}
-            >
-              <Plus className="size-4" aria-hidden="true" />
-            </Button>
           )}
         </div>
       </div>

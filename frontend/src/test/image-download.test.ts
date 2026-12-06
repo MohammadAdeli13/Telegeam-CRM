@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import {
   absoluteImageUrl,
   downloadImage,
+  downloadImageUrl,
   imageDownloadName,
   isSafeImageUrl,
 } from '@/shared/lib/image-download';
@@ -74,17 +75,76 @@ describe('image download URL guard (W8-1)', () => {
 });
 
 /**
- * Wave 9 item 4 — the Bot API 8.0 downloader is gated, refusals are real
- * refusals, and every unsupported/refused/thrown path opens the absolute URL
- * synchronously while reporting a visible-feedback outcome to the caller.
+ * Wave 10 A-5 — the download URL itself.
+ *
+ * The server turns `?download=1` into `Content-Disposition: attachment`, so the
+ * flag must be present exactly once on every http(s) URL the sinks receive, an
+ * existing query must survive, and no URL may gain a second `?`.
  */
-describe('image download bridge gate (Wave 9 item 4)', () => {
+describe('download URL carries download=1 exactly once (Wave 10 A-5)', () => {
+  afterEach(() => {
+    window.history.replaceState({}, '', '/');
+  });
+
+  it('appends the flag once to a plain absolute URL', () => {
+    const url = downloadImageUrl('https://cdn.example.com/product.png');
+    expect(url).toBe('https://cdn.example.com/product.png?download=1');
+    expect(url.split('download=').length - 1).toBe(1);
+    expect(url.split('?').length - 1).toBe(1);
+  });
+
+  it('merges with an existing query instead of concatenating a second ?', () => {
+    const url = downloadImageUrl('https://cdn.example.com/product.png?v=2&size=full');
+    expect(url).toBe('https://cdn.example.com/product.png?v=2&size=full&download=1');
+    expect(url.split('?').length - 1).toBe(1);
+    expect(new URL(url).searchParams.get('v')).toBe('2');
+    expect(new URL(url).searchParams.get('size')).toBe('full');
+    expect(new URL(url).searchParams.getAll('download')).toEqual(['1']);
+  });
+
+  it('replaces an existing download value instead of duplicating it', () => {
+    const url = downloadImageUrl('https://cdn.example.com/product.png?download=0&download=0');
+    expect(new URL(url).searchParams.getAll('download')).toEqual(['1']);
+  });
+
+  it('resolves a relative API path onto the current origin', () => {
+    expect(downloadImageUrl('/uploads/product.png')).toBe(
+      'http://localhost:3000/uploads/product.png?download=1',
+    );
+  });
+
+  it('leaves data: and blob: URLs untouched — a query would corrupt them', () => {
+    expect(downloadImageUrl('data:image/png;base64,iVBORw0KGgo=')).toBe(
+      'data:image/png;base64,iVBORw0KGgo=',
+    );
+    expect(downloadImageUrl('blob:http://localhost:3000/2a1b')).toBe(
+      'blob:http://localhost:3000/2a1b',
+    );
+  });
+
+  it('still refuses an unsafe scheme', () => {
+    expect(downloadImageUrl('javascript:alert(1)')).toBe('');
+    expect(downloadImageUrl('data:text/html;base64,PHNjcmlwdD4=')).toBe('');
+  });
+});
+
+/**
+ * Wave 9 item 4 / Wave 10 A-5 — the Bot API 8.0 downloader is gated, refusals
+ * are real refusals, every sink receives the `?download=1` URL and the call
+ * payload is the documented `{ url, file_name }` object.
+ */
+describe('image download bridge gate (Wave 9 item 4, Wave 10 A-5)', () => {
   const IMAGE = 'https://cdn.example.com/product.png';
+  /** Every sink must receive this URL, never the bare image URL. */
+  const DOWNLOAD = 'https://cdn.example.com/product.png?download=1';
   const FILE = 'product-1.png';
 
   interface BridgeOptions {
     version?: boolean | 'throw';
-    download?: (url: string, fileName: string, callback?: (accepted: boolean) => void) => void;
+    download?: (
+      params: { url: string; file_name: string },
+      callback?: (accepted: boolean) => void,
+    ) => void;
   }
 
   function installWebApp({ version = true, download }: BridgeOptions) {
@@ -125,7 +185,7 @@ describe('image download bridge gate (Wave 9 item 4)', () => {
 
     expect(download).not.toHaveBeenCalled();
     expect(openLinkMock).toHaveBeenCalledTimes(1);
-    expect(openLinkMock).toHaveBeenCalledWith(IMAGE);
+    expect(openLinkMock).toHaveBeenCalledWith(DOWNLOAD);
     expect(outcome).toBe('unsupported');
     expectReportedOnce(onOutcome, 'unsupported');
   });
@@ -137,7 +197,7 @@ describe('image download bridge gate (Wave 9 item 4)', () => {
     const outcome = downloadImage(IMAGE, FILE, onOutcome);
 
     expect(openLinkMock).toHaveBeenCalledTimes(1);
-    expect(openLinkMock).toHaveBeenCalledWith(IMAGE);
+    expect(openLinkMock).toHaveBeenCalledWith(DOWNLOAD);
     expect(outcome).toBe('unsupported');
     expectReportedOnce(onOutcome, 'unsupported');
   });
@@ -146,41 +206,69 @@ describe('image download bridge gate (Wave 9 item 4)', () => {
     // QA M3 — the 8.0 refusal callback is asynchronous, so the tap's activation is
     // gone by then; `openLink` can be swallowed. The fallback is an <a download>
     // click, which needs no activation, and the outcome still reaches the caller.
-    const download = vi.fn((_url: string, _fileName: string, callback?: (accepted: boolean) => void) => {
-      callback?.(false);
-    });
+    const download = vi.fn(
+      (_params: { url: string; file_name: string }, callback?: (accepted: boolean) => void) => {
+        callback?.(false);
+      },
+    );
     installWebApp({ version: true, download });
-    const clicked: string[] = [];
+    const clicked: Array<{ name: string; href: string }> = [];
     vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (
       this: HTMLAnchorElement,
     ) {
-      clicked.push(this.download);
+      clicked.push({ name: this.download, href: this.getAttribute('href') ?? '' });
     });
     const onOutcome = vi.fn();
 
     const outcome = downloadImage(IMAGE, FILE, onOutcome);
 
     expect(download).toHaveBeenCalledTimes(1);
-    expect(download).toHaveBeenCalledWith(IMAGE, FILE, expect.any(Function));
-    expect(clicked).toEqual([FILE]);
+    expect(download).toHaveBeenCalledWith(
+      { url: DOWNLOAD, file_name: FILE },
+      expect.any(Function),
+    );
+    // The fallback saves the download URL, not the bare viewer URL.
+    expect(clicked).toEqual([{ name: FILE, href: DOWNLOAD }]);
     expect(outcome).toBe('refused');
     expectReportedOnce(onOutcome, 'refused');
   });
 
   it('accepts the bridge download without opening any link', () => {
-    const download = vi.fn((_url: string, _fileName: string, callback?: (accepted: boolean) => void) => {
-      callback?.(true);
-    });
+    const download = vi.fn(
+      (_params: { url: string; file_name: string }, callback?: (accepted: boolean) => void) => {
+        callback?.(true);
+      },
+    );
     installWebApp({ version: true, download });
     const onOutcome = vi.fn();
 
     const outcome = downloadImage(IMAGE, FILE, onOutcome);
 
     expect(download).toHaveBeenCalledTimes(1);
-    expect(download).toHaveBeenCalledWith(IMAGE, FILE, expect.any(Function));
+    // The real client only understands the object form; positional args are ignored.
+    expect(download).toHaveBeenCalledWith(
+      { url: DOWNLOAD, file_name: FILE },
+      expect.any(Function),
+    );
     expect(openLinkMock).not.toHaveBeenCalled();
     expect(outcome).toBe('downloaded');
     expectReportedOnce(onOutcome, 'downloaded');
+  });
+
+  it('merges the flag into an image URL that already has a query', () => {
+    const download = vi.fn(
+      (_params: { url: string; file_name: string }, callback?: (accepted: boolean) => void) => {
+        callback?.(true);
+      },
+    );
+    installWebApp({ version: true, download });
+
+    downloadImage(`${IMAGE}?v=2`, FILE);
+
+    const payload = download.mock.calls[0]?.[0] as { url: string; file_name: string };
+    expect(payload.url).toBe(`${IMAGE}?v=2&download=1`);
+    expect(payload.url.split('download=').length - 1).toBe(1);
+    expect(payload.url.split('?').length - 1).toBe(1);
   });
 
   it('opens the link when the bridge throws', () => {
@@ -194,7 +282,7 @@ describe('image download bridge gate (Wave 9 item 4)', () => {
     const outcome = downloadImage(IMAGE, FILE);
 
     expect(openLinkMock).toHaveBeenCalledTimes(1);
-    expect(openLinkMock).toHaveBeenCalledWith(IMAGE);
+    expect(openLinkMock).toHaveBeenCalledWith(DOWNLOAD);
     expect(outcome).toBe('unsupported');
   });
 
@@ -206,16 +294,15 @@ describe('image download bridge gate (Wave 9 item 4)', () => {
 
     expect(download).not.toHaveBeenCalled();
     expect(openLinkMock).toHaveBeenCalledTimes(1);
-    expect(openLinkMock).toHaveBeenCalledWith(IMAGE);
+    expect(openLinkMock).toHaveBeenCalledWith(DOWNLOAD);
     expect(outcome).toBe('unsupported');
   });
 
   it('keeps the anchor download path outside Telegram and reports it', () => {
-    let clicked = 0;
+    const clicked: Array<{ name: string; href: string }> = [];
     const anchorClick = HTMLAnchorElement.prototype.click;
     HTMLAnchorElement.prototype.click = function click() {
-      clicked += 1;
-      anchorClick.call(this);
+      clicked.push({ name: this.download, href: this.getAttribute('href') ?? '' });
     };
 
     window.Telegram = { WebApp: { openLink: openLinkMock } };
@@ -223,7 +310,7 @@ describe('image download bridge gate (Wave 9 item 4)', () => {
 
     try {
       const outcome = downloadImage(IMAGE, FILE, onOutcome);
-      expect(clicked).toBe(1);
+      expect(clicked).toEqual([{ name: FILE, href: DOWNLOAD }]);
       expect(openLinkMock).not.toHaveBeenCalled();
       expect(outcome).toBe('browser');
       expectReportedOnce(onOutcome, 'browser');

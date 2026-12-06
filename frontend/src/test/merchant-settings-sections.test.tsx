@@ -6,6 +6,7 @@ import { AppProviders } from '@/app/providers';
 import { MerchantSettingsPage } from '@/features/merchant/MerchantSettingsPage';
 import { apiClient } from '@/shared/api/client';
 import { clearSession, setSession } from '@/shared/api/session';
+import { formatMoney } from '@/shared/lib/format';
 import '@/shared/lib/i18n';
 import { setAppLanguage } from '@/shared/lib/i18n';
 
@@ -257,12 +258,59 @@ describe('merchant settings sections (W7-2)', () => {
     renderSettings();
 
     const summary = await screen.findByTestId('settings-section-shipping');
-    await waitFor(() => expect(summary).toHaveTextContent('1 Active'));
+    // Wave 10 B-4 — the trailing live-status pill: «۳ روش فعال و ۲ پشتیبان» / "1 active, 1 backup".
+    await waitFor(() => expect(summary).toHaveTextContent('1 active, 1 backup'));
     // The collapsed summary is the count, never the list itself.
     expect(summary).not.toHaveTextContent('Express post');
 
     await openSection(user, 'shipping');
     expect(screen.getByText('Express post')).toBeVisible();
+  });
+
+  /**
+   * Wave 10 B-4 — the enable switch on a shipping card writes the same partial
+   * PATCH the edit sheet uses, narrowed to `{ isActive }`.
+   */
+  it('toggles a shipping method with a partial isActive PATCH', async () => {
+    const patchMock = vi.mocked(apiClient.PATCH);
+    patchMock.mockReset();
+    patchMock.mockResolvedValue({ data: null, response: new Response() } as never);
+    const method = {
+      id: '00000000-0000-4000-8000-000000000301',
+      name: 'Express post',
+      description: null,
+      price: 85000,
+      freeAboveAmount: null,
+      isPayAtDestination: false,
+      requiresAddress: true,
+      estimatedDaysText: '2–4 business days',
+      sortOrder: 0,
+      isActive: true,
+      createdAt: '2026-11-01T00:00:00Z',
+      updatedAt: '2026-11-01T00:00:00Z',
+    };
+    mockRoutes['/api/v1/merchant/shipping-methods'] = [method];
+
+    const user = userEvent.setup();
+    renderSettings();
+    await openSection(user, 'shipping');
+
+    // The delivery-time subtitle is its own line, the cost is one tabular money run.
+    expect(screen.getByText('2–4 business days')).toBeVisible();
+    expect(screen.getByText(formatMoney(85000, 'IRT', 'en'))).toBeInTheDocument();
+
+    const toggle = screen.getByRole('switch', { name: 'Active in storefront — Express post' });
+    expect(toggle).toHaveAttribute('aria-checked', 'true');
+    expect(toggle).toHaveClass('min-h-11', 'min-w-11');
+
+    await user.click(toggle);
+
+    await waitFor(() =>
+      expect(patchMock).toHaveBeenCalledWith('/api/v1/merchant/shipping-methods/{id}', {
+        params: { path: { id: method.id } },
+        body: { isActive: false },
+      }),
+    );
   });
 
   it('keeps the affected section open when client-side validation fails', async () => {

@@ -95,6 +95,14 @@ if (openApiOutputPath is null)
             ? storageOptions.PublicBaseUrl.TrimEnd('/')
             : $"/{storageOptions.PublicBaseUrl.TrimEnd('/')}";
 
+        // Wave 10 A-5: `?download=1` must produce an attachment. Static files cannot emit
+        // Content-Disposition, so this thin shell sits in front of them with the same root and path;
+        // every request without the flag falls straight through untouched. Scope is deliberately the
+        // whole public storage root — product images, branding and order receipts already share it and
+        // are already readable inline under `/files`, so the flag adds a save-instead-of-preview
+        // affordance and no new exposure.
+        app.UseMiddleware<MediaDownloadMiddleware>(storageRoot, requestPath);
+
         app.UseStaticFiles(new StaticFileOptions
         {
             FileProvider = new PhysicalFileProvider(storageRoot),

@@ -39,8 +39,37 @@
   "api": [
     {
       "method": "GET",
+      "path": "/api/v1/merchant/shop",
+      "status": 200,
+      "json": {
+        "id": "22222222-2222-4222-8222-222222222222",
+        "slug": "noor-gallery",
+        "name": "گالری نور",
+        "defaultLanguage": "fa",
+        "currency": "IRT",
+        "isActive": true,
+        "logoUrl": null,
+        "defaultProductImageUrl": null,
+        "requireOrderApproval": false,
+        "showStockCount": true,
+        "paymentExpiryMinutes": 30,
+        "enableCardToCard": true,
+        "enablePayOnDelivery": true,
+        "cardNumber": "6037991112345678",
+        "cardHolderName": "نور محمدی",
+        "bankName": "بانک ملی ایران",
+        "createdAt": "2026-11-01T00:00:00Z",
+        "updatedAt": "2026-11-01T00:00:00Z",
+        "miniAppUrl": null
+      }
+    },
+    {
+      "method": "GET",
       "path": "/api/v1/merchant/orders",
-      "query": { "page": 1, "pageSize": 20 },
+      "query": {
+        "page": 1,
+        "pageSize": 20
+      },
       "status": 200,
       "json": {
         "items": [
@@ -110,44 +139,98 @@
     {
       "method": "GET",
       "path": "/api/v1/merchant/orders",
-      "query": { "page": 1, "pageSize": 1, "status": "Pending" },
+      "query": {
+        "page": 1,
+        "pageSize": 1,
+        "status": "Pending"
+      },
       "status": 200,
-      "json": { "items": [], "total": 12, "page": 1, "pageSize": 1 }
+      "json": {
+        "items": [],
+        "total": 12,
+        "page": 1,
+        "pageSize": 1
+      }
     },
     {
       "method": "GET",
       "path": "/api/v1/merchant/orders",
-      "query": { "page": 1, "pageSize": 1, "status": "Confirmed" },
+      "query": {
+        "page": 1,
+        "pageSize": 1,
+        "status": "Confirmed"
+      },
       "status": 200,
-      "json": { "items": [], "total": 31, "page": 1, "pageSize": 1 }
+      "json": {
+        "items": [],
+        "total": 31,
+        "page": 1,
+        "pageSize": 1
+      }
     },
     {
       "method": "GET",
       "path": "/api/v1/merchant/orders",
-      "query": { "page": 1, "pageSize": 1, "status": "Preparing" },
+      "query": {
+        "page": 1,
+        "pageSize": 1,
+        "status": "Preparing"
+      },
       "status": 200,
-      "json": { "items": [], "total": 25, "page": 1, "pageSize": 1 }
+      "json": {
+        "items": [],
+        "total": 25,
+        "page": 1,
+        "pageSize": 1
+      }
     },
     {
       "method": "GET",
       "path": "/api/v1/merchant/orders",
-      "query": { "page": 1, "pageSize": 1, "status": "Shipped" },
+      "query": {
+        "page": 1,
+        "pageSize": 1,
+        "status": "Shipped"
+      },
       "status": 200,
-      "json": { "items": [], "total": 9, "page": 1, "pageSize": 1 }
+      "json": {
+        "items": [],
+        "total": 9,
+        "page": 1,
+        "pageSize": 1
+      }
     },
     {
       "method": "GET",
       "path": "/api/v1/merchant/orders",
-      "query": { "page": 1, "pageSize": 1, "status": "Delivered" },
+      "query": {
+        "page": 1,
+        "pageSize": 1,
+        "status": "Delivered"
+      },
       "status": 200,
-      "json": { "items": [], "total": 355, "page": 1, "pageSize": 1 }
+      "json": {
+        "items": [],
+        "total": 355,
+        "page": 1,
+        "pageSize": 1
+      }
     },
     {
       "method": "GET",
       "path": "/api/v1/merchant/orders",
-      "query": { "page": 1, "pageSize": 1, "status": "Cancelled" },
+      "query": {
+        "page": 1,
+        "pageSize": 1,
+        "status": "Cancelled"
+      },
       "status": 200,
-      "json": { "items": [], "total": 9, "page": 1, "pageSize": 1 }
+      "json": {
+        "items": [],
+        "total": 9,
+        "page": 1,
+        "pageSize": 1
+      }
     },
     {
       "method": "GET",
@@ -237,6 +320,9 @@
     "selector": "main ol > li",
     "min": 3,
     "url": null,
-    "forbid": ["[role=alert]", "[aria-busy=true]"]
+    "forbid": [
+      "[role=alert]",
+      "[aria-busy=true]"
+    ]
   }
 }

@@ -167,8 +167,16 @@ describe('StorefrontCatalogPage chrome (Wave 9 §3.1)', () => {
     expect(
       screen.queryByText('کالاهای این فروشگاه را ببینید و مستقیم به سبد اضافه کنید.'),
     ).toBeNull();
-    expect(screen.queryByRole('link', { name: /معرفی و ارتباط/ })).toBeNull();
-    expect(screen.queryByRole('link', { name: /معرفی و ارتباط با فروشگاه/ })).toBeNull();
+    // Wave 10 A-2: the removed name/bio card stays gone — what returns is ONE slim strip
+    // (a control, not a card) that owns the About route, exactly as wide as the search field.
+    const aboutLinks = screen.getAllByRole('link', { name: /معرفی و ارتباط با فروشگاه/ });
+    expect(aboutLinks).toHaveLength(1);
+    const aboutLink = aboutLinks[0] as HTMLElement;
+    expect(aboutLink).toHaveAttribute('href', '/s/demo-shop/about');
+    expect(aboutLink).toHaveAttribute('data-testid', 'catalog-about-link');
+    // Above the search field, below the owner bar: it precedes the search form in reading order.
+    const search = screen.getByRole('searchbox', { name: 'جست‌وجوی محصول' });
+    expect(aboutLink.compareDocumentPosition(search) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
   it('renders ONE toolbar row under the search field and loads page 1', async () => {
@@ -248,9 +256,10 @@ describe('StorefrontCatalogPage chrome (Wave 9 §3.1)', () => {
     const user = userEvent.setup();
     renderCatalogue();
 
-    // The sold-out product is rendered (with a disabled quick-add) before filtering.
+    // The sold-out product is rendered (with a disabled, same-height «ناموجود» action) before
+    // filtering — Wave 10 B-1 renamed the sold-out control so a full row of cards stays aligned.
     expect(await screen.findByText('قهوه ترک')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'افزودن به سبد قهوه ترک' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'ناموجود قهوه ترک' })).toBeDisabled();
 
     const dialog = await openSheet(user);
     await user.click(within(dialog).getByRole('switch', { name: 'فقط کالاهای موجود' }));
@@ -424,7 +433,8 @@ describe('StorefrontCatalogPage chrome (Wave 9 §3.1)', () => {
       screen.getByRole('button', { name: 'افزایش تعداد قهوه اسپرسو' }),
     ).toBeInTheDocument();
 
-    await user.click(screen.getByRole('button', { name: 'کاهش تعداد قهوه اسپرسو' }));
+    // Wave 10 B-1: at quantity 1 the decrement slot is the trash (remove) control, not `−`.
+    await user.click(screen.getByRole('button', { name: 'حذف از سبد قهوه اسپرسو' }));
     expect(
       screen.getByRole('button', { name: 'افزودن به سبد قهوه اسپرسو' }),
     ).toBeInTheDocument();

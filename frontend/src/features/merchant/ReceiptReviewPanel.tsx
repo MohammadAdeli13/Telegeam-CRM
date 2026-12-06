@@ -1,12 +1,20 @@
-import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { AlertTriangle, CheckCircle2, CreditCard, XCircle, ZoomIn } from 'lucide-react';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+
+import { shopProfileQueryKey } from './shop-query';
+import { AlertTriangle, Check, CheckCircle2, Copy, CreditCard, XCircle, ZoomIn } from 'lucide-react';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { invalidateOrderCaches } from '@/features/merchant/merchant-state';
 import { apiClient, problemMessage } from '@/shared/api/client';
-import { formatDateTime, formatMoney, formatOrderCode } from '@/shared/lib/format';
+import {
+  formatCardNumberDisplay,
+  formatDateTime,
+  formatMoney,
+  formatOrderCode,
+  toNumber,
+} from '@/shared/lib/format';
 import { normalizeLanguage } from '@/shared/lib/i18n';
-import { triggerHaptic } from '@/shared/lib/telegram';
+import { copyTextToClipboard, triggerHaptic } from '@/shared/lib/telegram';
 import { Button } from '@/shared/ui/button';
 import { Input } from '@/shared/ui/input';
 import { Label } from '@/shared/ui/label';
@@ -50,6 +58,51 @@ export function ReceiptReviewPanel({
   const [rejectReason, setRejectReason] = useState('');
   const [paymentError, setPaymentError] = useState<string | null>(null);
   const [receiptOpen, setReceiptOpen] = useState(false);
+  // Wave 10 B-3 — one-tap «کپی مبلغ» on the receipt summary card.
+  const [amountCopyState, setAmountCopyState] = useState<'idle' | 'copied' | 'failed'>('idle');
+
+  /**
+   * Wave 10 B-3 (review fix) — the destination card belongs in a reconciliation
+   * view: the merchant must be able to read the number the money had to reach.
+   *
+   * It shares the `shopProfileQueryKey` identity with the settings page on
+   * purpose: that is the key the shop PATCH invalidates, so a merchant who changes
+   * the card and then opens a receipt can never be shown the old number. The query
+   * only runs for a card-to-card order, an error stays an error (React Query retries
+   * and the row simply does not render), and a shop without a card number renders
+   * no row at all rather than an empty frame.
+   */
+  const shopCardQuery = useQuery({
+    queryKey: shopProfileQueryKey(tenantKey),
+    enabled: order.paymentMethod === 'CardToCard',
+    queryFn: async () => {
+      const { data, error } = await apiClient.GET('/api/v1/merchant/shop');
+      if (error || !data) {
+        throw new Error('Failed to load the shop profile');
+      }
+      return data;
+    },
+    select: (shop) =>
+      shop.cardNumber
+        ? {
+            cardNumber: shop.cardNumber,
+            bankName: shop.bankName ?? null,
+            cardHolderName: shop.cardHolderName ?? null,
+          }
+        : null,
+  });
+  const shopCard = shopCardQuery.data ?? null;
+
+  const handleCopyAmount = async () => {
+    // ASCII digits without grouping: the clipboard payload must paste straight into a
+    // banking app's amount field, which does not accept Persian numerals.
+    const ok = await copyTextToClipboard(String(Math.round(toNumber(order.totalAmount))));
+    triggerHaptic(ok ? 'success' : 'error');
+    setAmountCopyState(ok ? 'copied' : 'failed');
+    if (ok) {
+      window.setTimeout(() => setAmountCopyState('idle'), 2200);
+    }
+  };
 
   const paymentDecisionMutation = useMutation({
     mutationFn: async (approve: boolean) => {
@@ -145,6 +198,78 @@ export function ReceiptReviewPanel({
             </h3>
           </div>
           <PaymentStatusBadge status={order.paymentStatus} />
+        </div>
+
+        {/* Wave 10 B-3 — the receipt summary card: the order reference, the exact
+            amount to match in the bank (one-tap copy) and, when the shop has one, the
+            destination card the money had to reach. */}
+        <div className="space-y-2 rounded-control border border-border bg-muted p-3">
+          <h3 className="text-label text-foreground">{t('orders.receiptSummaryTitle')}</h3>
+
+          <div className="flex items-end justify-between gap-2">
+            <div className="min-w-0 space-y-0.5">
+              <p className="text-caption text-muted-foreground">
+                {t('orders.bankVerificationOrderRefLabel')}
+              </p>
+              <p className="text-sm font-bold text-foreground">
+                <bdi
+                  dir="ltr"
+                  className="inline-block tabular-nums [unicode-bidi:isolate]"
+                >
+                  #{formatOrderCode(order.id, order.orderNumber, lang)}
+                </bdi>
+              </p>
+            </div>
+
+            <div className="min-w-0 space-y-0.5 text-end">
+              <p className="text-caption text-muted-foreground">
+                {t('orders.bankVerificationAmountLabel')}
+              </p>
+              <p className="text-sm font-bold text-foreground">
+                <bdi className="tabular-nums">{formatMoney(order.totalAmount, order.currency, lang)}</bdi>
+              </p>
+            </div>
+          </div>
+
+          {shopCard ? (
+            <div className="space-y-0.5 border-t border-border pt-2">
+              <p className="text-caption text-muted-foreground">
+                {t('orders.bankVerificationDestinationLabel')}
+              </p>
+              <p
+                dir="ltr"
+                className="text-start text-sm font-bold tabular-nums text-foreground [unicode-bidi:isolate]"
+              >
+                {formatCardNumberDisplay(shopCard.cardNumber)}
+              </p>
+              {shopCard.bankName || shopCard.cardHolderName ? (
+                <p className="truncate text-caption text-muted-foreground">
+                  {[shopCard.bankName, shopCard.cardHolderName].filter(Boolean).join(' · ')}
+                </p>
+              ) : null}
+            </div>
+          ) : null}
+
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            className="w-full"
+            onClick={() => void handleCopyAmount()}
+          >
+            {amountCopyState === 'copied' ? (
+              <Check className="size-4 shrink-0" aria-hidden="true" />
+            ) : (
+              <Copy className="size-4 shrink-0" aria-hidden="true" />
+            )}
+            <span>{amountCopyState === 'copied' ? t('orders.amountCopied') : t('orders.copyAmount')}</span>
+          </Button>
+          <span className="sr-only" aria-live="polite">
+            {amountCopyState === 'copied' ? t('orders.amountCopied') : ''}
+          </span>
+          {amountCopyState === 'failed' ? (
+            <p className="text-caption text-destructive-soft-foreground">{t('merchant.copyFailed')}</p>
+          ) : null}
         </div>
 
         {order.receiptUrl ? (

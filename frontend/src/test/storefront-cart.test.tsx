@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Outlet, Route, Routes } from 'react-router';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -519,5 +519,136 @@ describe('StorefrontCartPage staged checkout (v0.2.5 Wave 2B)', () => {
     expect(unexpectedKeys).toEqual([]);
     expect(window.localStorage.getItem('telegram-crm:cart:demo-shop')).toBeNull();
     expect(window.sessionStorage.getItem('telegram-crm:cart:demo-shop')).toBeNull();
+  });
+});
+
+/**
+ * Wave 10 B-2 (Stitch screen 2) — the card-to-card panel.
+ *
+ * The destination card, the payable-amount row, the warm deadline line and the
+ * dashed receipt dropzone are new *surfaces*: every one of them is wired to the
+ * same handlers the plain block used (`copyCardNumber` strips non-digits, the
+ * dropzone feeds the same validated input), so the flow keeps its request shape
+ * and its gates.
+ */
+describe('StorefrontCartPage card-to-card panel (Wave 10 B-2)', () => {
+  /** user-event installs its own clipboard stub in `setup()`, so spy after it. */
+  function spyClipboard() {
+    return vi.spyOn(navigator.clipboard, 'writeText');
+  }
+
+  async function openPanel() {
+    signIn();
+    seedCart();
+    renderCart();
+    await screen.findByText('بانک ملی');
+  }
+
+  it('renders the destination as a primary card with the number in 4×4 LTR groups', async () => {
+    await openPanel();
+
+    const number = screen.getByText('6037-9911-2233-4455');
+    // The number is LTR-isolated and tabular; the card surface is the primary fill
+    // the theme engine keeps at AA against its own foreground.
+    expect(number).toHaveAttribute('dir', 'ltr');
+    expect(number).toHaveClass('tabular-nums');
+    const card = number.parentElement as HTMLElement;
+    expect(card).toHaveClass('bg-primary');
+    expect(card).toHaveClass('text-primary-foreground');
+    expect(card).toHaveClass('rounded-card');
+
+    expect(screen.getByText('سارا محمدی')).toBeInTheDocument();
+    expect(screen.getByText('شماره کارت')).toBeInTheDocument();
+  });
+
+  it('copies the digits only through the in-card control', async () => {
+    const user = userEvent.setup();
+    const clipboard = spyClipboard();
+    await openPanel();
+
+    await user.click(screen.getByRole('button', { name: 'کپی شماره کارت' }));
+
+    await waitFor(() => expect(clipboard).toHaveBeenCalledWith('6037991122334455'));
+    expect(await screen.findByRole('button', { name: 'کپی شد' })).toBeInTheDocument();
+  });
+
+  it('shows the payable amount and copies it as digits', async () => {
+    const user = userEvent.setup();
+    const clipboard = spyClipboard();
+    await openPanel();
+
+    expect(screen.getByText('مبلغ قابل واریز')).toBeInTheDocument();
+    // 1 × 120 000 + 50 000 shipping = the verified total, formatted by formatMoney.
+    const formatted = formatMoney(170000, shop.currency, 'fa');
+    await waitFor(() => expect(screen.getAllByText(formatted).length).toBeGreaterThanOrEqual(1));
+    const amount = screen.getAllByText(formatted)[0] as HTMLElement;
+    expect(amount.tagName).toBe('BDI');
+    expect(amount).toHaveClass('tabular-nums');
+
+    await user.click(screen.getByRole('button', { name: 'کپی مبلغ' }));
+
+    await waitFor(() => expect(clipboard).toHaveBeenCalledWith('170000'));
+    expect(await screen.findByText('مبلغ کپی شد')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'مبلغ کپی شد' })).toBeInTheDocument();
+  });
+
+  it('states the shop deadline in the warm banner with tabular figures', async () => {
+    await openPanel();
+
+    const label = screen.getByText('مهلت پرداخت');
+    const banner = label.closest('p') as HTMLElement;
+    expect(banner).toHaveClass('bg-warning-soft');
+    expect(banner).toHaveClass('text-warning-foreground');
+
+    const value = banner.querySelector('bdi') as HTMLElement;
+    expect(value).toHaveTextContent('۶۰');
+    expect(value).toHaveClass('tabular-nums');
+    // The unit is customer-facing copy, not the settings label («(دقیقه)»).
+    expect(banner).toHaveTextContent('دقیقه پس از ثبت سفارش');
+  });
+
+  it('offers a dashed dropzone that feeds the same validated receipt input', async () => {
+    const user = userEvent.setup();
+    await openPanel();
+
+    expect(screen.getByText('تصویر رسید واریز')).toBeInTheDocument();
+    expect(screen.getByText('برای انتخاب یا تعویض تصویر، همین‌جا بزنید')).toBeInTheDocument();
+
+    const input = screen.getByLabelText('ارسال تصویر فیش واریزی');
+    expect(input).toHaveClass('sr-only');
+    // The dashed surface is the input's own label.
+    expect(input.closest('label')).not.toBeNull();
+
+    await user.upload(
+      input,
+      new File([new Uint8Array([137, 80, 78, 71])], 'receipt.png', { type: 'image/png' }),
+    );
+
+    // A chosen file swaps the title and shows its name; the picker stays the same input.
+    expect(await screen.findByText('تعویض رسید')).toBeInTheDocument();
+    expect(screen.getByText('receipt.png')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'ثبت نهایی سفارش' })).toBeInTheDocument();
+  });
+
+  it('keeps the type gate: a non-image never becomes the receipt', async () => {
+    await openPanel();
+
+    const input = screen.getByLabelText('ارسال تصویر فیش واریزی') as HTMLInputElement;
+    expect(input).toHaveAttribute('accept', 'image/jpeg,image/png,image/webp,image/gif');
+    // The native picker filters by `accept`; a hostile/renamed file still reaches
+    // the change handler (drop, paste, a client that ignores accept), so the local
+    // gate is exercised directly — it must reject and keep the dropzone empty.
+    fireEvent.change(input, {
+      target: {
+        files: [new File([new Uint8Array([1, 2, 3])], 'receipt.pdf', { type: 'application/pdf' })],
+      },
+    });
+
+    expect(
+      await screen.findByText('این فرمت مجاز نیست. فقط JPEG، PNG، WebP یا GIF انتخاب کنید.'),
+    ).toBeInTheDocument();
+    expect(screen.queryByText('receipt.pdf')).toBeNull();
+    expect(screen.getByText('تصویر رسید واریز')).toBeInTheDocument();
+    expect(input).toHaveAttribute('aria-invalid', 'true');
   });
 });

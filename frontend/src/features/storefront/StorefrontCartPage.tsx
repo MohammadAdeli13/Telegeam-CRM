@@ -12,8 +12,9 @@ import {
   Star,
   Trash2,
   Truck,
+  Upload,
 } from 'lucide-react';
-import { useEffect, useId, useMemo, useState, type FormEvent, type ReactNode } from 'react';
+import { useEffect, useId, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, useNavigate, useOutletContext, useParams } from 'react-router';
 import { useAuth } from '@/features/auth/auth-context';
@@ -276,8 +277,13 @@ export function StorefrontCartPage() {
   const [formError, setFormError] = useState<string | null>(null);
   const [contactHint, setContactHint] = useState<string | null>(null);
   const [cardCopied, setCardCopied] = useState(false);
+  const [amountCopied, setAmountCopied] = useState(false);
   const [receiptFile, setReceiptFile] = useState<File | null>(null);
+  const [receiptPreviewUrl, setReceiptPreviewUrl] = useState<string | null>(null);
   const [receiptError, setReceiptError] = useState<string | null>(null);
+  // Object URLs must be revoked exactly once; the ref is the single owner so a
+  // re-pick, a rejection and unmount can never leak one.
+  const receiptPreviewRef = useRef<string | null>(null);
 
   const lang = normalizeLanguage(i18n.language);
   const isAuthenticated = authStatus === 'authenticated';
@@ -496,27 +502,55 @@ export function StorefrontCartPage() {
 
   const phoneInvalid = phone.trim() !== '' && !isValidOptionalPhone(phone);
 
+  /**
+   * The dropzone's preview. `URL.createObjectURL` is guarded because a WebView
+   * that predates Blob URLs (and jsdom) simply has no preview — the file name and
+   * the picker stay the source of truth. The ref keeps exactly one live URL.
+   */
+  const applyReceiptPreview = (file: File | null) => {
+    if (receiptPreviewRef.current && typeof URL.revokeObjectURL === 'function') {
+      URL.revokeObjectURL(receiptPreviewRef.current);
+    }
+    receiptPreviewRef.current =
+      file && typeof URL.createObjectURL === 'function' ? URL.createObjectURL(file) : null;
+    setReceiptPreviewUrl(receiptPreviewRef.current);
+  };
+
+  useEffect(
+    () => () => {
+      if (receiptPreviewRef.current && typeof URL.revokeObjectURL === 'function') {
+        URL.revokeObjectURL(receiptPreviewRef.current);
+      }
+      receiptPreviewRef.current = null;
+    },
+    [],
+  );
+
   const handleReceiptFileChange = (file: File | null) => {
     setFormError(null);
     if (!file) {
       setReceiptFile(null);
       setReceiptError(null);
+      applyReceiptPreview(null);
       return;
     }
     if (!ALLOWED_RECEIPT_TYPES.has(file.type)) {
       triggerHaptic('error');
       setReceiptFile(null);
       setReceiptError(t('merchant.catalog.invalidFileType'));
+      applyReceiptPreview(null);
       return;
     }
     if (file.size > MAX_RECEIPT_BYTES) {
       triggerHaptic('error');
       setReceiptFile(null);
       setReceiptError(t('errors.payload_too_large'));
+      applyReceiptPreview(null);
       return;
     }
     setReceiptFile(file);
     setReceiptError(null);
+    applyReceiptPreview(file);
   };
 
   const handleCheckout = (event: FormEvent) => {
@@ -604,6 +638,20 @@ export function StorefrontCartPage() {
   const effectiveTotal = validation
     ? toNumber(validation.totalAmount)
     : effectiveSubtotal + effectiveShipping;
+
+  /** Wave 10 B-2 — the shop's own deadline; no countdown is invented here. */
+  const paymentExpiryMinutes = Math.max(0, Math.trunc(toNumber(shop.paymentExpiryMinutes, 0)));
+
+  /** The exact amount to transfer, as digits only, so a banking app can paste it. */
+  const handleCopyAmount = async () => {
+    const copied = await copyTextToClipboard(String(Math.round(effectiveTotal)));
+    if (!copied) {
+      return;
+    }
+    triggerHaptic('success');
+    setAmountCopied(true);
+    window.setTimeout(() => setAmountCopied(false), 2000);
+  };
 
   const showPaymentSection = shop.enableCardToCard || shop.enablePayOnDelivery;
   // A hidden address step is never "incomplete", and the step maths skip it entirely.
@@ -1067,23 +1115,40 @@ export function StorefrontCartPage() {
                   ) : null}
 
                   {selectedPaymentMethod === 'CardToCard' && shop.cardNumber ? (
-                    <div className="space-y-2 rounded-control border border-border bg-muted p-3">
-                      <div className="flex flex-wrap items-center justify-between gap-2">
-                        <div className="min-w-0">
-                          <p className="text-caption text-muted-foreground">
+                    <div className="space-y-2">
+                      {/* Wave 10 B-2 — the destination reads as a real bank card:
+                          `--primary` fill with `--primary-foreground` ink (the pair
+                          the theme engine keeps at AA in every palette), the number
+                          in 4×4 groups, LTR and tabular so it can be read aloud and
+                          retyped, and one full-width copy control inside the card.
+                          Bank and holder share the ink colour at the caption scale
+                          instead of an alpha tint: 80 % white on the dark accent
+                          measures 3.98:1, which would miss WCAG AA. */}
+                      <div className="space-y-3 rounded-card bg-primary p-4 text-primary-foreground">
+                        <div className="flex items-start justify-between gap-2">
+                          <span className="min-w-0 truncate text-caption">
+                            {shop.bankName ?? t('storefront.checkout.bankNameLabel')}
+                          </span>
+                          <span className="shrink-0 text-caption text-primary-foreground">
                             {t('storefront.checkout.cardNumberLabel')}
-                          </p>
-                          <p
-                            className="tabular-nums text-base font-bold tracking-wider text-foreground"
-                            dir="ltr"
-                          >
-                            {formatCardNumberDisplay(shop.cardNumber)}
-                          </p>
+                          </span>
                         </div>
+
+                        <p
+                          dir="ltr"
+                          className="tabular-nums text-start text-base font-bold tracking-wider"
+                        >
+                          {formatCardNumberDisplay(shop.cardNumber)}
+                        </p>
+
+                        {shop.cardHolderName ? (
+                          <p className="truncate text-caption">{shop.cardHolderName}</p>
+                        ) : null}
+
                         <Button
                           type="button"
-                          variant="outline"
-                          size="sm"
+                          variant="secondary"
+                          className="w-full"
                           onClick={() => void handleCopyCard()}
                         >
                           {cardCopied ? (
@@ -1099,20 +1164,63 @@ export function StorefrontCartPage() {
                         </Button>
                       </div>
 
-                      <div className="flex flex-wrap gap-x-4 gap-y-1 text-caption text-muted-foreground">
-                        {shop.cardHolderName ? (
-                          <span>
-                            {t('storefront.checkout.cardHolderLabel')}:{' '}
-                            <strong className="text-foreground">{shop.cardHolderName}</strong>
-                          </span>
-                        ) : null}
-                        {shop.bankName ? (
-                          <span>
-                            {t('storefront.checkout.bankNameLabel')}:{' '}
-                            <strong className="text-foreground">{shop.bankName}</strong>
-                          </span>
-                        ) : null}
+                      {/* The verified total is exactly what must be transferred. */}
+                      <div className="flex items-center justify-between gap-2 rounded-control border border-border bg-card px-3 py-2">
+                        <span className="min-w-0 truncate text-caption text-muted-foreground">
+                          {t('storefront.checkout.payableAmount')}
+                        </span>
+                        <div className="flex shrink-0 items-center gap-1">
+                          <bdi className="tabular-nums text-body font-bold text-foreground">
+                            {formatMoney(effectiveTotal, shop.currency, lang)}
+                          </bdi>
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="icon"
+                            aria-label={
+                              amountCopied
+                                ? t('storefront.checkout.amountCopied')
+                                : t('storefront.checkout.copyAmount')
+                            }
+                            onClick={() => void handleCopyAmount()}
+                          >
+                            {amountCopied ? (
+                              <Check
+                                className="size-4 text-success-foreground"
+                                aria-hidden="true"
+                              />
+                            ) : (
+                              <Copy className="size-4" aria-hidden="true" />
+                            )}
+                          </Button>
+                        </div>
                       </div>
+                      {amountCopied ? (
+                        <p role="status" aria-live="polite" className="text-caption text-success-foreground">
+                          {t('storefront.checkout.amountCopied')}
+                        </p>
+                      ) : null}
+
+                      {/* Warm, static deadline line — the shop's own configured
+                          window, never a running timer the page cannot honour. */}
+                      {paymentExpiryMinutes > 0 ? (
+                        <p className="flex items-center gap-1.5 rounded-control border border-warning-foreground/40 bg-warning-soft px-3 py-2 text-caption text-warning-foreground">
+                          <AlertTriangle
+                            className="size-4 shrink-0"
+                            strokeWidth={1.75}
+                            aria-hidden="true"
+                          />
+                          <span className="min-w-0">
+                            {t('storefront.checkout.paymentDeadlineLabel')}
+                          </span>
+                          <bdi className="tabular-nums shrink-0 font-bold">
+                            {formatNumber(paymentExpiryMinutes, lang)}
+                          </bdi>
+                          <span className="shrink-0">
+                            {t('storefront.checkout.paymentDeadlineUnit')}
+                          </span>
+                        </p>
+                      ) : null}
                     </div>
                   ) : null}
 
@@ -1121,28 +1229,58 @@ export function StorefrontCartPage() {
                       <Label htmlFor={`${receiptFieldId}-input`}>
                         {t('storefront.checkout.uploadReceiptTitle')}
                       </Label>
-                      <input
-                        id={`${receiptFieldId}-input`}
-                        type="file"
-                        accept={RECEIPT_ACCEPT}
-                        aria-invalid={Boolean(receiptError)}
-                        aria-describedby={`${receiptFieldId}-hint${receiptError ? ` ${receiptFieldId}-error` : ''}`}
-                        onChange={(event) => handleReceiptFileChange(event.target.files?.[0] ?? null)}
-                        className="block w-full cursor-pointer text-base text-muted-foreground file:me-3 file:min-h-11 file:cursor-pointer file:rounded-control file:border-0 file:bg-muted file:px-3 file:text-xs file:font-medium file:text-foreground"
-                      />
-                      <p
-                        id={`${receiptFieldId}-hint`}
-                        className="text-caption text-muted-foreground"
+                      {/* Wave 10 B-2 — the picker is a dashed Dropzone: the native
+                          input stays the real control (sr-only, focusable,
+                          label-linked and `aria-describedby`-wired), the dashed
+                          surface is its label, and a chosen file previews in place
+                          with its name. Validation is unchanged (type + size). */}
+                      <label
+                        htmlFor={`${receiptFieldId}-input`}
+                        className="flex min-h-24 w-full cursor-pointer flex-col items-center justify-center gap-1 rounded-control border border-dashed border-border bg-card px-3 py-3 text-center transition-colors duration-150 hover:bg-muted active:scale-[0.98] focus-within:ring-2 focus-within:ring-ring motion-reduce:transition-none"
                       >
+                        {receiptPreviewUrl ? (
+                          <img
+                            src={receiptPreviewUrl}
+                            alt={receiptFile?.name ?? ''}
+                            className="max-h-32 w-auto rounded-control object-contain"
+                          />
+                        ) : (
+                          <Upload
+                            className="size-5 text-muted-foreground"
+                            strokeWidth={1.75}
+                            aria-hidden="true"
+                          />
+                        )}
+                        <span className="text-label font-medium text-foreground">
+                          {receiptFile
+                            ? t('storefront.checkout.receiptReplace')
+                            : t('storefront.checkout.receiptDropTitle')}
+                        </span>
+                        <span className="text-caption text-muted-foreground">
+                          {t('storefront.checkout.receiptDropHint')}
+                        </span>
+                        {receiptFile ? (
+                          <span className="max-w-full truncate text-caption text-muted-foreground">
+                            <span dir="ltr" className="inline-block [unicode-bidi:isolate]">
+                              {receiptFile.name}
+                            </span>
+                          </span>
+                        ) : null}
+                        <input
+                          id={`${receiptFieldId}-input`}
+                          type="file"
+                          accept={RECEIPT_ACCEPT}
+                          aria-invalid={Boolean(receiptError)}
+                          aria-describedby={`${receiptFieldId}-hint${receiptError ? ` ${receiptFieldId}-error` : ''}`}
+                          onChange={(event) =>
+                            handleReceiptFileChange(event.target.files?.[0] ?? null)
+                          }
+                          className="sr-only"
+                        />
+                      </label>
+                      <p id={`${receiptFieldId}-hint`} className="text-caption text-muted-foreground">
                         {t('storefront.checkout.receiptHint')}
                       </p>
-                      {receiptFile ? (
-                        <p className="text-caption text-foreground">
-                          <span dir="ltr" className="inline-block [unicode-bidi:isolate]">
-                            {receiptFile.name}
-                          </span>
-                        </p>
-                      ) : null}
                       {receiptError ? (
                         <p
                           id={`${receiptFieldId}-error`}

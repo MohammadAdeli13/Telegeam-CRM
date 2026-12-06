@@ -345,6 +345,46 @@ describe('MerchantOrdersPage detail region (chunk-4 wave C4-B)', () => {
     expect(hapticMock).toHaveBeenCalledWith('success');
   });
 
+  it('renders the receipt summary card and copies the exact amount (Wave 10 B-3)', async () => {
+    const user = userEvent.setup();
+    clipboardMock.mockReset();
+    clipboardMock.mockResolvedValue(true);
+    mockApi();
+    renderPage();
+    await openDetail(user);
+
+    const heading = screen.getByRole('heading', { level: 3, name: 'خلاصه فیش' });
+    const card = heading.parentElement as HTMLElement;
+
+    // Order reference: `dir="ltr"`, isolated and tabular.
+    const reference = within(card).getByText(`#${formatOrderCode(ORDER_ID, 1042, 'fa')}`);
+    expect(reference).toHaveAttribute('dir', 'ltr');
+    expect(reference).toHaveClass('tabular-nums', '[unicode-bidi:isolate]');
+
+    // The exact amount the merchant must match in the bank.
+    const amount = within(card).getByText(formatMoney(900_000, 'IRT', 'fa'));
+    expect(amount.tagName).toBe('BDI');
+    expect(amount).toHaveClass('tabular-nums');
+
+    await user.click(within(card).getByRole('button', { name: 'کپی مبلغ' }));
+
+    // Wave 10 review fix — ASCII digits: a banking app's amount field does not accept ۹۰۰۰۰۰.
+    await waitFor(() => expect(clipboardMock).toHaveBeenCalledWith('900000'));
+    // One-tap copy feedback swaps the label to «مبلغ کپی شد».
+    expect(await within(card).findByRole('button', { name: 'مبلغ کپی شد' })).toBeInTheDocument();
+
+    // The shop stub in this suite answers `{ data: null }`, so the destination row must simply be
+    // absent — never an empty frame or a thrown render (Wave 10 review fix).
+    expect(within(card).queryByText('کارت مقصد واریز')).toBeNull();
+
+    // The anti-fraud warning and both balanced decision buttons survive.
+    expect(screen.getByRole('status')).toHaveTextContent(
+      'قبل از تأیید، حتماً واریز مبلغ را در پیامک بانک یا همراه بانک خودتان چک کنید.',
+    );
+    expect(screen.getByRole('button', { name: 'تأیید پرداخت' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'رد فیش' })).toBeInTheDocument();
+  });
+
   it('rejects the receipt through the reason flow with approve=false', async () => {
     const user = userEvent.setup();
     mockApi();

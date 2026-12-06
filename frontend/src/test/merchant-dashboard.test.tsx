@@ -206,7 +206,11 @@ function page<T>(items: T[], total: number, pageSize: number) {
   return { items, total, page: 1, pageSize };
 }
 
-function mockApi(payload: Payload = DEFAULT_PAYLOAD, detailFails = false) {
+function mockApi(
+  payload: Payload = DEFAULT_PAYLOAD,
+  detailFails = false,
+  shopCard: string | null = '6037991112345678',
+) {
   const merged = { ...DEFAULT_PAYLOAD, ...payload };
 
   getMock.mockImplementation(async (path, options) => {
@@ -228,6 +232,32 @@ function mockApi(payload: Payload = DEFAULT_PAYLOAD, detailFails = false) {
     if (path === '/api/v1/merchant/orders') {
       return {
         data: page(merged.orderItems, merged.ordersTotal, 5),
+        response: new Response(),
+      } as never;
+    }
+    if (path === '/api/v1/merchant/shop') {
+      return {
+        data: {
+          id: '22222222-2222-4222-8222-222222222222',
+          slug: 'noor-gallery',
+          name: 'گالری نور',
+          defaultLanguage: 'fa',
+          currency: 'IRT',
+          isActive: true,
+          logoUrl: null,
+          defaultProductImageUrl: null,
+          requireOrderApproval: false,
+          showStockCount: true,
+          paymentExpiryMinutes: 30,
+          enableCardToCard: true,
+          enablePayOnDelivery: true,
+          cardNumber: shopCard,
+          cardHolderName: 'نور محمدی',
+          bankName: 'بانک ملی ایران',
+          createdAt: '2026-11-01T00:00:00Z',
+          updatedAt: '2026-11-01T00:00:00Z',
+          miniAppUrl: null,
+        },
         response: new Response(),
       } as never;
     }
@@ -418,13 +448,19 @@ describe('MerchantDashboardPage (v0.2.5 Wave 3B)', () => {
     }
   });
 
-  it('flips the KPI chevron with the text direction', async () => {
+  it('flips the KPI chevron with the direction-aware rtl:rotate-180 utility', async () => {
     mockApi();
     const { unmount } = renderDashboard();
 
+    // Wave 10 B-3 — ONE glyph for both directions: `ChevronLeft` mirrors itself
+    // through `rtl:rotate-180` (Tailwind v4 writes a `rotate` property, never a
+    // `transform`), so no locale can drift onto a hardcoded-direction icon.
     const faTile = await screen.findByRole('link', { name: /کل سفارش‌ها/ });
-    expect(faTile.querySelector('svg.lucide-chevron-left')).not.toBeNull();
-    expect(faTile.querySelector('svg.lucide-chevron-right')).toBeNull();
+    const faChevron = faTile.querySelector('svg.lucide-chevron-right');
+    expect(faChevron).not.toBeNull();
+    expect(faChevron).toHaveClass('rtl:rotate-180');
+    expect(faChevron?.getAttribute('stroke-width')).toBe('1.75');
+    expect(faTile.querySelector('svg.lucide-chevron-left')).toBeNull();
 
     unmount();
     setAppLanguage('en', { explicit: false });
@@ -433,6 +469,7 @@ describe('MerchantDashboardPage (v0.2.5 Wave 3B)', () => {
     const enTile = await screen.findByRole('link', { name: /Total orders/ });
     expect(enTile.querySelector('svg.lucide-chevron-right')).not.toBeNull();
     expect(enTile.querySelector('svg.lucide-chevron-left')).toBeNull();
+    expect(enTile.querySelector('svg.lucide-chevron-right')).toHaveClass('rtl:rotate-180');
   });
 
   it('keeps tabular-nums on every figure/money/date line and spends text-primary-text on tier-1 only', async () => {
@@ -525,6 +562,14 @@ describe('MerchantDashboardPage (v0.2.5 Wave 3B)', () => {
     expect(within(dialog).getByRole('button', { name: 'تأیید پرداخت' })).toBeInTheDocument();
     expect(within(dialog).getByRole('button', { name: 'رد فیش' })).toBeInTheDocument();
 
+    // Wave 10 B-3 (review fix) — the summary card names the destination card the money had
+    // to reach: 4×4 Latin groups, LTR-isolated, so it can be matched against the bank app.
+    const destination = await within(dialog).findByText('کارت مقصد واریز');
+    const cardRun = destination.parentElement?.querySelector('p[dir="ltr"]');
+    expect(cardRun).not.toBeNull();
+    expect(cardRun).toHaveTextContent('6037-9911-1234-5678');
+    expect(cardRun).toHaveClass('tabular-nums');
+
     // Same cache key as the orders page, so the detail object is shared.
     expect(getMock).toHaveBeenCalledWith('/api/v1/merchant/orders/{id}', {
       params: { path: { id: receiptOrder.id } },
@@ -533,6 +578,21 @@ describe('MerchantDashboardPage (v0.2.5 Wave 3B)', () => {
     // The explicit × close control dismisses the modal.
     await user.click(within(dialog).getByRole('button', { name: 'بستن' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  });
+
+  it('renders no destination row when the shop has no card number (Wave 10 review fix)', async () => {
+    const user = userEvent.setup();
+    mockApi(DEFAULT_PAYLOAD, false, null);
+    renderDashboard();
+
+    await user.click(await screen.findByRole('button', { name: /بررسی فیش/ }));
+    const dialog = await screen.findByRole('dialog', { name: 'بررسی فیش' });
+
+    // The summary card is there; the destination block is simply absent — never an empty frame.
+    expect(await within(dialog).findByText('خلاصه فیش')).toBeInTheDocument();
+    expect(within(dialog).queryByText('کارت مقصد واریز')).toBeNull();
+    // The rest of the reconciliation affordances are unaffected.
+    expect(within(dialog).getByRole('button', { name: 'کپی مبلغ' })).toBeInTheDocument();
   });
 
   it('dismisses the receipt modal on a downward swipe only from the top of the sheet (W8-10b)', async () => {
@@ -656,5 +716,91 @@ describe('MerchantDashboardPage (v0.2.5 Wave 3B)', () => {
     const column = row1?.parentElement;
     expect(column?.textContent).toContain('سارا محمدی');
     expect(column?.textContent).toContain(formatDate(bigTotal.placedAt, 'fa'));
+  });
+
+  /**
+   * Wave 10 A-1 — «نیازمند اقدام فوری» and «آخرین سفارش‌ها» are two renderings of
+   * ONE row grid. Everything below is measured from the DOM, not from two separate
+   * class strings, so a future edit that re-flows only one of the lists fails here.
+   */
+  it('lays both order lists out on one identical two-column row grid (A-1)', async () => {
+    mockApi();
+    renderDashboard();
+    await screen.findByRole('button', { name: /بررسی فیش/ });
+
+    const GRID = 'grid-cols-[minmax(0,1fr)_auto]';
+    const rows = [...document.querySelectorAll<HTMLElement>('button, a')].filter((node) =>
+      node.className.includes(GRID),
+    );
+    // 4 urgent rows (1 receipt + 3 new) + 3 recent rows.
+    expect(rows).toHaveLength(7);
+    for (const row of rows) {
+      expect(row.className).toContain('min-h-14');
+      // No `flex-wrap` reflow difference may sneak back into either list.
+      expect(row.className).not.toContain('flex-wrap');
+    }
+
+    // The start column is line 1 code+badge / line 2 name·date in BOTH lists.
+    for (const row of rows) {
+      expect(row.textContent).toContain('سارا محمدی');
+      expect(row.textContent).toContain(formatDate(ORDER_BASE.placedAt, 'fa'));
+    }
+
+    // The end column carries the amount in both lists and the action only in urgent.
+    const urgentRows = rows.filter(
+      (row) =>
+        row.textContent?.includes('بررسی فیش') || row.textContent?.includes('بررسی سفارش'),
+    );
+    expect(urgentRows).toHaveLength(4);
+    expect(rows.length - urgentRows.length).toBe(3);
+    for (const row of rows) {
+      expect(row.textContent).toContain(formatMoney(900_000, 'IRT', 'fa'));
+    }
+  });
+
+  it('paints every status pill as a dot plus its label, never colour alone (B-3)', async () => {
+    mockApi();
+    renderDashboard();
+
+    const receiptRow = await screen.findByRole('button', { name: /بررسی فیش/ });
+    const label = within(receiptRow).getByText('فیش در انتظار بررسی');
+    const pill = label.parentElement as HTMLElement;
+    expect(pill.textContent).toContain('فیش در انتظار بررسی');
+    const dot = pill.querySelector('span.rounded-full');
+    expect(dot).not.toBeNull();
+    expect(dot).toHaveClass('bg-current');
+    expect(dot).toHaveAttribute('aria-hidden', 'true');
+  });
+
+  it('frames the KPI icons in a soft squircle instead of a bare glyph (B-3)', async () => {
+    mockApi();
+    renderDashboard();
+
+    const ordersTile = await screen.findByRole('link', { name: /کل سفارش‌ها/ });
+    const frame = ordersTile.querySelector('span.rounded-control');
+    expect(frame).not.toBeNull();
+    expect(frame).toHaveClass('bg-primary/10');
+    expect(frame?.querySelector('svg')).not.toBeNull();
+    expect(frame).toHaveAttribute('aria-hidden', 'true');
+
+    const pendingTile = screen.getByRole('link', { name: /سفارش‌های در انتظار/ });
+    expect(pendingTile.querySelector('span.rounded-control')).toHaveClass('bg-warning-soft');
+  });
+
+  it('puts copy + Telegram share side by side above the full-width storefront button (B-3)', async () => {
+    mockApi();
+    renderDashboard();
+    await screen.findByRole('button', { name: 'کپی لینک فروشگاه' });
+
+    const copy = screen.getByRole('button', { name: 'کپی لینک فروشگاه' });
+    const share = screen.getByRole('button', { name: 'اشتراک در تلگرام' });
+    const pair = copy.parentElement as HTMLElement;
+    expect(pair).toBe(share.parentElement);
+    expect(pair.className).toContain('grid-cols-2');
+
+    const preview = screen.getByRole('link', { name: /مشاهده ویترین/ });
+    expect(preview.className).toContain('w-full');
+    // The full-width row is BELOW the pair in document order.
+    expect(pair.compareDocumentPosition(preview) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 });

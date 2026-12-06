@@ -9,10 +9,14 @@ import {
   Users,
 } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
+import { useQuery } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { Link, Navigate, NavLink, Outlet } from 'react-router';
 import { useAuth } from '@/features/auth/auth-context';
+import { apiClient } from '@/shared/api/client';
 import { cn } from '@/shared/lib/cn';
+import { formatNumber, toNumber } from '@/shared/lib/format';
+import { normalizeLanguage } from '@/shared/lib/i18n';
 import { Button } from '@/shared/ui/button';
 import { ToolbarControls } from '@/shared/ui/toolbar-controls';
 
@@ -90,13 +94,19 @@ const NAV_LINK_CLASS: Record<NavVariant, ({ isActive }: { isActive: boolean }) =
 interface MerchantNavLinkProps {
   item: NavItem;
   variant: NavVariant;
+  /**
+   * Wave 10 B-3 — a bottom-tab counter. Rendered only when `count > 0`, so a
+   * quiet shop keeps the five-tab bar byte-identical to the pre-Wave-10 bar.
+   */
+  badge?: { count: number; label: string; digits: string };
 }
 
 /** The one nav-link renderer mapped into both shells (L1). */
-function MerchantNavLink({ item, variant }: MerchantNavLinkProps) {
+function MerchantNavLink({ item, variant, badge }: MerchantNavLinkProps) {
   const { t } = useTranslation();
   const { to, end, icon: Icon } = item;
   const label = t(item.key);
+  const showBadge = badge !== undefined && badge.count > 0;
 
   return (
     <NavLink to={to} end={end} className={NAV_LINK_CLASS[variant]}>
@@ -114,8 +124,19 @@ function MerchantNavLink({ item, variant }: MerchantNavLinkProps) {
                 aria-hidden="true"
               />
             ) : null}
-            <Icon className="size-5" aria-hidden="true" />
+            <span className="relative">
+              <Icon className="size-5" aria-hidden="true" />
+              {showBadge ? (
+                <span
+                  aria-hidden="true"
+                  className="absolute -end-2 -top-1.5 flex min-w-4 items-center justify-center rounded-full bg-destructive px-1 text-caption leading-none text-destructive-foreground tabular-nums"
+                >
+                  {badge.digits}
+                </span>
+              ) : null}
+            </span>
             <span className="text-caption w-full text-center leading-tight">{label}</span>
+            {showBadge ? <span className="sr-only"> {badge.label}</span> : null}
           </>
         )
       )}
@@ -124,8 +145,47 @@ function MerchantNavLink({ item, variant }: MerchantNavLinkProps) {
 }
 
 export function MerchantLayout() {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const { status, session } = useAuth();
+  const lang = normalizeLanguage(i18n.language);
+  const activeShop = session?.activeTenant;
+  const tenantKey = activeShop?.id ?? 'none';
+
+  /**
+   * Wave 10 B-3 — the «سفارش‌ها» tab counter.
+   *
+   * Source: `GET /api/v1/merchant/orders?page=1&pageSize=1&status=Pending` — the
+   * cheapest honest total (one row, the server's own `total`), and the exact
+   * request shape + cache key MerchantOrdersPage uses for its per-status counts
+   * (`['merchant', tenantKey, 'order-count', 'Pending', 'any', '']`), so on the
+   * orders route the two observers share one cached number instead of paying for
+   * a second request. Nothing is written to localStorage; a failed or pending
+   * query simply renders no badge.
+   */
+  const pendingCountQuery = useQuery({
+    queryKey: ['merchant', tenantKey, 'order-count', 'Pending', 'any', ''] as const,
+    enabled: status === 'authenticated' && Boolean(activeShop),
+    staleTime: 60_000,
+    retry: false,
+    queryFn: async () => {
+      const { data, error } = await apiClient.GET('/api/v1/merchant/orders', {
+        params: { query: { page: 1, pageSize: 1, status: 'Pending' } },
+      });
+      if (error || !data) {
+        throw new Error('Failed to load pending order count');
+      }
+      return toNumber(data.total);
+    },
+  });
+  const pendingCount = pendingCountQuery.data ?? 0;
+  const pendingBadge =
+    pendingCount > 0
+      ? {
+          count: pendingCount,
+          digits: formatNumber(pendingCount, lang),
+          label: t('merchant.dashboard.urgentCount', { count: formatNumber(pendingCount, lang) }),
+        }
+      : undefined;
 
   if (status === 'unauthenticated' || status === 'reopen_required') {
     return <Navigate to="/auth" replace />;
@@ -134,8 +194,6 @@ export function MerchantLayout() {
   if (status === 'authenticated' && session && !session.activeTenant) {
     return <Navigate to={session.tenants.length === 0 ? '/onboarding' : '/auth'} replace />;
   }
-
-  const activeShop = session?.activeTenant;
 
   return (
     <div className="flex min-h-dvh flex-col bg-background text-foreground lg:flex-row">
@@ -249,7 +307,11 @@ export function MerchantLayout() {
         <ul className="grid grid-cols-5">
           {NAV_ITEMS.map((item) => (
             <li key={item.to}>
-              <MerchantNavLink item={item} variant="mobile" />
+              <MerchantNavLink
+                item={item}
+                variant="mobile"
+                badge={item.to === '/merchant/orders' ? pendingBadge : undefined}
+              />
             </li>
           ))}
         </ul>
