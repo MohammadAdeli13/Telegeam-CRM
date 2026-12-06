@@ -36,6 +36,14 @@ public static class MerchantEndpoints
         ICurrentUser currentUser,
         CancellationToken cancellationToken)
     {
+        // Normalise before validation: the validator's slug pattern is lowercase-only, so an
+        // uppercase payload ("Test") must become "test" instead of a 400. Null/whitespace is left
+        // for the validator to reject.
+        if (!string.IsNullOrWhiteSpace(request.Slug))
+        {
+            request = request with { Slug = request.Slug.Trim().ToLowerInvariant() };
+        }
+
         var validation = await validator.ValidateAsync(request, cancellationToken).ConfigureAwait(false);
         if (!validation.IsValid)
         {

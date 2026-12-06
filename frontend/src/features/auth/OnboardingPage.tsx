@@ -9,12 +9,13 @@ import { Button } from '@/components/ui/button';
 import { Card, CardHeader } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { apiClient, extractProblemCode, extractProblemMessage } from '@/shared/api/client';
+import { apiClient, extractProblemMessage, problemMessage, type ProblemTranslator } from '@/shared/api/client';
 import { cn } from '@/shared/lib/cn';
 import { getDirection, normalizeLanguage } from '@/shared/lib/i18n';
 import { pushTelegramBackButton, triggerHaptic } from '@/shared/lib/telegram';
 import { Select } from '@/shared/ui/select';
 import { ToolbarControls } from '@/shared/ui/toolbar-controls';
+import type { components } from '@/types/api';
 import { useAuth } from './auth-context';
 
 const onboardingSchema = z.object({
@@ -30,14 +31,65 @@ const onboardingSchema = z.object({
 
 type OnboardingValues = z.infer<typeof onboardingSchema>;
 
+type CreateShopBody = components['schemas']['CreateMerchantRequest'];
+
 /**
- * `/onboarding` — DESIGN_SPEC v1 rebuild (Chunk 1).
+ * openapi-fetch resolves `{ error }` for every non-2xx answer and only rejects
+ * when `fetch` itself fails. Tagging the two outcomes keeps "the network is
+ * down" distinguishable from "the server said no" at the call site.
+ */
+async function createShop(body: CreateShopBody) {
+  try {
+    return { sent: true as const, result: await apiClient.POST('/api/v1/merchants', { body }) };
+  } catch {
+    return { sent: false as const };
+  }
+}
+
+/** docs/requests/fix-shop-creation-and-limit-2026-12.md §2 — 10 owned shops per Telegram account. */
+const MAX_OWNED_SHOPS = 10;
+
+/**
+ * A rejected `POST /api/v1/merchants` is either a coded problem (`slug_taken`,
+ * `shop_limit_reached`, `tenant_isolation_violation`, …) or an ASP.NET
+ * `ValidationProblem` that carries only per-field `errors` (`{ Slug: [...] }`).
+ * Map those fields onto this form's own validation copy, so a 400 names the
+ * input to fix; the network sentence stays reserved for a fetch that threw.
+ */
+function validationProblemMessage(error: unknown, t: ProblemTranslator): string | null {
+  if (!error || typeof error !== 'object') {
+    return null;
+  }
+  const fieldErrors = (error as { errors?: unknown }).errors;
+  if (!fieldErrors || typeof fieldErrors !== 'object') {
+    return null;
+  }
+  const fields = Object.keys(fieldErrors as Record<string, unknown>).map((field) =>
+    field.toLowerCase(),
+  );
+  const messages = [
+    fields.some((field) => field.includes('slug')) ? t('onboarding.validationSlug') : null,
+    fields.some((field) => field.includes('name')) ? t('onboarding.validationName') : null,
+  ].filter((message): message is string => message !== null);
+  return messages.length > 0 ? messages.join(' ') : null;
+}
+
+/**
+ * `/onboarding` — DESIGN_SPEC v1 rebuild (Chunk 1), plus the wave-11 fixes from
+ * `docs/requests/fix-shop-creation-and-limit-2026-12.md`:
  *
- * Logic is byte-identical to v0.2.5 (same schema, same `POST /api/v1/merchants`,
- * same BackButton registration, same progressive disclosure). Appearance only,
- * plus one defect-class fix shared with `/auth`: a failed create stores the raw
- * problem detail in `data-error-detail` and shows localized copy, so an English
- * backend string can never appear in the Persian UI.
+ * - a rejected create is described by its problem `code` (`problemMessage`) or,
+ *   for a 400, by the field the server rejected — the «the server is unreachable»
+ *   sentence is reserved for a `fetch` that actually threw;
+ * - the slug field lowercases as the user types (`Test` becomes `test`) and the
+ *   zod schema keeps `^[a-z0-9-]{3,40}$` as the pre-submit gate;
+ * - at 10 owned shops the create button is disabled with a visible, announced
+ *   reason (the backend is still authoritative: a 409 shows the same copy).
+ *
+ * Same `POST /api/v1/merchants`, same BackButton registration, same progressive
+ * disclosure. A failed create stores the raw problem detail in
+ * `data-error-detail` and shows localized copy, so an English backend string can
+ * never appear in the Persian UI.
  */
 export function OnboardingPage() {
   const { t, i18n } = useTranslation();
@@ -54,6 +106,12 @@ export function OnboardingPage() {
   const lang = normalizeLanguage(i18n.language);
   const BackIcon = getDirection(lang) === 'rtl' ? ArrowRight : ArrowLeft;
   const canGoBack = Boolean(session && session.tenants.length > 0);
+  // Only shops the caller owns count toward the backend cap; a shop they merely
+  // staff (role `MerchantStaff`) must not consume one of the ten slots.
+  const ownedShopCount = (session?.tenants ?? []).filter(
+    (tenant) => tenant.role === 'MerchantOwner',
+  ).length;
+  const shopLimitReached = ownedShopCount >= MAX_OWNED_SHOPS;
 
   useEffect(() => {
     if (!canGoBack) {
@@ -78,23 +136,39 @@ export function OnboardingPage() {
     },
   });
 
+  // Kept whole so the slug field can lowercase the value *and* hand the event
+  // back to react-hook-form's own onChange (registration stays intact).
+  const slugField = register('slug');
+
   const onSubmit = async (values: OnboardingValues) => {
+    if (shopLimitReached) {
+      return;
+    }
     setServerError(null);
-    const { data, error } = await apiClient.POST('/api/v1/merchants', {
-      body: {
-        name: values.name,
-        slug: values.slug,
-        defaultLanguage: values.defaultLanguage,
-        currency: values.currency,
-      },
+
+    const outcome = await createShop({
+      name: values.name,
+      slug: values.slug,
+      defaultLanguage: values.defaultLanguage,
+      currency: values.currency,
     });
+
+    if (!outcome.sent) {
+      // `fetch` itself rejected — the one and only case for the network copy.
+      triggerHaptic('error');
+      setServerError({ message: t('app.errorGeneric'), detail: null });
+      return;
+    }
+
+    const { data, error } = outcome.result;
 
     if (error || !data) {
       triggerHaptic('error');
-      const code = extractProblemCode(error);
       setServerError({
-        // L-3 — one slug-taken string for every surface: `errors.slug_taken`.
-        message: code === 'slug_taken' ? t('errors.slug_taken') : t('app.errorGeneric'),
+        // L-3 — allow-listed codes render their own sentence (`slug_taken`,
+        // `shop_limit_reached`, `tenant_isolation_violation`); a 400 names the
+        // field it rejected. Neither may borrow the network sentence.
+        message: validationProblemMessage(error, t) ?? problemMessage(error, t, 'app.errorTitle'),
         detail: extractProblemMessage(error, '') || null,
       });
       return;
@@ -173,11 +247,18 @@ export function OnboardingPage() {
                 inputMode="text"
                 autoComplete="off"
                 autoCapitalize="none"
+                autoCorrect="off"
                 spellCheck={false}
                 placeholder={t('onboarding.slugPlaceholder')}
                 aria-invalid={Boolean(errors.slug)}
                 aria-describedby="shop-slug-helper"
-                {...register('slug')}
+                {...slugField}
+                onChange={(event) => {
+                  // The slug is lowercase by contract: normalise as the user types so
+                  // the field shows what will be submitted, not just the request body.
+                  event.target.value = event.target.value.toLowerCase();
+                  void slugField.onChange(event);
+                }}
               />
               <p
                 id="shop-slug-helper"
@@ -248,7 +329,23 @@ export function OnboardingPage() {
               </p>
             ) : null}
 
-            <Button type="submit" size="lg" disabled={isSubmitting} className="w-full">
+            {shopLimitReached ? (
+              <p
+                id="shop-limit-notice"
+                role="status"
+                className="rounded-control border border-warning-foreground/40 bg-warning-soft px-3 py-2 text-caption text-warning-foreground"
+              >
+                {t('onboarding.shopLimitReached')}
+              </p>
+            ) : null}
+
+            <Button
+              type="submit"
+              size="lg"
+              disabled={isSubmitting || shopLimitReached}
+              aria-describedby={shopLimitReached ? 'shop-limit-notice' : undefined}
+              className="w-full"
+            >
               {isSubmitting ? t('onboarding.submitting') : t('onboarding.submit')}
             </Button>
           </form>

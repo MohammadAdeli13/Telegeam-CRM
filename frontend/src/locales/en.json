@@ -38,6 +38,7 @@
   },
   "errors": {
     "slug_taken": "That address is already in use.",
+    "shop_limit_reached": "Each Telegram account can create up to 10 shops.",
     "concurrency_conflict": "This item was changed by another session. The list was refreshed.",
     "insufficient_stock": "Not enough stock.",
     "invalid_status_transition": "That status change is not allowed.",
@@ -109,7 +110,8 @@
     "submit": "Create shop & open dashboard",
     "submitting": "Creating shop...",
     "validationName": "Shop name must be between 2 and 120 characters.",
-    "validationSlug": "Address must be 3-40 lowercase letters, digits, or hyphens."
+    "validationSlug": "Address must be 3-40 lowercase letters, digits, or hyphens.",
+    "shopLimitReached": "You have created 10 shops; a new shop cannot be created."
   },
   "merchant": {
     "nav": {

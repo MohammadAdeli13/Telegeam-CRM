@@ -139,6 +139,9 @@ export type ProblemTranslator = (key: string) => string;
  */
 const PROBLEM_CODE_KEYS = {
   slug_taken: 'errors.slug_taken',
+  // Wave-11 — backend caps a Telegram account at 10 owned shops and answers
+  // `shop_limit_reached`; it must reach the user as copy, not as a generic fallback.
+  shop_limit_reached: 'errors.shop_limit_reached',
   concurrency_conflict: 'errors.concurrency_conflict',
   insufficient_stock: 'errors.insufficient_stock',
   invalid_status_transition: 'errors.invalid_status_transition',
