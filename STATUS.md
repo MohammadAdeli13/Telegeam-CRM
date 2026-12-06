@@ -3783,3 +3783,11 @@ was changed; the two temporary probes were restored and hash-verified.
 | `dotnet test backend/TelegramCrm.sln` (real PostgreSQL 16) | UnitTests 403/403 passed · IntegrationTests 152/152 passed · 0 skipped |
 | `bash scripts/verify-local.sh frontend` | ALL PASSED — 80 test files / 1139 tests · entry 117,859 B · total JS 303,558 B · CSS 8,856 B |
 | `contracts/openapi.json` + `frontend/src/types/api.d.ts` | unchanged (diff empty) |
+
+### Shipped
+
+- PR **#38** — https://github.com/MohammadAdeli13/Telegeam-CRM/pull/38
+  (`fix/shop-creation-403-and-10-shop-limit` → `main`, 15 files, +1385/−34, no merge, no deploy).
+- CI: **7/7 green** — backend-build, frontend-build, lint, contract-check, compose-config, e2e, ci-status.
+- Verified outside CI as well: `dotnet test` 403 unit + 152 integration (real PostgreSQL 16), frontend 80 files /
+  1139 tests, 4-mode UI audit (fa/en × light/dark) with no visual defect.
