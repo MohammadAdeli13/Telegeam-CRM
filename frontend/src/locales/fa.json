@@ -149,7 +149,8 @@
       "shopLinkTitle": "لینک فروشگاه شما",
       "shopLinkHint": "این لینک را در کانال یا بیوی تلگرام بگذارید تا مشتری‌ها مستقیم وارد ویترین شوند.",
       "shopLinkCopied": "لینک فروشگاه کپی شد و آمادهٔ ارسال است.",
-      "loadError": "اطلاعات داشبورد دریافت نشد. یک بار دیگر تلاش کنید."
+      "loadError": "اطلاعات داشبورد دریافت نشد. یک بار دیگر تلاش کنید.",
+      "urgentCount": "{{count}} مورد در انتظار اقدام"
     },
     "catalog": {
       "title": "محصولات و دسته‌بندی‌ها",
@@ -366,6 +367,7 @@
       "shopAddressPlaceholder": "مثلاً: تهران، خیابان ولیعصر، پلاک ۱۰",
       "supportAccountsMax": "حداکثر ۵ اکانت پشتیبانی می‌توانید اضافه کنید.",
       "unsaved": "تغییر ذخیره‌نشده",
+      "shippingSummary": "{{active}} روش فعال و {{backup}} پشتیبان",
       "addValueNamed": "افزودن {{field}}",
       "contactValuesMax": "حداکثر ۵ مقدار می‌توانید اضافه کنید.",
       "validationSupportUsername": "آیدی تلگرام معتبر وارد کنید (مثلاً @my_support).",
@@ -452,6 +454,8 @@
     "inStockOnly": "موجود",
     "outOfStock": "ناموجود",
     "outOfStockButton": "ناموجود",
+    "limitedStock": "موجودی محدود",
+    "onlyNLeft": "فقط {{count}} عدد",
     "noImagePlaceholder": "بدون تصویر",
     "emptyProducts": "هنوز محصول فعالی در این فروشگاه نیست.",
     "catalogLede": "کالاهای این فروشگاه را ببینید و مستقیم به سبد اضافه کنید.",
@@ -581,7 +585,15 @@
       "addressRequiredHint": "این روش ارسال به نشانی تحویل نیاز دارد؛ یک نشانی انتخاب کنید تا ثبت سفارش فعال شود.",
       "receiptHint": "تصویر فیش واریزی را همین‌جا پیوست کنید؛ همراه ثبت سفارش ارسال می‌شود.",
       "receiptRequired": "برای پرداخت کارت‌به‌کارت، تصویر فیش واریزی الزامی است.",
-      "summaryTitle": "خلاصه پرداخت"
+      "summaryTitle": "خلاصه پرداخت",
+      "payableAmount": "مبلغ قابل واریز",
+      "paymentDeadlineLabel": "مهلت پرداخت",
+      "paymentDeadlineUnit": "دقیقه پس از ثبت سفارش",
+      "copyAmount": "کپی مبلغ",
+      "amountCopied": "مبلغ کپی شد",
+      "receiptDropTitle": "تصویر رسید واریز",
+      "receiptDropHint": "برای انتخاب یا تعویض تصویر، همین‌جا بزنید",
+      "receiptReplace": "تعویض رسید"
     },
     "aboutContactHeading": "راه‌های ارتباطی",
     "aboutCallCta": "تماس تلفنی",
@@ -710,9 +722,13 @@
     "noPrepaymentRequired": "بدون پیش‌پرداخت",
     "bankVerificationAmountLabel": "مبلغ واریز",
     "bankVerificationOrderRefLabel": "شماره سفارش",
+    "bankVerificationDestinationLabel": "کارت مقصد واریز",
     "receiptSubmittedAtLabel": "زمان ارسال فیش",
     "tapToZoomReceipt": "برای خواندن، تصویر را لمس کنید",
     "searchPlaceholder": "جست‌وجوی سفارش…",
-    "searchClear": "پاک کردن جست‌وجو"
+    "searchClear": "پاک کردن جست‌وجو",
+    "copyAmount": "کپی مبلغ",
+    "amountCopied": "مبلغ کپی شد",
+    "receiptSummaryTitle": "خلاصه فیش"
   }
 }

@@ -38,6 +38,48 @@
   },
   "api": [
     {
+      "method": "GET",
+      "path": "/api/v1/merchant/shop",
+      "status": 200,
+      "json": {
+        "id": "22222222-2222-4222-8222-222222222222",
+        "slug": "noor-gallery",
+        "name": "گالری نور",
+        "defaultLanguage": "fa",
+        "currency": "IRT",
+        "isActive": true,
+        "logoUrl": null,
+        "defaultProductImageUrl": null,
+        "requireOrderApproval": false,
+        "showStockCount": true,
+        "paymentExpiryMinutes": 30,
+        "enableCardToCard": true,
+        "enablePayOnDelivery": true,
+        "cardNumber": "6037991112345678",
+        "cardHolderName": "نور محمدی",
+        "bankName": "بانک ملی ایران",
+        "createdAt": "2026-11-01T00:00:00Z",
+        "updatedAt": "2026-11-01T00:00:00Z",
+        "miniAppUrl": null
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/merchant/orders",
+      "query": {
+        "page": 1,
+        "pageSize": 1,
+        "status": "Pending"
+      },
+      "status": 200,
+      "json": {
+        "items": [],
+        "total": 2,
+        "page": 1,
+        "pageSize": 1
+      }
+    },
+    {
       "method": "POST",
       "path": "/api/v1/auth/telegram",
       "status": 200,
@@ -139,7 +181,10 @@
   "interact": [
     {
       "role": "button",
-      "name": { "fa": "ویرایش محصول", "en": "Edit product" },
+      "name": {
+        "fa": "ویرایش محصول",
+        "en": "Edit product"
+      },
       "waitFor": "#product-name"
     }
   ],
@@ -147,6 +192,9 @@
     "selector": "#product-name:required:valid",
     "min": 1,
     "url": null,
-    "forbid": ["[role=alert]", "[aria-busy=true]"]
+    "forbid": [
+      "[role=alert]",
+      "[aria-busy=true]"
+    ]
   }
 }

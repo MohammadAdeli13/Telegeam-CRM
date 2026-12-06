@@ -71,6 +71,29 @@ describe('FilterToolbar', () => {
     }
   });
 
+  it('anchors the popover to the logical start edge so it never leaves the viewport (Wave 10 A-3)', async () => {
+    const user = userEvent.setup();
+    renderToolbar();
+
+    await user.click(screen.getByRole('button', { name: 'مرتب‌سازی' }));
+
+    const menu = screen.getByRole('menu', { name: 'مرتب‌سازی' });
+    const tokens = (menu.getAttribute('class') ?? '').split(/\s+/).filter(Boolean);
+
+    // `end-0` painted the menu off the right edge in RTL; the logical start edge
+    // opens it inward in both directions.
+    expect(tokens).toContain('start-0');
+    expect(tokens).not.toContain('end-0');
+    // And it can never be wider than the viewport minus the page gutter.
+    expect(tokens).toContain('max-w-[calc(100vw-2rem)]');
+    expect(tokens).toContain('z-30');
+    expect(tokens).toContain('mt-1');
+    expect(tokens).toContain('bg-popover');
+    expect(tokens).toContain('rounded-control');
+    expect(tokens).toContain('border-border');
+    expect(tokens).toContain('shadow-lg');
+  });
+
   it('selects an option, reports it and closes the menu', async () => {
     const user = userEvent.setup();
     const { onSortChange } = renderToolbar();

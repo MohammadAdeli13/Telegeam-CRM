@@ -1,11 +1,9 @@
 import { useQuery } from '@tanstack/react-query';
 import {
   Check,
-  ChevronLeft,
   ChevronRight,
   Clock,
   Copy,
-  FileCheck,
   Package,
   Send,
   ShoppingBag,
@@ -26,7 +24,7 @@ import {
   formatOrderMoney,
   toNumber,
 } from '@/shared/lib/format';
-import { getDirection, normalizeLanguage } from '@/shared/lib/i18n';
+import { normalizeLanguage } from '@/shared/lib/i18n';
 import {
   canShareMessage,
   copyTextToClipboard,
@@ -34,10 +32,10 @@ import {
   shareProduct,
   triggerHaptic,
 } from '@/shared/lib/telegram';
+import { Badge } from '@/shared/ui/badge';
 import { Button } from '@/shared/ui/button';
 import { Card } from '@/shared/ui/card';
 import { ModalDialog } from '@/shared/ui/dialog';
-import { PaymentStatusBadge } from '@/shared/ui/payment-badge';
 import { SkeletonGroup } from '@/shared/ui/skeleton';
 import { EmptyState, ErrorState } from '@/shared/ui/state-views';
 import type { components } from '@/types/api';
@@ -62,11 +60,51 @@ const URGENT_ROWS_PER_GROUP = 3;
 /** How many newest `Pending` orders the urgent block may inspect (one existing call). */
 const URGENT_SCAN_SIZE = 10;
 
+/**
+ * Wave 10 A-1 — ONE row grid for every order list on this page: «نیازمند اقدام
+ * فوری» and «آخرین سفارش‌ها» share the same two columns, so a nine-digit total
+ * and a long customer name wrap identically in both lists at 375 px.
+ *
+ * `start` column (physical right in RTL): line 1 = `#orderNumber` + payment pill,
+ * line 2 = customer name · date (· city) as isolated `<bdi>` runs.
+ * `end` column (physical left): the amount on line 1 and — in the urgent block
+ * only — the compact action directly under it, end-aligned. The grid is defined
+ * once so the two lists cannot drift apart again.
+ */
+const ORDER_ROW_CLASS =
+  'grid min-h-14 w-full grid-cols-[minmax(0,1fr)_auto] items-start gap-2 py-2.5 text-start transition-colors hover:opacity-85';
+
+/** Wave 10 B-3 — `• وضعیت`: the badge primitives' soft variants plus a leading dot. */
+const PAYMENT_PILL_VARIANT = {
+  AwaitingReceipt: 'warning',
+  ReceiptSubmitted: 'default',
+  Verified: 'success',
+  Rejected: 'destructive',
+} as const;
+
+type PayablePaymentStatus = keyof typeof PAYMENT_PILL_VARIANT;
+
+function isPayablePaymentStatus(status: string | null | undefined): status is PayablePaymentStatus {
+  return status !== null && status !== undefined && status in PAYMENT_PILL_VARIANT;
+}
+
+function PaymentPill({ status }: { status?: string | null }) {
+  const { t } = useTranslation();
+  if (!isPayablePaymentStatus(status)) {
+    return null;
+  }
+  return (
+    <Badge variant={PAYMENT_PILL_VARIANT[status]} className="shrink-0 whitespace-nowrap">
+      <span className="size-1.5 shrink-0 rounded-full bg-current" aria-hidden="true" />
+      <span>{t(`orders.paymentStatuses.${status}`)}</span>
+    </Badge>
+  );
+}
+
 export function MerchantDashboardPage() {
   const { t, i18n } = useTranslation();
   const { session } = useAuth();
   const lang = normalizeLanguage(i18n.language);
-  const ChevronIcon = getDirection(lang) === 'rtl' ? ChevronLeft : ChevronRight;
 
   const activeShop = session?.activeTenant;
   const tenantKey = activeShop?.id ?? 'none';
@@ -219,6 +257,7 @@ export function MerchantDashboardPage() {
       icon: ShoppingBag,
       to: '/merchant/orders',
       accent: 'text-primary-text',
+      frame: 'bg-primary/10',
     },
     {
       key: 'pending',
@@ -229,6 +268,7 @@ export function MerchantDashboardPage() {
       icon: Clock,
       to: '/merchant/orders',
       accent: 'text-warning-foreground',
+      frame: 'bg-warning-soft',
     },
     {
       key: 'products',
@@ -237,6 +277,7 @@ export function MerchantDashboardPage() {
       icon: Package,
       to: '/merchant/products',
       accent: 'text-primary-text',
+      frame: 'bg-primary/10',
     },
     {
       key: 'customers',
@@ -247,6 +288,7 @@ export function MerchantDashboardPage() {
       icon: Users,
       to: '/merchant/customers',
       accent: 'text-primary-text',
+      frame: 'bg-primary/10',
     },
   ] as const;
 
@@ -269,65 +311,75 @@ export function MerchantDashboardPage() {
     void recentOrdersQuery.refetch();
   };
 
-  const renderUrgentRow = (order: OrderSummary, kind: 'receipt' | 'order') => {
-    const Icon = kind === 'receipt' ? FileCheck : ShoppingBag;
-    const rowClass =
-      'flex min-h-14 w-full items-center gap-3 py-2.5 text-start transition-colors hover:opacity-85';
+  /**
+   * Wave 10 A-1 — both order lists render through this one function, so their
+   * grids are byte-identical (`kind` only decides the in-row action and whether
+   * the row is a link or an in-place button).
+   */
+  const renderOrderRow = (order: OrderSummary, kind: 'receipt' | 'order' | 'recent') => {
     const rowContent = (
       <>
-        <span
-          className={cn(
-            'flex size-9 shrink-0 items-center justify-center rounded-control',
-            kind === 'receipt' ? 'bg-warning-soft text-warning-foreground' : 'bg-primary/15 text-primary-text',
-          )}
-          aria-hidden="true"
-        >
-          <Icon className="size-4" />
-        </span>
-        <span className="min-w-0 flex-1 space-y-1">
-          {/* W7-11 — row 1 carries the code, the receipt badge and the FULL amount:
-              the amount is `whitespace-nowrap` and never `truncate`d, and the row
-              wraps instead of clipping, so «۲۰۰٬۷۰۰٬۰۰۰ تومان» stays readable. */}
-          <span className="flex flex-wrap items-center justify-between gap-2">
-            <span className="tabular-nums text-sm font-semibold text-primary-text">
+        {/* start column — physical right in RTL */}
+        <span className="min-w-0 space-y-1">
+          <span className="flex min-w-0 flex-wrap items-center gap-1.5">
+            <bdi
+              dir="ltr"
+              className="inline-block shrink-0 tabular-nums text-sm font-semibold text-primary-text [unicode-bidi:isolate]"
+            >
               #{formatOrderCode(order.id, order.orderNumber, lang)}
-            </span>
-            {kind === 'receipt' ? <PaymentStatusBadge status={order.paymentStatus} /> : null}
-            <bdi className="shrink-0 whitespace-nowrap tabular-nums text-sm font-bold text-foreground">
-              {formatOrderMoney(order.totalAmount, order.currency, shopCurrency, lang)}
             </bdi>
+            <PaymentPill status={order.paymentStatus} />
           </span>
-          {/* Row 2 owns its own full width for the name and the date. */}
-          <span className="flex flex-wrap items-center gap-1.5 text-caption tabular-nums text-muted-foreground [unicode-bidi:isolate]">
+          {/* Row 2 owns its own full width for the name, the date and the city. */}
+          <span className="block truncate text-caption tabular-nums text-muted-foreground [unicode-bidi:isolate]">
             <bdi>{order.customerDisplayName ?? t('orders.guestCustomer')}</bdi>
-            <span aria-hidden="true">·</span>
-            <bdi className="whitespace-nowrap">{formatDate(order.placedAt, lang)}</bdi>
+            <span aria-hidden="true"> · </span>
+            <bdi>{formatDate(order.placedAt, lang)}</bdi>
+            {order.shippingCity ? (
+              <>
+                <span aria-hidden="true"> · </span>
+                <bdi>{order.shippingCity}</bdi>
+              </>
+            ) : null}
           </span>
         </span>
-        <span className="text-caption flex shrink-0 items-center gap-1 text-primary-text">
-          <span className="whitespace-nowrap">
-            {kind === 'receipt'
-              ? t('merchant.dashboard.urgentReceiptAction')
-              : t('merchant.dashboard.urgentOrderAction')}
-          </span>
-          <ChevronIcon className="size-4 text-muted-foreground" aria-hidden="true" />
+
+        {/* end column — physical left in RTL */}
+        <span className="flex shrink-0 flex-col items-end gap-1 text-end">
+          <bdi className="shrink-0 whitespace-nowrap tabular-nums text-sm font-bold text-foreground">
+            {formatOrderMoney(order.totalAmount, order.currency, shopCurrency, lang)}
+          </bdi>
+          {kind === 'recent' ? null : (
+            <span className="flex items-center gap-1 whitespace-nowrap text-caption text-primary-text">
+              <span>
+                {kind === 'receipt'
+                  ? t('merchant.dashboard.urgentReceiptAction')
+                  : t('merchant.dashboard.urgentOrderAction')}
+              </span>
+              <ChevronRight
+                className="size-4 shrink-0 text-muted-foreground rtl:rotate-180"
+                strokeWidth={1.75}
+                aria-hidden="true"
+              />
+            </span>
+          )}
         </span>
       </>
     );
 
-    // W7-11 — a receipt row opens the review modal in place; only the other
-    // pending orders keep the one-tap route to the orders list.
+    // W7-11 — a receipt row opens the review modal in place; the other pending
+    // rows and every recent row keep their one-tap route to the orders list.
     return kind === 'receipt' ? (
       <button
         key={`${kind}-${order.id}`}
         type="button"
-        className={rowClass}
+        className={ORDER_ROW_CLASS}
         onClick={() => setReviewOrderId(order.id)}
       >
         {rowContent}
       </button>
     ) : (
-      <Link key={`${kind}-${order.id}`} to="/merchant/orders" className={rowClass}>
+      <Link key={`${kind}-${order.id}`} to="/merchant/orders" className={ORDER_ROW_CLASS}>
         {rowContent}
       </Link>
     );
@@ -338,25 +390,34 @@ export function MerchantDashboardPage() {
       <h1 className="text-section-title text-foreground">{t('merchant.dashboard.title')}</h1>
 
       <ul className="grid grid-cols-2 gap-2 lg:grid-cols-4">
-        {kpiCards.map(({ key, label, value, icon: Icon, to, accent }) => (
+        {kpiCards.map(({ key, label, value, icon: Icon, to, accent, frame }) => (
           <li key={key}>
             <Link
               to={to}
               className="group block cursor-pointer rounded-card transition-transform active:scale-[0.99] motion-reduce:transition-none"
             >
-              <Card className="flex min-h-11 flex-col gap-0.5 px-3 py-2.5 transition-colors group-hover:border-primary/40 group-hover:bg-muted group-active:bg-muted">
+              <Card className="flex min-h-11 flex-col gap-1.5 px-3 py-2.5 transition-colors group-hover:border-primary/40 group-hover:bg-muted group-active:bg-muted">
                 <div className="flex items-start justify-between gap-2">
-                  <p className="text-start text-caption text-muted-foreground">{label}</p>
-                  <Icon className={cn('size-4 shrink-0', accent)} aria-hidden="true" />
-                </div>
-                {/* Tier-1 (DESIGN_SPEC §1): the KPI figure is the one blue moment. */}
-                <div className="flex items-center justify-between gap-2">
-                  <p className="text-page-title tabular-nums text-primary-text">{value}</p>
-                  <ChevronIcon
-                    className="size-4 shrink-0 text-muted-foreground"
+                  {/* Wave 10 B-3 — the icon sits in a soft squircle frame. */}
+                  <span
+                    className={cn(
+                      'flex size-8 shrink-0 items-center justify-center rounded-control',
+                      frame,
+                    )}
+                    aria-hidden="true"
+                  >
+                    <Icon className={cn('size-4', accent)} strokeWidth={1.75} />
+                  </span>
+                  <ChevronRight
+                    className="size-4 shrink-0 text-muted-foreground rtl:rotate-180"
                     strokeWidth={1.75}
                     aria-hidden="true"
                   />
+                </div>
+                <div className="min-w-0">
+                  <p className="text-start text-caption text-muted-foreground">{label}</p>
+                  {/* Tier-1 (DESIGN_SPEC §1): the KPI figure is the one blue moment. */}
+                  <p className="text-page-title tabular-nums text-primary-text">{value}</p>
                 </div>
               </Card>
             </Link>
@@ -375,7 +436,16 @@ export function MerchantDashboardPage() {
         <>
           {urgentRows > 0 ? (
             <Card className="space-y-2">
-              <h2 className="text-section-title text-foreground">{t('merchant.dashboard.urgentTitle')}</h2>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h2 className="text-section-title text-foreground">
+                  {t('merchant.dashboard.urgentTitle')}
+                </h2>
+                <p className="text-caption tabular-nums text-muted-foreground">
+                  {t('merchant.dashboard.urgentCount', {
+                    count: formatNumber(urgentRows, lang),
+                  })}
+                </p>
+              </div>
 
               <div className="divide-y divide-border">
                 {receiptOrders.length > 0 ? (
@@ -383,7 +453,7 @@ export function MerchantDashboardPage() {
                     <p className="text-caption pb-1 pt-2 text-muted-foreground">
                       {t('merchant.dashboard.urgentReceiptGroup')}
                     </p>
-                    {receiptOrders.map((order) => renderUrgentRow(order, 'receipt'))}
+                    {receiptOrders.map((order) => renderOrderRow(order, 'receipt'))}
                   </>
                 ) : null}
                 {newOrders.length > 0 ? (
@@ -391,7 +461,7 @@ export function MerchantDashboardPage() {
                     <p className="text-caption pb-1 pt-2 text-muted-foreground">
                       {t('merchant.dashboard.urgentNewOrderGroup')}
                     </p>
-                    {newOrders.map((order) => renderUrgentRow(order, 'order'))}
+                    {newOrders.map((order) => renderOrderRow(order, 'order'))}
                   </>
                 ) : null}
               </div>
@@ -412,37 +482,7 @@ export function MerchantDashboardPage() {
               />
             ) : (
               <div className="divide-y divide-border">
-                {recentOrdersQuery.data.items.map((order) => (
-                  <Link
-                    key={order.id}
-                    to="/merchant/orders"
-                    className="flex min-h-14 items-center justify-between gap-3 py-2.5 transition-colors hover:opacity-85"
-                  >
-                    <span className="min-w-0">
-                      <span className="flex flex-wrap items-center gap-1.5">
-                        <span className="tabular-nums text-sm font-semibold text-primary-text">
-                          #{formatOrderCode(order.id, order.orderNumber, lang)}
-                        </span>
-                        <PaymentStatusBadge status={order.paymentStatus} />
-                      </span>
-                      <span className="mt-0.5 block truncate text-caption tabular-nums text-muted-foreground [unicode-bidi:isolate]">
-                        <bdi>{order.customerDisplayName ?? t('orders.guestCustomer')}</bdi>
-                        <span aria-hidden="true"> · </span>
-                        <bdi>{formatDate(order.placedAt, lang)}</bdi>
-                        {order.shippingCity ? (
-                          <>
-                            <span aria-hidden="true"> · </span>
-                            <bdi>{order.shippingCity}</bdi>
-                          </>
-                        ) : null}
-                      </span>
-                    </span>
-                    {/* Row money is shell-neutral: brand blue stays on tier-1 only. */}
-                    <bdi className="tabular-nums shrink-0 text-sm font-bold text-foreground">
-                      {formatOrderMoney(order.totalAmount, order.currency, shopCurrency, lang)}
-                    </bdi>
-                  </Link>
-                ))}
+                {recentOrdersQuery.data.items.map((order) => renderOrderRow(order, 'recent'))}
               </div>
             )}
           </Card>
@@ -469,7 +509,7 @@ export function MerchantDashboardPage() {
           <div className="grid grid-cols-2 gap-2">
             <Button
               type="button"
-              className="w-full px-3"
+              className="w-full px-3 text-caption"
               disabled={!shopLink}
               onClick={() => void handleCopyLink()}
             >
@@ -478,7 +518,7 @@ export function MerchantDashboardPage() {
               ) : (
                 <Copy className="size-4 shrink-0" aria-hidden="true" />
               )}
-              <span className="min-w-0">
+              <span className="min-w-0 truncate whitespace-nowrap">
                 {copyState === 'copied' ? t('merchant.linkCopied') : t('merchant.copyShopLink')}
               </span>
             </Button>
@@ -486,13 +526,13 @@ export function MerchantDashboardPage() {
             <Button
               type="button"
               variant="outline"
-              className="w-full px-3"
+              className="w-full px-3 text-caption"
               disabled={!shopLink || sharePending}
               aria-busy={sharePending || undefined}
               onClick={() => void handleShare()}
             >
               <Send className="size-4 shrink-0" aria-hidden="true" />
-              <span className="min-w-0">
+              <span className="min-w-0 truncate whitespace-nowrap">
                 {sharePending ? t('merchant.sharePreparing') : t('merchant.shareInTelegram')}
               </span>
             </Button>
@@ -503,8 +543,8 @@ export function MerchantDashboardPage() {
               <Link to={previewPath}>
                 <Store className="size-4 shrink-0 text-primary-text" aria-hidden="true" />
                 <span>{t('merchant.previewStorefront')}</span>
-                <ChevronIcon
-                  className="ms-auto size-4 text-primary-text"
+                <ChevronRight
+                  className="ms-auto size-4 text-primary-text rtl:rotate-180"
                   strokeWidth={1.75}
                   aria-hidden="true"
                 />

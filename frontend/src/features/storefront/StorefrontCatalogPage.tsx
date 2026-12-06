@@ -1,8 +1,8 @@
 import { useQuery } from '@tanstack/react-query';
-import { Search, SearchX, X } from 'lucide-react';
+import { ChevronRight, Search, SearchX, Store, X } from 'lucide-react';
 import { useEffect, useState, type FormEvent } from 'react';
 import { useTranslation } from 'react-i18next';
-import { useNavigate, useOutletContext, useParams, useSearchParams } from 'react-router';
+import { Link, useNavigate, useOutletContext, useParams, useSearchParams } from 'react-router';
 import { ProductCardV2 } from '@/features/storefront/ProductCardV2';
 import { apiClient } from '@/shared/api/client';
 import { formatNumber, toNumber } from '@/shared/lib/format';
@@ -29,9 +29,14 @@ const PAGE_SIZE = 20;
 /**
  * Wave 9 §3.1 — the catalogue chrome is ONE toolbar row under the search field:
  * a sort menu, a «فیلترها» control with the active-count badge, and the result
- * count as the trailing node. The old shop title / lede / about CTA left the page
- * body (the chrome's brand link and ≡ menu still own the shop routes), and the
- * category chips, sort segments and in-stock chip moved into the shared sheet.
+ * count as the trailing node. The old shop title / lede / large about CTA left
+ * the page body (the chrome's brand link and ≡ menu still own the shop routes);
+ * the category chips, sort segments and in-stock chip moved into the shared sheet.
+ *
+ * Wave 10 A-2 — one slim full-width «معرفی و ارتباط با فروشگاه» strip sits above
+ * the search field (below the owner-only return bar) and links to `/s/:slug/about`.
+ * It is a control, not the removed name/bio card: same width as the search field,
+ * 36 px of paint inside a 44 px hit area, one icon and one direction-aware chevron.
  *
  * State ownership:
  *  - server data  → TanStack Query (`categories`, `products`), never copied into
@@ -291,6 +296,34 @@ export function StorefrontCatalogPage() {
       <h1 className="sr-only">{shop.name}</h1>
 
       <header className="space-y-2">
+        {/* Wave 10 A-2 — the About route stays one tap from the catalogue without
+            re-introducing the removed name/bio card: a single slim strip, exactly
+            the search field's width, directly under the owner return bar and above
+            the search field. The anchor keeps the 44 px touch target for the audit
+            while the visible strip is 36 px (`h-9`), and the chevron mirrors in
+            RTL through `rtl:rotate-180`. */}
+        <Link
+          to={`/s/${shopSlug}/about`}
+          data-testid="catalog-about-link"
+          className="flex min-h-11 w-full items-center rounded-control focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
+        >
+          <span className="flex h-9 w-full min-w-0 items-center gap-2 rounded-control border border-border bg-card px-3 text-caption text-foreground transition-colors duration-150 hover:bg-muted motion-reduce:transition-none">
+            <Store
+              className="size-4 shrink-0 text-muted-foreground"
+              strokeWidth={1.75}
+              aria-hidden="true"
+            />
+            <span className="min-w-0 flex-1 truncate text-start">
+              {t('storefront.aboutTitle')}
+            </span>
+            <ChevronRight
+              className="size-4 shrink-0 text-muted-foreground rtl:rotate-180"
+              strokeWidth={1.75}
+              aria-hidden="true"
+            />
+          </span>
+        </Link>
+
         {/* The full search field lives here (the chrome keeps none): the field
             inherits the page direction so the Persian placeholder and text start at
             the right, next to the magnifier, and English starts at the left. No

@@ -3552,3 +3552,98 @@ Request contract (exact values + contrast table): `docs/requests/theme-graphite-
   page. It still opens the catalogue: on a product page that brand link is the only one-tap route home, and
   pointing it at About would regress navigation. About stays one tap away in the ≡ menu. Revert this note if the
   owner wants the literal behaviour.
+
+## Wave 10 — Stitch polish + 5 device-tested fixes (2026-12-06)
+
+**Branch:** `feat/wave10-stitch-polish-and-fixes` from `main` `4b03292` (post-PR #36). Contract:
+`docs/requests/wave10-stitch-polish.md`. **No merge, no deploy, no DB migration.**
+
+- **A-1 — one row grid for both dashboard lists.** `MerchantDashboardPage.renderOrderRow` now renders the
+  urgent («نیازمند اقدام فوری») and recent («آخرین سفارش‌ها») rows through the same `grid-cols-[minmax(0,1fr)_auto]`:
+  `start` column = `#order` + payment pill, then `customer · date · city` in `<bdi>`; `end` column = amount, and
+  (urgent only) the compact «بررسی فیش» / «بررسی سفارش» action directly under it. Receipt rows still open the
+  review modal in place; every other row keeps its `/merchant/orders` link.
+- **A-2 — slim About strip.** `StorefrontCatalogPage` gains one `h-9`-in-`min-h-11` full-width strip
+  (`catalog-about-link`) directly above the search field and below the owner-only return bar, linking to
+  `/s/:slug/about`; the removed Wave-9 name/bio card stays gone.
+- **A-3 — sort popover containment.** `SortMenu` anchors with logical `start-0` + `max-w-[calc(100vw-2rem)]`
+  (was `end-0`, which pushed it off the right edge in fa). `ui-visual-audit.mjs` grows
+  `checkSortMenuContainment`, a real route gate that measures the open `[role="menu"]` rect and folds into
+  `pass` (`left >= 0 && right <= innerWidth`, both axes, 1 px tolerance). Observed: fa **167 → 359 in 375**,
+  en **16 → 208** — inside by construction, and a regression now fails the mode instead of a screenshot.
+- **A-4 — locked PDP gallery.** Primary frame `relative aspect-square w-full max-w-[260px] max-h-[260px]
+  overflow-hidden` + inner `absolute inset-0 h-full w-full object-contain`; the three side squares
+  `relative aspect-square … shrink-0` + `absolute inset-0 object-cover`. Proven with a deliberately tall
+  **400×1200** PNG in the PDP fixture: every mode reports `main 255x255, side 80x257`.
+- **A-5 — real image download (full stack, no migration).** `?download=1` on the media path is served by a new
+  `MediaDownloadMiddleware` registered immediately before `UseStaticFiles` (same root/path, all other requests
+  fall through untouched) over pure logic in `MediaDownload.cs`: extension allow-list, `..`/rooted/escape
+  rejection, `Content-Disposition: attachment; filename="<ascii-only>"` (header injection impossible by
+  construction), `X-Content-Type-Options: nosniff`, real `Content-Type`, HEAD support. Client:
+  `downloadFileViaBridge` now calls the Bot API 8.0 shape `downloadFile({ url, file_name }, cb)` — the old
+  positional call could never be honoured, which is why the button opened the image instead of saving it — and
+  `image-download.ts` merges `download=1` into the absolute URL and routes **every** fallback through it, so the
+  server's real attachment header makes the browser/system downloader save the file.
+- **B-1 — storefront card (Stitch Screen 1).** No green «موجود» pill on normal products; a corner chip only for
+  out-of-stock (`ناموجود`) or `stock <= 5` (`فقط N عدد` when `showStockCount`, else `موجودی محدود`). The action
+  slot is one full-width control that morphs: add → `[+][1][🗑]` → `[+][N][−]`, with a same-height disabled
+  `ناموجود` button, and the fixed `h-11` slot keeps a row of cards aligned.
+- **B-2 — card-to-card checkout (Stitch Screen 2).** Seller number is a `bg-primary`/`text-primary-foreground`
+  bank card (`fill:--primary-foreground/--primary` = **7.28:1** in white-blue, AA), 4×4 groups `dir="ltr"`
+  `tabular-nums`, bank + holder, full-width copy; then a «مبلغ قابل واریز» row with copy, a warm
+  `warning-soft` deadline line and a dashed receipt dropzone bound to the existing input. Cart items, steps,
+  instant-delivery flow, `requestContact`, shipping, payment radios, note, receipt validation and submit are
+  untouched.
+- **B-3 — dashboard + receipt modal (Stitch Screen 3).** KPI icons in soft `squircle` frames, direction-aware
+  `ChevronRight` + `rtl:rotate-180` (the lane's first cut used `ChevronLeft`, which pointed backwards in *both*
+  directions — caught in visual review and fixed), `• وضعیت` pills, `کپی لینک` + `اشتراک` side-by-side above a
+  full-width «مشاهده ویترین», and a count badge on the «سفارش‌ها» tab fed by
+  `GET /merchant/orders?page=1&pageSize=1&status=Pending` (renders nothing at 0, shares the list's query key).
+  The modal gains an inner summary card (order no. LTR, exact amount + one-tap copy) while keeping the
+  anti-fraud notice, preview/zoom, equal-width approve / «رد فیش» and the rejection-reason flow.
+- **B-4 — settings (Stitch Screen 4).** Every accordion header starts with a rounded icon frame and ends with an
+  optional live pill (`{{active}} روش فعال و {{backup}} پشتیبان`, `<bdi>`-wrapped, `max-w-[45%]` + `line-clamp-2`);
+  shipping cards show switch / delivery-time subtitle / cost / edit+delete, with exactly one «افزودن روش ارسال».
+  All sections, the currency wizard ✓, `showStockCount`/`instantDelivery`/auto-approve switches and save buttons
+  are intact.
+- **Zero-feature-loss check.** Removed i18n keys across the touched files are exactly the intended ones:
+  `storefront.inStock`/`inStockOnly` (the always-on green pill → exception-only chip) and
+  `storefront.checkout.cardHolderLabel` (the holder name is still displayed, now inside the bank card).
+  Nothing else disappeared; no hex/rgb/palette class was introduced (`grep` over the diff = empty).
+- **Independent `qasec` review, three rounds → `APPROVE`, 0 BLOCKING, 0 MEDIUM.** Round 1's MEDIUM was
+  real: B-3 walks the merchant through bank reconciliation, so the receipt modal now shows the destination card
+  (`GET /merchant/shop`, `dir="ltr"`, 4×4 groups) — verified in the audit screenshot. Round 2 then caught that
+  my first cut cached it under its own key, which a shop PATCH would not invalidate (a stale card on a money
+  surface): the query now shares `['merchant', tenantKey, 'shop-profile']` with the settings page, only runs for
+  a `CardToCard` order, and surfaces errors instead of caching a null. Round 2 also showed that resolving only
+  the *final* symlink leaves an intermediate **directory** symlink open (CWE-59, not reachable today because
+  storage paths are `Path.GetFileName`-derived, but the containment claim was only half true):
+  `MediaDownload.ResolvePhysicalPath` now walks every component, re-checks the root after each hop, and is
+  covered by directory-link, file-link and inside-root-link unit tests plus an HTTP case that is *discriminating*:
+  a directory symlink inside the root pointing at an outside folder holding an allow-listed `secret.png` (a
+  `..%2f` variant cannot prove this — Kestrel keeps the separator encoded, so such a request never leaves the
+  root and 404s on `File.Exists` alone; that observation is why the earlier `..%2f` row was demoted).
+- **Round 3 → `APPROVE` (0 BLOCKING, 0 MEDIUM).** The last two findings were structural, so the fixes are too:
+  the shop document's cache identity is now one exported builder (`shop-query.ts#shopProfileQueryKey`) consumed
+  by both the settings writer and the receipt reader, with a test that fails if either surface hand-rolls the
+  tuple again (that drift is exactly how the stale-card bug appeared), and the "shop has no card number" branch
+  renders no row — asserted, not inspected.
+  Also fixed from the LOW list:
+  the customer deadline banner no longer reuses the settings label (`storefront.checkout.paymentDeadline{Label,Unit}`
+  instead of «مهلت ارسال فیش واریزی (دقیقه)»), the merchant's «کپی مبلغ» now copies ASCII digits (`900000`, not
+  `۹۰۰۰۰۰`) so it pastes into a banking app, `checkSortMenuContainment` treats a rendered-but-hidden (`0×0`/`visibility:hidden`)
+  menu as *not open* instead of "inside", the misleading `..%2f` unit row moved to the HTTP layer where it is real
+  (Kestrel keeps the separator encoded), and `Program.cs` documents that the download flag deliberately covers the
+  whole public storage root (product, branding **and** receipt images already share `/files` inline).
+- **Gates (observed on this tree, after the review fixes).** `bash scripts/verify-local.sh frontend` → typecheck +
+  ESLint clean, `tokens:check` 0/0, **79 files / 1128 tests**, build green, budget **entry 117,387 / 128,000**,
+  **total 303,053 / 307,200**, **CSS 8,856 / 8,960** (104 B headroom, all PASS — **no ceiling change needed**).
+  Backend `run-pg-test.sh` + `verify-local.sh backend`: format clean, 0 warnings, **398 unit + 146 integration**
+  (0 skipped, real PostgreSQL 16; one unit row moved to the HTTP layer and three symlink cases added).
+  `ui:audit`: **15 runs / 30 modes PASS** over `green-amoled` (dark) and `white-blue` (light) × fa/en for
+  storefront (sort menu **open**), PDP (400×1200 tall image), card-to-card checkout, dashboard (with and without
+  the receipt modal) and settings (closed + shipping accordion open); every mode's `themeCheck` true.
+- **Known deviations (recorded, not hidden).** (1) Stitch's fictional «پروفایل» tab was not ported; the real
+  3-tab storefront nav and 5-tab merchant nav are unchanged. (2) The receipt modal's destination card comes from
+  `GET /merchant/shop` (one extra cached read when the modal opens) rather than a prop, because the dashboard
+  never loaded the shop object; a shop without `cardNumber` renders no row.

@@ -12,11 +12,13 @@ import { setAppLanguage } from '@/shared/lib/i18n';
 /**
  * W2-1d (ADR D-W2-1/D-W2-2) — the stock-count grain.
  *
- * `showStockCount: false` (the shipped default) keeps the storefront on
- * «موجود / ناموجود» with **no digits anywhere**; opting in adds the exact
- * quantity. A sold-out product never shows a count, whatever the shop setting.
- * The PDP also carries the wave-2 removals: no `#shortId`, and no specifications
- * disclosure (never an empty bordered box) once «کد کالا» / «وضعیت» are gone.
+ * Wave 10 B-1 narrowed the card: the corner chip is exception-only (out of stock
+ * or `<= 5`), so `showStockCount: false` keeps it at «موجودی محدود / ناموجود» with
+ * **no digits anywhere**, and opting in adds the exact quantity («فقط N عدد»). A
+ * sold-out product never shows a count, whatever the shop setting. The PDP keeps
+ * its «موجود / ناموجود» availability badge, and it also carries the wave-2
+ * removals: no `#shortId`, and no specifications disclosure (never an empty
+ * bordered box) once «کد کالا» / «وضعیت» are gone.
  */
 vi.mock('@/shared/api/client', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/shared/api/client')>();
@@ -134,25 +136,38 @@ beforeEach(() => {
 });
 
 describe('ProductCardV2 stock badge grain', () => {
+  it('paints no availability chip at all for a normally-stocked product (B-1)', () => {
+    renderCard(false, 12);
+
+    // Wave 10 B-1 — the green «موجود» pill is gone; only an exception paints a chip.
+    expect(screen.queryByTestId('product-stock-badge')).toBeNull();
+    expect(screen.queryByText('موجود')).toBeNull();
+    expect(screen.queryByText('موجودی محدود')).toBeNull();
+  });
+
   it('hides the quantity when the shop has not opted in', () => {
     renderCard(false);
 
-    const badge = screen.getByText('موجود');
+    const badge = screen.getByTestId('product-stock-badge');
+    expect(badge).toHaveTextContent('موجودی محدود');
     expect(badge.textContent).not.toMatch(DIGITS);
     expect(screen.queryByText('موجود (۵)')).toBeNull();
   });
 
-  it('renders the exact quantity when the shop opted in', () => {
+  it('renders the exact remaining quantity when the shop opted in', () => {
     renderCard(true);
 
-    const badge = screen.getByText('موجود (۵)');
+    const badge = screen.getByTestId('product-stock-badge');
+    expect(badge).toHaveTextContent('فقط ۵ عدد');
     expect(badge.textContent).toMatch(/[۰-۹]/);
+    expect(screen.queryByText('موجود (۵)')).toBeNull();
   });
 
   it('never renders a count for a sold-out product, even when opted in', () => {
     renderCard(true, 0);
 
-    const badge = screen.getByText('ناموجود');
+    const badge = screen.getByTestId('product-stock-badge');
+    expect(badge).toHaveTextContent('ناموجود');
     expect(badge.textContent).not.toMatch(DIGITS);
   });
 });

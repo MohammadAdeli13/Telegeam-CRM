@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   canShareMessage,
+  downloadFileViaBridge,
   initTelegramEnvironment,
   isInsideTelegram,
   pushTelegramBackButton,
@@ -236,6 +237,75 @@ describe('frozen export surface (R2)', () => {
     expect(exported.filter((name) => typeof module[name as keyof typeof module] !== 'function')).toEqual(
       [],
     );
+  });
+});
+
+/**
+ * Wave 10 A-5 — `WebApp.downloadFile` takes ONE params object
+ * (`{ url, file_name }`), never positional arguments. The real client ignores
+ * positional args, so the bridge must speak the documented shape.
+ */
+describe('image download bridge shape (Wave 10 A-5)', () => {
+  const URL = 'https://cdn.example.com/product.png?download=1';
+
+  it('calls the client with the documented object and forwards the verdict', () => {
+    const downloadFile = vi.fn(
+      (_params: { url: string; file_name: string }, callback?: (accepted: boolean) => void) => {
+        callback?.(true);
+      },
+    );
+    window.Telegram = {
+      WebApp: { initData: INIT_DATA, downloadFile, isVersionAtLeast: () => true },
+    };
+    const onResult = vi.fn();
+
+    expect(downloadFileViaBridge(URL, 'product-1.png', onResult)).toBe(true);
+
+    expect(downloadFile).toHaveBeenCalledTimes(1);
+    expect(downloadFile).toHaveBeenCalledWith(
+      { url: URL, file_name: 'product-1.png' },
+      expect.any(Function),
+    );
+    expect(onResult).toHaveBeenCalledWith(true);
+  });
+
+  it('treats accepted === false as a refusal and stays silent without a verdict', () => {
+    const refuser = vi.fn(
+      (_params: object, callback?: (accepted: boolean) => void) => callback?.(false),
+    );
+    window.Telegram = {
+      WebApp: { initData: INIT_DATA, downloadFile: refuser, isVersionAtLeast: () => true },
+    };
+    const refused = vi.fn();
+    downloadFileViaBridge(URL, 'a.png', refused);
+    expect(refused).toHaveBeenCalledWith(false);
+
+    // A client that never calls back leaves the optimistic path alone: no verdict,
+    // no false refusal.
+    const silent = vi.fn();
+    window.Telegram = {
+      WebApp: { initData: INIT_DATA, downloadFile: silent, isVersionAtLeast: () => true },
+    };
+    const noVerdict = vi.fn();
+    expect(downloadFileViaBridge(URL, 'a.png', noVerdict)).toBe(true);
+    expect(noVerdict).not.toHaveBeenCalled();
+  });
+
+  it('never calls the client below Bot API 8.0, outside Telegram or without the method', () => {
+    const downloadFile = vi.fn();
+    window.Telegram = {
+      WebApp: { initData: INIT_DATA, downloadFile, isVersionAtLeast: () => false },
+    };
+    expect(downloadFileViaBridge(URL, 'a.png')).toBe(false);
+    expect(downloadFile).not.toHaveBeenCalled();
+
+    // A browser tab defines the method too; only a real Mini App context counts.
+    window.Telegram = { WebApp: { downloadFile, isVersionAtLeast: () => true } };
+    expect(downloadFileViaBridge(URL, 'a.png')).toBe(false);
+    expect(downloadFile).not.toHaveBeenCalled();
+
+    window.Telegram = { WebApp: { initData: INIT_DATA, isVersionAtLeast: () => true } };
+    expect(downloadFileViaBridge(URL, 'a.png')).toBe(false);
   });
 });
 

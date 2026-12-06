@@ -142,7 +142,10 @@ describe('storefront catalogue Wave 9 chrome', () => {
     expect(header).toContainElement(screen.getByRole('searchbox', { name: 'جست‌وجوی محصول' }));
     expect(within(header).getByRole('button', { name: /فیلترها/ })).toBeInTheDocument();
     expect(within(header).getByText('۱ کالا')).toBeInTheDocument();
-    expect(screen.queryByRole('link', { name: /معرفی و ارتباط/ })).toBeNull();
+    // Wave 10 A-2: the slim About strip is the only About affordance in the page body.
+    const aboutLink = screen.getByRole('link', { name: /معرفی و ارتباط با فروشگاه/ });
+    expect(aboutLink).toHaveAttribute('href', '/s/demo-shop/about');
+    expect(screen.getAllByRole('link', { name: /معرفی و ارتباط/ })).toHaveLength(1);
     // Only the screen-reader h1 survives; no visible page-title heading is rendered.
     expect(screen.getByRole('heading', { level: 1 })).toHaveClass('sr-only');
   });

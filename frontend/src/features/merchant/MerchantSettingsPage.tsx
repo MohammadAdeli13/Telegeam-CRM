@@ -22,6 +22,7 @@ import { apiClient, problemMessage } from '@/shared/api/client';
 import { uploadDefaultProductImage, uploadShopLogo } from '@/shared/api/uploads';
 import {
   formatMoney,
+  formatNumber,
   isValidOptionalPhone,
   isValidOptionalTelegramUsername,
   normalizeTelegramUsername,
@@ -29,6 +30,7 @@ import {
   toNumber,
 } from '@/shared/lib/format';
 import { normalizeLanguage } from '@/shared/lib/i18n';
+import { shopProfileQueryKey } from './shop-query';
 import { copyTextToClipboard, openTelegramLink, triggerHaptic } from '@/shared/lib/telegram';
 import { Badge } from '@/shared/ui/badge';
 import { BottomSheet } from '@/shared/ui/bottom-sheet';
@@ -529,10 +531,18 @@ function RepeatableRows<Row extends { id: string }>({
 }
 
 /**
- * W7-2 — one collapsed section. Native `<details>`/`<summary>`: zero dependency, keyboard
- * and expanded-state semantics for free, and the chevron rotates off `group-open`.
- * `open` is never a React prop — the browser owns it, and the page only forces a section
- * open through the imperative ref map when a save has to show an error (see `openSection`).
+ * W7-2 / Wave 10 B-4 — one collapsed section. Native `<details>`/`<summary>`: zero
+ * dependency, keyboard and expanded-state semantics for free, and the chevron
+ * rotates off `group-open`.
+ *
+ * The header is a three-zone budget: a soft squircle icon frame, the title (which
+ * WRAPS instead of truncating mid-word — it is copy the merchant must read), and a
+ * trailing live-status pill that keeps its own width (`shrink-0`), so at 390 px a
+ * long Persian title takes a second line and the pill is never clipped.
+ *
+ * `open` is never a React prop — the browser owns it, and the page only forces a
+ * section open through the imperative ref map when a save has to show an error (see
+ * `openSection`).
  */
 function SettingsSection({
   id,
@@ -563,12 +573,19 @@ function SettingsSection({
     >
       <summary
         data-testid={`settings-section-${id}`}
-        className="flex min-h-11 cursor-pointer list-none items-center gap-2 px-4 py-3 text-start"
+        className="flex min-h-11 cursor-pointer list-none items-center gap-2.5 px-4 py-3 text-start"
       >
-        <Icon className="size-5 shrink-0 text-muted-foreground" strokeWidth={1.75} aria-hidden="true" />
-        <span className="min-w-0 flex-1 truncate text-card-title text-foreground">{title}</span>
+        <span
+          className="flex size-8 shrink-0 items-center justify-center rounded-control bg-primary/10 text-primary-text"
+          aria-hidden="true"
+        >
+          <Icon className="size-4" strokeWidth={1.75} />
+        </span>
+        <span className="min-w-0 flex-1 text-card-title text-foreground">{title}</span>
         {summary ? (
-          <span className="ms-auto shrink-0 truncate text-caption text-muted-foreground">{summary}</span>
+          <span className="ms-auto max-w-[45%] shrink-0 rounded-badge border border-border bg-muted px-2 py-0.5 text-caption text-muted-foreground">
+            <bdi className="line-clamp-2 break-words">{summary}</bdi>
+          </span>
         ) : null}
         {dirty ? (
           <span className="shrink-0 rounded-badge bg-muted px-2 py-1 text-caption text-muted-foreground">
@@ -785,7 +802,7 @@ export function MerchantSettingsPage() {
   }, []);
 
   const shopQuery = useQuery({
-    queryKey: ['merchant', tenantKey, 'shop-profile'],
+    queryKey: shopProfileQueryKey(tenantKey),
     enabled: Boolean(activeShop),
     queryFn: async () => {
       const { data, error } = await apiClient.GET('/api/v1/merchant/shop');
@@ -959,7 +976,7 @@ export function MerchantSettingsPage() {
         logoUrl: updated.logoUrl,
         defaultProductImageUrl: updated.defaultProductImageUrl,
       });
-      void queryClient.invalidateQueries({ queryKey: ['merchant', tenantKey, 'shop-profile'] });
+      void queryClient.invalidateQueries({ queryKey: shopProfileQueryKey(tenantKey) });
       void queryClient.invalidateQueries({ queryKey: ['storefront-shop', updated.slug] });
       const done: Msg = {
         ok: true,
@@ -1013,7 +1030,7 @@ export function MerchantSettingsPage() {
         logoUrl: updated.logoUrl,
         defaultProductImageUrl: updated.defaultProductImageUrl,
       });
-      void queryClient.invalidateQueries({ queryKey: ['merchant', tenantKey, 'shop-profile'] });
+      void queryClient.invalidateQueries({ queryKey: shopProfileQueryKey(tenantKey) });
       void queryClient.invalidateQueries({ queryKey: ['storefront-shop', updated.slug] });
     },
     onError: (err) => {
@@ -1075,6 +1092,35 @@ export function MerchantSettingsPage() {
     onError: (err) => {
       triggerHaptic('error');
       setDeletingShipping(null);
+      // W7-2 — the shipping banner lives inside the collapsed section.
+      openSection('shipping');
+      setShippingMsg({ ok: false, text: problemMessage(err, t) });
+    },
+  });
+
+  /**
+   * Wave 10 B-4 — the inline enable switch on a shipping card. Same endpoint as the
+   * edit sheet's save (`PATCH /merchant/shipping-methods/{id}`, every field
+   * optional), narrowed to `{ isActive }` so flipping one card never rewrites the
+   * name, price or address rules.
+   */
+  const toggleShippingActiveMutation = useMutation({
+    mutationFn: async ({ id, isActive }: { id: string; isActive: boolean }) => {
+      const { error } = await apiClient.PATCH('/api/v1/merchant/shipping-methods/{id}', {
+        params: { path: { id } },
+        body: { isActive },
+      });
+      if (error) {
+        throw error;
+      }
+    },
+    onSuccess: () => {
+      triggerHaptic('success');
+      setShippingMsg(null);
+      void queryClient.invalidateQueries({ queryKey: ['merchant', tenantKey, 'shipping-methods'] });
+    },
+    onError: (err) => {
+      triggerHaptic('error');
       // W7-2 — the shipping banner lives inside the collapsed section.
       openSection('shipping');
       setShippingMsg({ ok: false, text: problemMessage(err, t) });
@@ -1397,6 +1443,7 @@ export function MerchantSettingsPage() {
         id="currency"
         icon={RefreshCw}
         title={t('onboarding.currencyLabel')}
+        summary={shopCurrency}
         register={registerSection}
       >
         <div className="flex flex-col gap-3 sm:flex-row sm:items-end">
@@ -1565,12 +1612,22 @@ export function MerchantSettingsPage() {
         id="shipping"
         icon={Truck}
         title={t('merchant.shipping.sectionTitle')}
-        summary={`${activeShippingCount} ${t('common.active')}`}
+        summary={t('merchant.settings.shippingSummary', {
+          active: formatNumber(activeShippingCount, lang),
+          backup: formatNumber(Math.max(0, shippingMethods.length - activeShippingCount), lang),
+        })}
         register={registerSection}
       >
         <div className="flex flex-wrap items-start justify-between gap-2">
           <p className="text-caption text-muted-foreground">{t('merchant.shipping.sectionDesc')}</p>
-          <Button type="button" size="sm" onClick={() => setShippingModal({ open: true, editing: null })}>
+          {/* Exactly ONE «افزودن روش ارسال» control for this section. */}
+          <Button
+            type="button"
+            size="sm"
+            className="shrink-0"
+            onClick={() => setShippingModal({ open: true, editing: null })}
+          >
+            <Plus className="size-4 shrink-0" aria-hidden="true" />
             {t('merchant.shipping.addNew')}
           </Button>
         </div>
@@ -1586,72 +1643,95 @@ export function MerchantSettingsPage() {
             {t('merchant.shipping.empty')}
           </p>
         ) : (
-          <ul className="divide-y divide-border overflow-hidden rounded-control border border-border bg-background">
+          <ul className="space-y-2">
             {shippingMethods.map((method) => {
               const priceVal = toNumber(method.price);
               const freeAboveVal =
                 method.freeAboveAmount === null || method.freeAboveAmount === undefined
                   ? null
                   : toNumber(method.freeAboveAmount);
+              const activeLabel = t('merchant.shipping.activeLabel');
 
               return (
                 <li
                   key={method.id}
-                  className={`flex flex-wrap items-center justify-between gap-3 p-3.5 ${method.isActive ? '' : 'opacity-60'}`}
+                  className="space-y-2.5 rounded-control border border-border bg-background p-3.5"
                 >
-                  <div className="min-w-0 space-y-1">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <p className="text-card-title text-foreground">{method.name}</p>
-                      {method.requiresAddress === false ? (
-                        <Badge variant="secondary">{t('merchant.shipping.instantBadge')}</Badge>
-                      ) : null}
-                      {method.isPayAtDestination ? (
-                        <Badge variant="secondary">{t('orders.payAtDestination')}</Badge>
-                      ) : priceVal === 0 ? (
-                        <Badge variant="secondary">{t('orders.shippingFree')}</Badge>
-                      ) : (
-                        <span className="tabular-nums text-caption font-semibold text-primary-text">
-                          {formatMoney(priceVal, shopCurrency, lang)}
-                        </span>
-                      )}
-                      {method.isActive ? (
-                        <Badge variant="secondary">{t('merchant.shipping.activeLabel')}</Badge>
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0 space-y-1">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <p className="text-card-title text-foreground">{method.name}</p>
+                        {method.requiresAddress === false ? (
+                          <Badge variant="secondary">{t('merchant.shipping.instantBadge')}</Badge>
+                        ) : null}
+                      </div>
+                      {/* Delivery-time subtitle: the promise the buyer sees. */}
+                      {method.estimatedDaysText ? (
+                        <p className="text-caption text-muted-foreground">
+                          {method.estimatedDaysText}
+                        </p>
                       ) : null}
                     </div>
 
-                    {method.description ? (
-                      <p className="text-caption text-muted-foreground">{method.description}</p>
-                    ) : null}
-
-                    <div className="flex flex-wrap items-center gap-2 text-caption text-muted-foreground">
-                      {method.estimatedDaysText ? <span>{method.estimatedDaysText}</span> : null}
-                      {!method.isPayAtDestination && freeAboveVal !== null ? (
-                        <span className="tabular-nums">
-                          {t('orders.shippingFree')}: ≥ {formatMoney(freeAboveVal, shopCurrency, lang)}
-                        </span>
-                      ) : null}
-                    </div>
+                    <span className="flex shrink-0 items-center gap-1.5">
+                      <span className="text-caption tabular-nums text-muted-foreground">
+                        {method.isActive ? t('common.active') : t('common.inactive')}
+                      </span>
+                      <Switch
+                        id={`shipping-active-${method.id}`}
+                        checked={method.isActive}
+                        ariaLabel={`${activeLabel} — ${method.name}`}
+                        disabled={toggleShippingActiveMutation.isPending}
+                        onCheckedChange={(next) =>
+                          toggleShippingActiveMutation.mutate({ id: method.id, isActive: next })
+                        }
+                      />
+                    </span>
                   </div>
 
-                  <div className="flex items-center gap-1.5">
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="sm"
-                      onClick={() => setShippingModal({ open: true, editing: method })}
-                    >
-                      {t('common.edit')}
-                    </Button>
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="icon"
-                      aria-label={t('common.delete')}
-                      onClick={() => setDeletingShipping(method)}
-                      className="text-destructive-soft-foreground"
-                    >
-                      <Trash2 className="size-4" aria-hidden="true" />
-                    </Button>
+                  {/* Clean cost line: the one money run on the card, tabular + isolated. */}
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="min-w-0 space-y-0.5">
+                      <bdi className="tabular-nums text-sm font-bold text-foreground">
+                        {method.isPayAtDestination
+                          ? t('orders.payAtDestination')
+                          : priceVal === 0
+                            ? t('orders.shippingFree')
+                            : formatMoney(priceVal, shopCurrency, lang)}
+                      </bdi>
+                      {!method.isPayAtDestination && freeAboveVal !== null ? (
+                        <p className="text-caption tabular-nums text-muted-foreground">
+                          {t('orders.shippingFree')}: ≥{' '}
+                          <bdi className="tabular-nums">
+                            {formatMoney(freeAboveVal, shopCurrency, lang)}
+                          </bdi>
+                        </p>
+                      ) : null}
+                      {method.description ? (
+                        <p className="text-caption text-muted-foreground">{method.description}</p>
+                      ) : null}
+                    </div>
+
+                    <div className="flex shrink-0 items-center gap-1.5">
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        onClick={() => setShippingModal({ open: true, editing: method })}
+                      >
+                        {t('common.edit')}
+                      </Button>
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="icon"
+                        aria-label={t('common.delete')}
+                        onClick={() => setDeletingShipping(method)}
+                        className="shrink-0 text-destructive-soft-foreground"
+                      >
+                        <Trash2 className="size-4" aria-hidden="true" />
+                      </Button>
+                    </div>
                   </div>
                 </li>
               );

@@ -149,7 +149,8 @@
       "shopLinkTitle": "Your shop link",
       "shopLinkHint": "Paste this link in your Telegram channel or bio so customers land straight in your storefront.",
       "shopLinkCopied": "Shop link copied and ready to send.",
-      "loadError": "Dashboard data could not be loaded. Please try again."
+      "loadError": "Dashboard data could not be loaded. Please try again.",
+      "urgentCount": "{{count}} awaiting action"
     },
     "catalog": {
       "title": "Products & Categories",
@@ -368,6 +369,7 @@
       "addValueNamed": "Add {{field}}",
       "contactValuesMax": "You can add up to 5 values.",
       "unsaved": "Unsaved changes",
+      "shippingSummary": "{{active}} active, {{backup}} backup",
       "validationSupportUsername": "Enter a valid Telegram handle (e.g. @my_support).",
       "validationSupportEmail": "Enter a valid email address.",
       "validationSupportPhone": "Enter a valid phone number.",
@@ -452,6 +454,8 @@
     "inStockOnly": "In stock",
     "outOfStock": "Out of stock",
     "outOfStockButton": "Out of stock",
+    "limitedStock": "Limited stock",
+    "onlyNLeft": "Only {{count}} left",
     "noImagePlaceholder": "No photo",
     "emptyProducts": "No active products are available in this shop yet.",
     "catalogLede": "Browse this shop and add items straight to your cart.",
@@ -581,7 +585,15 @@
       "addressRequiredHint": "This delivery method needs a shipping address. Choose one to enable placing the order.",
       "receiptHint": "Attach your transfer receipt here; it is sent together with the order.",
       "receiptRequired": "A transfer receipt image is required for card-to-card payment.",
-      "summaryTitle": "Payment summary"
+      "summaryTitle": "Payment summary",
+      "payableAmount": "Amount to transfer",
+      "paymentDeadlineLabel": "Payment window",
+      "paymentDeadlineUnit": "minutes after placing the order",
+      "copyAmount": "Copy amount",
+      "amountCopied": "Amount copied",
+      "receiptDropTitle": "Transfer receipt",
+      "receiptDropHint": "Tap to choose or replace the receipt image",
+      "receiptReplace": "Replace receipt"
     },
     "aboutContactHeading": "Contact us",
     "aboutCallCta": "Call us",
@@ -710,9 +722,13 @@
     "noPrepaymentRequired": "No prepayment",
     "bankVerificationAmountLabel": "Transfer amount",
     "bankVerificationOrderRefLabel": "Order number",
+    "bankVerificationDestinationLabel": "Destination card",
     "receiptSubmittedAtLabel": "Receipt submitted at",
     "tapToZoomReceipt": "Tap the image to read it full screen",
     "searchPlaceholder": "Search orders…",
-    "searchClear": "Clear search"
+    "searchClear": "Clear search",
+    "copyAmount": "Copy amount",
+    "amountCopied": "Amount copied",
+    "receiptSummaryTitle": "Receipt summary"
   }
 }

@@ -162,6 +162,8 @@ describe('StorefrontProductDetailPage (v0.2.5 Wave 2B)', () => {
     expect(frame).not.toBeNull();
     expect(frame.className).toContain('aspect-square');
     expect(frame.className).toContain('max-w-[260px]');
+    // Wave 10 A-4 locks the height as well: a 9:20 upload letterboxes instead of growing the frame.
+    expect(frame.className).toContain('max-h-[260px]');
     expect(frame.className).toContain('mx-auto');
     expect(frame.className).toContain('overflow-hidden');
     expect(frame.className).toContain('rounded-card');
@@ -173,8 +175,12 @@ describe('StorefrontProductDetailPage (v0.2.5 Wave 2B)', () => {
     expect(track.className).not.toContain('overflow-x-auto');
 
     const image = within(track).getByRole('img');
-    expect(image.className).toContain('object-cover');
-    expect(image.className).not.toContain('object-contain');
+    // Wave 10 A-4: the primary image is absolutely locked to the square and contained, so its
+    // own aspect ratio can never stretch the gallery.
+    expect(image.className).toContain('object-contain');
+    expect(image.className).toContain('absolute');
+    expect(image.className).toContain('inset-0');
+    expect(image.className).not.toContain('object-cover');
 
     expect(screen.queryByTestId('product-gallery-thumbnails')).toBeNull();
     expect(screen.queryByTestId('product-gallery-more')).toBeNull();
@@ -246,9 +252,14 @@ describe('StorefrontProductDetailPage (v0.2.5 Wave 2B)', () => {
     expect(thumbs[0]).toHaveAccessibleName('نمایش تصویر ۲');
     expect(thumbs[1]).toHaveAccessibleName('نمایش تصویر ۳');
     for (const thumb of thumbs) {
-      expect(thumb).toHaveClass('flex-1');
-      expect(thumb).toHaveClass('min-h-0');
+      // Wave 10 A-4: each side square is a locked aspect-square tile, so the column height is
+      // derived from its width and never from the uploaded image's aspect ratio.
+      expect(thumb).toHaveClass('aspect-square');
+      expect(thumb).toHaveClass('shrink-0');
       expect(thumb).toHaveClass('w-full');
+      expect(thumb).not.toHaveClass('flex-1');
+      // `alt=""` makes the thumbnail decorative, so query the node directly.
+      expect(thumb.querySelector('img')?.className).toContain('object-cover');
     }
     expect(within(track).getByRole('img')).toHaveAttribute('src', '/img/espresso-1.jpg');
     expect(screen.getByText('۱ / ۳')).toBeInTheDocument();
@@ -263,8 +274,8 @@ describe('StorefrontProductDetailPage (v0.2.5 Wave 2B)', () => {
 
     const more = await screen.findByTestId('product-gallery-more');
     expect(more).toHaveAccessibleName('نمایش همهٔ تصاویر');
-    expect(more).toHaveClass('flex-1');
-    expect(more).toHaveClass('min-h-0');
+    expect(more).toHaveClass('aspect-square');
+    expect(more).toHaveClass('shrink-0');
     expect(more.querySelector('svg')).not.toBeNull();
     expect(screen.getByTestId('product-gallery-thumbnails').lastElementChild).toBe(more);
   });
@@ -329,9 +340,12 @@ describe('StorefrontProductDetailPage (v0.2.5 Wave 2B)', () => {
     await user.click(within(popup).getByRole('button', { name: 'بارگیری تصویر ۲' }));
 
     expect(downloadFile).toHaveBeenCalledTimes(1);
+    // Wave 10 A-5: Bot API 8.0 takes `{ url, file_name }`, and the URL carries download=1 so the
+    // server answers with Content-Disposition: attachment.
+    const downloadUrl = new URL('/img/espresso-2.jpg', window.location.origin);
+    downloadUrl.searchParams.set('download', '1');
     expect(downloadFile).toHaveBeenCalledWith(
-      new URL('/img/espresso-2.jpg', window.location.origin).href,
-      'قهوه اسپرسو-2.jpg',
+      { url: downloadUrl.href, file_name: 'قهوه اسپرسو-2.jpg' },
       expect.any(Function),
     );
   });
@@ -354,9 +368,11 @@ describe('StorefrontProductDetailPage (v0.2.5 Wave 2B)', () => {
     await user.click(within(viewer).getByRole('button', { name: 'بارگیری تصویر ۲' }));
 
     expect(clicked.element).not.toBeNull();
-    expect(clicked.element?.href).toBe(
-      new URL('/img/espresso-2.jpg', window.location.origin).href,
-    );
+    // The anchor fallback must hit the same download URL: only the server's real
+    // Content-Disposition: attachment makes the system downloader save instead of previewing.
+    const fallbackUrl = new URL('/img/espresso-2.jpg', window.location.origin);
+    fallbackUrl.searchParams.set('download', '1');
+    expect(clicked.element?.href).toBe(fallbackUrl.href);
     expect(clicked.element?.download).toBe('قهوه اسپرسو-2.jpg');
   });
 

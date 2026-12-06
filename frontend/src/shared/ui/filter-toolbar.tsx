@@ -110,7 +110,7 @@ export function SortMenu({ options, value, onChange, className }: SortMenuProps)
           id={menuId}
           role="menu"
           aria-label={t('filters.sort')}
-          className="absolute end-0 top-full z-30 mt-1 min-w-48 rounded-control border border-border bg-popover p-1 text-popover-foreground shadow-lg"
+          className="absolute start-0 top-full z-30 mt-1 min-w-48 max-w-[calc(100vw-2rem)] rounded-control border border-border bg-popover p-1 text-popover-foreground shadow-lg"
         >
           {options.map((option, index) => {
             const active = option.value === value;

@@ -399,7 +399,11 @@ export function StorefrontProductDetailPage() {
           a thumbnail column sits on the start edge (right in RTL) and swaps the
           primary; above three images a dots button opens the all-images popup.
           Tap opens the viewer; swipe or arrow keys switch slides (the vertical
-          pan always stays with the page). */}
+          pan always stays with the page).
+          Wave 10 A-4 — the frame is a LOCKED square: `aspect-square` +
+          `max-w/max-h-[260px]`, and every primary image is `absolute inset-0
+          object-contain`, so a 9:20 tall upload letterboxes inside the frame and
+          can never grow the gallery. Full size stays the lightbox's job. */}
       <div className="space-y-2">
         {currentSlide ? (
           <div
@@ -424,14 +428,14 @@ export function StorefrontProductDetailPage() {
                       index: formatNumber(offset + 2, lang),
                     })}
                     data-testid="product-gallery-thumbnail"
-                    className="block min-h-0 w-full flex-1 overflow-hidden rounded-control border border-border bg-muted"
+                    className="relative block aspect-square w-full shrink-0 overflow-hidden rounded-control border border-border bg-muted"
                   >
                     <img
                       src={slide.url}
                       alt=""
                       loading="lazy"
                       draggable={false}
-                      className="size-full object-cover"
+                      className="absolute inset-0 h-full w-full object-cover"
                     />
                   </button>
                 ))}
@@ -446,7 +450,7 @@ export function StorefrontProductDetailPage() {
                     aria-label={t('storefront.showAllImages')}
                     aria-haspopup="dialog"
                     data-testid="product-gallery-more"
-                    className="grid min-h-0 w-full flex-1 place-items-center rounded-control border border-border bg-muted text-muted-foreground"
+                    className="relative grid aspect-square w-full shrink-0 place-items-center rounded-control border border-border bg-muted text-muted-foreground"
                   >
                     <MoreHorizontal className="size-5" strokeWidth={1.75} aria-hidden="true" />
                   </button>
@@ -454,7 +458,7 @@ export function StorefrontProductDetailPage() {
               </div>
             ) : null}
 
-            <div className="relative mx-auto aspect-square w-full max-w-[260px] min-w-0 overflow-hidden rounded-card border border-border bg-muted">
+            <div className="relative mx-auto aspect-square w-full max-w-[260px] max-h-[260px] overflow-hidden rounded-card border border-border bg-muted">
               <div
                 role="group"
                 aria-label={t('storefront.galleryLabel')}
@@ -493,7 +497,7 @@ export function StorefrontProductDetailPage() {
                     alt={currentSlide.alt}
                     loading="eager"
                     draggable={false}
-                    className="size-full object-cover"
+                    className="absolute inset-0 h-full w-full object-contain"
                   />
                 </button>
               </div>
