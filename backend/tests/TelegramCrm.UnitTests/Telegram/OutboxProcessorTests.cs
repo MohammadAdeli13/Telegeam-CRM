@@ -29,7 +29,10 @@ public sealed class OutboxProcessorTests
     [InlineData(150000, "IRR", true, "150,000 ریال")]
     [InlineData(49.5, "USD", true, "49.50 دلار")]
     [InlineData(150000, "IRT", false, "150,000 Toman")]
-    [InlineData(49.5, "USD", false, "49.50 USD")]
+    [InlineData(49.5, "USD", false, "49.50 Dollar")]
+    [InlineData(150000, "IRR", false, "150,000 Rial")]
+    [InlineData(49.5, "EUR", false, "49.50 Euro")]
+    [InlineData(49.5, "EUR", true, "49.50 یورو")]
     public void FormatAmount_FormatsTomanRialAndForeignCurrencies(
         decimal amount,
         string currency,

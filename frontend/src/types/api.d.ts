@@ -945,6 +945,7 @@ export interface components {
             updatedAt: string;
             /** Format: uuid */
             parentCategoryId: null | string;
+            specificationTemplate: string[];
         };
         /** @description Request body of `POST /merchant/categories`. */
         CreateCategoryRequest: {
@@ -956,6 +957,7 @@ export interface components {
             isActive: null | boolean;
             /** Format: uuid */
             parentCategoryId?: null | string;
+            specificationTemplate?: null | string[];
         };
         /** @description Request body of `POST /storefront/{shopSlug}/addresses`. */
         CreateCustomerAddressRequest: {
@@ -1759,6 +1761,7 @@ export interface components {
             /** Format: uuid */
             parentCategoryId?: null | string;
             clearParentCategory?: null | boolean;
+            specificationTemplate?: null | string[];
         };
         /** @description Request body of `PATCH /storefront/{shopSlug}/addresses/{id}`. */
         UpdateCustomerAddressRequest: {

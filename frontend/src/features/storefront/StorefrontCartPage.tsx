@@ -493,7 +493,7 @@ export function StorefrontCartPage() {
     onError: (err) => {
       triggerHaptic('error');
       const code = extractProblemCode(err);
-      if (code === 'insufficient_stock' || code === 'product_not_available') {
+      if (code === 'insufficient_stock' || code === 'product_not_available' || code === 'product_not_found') {
         void validateQuery.refetch();
       }
       setFormError(problemMessage(err, t));
@@ -801,7 +801,7 @@ export function StorefrontCartPage() {
                             ? t('storefront.issueOutOfStock', {
                                 available: formatNumber(availableStock, lang),
                               })
-                            : t('storefront.issueUnavailable')}
+                            : t('errors.product_not_available')}
                         </span>
                       </span>
                       {issue === 'insufficient_stock' && availableStock > 0 ? (

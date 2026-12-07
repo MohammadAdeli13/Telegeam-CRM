@@ -120,7 +120,7 @@ describe('StorefrontProductDetailPage spec sheet (v0.3.0-a1 item 2)', () => {
 
     expect(screen.queryByTestId('pdp-spec-sheet')).toBeNull();
     expect(document.querySelectorAll('dl')).toHaveLength(0);
-    expect(screen.queryByText('مشخصات فنی')).toBeNull();
+    expect(screen.queryByText('مشخصات محصول')).toBeNull();
   });
 
   it('renders a real <dl> with the title only when rows exist', async () => {
@@ -133,11 +133,20 @@ describe('StorefrontProductDetailPage spec sheet (v0.3.0-a1 item 2)', () => {
     await screen.findByRole('heading', { level: 1, name: 'قهوه اسپرسو' });
 
     const sheet = screen.getByTestId('pdp-spec-sheet');
-    expect(within(sheet).getByRole('heading', { level: 2, name: 'مشخصات فنی' })).toBeInTheDocument();
+    expect(within(sheet).getByRole('heading', { level: 2, name: 'مشخصات محصول' })).toBeInTheDocument();
     const list = sheet.querySelector('dl');
     expect(list).not.toBeNull();
     expect(within(list as HTMLElement).getAllByRole('term')).toHaveLength(2);
     expect(within(list as HTMLElement).getAllByRole('definition')).toHaveLength(2);
+  });
+
+  it('uses the localized specification title in English', async () => {
+    await setAppLanguage('en', { explicit: false });
+    mockSpecifications([{ key: 'Material', value: 'Leather' }]);
+    renderDetail();
+
+    await screen.findByRole('heading', { level: 1, name: 'Espresso' });
+    expect(screen.getByRole('heading', { level: 2, name: 'Product specifications' })).toBeInTheDocument();
   });
 
   it('preserves the merchant display order of keys and values', async () => {

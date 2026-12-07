@@ -238,6 +238,7 @@ describe('StorefrontCatalogPage low-stock threshold (v0.3.0-a1 item 4)', () => {
     await screen.findByText(productFixture.name);
     const badge = screen.getByTestId('product-stock-badge');
     expect(badge).toHaveTextContent('موجودی محدود');
+    expect(badge.querySelector('span.size-1\\.5.rounded-full')).toBeNull();
     expect(badge.textContent).not.toMatch(DIGITS);
   });
 });
@@ -257,6 +258,7 @@ describe('ProductCardV2 stock badge grain', () => {
 
     const badge = screen.getByTestId('product-stock-badge');
     expect(badge).toHaveTextContent('موجودی محدود');
+    expect(badge.querySelector('span.size-1\\.5.rounded-full')).toBeNull();
     expect(badge.textContent).not.toMatch(DIGITS);
     expect(screen.queryByText('موجود (۵)')).toBeNull();
   });
@@ -275,6 +277,7 @@ describe('ProductCardV2 stock badge grain', () => {
 
     const badge = screen.getByTestId('product-stock-badge');
     expect(badge).toHaveTextContent('ناموجود');
+    expect(badge.querySelector('span.rounded-full')).not.toBeNull();
     expect(badge.textContent).not.toMatch(DIGITS);
   });
 });

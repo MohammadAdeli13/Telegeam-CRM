@@ -62,27 +62,21 @@ export function formatOrderCode(
   return orderId.slice(0, 8).toUpperCase();
 }
 
+/**
+ * v0.3.0-a2 §3.1 — the four wire codes keep their API/DB/snapshot meaning; these
+ * are the only display labels. An unknown code falls back to itself.
+ */
+const CURRENCY_LABELS: Record<string, { fa: string; en: string }> = {
+  IRT: { fa: 'تومان', en: 'Toman' },
+  IRR: { fa: 'ریال', en: 'Rial' },
+  USD: { fa: 'دلار', en: 'Dollar' },
+  EUR: { fa: 'یورو', en: 'Euro' },
+};
+
 export function getCurrencyUnit(currency: string, language: string): string {
   const code = (currency || 'IRT').toUpperCase();
-  const isFa = language.startsWith('fa');
-  if (isFa) {
-    switch (code) {
-      case 'IRT':
-        return 'تومان';
-      case 'IRR':
-        return 'ریال';
-      case 'USD':
-        return 'دلار';
-      case 'EUR':
-        return 'یورو';
-      default:
-        return code;
-    }
-  }
-  if (code === 'IRT') {
-    return 'Toman';
-  }
-  return code;
+  const labels = CURRENCY_LABELS[code];
+  return labels ? (language.startsWith('fa') ? labels.fa : labels.en) : code;
 }
 
 export function formatMoney(
@@ -95,32 +89,13 @@ export function formatMoney(
   const isFa = language.startsWith('fa');
   const isZeroDecimal = code === 'IRT' || code === 'IRR';
 
-  if (isFa) {
-    const formatted = new Intl.NumberFormat('fa-IR', {
-      maximumFractionDigits: isZeroDecimal ? 0 : 2,
-    }).format(numeric);
-    return `${formatted} ${getCurrencyUnit(code, 'fa')}`;
-  }
-
-  if (code === 'IRT' || code === 'IRR') {
-    const formatted = new Intl.NumberFormat('en-US', {
-      maximumFractionDigits: 0,
-    }).format(numeric);
-    return `${formatted} ${getCurrencyUnit(code, 'en')}`;
-  }
-
-  try {
-    return new Intl.NumberFormat('en-US', {
-      style: 'currency',
-      currency: code,
-      maximumFractionDigits: 2,
-    }).format(numeric);
-  } catch {
-    const formatted = new Intl.NumberFormat('en-US', {
-      maximumFractionDigits: 2,
-    }).format(numeric);
-    return `${formatted} ${code}`;
-  }
+  // The label is the only currency token in visible text: no Intl `currency`
+  // style (its `$`/`€` symbols) and never the raw wire code.
+  const formatted = new Intl.NumberFormat(isFa ? 'fa-IR' : 'en-US', {
+    minimumFractionDigits: isZeroDecimal ? 0 : 2,
+    maximumFractionDigits: isZeroDecimal ? 0 : 2,
+  }).format(numeric);
+  return `${formatted} ${getCurrencyUnit(code, isFa ? 'fa' : 'en')}`;
 }
 
 /**

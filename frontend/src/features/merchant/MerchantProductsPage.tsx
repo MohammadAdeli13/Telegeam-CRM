@@ -1253,6 +1253,7 @@ const categorySchema = z.object({
   isActive: z.boolean(),
   /** `''` = root (§1.5): the sheet sends `clearParentCategory`, never a null parent. */
   parentCategoryId: z.string(),
+  specificationTemplate: z.array(z.string()),
 });
 
 type CategoryFormValues = z.infer<typeof categorySchema>;
@@ -1288,8 +1289,41 @@ function CategoryPanel({
       sortOrder: String(editing ? toNumber(editing.sortOrder) : 0),
       isActive: editing ? editing.isActive : true,
       parentCategoryId: editing?.parentCategoryId ?? '',
+      specificationTemplate: editing?.specificationTemplate ?? [],
     },
   });
+  /** Stable row ids keep each key's accessible name attached to its own row. */
+  const templateSeq = useRef(editing?.specificationTemplate?.length ?? 0);
+  const [templateRows, setTemplateRows] = useState<{ id: number; key: string }[]>(() =>
+    (editing?.specificationTemplate ?? []).map((key, index) => ({ id: index + 1, key })),
+  );
+  const templateKeys = templateRows.map((row) => row.key);
+  const [templateDraft, setTemplateDraft] = useState('');
+  const [templateError, setTemplateError] = useState<string | null>(null);
+  const [deactivationPending, setDeactivationPending] = useState(false);
+  const [templateTouched, setTemplateTouched] = useState(false);
+  const [deactivationConfirmed, setDeactivationConfirmed] = useState(false);
+
+  const addTemplateKey = () => {
+    const key = templateDraft.trim();
+    const keys = [...templateKeys, key];
+    const error = keys.length > 30
+      ? t('merchant.catalog.templateLimit')
+      : !key || key.length > 64
+        ? t('merchant.catalog.templateValidation')
+        : new Set(keys.map((item) => item.trim().toLocaleLowerCase())).size !== keys.length
+          ? t('merchant.catalog.templateValidation')
+          : null;
+    if (error) {
+      setTemplateError(error);
+      return;
+    }
+    templateSeq.current += 1;
+    setTemplateRows((rows) => [...rows, { id: templateSeq.current, key }]);
+    setTemplateTouched(true);
+    setTemplateDraft('');
+    setTemplateError(null);
+  };
 
   /**
    * §1.5 — a category may not be offered as its own parent: the edited row and its whole
@@ -1311,6 +1345,14 @@ function CategoryPanel({
       );
       const nameEn = values.nameEn || null;
       const parentCategoryId = values.parentCategoryId || null;
+      const normalizedTemplate = templateKeys.map((key) => key.trim());
+      const uniqueTemplate = new Set(normalizedTemplate.map((key) => key.toLocaleLowerCase()));
+      if (normalizedTemplate.length > 30 || normalizedTemplate.some((key) => key.length < 1 || key.length > 64) || uniqueTemplate.size !== normalizedTemplate.length) {
+        // Inline on the editor only — never the generic banner (§4.4).
+        setTemplateError(t('merchant.catalog.templateValidation'));
+        throw { code: 'invalid_specification_template' };
+      }
+      setTemplateError(null);
 
       if (editing) {
         // S-5: the stored slug is always resent unchanged; it is never regenerated.
@@ -1322,6 +1364,7 @@ function CategoryPanel({
             slug: editing.slug,
             sortOrder,
             isActive: values.isActive,
+            ...(templateTouched ? { specificationTemplate: normalizedTemplate } : {}),
             // Never both, never `parentCategoryId: null`: root is an explicit clear.
             ...(parentCategoryId
               ? { parentCategoryId }
@@ -1342,7 +1385,7 @@ function CategoryPanel({
         isActive: values.isActive,
         create: async (body) => {
           const { error } = await apiClient.POST('/api/v1/merchant/categories', {
-            body: { ...body, parentCategoryId },
+            body: { ...body, parentCategoryId, specificationTemplate: normalizedTemplate },
           });
           if (!error) {
             return {};
@@ -1366,6 +1409,12 @@ function CategoryPanel({
     },
     onError: (error) => {
       triggerHaptic('error');
+      // A rejected template is already reported inline on the editor; no banner.
+      if (extractProblemCode(error) === 'invalid_specification_template') {
+        setServerError(null);
+        setTemplateError(t('errors.invalid_specification_template'));
+        return;
+      }
       setServerError(
         problemText(
           error,
@@ -1373,6 +1422,7 @@ function CategoryPanel({
             // L-3 — one slug-taken string for every surface: `errors.slug_taken`.
             slug_taken: t('errors.slug_taken'),
             slug_exhausted: t('merchant.catalog.slugExhausted'),
+            validation_failed: t('errors.validation_failed'),
           },
           t('app.errorGeneric'),
         ),
@@ -1387,7 +1437,14 @@ function CategoryPanel({
       busy={mutation.isPending}
       error={serverError}
       onClose={onClose}
-      onSubmit={(event) => void handleSubmit((values) => mutation.mutate(values))(event)}
+      onSubmit={(event) => {
+        if (editing?.isActive && !watch('isActive') && !deactivationConfirmed) {
+          event.preventDefault();
+          setDeactivationPending(true);
+          return;
+        }
+        void handleSubmit((values) => mutation.mutate(values))(event);
+      }}
     >
       <Field
         id="cat-name-fa"
@@ -1423,12 +1480,119 @@ function CategoryPanel({
         onChange={(next) => setValue('isActive', next)}
       />
 
+      {deactivationPending ? (
+        <div
+          role="alert"
+          className="space-y-2 rounded-control border border-destructive-soft bg-destructive-soft p-3"
+        >
+          <p className="text-caption text-destructive-soft-foreground">
+            {t('merchant.catalog.deactivateCategoryNotice')}
+          </p>
+          <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => setDeactivationPending(false)}
+            >
+              {t('common.cancel')}
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              onClick={() => {
+                setDeactivationPending(false);
+                setDeactivationConfirmed(true);
+                void handleSubmit((values) => mutation.mutate(values))();
+              }}
+            >
+              {t('common.confirm')}
+            </Button>
+          </div>
+        </div>
+      ) : null}
+
+      {/* Persistent state, not just the transition warning: an already-inactive
+          category must still explain why its subtree is missing from the shop. */}
+      {!deactivationPending && !watch('isActive') ? (
+        <p
+          role="note"
+          className="rounded-control border border-warning-soft bg-warning-soft p-3 text-caption text-warning-foreground"
+        >
+          {t('merchant.catalog.inactiveCategoryDependencyNotice')}
+        </p>
+      ) : null}
+
+      <fieldset className="space-y-2">
+        <legend className="text-label text-foreground">
+          {t('merchant.catalog.templateLabel')}
+        </legend>
+        <div className="space-y-2">
+          {templateRows.map((row) => (
+            <div key={row.id} className="flex items-center gap-2">
+              <label htmlFor={`category-template-${row.id}`} className="sr-only">
+                {t('merchant.catalog.templateKeyLabel', { number: row.id })}
+              </label>
+              <Input
+                id={`category-template-${row.id}`}
+                value={row.key}
+                maxLength={64}
+                aria-label={t('merchant.catalog.templateKeyLabel', { number: row.id })}
+                onChange={(event) => {
+                  const value = event.target.value;
+                  setTemplateRows((rows) =>
+                    rows.map((item) => (item.id === row.id ? { ...item, key: value } : item)),
+                  );
+                  setTemplateTouched(true);
+                  setTemplateError(null);
+                }}
+              />
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                aria-label={t('merchant.catalog.removeTemplateKey', { number: row.id })}
+                onClick={() => {
+                  setTemplateRows((rows) => rows.filter((item) => item.id !== row.id));
+                  setTemplateTouched(true);
+                  setTemplateError(null);
+                }}
+              >
+                <Trash2 className="size-4" aria-hidden="true" />
+              </Button>
+            </div>
+          ))}
+        </div>
+        <div className="flex gap-2">
+          <label htmlFor="category-template-draft" className="sr-only">{t('merchant.catalog.templateDraftLabel')}</label>
+          <Input
+            id="category-template-draft"
+            value={templateDraft}
+            maxLength={64}
+            aria-label={t('merchant.catalog.templateDraftLabel')}
+            onChange={(event) => setTemplateDraft(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.key === 'Enter') {
+                event.preventDefault();
+                addTemplateKey();
+              }
+            }}
+          />
+          <Button type="button" variant="outline" disabled={templateKeys.length >= 30} onClick={addTemplateKey}>
+            <Plus className="size-4" aria-hidden="true" />
+            {t('merchant.catalog.addTemplateKey')}
+          </Button>
+        </div>
+        {templateKeys.length >= 30 ? <p className="text-caption text-muted-foreground">{t('merchant.catalog.templateLimit')}</p> : null}
+        {templateError ? <p role="alert" className="text-caption text-destructive-soft-foreground">{templateError}</p> : null}
+      </fieldset>
+
       <Disclosure label={t('merchant.catalog.advancedToggle')}>
         <Field id="cat-name-en" label={t('merchant.catalog.nameEnLabel')}>
-          <Input id="cat-name-en" dir="ltr" autoComplete="off" {...register('nameEn')} />
-        </Field>
+        <Input id="cat-name-en" dir="ltr" autoComplete="off" {...register('nameEn')} />
+      </Field>
 
-        <Field id="cat-order" label={t('merchant.catalog.sortOrderLabel')}>
+      <Field id="cat-order" label={t('merchant.catalog.sortOrderLabel')}>
           <Input
             id="cat-order"
             dir="ltr"
@@ -1486,11 +1650,12 @@ const productSchema = z
       return;
     }
     const compareAt = Number(raw);
-    const price = Number(toLatinDigits(values.price).trim());
-    if (!Number.isFinite(compareAt) || !(compareAt > price)) {
+    const saleRaw = toLatinDigits(values.price).trim();
+    const price = Number(saleRaw);
+    if (!saleRaw || !Number.isFinite(compareAt) || !(price < compareAt)) {
       ctx.addIssue({
         code: z.ZodIssueCode.custom,
-        path: ['compareAtPrice'],
+        path: ['price'],
         message: 'invalid_compare_at_price',
       });
     }
@@ -1562,6 +1727,7 @@ function ProductPanel({
   const { t, i18n } = useTranslation();
   const queryClient = useQueryClient();
   const lang = normalizeLanguage(i18n.language);
+  const currencyUnit = getCurrencyUnit(currency, lang);
   const [serverError, setServerError] = useState<string | null>(null);
   /** Raw 400 detail for the compare-at field: diagnostics only, never visible copy. */
   const [compareAtDetail, setCompareAtDetail] = useState<string | null>(null);
@@ -1570,17 +1736,24 @@ function ProductPanel({
    * between «send the array» (touched, `[]` clears) and «omit the field» (never touched).
    */
   const specSeq = useRef(0);
-  const [specRows, setSpecRows] = useState<SpecRow[]>(() =>
-    (editing?.specifications ?? []).map((spec) => ({
+  const [specRows, setSpecRows] = useState<SpecRow[]>(() => {
+    const rows = (editing?.specifications ?? []).map((spec) => ({
       id: (specSeq.current += 1),
       key: spec.key,
       value: spec.value,
-    })),
-  );
+    }));
+    const categoryId = editing?.categoryId ?? categories[0]?.id;
+    const template = categories.find((category) => category.id === categoryId)?.specificationTemplate ?? [];
+    const known = new Set(rows.map((row) => row.key.trim().toLocaleLowerCase()));
+    return [...rows, ...template.filter((key) => !known.has(key.trim().toLocaleLowerCase())).map((key) => ({ id: (specSeq.current += 1), key, value: '' }))];
+  });
   const [specTouched, setSpecTouched] = useState(false);
   /** Client validation only surfaces after a submit attempt, like every other field here. */
   const [specAttempted, setSpecAttempted] = useState(false);
-  const specErrorKey = specRowsErrorKey(specRows);
+  // Template keys are suggestions: a row without a value is an unfilled suggestion, so
+  // it must neither block saving nor travel as a key with an empty value.
+  const effectiveSpecRows = specRows.filter((row) => row.value.trim() !== '');
+  const specErrorKey = specRowsErrorKey(effectiveSpecRows);
 
   const {
     register,
@@ -1606,6 +1779,21 @@ function ProductPanel({
       isActive: editing ? editing.isActive : true,
     },
   });
+  const selectedCategoryId = watch('categoryId');
+  const appliedCategoryRef = useRef(selectedCategoryId);
+  useEffect(() => {
+    if (appliedCategoryRef.current === selectedCategoryId) return;
+    appliedCategoryRef.current = selectedCategoryId;
+    const selected = categories.find((category) => category.id === selectedCategoryId);
+    if (!selected?.specificationTemplate?.length) return;
+    setSpecRows((rows) => {
+      const known = new Set(rows.map((row) => row.key.trim().toLocaleLowerCase()).filter(Boolean));
+      const missing = selected.specificationTemplate.filter((key) => !known.has(key.trim().toLocaleLowerCase()));
+      if (!missing.length) return rows;
+      return [...rows, ...missing.map((key) => ({ id: ++specSeq.current, key, value: '' }))];
+    });
+    setSpecTouched(true);
+  }, [selectedCategoryId, categories]);
 
   const addSpecRow = () => {
     if (specRows.length >= SPEC_MAX_ROWS) {
@@ -1642,7 +1830,7 @@ function ProductPanel({
       // Untouched editor sends nothing; touched sends the whole array in display order (`[]`
       // when the last row was removed, which the contract reads as «clear»).
       const specifications = specTouched
-        ? specRows.map((row) => ({ key: row.key.trim(), value: row.value.trim() }))
+        ? effectiveSpecRows.map((row) => ({ key: row.key.trim(), value: row.value.trim() }))
         : null;
       const body = {
         categoryId: values.categoryId,
@@ -1708,7 +1896,7 @@ function ProductPanel({
       if (extractProblemCode(error) === 'invalid_compare_at_price') {
         setCompareAtDetail(extractProblemMessage(error, '') || null);
         setServerError(null);
-        setError('compareAtPrice', { type: 'server', message: 'invalid_compare_at_price' });
+        setError('price', { type: 'server', message: 'invalid_compare_at_price' });
         return;
       }
       setServerError(problemMessage(error, t));
@@ -1727,7 +1915,7 @@ function ProductPanel({
           setCompareAtDetail(null);
           // §2.4 — the spec sheet's client mirror blocks the round trip; the inline
           // message appears under the editor on the first attempt.
-          if (specErrorKey) {
+          if (specTouched && specErrorKey) {
             setSpecAttempted(true);
             return;
           }
@@ -1790,18 +1978,35 @@ function ProductPanel({
       <div className={cn('grid gap-3', !editing && 'grid-cols-2')}>
         <Field
           id="prod-price"
-          label={t('merchant.catalog.priceWithCurrency', {
-            currency: getCurrencyUnit(currency, lang),
-          })}
-          error={errors.price ? t('merchant.catalog.validationPrice') : null}
+          label={t('merchant.catalog.salePriceLabel')}
+          hint={currencyUnit}
+          // The sale/original invariant — client (`custom`) or server (`server`,
+          // `invalid_compare_at_price`) — reports the same exact locale sentence.
+          error={
+            errors.price
+              ? errors.price.type === 'custom' || errors.price.type === 'server'
+                ? t('merchant.catalog.validationCompareAtPrice')
+                : t('merchant.catalog.validationPrice')
+              : null
+          }
         >
           <Input
             id="prod-price"
             dir="ltr"
             inputMode="decimal"
             aria-invalid={Boolean(errors.price)}
-            aria-describedby={errors.price ? 'prod-price-error' : undefined}
-            {...register('price')}
+            aria-describedby={errors.price ? 'prod-price-error' : 'prod-price-hint'}
+            data-error-detail={compareAtDetail ?? undefined}
+            {...register('price', {
+              onChange: () => {
+                // The sale/original pair is one invariant: editing either side drops
+                // the server-mapped error (and its diagnostic) from the sale field.
+                if (compareAtDetail) {
+                  setCompareAtDetail(null);
+                  clearErrors('price');
+                }
+              },
+            })}
           />
         </Field>
 
@@ -1823,20 +2028,15 @@ function ProductPanel({
         ) : null}
       </div>
 
-      {/* Wave 9 §2 — «قیمت قبل از تخفیف» sits directly under the price. The helper
-          slot previews the computed discount live once the typed value is valid, and
-          the field error is the same localized copy the API's
-          `invalid_compare_at_price` maps to. */}
+      {/* Original price is optional; the sale field above remains the API Price. */}
       <Field
         id="prod-compare-at"
         label={t('merchant.catalog.compareAtPrice')}
         error={errors.compareAtPrice ? t('merchant.catalog.validationCompareAtPrice') : null}
         hint={
           livePercent > 0
-            ? t('merchant.catalog.compareAtPricePercent', {
-                percent: formatNumber(livePercent, lang),
-              })
-            : t('merchant.catalog.compareAtPriceHint')
+            ? `${t('merchant.catalog.compareAtPricePercent', { percent: formatNumber(livePercent, lang) })} · ${currencyUnit}`
+            : currencyUnit
         }
       >
         <Input
@@ -1847,17 +2047,14 @@ function ProductPanel({
           dir="ltr"
           autoComplete="off"
           aria-invalid={Boolean(errors.compareAtPrice)}
-          aria-describedby={
-            errors.compareAtPrice ? 'prod-compare-at-error' : 'prod-compare-at-hint'
-          }
-          data-error-detail={compareAtDetail ?? undefined}
+          aria-describedby={errors.compareAtPrice ? 'prod-compare-at-error' : 'prod-compare-at-hint'}
           {...register('compareAtPrice', {
             onChange: () => {
-              // A server-mapped error belongs to the value that was rejected; the
-              // moment the merchant edits the field, drop it (and its diagnostic).
+              // Editing the original side also drops the invariant's server-mapped
+              // error (and its diagnostic) from the sale field.
               if (compareAtDetail) {
                 setCompareAtDetail(null);
-                clearErrors('compareAtPrice');
+                clearErrors('price');
               }
             },
           })}
@@ -1889,66 +2086,36 @@ function ProductPanel({
       {/* §2.9 — the repeatable spec sheet: key + value + remove per row, one add control,
           a hard stop at 30 rows, and the client-side mirror of §2.4 under the editor.
           Rows submit in display order; the whole array goes only once it is touched. */}
-      <fieldset className="space-y-2">
-        <legend className="text-label text-foreground">
-          {t('merchant.catalog.specificationsLabel')}
-        </legend>
-        <p className="text-caption text-muted-foreground">
-          {t('merchant.catalog.specificationsHint')}
-        </p>
-        {specRows.map((row) => (
-          <div key={row.id} className="flex items-start gap-2">
-            <div className="grid min-w-0 flex-1 gap-2">
+      <fieldset className="min-w-0 space-y-2">
+        <legend className="text-label text-foreground">{t('merchant.catalog.specificationsLabel')}</legend>
+        <div data-testid="specification-rows" className="min-w-0 space-y-2">
+          {specRows.map((row, index) => (
+            <div key={row.id} className="grid min-w-0 grid-cols-1 gap-2 rounded-control border border-border p-2 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto_auto_auto] sm:items-end">
               <Field id={`spec-key-${row.id}`} label={t('merchant.catalog.specKeyLabel')}>
-                <Input
-                  id={`spec-key-${row.id}`}
-                  maxLength={SPEC_MAX_KEY}
-                  value={row.key}
-                  onChange={(event) => changeSpecRow(row.id, { key: event.target.value })}
-                />
+                <Textarea id={`spec-key-${row.id}`} rows={1} className="min-h-11 field-sizing-content" maxLength={SPEC_MAX_KEY} value={row.key} onChange={(event) => changeSpecRow(row.id, { key: event.target.value })} />
               </Field>
               <Field id={`spec-value-${row.id}`} label={t('merchant.catalog.specValueLabel')}>
-                <Input
-                  id={`spec-value-${row.id}`}
-                  maxLength={SPEC_MAX_VALUE}
-                  value={row.value}
-                  onChange={(event) => changeSpecRow(row.id, { value: event.target.value })}
-                />
+                <Textarea id={`spec-value-${row.id}`} rows={1} className="min-h-11 field-sizing-content" maxLength={SPEC_MAX_VALUE} value={row.value} onChange={(event) => changeSpecRow(row.id, { value: event.target.value })} />
               </Field>
+              <div className="flex items-center justify-end gap-1 sm:contents">
+              <Button type="button" variant="ghost" size="icon" disabled={index === 0} aria-label={t('merchant.catalog.moveSpecificationUp', { number: index + 1 })} onClick={() => { setSpecRows((rows) => { const next = [...rows]; [next[index - 1], next[index]] = [next[index]!, next[index - 1]!]; return next; }); setSpecTouched(true); }}>
+                <ChevronDown className="size-4 rotate-180" aria-hidden="true" />
+              </Button>
+              <Button type="button" variant="ghost" size="icon" disabled={index === specRows.length - 1} aria-label={t('merchant.catalog.moveSpecificationDown', { number: index + 1 })} onClick={() => { setSpecRows((rows) => { const next = [...rows]; [next[index], next[index + 1]] = [next[index + 1]!, next[index]!]; return next; }); setSpecTouched(true); }}>
+                <ChevronDown className="size-4" aria-hidden="true" />
+              </Button>
+              <Button type="button" variant="ghost" size="icon" className="text-destructive-soft-foreground" aria-label={t('merchant.catalog.removeSpecification')} onClick={() => removeSpecRow(row.id)}>
+                <Trash2 className="size-4" aria-hidden="true" />
+              </Button>
+              </div>
             </div>
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon"
-              className="shrink-0 text-destructive-soft-foreground"
-              aria-label={t('merchant.catalog.removeSpecification')}
-              onClick={() => removeSpecRow(row.id)}
-            >
-              <Trash2 className="size-4" aria-hidden="true" />
-            </Button>
-          </div>
-        ))}
-        <Button
-          type="button"
-          variant="outline"
-          size="sm"
-          className="w-full"
-          disabled={specRows.length >= SPEC_MAX_ROWS}
-          onClick={addSpecRow}
-        >
-          <Plus className="size-4 shrink-0" aria-hidden="true" />
-          <span>{t('merchant.catalog.addSpecification')}</span>
+          ))}
+        </div>
+        <Button type="button" variant="outline" size="sm" className="w-full" disabled={specRows.length >= SPEC_MAX_ROWS} onClick={addSpecRow}>
+          <Plus className="size-4 shrink-0" aria-hidden="true" /><span>{t('merchant.catalog.addSpecification')}</span>
         </Button>
-        {specRows.length >= SPEC_MAX_ROWS ? (
-          <p className="text-caption text-muted-foreground">
-            {t('merchant.catalog.specRowLimit')}
-          </p>
-        ) : null}
-        {specAttempted && specErrorKey ? (
-          <p role="status" className="text-caption text-destructive-soft-foreground">
-            {t(specErrorKey)}
-          </p>
-        ) : null}
+        {specRows.length >= SPEC_MAX_ROWS ? <p className="text-caption text-muted-foreground">{t('merchant.catalog.specRowLimit')}</p> : null}
+        {specAttempted && specErrorKey ? <p role="status" className="text-caption text-destructive-soft-foreground">{t(specErrorKey)}</p> : null}
       </fieldset>
 
       {editing ? (

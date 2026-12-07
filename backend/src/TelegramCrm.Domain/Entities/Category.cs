@@ -20,6 +20,9 @@ public class Category : Entity, ITenantOwned
 
     public bool IsActive { get; set; } = true;
 
+    /// <summary>Ordered, exact-category specification suggestions; never product values.</summary>
+    public string SpecificationTemplateJson { get; set; } = "[]";
+
     /// <summary>
     /// Parent category of the same tenant, or <c>null</c> for a root category. The self-reference
     /// uses <c>ON DELETE RESTRICT</c>: a category with children must be emptied first

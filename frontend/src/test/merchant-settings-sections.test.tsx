@@ -223,6 +223,19 @@ describe('merchant settings sections (W7-2)', () => {
     expect(within(screen.getByTestId('settings-section-details')).queryByText('Unsaved changes')).toBeNull();
   });
 
+  it('shows the localized currency label in the summary and the field, never the wire code', async () => {
+    const user = userEvent.setup();
+    renderSettings();
+
+    const summary = await screen.findByTestId('settings-section-currency');
+    expect(summary).toHaveTextContent('Toman');
+    expect(summary).not.toHaveTextContent('IRT');
+
+    await openSection(user, 'currency');
+    expect(screen.getByLabelText('Currency')).toHaveValue('Toman');
+    expect(screen.getByTestId('settings-section-currency')).not.toHaveTextContent('IRT');
+  });
+
   it('summarises how many shipping methods are active', async () => {
     mockRoutes['/api/v1/merchant/shipping-methods'] = [
       {

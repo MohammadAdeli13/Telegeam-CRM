@@ -87,6 +87,19 @@ public sealed class CreateCategoryRequestValidator : AbstractValidator<CreateCat
             .Matches("^[a-z0-9-]+$")
             .WithMessage("Slug may only contain lowercase letters, digits and hyphens.");
         RuleFor(x => x.SortOrder).GreaterThanOrEqualTo(0).When(x => x.SortOrder.HasValue);
+        RuleFor(x => x.SpecificationTemplate).Custom((keys, context) =>
+        {
+            foreach (var (field, messages) in CategorySpecificationTemplate.Errors(keys))
+            {
+                foreach (var message in messages)
+                {
+                    context.AddFailure(new FluentValidation.Results.ValidationFailure(field, message)
+                    {
+                        ErrorCode = CategorySpecificationTemplate.InvalidCode,
+                    });
+                }
+            }
+        });
     }
 }
 
@@ -103,6 +116,20 @@ public sealed class UpdateCategoryRequestValidator : AbstractValidator<UpdateCat
             .WithMessage("Slug may only contain lowercase letters, digits and hyphens.")
             .When(x => x.Slug is not null);
         RuleFor(x => x.SortOrder).GreaterThanOrEqualTo(0).When(x => x.SortOrder.HasValue);
+
+        RuleFor(x => x.SpecificationTemplate).Custom((keys, context) =>
+        {
+            foreach (var (field, messages) in CategorySpecificationTemplate.Errors(keys))
+            {
+                foreach (var message in messages)
+                {
+                    context.AddFailure(new FluentValidation.Results.ValidationFailure(field, message)
+                    {
+                        ErrorCode = CategorySpecificationTemplate.InvalidCode,
+                    });
+                }
+            }
+        });
 
         // A Guid? cannot express "explicit null", so the clear flag carries the intent; sending both
         // is ambiguous and is refused on `parentCategoryId` (contract §1.2/§1.3).

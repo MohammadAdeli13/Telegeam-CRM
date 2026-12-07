@@ -68,8 +68,10 @@ public sealed class ProductCompareAtPriceTests
         Assert.Null((await LoadStoredAsync(db, created.Id)).CompareAtPrice);
     }
 
-    [Fact]
-    public async Task Update_LoweringPriceBelowTheStoredCompareAtPrice_IsRefused()
+    [Theory]
+    [InlineData(120.00)]
+    [InlineData(130.00)]
+    public async Task Update_RaisingSaleToOrAboveStoredOriginal_IsRefused(decimal price)
     {
         var (db, tenantContext) = CreateContext();
         await using var _ = db;
@@ -78,9 +80,9 @@ public sealed class ProductCompareAtPriceTests
         var created = await service.CreateAsync(
             new CreateProductRequest(categoryId, "Phone", null, null, 100.00m, 120.00m, 5, null));
 
-        // Price is the only patched field; the stored compare-at price (120) is the effective one.
+        // Price-only PATCH validates against the stored original (120).
         var exception = await Assert.ThrowsAsync<DomainException>(
-            () => service.UpdateAsync(created.Id, Patch(price: 130.00m)));
+            () => service.UpdateAsync(created.Id, Patch(price: price)));
 
         Assert.Equal("invalid_compare_at_price", exception.Code);
 

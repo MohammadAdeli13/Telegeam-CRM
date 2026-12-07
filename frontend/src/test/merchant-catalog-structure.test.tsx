@@ -326,7 +326,7 @@ describe('spec sheet editor (§2.9)', () => {
     await user.click(await screen.findByRole('button', { name: 'New product' }));
     const dialog = await screen.findByRole('dialog', { name: 'New product' });
     await user.type(within(dialog).getByLabelText('Name (Persian)'), 'Mug');
-    await user.type(within(dialog).getByLabelText(/^Price/), '1000');
+    await user.type(within(dialog).getByLabelText('Sale price'), '1000');
     await user.type(within(dialog).getByLabelText('Stock'), '3');
 
     const addRow = within(dialog).getByRole('button', { name: 'Add row' });
@@ -408,7 +408,7 @@ describe('spec sheet editor (§2.9)', () => {
     await user.click(await screen.findByRole('button', { name: 'New product' }));
     const dialog = await screen.findByRole('dialog', { name: 'New product' });
     await user.type(within(dialog).getByLabelText('Name (Persian)'), 'Mug');
-    await user.type(within(dialog).getByLabelText(/^Price/), '1000');
+    await user.type(within(dialog).getByLabelText('Sale price'), '1000');
     await user.type(within(dialog).getByLabelText('Stock'), '3');
     await user.type(within(dialog).getByLabelText('SKU'), 'NOOR-1042');
     await user.click(within(dialog).getByRole('button', { name: 'Save' }));

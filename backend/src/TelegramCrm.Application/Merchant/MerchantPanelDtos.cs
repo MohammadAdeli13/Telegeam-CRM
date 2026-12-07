@@ -103,7 +103,8 @@ public sealed record CategoryDto(
     bool IsActive,
     DateTimeOffset CreatedAt,
     DateTimeOffset UpdatedAt,
-    Guid? ParentCategoryId);
+    Guid? ParentCategoryId,
+    IReadOnlyList<string> SpecificationTemplate);
 
 /// <summary>Request body of <c>POST /merchant/categories</c>.</summary>
 /// <remarks>
@@ -118,7 +119,8 @@ public sealed record CreateCategoryRequest(
     string Slug,
     int? SortOrder,
     bool? IsActive,
-    Guid? ParentCategoryId = null);
+    Guid? ParentCategoryId = null,
+    IReadOnlyList<string>? SpecificationTemplate = null);
 
 /// <summary>Request body of <c>PATCH /merchant/categories/{id}</c> — every field optional.</summary>
 /// <remarks>
@@ -132,7 +134,8 @@ public sealed record UpdateCategoryRequest(
     int? SortOrder,
     bool? IsActive,
     Guid? ParentCategoryId = null,
-    bool? ClearParentCategory = null);
+    bool? ClearParentCategory = null,
+    IReadOnlyList<string>? SpecificationTemplate = null);
 
 
 // ---------------------------------------------------------------------------

@@ -3928,3 +3928,49 @@ byte-identically (no contract drift) · full-stack **E2E 7/7** on a compose stac
 Outstanding, escalated (not fixed in this wave): `pnpm audit --prod` reports `zod@3.25.76` (CVE-2023-54404)
 and `i18next@25.10.10` (CVE-2026-63402) — no confirmed application-reachable path (`z.array` unused,
 resources static), and both fixes are major-version upgrades outside this wave's frozen scope. Owner decision.
+
+### 2026-12-07 19:25 UTC — wave **v0.3.0-a2** implemented, gates green, stopped at Stitch review
+
+Branch `feat/v0.3.0-a2-catalog-storefront` from `9d5c896` (main and production untouched; nothing
+committed, pushed or merged). Request/contract: `docs/requests/v0.3.0-a2-catalog-storefront.md`
+(Gate-1 decisions ratified in §12.1: released HTTP statuses frozen, exact-category templates,
+persistent dependency note without counts, semantic red badge, Stitch project `5502412228206897243`).
+
+- **Inactive category ancestry (§1):** one `IsStorefrontVisible` predicate (own + all same-tenant ancestor
+  `IsActive`, depth ≤ 3, fail-closed) is applied before search/filter/sort/paging/total in the storefront list,
+  category list, PDP, cart validation, order placement and prepared-share (masked 404). Merchant reads/edits and
+  reactivation still see every row; the merchant category editor shows a persistent dependency note for inactive
+  categories on top of the transition warning (§1.2).
+- **Category templates + product spec table (§2):** `Category.SpecificationTemplateJson` (jsonb, ordered,
+  max 30, 64-char, case-insensitive unique; absent=unchanged, `[]`=clear) with additive migration
+  `20261207153410_AddCategorySpecificationTemplate`; product editor merges the exact category's keys with saved
+  custom rows (values kept, no drops/renames/duplicates, unfilled suggestions never block saving or travel as
+  empty pairs), title «مشخصات محصول» in form and PDP, auto-height `field-sizing` rows with no «کلید و مقدار»
+  copy and no horizontal overflow at 360/375/430 px.
+- **Currency labels (§3):** IRT/IRR/USD/EUR render as تومان/ریال/دلار/یورو (en: Toman/Rial/Dollar/Euro) in both
+  `formatMoney`/`formatOrderMoney`, selectors, wizard from/to + preview, settings, onboarding, storefront cards,
+  PDP, cart, orders and invoices; wire values and snapshots remain codes.
+- **Error mapping (§4):** 44 allow-listed problem codes with exact fa/en sentences, catalog/currency/limit/
+  permission errors surfaced specifically; generic copy only for unknown/network/unexpected and raw `detail`
+  never rendered.
+- **Sale price + badges (§5):** form collects «قیمت فروش»/«قیمت اصلی (اختیاری)» mapped to `price`/`compareAtPrice`
+  with strict sale<original in UI and backend (`invalid_compare_at_price`, no equality/reverse, PATCH one-sided
+  against stored compare-at, CK backstop); low-stock chip has no dot; discount badge uses the semantic
+  `destructive-soft` red with theme-safe contrast; struck-through original/sale/percent stay in sync.
+
+Gates on this tree: `dotnet format --verify-no-changes` exit 0 · build **0 warnings / 0 errors** · Unit **488** ·
+Integration **268** on real PostgreSQL 16.16 (`TEST_POSTGRES_CONNECTION_STRING`, port 55433) · `--generate-openapi`
++ `gen:api` regenerated (only `specificationTemplate` added) · frontend typecheck/lint/tokens:check clean ·
+**1302 tests / 86 files passed** · bundle entry **121,828/128,000 B**, total JS **312,312/320,000 B**, CSS
+**8,917/9,728 B** · full-stack **E2E 7/7** on compose rebuilt from this tree (`PROXY_HTTP_PORT=8090`).
+
+`qasec` independent review: **PASS**, zero blockers. Its three MEDIUM notes were fixed and re-verified:
+dangling `aria-describedby` (hints now always exist), missing localized currency unit on the price fields
+(now «تومان»/Toman hints), and template-suggestion rows blocking a category switch (a row needs a value to be
+validated/submitted). Real-app geometry (Playwright, built `dist`): 360/375/430 px → no document or row
+overflow, no clipped inputs, long value raises the row from 214 to 260 px, zero dangling aria references.
+24 all-mode screenshots (fa/en × light/dark) generated; **8 fa/light screens uploaded to Stitch** with titles
+prefixed `v0.3.0-a2 —` (category template + inactive note, template key list, sale/original price form,
+spec table, storefront cards, PDP badges, PDP specs, settings currency).
+
+Status: **HARD STOP before any commit/push/PR** — awaiting the owner's visual approval in Stitch.

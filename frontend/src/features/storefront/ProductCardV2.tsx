@@ -173,7 +173,7 @@ export function ProductCardV2({
             data-testid="product-stock-badge"
           >
             <Badge variant={outOfStock ? 'destructive' : 'warning'} className="whitespace-nowrap">
-              {outOfStock || !showStockCount ? (
+              {outOfStock ? (
                 <span className="size-1.5 rounded-full bg-current" aria-hidden="true" />
               ) : null}
               <span className="tabular-nums">{availabilityLabel}</span>
@@ -200,7 +200,7 @@ export function ProductCardV2({
               </bdi>
             </p>
             {hasDiscount ? (
-              <Badge variant="default" className="shrink-0 whitespace-nowrap tabular-nums">
+              <Badge variant="destructive" className="shrink-0 whitespace-nowrap tabular-nums">
                 {t('storefront.discountBadge', {
                   percent: formatNumber(discountPercent, language),
                 })}

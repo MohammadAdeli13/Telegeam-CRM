@@ -1,6 +1,8 @@
 using System.Globalization;
 using System.Net;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 using TelegramCrm.Application.Abstractions;
 using TelegramCrm.Application.Common;
 using TelegramCrm.Domain.Entities;
@@ -52,6 +54,7 @@ public sealed class PreparedShareService
     private readonly IClock _clock;
     private readonly MiniAppLinkBuilder _miniAppLinks;
     private readonly ITelegramPreparedMessageSender _sender;
+    private readonly ILogger<PreparedShareService> _logger;
 
     public PreparedShareService(
         IAppDbContext db,
@@ -59,7 +62,8 @@ public sealed class PreparedShareService
         IStorefrontTenantSetter storefrontTenant,
         IClock clock,
         MiniAppLinkBuilder miniAppLinks,
-        ITelegramPreparedMessageSender sender)
+        ITelegramPreparedMessageSender sender,
+        ILogger<PreparedShareService>? logger = null)
     {
         _db = db;
         _currentUser = currentUser;
@@ -67,6 +71,7 @@ public sealed class PreparedShareService
         _clock = clock;
         _miniAppLinks = miniAppLinks;
         _sender = sender;
+        _logger = logger ?? NullLogger<PreparedShareService>.Instance;
     }
 
     public async Task<PreparedShareDto> PrepareAsync(
@@ -107,9 +112,12 @@ public sealed class PreparedShareService
         Guid productId,
         CancellationToken cancellationToken)
     {
+        var visibility = await StorefrontCategoryVisibility.LoadAsync(
+            _db.Categories, shop.Id, _logger, cancellationToken).ConfigureAwait(false);
+        var visibleIds = visibility.VisibleIds();
         var product = await _db.Products
             .AsNoTracking()
-            .FirstOrDefaultAsync(p => p.Id == productId && p.IsActive, cancellationToken)
+            .FirstOrDefaultAsync(p => p.Id == productId && p.IsActive && visibleIds.Contains(p.CategoryId), cancellationToken)
             .ConfigureAwait(false)
             ?? throw new NotFoundException("product_not_found", "Product was not found.");
 
@@ -149,31 +157,8 @@ public sealed class PreparedShareService
     /// Mirrors the outbox's <c>FormatAmount</c> rendering so a shared product shows the same money string
     /// as every other customer-facing message («۱٬۰۰۰ تومان»/«1,000 Toman»).
     /// </summary>
-    private static string FormatPrice(decimal amount, string currency, bool isPersian)
-    {
-        var isZeroDecimal = string.Equals(currency, "IRT", StringComparison.OrdinalIgnoreCase) ||
-            string.Equals(currency, "IRR", StringComparison.OrdinalIgnoreCase);
-
-        var numeric = amount.ToString(isZeroDecimal ? "N0" : "N2", CultureInfo.InvariantCulture);
-
-        if (isPersian)
-        {
-            var label = currency.ToUpperInvariant() switch
-            {
-                "IRT" => "تومان",
-                "IRR" => "ریال",
-                "USD" => "دلار",
-                "EUR" => "یورو",
-                _ => currency,
-            };
-
-            return $"{numeric} {label}";
-        }
-
-        var enLabel = string.Equals(currency, "IRT", StringComparison.OrdinalIgnoreCase) ? "Toman" : currency;
-
-        return $"{numeric} {enLabel}";
-    }
+    private static string FormatPrice(decimal amount, string currency, bool isPersian) =>
+        CurrencyDisplay.FormatAmount(amount, currency, isPersian);
 
     /// <summary>
     /// Deterministic per (kind, target, UTC day): at most <see cref="MaxArticleIdLength"/> characters

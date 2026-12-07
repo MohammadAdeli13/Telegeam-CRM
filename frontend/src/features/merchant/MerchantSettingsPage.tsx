@@ -24,6 +24,7 @@ import { isSupportedImageFile } from '@/shared/lib/image-file';
 import {
   formatMoney,
   formatNumber,
+  getCurrencyUnit,
   isValidOptionalPhone,
   isValidOptionalTelegramUsername,
   normalizeTelegramUsername,
@@ -1468,7 +1469,7 @@ export function MerchantSettingsPage() {
         id="currency"
         icon={RefreshCw}
         title={t('onboarding.currencyLabel')}
-        summary={shopCurrency}
+        summary={getCurrencyUnit(shopCurrency, lang)}
         register={registerSection}
       >
         <div className="flex flex-col gap-3 sm:flex-row sm:items-end">
@@ -1476,8 +1477,8 @@ export function MerchantSettingsPage() {
             <Label htmlFor="settings-shop-currency">{t('onboarding.currencyLabel')}</Label>
             <Input
               id="settings-shop-currency"
-              dir="ltr"
-              value={shopCurrency}
+              dir="auto"
+              value={getCurrencyUnit(shopCurrency, lang)}
               readOnly
               aria-describedby="settings-shop-currency-hint"
               className="cursor-default"

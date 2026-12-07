@@ -339,14 +339,14 @@ describe('MerchantProductsPage — Wave 9 compare-at price form', () => {
     const { user, dialog } = await openCreateForm();
 
     await user.type(within(dialog).getByLabelText('Name (Persian)'), 'Sale mug');
-    await user.type(within(dialog).getByLabelText(/Toman/), '100000');
-    const compareAt = within(dialog).getByLabelText('Compare-at price');
+    await user.type(within(dialog).getByLabelText('Sale price'), '100000');
+    const compareAt = within(dialog).getByLabelText('Original price (optional)');
     expect(compareAt).toHaveAttribute('type', 'number');
     expect(compareAt).toHaveAttribute('inputmode', 'numeric');
 
     await user.type(compareAt, '150000');
     // 100,000 out of a 150,000 compare-at price is a third off.
-    expect(within(dialog).getByText('33% off')).toBeInTheDocument();
+    expect(within(dialog).getByText(/33% off/)).toBeInTheDocument();
 
     await user.click(within(dialog).getByRole('button', { name: 'Save' }));
 
@@ -357,36 +357,36 @@ describe('MerchantProductsPage — Wave 9 compare-at price form', () => {
     });
   });
 
-  it('rejects a compare-at price that is not strictly higher than the price', async () => {
+  it('rejects a sale price that is not strictly lower than the original price', async () => {
     const { user, dialog } = await openCreateForm();
 
     await user.type(within(dialog).getByLabelText('Name (Persian)'), 'Sale mug');
-    await user.type(within(dialog).getByLabelText(/Toman/), '100000');
-    await user.type(within(dialog).getByLabelText('Compare-at price'), '100000');
+    await user.type(within(dialog).getByLabelText('Sale price'), '100000');
+    await user.type(within(dialog).getByLabelText('Original price (optional)'), '100000');
     await user.click(within(dialog).getByRole('button', { name: 'Save' }));
 
     expect(
-      await within(dialog).findByText('The compare-at price must be higher than the current price.'),
+      await within(dialog).findByText('Sale price must be lower than the original price.'),
     ).toBeInTheDocument();
     expect(harness.requests.some((request) => request.method === 'POST')).toBe(false);
   });
 
-  it('maps the API `invalid_compare_at_price` to the field and keeps the detail as diagnostics', async () => {
+  it('maps the API `invalid_compare_at_price` to the sale field and keeps the detail as diagnostics', async () => {
     harness.mutationResult = {
       error: { code: 'invalid_compare_at_price', detail: 'CompareAtPrice must exceed Price.' },
     };
     const { user, dialog } = await openCreateForm();
 
     await user.type(within(dialog).getByLabelText('Name (Persian)'), 'Sale mug');
-    await user.type(within(dialog).getByLabelText(/Toman/), '100000');
-    await user.type(within(dialog).getByLabelText('Compare-at price'), '150000');
+    await user.type(within(dialog).getByLabelText('Sale price'), '100000');
+    await user.type(within(dialog).getByLabelText('Original price (optional)'), '150000');
     await user.click(within(dialog).getByRole('button', { name: 'Save' }));
 
-    const compareAt = within(dialog).getByLabelText('Compare-at price');
-    await waitFor(() => expect(compareAt).toHaveAttribute('aria-invalid', 'true'));
-    expect(compareAt).toHaveAttribute('data-error-detail', 'CompareAtPrice must exceed Price.');
+    const sale = within(dialog).getByLabelText('Sale price');
+    await waitFor(() => expect(sale).toHaveAttribute('aria-invalid', 'true'));
+    expect(sale).toHaveAttribute('data-error-detail', 'CompareAtPrice must exceed Price.');
     expect(
-      within(dialog).getByText('The compare-at price must be higher than the current price.'),
+      within(dialog).getByText('Sale price must be lower than the original price.'),
     ).toBeInTheDocument();
     // The raw English detail is diagnostics only, never visible copy.
     expect(screen.queryByText('CompareAtPrice must exceed Price.')).toBeNull();
@@ -401,7 +401,7 @@ describe('MerchantProductsPage — Wave 9 compare-at price form', () => {
     await user.click(within(card).getByRole('button', { name: 'Edit product' }));
     const dialog = await screen.findByRole('dialog', { name: 'Edit product' });
 
-    const compareAt = within(dialog).getByLabelText('Compare-at price');
+    const compareAt = within(dialog).getByLabelText('Original price (optional)');
     expect(compareAt).toHaveValue(500000);
 
     await user.clear(compareAt);
