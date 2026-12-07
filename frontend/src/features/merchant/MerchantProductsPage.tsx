@@ -27,6 +27,7 @@ import { useAuth } from '@/features/auth/auth-context';
 import { consumePreparedShareId, warmPreparedShare } from '@/features/storefront/prepared-share-cache';
 import { apiClient, extractProblemCode, extractProblemMessage, problemMessage } from '@/shared/api/client';
 import { uploadProductImage } from '@/shared/api/uploads';
+import { isSupportedImageFile } from '@/shared/lib/image-file';
 import { cn } from '@/shared/lib/cn';
 import {
   formatMoney,
@@ -1840,7 +1841,7 @@ function ImagesPanel({
       }
       seen.add(key);
 
-      if (!IMAGE_TYPES.includes(file.type)) {
+      if (!isSupportedImageFile(file)) {
         nextError ??= t('merchant.catalog.invalidFileType');
         continue;
       }
@@ -2034,8 +2035,13 @@ function ImagesPanel({
                 accept={IMAGE_TYPES.join(',')}
                 onChange={(event) => {
                   const selected = Array.from(event.target.files ?? []);
-                  event.target.value = '';
                   handleFiles(selected);
+                }}
+                onClick={(event) => {
+                  // Reset on open, never in `onChange`: clearing the value while
+                  // `handleFiles` still reads the Files invalidates the Android
+                  // WebView content URI and the upload never leaves the device.
+                  event.currentTarget.value = '';
                 }}
                 className="sr-only"
               />

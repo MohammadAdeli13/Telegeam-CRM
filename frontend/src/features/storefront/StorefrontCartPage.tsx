@@ -20,6 +20,7 @@ import { Link, useNavigate, useOutletContext, useParams } from 'react-router';
 import { useAuth } from '@/features/auth/auth-context';
 import { apiClient, extractProblemCode, problemMessage } from '@/shared/api/client';
 import { uploadOrderReceipt } from '@/shared/api/uploads';
+import { isSupportedImageFile } from '@/shared/lib/image-file';
 import { cn } from '@/shared/lib/cn';
 import {
   computeEffectiveShippingCost,
@@ -55,7 +56,6 @@ type StorefrontShop = components['schemas']['StorefrontShopDto'];
 type CustomerAddressDto = components['schemas']['CustomerAddressDto'];
 
 /** W4-2 — the receipt picker validates locally, before the order is even sent. */
-const ALLOWED_RECEIPT_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp', 'image/gif']);
 const MAX_RECEIPT_BYTES = 5 * 1024 * 1024;
 const RECEIPT_ACCEPT = 'image/jpeg,image/png,image/webp,image/gif';
 
@@ -534,7 +534,7 @@ export function StorefrontCartPage() {
       applyReceiptPreview(null);
       return;
     }
-    if (!ALLOWED_RECEIPT_TYPES.has(file.type)) {
+    if (!isSupportedImageFile(file)) {
       triggerHaptic('error');
       setReceiptFile(null);
       setReceiptError(t('merchant.catalog.invalidFileType'));
@@ -1272,6 +1272,11 @@ export function StorefrontCartPage() {
                           accept={RECEIPT_ACCEPT}
                           aria-invalid={Boolean(receiptError)}
                           aria-describedby={`${receiptFieldId}-hint${receiptError ? ` ${receiptFieldId}-error` : ''}`}
+                          onClick={(event) => {
+                            // Reset on open, never in `onChange` (an invalidated
+                            // content:// URI is the Android upload defect).
+                            event.currentTarget.value = '';
+                          }}
                           onChange={(event) =>
                             handleReceiptFileChange(event.target.files?.[0] ?? null)
                           }
