@@ -18,6 +18,15 @@ public sealed class CategoryConfiguration : IEntityTypeConfiguration<Category>
         builder.Property(e => e.IsActive).IsRequired();
 
         builder.HasIndex(e => new { e.TenantId, e.Slug }).IsUnique();
+
+        // Self-referencing tree: RESTRICT keeps a category with children from vanishing silently —
+        // the service turns that into 409 category_has_children.
+        builder.HasIndex(e => new { e.TenantId, e.ParentCategoryId });
+
+        builder.HasOne(e => e.ParentCategory)
+            .WithMany(c => c.Children)
+            .HasForeignKey(e => e.ParentCategoryId)
+            .OnDelete(DeleteBehavior.Restrict);
     }
 }
 
@@ -33,6 +42,12 @@ public sealed class ProductConfiguration : IEntityTypeConfiguration<Product>
         builder.Property(e => e.Description).HasMaxLength(4000);
         builder.Property(e => e.Price).HasPrecision(18, 2).IsRequired();
         builder.Property(e => e.CompareAtPrice).HasPrecision(18, 2);
+        builder.Property(e => e.CostPrice).HasPrecision(18, 2);
+        builder.Property(e => e.Sku).HasMaxLength(64);
+        builder.Property(e => e.SpecificationsJson)
+            .IsRequired()
+            .HasColumnType("jsonb")
+            .HasDefaultValue("[]");
         builder.Property(e => e.Stock).IsRequired();
         builder.Property(e => e.IsActive).IsRequired();
 
@@ -40,6 +55,12 @@ public sealed class ProductConfiguration : IEntityTypeConfiguration<Product>
         builder.Property(e => e.RowVersion).IsRowVersion();
 
         builder.HasIndex(e => new { e.TenantId, e.IsActive });
+
+        // A SKU is unique inside one shop; products without a SKU are unaffected by the constraint.
+        builder.HasIndex(e => new { e.TenantId, e.Sku })
+            .IsUnique()
+            .HasFilter("\"Sku\" IS NOT NULL")
+            .HasDatabaseName("UX_Products_Sku");
 
         builder.HasOne(e => e.Category)
             .WithMany(c => c.Products)
@@ -52,6 +73,7 @@ public sealed class ProductConfiguration : IEntityTypeConfiguration<Product>
             t.HasCheckConstraint(
                 "CK_Products_CompareAtPrice",
                 "\"CompareAtPrice\" IS NULL OR \"CompareAtPrice\" > \"Price\"");
+            t.HasCheckConstraint("CK_Products_CostPrice", "\"CostPrice\" IS NULL OR \"CostPrice\" >= 0");
             t.HasCheckConstraint("CK_Products_Stock", "\"Stock\" >= 0");
         });
     }

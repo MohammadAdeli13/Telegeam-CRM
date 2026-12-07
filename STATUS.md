@@ -3830,3 +3830,101 @@ Contract: `docs/requests/fix-android-webview-upload.md`.
 - `AGENTS.md` still records an 8,704 B CSS ceiling while `check-bundle-budget.mjs` enforces 8,960 B (pre-existing drift).
 
 Shipped as one branch commit + PR, **no merge, no deploy**; CI result is reported on the PR head.
+
+### 2026-12-07 — Gate 0: PR #39 recorded, v0.3.0-a1 wave opened
+
+- `main` is clean at `092374e` — PR #39 (`fix/android-webview-file-upload`) merged with a real merge commit;
+  verified against the remote with `git ls-remote origin refs/heads/main` (owner reports production runs this
+  revision). Branch `feat/v0.3.0-a1-structured-catalog` cut from that tip; nothing is committed to `main`.
+- Measured bundle baseline on this tip (`pnpm --dir frontend build` + `node frontend/scripts/check-bundle-budget.mjs`,
+  gzip -9): entry **118,052 B** / 128,000 B (9,948 B free) · total JS **304,569 B** / 307,200 B
+  (**2,631 B free**) · CSS **8,856 B** / 8,960 B (**104 B free**).
+- Pre-existing drift recorded: `AGENTS.md` still states an 8,704 B CSS ceiling while `check-bundle-budget.mjs`
+  enforces 8,960 B. `AGENTS.md` is deliberately **not** edited in this wave (it is excluded through
+  `.git/info/exclude`); ADR-0007 makes the script + `DESIGN_SPEC.md` §7 the single source of truth.
+- Gate 1 (architect) owns ADR-0007 (measured baseline, code-splitting/lazy-loading strategy, v0.3.x caps) and the
+  scope-locked request contract for items 1–4.
+
+### 2026-12-07 10:28 UTC — backend: v0.3.0-a1 §7.1 unit-test gap closed
+
+- Added `backend/tests/TelegramCrm.UnitTests/Merchant/CategoryHierarchyTests.cs` (11 tests),
+  `.../Merchant/ProductSpecSheetTests.cs` (37 tests), `.../Currency/V021CurrencyTests.cs` (4 tests —
+  the brief named this file, it did not exist; created with the `CostPrice` conversion service cases).
+  In-memory context + `TenantGuardInterceptor`, same pattern as `ProductCompareAtPriceTests`.
+- Implementation fix (the tests exposed three real gaps in `Merchant/MerchantPanelValidators.cs`):
+  (1) a blank `sku` (`""` / `"   "`) passed validation and became a silent `null` — now `400` on `sku`;
+  (2) a duplicate specification key that differs only by case/space passed — now `400` on `specifications`;
+  (3) `sku`+`clearSku`, `costPrice`+`clearCostPrice` and `parentCategoryId`+`clearParentCategory` together
+  were accepted (the clear silently won) — now `400`, as §1.2/§2.5 specify. Also the SKU cap is measured
+  after trimming (`"  " + 64 chars + "  "` is accepted), matching §2.3.
+- Gate on the final tree: `dotnet format --verify-no-changes` exit 0 · `dotnet build backend/TelegramCrm.sln`
+  0 warnings / 0 errors · `TEST_POSTGRES_CONNECTION_STRING=…:55432` + `env -u APP_ENFORCE_TMA_ONLY
+  dotnet test backend/TelegramCrm.sln --no-build` → **Unit 456 passed / 0 failed**, **Integration 180 passed /
+  0 failed** (was 404 / 180).
+- Recorded, not changed (for `qasec`/`architect`): the shipped index is `UX_Products_TenantId_Sku` while
+  contract §2.2/§7.2 spell it `UX_Products_Sku`; §11 row 5 keeps schema-object names in scope, so this is a
+  contract/code spelling disagreement to resolve, not a test to write.
+
+### 2026-12-07 12:05 UTC — v0.3.0-a1: §7.2/§10 gates on the whole tree (frontend + E2E) and two qasec-driven backend fixes
+
+- **Backend fixes (found by the independent `qasec` review, both re-verified here):**
+  (1) `Merchant/ProductService.SaveChangesTranslatingSkuRaceAsync` relabelled *any* `23505` as `409 sku_taken`
+  — it now mirrors `IsTenantsSlugRace`: `unique_violation` **and** an `Added`/`Modified` `Product` entry, so a
+  competing unique index (the partial primary-image index) keeps surfacing as an unhandled error.
+  (2) Index name reconciled with contract §2.2/§7.2: `UX_Products_TenantId_Sku` → **`UX_Products_Sku`** in the
+  migration up/down, `CatalogConfigurations`, `CrmDbContextModelSnapshot`, the designer, `Product.cs` docs and
+  `V030aCatalogMigrationTests` (10 occurrences, one spelling everywhere).
+- Gate after the fixes: `dotnet format --verify-no-changes` exit 0 · build 0 warnings / 0 errors
+  · **Unit 456 / Integration 180 passed, 0 failed** against real PostgreSQL 16.
+- Frontend gate on the final tree: typecheck · lint · tokens:check (0 errors, 1 pre-existing hex-in-comment
+  warning in `telegram-theme-engine.ts`) · **test 84 files / 1215 passed** · build · `bundle:check`
+  → entry **119,438 / 128,000** (8,562 free) · total JS **308,664 / 320,000** (11,336 free, +4,095 vs branch
+  point) · CSS **8,856 / 9,728** (872 free, +0). 36 emitted JS files vs 35 at the branch point: the extra one is
+  the shared `category-tree` chunk Vite splits out because two lazy routes import it — not a new manual chunk.
+- Generated contracts: `--generate-openapi` + `gen:api` reproduced the working-tree `openapi.json` /
+  `api.d.ts` **byte-identically** (they differ from `HEAD` only because of the new DTO fields; nobody hand-edited
+  them).
+- **Full-stack E2E** (`frontend/e2e/full-stack.mjs`, the CI `e2e` job) against `docker compose` rebuilt from this
+  tree on `PROXY_HTTP_PORT=8090` (8080 is Hermes itself): **7/7 checks passed** — health + nginx headers, seeded
+  shop + image serving, physical shipping + `400 delivery_address_required`, storefront RTL/LTR + overflow,
+  persisted language choice, lightbox, cart validate + idempotent order, merchant dashboard transition,
+  card-to-card order + >1.5 MB receipt upload, TMA-blocked variant with zero business requests, zero console
+  errors.
+- **Real-app visual review** (`scripts/ui-visual-audit.mjs` against `vite preview` of `dist`, fixtures):
+  6 scenes × 4 modes (fa/en × light/dark) = 24/24 PASS, plus targeted shots of the merchant category tree, the
+  parent-category select, the specification editor, the PDP breadcrumb/spec table/low-stock chip and the
+  storefront filter-sheet category chips. Known cosmetic note: a child chip in the storefront filter sheet is
+  offset by only 8 px (`ms-2` per depth) inside the single-row chip group.
+- Status: **stopped before PR at the owner's Stitch review point** — nothing committed, pushed or merged.
+
+### 2026-12-07 12:40 UTC — independent `qasec` review (REJECT) → fixes → green again
+
+`qasec` reviewed the whole diff, ran the real gates itself and returned **REJECT** with two BLOCKING findings.
+Both were genuine contract violations, both are fixed and re-verified here:
+
+1. **Merchant category filter was not exact-match** (`ProductService.ListAsync`). The panel's
+   `?categoryId=X` returned the whole subtree, so `V030aQasecContractTests` saw 3 products where §1.5 requires
+   1. The filter is now `p.CategoryId == categoryId.Value` (the storefront keeps the 3-level subtree filter);
+   the old, symmetric expectation in `V030aCategoryHierarchyTests` was corrected to the documented asymmetry
+   (root → 1, mid-level → 1, storefront root → 3).
+2. **A `null` row in `specifications` returned 500 instead of 400** — `RuleForEach(...).ChildRules(...)` and
+   `ProductSpecificationRules.HasUniqueKeys` both dereferenced the row before validation could report it.
+   The row rules are now a single `Custom` rule (emitting the frozen keys `specifications[i].key` /
+   `specifications[i].value`), `HasUniqueKeys` skips null rows, and `ProductSpecifications.Serialize` skips
+   them as well (defence in depth behind the validator; §2.4 "never a 500").
+   Also: `Validation.ToProblem` now adds `code: "validation_failed"` as a ProblemDetails extension, so a 400
+   validation problem is identifiable by the same `code` member the contract names (§2.4/§4) — additive, and
+   the only consumer of `problem.code` (the 401 refresh path) is unaffected.
+
+`qasec`'s second MEDIUM (raw leak checks only covered catalog list + PDP) is closed by a new test
+`MerchantOnlyFields_AreAbsentFromCartAndOrderResponses` covering cart validation, order placement, order list
+and order detail; prepared-share stays structural (`PreparedShareDto` = `PreparedMessageId`/`ExpiresAt` only).
+
+Gate on the final tree: `dotnet format --verify-no-changes` exit 0 · build 0 warnings / 0 errors ·
+**Unit 456 / Integration 186 passed, 0 failed** (186 = 180 + the 5 `qasec` contract tests + the new leak test;
+all five of `qasec`'s tests now pass) · `--generate-openapi` + `gen:api` reproduced both generated files
+byte-identically (no contract drift) · full-stack **E2E 7/7** on a compose stack rebuilt from this tree.
+
+Outstanding, escalated (not fixed in this wave): `pnpm audit --prod` reports `zod@3.25.76` (CVE-2023-54404)
+and `i18next@25.10.10` (CVE-2026-63402) — no confirmed application-reachable path (`z.array` unused,
+resources static), and both fixes are major-version upgrades outside this wave's frozen scope. Owner decision.

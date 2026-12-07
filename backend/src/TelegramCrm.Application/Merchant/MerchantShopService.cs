@@ -82,6 +82,12 @@ public sealed class MerchantShopService : MerchantServiceBase
             changed = true;
         }
 
+        if (request.LowStockThreshold.HasValue)
+        {
+            tenant.LowStockThreshold = request.LowStockThreshold.Value;
+            changed = true;
+        }
+
         if (request.PaymentExpiryMinutes.HasValue)
         {
             tenant.PaymentExpiryMinutes = request.PaymentExpiryMinutes.Value;
@@ -269,6 +275,7 @@ public sealed class MerchantShopService : MerchantServiceBase
                 : _storage.GetPublicUrl(t.DefaultProductImageStoragePath),
             t.RequireOrderApproval,
             t.ShowStockCount,
+            t.LowStockThreshold,
             t.PaymentExpiryMinutes,
             t.EnableCardToCard,
             t.EnablePayOnDelivery,

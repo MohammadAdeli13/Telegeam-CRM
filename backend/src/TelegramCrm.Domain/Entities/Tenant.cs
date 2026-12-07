@@ -34,6 +34,12 @@ public class Tenant : Entity
     /// </summary>
     public bool ShowStockCount { get; set; }
 
+    /// <summary>
+    /// Stock level at or below which the merchant panel flags a product as low stock.
+    /// <c>0</c> disables the badge entirely.
+    /// </summary>
+    public int LowStockThreshold { get; set; } = 5;
+
     /// <summary>Next sequential human-friendly order number issued for this shop (starts at 1001).</summary>
     public int NextOrderNumber { get; set; } = 1001;
 

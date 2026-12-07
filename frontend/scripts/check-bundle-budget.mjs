@@ -6,17 +6,27 @@
  * artifact at level 9 (the same number `gzip -9 | wc -c` gives), and compares the
  * three bundles against the DESIGN_SPEC §7 ceilings.
  *
- *   ENTRY_MAX    128,000 B   (125 kB)  — the entry chunk referenced by index.html
- *   TOTAL_JS_MAX 307,200 B   (300 kB)  — every emitted .js, entry included. Raised
- *                                        from 291,840 B (285 kB) in Wave 7 with the
- *                                        owner's explicit approval; see
+ *   ENTRY_MAX    128,000 B   (125 kB)  — the entry chunk referenced by index.html.
+ *                                        Unmoved since Chunk 5: it is the ratchet that
+ *                                        catches an accidental eager import.
+ *   TOTAL_JS_MAX 320,000 B   (312.5 kB) — every emitted .js, entry included. Raised from
+ *                                        291,840 B (285 kB) in Wave 7 and from 307,200 B
+ *                                        (300 kB) in v0.3.0-a1; both raises were approved by
+ *                                        the repository owner. See
  *                                        docs/decisions/ADR-0006-total-js-ceiling-300kib.md
- *   CSS_MAX        8,960 B     (8.75 kB) — Wave 9 raise (+256 B), owner-approved:
- *                                 the shared filter toolbar / sort popover / discount
- *                                 markup needed 48 B over the old 8,704 B and the
- *                                 ceiling was lifted by the minimum amount that keeps
- *                                 a real margin (the design system stays under 9 kB;
- *                                 the owner's hard cap was 9,472 B).
+ *                                        and
+ *                                        docs/decisions/ADR-0007-v0.3.x-bundle-budget-and-lazy-loading.md
+ *   CSS_MAX        9,728 B     (9.5 kB)  — v0.3.0-a1 raise (+768 B), owner-approved: the four
+ *                                        catalog surfaces (nested-category tree, spec sheet,
+ *                                        primary-image affordance, low-stock badge) measure
+ *                                        against 872 B of room, and the ceiling is lifted to
+ *                                        the round 9.5 kB the DESIGN_SPEC §7 line can quote
+ *                                        exactly.
+ *
+ * History (do not rewrite): Wave 9 raised CSS 8,704 → 8,960 B (+256 B) for the shared filter
+ * toolbar, the `--popover` sort menu and the discount markup. That 8,960 B ceiling is what the
+ * v0.3.0-a1 raise starts from. `AGENTS.md` still quotes 8,704 B and is deliberately out of the
+ * instrument set — this script and DESIGN_SPEC §7 are the single source of truth (ADR-0007 §5).
  *
  * Usage: node scripts/check-bundle-budget.mjs [--dist <dir>]
  * Exit: 0 = under budget, 1 = over budget, 2 = harness error (dist missing, bad args).
@@ -29,10 +39,11 @@ import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
 export const ENTRY_MAX = 128000;
-export const TOTAL_JS_MAX = 307200;
-/** DESIGN_SPEC §7 8.5 kB CSS ceiling. Chunk 5 (C5-10) flipped this from the 9,728 B
- *  migration ceiling in the commit that measured the legacy CSS deleted (8,645 B). */
-export const CSS_MAX = 8960;
+export const TOTAL_JS_MAX = 320000;
+/** DESIGN_SPEC §7 9.5 kB CSS ceiling. v0.3.0-a1 raised 8,960 → 9,728 B (+768 B) for the four
+ *  catalog surfaces; the Wave 9 raise that produced 8,960 is recorded in ADR-0007 §5 and must
+ *  not be rewritten here. */
+export const CSS_MAX = 9728;
 
 const DEFAULT_DIST = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', 'dist');
 

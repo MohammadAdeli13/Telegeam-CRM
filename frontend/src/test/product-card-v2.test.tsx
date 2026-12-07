@@ -1,4 +1,4 @@
-import { cleanup, render, screen } from '@testing-library/react';
+import { cleanup, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, useLocation } from 'react-router';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -36,6 +36,7 @@ function renderCard(overrides: Partial<ProductCardV2Props> = {}) {
     language: 'fa',
     quantityInCart: 0,
     showStockCount: false,
+    lowStockThreshold: 5,
     onAdd: vi.fn(),
     onIncrement: vi.fn(),
     onDecrement: vi.fn(),
@@ -89,6 +90,7 @@ describe('ProductCardV2', () => {
           language="fa"
           quantityInCart={1}
           showStockCount={false}
+          lowStockThreshold={5}
           onAdd={vi.fn()}
           onIncrement={vi.fn()}
           onDecrement={vi.fn()}
@@ -124,6 +126,7 @@ describe('ProductCardV2', () => {
           language="fa"
           quantityInCart={1}
           showStockCount={false}
+          lowStockThreshold={5}
           onAdd={vi.fn()}
           onIncrement={vi.fn()}
           onDecrement={() => calls.push('decrement')}
@@ -260,6 +263,7 @@ function renderLayeringCard(overrides: Partial<ProductCardV2Props> = {}) {
     language: 'fa',
     quantityInCart: 0,
     showStockCount: false,
+    lowStockThreshold: 5,
     onAdd: vi.fn(),
     onIncrement: vi.fn(),
     onDecrement: vi.fn(),
@@ -379,6 +383,7 @@ describe('ProductCardV2 layering contract', () => {
           language="fa"
           quantityInCart={0}
           showStockCount={false}
+          lowStockThreshold={5}
           onAdd={onAdd}
           onIncrement={vi.fn()}
           onDecrement={vi.fn()}
@@ -403,6 +408,7 @@ describe('ProductCardV2 layering contract', () => {
           language="fa"
           quantityInCart={1}
           showStockCount={false}
+          lowStockThreshold={5}
           onAdd={vi.fn()}
           onIncrement={onIncrement}
           onDecrement={vi.fn()}
@@ -477,6 +483,7 @@ describe('ProductCardV2 Wave 10 B-1 — stock chip and full-width action slot', 
           language="fa"
           quantityInCart={1}
           showStockCount={false}
+          lowStockThreshold={5}
           onAdd={vi.fn()}
           onIncrement={vi.fn()}
           onDecrement={vi.fn()}
@@ -513,6 +520,7 @@ describe('ProductCardV2 Wave 10 B-1 — stock chip and full-width action slot', 
           language="fa"
           quantityInCart={2}
           showStockCount={false}
+          lowStockThreshold={5}
           onAdd={vi.fn()}
           onIncrement={vi.fn()}
           onDecrement={vi.fn()}
@@ -526,5 +534,68 @@ describe('ProductCardV2 Wave 10 B-1 — stock chip and full-width action slot', 
     expect(
       screen.queryByRole('button', { name: `${REMOVE_LABEL} ${baseProduct.name}` }),
     ).toBeNull();
+  });
+});
+
+describe('ProductCardV2 low-stock threshold (v0.3.0-a1 item 4)', () => {
+  beforeEach(() => {
+    setAppLanguage('fa');
+  });
+
+  it('disables the low-stock chip entirely when the shop threshold is 0', () => {
+    renderCard({ product: { ...baseProduct, stock: 3 }, lowStockThreshold: 0 });
+
+    expect(screen.queryByTestId('product-stock-badge')).toBeNull();
+    expect(screen.queryByText(LOW_STOCK_LABEL)).toBeNull();
+  });
+
+  it('paints the chip when stock is exactly the threshold', () => {
+    renderCard({ product: { ...baseProduct, stock: 4 }, lowStockThreshold: 4 });
+
+    const badge = screen.getByTestId('product-stock-badge');
+    expect(badge).toHaveTextContent(LOW_STOCK_LABEL);
+    // Semantic warning token only: no palette class, no literal colour.
+    expect(screen.getByText(LOW_STOCK_LABEL).parentElement).toHaveClass('bg-warning-soft');
+    expect(screen.getByText(LOW_STOCK_LABEL).parentElement).toHaveClass('text-warning-foreground');
+  });
+
+  it('paints no chip one unit above the threshold', () => {
+    renderCard({ product: { ...baseProduct, stock: 5 }, lowStockThreshold: 4 });
+
+    expect(screen.queryByTestId('product-stock-badge')).toBeNull();
+  });
+
+  it('keeps the out-of-stock chip when stock is 0, even with a live threshold', () => {
+    renderCard({ product: { ...baseProduct, stock: 0 }, lowStockThreshold: 10 });
+
+    const badge = screen.getByTestId('product-stock-badge');
+    expect(badge).toHaveTextContent(OUT_OF_STOCK_LABEL);
+    expect(badge).not.toHaveTextContent(LOW_STOCK_LABEL);
+    expect(badge.textContent).not.toMatch(/[0-9۰-۹]/);
+    expect(within(badge).getByText(OUT_OF_STOCK_LABEL).parentElement).toHaveClass(
+      'text-destructive-soft-foreground',
+    );
+  });
+
+  it('repeats the exact count only when the shop opted into stock counts', () => {
+    renderCard({
+      product: { ...baseProduct, stock: 2 },
+      showStockCount: true,
+      lowStockThreshold: 4,
+    });
+
+    expect(screen.getByTestId('product-stock-badge')).toHaveTextContent('فقط ۲ عدد');
+  });
+
+  it('uses the digit-free copy when counts are off, whatever the threshold', () => {
+    renderCard({
+      product: { ...baseProduct, stock: 2 },
+      showStockCount: false,
+      lowStockThreshold: 9,
+    });
+
+    const badge = screen.getByTestId('product-stock-badge');
+    expect(badge).toHaveTextContent(LOW_STOCK_LABEL);
+    expect(badge.textContent).not.toMatch(/[0-9۰-۹]/);
   });
 });

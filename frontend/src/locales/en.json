@@ -50,7 +50,12 @@
     "unsupported_media_type": "This image format is not supported. Use JPG, PNG, or WebP.",
     "delivery_address_required": "This delivery method needs a shipping address; choose one to continue.",
     "invalid_compare_at_price": "The compare-at price must be higher than the current price.",
-    "invalid_price_range": "That price range is not valid; the minimum cannot exceed the maximum."
+    "invalid_price_range": "That price range is not valid; the minimum cannot exceed the maximum.",
+    "sku_taken": "This SKU is already registered.",
+    "category_has_children": "This category has children and cannot be deleted.",
+    "category_parent_invalid": "That parent category is not valid.",
+    "category_cycle_detected": "That move would create a cycle.",
+    "category_depth_exceeded": "Categories can be at most three levels deep."
   },
   "currencies": {
     "IRT": "Toman (IRT)",
@@ -224,7 +229,27 @@
       "compareAtPrice": "Compare-at price",
       "compareAtPriceHint": "Optional; when set it must be higher than the current price",
       "compareAtPricePercent": "{{percent}}% off",
-      "validationCompareAtPrice": "The compare-at price must be higher than the current price."
+      "validationCompareAtPrice": "The compare-at price must be higher than the current price.",
+      "parentCategoryLabel": "Parent category",
+      "parentCategoryNone": "No parent (top level)",
+      "categoryTreeTruncated": "Only the first 100 categories are shown.",
+      "deleteCategoryHasChildren": "This category has child categories; move or delete them first.",
+      "skuLabel": "SKU",
+      "skuHint": "Optional; unique per product.",
+      "skuPlaceholder": "e.g. NOOR-1042",
+      "skuTaken": "This SKU is already registered for another product.",
+      "costPriceLabel": "Purchase cost",
+      "costPriceHint": "Only visible to you; never shown in the storefront.",
+      "specificationsLabel": "Specifications",
+      "specificationsHint": "Key and value; up to 30 rows.",
+      "addSpecification": "Add row",
+      "removeSpecification": "Remove row",
+      "specKeyLabel": "Key",
+      "specValueLabel": "Value",
+      "specRowLimit": "At most 30 rows are allowed.",
+      "specValidationEmpty": "Key and value must not be empty.",
+      "specValidationDuplicate": "Duplicate keys are not allowed.",
+      "specValidationLength": "Key is at most 64 and value at most 512 characters."
     },
     "customers": {
       "title": "Customers & Tags",
@@ -377,7 +402,10 @@
       "validationSupportUsername": "Enter a valid Telegram handle (e.g. @my_support).",
       "validationSupportEmail": "Enter a valid email address.",
       "validationSupportPhone": "Enter a valid phone number.",
-      "validationSupportWebsite": "Website must start with https://."
+      "validationSupportWebsite": "Website must start with https://.",
+      "lowStockThreshold": "Low-stock warning threshold",
+      "lowStockThresholdHint": "Warn when stock is at or below this number; 0 turns it off.",
+      "lowStockThresholdInvalid": "Enter a number between 0 and 999."
     },
     "currencyWizard": {
       "title": "Change shop currency",
@@ -608,7 +636,9 @@
     "aboutWorkingHoursLabel": "Working hours",
     "aboutAddressLabel": "Shop address",
     "discountBadge": "{{percent}}% off",
-    "previousPrice": "Previous price"
+    "previousPrice": "Previous price",
+    "breadcrumbLabel": "Category path",
+    "specificationsTitle": "Specifications"
   },
   "common": {
     "save": "Save",

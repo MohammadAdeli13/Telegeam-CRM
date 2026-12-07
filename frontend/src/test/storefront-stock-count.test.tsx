@@ -1,8 +1,10 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { render, screen, within } from '@testing-library/react';
 import { MemoryRouter, Outlet, Route, Routes } from 'react-router';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { AppProviders } from '@/app/providers';
 import { ProductCardV2, type ProductCardV2Props } from '@/features/storefront/ProductCardV2';
+import { StorefrontCatalogPage } from '@/features/storefront/StorefrontCatalogPage';
 import { StorefrontProductDetailPage } from '@/features/storefront/StorefrontProductDetailPage';
 import { StorefrontCartProvider } from '@/features/storefront/StorefrontCartProvider';
 import { apiClient } from '@/shared/api/client';
@@ -43,7 +45,7 @@ const browserTelegramEnv = {
   userLanguageCode: null,
 };
 
-function shopFixture(showStockCount: boolean) {
+function shopFixture(showStockCount: boolean, lowStockThreshold = 5) {
   return {
     id: '11111111-1111-1111-1111-111111111111',
     slug: 'demo-shop',
@@ -61,6 +63,7 @@ function shopFixture(showStockCount: boolean) {
     paymentExpiryMinutes: 60,
     miniAppUrl: null,
     showStockCount,
+    lowStockThreshold,
   };
 }
 
@@ -71,12 +74,15 @@ const productFixture = {
   nameEn: 'Espresso',
   description: 'ترکیب عربیکا و روبوستا با رُست متوسط.',
   price: 120000,
+  compareAtPrice: null,
   stock: 5,
   images: [
     { id: 'img-1', url: '/img/espresso-1.jpg', altText: 'نمای جلوی بسته', sortOrder: 0, isPrimary: true },
   ],
   shortId: 'AbCdEfGhIjKlMnOpQrStUv',
   miniAppProductUrl: null,
+  categoryPath: [],
+  specifications: [],
 };
 
 const cardProduct: ProductCardV2Props['product'] = {
@@ -88,7 +94,7 @@ const cardProduct: ProductCardV2Props['product'] = {
   stock: productFixture.stock,
 };
 
-function renderCard(showStockCount: boolean, stock = 5) {
+function renderCard(showStockCount: boolean, stock = 5, lowStockThreshold = 5) {
   render(
     <MemoryRouter>
       <ProductCardV2
@@ -97,6 +103,7 @@ function renderCard(showStockCount: boolean, stock = 5) {
         language="fa"
         quantityInCart={0}
         showStockCount={showStockCount}
+        lowStockThreshold={lowStockThreshold}
         onAdd={vi.fn()}
         onIncrement={vi.fn()}
         onDecrement={vi.fn()}
@@ -105,17 +112,31 @@ function renderCard(showStockCount: boolean, stock = 5) {
   );
 }
 
-function LayoutStub({ showStockCount }: { showStockCount: boolean }) {
-  return <Outlet context={shopFixture(showStockCount)} />;
+function LayoutStub({
+  showStockCount,
+  lowStockThreshold = 5,
+}: {
+  showStockCount: boolean;
+  lowStockThreshold?: number;
+}) {
+  return <Outlet context={shopFixture(showStockCount, lowStockThreshold)} />;
 }
 
-function renderDetail(showStockCount: boolean) {
+function renderDetail(showStockCount: boolean, lowStockThreshold = 5) {
   return render(
     <AppProviders telegram={browserTelegramEnv}>
       <MemoryRouter initialEntries={[`/s/demo-shop/products/${productFixture.id}`]}>
         <StorefrontCartProvider shopSlug="demo-shop">
           <Routes>
-            <Route path="/s/:shopSlug" element={<LayoutStub showStockCount={showStockCount} />}>
+            <Route
+              path="/s/:shopSlug"
+              element={
+                <LayoutStub
+                  showStockCount={showStockCount}
+                  lowStockThreshold={lowStockThreshold}
+                />
+              }
+            >
               <Route path="products/:productId" element={<StorefrontProductDetailPage />} />
             </Route>
           </Routes>
@@ -133,6 +154,92 @@ beforeEach(() => {
   getMock.mockImplementation(
     async () => ({ data: productFixture, response: new Response() }) as never,
   );
+});
+
+describe('StorefrontCatalogPage low-stock threshold (v0.3.0-a1 item 4)', () => {
+  function renderCatalogue(showStockCount: boolean, lowStockThreshold: number, stock: number) {
+    getMock.mockImplementation(async (path) => {
+      if (path === '/api/v1/storefront/{shopSlug}/categories') {
+        return { data: [], response: new Response() } as never;
+      }
+      if (path === '/api/v1/storefront/{shopSlug}/products') {
+        const item = {
+          id: productFixture.id,
+          categoryId: productFixture.categoryId,
+          name: productFixture.name,
+          nameEn: productFixture.nameEn,
+          price: productFixture.price,
+          compareAtPrice: null,
+          stock,
+          primaryImageUrl: null,
+          shortId: productFixture.shortId,
+        };
+        return {
+          data: { items: [item], total: 1, page: 1, pageSize: 20 },
+          response: new Response(),
+        } as never;
+      }
+      return { data: null, response: new Response() } as never;
+    });
+
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+    });
+
+    return render(
+      <QueryClientProvider client={client}>
+        <MemoryRouter initialEntries={['/s/demo-shop']}>
+          <StorefrontCartProvider shopSlug="demo-shop">
+            <Routes>
+              <Route
+                path="/s/:shopSlug"
+                element={
+                  <LayoutStub
+                    showStockCount={showStockCount}
+                    lowStockThreshold={lowStockThreshold}
+                  />
+                }
+              >
+                <Route index element={<StorefrontCatalogPage />} />
+              </Route>
+            </Routes>
+          </StorefrontCartProvider>
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+  }
+
+  it('uses the shop threshold: stock === threshold paints the chip, threshold + 1 does not', async () => {
+    const atThreshold = renderCatalogue(false, 3, 3);
+    await screen.findByText(productFixture.name);
+    expect(screen.getByTestId('product-stock-badge')).toHaveTextContent('موجودی محدود');
+    atThreshold.unmount();
+
+    renderCatalogue(false, 3, 4);
+    await screen.findByText(productFixture.name);
+    expect(screen.queryByTestId('product-stock-badge')).toBeNull();
+  });
+
+  it('treats threshold 0 as disabled through the catalogue page', async () => {
+    renderCatalogue(false, 0, 1);
+
+    await screen.findByText(productFixture.name);
+
+    expect(screen.queryByTestId('product-stock-badge')).toBeNull();
+  });
+
+  it('keeps the catalogue badge copy in lock-step with showStockCount', async () => {
+    const counted = renderCatalogue(true, 5, 5);
+    await screen.findByText(productFixture.name);
+    expect(screen.getByTestId('product-stock-badge')).toHaveTextContent('فقط ۵ عدد');
+    counted.unmount();
+
+    renderCatalogue(false, 5, 5);
+    await screen.findByText(productFixture.name);
+    const badge = screen.getByTestId('product-stock-badge');
+    expect(badge).toHaveTextContent('موجودی محدود');
+    expect(badge.textContent).not.toMatch(DIGITS);
+  });
 });
 
 describe('ProductCardV2 stock badge grain', () => {

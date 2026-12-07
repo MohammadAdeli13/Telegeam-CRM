@@ -19,6 +19,12 @@ public sealed class StorefrontService
 {
     public const int MaxIdempotencyKeyLength = 128;
 
+    /// <summary>
+    /// Number of category levels a storefront breadcrumb may carry (root → child → grandchild), the
+    /// same cap the category tree enforces on the write path.
+    /// </summary>
+    private const int _categoryPathDepth = 3;
+
     private static readonly JsonSerializerOptions _json = new(JsonSerializerDefaults.Web);
 
     private readonly IAppDbContext _db;
@@ -80,6 +86,7 @@ public sealed class StorefrontService
                 : _storage.GetPublicUrl(tenant.DefaultProductImageStoragePath),
             tenant.RequireOrderApproval,
             tenant.ShowStockCount,
+            tenant.LowStockThreshold,
             tenant.EnableCardToCard,
             tenant.EnablePayOnDelivery,
             tenant.EnableCardToCard ? tenant.CardNumber : null,
@@ -140,7 +147,7 @@ public sealed class StorefrontService
             .Where(c => c.IsActive)
             .OrderBy(c => c.SortOrder)
             .ThenBy(c => c.Name)
-            .Select(c => new StorefrontCategoryDto(c.Id, c.Name, c.NameEn, c.Slug, c.SortOrder))
+            .Select(c => new StorefrontCategoryDto(c.Id, c.Name, c.NameEn, c.Slug, c.SortOrder, c.ParentCategoryId))
             .ToListAsync(cancellationToken)
             .ConfigureAwait(false);
     }
@@ -164,7 +171,7 @@ public sealed class StorefrontService
         bool? onSaleOnly = null,
         CancellationToken cancellationToken = default)
     {
-        _ = RequireTenantId();
+        var tenantId = RequireTenantId();
         var (normalizedPage, normalizedSize) = Paging.Normalize(page, pageSize);
         var normalizedSort = sortBy?.Trim().ToLowerInvariant();
 
@@ -176,7 +183,12 @@ public sealed class StorefrontService
 
         if (categoryId.HasValue)
         {
-            query = query.Where(p => p.CategoryId == categoryId.Value);
+            // A parent category shows the products of its whole subtree, not only its own.
+            var subtree = await CategoryHierarchy
+                .CollectSubtreeIdsAsync(_db.Categories, categoryId.Value, cancellationToken)
+                .ConfigureAwait(false);
+
+            query = query.Where(p => subtree.Contains(p.CategoryId));
         }
 
         if (inStockOnly == true)
@@ -239,6 +251,19 @@ public sealed class StorefrontService
             .ToListAsync(cancellationToken)
             .ConfigureAwait(false);
 
+        // Shop-wide placeholder shown when a product has no image of its own — resolved once, not
+        // once per row (the projection below runs in memory only).
+        var defaultImagePath = await _db.Tenants
+            .AsNoTracking()
+            .Where(t => t.Id == tenantId)
+            .Select(t => t.DefaultProductImageStoragePath)
+            .FirstOrDefaultAsync(cancellationToken)
+            .ConfigureAwait(false);
+
+        var defaultImageUrl = string.IsNullOrWhiteSpace(defaultImagePath)
+            ? null
+            : _storage.GetPublicUrl(defaultImagePath);
+
         var items = products
             .Select(p =>
             {
@@ -255,7 +280,7 @@ public sealed class StorefrontService
                     p.Price,
                     p.CompareAtPrice,
                     p.Stock,
-                    primary is null ? null : _storage.GetPublicUrl(primary.StoragePath),
+                    primary is null ? defaultImageUrl : _storage.GetPublicUrl(primary.StoragePath),
                     ProductShortId.Encode(p.Id));
             })
             .ToList();
@@ -282,6 +307,9 @@ public sealed class StorefrontService
         var product = await _db.Products
             .AsNoTracking()
             .Include(p => p.Images)
+            .Include(p => p.Category)
+                .ThenInclude(c => c!.ParentCategory)
+                .ThenInclude(c => c!.ParentCategory)
             .FirstOrDefaultAsync(p => p.Id == productId && p.IsActive, cancellationToken)
             .ConfigureAwait(false)
             ?? throw new NotFoundException("product_not_found", $"Product '{id}' was not found.");
@@ -315,7 +343,44 @@ public sealed class StorefrontService
             product.Stock,
             images,
             ProductShortId.Encode(product.Id),
-            _miniAppLinks.BuildProductLink(slug, product.Id));
+            _miniAppLinks.BuildProductLink(slug, product.Id),
+            BuildCategoryPath(product.Category),
+            ProductSpecifications.Deserialize(product.SpecificationsJson));
+    }
+
+    /// <summary>
+    /// Root-first breadcrumb for the product's own category: at most
+    /// <see cref="_categoryPathDepth"/> elements, the last one being the product's category. The chain
+    /// is built from the stored parents <em>regardless of their <c>IsActive</c> flag</em> — a product
+    /// filed under an inactive category is still listed, so its breadcrumb must not be truncated. A
+    /// hand-edited chain deeper than the cap yields the deepest three (the query only loads two hops
+    /// up, so nothing further can leak in), never an empty array.
+    /// </summary>
+    private static List<StorefrontCategoryDto> BuildCategoryPath(Category? category)
+    {
+        if (category is null)
+        {
+            return [];
+        }
+
+        var path = new List<StorefrontCategoryDto>(_categoryPathDepth);
+        var current = category;
+
+        for (var hop = 0; hop < _categoryPathDepth && current is not null; hop++)
+        {
+            path.Add(new StorefrontCategoryDto(
+                current.Id,
+                current.Name,
+                current.NameEn,
+                current.Slug,
+                current.SortOrder,
+                current.ParentCategoryId));
+
+            current = current.ParentCategory;
+        }
+
+        path.Reverse();
+        return path;
     }
 
     public async Task<CartValidationResponse> ValidateCartAsync(

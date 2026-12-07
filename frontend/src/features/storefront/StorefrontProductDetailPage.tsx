@@ -213,6 +213,19 @@ export function StorefrontProductDetailPage() {
       ? t('storefront.inStock', { count: formatNumber(stock, lang) })
       : t('storefront.inStockOnly');
 
+  /**
+   * Item 4 (v0.3.0-a1) — same predicate and copy keys as the product card. The
+   * threshold arrives through the existing outlet context (no new fetch, no new
+   * query key), and `0` disables the chip so a large shop can opt out.
+   */
+  const lowStockThreshold = Math.max(0, Math.trunc(toNumber(shop.lowStockThreshold, 0)));
+  const lowStock = !outOfStock && lowStockThreshold > 0 && stock <= lowStockThreshold;
+  const lowStockLabel = shop.showStockCount
+    ? t('storefront.onlyNLeft', { count: formatNumber(stock, lang) })
+    : t('storefront.limitedStock');
+  const categoryPath = product.categoryPath ?? [];
+  const specifications = product.specifications ?? [];
+
   const slides: GallerySlide[] =
     product.images.length > 0
       ? product.images.map((image) => ({
@@ -522,9 +535,42 @@ export function StorefrontProductDetailPage() {
         ) : null}
       </div>
 
-      {/* Buy box: title → price → availability → confirmation. */}
+      {/* Buy box: breadcrumb → title → price → availability → confirmation. */}
       <div className="space-y-3">
         <div className="space-y-1">
+          {/* Item 1 — category breadcrumb from the product's `categoryPath`
+              (root-first, bounded to 3 by the server). Ancestors are plain text:
+              this wave ships no category route, so no anchor is invented. The
+              row is a single nowrap line that truncates long names; anything
+              sharper would push the price row. */}
+          {categoryPath.length > 0 ? (
+            <nav aria-label={t('storefront.breadcrumbLabel')} className="min-w-0">
+              <ol className="flex min-w-0 items-center gap-1 overflow-hidden">
+                {categoryPath.map((category, index) => {
+                  const crumb = lang === 'en' && category.nameEn ? category.nameEn : category.name;
+                  const isLast = index === categoryPath.length - 1;
+                  return (
+                    <li key={category.id} className="flex min-w-0 items-center gap-1">
+                      {index > 0 ? (
+                        <span aria-hidden="true" className="text-caption text-muted-foreground">
+                          /
+                        </span>
+                      ) : null}
+                      <span
+                        className={
+                          isLast
+                            ? 'truncate text-label text-foreground'
+                            : 'truncate text-caption text-muted-foreground'
+                        }
+                      >
+                        {crumb}
+                      </span>
+                    </li>
+                  );
+                })}
+              </ol>
+            </nav>
+          ) : null}
           <h1 className="text-page-title text-foreground">{title}</h1>
           {hasDiscount ? (
             <p className="text-caption tabular-nums text-muted-foreground line-through">
@@ -550,6 +596,18 @@ export function StorefrontProductDetailPage() {
 
         <div className="flex flex-wrap items-center gap-2">
           <AvailabilityBadge available={!outOfStock} label={availabilityLabel} />
+          {lowStock ? (
+            <Badge
+              variant="warning"
+              className="whitespace-nowrap"
+              data-testid="pdp-low-stock-badge"
+            >
+              {shop.showStockCount ? null : (
+                <span className="size-1.5 rounded-full bg-current" aria-hidden="true" />
+              )}
+              <span className="tabular-nums">{lowStockLabel}</span>
+            </Badge>
+          ) : null}
           {inCartQty > 0 ? (
             <Badge variant="default">
               {t('storefront.inCart', { count: formatNumber(inCartQty, lang) })}
@@ -596,6 +654,33 @@ export function StorefrontProductDetailPage() {
               </p>
             </details>
           </div>
+        ) : null}
+
+        {/* Item 2 (v0.3.0-a1) — merchant-authored spec sheet, BELOW the
+            description and only when there is at least one row. A semantic
+            `<dl>` keeps the label/value pairing real; each value is a text node
+            inside `<bdi>` (never `dangerouslySetInnerHTML`), so markup a merchant
+            typed cannot become HTML and mixed Persian/Latin values stay stable
+            inside RTL. */}
+        {specifications.length > 0 ? (
+          <section
+            data-testid="pdp-spec-sheet"
+            className="space-y-2 rounded-card border border-border bg-card px-4 py-3"
+          >
+            <h2 className="text-card-title text-foreground">
+              {t('storefront.specificationsTitle')}
+            </h2>
+            <dl className="space-y-2">
+              {specifications.map((specification, index) => (
+                <div key={`${specification.key}-${index}`} className="space-y-0.5">
+                  <dt className="text-label text-foreground">{specification.key}</dt>
+                  <dd className="text-body text-muted-foreground">
+                    <bdi>{specification.value}</bdi>
+                  </dd>
+                </div>
+              ))}
+            </dl>
+          </section>
         ) : null}
       </div>
 

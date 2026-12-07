@@ -40,7 +40,8 @@
         "cardHolderName": null,
         "bankName": null,
         "paymentExpiryMinutes": 60,
-        "miniAppUrl": "https://t.me/Tlgrm_CRM_bot/noor-gallery"
+        "miniAppUrl": "https://t.me/Tlgrm_CRM_bot/noor-gallery",
+        "lowStockThreshold": 3
       }
     },
     {
@@ -63,7 +64,7 @@
         "nameEn": "Noor Espresso",
         "description": "ترکیب عربیکا و روبوستا با رُست متوسط؛ مناسب اسپرسو و موکاپات.",
         "price": 1850000,
-        "stock": 12,
+        "stock": 3,
         "images": [
           {
             "id": "66666666-6666-4666-8666-666666666661",
@@ -95,7 +96,47 @@
           }
         ],
         "shortId": "noor-esp",
-        "miniAppProductUrl": null
+        "miniAppProductUrl": null,
+        "categoryPath": [
+          {
+            "id": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa1",
+            "name": "قهوه",
+            "nameEn": "Coffee",
+            "slug": "coffee",
+            "sortOrder": 0,
+            "parentCategoryId": null
+          },
+          {
+            "id": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa2",
+            "name": "چای",
+            "nameEn": "Tea",
+            "slug": "tea",
+            "sortOrder": 1,
+            "parentCategoryId": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa1"
+          },
+          {
+            "id": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa3",
+            "name": "قهوهٔ ویژه",
+            "nameEn": "Specialty coffee",
+            "slug": "specialty",
+            "sortOrder": 2,
+            "parentCategoryId": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa2"
+          }
+        ],
+        "specifications": [
+          {
+            "key": "جنس",
+            "value": "عربیکا ۱۰۰٪"
+          },
+          {
+            "key": "وزن",
+            "value": "۲۵۰ گرم"
+          },
+          {
+            "key": "رُست",
+            "value": "متوسط"
+          }
+        ]
       }
     }
   ],

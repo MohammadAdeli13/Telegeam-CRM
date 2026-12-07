@@ -40,7 +40,8 @@
         "cardHolderName": null,
         "bankName": null,
         "paymentExpiryMinutes": 60,
-        "miniAppUrl": "https://t.me/Tlgrm_CRM_bot/noor-gallery"
+        "miniAppUrl": "https://t.me/Tlgrm_CRM_bot/noor-gallery",
+        "lowStockThreshold": 3
       }
     },
     {
@@ -53,28 +54,32 @@
           "name": "قهوه",
           "nameEn": "Coffee",
           "slug": "coffee",
-          "sortOrder": 0
+          "sortOrder": 0,
+          "parentCategoryId": null
         },
         {
           "id": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa2",
           "name": "چای",
           "nameEn": "Tea",
           "slug": "tea",
-          "sortOrder": 1
+          "sortOrder": 1,
+          "parentCategoryId": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa1"
         },
         {
           "id": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa3",
           "name": "شیرینی",
           "nameEn": "Pastries",
           "slug": "pastries",
-          "sortOrder": 2
+          "sortOrder": 2,
+          "parentCategoryId": null
         },
         {
           "id": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa4",
           "name": "هدیه",
           "nameEn": "Gifts",
           "slug": "gifts",
-          "sortOrder": 3
+          "sortOrder": 3,
+          "parentCategoryId": null
         }
       ]
     },
@@ -90,7 +95,7 @@
             "name": "قهوه اسپرسو نور",
             "nameEn": "Noor Espresso",
             "price": 1850000,
-            "stock": 12,
+            "stock": 3,
             "primaryImageUrl": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a8XQAAAAASUVORK5CYII=",
             "shortId": "noor-esp",
             "compareAtPrice": 2312500

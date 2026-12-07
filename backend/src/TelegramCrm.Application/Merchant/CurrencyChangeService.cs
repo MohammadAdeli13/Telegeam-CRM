@@ -160,9 +160,16 @@ public sealed class CurrencyChangeService : MerchantServiceBase
 
             if (!plan.IsIdentity)
             {
-                foreach (var (product, newPrice) in outcome.ProductUpdates)
+                foreach (var (product, newPrice, newCostPrice) in outcome.ProductUpdates)
                 {
                     product.Price = newPrice;
+                    if (newCostPrice.HasValue)
+                    {
+                        // Same plan and rounding as Price, in the same transaction; a null cost
+                        // stays null (the merchant simply has not recorded one).
+                        product.CostPrice = newCostPrice.Value;
+                    }
+
                     product.UpdatedAt = now;
                 }
 
@@ -220,7 +227,7 @@ public sealed class CurrencyChangeService : MerchantServiceBase
         List<ShippingMethod> shippingMethods)
     {
         var samples = new List<CurrencyChangeSampleDto>();
-        var productUpdates = new List<(Product Product, decimal NewPrice)>(products.Count);
+        var productUpdates = new List<(Product Product, decimal NewPrice, decimal? NewCostPrice)>(products.Count);
         var shippingUpdates = new List<(ShippingMethod Method, decimal NewPrice, decimal? NewFreeAboveAmount)>(shippingMethods.Count);
 
         decimal productBefore = 0m;
@@ -232,9 +239,17 @@ public sealed class CurrencyChangeService : MerchantServiceBase
             var newPrice = ConvertAmount(plan, product.Price);
             GuardRange(newPrice, "productId", product.Id);
 
+            // The purchase cost moves with the price list, same ratio and rounding; null stays null.
+            decimal? newCostPrice = null;
+            if (product.CostPrice.HasValue)
+            {
+                newCostPrice = ConvertAmount(plan, product.CostPrice.Value);
+                GuardRange(newCostPrice.Value, "productId", product.Id);
+            }
+
             productBefore += product.Price;
             productAfter += newPrice;
-            productUpdates.Add((product, newPrice));
+            productUpdates.Add((product, newPrice, newCostPrice));
 
             if (!plan.IsIdentity && newPrice != product.Price * plan.ExchangeRate)
             {
@@ -379,6 +394,6 @@ public sealed class CurrencyChangeService : MerchantServiceBase
         IReadOnlyList<CurrencyChangeSampleDto> Samples,
         CurrencyAmountTotalsDto ProductTotals,
         CurrencyAmountTotalsDto ShippingTotals,
-        IReadOnlyList<(Product Product, decimal NewPrice)> ProductUpdates,
+        IReadOnlyList<(Product Product, decimal NewPrice, decimal? NewCostPrice)> ProductUpdates,
         IReadOnlyList<(ShippingMethod Method, decimal NewPrice, decimal? NewFreeAboveAmount)> ShippingUpdates);
 }

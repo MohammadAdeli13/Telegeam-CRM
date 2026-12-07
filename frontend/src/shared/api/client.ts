@@ -152,6 +152,14 @@ const PROBLEM_CODE_KEYS = {
   file_read_failed: 'errors.file_read_failed',
   unsupported_media_type: 'errors.unsupported_media_type',
   delivery_address_required: 'errors.delivery_address_required',
+  // v0.3.0-a1 §5 — the structured-catalog 409 family. Both delete guards and all
+  // three hierarchy rejections must reach the user as localized copy; anything
+  // unlisted still degrades to the generic message.
+  sku_taken: 'errors.sku_taken',
+  category_has_children: 'errors.category_has_children',
+  category_parent_invalid: 'errors.category_parent_invalid',
+  category_cycle_detected: 'errors.category_cycle_detected',
+  category_depth_exceeded: 'errors.category_depth_exceeded',
 } as const satisfies Record<string, string>;
 
 type AllowedProblemCode = keyof typeof PROBLEM_CODE_KEYS;

@@ -27,6 +27,12 @@ import { useAuth } from '@/features/auth/auth-context';
 import { consumePreparedShareId, warmPreparedShare } from '@/features/storefront/prepared-share-cache';
 import { apiClient, extractProblemCode, extractProblemMessage, problemMessage } from '@/shared/api/client';
 import { uploadProductImage } from '@/shared/api/uploads';
+import {
+  buildCategoryTree,
+  categorySubtreeIds,
+  flattenCategories,
+  type CategoryTreeNode,
+} from '@/shared/lib/category-tree';
 import { isSupportedImageFile } from '@/shared/lib/image-file';
 import { cn } from '@/shared/lib/cn';
 import {
@@ -307,6 +313,83 @@ function Panel({
   );
 }
 
+/**
+ * §1.5 — the categories tab as a tree. A child list is indented by the already-emitted
+ * `ps-3` utility, so the nesting costs no new CSS; the API stays flat and
+ * `buildCategoryTree` promotes an orphan (its parent is not in the loaded page) to a root
+ * instead of hiding it. Every existing row keeps its badge, edit and delete affordances.
+ */
+function CategoryTreeList({
+  nodes,
+  busy,
+  indent,
+  onEdit,
+  onDelete,
+}: {
+  nodes: CategoryTreeNode<CategoryDto>[];
+  busy: boolean;
+  indent?: boolean;
+  onEdit: (category: CategoryDto) => void;
+  onDelete: (category: CategoryDto) => void;
+}) {
+  const { t } = useTranslation();
+  return (
+    <ul className={cn('space-y-2.5', indent && 'ps-3')}>
+      {nodes.map((node) => {
+        const category = node.category;
+        return (
+          <li key={category.id} className="space-y-2.5">
+            <div className="flex items-center justify-between gap-2 rounded-control border border-border bg-card p-3">
+              <div className="min-w-0">
+                <h2 className="truncate text-card-title text-foreground">{category.name}</h2>
+                {category.nameEn ? (
+                  <p dir="ltr" className="truncate text-caption text-muted-foreground">
+                    {category.nameEn}
+                  </p>
+                ) : null}
+              </div>
+              <div className="flex shrink-0 items-center gap-1">
+                <Badge variant={category.isActive ? 'default' : 'secondary'}>
+                  {category.isActive ? t('common.active') : t('common.inactive')}
+                </Badge>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="icon"
+                  aria-label={t('common.edit')}
+                  onClick={() => onEdit(category)}
+                >
+                  <Pencil className="size-4" aria-hidden="true" />
+                </Button>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon"
+                  aria-label={t('common.delete')}
+                  disabled={busy}
+                  onClick={() => onDelete(category)}
+                  className="text-destructive-soft-foreground"
+                >
+                  <Trash2 className="size-4" aria-hidden="true" />
+                </Button>
+              </div>
+            </div>
+            {node.children.length > 0 ? (
+              <CategoryTreeList
+                nodes={node.children}
+                busy={busy}
+                indent
+                onEdit={onEdit}
+                onDelete={onDelete}
+              />
+            ) : null}
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
 export function MerchantProductsPage() {
   const { t, i18n } = useTranslation();
   const { session } = useAuth();
@@ -416,7 +499,9 @@ export function MerchantProductsPage() {
       if (error || !data) {
         throw new Error('Failed to load categories');
       }
-      return data.items;
+      // The page's `total` is kept: the tree is built from page 1 (`pageSize: 100`) and a
+      // merchant with more categories than one page must be told the tree is partial.
+      return data;
     },
   });
 
@@ -496,7 +581,10 @@ export function MerchantProductsPage() {
               : t('merchant.catalog.nameFaLabel'),
   }));
 
-  const categories = categoriesQuery.data ?? [];
+  const categories = categoriesQuery.data?.items ?? [];
+  /** §1.5 — the tree is built from page 1 (`pageSize: 100`); more rows than that is partial. */
+  const categoriesTruncated =
+    toNumber(categoriesQuery.data?.total, categories.length) > categories.length;
   const categoryName = (id: string) => {
     const found = categories.find((item) => item.id === id);
     return found ? categoryLabel(found, lang) : null;
@@ -552,7 +640,12 @@ export function MerchantProductsPage() {
       setBanner(
         problemText(
           error,
-          { category_in_use: t('merchant.catalog.deleteCategoryInUse') },
+          {
+            // §1.5 — children win over products on the server, so the two codes keep
+            // two distinct messages: «first move the children» is not «it has products».
+            category_has_children: t('merchant.catalog.deleteCategoryHasChildren'),
+            category_in_use: t('merchant.catalog.deleteCategoryInUse'),
+          },
           t('app.errorGeneric'),
         ),
       );
@@ -987,56 +1080,23 @@ export function MerchantProductsPage() {
               }
             />
           ) : (
-            <ul className="space-y-2.5">
-              {categories.map((category) => (
-                <li
-                  key={category.id}
-                  className="flex items-center justify-between gap-2 rounded-control border border-border bg-card p-3"
-                >
-                  <div className="min-w-0">
-                    <h2 className="truncate text-card-title text-foreground">
-                      {category.name}
-                    </h2>
-                    {category.nameEn ? (
-                      <p dir="ltr" className="truncate text-caption text-muted-foreground">
-                        {category.nameEn}
-                      </p>
-                    ) : null}
-                  </div>
-                  <div className="flex shrink-0 items-center gap-1">
-                    <Badge variant={category.isActive ? 'default' : 'secondary'}>
-                      {category.isActive ? t('common.active') : t('common.inactive')}
-                    </Badge>
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="icon"
-                      aria-label={t('common.edit')}
-                      onClick={() => setCategorySheet({ editing: category })}
-                    >
-                      <Pencil className="size-4" aria-hidden="true" />
-                    </Button>
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="icon"
-                      aria-label={t('common.delete')}
-                      disabled={deleteCategoryMutation.isPending}
-                      onClick={() =>
-                        setPendingDelete({
-                          kind: 'category',
-                          id: category.id,
-                          name: category.name,
-                        })
-                      }
-                      className="text-destructive-soft-foreground"
-                    >
-                      <Trash2 className="size-4" aria-hidden="true" />
-                    </Button>
-                  </div>
-                </li>
-              ))}
-            </ul>
+            <>
+              <CategoryTreeList
+                nodes={buildCategoryTree(categories)}
+                busy={deleteCategoryMutation.isPending}
+                onEdit={(category) => setCategorySheet({ editing: category })}
+                onDelete={(category) =>
+                  setPendingDelete({ kind: 'category', id: category.id, name: category.name })
+                }
+              />
+              {/* §1.5 — a merchant with more than one page of categories is told the tree
+                  is partial; the list itself stays usable (non-blocking note). */}
+              {categoriesTruncated ? (
+                <p className="text-caption text-muted-foreground">
+                  {t('merchant.catalog.categoryTreeTruncated')}
+                </p>
+              ) : null}
+            </>
           )}
         </div>
       )}
@@ -1074,6 +1134,7 @@ export function MerchantProductsPage() {
       {categorySheet ? (
         <CategoryPanel
           tenantKey={tenantKey}
+          categories={categories}
           editing={categorySheet.editing}
           onClose={() => setCategorySheet(null)}
         />
@@ -1190,20 +1251,26 @@ const categorySchema = z.object({
     .trim()
     .refine((v) => v === '' || (/^\d+$/.test(toLatinDigits(v)) && Number(toLatinDigits(v)) >= 0)),
   isActive: z.boolean(),
+  /** `''` = root (§1.5): the sheet sends `clearParentCategory`, never a null parent. */
+  parentCategoryId: z.string(),
 });
 
 type CategoryFormValues = z.infer<typeof categorySchema>;
 
 function CategoryPanel({
   tenantKey,
+  categories,
   editing,
   onClose,
 }: {
   tenantKey: string;
+  /** Every loaded category — the parent options are filtered from this list. */
+  categories: CategoryDto[];
   editing: CategoryDto | null;
   onClose: () => void;
 }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
+  const lang = normalizeLanguage(i18n.language);
   const queryClient = useQueryClient();
   const [serverError, setServerError] = useState<string | null>(null);
 
@@ -1220,8 +1287,21 @@ function CategoryPanel({
       nameEn: editing?.nameEn ?? '',
       sortOrder: String(editing ? toNumber(editing.sortOrder) : 0),
       isActive: editing ? editing.isActive : true,
+      parentCategoryId: editing?.parentCategoryId ?? '',
     },
   });
+
+  /**
+   * §1.5 — a category may not be offered as its own parent: the edited row and its whole
+   * subtree are dropped from the option list (the server rejects the cycle anyway, but the
+   * UI must not present it). Depth order keeps a child next to its parent in the list.
+   */
+  const excludedParents = editing
+    ? categorySubtreeIds(categories, editing.id)
+    : new Set<string>();
+  const parentOptions = flattenCategories(categories).filter(
+    (option) => !excludedParents.has(option.category.id),
+  );
 
   const mutation = useMutation({
     mutationFn: async (values: CategoryFormValues) => {
@@ -1230,12 +1310,23 @@ function CategoryPanel({
         Number.parseInt(toLatinDigits(values.sortOrder), 10) || 0,
       );
       const nameEn = values.nameEn || null;
+      const parentCategoryId = values.parentCategoryId || null;
 
       if (editing) {
         // S-5: the stored slug is always resent unchanged; it is never regenerated.
         const { error } = await apiClient.PATCH('/api/v1/merchant/categories/{id}', {
           params: { path: { id: editing.id } },
-          body: { name: values.name, nameEn, slug: editing.slug, sortOrder, isActive: values.isActive },
+          body: {
+            name: values.name,
+            nameEn,
+            slug: editing.slug,
+            sortOrder,
+            isActive: values.isActive,
+            // Never both, never `parentCategoryId: null`: root is an explicit clear.
+            ...(parentCategoryId
+              ? { parentCategoryId }
+              : { clearParentCategory: true }),
+          },
         });
         if (error) {
           throw error;
@@ -1250,7 +1341,9 @@ function CategoryPanel({
         sortOrder,
         isActive: values.isActive,
         create: async (body) => {
-          const { error } = await apiClient.POST('/api/v1/merchant/categories', { body });
+          const { error } = await apiClient.POST('/api/v1/merchant/categories', {
+            body: { ...body, parentCategoryId },
+          });
           if (!error) {
             return {};
           }
@@ -1310,6 +1403,19 @@ function CategoryPanel({
         />
       </Field>
 
+      {/* §1.5 — the first option is the root («بدون والد»); it maps to
+          `clearParentCategory: true` on save, and self/descendants are never offered. */}
+      <Field id="cat-parent" label={t('merchant.catalog.parentCategoryLabel')}>
+        <Select id="cat-parent" {...register('parentCategoryId')}>
+          <option value="">{t('merchant.catalog.parentCategoryNone')}</option>
+          {parentOptions.map(({ category, depth }) => (
+            <option key={category.id} value={category.id}>
+              {`${'— '.repeat(depth)}${categoryLabel(category, lang)}`}
+            </option>
+          ))}
+        </Select>
+      </Field>
+
       <VisibilityRow
         id="cat-active"
         label={t('merchant.catalog.visibilityLabel')}
@@ -1354,6 +1460,19 @@ const productSchema = z
      * check below, because zod cannot see a sibling from a field-level refine).
      */
     compareAtPrice: z.string().trim(),
+    /**
+     * §2.9 — optional SKU. `maxLength={64}` caps the raw input; the value is trimmed on
+     * submit and a blank (or whitespace-only) field counts as «no SKU».
+     */
+    sku: z.string(),
+    /** §2.9 — optional merchant-only purchase cost; empty clears it, `0` is a real value. */
+    costPrice: z
+      .string()
+      .trim()
+      .refine((v) => {
+        const normalized = toLatinDigits(v).trim();
+        return normalized === '' || (!Number.isNaN(Number(normalized)) && Number(normalized) >= 0);
+      }),
     stock: z
       .string()
       .trim()
@@ -1389,6 +1508,44 @@ function parsedOptionalNumber(raw: string): number | null {
   return Number.isFinite(parsed) ? parsed : null;
 }
 
+/** §2.4/§2.9 — the spec sheet's hard caps, mirrored from the server contract. */
+const SPEC_MAX_ROWS = 30;
+const SPEC_MAX_KEY = 64;
+const SPEC_MAX_VALUE = 512;
+
+interface SpecRow {
+  id: number;
+  key: string;
+  value: string;
+}
+
+/**
+ * §2.4 client mirror — the locale key of the first invalid row, or `null`.
+ *
+ * The server stays authoritative; this only saves the merchant a round trip. Rules are
+ * checked in the order the copy lists them: empty row, length, then duplicate key
+ * (case-insensitive after trimming).
+ */
+function specRowsErrorKey(rows: readonly SpecRow[]): string | null {
+  const seen = new Set<string>();
+  for (const row of rows) {
+    const key = row.key.trim();
+    const value = row.value.trim();
+    if (!key || !value) {
+      return 'merchant.catalog.specValidationEmpty';
+    }
+    if (key.length > SPEC_MAX_KEY || value.length > SPEC_MAX_VALUE) {
+      return 'merchant.catalog.specValidationLength';
+    }
+    const normalized = key.toLowerCase();
+    if (seen.has(normalized)) {
+      return 'merchant.catalog.specValidationDuplicate';
+    }
+    seen.add(normalized);
+  }
+  return null;
+}
+
 function ProductPanel({
   tenantKey,
   currency,
@@ -1408,6 +1565,22 @@ function ProductPanel({
   const [serverError, setServerError] = useState<string | null>(null);
   /** Raw 400 detail for the compare-at field: diagnostics only, never visible copy. */
   const [compareAtDetail, setCompareAtDetail] = useState<string | null>(null);
+  /**
+   * §2.9 — the spec editor lives in local state until Save. `specTouched` is what decides
+   * between «send the array» (touched, `[]` clears) and «omit the field» (never touched).
+   */
+  const specSeq = useRef(0);
+  const [specRows, setSpecRows] = useState<SpecRow[]>(() =>
+    (editing?.specifications ?? []).map((spec) => ({
+      id: (specSeq.current += 1),
+      key: spec.key,
+      value: spec.value,
+    })),
+  );
+  const [specTouched, setSpecTouched] = useState(false);
+  /** Client validation only surfaces after a submit attempt, like every other field here. */
+  const [specAttempted, setSpecAttempted] = useState(false);
+  const specErrorKey = specRowsErrorKey(specRows);
 
   const {
     register,
@@ -1426,11 +1599,34 @@ function ProductPanel({
       price: editing ? String(toNumber(editing.price)) : '',
       compareAtPrice:
         editing?.compareAtPrice != null ? String(toNumber(editing.compareAtPrice)) : '',
+      sku: editing?.sku ?? '',
+      costPrice: editing?.costPrice != null ? String(toNumber(editing.costPrice)) : '',
       stock: editing ? String(toNumber(editing.stock)) : '0',
       description: editing?.description ?? '',
       isActive: editing ? editing.isActive : true,
     },
   });
+
+  const addSpecRow = () => {
+    if (specRows.length >= SPEC_MAX_ROWS) {
+      return;
+    }
+    specSeq.current += 1;
+    const id = specSeq.current;
+    setSpecRows((rows) => [...rows, { id, key: '', value: '' }]);
+    setSpecTouched(true);
+  };
+
+  const changeSpecRow = (id: number, patch: Partial<Pick<SpecRow, 'key' | 'value'>>) => {
+    setSpecRows((rows) => rows.map((row) => (row.id === id ? { ...row, ...patch } : row)));
+    setSpecTouched(true);
+  };
+
+  /** Removing the last row leaves `[]`, which the contract reads as «clear the sheet». */
+  const removeSpecRow = (id: number) => {
+    setSpecRows((rows) => rows.filter((row) => row.id !== id));
+    setSpecTouched(true);
+  };
 
   // Live discount preview while a valid «قیمت قبل از تخفیف» is typed.
   const typedCompareAt = parsedOptionalNumber(watch('compareAtPrice') ?? '');
@@ -1441,6 +1637,13 @@ function ProductPanel({
   const mutation = useMutation({
     mutationFn: async (values: ProductFormValues) => {
       const compareAtPrice = parsedOptionalNumber(values.compareAtPrice);
+      const sku = values.sku.trim();
+      const costPrice = parsedOptionalNumber(values.costPrice);
+      // Untouched editor sends nothing; touched sends the whole array in display order (`[]`
+      // when the last row was removed, which the contract reads as «clear»).
+      const specifications = specTouched
+        ? specRows.map((row) => ({ key: row.key.trim(), value: row.value.trim() }))
+        : null;
       const body = {
         categoryId: values.categoryId,
         name: values.name,
@@ -1451,13 +1654,24 @@ function ProductPanel({
         isActive: values.isActive,
       };
 
+      // §2.5 — absent keeps, a value sets, and an explicit clear is its own flag: a SKU or
+      // cost is **never** sent together with its clear flag. `0` is a real cost price.
       // `UpdateProductRequest` has no `stock`: inventory moves only through the
-      // stock-adjust sheet, so the PATCH body never carries it. `clearCompareAtPrice`
-      // is set when the field is emptied, so a PATCH really removes a stored value.
+      // stock-adjust sheet, so the PATCH body never carries it.
       const result = editing
         ? await apiClient.PATCH('/api/v1/merchant/products/{id}', {
             params: { path: { id: editing.id } },
-            body: { ...body, clearCompareAtPrice: compareAtPrice === null },
+            body: {
+              ...body,
+              clearCompareAtPrice: compareAtPrice === null,
+              ...(sku ? { sku } : editing.sku ? { clearSku: true } : {}),
+              ...(costPrice !== null
+                ? { costPrice }
+                : editing.costPrice != null
+                  ? { clearCostPrice: true }
+                  : {}),
+              ...(specifications ? { specifications } : {}),
+            },
           })
         : await apiClient.POST('/api/v1/merchant/products', {
             body: {
@@ -1465,6 +1679,9 @@ function ProductPanel({
               // Required-but-nullable on create: an unset discount must still be sent.
               compareAtPrice,
               stock: Math.max(0, Number.parseInt(toLatinDigits(values.stock), 10) || 0),
+              ...(sku ? { sku } : {}),
+              ...(costPrice !== null ? { costPrice } : {}),
+              ...(specifications ? { specifications } : {}),
             },
           });
       if (result.error) {
@@ -1479,6 +1696,13 @@ function ProductPanel({
     },
     onError: (error) => {
       triggerHaptic('error');
+      // §2.9 — `sku_taken` is a field message, not a toast: the merchant typed the key
+      // and needs to see which field it belongs to.
+      if (extractProblemCode(error) === 'sku_taken') {
+        setServerError(null);
+        setError('sku', { type: 'server', message: 'sku_taken' });
+        return;
+      }
       // Wave 9 §2 — the API's `invalid_compare_at_price` belongs on the field, not in
       // the generic banner. The raw detail is kept on the input as diagnostics.
       if (extractProblemCode(error) === 'invalid_compare_at_price') {
@@ -1501,6 +1725,12 @@ function ProductPanel({
       onSubmit={(event) =>
         void handleSubmit((values) => {
           setCompareAtDetail(null);
+          // §2.4 — the spec sheet's client mirror blocks the round trip; the inline
+          // message appears under the editor on the first attempt.
+          if (specErrorKey) {
+            setSpecAttempted(true);
+            return;
+          }
           mutation.mutate(values);
         })(event)
       }
@@ -1527,6 +1757,33 @@ function ProductPanel({
           aria-invalid={Boolean(errors.name)}
           aria-describedby={errors.name ? 'product-name-error' : undefined}
           {...register('name')}
+        />
+      </Field>
+
+      {/* §2.9 — optional inventory key, capped at 64 characters and trimmed on submit.
+          A duplicate comes back as `sku_taken` and lands inline on this field. */}
+      <Field
+        id="prod-sku"
+        label={t('merchant.catalog.skuLabel')}
+        hint={t('merchant.catalog.skuHint')}
+        error={errors.sku ? t('merchant.catalog.skuTaken') : null}
+      >
+        <Input
+          id="prod-sku"
+          dir="ltr"
+          maxLength={SPEC_MAX_KEY}
+          autoComplete="off"
+          placeholder={t('merchant.catalog.skuPlaceholder')}
+          aria-invalid={Boolean(errors.sku)}
+          aria-describedby={errors.sku ? 'prod-sku-error' : 'prod-sku-hint'}
+          {...register('sku', {
+            onChange: () => {
+              // A server-mapped duplicate belongs to the value that was rejected.
+              if (errors.sku) {
+                clearErrors('sku');
+              }
+            },
+          })}
         />
       </Field>
 
@@ -1606,6 +1863,93 @@ function ProductPanel({
           })}
         />
       </Field>
+
+      {/* §2.9 — merchant-only purchase cost, directly under the price and compare-at.
+          Empty clears it, `0` is a real value, and the hint says it never reaches the
+          storefront. */}
+      <Field
+        id="prod-cost-price"
+        label={t('merchant.catalog.costPriceLabel')}
+        error={errors.costPrice ? t('merchant.catalog.validationPrice') : null}
+        hint={t('merchant.catalog.costPriceHint')}
+      >
+        <Input
+          id="prod-cost-price"
+          type="number"
+          inputMode="decimal"
+          min={0}
+          dir="ltr"
+          autoComplete="off"
+          aria-invalid={Boolean(errors.costPrice)}
+          aria-describedby={errors.costPrice ? 'prod-cost-price-error' : 'prod-cost-price-hint'}
+          {...register('costPrice')}
+        />
+      </Field>
+
+      {/* §2.9 — the repeatable spec sheet: key + value + remove per row, one add control,
+          a hard stop at 30 rows, and the client-side mirror of §2.4 under the editor.
+          Rows submit in display order; the whole array goes only once it is touched. */}
+      <fieldset className="space-y-2">
+        <legend className="text-label text-foreground">
+          {t('merchant.catalog.specificationsLabel')}
+        </legend>
+        <p className="text-caption text-muted-foreground">
+          {t('merchant.catalog.specificationsHint')}
+        </p>
+        {specRows.map((row) => (
+          <div key={row.id} className="flex items-start gap-2">
+            <div className="grid min-w-0 flex-1 gap-2">
+              <Field id={`spec-key-${row.id}`} label={t('merchant.catalog.specKeyLabel')}>
+                <Input
+                  id={`spec-key-${row.id}`}
+                  maxLength={SPEC_MAX_KEY}
+                  value={row.key}
+                  onChange={(event) => changeSpecRow(row.id, { key: event.target.value })}
+                />
+              </Field>
+              <Field id={`spec-value-${row.id}`} label={t('merchant.catalog.specValueLabel')}>
+                <Input
+                  id={`spec-value-${row.id}`}
+                  maxLength={SPEC_MAX_VALUE}
+                  value={row.value}
+                  onChange={(event) => changeSpecRow(row.id, { value: event.target.value })}
+                />
+              </Field>
+            </div>
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              className="shrink-0 text-destructive-soft-foreground"
+              aria-label={t('merchant.catalog.removeSpecification')}
+              onClick={() => removeSpecRow(row.id)}
+            >
+              <Trash2 className="size-4" aria-hidden="true" />
+            </Button>
+          </div>
+        ))}
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          className="w-full"
+          disabled={specRows.length >= SPEC_MAX_ROWS}
+          onClick={addSpecRow}
+        >
+          <Plus className="size-4 shrink-0" aria-hidden="true" />
+          <span>{t('merchant.catalog.addSpecification')}</span>
+        </Button>
+        {specRows.length >= SPEC_MAX_ROWS ? (
+          <p className="text-caption text-muted-foreground">
+            {t('merchant.catalog.specRowLimit')}
+          </p>
+        ) : null}
+        {specAttempted && specErrorKey ? (
+          <p role="status" className="text-caption text-destructive-soft-foreground">
+            {t(specErrorKey)}
+          </p>
+        ) : null}
+      </fieldset>
 
       {editing ? (
         <p className="text-caption text-muted-foreground">{t('merchant.catalog.editStockHint')}</p>

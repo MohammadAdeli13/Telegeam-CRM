@@ -1,3 +1,5 @@
+using TelegramCrm.Application.Common;
+
 namespace TelegramCrm.Application.Storefront;
 
 /// <summary>Public shop metadata returned by <c>GET /storefront/{shopSlug}</c>.</summary>
@@ -11,6 +13,7 @@ public sealed record StorefrontShopDto(
     string? DefaultProductImageUrl,
     bool RequireOrderApproval,
     bool ShowStockCount,
+    int LowStockThreshold,
     bool EnableCardToCard,
     bool EnablePayOnDelivery,
     string? CardNumber,
@@ -109,7 +112,8 @@ public sealed record StorefrontCategoryDto(
     string Name,
     string? NameEn,
     string Slug,
-    int SortOrder);
+    int SortOrder,
+    Guid? ParentCategoryId);
 
 /// <summary>Public image reference for a storefront product.</summary>
 public sealed record StorefrontProductImageDto(
@@ -143,7 +147,9 @@ public sealed record StorefrontProductDetailDto(
     int Stock,
     IReadOnlyList<StorefrontProductImageDto> Images,
     string ShortId,
-    string? MiniAppProductUrl);
+    string? MiniAppProductUrl,
+    IReadOnlyList<StorefrontCategoryDto> CategoryPath,
+    IReadOnlyList<ProductSpecificationDto> Specifications);
 
 /// <summary>One product/quantity line in a cart validation or checkout request.</summary>
 public sealed record CartLineRequest(Guid ProductId, int Quantity);

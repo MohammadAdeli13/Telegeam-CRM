@@ -758,6 +758,8 @@ export function MerchantSettingsPage() {
     enablePayOnDelivery: true,
     enableCardToCard: false,
     showStockCount: false,
+    /** §4.3 — the storefront low-stock badge threshold (0…999; `0` disables the badge). */
+    lowStockThreshold: '5',
     cardNumber: '',
     cardHolderName: '',
     bankName: '',
@@ -866,6 +868,7 @@ export function MerchantSettingsPage() {
       enablePayOnDelivery: shop.enablePayOnDelivery,
       enableCardToCard: shop.enableCardToCard,
       showStockCount: shop.showStockCount,
+      lowStockThreshold: String(toNumber(shop.lowStockThreshold, 5)),
       cardNumber: shop.cardNumber ?? '',
       cardHolderName: shop.cardHolderName ?? '',
       bankName: shop.bankName ?? '',
@@ -1142,6 +1145,15 @@ export function MerchantSettingsPage() {
     shopMutation.mutate({ section: 'profile', body: { name: shopName.trim(), defaultLanguage } });
   };
 
+  const thresholdInvalid = (() => {
+    const raw = checkout.lowStockThreshold.trim();
+    if (raw === '') {
+      return false;
+    }
+    const parsed = Number.parseInt(toLatinDigits(raw), 10);
+    return !Number.isFinite(parsed) || parsed < 0 || parsed > 999;
+  })();
+
   const handleCheckoutSubmit = (event: FormEvent) => {
     event.preventDefault();
     setCheckoutMsg(null);
@@ -1155,6 +1167,14 @@ export function MerchantSettingsPage() {
       10080,
       Math.max(5, Number.parseInt(toLatinDigits(checkout.paymentExpiryMinutes), 10) || 60),
     );
+    // §4.3 — 0…999 inclusive; anything else is rejected before the PATCH (the server's
+    // `validation_failed` is the backstop, not the first line of defence).
+    const parsedThreshold = Number.parseInt(toLatinDigits(checkout.lowStockThreshold).trim(), 10);
+    if (!Number.isFinite(parsedThreshold) || parsedThreshold < 0 || parsedThreshold > 999) {
+      openSection('checkout');
+      setCheckoutMsg({ ok: false, text: t('merchant.settings.lowStockThresholdInvalid') });
+      return;
+    }
     shopMutation.mutate({
       section: 'checkout',
       body: {
@@ -1162,6 +1182,7 @@ export function MerchantSettingsPage() {
         enablePayOnDelivery: checkout.enablePayOnDelivery,
         enableCardToCard: checkout.enableCardToCard,
         showStockCount: checkout.showStockCount,
+        lowStockThreshold: parsedThreshold,
         cardNumber: toLatinDigits(checkout.cardNumber).trim(),
         cardHolderName: checkout.cardHolderName.trim(),
         bankName: checkout.bankName.trim(),
@@ -1594,6 +1615,37 @@ export function MerchantSettingsPage() {
                 setCheckoutDirty(true);
               }}
             />
+
+            {/* §4.3 — the storefront badge threshold: 0…999, `0` turns the badge off, and
+                it travels in the same draft and the same single PATCH. */}
+            <Field
+              id="chk-low-stock-threshold"
+              label={t('merchant.settings.lowStockThreshold')}
+              hint={t('merchant.settings.lowStockThresholdHint')}
+              error={
+                thresholdInvalid ? t('merchant.settings.lowStockThresholdInvalid') : null
+              }
+            >
+              <Input
+                id="chk-low-stock-threshold"
+                dir="ltr"
+                inputMode="numeric"
+                value={checkout.lowStockThreshold}
+                aria-invalid={thresholdInvalid}
+                aria-describedby={
+                  thresholdInvalid
+                    ? 'chk-low-stock-threshold-error'
+                    : 'chk-low-stock-threshold-hint'
+                }
+                onChange={(event) => {
+                  setCheckout((prev) => ({
+                    ...prev,
+                    lowStockThreshold: event.target.value,
+                  }));
+                  setCheckoutDirty(true);
+                }}
+              />
+            </Field>
 
             {checkoutMsg?.ok ? <Feedback msg={checkoutMsg} /> : null}
 

@@ -1,3 +1,5 @@
+using TelegramCrm.Application.Common;
+
 namespace TelegramCrm.Application.Merchant;
 
 // ---------------------------------------------------------------------------
@@ -16,6 +18,7 @@ public sealed record MerchantShopDto(
     string? DefaultProductImageUrl,
     bool RequireOrderApproval,
     bool ShowStockCount,
+    int LowStockThreshold,
     int PaymentExpiryMinutes,
     bool EnableCardToCard,
     bool EnablePayOnDelivery,
@@ -38,7 +41,9 @@ public sealed record UpdateMerchantShopRequest(
     bool? EnablePayOnDelivery = null,
     string? CardNumber = null,
     string? CardHolderName = null,
-    string? BankName = null);
+    string? BankName = null,
+    int? LowStockThreshold = null);
+
 
 // ---------------------------------------------------------------------------
 // Shipping methods
@@ -97,29 +102,48 @@ public sealed record CategoryDto(
     int SortOrder,
     bool IsActive,
     DateTimeOffset CreatedAt,
-    DateTimeOffset UpdatedAt);
+    DateTimeOffset UpdatedAt,
+    Guid? ParentCategoryId);
 
 /// <summary>Request body of <c>POST /merchant/categories</c>.</summary>
+/// <remarks>
+/// <c>ParentCategoryId</c> must be a category of the same shop; a missing (or another shop's)
+/// parent is <c>404 category_not_found</c>, a self-reference <c>409 category_parent_invalid</c>,
+/// a descendant <c>409 category_cycle_detected</c>, and a fourth level
+/// <c>409 category_depth_exceeded</c>.
+/// </remarks>
 public sealed record CreateCategoryRequest(
     string Name,
     string? NameEn,
     string Slug,
     int? SortOrder,
-    bool? IsActive);
+    bool? IsActive,
+    Guid? ParentCategoryId = null);
 
 /// <summary>Request body of <c>PATCH /merchant/categories/{id}</c> — every field optional.</summary>
+/// <remarks>
+/// Because a nullable field cannot distinguish "absent" from an explicit JSON <c>null</c>, moving a
+/// category back to the root is expressed with <c>ClearParentCategory: true</c>.
+/// </remarks>
 public sealed record UpdateCategoryRequest(
     string? Name,
     string? NameEn,
     string? Slug,
     int? SortOrder,
-    bool? IsActive);
+    bool? IsActive,
+    Guid? ParentCategoryId = null,
+    bool? ClearParentCategory = null);
+
 
 // ---------------------------------------------------------------------------
 // Products — contract v1.2 §4.3
 // ---------------------------------------------------------------------------
 
 /// <summary>A product as returned by the merchant back-office.</summary>
+/// <remarks>
+/// <c>Sku</c>, <c>CostPrice</c> and <c>Specifications</c> are merchant-only fields and never appear
+/// in a storefront response.
+/// </remarks>
 public sealed record ProductDto(
     Guid Id,
     Guid CategoryId,
@@ -134,12 +158,17 @@ public sealed record ProductDto(
     DateTimeOffset CreatedAt,
     DateTimeOffset UpdatedAt,
     string ShortId,
-    string? MiniAppProductUrl);
+    string? MiniAppProductUrl,
+    string? Sku,
+    decimal? CostPrice,
+    IReadOnlyList<ProductSpecificationDto> Specifications);
 
 /// <summary>Request body of <c>POST /merchant/products</c>.</summary>
 /// <remarks>
 /// <c>CompareAtPrice</c> is optional; when present it must be strictly greater than <c>Price</c>,
-/// otherwise the request fails with <c>invalid_compare_at_price</c>.
+/// otherwise the request fails with <c>invalid_compare_at_price</c>. <c>Sku</c> is unique per shop
+/// (<c>409 sku_taken</c>). <c>Specifications</c> is at most 30 rows, each key 1..64 and each value
+/// 1..512 characters after trimming.
 /// </remarks>
 public sealed record CreateProductRequest(
     Guid CategoryId,
@@ -149,7 +178,10 @@ public sealed record CreateProductRequest(
     decimal Price,
     decimal? CompareAtPrice,
     int Stock,
-    bool? IsActive);
+    bool? IsActive,
+    string? Sku = null,
+    decimal? CostPrice = null,
+    IReadOnlyList<ProductSpecificationDto>? Specifications = null);
 
 /// <summary>Request body of <c>PATCH /merchant/products/{id}</c> — every field optional.</summary>
 /// <remarks>
@@ -159,6 +191,11 @@ public sealed record CreateProductRequest(
 /// and skips the compare-at validation. A supplied <c>CompareAtPrice</c> (with
 /// <c>ClearCompareAtPrice</c> not <c>true</c>) is validated against the effective price after the
 /// patch, so lowering <c>Price</c> below the stored compare-at price is refused.
+/// <para>
+/// <c>ClearSku</c> and <c>ClearCostPrice</c> are the same escape hatch for the two merchant-only
+/// scalars. <c>Specifications</c> follows list semantics: omitted (<c>null</c>) leaves the sheet
+/// untouched, an empty array clears it.
+/// </para>
 /// </remarks>
 public sealed record UpdateProductRequest(
     Guid? CategoryId,
@@ -168,7 +205,13 @@ public sealed record UpdateProductRequest(
     decimal? Price,
     decimal? CompareAtPrice = null,
     bool? ClearCompareAtPrice = null,
-    bool? IsActive = null);
+    bool? IsActive = null,
+    string? Sku = null,
+    decimal? CostPrice = null,
+    IReadOnlyList<ProductSpecificationDto>? Specifications = null,
+    bool? ClearSku = null,
+    bool? ClearCostPrice = null);
+
 
 /// <summary>Request body of <c>POST /merchant/products/{id}/stock-adjust</c>.</summary>
 public sealed record StockAdjustRequest(int Delta, string? Reason);
