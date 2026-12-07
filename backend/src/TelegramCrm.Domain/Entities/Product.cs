@@ -21,6 +21,24 @@ public class Product : Entity, ITenantOwned
     public decimal Price { get; set; }
 
     /// <summary>
+    /// Merchant-only purchase cost. Never projected to any storefront response; converted with the
+    /// same ratio/rounding as <see cref="Price"/> when the shop currency changes.
+    /// </summary>
+    public decimal? CostPrice { get; set; }
+
+    /// <summary>
+    /// Merchant-only stock-keeping unit, unique per tenant when present (partial unique index
+    /// <c>UX_Products_Sku</c>). Never projected to any storefront response.
+    /// </summary>
+    public string? Sku { get; set; }
+
+    /// <summary>
+    /// Canonical specification sheet as a <c>jsonb</c> array of <c>{"key","value"}</c> rows
+    /// (order preserved). Always at least <c>[]</c> — never <c>null</c>.
+    /// </summary>
+    public string SpecificationsJson { get; set; } = "[]";
+
+    /// <summary>
     /// The pre-discount price shown struck through beside <see cref="Price"/>. Optional; when set it
     /// must be strictly greater than <see cref="Price"/> (mirrored by <c>CK_Products_CompareAtPrice</c>).
     /// </summary>

@@ -18,9 +18,9 @@ import { Button } from '@/shared/ui/button';
  *
  * Wave 10 B-1 — the corner chip is *exception-only*: a normal product carries no
  * «موجود» pill at all (the green state was noise on every card). Only an
- * out-of-stock product (`destructive`) or a low-stock one (`warning`, `stock <= 5`,
- * with `storefront.onlyNLeft` when the shop opted into exact counts and
- * `storefront.limitedStock` otherwise) paints one.
+ * out-of-stock product (`destructive`) or a low-stock one (`warning`, driven by
+ * the shop's own `lowStockThreshold`, with `storefront.onlyNLeft` when the shop
+ * opted into exact counts and `storefront.limitedStock` otherwise) paints one.
  *
  * Layering inside the card (`isolate` scopes the whole scale, DESIGN_SPEC §5):
  *  1. media + `<img>` + stock chip are `pointer-events-none`, so the tile can
@@ -46,12 +46,9 @@ import { Button } from '@/shared/ui/button';
  * is appended after the digits and must keep that logical order inside RTL).
  */
 /**
- * Wave 10 B-1 — stock at or below this paints the low-stock corner chip.
- * Above it the card carries no availability pill at all.
+ * Card contract — unchanged from Wave 9; only the action slot's width moved.
+ * Wave 10 B-1's fixed threshold became a per-shop prop in v0.3.0-a1 (item 4).
  */
-const LOW_STOCK_THRESHOLD = 5;
-
-/** Card contract — unchanged from Wave 9; only the action slot's width moved. */
 export interface ProductCardV2Props {
   product: {
     id: string;
@@ -71,6 +68,8 @@ export interface ProductCardV2Props {
   quantityInCart: number;
   /** D-W2-2: the shop's `showStockCount` — opt-in exact quantity on the badge. */
   showStockCount: boolean;
+  /** Item 4: shop-wide low-stock threshold; `0` disables the low-stock chip. */
+  lowStockThreshold: number;
   onAdd: () => void;
   onIncrement: () => void;
   onDecrement: () => void;
@@ -83,6 +82,7 @@ export function ProductCardV2({
   language,
   quantityInCart,
   showStockCount,
+  lowStockThreshold,
   onAdd,
   onIncrement,
   onDecrement,
@@ -113,9 +113,11 @@ export function ProductCardV2({
       : t('storefront.limitedStock');
   /**
    * Wave 10 B-1 — the chip is exception-only. A normal product renders none, so a
-   * grid no longer carries a green «موجود» on every tile; low stock is `<= 5`.
+   * grid no longer carries a green «موجود» on every tile. Item 4 (v0.3.0-a1):
+   * the shop's threshold drives it, and `0` disables the low-stock chip entirely.
    */
-  const lowStock = !outOfStock && stock <= LOW_STOCK_THRESHOLD;
+  const threshold = Math.max(0, Math.trunc(toNumber(lowStockThreshold, 0)));
+  const lowStock = !outOfStock && threshold > 0 && stock <= threshold;
   const showStockChip = outOfStock || lowStock;
 
   const handleAdd = () => {

@@ -1,3 +1,4 @@
+using System.Data.Common;
 using Microsoft.EntityFrameworkCore;
 using TelegramCrm.Application.Abstractions;
 using TelegramCrm.Application.Common;
@@ -12,8 +13,17 @@ namespace TelegramCrm.Application.Merchant;
 /// single conditional set-based statement so two concurrent adjustments can never drive the
 /// stock below zero (§3.3): the guard lives in the <c>WHERE</c> clause, not in application code.
 /// </summary>
+/// <remarks>
+/// The SKU is unique inside one shop (partial unique index <c>UX_Products_Sku</c>): the
+/// friendly pre-check returns <c>409 sku_taken</c>, and the same code is produced when the index
+/// itself wins a race. <c>CostPrice</c>, <c>Sku</c> and the specification sheet are merchant-only —
+/// no storefront DTO carries them.
+/// </remarks>
 public sealed class ProductService : MerchantServiceBase
 {
+    /// <summary>SQLSTATE PostgreSQL raises for a unique-constraint violation.</summary>
+    internal const string UniqueViolationSqlState = "23505";
+
     private readonly IFileStorageService _storage;
     private readonly MiniAppLinkBuilder _miniAppLinks;
 
@@ -35,6 +45,10 @@ public sealed class ProductService : MerchantServiceBase
     /// rejected with <c>invalid_sort_by</c>. <paramref name="lowStockBelow"/> selects products with
     /// <c>0 &lt; Stock &lt;= lowStockBelow</c> (out-of-stock rows are never "low stock").
     /// </summary>
+    /// <remarks>
+    /// <paramref name="categoryId"/> selects the whole subtree of that category, not only the
+    /// products filed directly under it.
+    /// </remarks>
     public async Task<PagedResult<ProductDto>> ListAsync(
         int? page,
         int? pageSize,
@@ -53,6 +67,9 @@ public sealed class ProductService : MerchantServiceBase
 
         if (categoryId.HasValue)
         {
+            // Contract §1.5: the merchant list filter stays **exact-match** — the panel's chips name one
+            // category each, and the back office wants that category's stock and prices, not a subtree
+            // roll-up. Only the storefront expands a category into its descendants.
             query = query.Where(p => p.CategoryId == categoryId.Value);
         }
 
@@ -100,10 +117,10 @@ public sealed class ProductService : MerchantServiceBase
             .ToListAsync(cancellationToken)
             .ConfigureAwait(false);
 
-        var slug = await GetShopSlugAsync(cancellationToken).ConfigureAwait(false);
+        var shop = await GetShopAsync(cancellationToken).ConfigureAwait(false);
 
         return new PagedResult<ProductDto>(
-            products.Select(p => ToDto(p, slug)).ToList(),
+            products.Select(p => ToDto(p, shop)).ToList(),
             total,
             normalizedPage,
             normalizedSize);
@@ -118,7 +135,7 @@ public sealed class ProductService : MerchantServiceBase
             .ConfigureAwait(false)
             ?? throw NotFound(id);
 
-        return ToDto(product, await GetShopSlugAsync(cancellationToken).ConfigureAwait(false));
+        return ToDto(product, await GetShopAsync(cancellationToken).ConfigureAwait(false));
     }
 
     public async Task<ProductDto> CreateAsync(
@@ -127,6 +144,12 @@ public sealed class ProductService : MerchantServiceBase
     {
         await EnsureCategoryExistsAsync(request.CategoryId, cancellationToken).ConfigureAwait(false);
         EnsureValidCompareAtPrice(request.Price, request.CompareAtPrice);
+
+        var sku = NormalizeSku(request.Sku);
+        if (sku is not null)
+        {
+            await EnsureSkuIsFreeAsync(sku, excludingId: null, cancellationToken).ConfigureAwait(false);
+        }
 
         var now = Clock.UtcNow;
         var product = new Product
@@ -138,6 +161,9 @@ public sealed class ProductService : MerchantServiceBase
             Description = request.Description,
             Price = request.Price,
             CompareAtPrice = request.CompareAtPrice,
+            CostPrice = request.CostPrice,
+            Sku = sku,
+            SpecificationsJson = ProductSpecifications.Serialize(request.Specifications),
             Stock = request.Stock,
             IsActive = request.IsActive ?? true,
             CreatedAt = now,
@@ -145,9 +171,9 @@ public sealed class ProductService : MerchantServiceBase
         };
 
         Db.Products.Add(product);
-        await Db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+        await SaveChangesTranslatingSkuRaceAsync(cancellationToken).ConfigureAwait(false);
 
-        return ToDto(product, await GetShopSlugAsync(cancellationToken).ConfigureAwait(false));
+        return ToDto(product, await GetShopAsync(cancellationToken).ConfigureAwait(false));
     }
 
     public async Task<ProductDto> UpdateAsync(
@@ -207,15 +233,48 @@ public sealed class ProductService : MerchantServiceBase
             product.CompareAtPrice = request.CompareAtPrice.Value;
         }
 
+        if (request.ClearCostPrice == true)
+        {
+            product.CostPrice = null;
+        }
+        else if (request.CostPrice.HasValue)
+        {
+            product.CostPrice = request.CostPrice.Value;
+        }
+
+        if (request.ClearSku == true)
+        {
+            product.Sku = null;
+        }
+        else if (request.Sku is not null)
+        {
+            var sku = NormalizeSku(request.Sku);
+            if (!string.Equals(sku, product.Sku, StringComparison.Ordinal))
+            {
+                if (sku is not null)
+                {
+                    await EnsureSkuIsFreeAsync(sku, id, cancellationToken).ConfigureAwait(false);
+                }
+
+                product.Sku = sku;
+            }
+        }
+
+        // List PATCH semantics: an omitted list leaves the sheet untouched, an empty list clears it.
+        if (request.Specifications is not null)
+        {
+            product.SpecificationsJson = ProductSpecifications.Serialize(request.Specifications);
+        }
+
         if (request.IsActive.HasValue)
         {
             product.IsActive = request.IsActive.Value;
         }
 
         product.UpdatedAt = Clock.UtcNow;
-        await Db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+        await SaveChangesTranslatingSkuRaceAsync(cancellationToken).ConfigureAwait(false);
 
-        return ToDto(product, await GetShopSlugAsync(cancellationToken).ConfigureAwait(false));
+        return ToDto(product, await GetShopAsync(cancellationToken).ConfigureAwait(false));
     }
 
     public async Task DeleteAsync(Guid id, CancellationToken cancellationToken = default)
@@ -292,16 +351,25 @@ public sealed class ProductService : MerchantServiceBase
         return new StockAdjustResult(id, stock, delta);
     }
 
-    /// <summary>Slug of the active shop, needed to build the product's Mini App deep link.</summary>
-    private async Task<string?> GetShopSlugAsync(CancellationToken cancellationToken)
+    /// <summary>
+    /// Shop-wide values the product projection needs: the slug for the Mini App deep link and the
+    /// default placeholder image shown when a product has no images at all.
+    /// </summary>
+    private async Task<ShopProjection> GetShopAsync(CancellationToken cancellationToken)
     {
         var tenantId = TenantId;
-        return await Db.Tenants
+        var shop = await Db.Tenants
             .AsNoTracking()
             .Where(t => t.Id == tenantId)
-            .Select(t => t.Slug)
+            .Select(t => new { t.Slug, t.DefaultProductImageStoragePath })
             .FirstOrDefaultAsync(cancellationToken)
             .ConfigureAwait(false);
+
+        var defaultImageUrl = string.IsNullOrWhiteSpace(shop?.DefaultProductImageStoragePath)
+            ? null
+            : _storage.GetPublicUrl(shop!.DefaultProductImageStoragePath!);
+
+        return new ShopProjection(shop?.Slug, defaultImageUrl);
     }
 
     private async Task EnsureCategoryExistsAsync(Guid categoryId, CancellationToken cancellationToken)
@@ -317,6 +385,61 @@ public sealed class ProductService : MerchantServiceBase
                 $"Category '{categoryId}' was not found in this shop.");
         }
     }
+
+    /// <summary>Friendly pre-check for the duplicate SKU; the unique index still guards the race.</summary>
+    private async Task EnsureSkuIsFreeAsync(string sku, Guid? excludingId, CancellationToken cancellationToken)
+    {
+        var taken = await Db.Products
+            .AnyAsync(
+                p => p.Sku == sku && (excludingId == null || p.Id != excludingId),
+                cancellationToken)
+            .ConfigureAwait(false);
+
+        if (taken)
+        {
+            throw SkuTaken(sku);
+        }
+    }
+
+    /// <summary>
+    /// Commits the write, mapping a lost race on <c>UX_Products_Sku</c> to the same
+    /// <c>409 sku_taken</c> the pre-check produces. The check mirrors
+    /// <c>IsTenantsSlugRace</c>: only a <c>unique_violation</c> (23505) raised while a
+    /// <see cref="Product"/> is pending is relabelled; any other unique violation — e.g. the
+    /// partial index on product images — must keep surfacing as an unhandled error.
+    /// </summary>
+    private async Task SaveChangesTranslatingSkuRaceAsync(CancellationToken cancellationToken)
+    {
+        try
+        {
+            await Db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+        }
+        catch (DbUpdateException exception) when (IsProductsSkuRace(exception))
+        {
+            throw SkuTaken(sku: null);
+        }
+    }
+
+    private static bool IsProductsSkuRace(DbUpdateException exception) =>
+        exception.InnerException is DbException { SqlState: UniqueViolationSqlState }
+        && exception.Entries.Any(entry => entry.Entity is Product
+            && entry.State is EntityState.Added or EntityState.Modified);
+
+    private static DomainException SkuTaken(string? sku) =>
+        sku is null
+            ? new DomainException(
+                "sku_taken",
+                "The SKU is already used by another product in this shop.")
+            : new DomainException(
+                "sku_taken",
+                $"The SKU '{sku}' is already used by another product in this shop.");
+
+    /// <summary>
+    /// Trims a SKU, treats a blank one as "not set", and stores it uppercase so the plain unique
+    /// index <c>UX_Products_Sku</c> is effectively case-insensitive (contract §2.3).
+    /// </summary>
+    private static string? NormalizeSku(string? sku) =>
+        string.IsNullOrWhiteSpace(sku) ? null : sku.Trim().ToUpperInvariant();
 
     private static NotFoundException NotFound(Guid id) =>
         new("product_not_found", $"Product '{id}' was not found.");
@@ -335,7 +458,7 @@ public sealed class ProductService : MerchantServiceBase
         }
     }
 
-    private ProductDto ToDto(Product p, string? shopSlug)
+    private ProductDto ToDto(Product p, ShopProjection shop)
     {
         var primary = p.Images
             .OrderByDescending(i => i.IsPrimary)
@@ -352,10 +475,16 @@ public sealed class ProductService : MerchantServiceBase
             p.CompareAtPrice,
             p.Stock,
             p.IsActive,
-            primary is null ? null : _storage.GetPublicUrl(primary.StoragePath),
+            primary is null ? shop.DefaultProductImageUrl : _storage.GetPublicUrl(primary.StoragePath),
             p.CreatedAt,
             p.UpdatedAt,
             ProductShortId.Encode(p.Id),
-            _miniAppLinks.BuildProductLink(shopSlug, p.Id));
+            _miniAppLinks.BuildProductLink(shop.Slug, p.Id),
+            p.Sku,
+            p.CostPrice,
+            ProductSpecifications.Deserialize(p.SpecificationsJson));
     }
+
+    /// <summary>Shop-wide projection values, resolved once per request.</summary>
+    private sealed record ShopProjection(string? Slug, string? DefaultProductImageUrl);
 }

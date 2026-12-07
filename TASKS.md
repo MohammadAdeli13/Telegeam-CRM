@@ -664,3 +664,41 @@ bash scripts/verify-local.sh all
 | W7-C4 | Locale files are edited by P2 (`orders.*`, `merchant.dashboard.*`) then P3 (`merchant.settings.*`, `storefront.*`); the second writer re-reads the file; key sets stay identical | `frontend` |
 | W7-C5 | Frontend test files are owned by the wave that changes their route (`merchant-orders*.test.tsx` + `merchant-dashboard.test.tsx` → P2; `storefront-about.test.tsx` + `merchant-settings-*.test.tsx` → P3). The request doc's ownership map omitted them; it and this row are now aligned | `frontend`, `qasec` |
 | W7-C6 | `features/merchant/ReceiptReviewPanel.tsx` is the canonical shared receipt panel (not `shared/ui`). `shared/ui` stays domain-free; a second copy of the bank-banner JSX anywhere is a review blocker | `frontend`, `qasec` |
+
+---
+
+# v0.3.0-a1 — Structured catalog (nested categories, spec sheet, primary image, low-stock threshold) — appended 2026-12-07
+
+- **Design input:** `docs/requests/v0.3.0-a1-structured-catalog.md` (scope-locked contract, items 1–4),
+  `docs/decisions/ADR-0007-v0.3.x-bundle-budget-and-lazy-loading.md` (caps, reserve, stop line).
+- **Branch:** `feat/v0.3.0-a1-structured-catalog`, cut from `main` at `092374e` (PR #39 merge). No merge,
+  no deploy, no commit to `main`.
+- **Rule:** phases run strictly in the order below; no phase starts before the previous phase's gate is
+  green with real output. Any revision of a ceiling, of the error-code table or of a DTO field name needs
+  a new Gate 1 decision — not an inline edit during implementation.
+
+## v0.3.0-a1 phase index
+
+| # | Phase | Owner | Depends on | Primary output | Gate |
+|---|---|---|---|---|---|
+| P0 | Baseline + ceiling decision | `default` | — | `STATUS.md` Gate 0 entry (PR #39, measured 118,052 / 304,569 / 8,856), ADR-0007 + instrument alignment | `bundle:check` records the branch-point numbers; `AGENTS.md` untouched |
+| P1 | Design (this contract) | **`architect`** | P0 | `docs/requests/v0.3.0-a1-structured-catalog.md`, `docs/decisions/ADR-0007-…md`, this table, three instruments | Every item traced to files + a test; error table single-coded; per-surface caps sum inside the headroom |
+| P1.5 | Instrument change merged into the branch | `default` | P1 | `check-bundle-budget.mjs` (`TOTAL_JS_MAX` 320,000, `CSS_MAX` 9,728), `bundle-budget.test.ts`, `DESIGN_SPEC.md` §7 | `pnpm --dir frontend test` green on the pinned constants; script + §7 agree; `ENTRY_MAX` untouched |
+| P2 | Backend: one migration + the three services | `backend` | P1.5 | `AddCatalogStructure` migration (+ Designer + snapshot), `Category`/`Product`/`Tenant` columns, `CategoryService` hierarchy rules, `ProductService` sku/cost/specs + image fallback, `ProductImageEndpoints` PATCH alias, `CurrencyChangeService` cost conversion, two 409 codes in the middleware | `dotnet format --verify-no-changes` + `dotnet build` green; unit + integration suites green on real PostgreSQL 16; migration up/down and apply-twice verified |
+| P3 | Contract regeneration (generated only) | `backend`, verified by `default` | P2 | `contracts/openapi.json`, `frontend/src/types/api.d.ts` | `--generate-openapi` + `pnpm --dir frontend gen:api`; `git diff --exit-code` on both after a second run |
+| P4 | Frontend: tree, spec editor, threshold badge, thresholds in settings | `frontend` | P3 | `MerchantProductsPage`, `MerchantSettingsPage`, `StorefrontCatalogPage`, `StorefrontProductDetailPage`, `ProductCardV2`, both locales, `client.ts` code map | Single chained gate green (`typecheck && lint && tokens:check && test && build && bundle:check`); per-surface bundle table reported against ADR-0007 §2.1 |
+| P5 | Verification & security review | `qasec` | P4 | Findings (Blocking / Non-blocking) on the whole diff | Cross-tenant 404s, storefront `costPrice`/`sku` leak, delete-guard precedence, generated-only contracts, RTL/LTR + 44 px + semantic tokens, zero feature loss |
+| P6 | PR delivery (no merge, no deploy) | `devops` | P5 | PR to `main` with the per-surface budget table and the critical-path evidence | CI green; merge style = merge commit; merge + deploy are owner-only |
+
+**Ceilings for this wave (`ADR-0007`):** entry JS ≤ **128,000 B** (unchanged) · total JS ≤ **320,000 B**
+(312.5 kB, raised from 307,200 B) · CSS ≤ **9,728 B** (9.5 kB, raised from 8,960 B). Branch-point
+headroom: 9,948 / 2,631 / 104 B → after the raise 9,948 / **15,431** / **872** B. Per-surface caps:
+4,000 + 5,500 + 0 (item 3 is already shipped) + 1,500 = 11,000 B of total JS, with 4,431 B unallocated.
+**Stop line:** if the final tree exceeds any ceiling, stop and report — never raise a ceiling inside the
+wave.
+
+## v0.3.0-a1 status ledger (append one row per phase, do not rewrite)
+
+| Phase | Owner | Gate result | total JS / entry / CSS gzip | Date (UTC) | Note |
+|---|---|---|---|---|---|
+| P1 design | `architect` | frozen contract delivered (items 1–4 + out-of-scope list), ADR-0007 + 3 instruments aligned, no code touched | 304,569 / 118,052 / 8,856 (baseline, verified) | 2026-12-07 | 5 brief corrections recorded (storefront detail has no `primaryImageUrl`, `sku` merchant-only, low-stock copy reuse, subtree-depth overflow, merchant filter stays exact-match) |

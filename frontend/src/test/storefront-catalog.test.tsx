@@ -48,6 +48,7 @@ const shop = {
   bankName: null,
   paymentExpiryMinutes: 60,
   showStockCount: false,
+  lowStockThreshold: 5,
   miniAppUrl: null,
 };
 

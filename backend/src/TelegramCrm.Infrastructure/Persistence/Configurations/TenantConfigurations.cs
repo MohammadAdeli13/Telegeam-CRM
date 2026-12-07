@@ -19,6 +19,7 @@ public sealed class TenantConfiguration : IEntityTypeConfiguration<Tenant>
         builder.Property(e => e.DefaultProductImageStoragePath).HasMaxLength(512);
         builder.Property(e => e.RequireOrderApproval).IsRequired().HasDefaultValue(false);
         builder.Property(e => e.ShowStockCount).IsRequired().HasDefaultValue(false);
+        builder.Property(e => e.LowStockThreshold).IsRequired().HasDefaultValue(5);
         builder.Property(e => e.NextOrderNumber).IsRequired().HasDefaultValue(1001);
         builder.Property(e => e.PaymentExpiryMinutes).IsRequired().HasDefaultValue(60);
         builder.Property(e => e.EnableCardToCard).IsRequired().HasDefaultValue(false);
@@ -32,6 +33,7 @@ public sealed class TenantConfiguration : IEntityTypeConfiguration<Tenant>
         {
             t.HasCheckConstraint("CK_Tenants_Slug", "\"Slug\" ~ '^[a-z0-9-]{3,40}$'");
             t.HasCheckConstraint("CK_Tenants_PaymentExpiryMinutes", "\"PaymentExpiryMinutes\" >= 5 AND \"PaymentExpiryMinutes\" <= 10080");
+            t.HasCheckConstraint("CK_Tenants_LowStockThreshold", "\"LowStockThreshold\" >= 0 AND \"LowStockThreshold\" <= 999");
         });
     }
 }

@@ -5,6 +5,7 @@ import { useTranslation } from 'react-i18next';
 import { Link, useNavigate, useOutletContext, useParams, useSearchParams } from 'react-router';
 import { ProductCardV2 } from '@/features/storefront/ProductCardV2';
 import { apiClient } from '@/shared/api/client';
+import { buildCategoryTree, flattenCategoryTree } from '@/shared/lib/category-tree';
 import { formatNumber, toNumber } from '@/shared/lib/format';
 import { normalizeLanguage } from '@/shared/lib/i18n';
 import { Button } from '@/shared/ui/button';
@@ -178,9 +179,28 @@ export function StorefrontCatalogPage() {
     { value: 'discount_desc', label: t('sort.biggestDiscount') },
   ];
 
-  const categoryOptions = (categoriesQuery.data ?? []).map((category) => ({
+  /**
+   * Item 1 (v0.3.0-a1) — the flat active-only list becomes a tree with the
+   * contract's orphan rule: a child whose parent is absent from the response is
+   * promoted to a root instead of disappearing. Depth-first flattening keeps
+   * the RTL paint order (root, then its children, then the next root) and the
+   * `indent` step tells `FilterChips` how far in the chip sits. A parent chip
+   * still filters one category id — the server returns its descendants.
+   */
+  const categoryOptions = flattenCategoryTree(
+    buildCategoryTree(
+      (categoriesQuery.data ?? []).map((category) => ({
+        id: category.id,
+        name: category.name,
+        nameEn: category.nameEn,
+        parentCategoryId: category.parentCategoryId,
+        sortOrder: toNumber(category.sortOrder, 0),
+      })),
+    ),
+  ).map(({ category, depth }) => ({
     value: category.id,
     label: lang === 'en' && category.nameEn ? category.nameEn : category.name,
+    indent: depth,
   }));
 
   const items = productsQuery.data?.items ?? [];
@@ -523,6 +543,7 @@ export function StorefrontCatalogPage() {
                   language={lang}
                   quantityInCart={quantity}
                   showStockCount={shop.showStockCount}
+                  lowStockThreshold={toNumber(shop.lowStockThreshold, 0)}
                   onAdd={() => {
                     addItem({
                       productId: product.id,

@@ -30,6 +30,11 @@ public sealed class UpdateMerchantShopRequestValidator : AbstractValidator<Updat
             .WithMessage("PaymentExpiryMinutes must be between 5 minutes and 7 days (10080).")
             .When(x => x.PaymentExpiryMinutes.HasValue);
 
+        RuleFor(x => x.LowStockThreshold)
+            .InclusiveBetween(0, 999)
+            .WithMessage("LowStockThreshold must be between 0 and 999 (0 disables the low-stock badge).")
+            .When(x => x.LowStockThreshold.HasValue);
+
         RuleFor(x => x.CardNumber)
             .MaximumLength(32)
             .Matches(@"^[0-9\-\s]{12,25}$")
@@ -98,6 +103,13 @@ public sealed class UpdateCategoryRequestValidator : AbstractValidator<UpdateCat
             .WithMessage("Slug may only contain lowercase letters, digits and hyphens.")
             .When(x => x.Slug is not null);
         RuleFor(x => x.SortOrder).GreaterThanOrEqualTo(0).When(x => x.SortOrder.HasValue);
+
+        // A Guid? cannot express "explicit null", so the clear flag carries the intent; sending both
+        // is ambiguous and is refused on `parentCategoryId` (contract §1.2/§1.3).
+        RuleFor(x => x.ParentCategoryId)
+            .Must(parentCategoryId => parentCategoryId is null)
+            .WithMessage("Send either parentCategoryId or clearParentCategory, not both.")
+            .When(x => x.ClearParentCategory == true);
     }
 }
 
@@ -112,6 +124,78 @@ public sealed class CreateProductRequestValidator : AbstractValidator<CreateProd
         RuleFor(x => x.Description).MaximumLength(4000);
         RuleFor(x => x.Price).GreaterThanOrEqualTo(0m);
         RuleFor(x => x.Stock).GreaterThanOrEqualTo(0);
+        // A SKU that is present but blank is a 400 on `sku` — never a silent null (contract §2.3).
+        RuleFor(x => x.Sku)
+            .NotEmpty()
+            .WithMessage("Sku must not be blank; omit the field instead of sending an empty value.")
+            .When(x => x.Sku is not null);
+        RuleFor(x => x.Sku)
+            .Must(sku => sku!.Trim().Length <= 64)
+            .WithMessage("Sku must be at most 64 characters after trimming.")
+            .When(x => !string.IsNullOrWhiteSpace(x.Sku));
+        RuleFor(x => x.CostPrice)
+            .GreaterThanOrEqualTo(0m)
+            .WithMessage("CostPrice must not be negative.")
+            .When(x => x.CostPrice.HasValue);
+
+        RuleFor(x => x.Specifications)
+            .Must(rows => rows is null || rows.Count <= ProductSpecifications.MaxRows)
+            .WithMessage($"Specifications may contain at most {ProductSpecifications.MaxRows} rows.");
+        RuleFor(x => x.Specifications)
+            .Must(ProductSpecificationRules.HasUniqueKeys)
+            .WithMessage("Specification keys must be unique inside one product's sheet.");
+
+        // Contract §2.4: a row that is present as `null` is a validation failure, never a 500 — a
+        // RuleForEach/ChildRules chain dereferences the row and would throw before a 400 could be built.
+        // The failures carry the frozen keys `specifications[i].key` / `specifications[i].value`.
+        RuleFor(x => x.Specifications)
+            .Custom((rows, context) =>
+            {
+                if (rows is null)
+                {
+                    return;
+                }
+
+                for (var index = 0; index < rows.Count; index++)
+                {
+                    var row = rows[index];
+                    if (row is null)
+                    {
+                        context.AddFailure(
+                            $"specifications[{index}].key",
+                            "Every specification row needs a key and a value.");
+                        continue;
+                    }
+
+                    var key = row.Key;
+                    if (string.IsNullOrWhiteSpace(key))
+                    {
+                        context.AddFailure(
+                            $"specifications[{index}].key",
+                            "Every specification row needs a key.");
+                    }
+                    else if (key.Trim().Length > ProductSpecifications.MaxKeyLength)
+                    {
+                        context.AddFailure(
+                            $"specifications[{index}].key",
+                            $"Specification keys must be at most {ProductSpecifications.MaxKeyLength} characters after trimming.");
+                    }
+
+                    var value = row.Value;
+                    if (string.IsNullOrWhiteSpace(value))
+                    {
+                        context.AddFailure(
+                            $"specifications[{index}].value",
+                            "Every specification row needs a value.");
+                    }
+                    else if (value.Trim().Length > ProductSpecifications.MaxValueLength)
+                    {
+                        context.AddFailure(
+                            $"specifications[{index}].value",
+                            $"Specification values must be at most {ProductSpecifications.MaxValueLength} characters after trimming.");
+                    }
+                }
+            });
     }
 }
 
@@ -125,8 +209,89 @@ public sealed class UpdateProductRequestValidator : AbstractValidator<UpdateProd
         RuleFor(x => x.NameEn).MaximumLength(200);
         RuleFor(x => x.Description).MaximumLength(4000);
         RuleFor(x => x.Price).GreaterThanOrEqualTo(0m).When(x => x.Price.HasValue);
+        // A SKU that is present but blank is a 400 on `sku` — never a silent null (contract §2.5).
+        RuleFor(x => x.Sku)
+            .NotEmpty()
+            .WithMessage("Sku must not be blank; omit the field instead of sending an empty value.")
+            .When(x => x.Sku is not null);
+        RuleFor(x => x.Sku)
+            .Must(sku => sku!.Trim().Length <= 64)
+            .WithMessage("Sku must be at most 64 characters after trimming.")
+            .When(x => !string.IsNullOrWhiteSpace(x.Sku));
+        RuleFor(x => x.Sku)
+            .Must(sku => sku is null)
+            .WithMessage("Send either sku or clearSku, not both.")
+            .When(x => x.ClearSku == true);
+        RuleFor(x => x.CostPrice)
+            .GreaterThanOrEqualTo(0m)
+            .WithMessage("CostPrice must not be negative.")
+            .When(x => x.CostPrice.HasValue);
+        RuleFor(x => x.CostPrice)
+            .Must(costPrice => costPrice is null)
+            .WithMessage("Send either costPrice or clearCostPrice, not both.")
+            .When(x => x.ClearCostPrice == true);
+
+        RuleFor(x => x.Specifications)
+            .Must(rows => rows is null || rows.Count <= ProductSpecifications.MaxRows)
+            .WithMessage($"Specifications may contain at most {ProductSpecifications.MaxRows} rows.");
+        RuleFor(x => x.Specifications)
+            .Must(ProductSpecificationRules.HasUniqueKeys)
+            .WithMessage("Specification keys must be unique inside one product's sheet.");
+
+        // Contract §2.4: a row that is present as `null` is a validation failure, never a 500 — a
+        // RuleForEach/ChildRules chain dereferences the row and would throw before a 400 could be built.
+        // The failures carry the frozen keys `specifications[i].key` / `specifications[i].value`.
+        RuleFor(x => x.Specifications)
+            .Custom((rows, context) =>
+            {
+                if (rows is null)
+                {
+                    return;
+                }
+
+                for (var index = 0; index < rows.Count; index++)
+                {
+                    var row = rows[index];
+                    if (row is null)
+                    {
+                        context.AddFailure(
+                            $"specifications[{index}].key",
+                            "Every specification row needs a key and a value.");
+                        continue;
+                    }
+
+                    var key = row.Key;
+                    if (string.IsNullOrWhiteSpace(key))
+                    {
+                        context.AddFailure(
+                            $"specifications[{index}].key",
+                            "Every specification row needs a key.");
+                    }
+                    else if (key.Trim().Length > ProductSpecifications.MaxKeyLength)
+                    {
+                        context.AddFailure(
+                            $"specifications[{index}].key",
+                            $"Specification keys must be at most {ProductSpecifications.MaxKeyLength} characters after trimming.");
+                    }
+
+                    var value = row.Value;
+                    if (string.IsNullOrWhiteSpace(value))
+                    {
+                        context.AddFailure(
+                            $"specifications[{index}].value",
+                            "Every specification row needs a value.");
+                    }
+                    else if (value.Trim().Length > ProductSpecifications.MaxValueLength)
+                    {
+                        context.AddFailure(
+                            $"specifications[{index}].value",
+                            $"Specification values must be at most {ProductSpecifications.MaxValueLength} characters after trimming.");
+                    }
+                }
+            });
     }
 }
+
 
 /// <summary>Validates <c>POST /merchant/products/{id}/stock-adjust</c>.</summary>
 public sealed class StockAdjustRequestValidator : AbstractValidator<StockAdjustRequest>
@@ -511,5 +676,34 @@ public sealed class UpdateSettingsRequestValidator : AbstractValidator<UpdateSet
         {
             return false;
         }
+    }
+}
+
+/// <summary>
+/// Rules shared by <see cref="CreateProductRequestValidator"/> and
+/// <see cref="UpdateProductRequestValidator"/> that FluentValidation cannot express as a single
+/// collection rule on one member.
+/// </summary>
+internal static class ProductSpecificationRules
+{
+    /// <summary>
+    /// True when no two rows name the same specification after trimming, compared
+    /// case-insensitively (contract §2.4). A <c>null</c> sheet is valid — "absent" is not a duplicate.
+    /// </summary>
+    internal static bool HasUniqueKeys(IReadOnlyList<ProductSpecificationDto>? specifications)
+    {
+        if (specifications is null)
+        {
+            return true;
+        }
+
+        // A `null` row is reported by the row-level rule; it must not be dereferenced here (that would
+        // turn the 400 into a 500) and it must not count towards uniqueness either.
+        var keys = specifications
+            .Where(row => row is not null)
+            .Select(row => row.Key?.Trim() ?? string.Empty)
+            .ToList();
+
+        return keys.Distinct(StringComparer.OrdinalIgnoreCase).Count() == keys.Count;
     }
 }

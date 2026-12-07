@@ -48,6 +48,13 @@ public static class ProductImageEndpoints
             .Produces<ProductImageDto>(StatusCodes.Status200OK)
             .ProducesProblem(StatusCodes.Status404NotFound);
 
+        // Same handler, PATCH spelling. Kept alongside POST so existing clients keep working.
+        group.MapPatch("/{imageId:guid}/primary", SetPrimaryAsync)
+            .WithName("Merchant_ProductImages_SetPrimaryPatch")
+            .WithSummary("Alias of POST .../primary — make this image the product's only primary image.")
+            .Produces<ProductImageDto>(StatusCodes.Status200OK)
+            .ProducesProblem(StatusCodes.Status404NotFound);
+
         return app;
     }
 

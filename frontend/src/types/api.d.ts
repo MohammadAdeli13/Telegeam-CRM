@@ -372,7 +372,8 @@ export interface paths {
         delete?: never;
         options?: never;
         head?: never;
-        patch?: never;
+        /** Alias of POST .../primary — make this image the product's only primary image. */
+        patch: operations["Merchant_ProductImages_SetPrimaryPatch"];
         trace?: never;
     };
     "/api/v1/merchant/customers": {
@@ -942,6 +943,8 @@ export interface components {
             createdAt: string;
             /** Format: date-time */
             updatedAt: string;
+            /** Format: uuid */
+            parentCategoryId: null | string;
         };
         /** @description Request body of `POST /merchant/categories`. */
         CreateCategoryRequest: {
@@ -951,6 +954,8 @@ export interface components {
             /** Format: int32 */
             sortOrder: null | number | string;
             isActive: null | boolean;
+            /** Format: uuid */
+            parentCategoryId?: null | string;
         };
         /** @description Request body of `POST /storefront/{shopSlug}/addresses`. */
         CreateCustomerAddressRequest: {
@@ -995,6 +1000,10 @@ export interface components {
             /** Format: int32 */
             stock: number | string;
             isActive: null | boolean;
+            sku?: null | string;
+            /** Format: double */
+            costPrice?: null | number | string;
+            specifications?: null | components["schemas"]["ProductSpecificationDto"][];
         };
         /** @description Request body of `POST /merchant/shipping-methods`. */
         CreateShippingMethodRequest: {
@@ -1214,6 +1223,8 @@ export interface components {
             defaultProductImageUrl: null | string;
             requireOrderApproval: boolean;
             showStockCount: boolean;
+            /** Format: int32 */
+            lowStockThreshold: number | string;
             /** Format: int32 */
             paymentExpiryMinutes: number | string;
             enableCardToCard: boolean;
@@ -1476,6 +1487,10 @@ export interface components {
             updatedAt: string;
             shortId: string;
             miniAppProductUrl: null | string;
+            sku: null | string;
+            /** Format: double */
+            costPrice: null | number | string;
+            specifications: components["schemas"]["ProductSpecificationDto"][];
         };
         /** @description A product image as returned by the merchant back-office. */
         ProductImageDto: {
@@ -1489,6 +1504,11 @@ export interface components {
             /** Format: int32 */
             sortOrder: number | string;
             isPrimary: boolean;
+        };
+        /** @description One row of a product's specification sheet, in the merchant's order. */
+        ProductSpecificationDto: {
+            key: string;
+            value: string;
         };
         /** @description A delivery method configured by the merchant. */
         ShippingMethodDto: {
@@ -1540,6 +1560,8 @@ export interface components {
             slug: string;
             /** Format: int32 */
             sortOrder: number | string;
+            /** Format: uuid */
+            parentCategoryId: null | string;
         };
         /** @description One merchant-authored public label/value pair shown on the storefront «About &amp; Support» page. */
         StorefrontCustomFieldDto: {
@@ -1564,6 +1586,8 @@ export interface components {
             images: components["schemas"]["StorefrontProductImageDto"][];
             shortId: string;
             miniAppProductUrl: null | string;
+            categoryPath: components["schemas"]["StorefrontCategoryDto"][];
+            specifications: components["schemas"]["ProductSpecificationDto"][];
         };
         /** @description Public image reference for a storefront product. */
         StorefrontProductImageDto: {
@@ -1620,6 +1644,8 @@ export interface components {
             defaultProductImageUrl: null | string;
             requireOrderApproval: boolean;
             showStockCount: boolean;
+            /** Format: int32 */
+            lowStockThreshold: number | string;
             enableCardToCard: boolean;
             enablePayOnDelivery: boolean;
             cardNumber: null | string;
@@ -1730,6 +1756,9 @@ export interface components {
             /** Format: int32 */
             sortOrder: null | number | string;
             isActive: null | boolean;
+            /** Format: uuid */
+            parentCategoryId?: null | string;
+            clearParentCategory?: null | boolean;
         };
         /** @description Request body of `PATCH /storefront/{shopSlug}/addresses/{id}`. */
         UpdateCustomerAddressRequest: {
@@ -1765,6 +1794,8 @@ export interface components {
             cardNumber?: null | string;
             cardHolderName?: null | string;
             bankName?: null | string;
+            /** Format: int32 */
+            lowStockThreshold?: null | number | string;
         };
         /** @description Request body of `PATCH /merchant/orders/{id}/status`. */
         UpdateOrderStatusRequest: {
@@ -1794,6 +1825,12 @@ export interface components {
             compareAtPrice?: null | number | string;
             clearCompareAtPrice?: null | boolean;
             isActive?: null | boolean;
+            sku?: null | string;
+            /** Format: double */
+            costPrice?: null | number | string;
+            specifications?: null | components["schemas"]["ProductSpecificationDto"][];
+            clearSku?: null | boolean;
+            clearCostPrice?: null | boolean;
         };
         /** @description Request body of `PUT /merchant/settings` — replaces the whole set. */
         UpdateSettingsRequest: {
@@ -3085,6 +3122,38 @@ export interface operations {
         };
     };
     Merchant_ProductImages_SetPrimary: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                productId: string;
+                imageId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProductImageDto"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    Merchant_ProductImages_SetPrimaryPatch: {
         parameters: {
             query?: never;
             header?: never;

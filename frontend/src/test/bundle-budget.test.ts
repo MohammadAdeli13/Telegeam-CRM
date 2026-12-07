@@ -31,33 +31,42 @@ describe('DESIGN_SPEC §7 bundle budget constants', () => {
     expect(constant('ENTRY_MAX')).toBe(128000);
   });
 
-  it('pins the total-JS ceiling to 300 kB', () => {
+  it('pins the total-JS ceiling to 312.5 kB', () => {
     // Wave 7 raised 285 kB → 300 kB (291,840 → 307,200 B) with the owner's explicit
     // approval, because the lazy-chunk sum was exhausted (768 B) while entry had
-    // 15 kB free. The raise is its own reviewed diff: ADR-0006 +
-    // docs/requests/wave7-merchant-panel-support.md. ENTRY_MAX and CSS_MAX did not move.
-    expect(constant('TOTAL_JS_MAX')).toBe(300 * KIB);
-    expect(constant('TOTAL_JS_MAX')).toBe(307200);
+    // 15 kB free. v0.3.0-a1 raised 300 kB → 312.5 kB (307,200 → 320,000 B) for the four
+    // catalog surfaces, which had 2,631 B of room at the tip (ADR-0007).
+    // Both raises are their own reviewed diff: ADR-0006 / ADR-0007 +
+    // docs/requests/{wave7-merchant-panel-support,v0.3.0-a1-structured-catalog}.md.
+    // ENTRY_MAX and CSS_MAX did not move in Wave 7; CSS moved in v0.3.0-a1.
+    expect(constant('TOTAL_JS_MAX')).toBe(312.5 * KIB);
+    expect(constant('TOTAL_JS_MAX')).toBe(320000);
   });
 
-  it('holds CSS at the Wave 9 ceiling of 8.75 kB', () => {
+  it('holds CSS at the v0.3.0-a1 ceiling of 9.5 kB', () => {
     // §7: the 9.5 kB ceiling existed only because the legacy v0.2.5 stylesheet still
     // shipped; Chunk 5 (C5-10) dropped it to 8.5 kB (8,704 B). Wave 9 raised it by
     // the minimum amount (8,704 → 8,960 B, +256 B) because the shared filter
     // toolbar, the `--popover` sort menu and the discount markup measured 48 B over
-    // the old ceiling. The owner's cap for this wave was 9,472 B; entry and total
-    // JS ceilings did not move.
-    expect(Math.round(8.75 * KIB)).toBe(8960);
-    expect(constant('CSS_MAX')).toBe(8.75 * KIB);
-    expect(constant('CSS_MAX')).toBe(8960);
+    // the old ceiling. v0.3.0-a1 raised it again to the round 9.5 kB
+    // (8,960 → 9,728 B) for the nested-category tree, the spec sheet, the
+    // primary-image affordance and the low-stock badge; entry and total JS ceilings
+    // moved in the same change (total only).
+    expect(Math.round(9.5 * KIB)).toBe(9728);
+    expect(constant('CSS_MAX')).toBe(9.5 * KIB);
+    expect(constant('CSS_MAX')).toBe(9728);
+    // ADR-0007 §5 records the Wave 9 history; both strings must survive in the script
+    // comment, so neither raise can be silently rewritten.
+    expect(SOURCE).toContain('ADR-0007');
     expect(SOURCE).toContain('Wave 9');
   });
 
-  it('keeps the two JS ceilings untouched by the CSS flip', () => {
-    // The flip is CSS-only: a bigger entry/total ceiling would hide a JS regression.
-    // 291,840 → 307,200 happened later, in Wave 7, and is pinned by the test above.
+  it('keeps the entry ceiling untouched by the CSS flip', () => {
+    // The flip is CSS-only: a bigger entry ceiling would hide a JS regression.
+    // 291,840 → 307,200 happened later, in Wave 7; 307,200 → 320,000 in v0.3.0-a1.
+    // Both are pinned by the test above; entry has never moved.
     expect(constant('ENTRY_MAX')).toBe(128000);
-    expect(constant('TOTAL_JS_MAX')).toBe(307200);
+    expect(constant('TOTAL_JS_MAX')).toBe(320000);
   });
 
   it('is wired to the `bundle:check` package script', () => {

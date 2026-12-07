@@ -50,7 +50,12 @@
     "unsupported_media_type": "فرمت تصویر پشتیبانی نمی‌شود. از JPG، PNG یا WebP استفاده کنید.",
     "delivery_address_required": "این روش ارسال به نشانی تحویل نیاز دارد؛ یک نشانی انتخاب کنید.",
     "invalid_compare_at_price": "قیمت قبل از تخفیف باید بیشتر از قیمت فعلی باشد.",
-    "invalid_price_range": "بازهٔ قیمت معتبر نیست؛ کمترین قیمت نباید از بیشترین بیشتر باشد."
+    "invalid_price_range": "بازهٔ قیمت معتبر نیست؛ کمترین قیمت نباید از بیشترین بیشتر باشد.",
+    "sku_taken": "این کد کالا قبلاً ثبت شده است.",
+    "category_has_children": "این دسته زیردسته دارد و حذف نمی‌شود.",
+    "category_parent_invalid": "دستهٔ والد معتبر نیست.",
+    "category_cycle_detected": "این جابه‌جایی چرخه ایجاد می‌کند.",
+    "category_depth_exceeded": "حداکثر سه سطح دسته‌بندی مجاز است."
   },
   "currencies": {
     "IRT": "تومان",
@@ -224,7 +229,27 @@
       "compareAtPrice": "قیمت قبل از تخفیف",
       "compareAtPriceHint": "اختیاری؛ اگر پر شود باید از قیمت فعلی بیشتر باشد",
       "compareAtPricePercent": "{{percent}}٪ تخفیف",
-      "validationCompareAtPrice": "قیمت قبل از تخفیف باید بیشتر از قیمت فعلی باشد."
+      "validationCompareAtPrice": "قیمت قبل از تخفیف باید بیشتر از قیمت فعلی باشد.",
+      "parentCategoryLabel": "دستهٔ والد",
+      "parentCategoryNone": "بدون والد (سطح اول)",
+      "categoryTreeTruncated": "فقط ۱۰۰ دستهٔ نخست نمایش داده می‌شود.",
+      "deleteCategoryHasChildren": "این دسته زیردسته دارد؛ اول زیردسته‌ها را جابه‌جا یا حذف کنید.",
+      "skuLabel": "کد کالا",
+      "skuHint": "اختیاری؛ برای هر محصول یکتاست.",
+      "skuPlaceholder": "مثلاً NOOR-1042",
+      "skuTaken": "این کد کالا قبلاً برای محصول دیگری ثبت شده است.",
+      "costPriceLabel": "قیمت خرید",
+      "costPriceHint": "فقط برای شما؛ در ویترین نمایش داده نمی‌شود.",
+      "specificationsLabel": "مشخصات فنی",
+      "specificationsHint": "کلید و مقدار؛ حداکثر ۳۰ ردیف.",
+      "addSpecification": "افزودن ردیف",
+      "removeSpecification": "حذف ردیف",
+      "specKeyLabel": "کلید",
+      "specValueLabel": "مقدار",
+      "specRowLimit": "حداکثر ۳۰ ردیف مجاز است.",
+      "specValidationEmpty": "کلید و مقدار نباید خالی باشند.",
+      "specValidationDuplicate": "کلید تکراری مجاز نیست.",
+      "specValidationLength": "کلید حداکثر ۶۴ و مقدار حداکثر ۵۱۲ نویسه است."
     },
     "customers": {
       "title": "مشتریان و برچسب‌ها",
@@ -377,7 +402,10 @@
       "validationSupportUsername": "آیدی تلگرام معتبر وارد کنید (مثلاً @my_support).",
       "validationSupportEmail": "ایمیل معتبر وارد کنید.",
       "validationSupportPhone": "شماره تماس معتبر وارد کنید.",
-      "validationSupportWebsite": "آدرس وب‌سایت باید با https:// شروع شود."
+      "validationSupportWebsite": "آدرس وب‌سایت باید با https:// شروع شود.",
+      "lowStockThreshold": "آستانه هشدار موجودی محدود",
+      "lowStockThresholdHint": "وقتی موجودی به این عدد یا کمتر رسید نشان هشدار نشان داده می‌شود؛ ۰ آن را خاموش می‌کند.",
+      "lowStockThresholdInvalid": "عددی بین ۰ تا ۹۹۹ وارد کنید."
     },
     "currencyWizard": {
       "title": "تغییر واحد پول فروشگاه",
@@ -608,7 +636,9 @@
     "aboutWorkingHoursLabel": "ساعات پاسخگویی",
     "aboutAddressLabel": "آدرس فروشگاه",
     "discountBadge": "{{percent}}٪ تخفیف",
-    "previousPrice": "قیمت قبل از تخفیف"
+    "previousPrice": "قیمت قبل از تخفیف",
+    "breadcrumbLabel": "مسیر دسته‌بندی",
+    "specificationsTitle": "مشخصات فنی"
   },
   "common": {
     "save": "ذخیره",

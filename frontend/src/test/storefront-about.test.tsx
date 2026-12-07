@@ -33,6 +33,7 @@ const baseShop: StorefrontShop = {
   defaultProductImageUrl: null,
   requireOrderApproval: false,
   showStockCount: false,
+  lowStockThreshold: 5,
   enableCardToCard: true,
   enablePayOnDelivery: true,
   cardNumber: null,

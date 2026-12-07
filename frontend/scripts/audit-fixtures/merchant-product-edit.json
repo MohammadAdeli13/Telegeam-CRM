@@ -60,7 +60,8 @@
         "bankName": "بانک ملی ایران",
         "createdAt": "2026-11-01T00:00:00Z",
         "updatedAt": "2026-11-01T00:00:00Z",
-        "miniAppUrl": null
+        "miniAppUrl": null,
+        "lowStockThreshold": 3
       }
     },
     {
@@ -112,7 +113,8 @@
             "sortOrder": 0,
             "isActive": true,
             "createdAt": "2026-11-01T00:00:00.000Z",
-            "updatedAt": "2026-11-20T00:00:00.000Z"
+            "updatedAt": "2026-11-20T00:00:00.000Z",
+            "parentCategoryId": null
           },
           {
             "id": "66666666-6666-4666-8666-666666666602",
@@ -163,13 +165,29 @@
             "nameEn": "Handmade ceramic mug",
             "description": "لعاب آبی، قالب دست‌ساز، حجم ۲۵۰ میلی‌لیتر.",
             "price": 245000,
-            "stock": 12,
+            "stock": 3,
             "isActive": true,
             "primaryImageUrl": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a8XQAAAAASUVORK5CYII=",
             "createdAt": "2026-11-02T09:00:00.000Z",
             "updatedAt": "2026-11-28T09:00:00.000Z",
             "shortId": "AbCdEfGhIjKlMnOpQrStUv",
-            "miniAppProductUrl": "https://t.me/audit_bot/noor-gallery?startapp=p-AbCdEfGhIjKlMnOpQrStUv"
+            "miniAppProductUrl": "https://t.me/audit_bot/noor-gallery?startapp=p-AbCdEfGhIjKlMnOpQrStUv",
+            "sku": "NOOR-1042",
+            "costPrice": 120000,
+            "specifications": [
+              {
+                "key": "جنس",
+                "value": "سرامیک"
+              },
+              {
+                "key": "حجم",
+                "value": "۲۵۰ میلی‌لیتر"
+              },
+              {
+                "key": "رنگ",
+                "value": "آبی"
+              }
+            ]
           }
         ],
         "total": 1,
@@ -189,8 +207,8 @@
     }
   ],
   "expect": {
-    "selector": "#product-name:required:valid",
-    "min": 1,
+    "selector": "#prod-sku, #prod-cost-price, [id^=\"spec-key-\"]",
+    "min": 5,
     "url": null,
     "forbid": [
       "[role=alert]",

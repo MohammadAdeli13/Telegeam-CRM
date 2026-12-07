@@ -42,6 +42,9 @@ namespace TelegramCrm.Infrastructure.Persistence.Migrations
                         .HasMaxLength(120)
                         .HasColumnType("character varying(120)");
 
+                    b.Property<Guid?>("ParentCategoryId")
+                        .HasColumnType("uuid");
+
                     b.Property<string>("Slug")
                         .IsRequired()
                         .HasMaxLength(40)
@@ -60,7 +63,11 @@ namespace TelegramCrm.Infrastructure.Persistence.Migrations
 
                     b.HasKey("Id");
 
+                    b.HasIndex("ParentCategoryId");
+
                     b.HasIndex("TenantId");
+
+                    b.HasIndex("TenantId", "ParentCategoryId");
 
                     b.HasIndex("TenantId", "Slug")
                         .IsUnique();
@@ -542,6 +549,10 @@ namespace TelegramCrm.Infrastructure.Persistence.Migrations
                         .HasPrecision(18, 2)
                         .HasColumnType("numeric(18,2)");
 
+                    b.Property<decimal?>("CostPrice")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)");
+
                     b.Property<DateTimeOffset>("CreatedAt")
                         .HasColumnType("timestamp with time zone");
 
@@ -571,6 +582,16 @@ namespace TelegramCrm.Infrastructure.Persistence.Migrations
                         .HasColumnType("xid")
                         .HasColumnName("xmin");
 
+                    b.Property<string>("Sku")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<string>("SpecificationsJson")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("jsonb")
+                        .HasDefaultValue("[]");
+
                     b.Property<int>("Stock")
                         .HasColumnType("integer");
 
@@ -588,9 +609,16 @@ namespace TelegramCrm.Infrastructure.Persistence.Migrations
 
                     b.HasIndex("TenantId", "IsActive");
 
+                    b.HasIndex("TenantId", "Sku")
+                        .IsUnique()
+                        .HasDatabaseName("UX_Products_Sku")
+                        .HasFilter("\"Sku\" IS NOT NULL");
+
                     b.ToTable("Products", null, t =>
                         {
                             t.HasCheckConstraint("CK_Products_CompareAtPrice", "\"CompareAtPrice\" IS NULL OR \"CompareAtPrice\" > \"Price\"");
+
+                            t.HasCheckConstraint("CK_Products_CostPrice", "\"CostPrice\" IS NULL OR \"CostPrice\" >= 0");
 
                             t.HasCheckConstraint("CK_Products_Price", "\"Price\" >= 0");
 
@@ -828,6 +856,11 @@ namespace TelegramCrm.Infrastructure.Persistence.Migrations
                         .HasMaxLength(512)
                         .HasColumnType("character varying(512)");
 
+                    b.Property<int>("LowStockThreshold")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(5);
+
                     b.Property<string>("Name")
                         .IsRequired()
                         .HasMaxLength(120)
@@ -868,6 +901,8 @@ namespace TelegramCrm.Infrastructure.Persistence.Migrations
 
                     b.ToTable("Tenants", null, t =>
                         {
+                            t.HasCheckConstraint("CK_Tenants_LowStockThreshold", "\"LowStockThreshold\" >= 0 AND \"LowStockThreshold\" <= 999");
+
                             t.HasCheckConstraint("CK_Tenants_PaymentExpiryMinutes", "\"PaymentExpiryMinutes\" >= 5 AND \"PaymentExpiryMinutes\" <= 10080");
 
                             t.HasCheckConstraint("CK_Tenants_Slug", "\"Slug\" ~ '^[a-z0-9-]{3,40}$'");
@@ -944,6 +979,16 @@ namespace TelegramCrm.Infrastructure.Persistence.Migrations
                         .IsUnique();
 
                     b.ToTable("Users", (string)null);
+                });
+
+            modelBuilder.Entity("TelegramCrm.Domain.Entities.Category", b =>
+                {
+                    b.HasOne("TelegramCrm.Domain.Entities.Category", "ParentCategory")
+                        .WithMany("Children")
+                        .HasForeignKey("ParentCategoryId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.Navigation("ParentCategory");
                 });
 
             modelBuilder.Entity("TelegramCrm.Domain.Entities.CustomerAddress", b =>
@@ -1052,6 +1097,8 @@ namespace TelegramCrm.Infrastructure.Persistence.Migrations
 
             modelBuilder.Entity("TelegramCrm.Domain.Entities.Category", b =>
                 {
+                    b.Navigation("Children");
+
                     b.Navigation("Products");
                 });
 

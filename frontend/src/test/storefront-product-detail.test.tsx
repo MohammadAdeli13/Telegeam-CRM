@@ -58,6 +58,7 @@ const shop = {
   bankName: null,
   paymentExpiryMinutes: 60,
   showStockCount: false,
+  lowStockThreshold: 5,
   miniAppUrl: null,
 };
 
@@ -82,13 +83,11 @@ const product = {
   images: images.slice(0, 2),
   shortId: 'short1',
   miniAppProductUrl: null,
+  categoryPath: [],
+  specifications: [],
 };
 
 const getMock = vi.mocked(apiClient.GET);
-
-function LayoutStub() {
-  return <Outlet context={shop} />;
-}
 
 /**
  * jsdom ships no `PointerEvent` constructor, so `fireEvent.pointerDown` would drop the
@@ -107,13 +106,21 @@ function swipe(element: Element, from: { x: number; y: number }, to: { x: number
   );
 }
 
-function renderProductDetail(path = `/s/demo-shop/products/${product.id}`) {
+function renderProductDetail(
+  path = `/s/demo-shop/products/${product.id}`,
+  shopOverrides: Partial<typeof shop> = {},
+) {
+  const payload = { ...shop, ...shopOverrides };
+  function Layout() {
+    return <Outlet context={payload} />;
+  }
+
   return render(
     <AppProviders telegram={browserTelegramEnv}>
       <MemoryRouter initialEntries={[path]}>
         <StorefrontCartProvider shopSlug="demo-shop">
           <Routes>
-            <Route path="/s/:shopSlug" element={<LayoutStub />}>
+            <Route path="/s/:shopSlug" element={<Layout />}>
               <Route path="products/:productId" element={<StorefrontProductDetailPage />} />
             </Route>
           </Routes>
@@ -484,5 +491,175 @@ describe('StorefrontProductDetailPage (v0.2.5 Wave 2B)', () => {
     const cta = await screen.findByRole('button', { name: 'ناموجود' });
     expect(cta).toBeDisabled();
     expect(screen.queryByRole('button', { name: 'افزودن به سبد' })).toBeNull();
+  });
+});
+
+describe('StorefrontProductDetailPage breadcrumb (v0.3.0-a1 item 1)', () => {
+  const categoryPath = [
+    {
+      id: 'cat-clothing',
+      name: 'پوشاک',
+      nameEn: 'Clothing',
+      slug: 'clothing',
+      sortOrder: 0,
+      parentCategoryId: null,
+    },
+    {
+      id: 'cat-shoes',
+      name: 'کفش',
+      nameEn: 'Shoes',
+      slug: 'shoes',
+      sortOrder: 0,
+      parentCategoryId: 'cat-clothing',
+    },
+    {
+      id: 'cat-sneakers',
+      name: 'کتانی',
+      nameEn: 'Sneakers',
+      slug: 'sneakers',
+      sortOrder: 10,
+      parentCategoryId: 'cat-shoes',
+    },
+  ];
+
+  function mockProductWith(patch: Record<string, unknown>) {
+    getMock.mockImplementation(
+      async () =>
+        ({
+          data: { ...product, ...patch },
+          response: new Response(),
+        }) as never,
+    );
+  }
+
+  beforeEach(() => {
+    setAppLanguage('fa', { explicit: false });
+    getMock.mockReset();
+  });
+
+  it('renders categoryPath root-first, root → leaf, above the title', async () => {
+    mockProductWith({ categoryPath });
+    renderProductDetail();
+
+    const heading = await screen.findByRole('heading', { level: 1, name: 'قهوه اسپرسو' });
+    const nav = screen.getByRole('navigation', { name: 'مسیر دسته‌بندی' });
+
+    // Above the title in reading order.
+    expect(nav.compareDocumentPosition(heading) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+
+    const items = within(nav).getAllByRole('listitem');
+    expect(items).toHaveLength(3);
+    expect(items.map((item) => item.textContent?.replace(/\s|\//g, ''))).toEqual([
+      'پوشاک',
+      'کفش',
+      'کتانی',
+    ]);
+
+    // Ancestors are plain text, the leaf is emphasised; no anchor is invented.
+    expect(within(nav).queryAllByRole('link')).toHaveLength(0);
+    expect(nav.querySelectorAll('a')).toHaveLength(0);
+    const ancestor = within(items[0] as HTMLElement).getByText('پوشاک');
+    expect(ancestor).toHaveClass('text-caption');
+    expect(ancestor).toHaveClass('text-muted-foreground');
+    const leaf = within(items[2] as HTMLElement).getByText('کتانی');
+    expect(leaf).toHaveClass('text-label');
+    expect(leaf).toHaveClass('text-foreground');
+    expect(leaf).not.toHaveClass('text-caption');
+  });
+
+  it('truncates long category names instead of wrapping the crumbs into the price', async () => {
+    const longName = 'پوشاک مردانه و زنانه با نام بسیار طولانی که باید کوتاه شود';
+    mockProductWith({
+      categoryPath: [{ ...categoryPath[0], name: longName }],
+    });
+    renderProductDetail();
+
+    await screen.findByRole('heading', { level: 1, name: 'قهوه اسپرسو' });
+
+    const nav = screen.getByRole('navigation', { name: 'مسیر دسته‌بندی' });
+    const crumb = within(nav).getByText(longName);
+    expect(crumb).toHaveClass('truncate');
+    // The row itself never wraps; truncation happens inside one nowrap line.
+    const row = nav.querySelector('ol') as HTMLElement;
+    expect(row.className).not.toContain('flex-wrap');
+    expect(row).toHaveClass('overflow-hidden');
+    // The full name is still the text node — no server string is truncated in data.
+    expect(crumb).toHaveTextContent(longName);
+  });
+
+  it('renders no breadcrumb at all when categoryPath is empty', async () => {
+    mockProductWith({ categoryPath: [] });
+    renderProductDetail();
+
+    await screen.findByRole('heading', { level: 1, name: 'قهوه اسپرسو' });
+
+    expect(screen.queryByRole('navigation', { name: 'مسیر دسته‌بندی' })).toBeNull();
+  });
+});
+
+describe('StorefrontProductDetailPage low-stock badge (v0.3.0-a1 item 4)', () => {
+  beforeEach(() => {
+    setAppLanguage('fa', { explicit: false });
+    getMock.mockReset();
+  });
+
+  function mockStock(stock: number) {
+    getMock.mockImplementation(
+      async () =>
+        ({
+          data: { ...product, stock },
+          response: new Response(),
+        }) as never,
+    );
+  }
+
+  it('uses the shop threshold and the digit-free copy when counts are off', async () => {
+    mockStock(3);
+    renderProductDetail(undefined, { lowStockThreshold: 3, showStockCount: false });
+
+    await screen.findByRole('heading', { level: 1, name: 'قهوه اسپرسو' });
+
+    const lowBadge = screen.getByTestId('pdp-low-stock-badge');
+    expect(lowBadge).toHaveTextContent('موجودی محدود');
+    expect(lowBadge.textContent).not.toMatch(/[0-9۰-۹]/);
+    expect(lowBadge).toHaveClass('bg-warning-soft');
+    // It sits in the availability row beside «موجود».
+    expect(within(lowBadge.parentElement as HTMLElement).getByText('موجود')).toBeInTheDocument();
+  });
+
+  it('repeats the exact count when the shop opted in', async () => {
+    mockStock(5);
+    renderProductDetail(undefined, { lowStockThreshold: 5, showStockCount: true });
+
+    await screen.findByRole('heading', { level: 1, name: 'قهوه اسپرسو' });
+
+    expect(screen.getByTestId('pdp-low-stock-badge')).toHaveTextContent('فقط ۵ عدد');
+  });
+
+  it('renders no low-stock chip above the threshold or when threshold is 0', async () => {
+    mockStock(6);
+    const aboveThreshold = renderProductDetail(undefined, {
+      lowStockThreshold: 5,
+      showStockCount: false,
+    });
+    await screen.findByRole('heading', { level: 1, name: 'قهوه اسپرسو' });
+    expect(screen.queryByTestId('pdp-low-stock-badge')).toBeNull();
+    aboveThreshold.unmount();
+
+    mockStock(1);
+    renderProductDetail(undefined, { lowStockThreshold: 0, showStockCount: false });
+    await screen.findByRole('heading', { level: 1, name: 'قهوه اسپرسو' });
+    expect(screen.queryByTestId('pdp-low-stock-badge')).toBeNull();
+  });
+
+  it('keeps the destructive out-of-stock state and adds no low-stock chip at stock 0', async () => {
+    mockStock(0);
+    renderProductDetail(undefined, { lowStockThreshold: 10, showStockCount: true });
+
+    await screen.findByRole('heading', { level: 1, name: 'قهوه اسپرسو' });
+
+    expect(screen.queryByTestId('pdp-low-stock-badge')).toBeNull();
+    expect(screen.queryByText('فقط ۰ عدد')).toBeNull();
+    expect(screen.getAllByText('ناموجود').length).toBeGreaterThan(0);
   });
 });

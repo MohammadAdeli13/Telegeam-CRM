@@ -1878,6 +1878,60 @@
             "Bearer": [ ]
           }
         ]
+      },
+      "patch": {
+        "tags": [
+          "Merchant.ProductImages"
+        ],
+        "summary": "Alias of POST .../primary — make this image the product's only primary image.",
+        "operationId": "Merchant_ProductImages_SetPrimaryPatch",
+        "parameters": [
+          {
+            "name": "productId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "imageId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProductImageDto"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "Bearer": [ ]
+          }
+        ]
       }
     },
     "/api/v1/merchant/customers": {
@@ -4314,7 +4368,8 @@
           "sortOrder",
           "isActive",
           "createdAt",
-          "updatedAt"
+          "updatedAt",
+          "parentCategoryId"
         ],
         "type": "object",
         "properties": {
@@ -4352,6 +4407,13 @@
           "updatedAt": {
             "type": "string",
             "format": "date-time"
+          },
+          "parentCategoryId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
           }
         },
         "description": "A category as returned by the merchant back-office."
@@ -4392,6 +4454,13 @@
               "null",
               "boolean"
             ]
+          },
+          "parentCategoryId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
           }
         },
         "description": "Request body of `POST /merchant/categories`."
@@ -4590,6 +4659,30 @@
               "null",
               "boolean"
             ]
+          },
+          "sku": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "costPrice": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "null",
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "specifications": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/ProductSpecificationDto"
+            }
           }
         },
         "description": "Request body of `POST /merchant/products`."
@@ -5377,6 +5470,7 @@
           "defaultProductImageUrl",
           "requireOrderApproval",
           "showStockCount",
+          "lowStockThreshold",
           "paymentExpiryMinutes",
           "enableCardToCard",
           "enablePayOnDelivery",
@@ -5425,6 +5519,14 @@
           },
           "showStockCount": {
             "type": "boolean"
+          },
+          "lowStockThreshold": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
           },
           "paymentExpiryMinutes": {
             "pattern": "^-?(?:0|[1-9]\\d*)$",
@@ -6342,7 +6444,10 @@
           "createdAt",
           "updatedAt",
           "shortId",
-          "miniAppProductUrl"
+          "miniAppProductUrl",
+          "sku",
+          "costPrice",
+          "specifications"
         ],
         "type": "object",
         "properties": {
@@ -6419,6 +6524,27 @@
               "null",
               "string"
             ]
+          },
+          "sku": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "costPrice": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "null",
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "specifications": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ProductSpecificationDto"
+            }
           }
         },
         "description": "A product as returned by the merchant back-office."
@@ -6468,6 +6594,22 @@
           }
         },
         "description": "A product image as returned by the merchant back-office."
+      },
+      "ProductSpecificationDto": {
+        "required": [
+          "key",
+          "value"
+        ],
+        "type": "object",
+        "properties": {
+          "key": {
+            "type": "string"
+          },
+          "value": {
+            "type": "string"
+          }
+        },
+        "description": "One row of a product's specification sheet, in the merchant's order."
       },
       "ShippingMethodDto": {
         "required": [
@@ -6627,7 +6769,8 @@
           "name",
           "nameEn",
           "slug",
-          "sortOrder"
+          "sortOrder",
+          "parentCategoryId"
         ],
         "type": "object",
         "properties": {
@@ -6654,6 +6797,13 @@
               "string"
             ],
             "format": "int32"
+          },
+          "parentCategoryId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
           }
         },
         "description": "Active category shown in the storefront."
@@ -6686,7 +6836,9 @@
           "stock",
           "images",
           "shortId",
-          "miniAppProductUrl"
+          "miniAppProductUrl",
+          "categoryPath",
+          "specifications"
         ],
         "type": "object",
         "properties": {
@@ -6752,6 +6904,18 @@
               "null",
               "string"
             ]
+          },
+          "categoryPath": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/StorefrontCategoryDto"
+            }
+          },
+          "specifications": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ProductSpecificationDto"
+            }
           }
         },
         "description": "Full product detail returned by `GET /storefront/{shopSlug}/products/{id}`."
@@ -6939,6 +7103,7 @@
           "defaultProductImageUrl",
           "requireOrderApproval",
           "showStockCount",
+          "lowStockThreshold",
           "enableCardToCard",
           "enablePayOnDelivery",
           "cardNumber",
@@ -6999,6 +7164,14 @@
           },
           "showStockCount": {
             "type": "boolean"
+          },
+          "lowStockThreshold": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
           },
           "enableCardToCard": {
             "type": "boolean"
@@ -7464,6 +7637,19 @@
               "null",
               "boolean"
             ]
+          },
+          "parentCategoryId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "clearParentCategory": {
+            "type": [
+              "null",
+              "boolean"
+            ]
           }
         },
         "description": "Request body of `PATCH /merchant/categories/{id}` — every field optional."
@@ -7640,6 +7826,15 @@
               "null",
               "string"
             ]
+          },
+          "lowStockThreshold": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int32"
           }
         },
         "description": "Request body of `PATCH /merchant/shop` — every field optional."
@@ -7768,6 +7963,42 @@
             ]
           },
           "isActive": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          },
+          "sku": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "costPrice": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "null",
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "specifications": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/ProductSpecificationDto"
+            }
+          },
+          "clearSku": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          },
+          "clearCostPrice": {
             "type": [
               "null",
               "boolean"

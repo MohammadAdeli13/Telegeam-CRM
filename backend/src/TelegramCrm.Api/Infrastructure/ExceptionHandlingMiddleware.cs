@@ -136,6 +136,8 @@ public sealed partial class ExceptionHandlingMiddleware
         "slug_taken" or "invalid_status_transition" or "concurrency_conflict" or "insufficient_stock"
             or "category_in_use" or "product_in_use" or "customer_exists" or "tag_exists"
             or "payment_not_reviewable" or "receipt_upload_not_allowed" or "shop_limit_reached"
+            or "category_parent_invalid" or "category_cycle_detected" or "category_depth_exceeded"
+            or "category_has_children" or "sku_taken"
             => StatusCodes.Status409Conflict,
 
         "unsupported_media_type" => StatusCodes.Status415UnsupportedMediaType,

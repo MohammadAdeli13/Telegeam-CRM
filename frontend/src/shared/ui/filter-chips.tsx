@@ -1,3 +1,4 @@
+import { Fragment } from 'react';
 import { useTranslation } from 'react-i18next';
 import { cn } from '@/shared/lib/cn';
 import { formatNumber } from '@/shared/lib/format';
@@ -23,6 +24,12 @@ export interface FilterChipOption<T extends string> {
   label: string;
   count?: number;
   disabled?: boolean;
+  /**
+   * Tree depth for hierarchical chip rows (0 = root). Each level nests one
+   * `ms-2` wrapper — an already-emitted spacing utility — so a child renders one
+   * step in from its parent with no new CSS and no second scroller.
+   */
+  indent?: number;
 }
 
 export interface FilterChipsProps<T extends string> {
@@ -104,7 +111,7 @@ export function FilterChips<T extends string>({
 
         {options.map((option) => {
           const active = selected.includes(option.value);
-          return (
+          const chip = (
             <button
               key={option.value}
               type="button"
@@ -124,6 +131,18 @@ export function FilterChips<T extends string>({
               ) : null}
             </button>
           );
+
+          // Every level wraps the chip in one `ms-2` box: the emitted utility
+          // accumulates, so depth 2 sits two steps in without a new class.
+          const indent = Math.min(Math.max(option.indent ?? 0, 0), 2);
+          if (indent === 0) {
+            return chip;
+          }
+          let node = chip;
+          for (let step = 0; step < indent; step += 1) {
+            node = <span className="flex min-w-0 shrink-0 ms-2">{node}</span>;
+          }
+          return <Fragment key={option.value}>{node}</Fragment>;
         })}
       </div>
     </div>

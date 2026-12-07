@@ -21,5 +21,7 @@ internal static class Validation
     }
 
     public static ValidationProblem ToProblem(ValidationResult result) =>
-        TypedResults.ValidationProblem(result.ToDictionary());
+        TypedResults.ValidationProblem(
+            result.ToDictionary(),
+            extensions: new Dictionary<string, object?> { ["code"] = "validation_failed" });
 }
