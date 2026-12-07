@@ -1,4 +1,4 @@
-import { act, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -382,6 +382,41 @@ describe('merchant settings sections (W7-2)', () => {
     await waitFor(() => expect(details.open).toBe(true));
     expect(await screen.findByText('Upload failed. Please try again.')).toBeVisible();
     expect(uploadLogoMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('resets the logo picker on open, never while the upload reads the File', async () => {
+    uploadLogoMock.mockResolvedValue({ data: shopProfile });
+    const user = userEvent.setup();
+    renderSettings();
+
+    const summary = await screen.findByTestId('settings-section-branding');
+    const details = summary.closest('details') as HTMLDetailsElement;
+    if (!details.open) {
+      await user.click(summary);
+    }
+
+    const input = screen.getByLabelText('Upload logo') as HTMLInputElement;
+    const writes: string[] = [];
+    let value = '';
+    Object.defineProperty(input, 'value', {
+      configurable: true,
+      get: () => value,
+      set: (next: string) => {
+        writes.push(next);
+        value = next;
+      },
+    });
+
+    fireEvent.change(input, {
+      target: { files: [new File(['logo'], 'logo.png', { type: 'image/png' })] },
+    });
+
+    // Android WebView: a reset here invalidated the picker URI the handler reads.
+    expect(writes).toEqual([]);
+    await waitFor(() => expect(uploadLogoMock).toHaveBeenCalledTimes(1));
+
+    fireEvent.click(input);
+    expect(writes).toEqual(['']);
   });
 });
 

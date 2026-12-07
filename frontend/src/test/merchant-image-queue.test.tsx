@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -348,5 +348,34 @@ describe('merchant image upload queue', () => {
     // Successes left the queue; the failed file stayed with its badge.
     await waitFor(() => expect(queuedNames()).toEqual(['mug-2.png']));
     expect(screen.getByText('Failed')).toBeInTheDocument();
+  });
+
+  it('resets the picker value on open, never while the change handler reads the Files', async () => {
+    const { input } = await openImagesPanel();
+
+    // Spy on the DOM value setter so the assertion is about *when* it is cleared.
+    const writes: string[] = [];
+    let value = '';
+    Object.defineProperty(input, 'value', {
+      configurable: true,
+      get: () => value,
+      set: (next: string) => {
+        writes.push(next);
+        value = next;
+      },
+    });
+
+    fireEvent.change(input, { target: { files: [imageFile('mug-front.png')] } });
+
+    // The Android WebView defect: clearing here invalidated the content:// URI
+    // before `handleFiles` created the preview and the upload could read it.
+    expect(writes).toEqual([]);
+    expect(queuedNames()).toEqual(['mug-front.png']);
+
+    fireEvent.click(input);
+
+    // Re-selecting the same file still triggers `change`, because the reset
+    // happens when the picker opens instead.
+    expect(writes).toEqual(['']);
   });
 });

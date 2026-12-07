@@ -28,6 +28,7 @@ import {
 import { useAuth } from '@/features/auth/auth-context';
 import { apiClient, problemMessage } from '@/shared/api/client';
 import { uploadOrderReceipt } from '@/shared/api/uploads';
+import { isSupportedImageFile } from '@/shared/lib/image-file';
 import { cn } from '@/shared/lib/cn';
 import {
   formatCardNumberDisplay,
@@ -55,7 +56,6 @@ import type { components } from '@/types/api';
 
 type StorefrontShop = components['schemas']['StorefrontShopDto'];
 
-const ALLOWED_RECEIPT_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp', 'image/gif']);
 const MAX_RECEIPT_BYTES = 5 * 1024 * 1024;
 
 /**
@@ -336,7 +336,7 @@ export function StorefrontOrderDetailPage() {
       setReceiptFile(null);
       return;
     }
-    if (!ALLOWED_RECEIPT_TYPES.has(file.type)) {
+    if (!isSupportedImageFile(file)) {
       setReceiptError(t('merchant.catalog.invalidFileType'));
       setReceiptFile(null);
       return;
@@ -666,6 +666,11 @@ export function StorefrontOrderDetailPage() {
               <input
                 type="file"
                 accept="image/jpeg,image/png,image/webp,image/gif"
+                onClick={(event) => {
+                  // Reset on open, never in `onChange` (an invalidated content://
+                  // URI is what surfaces as a generic network error on Android).
+                  event.currentTarget.value = '';
+                }}
                 onChange={(e) => handleReceiptFileChange(e.target.files?.[0] ?? null)}
                 className="block w-full cursor-pointer text-xs text-muted-foreground file:me-3 file:min-h-11 file:cursor-pointer file:rounded-control file:border-0 file:bg-muted file:px-3 file:text-xs file:font-medium file:text-foreground"
               />

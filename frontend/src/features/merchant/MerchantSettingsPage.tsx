@@ -20,6 +20,7 @@ import { buildOpenInTelegramUrl } from '@/app/tma-entry';
 import { useAuth } from '@/features/auth/auth-context';
 import { apiClient, problemMessage } from '@/shared/api/client';
 import { uploadDefaultProductImage, uploadShopLogo } from '@/shared/api/uploads';
+import { isSupportedImageFile } from '@/shared/lib/image-file';
 import {
   formatMoney,
   formatNumber,
@@ -141,8 +142,7 @@ const EMPTY_CONTACT: ContactDraft = {
   address: '',
 };
 
-const ALLOWED_IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/webp', 'image/gif'];
-const IMAGE_ACCEPT = ALLOWED_IMAGE_TYPES.join(',');
+const IMAGE_ACCEPT = 'image/jpeg,image/png,image/webp,image/gif';
 const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
 
 /**
@@ -683,9 +683,13 @@ function ImageSlot({
           accept={IMAGE_ACCEPT}
           className="sr-only"
           disabled={busy}
+          onClick={(event) => {
+            // Reset on open, never in `onChange`: clearing the value while the
+            // handler still reads the File invalidates the Android WebView URI.
+            event.currentTarget.value = '';
+          }}
           onChange={(event) => {
             onFile(event.target.files?.[0] ?? null);
-            event.target.value = '';
           }}
         />
         {src ? (
@@ -1171,7 +1175,7 @@ export function MerchantSettingsPage() {
     if (!file) {
       return;
     }
-    if (!ALLOWED_IMAGE_TYPES.includes(file.type)) {
+    if (!isSupportedImageFile(file)) {
       setBrandingMsg({ ok: false, text: t('merchant.catalog.invalidFileType') });
       return;
     }

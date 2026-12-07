@@ -57,6 +57,16 @@ const ALLOWED: Array<[string, string, string]> = [
   ['invalid_status_transition', 'That status change is not allowed.', 'این تغییر وضعیت مجاز نیست.'],
   ['forbidden', 'You do not have permission to do this.', 'اجازهٔ انجام این کار را ندارید.'],
   ['tenant_isolation_violation', 'You do not have access to this shop.', 'دسترسی به این فروشگاه مجاز نیست.'],
+  [
+    'file_read_failed',
+    'The image could not be read on this device. Choose another image or save it again.',
+    'خواندن فایل تصویر روی دستگاه ممکن نشد. تصویر دیگری انتخاب کنید یا آن را دوباره ذخیره کنید.',
+  ],
+  [
+    'unsupported_media_type',
+    'This image format is not supported. Use JPG, PNG, or WebP.',
+    'فرمت تصویر پشتیبانی نمی‌شود. از JPG، PNG یا WebP استفاده کنید.',
+  ],
 ];
 
 describe('problemMessage — allow-listed codes only', () => {

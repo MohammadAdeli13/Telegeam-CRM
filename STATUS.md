@@ -3791,3 +3791,42 @@ was changed; the two temporary probes were restored and hash-verified.
 - CI: **7/7 green** — backend-build, frontend-build, lint, contract-check, compose-config, e2e, ci-status.
 - Verified outside CI as well: `dotnet test` 403 unit + 152 integration (real PostgreSQL 16), frontend 80 files /
   1139 tests, 4-mode UI audit (fa/en × light/dark) with no visual defect.
+
+### 2026-12-06 — Android WebView image upload hotfix (`fix/android-webview-file-upload`)
+
+Contract: `docs/requests/fix-android-webview-upload.md`.
+
+- Root cause (production evidence, Telegram-Android 13.4.4 / SM-G988B): a pick surfaced `app.errorGeneric`
+  («ارتباط برقرار نشد…») with **no POST reaching Nginx**, i.e. before `fetch()`. Both merchant pickers cleared
+  `event.target.value` inside `onChange` while the async upload still had to read the `File`; clearing the input
+  released the WebView `content://` URI, so `await file.arrayBuffer()` threw an unhandled `NotReadableError`.
+- Fix: picker reset moved to `onClick` on all four `input[type=file]` (settings, products, order detail, cart), so
+  re-selecting the same file still fires `change` but the URI survives the read.
+- `uploads.ts`: arrayBuffer → FileReader → canvas decode (10 s settle guard, object URL revoked on every path) →
+  raw `File` append; `file_read_failed` only when that append fails. >1.5 MB non-GIF re-encoded (1600 px, logo
+  512 px, q0.82); PNG keeps alpha and an oversized PNG falls back to JPEG. Multipart part named after the bytes
+  actually sent (`upload.jpg|png|webp|gif`).
+- Validation helper `shared/lib/image-file.ts`: `image/jpg` alias + empty `file.type` with a supported extension.
+- Retry asymmetry: logo / default-product-image retry once (idempotent), product image does not, receipt keeps its retry.
+- Copy: `file_read_failed` + `unsupported_media_type` in `PROBLEM_CODE_KEYS` and both locales.
+- Zero CSS bytes, no backend/contract change, no new package.
+
+#### Final gates on the FINAL tree (observed by the orchestrator)
+
+| gate | result |
+|---|---|
+| `bash scripts/verify-local.sh frontend` | ALL PASSED — 81 test files / 1155 tests |
+| `typecheck` / `lint` / `tokens:check` | exit 0 / exit 0 / 0 error(s), 1 pre-existing warning (`telegram-theme-engine.ts:425`, present on `main`) |
+| bundle (gzip -9) | entry 118,052 B (9,948 B headroom) · total JS 304,569 B (2,631 B headroom) · CSS 8,856 B (104 B headroom, **0 B delta**) |
+| local full-stack e2e (docker compose, :8090) | 7/7 PASSED, incl. `5b/7 >1.5 MB receipt upload through Nginx` and `7/7 zero console errors` |
+| qasec review | APPROVE (delta pass CLOSED the PNG-alpha, compression-test, name-vs-bytes and canvas-timeout findings) |
+
+#### Accepted residual risk (recorded, not fixed here)
+
+- Raw-`File` last chance still runs for an empty-`file.type` pick (contract step 4); the backend rejects that part
+  as `application/octet-stream`, so the user sees `unsupported_media_type` rather than `file_read_failed`.
+- Storefront `onClick` resets are not pinned by tests (the owner's required list named only the two merchant pages).
+- `file_too_large` / `empty_file` remain unmapped in `PROBLEM_CODE_KEYS` (out of scope, near-unreachable).
+- `AGENTS.md` still records an 8,704 B CSS ceiling while `check-bundle-budget.mjs` enforces 8,960 B (pre-existing drift).
+
+Shipped as one branch commit + PR, **no merge, no deploy**; CI result is reported on the PR head.

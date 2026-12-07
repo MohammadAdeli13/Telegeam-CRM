@@ -149,6 +149,8 @@ const PROBLEM_CODE_KEYS = {
   tenant_isolation_violation: 'errors.tenant_isolation_violation',
   payload_too_large: 'errors.payload_too_large',
   upload_failed: 'errors.upload_failed',
+  file_read_failed: 'errors.file_read_failed',
+  unsupported_media_type: 'errors.unsupported_media_type',
   delivery_address_required: 'errors.delivery_address_required',
 } as const satisfies Record<string, string>;
 
