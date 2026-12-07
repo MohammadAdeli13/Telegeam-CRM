@@ -121,11 +121,11 @@ describe('CurrencyChangeWizard', () => {
     expect(screen.queryByLabelText(/Rounding step/)).toBeNull();
 
     // The active currency can never be the target of its own conversion sentence.
-    expect(screen.queryByText(/IRT = how many IRT/)).toBeNull();
-    expect(screen.queryByText(/how many IRT/)).toBeNull();
+    expect(screen.queryByText(/Toman = how many Toman/)).toBeNull();
+    expect(screen.queryByText(/how many Toman/)).toBeNull();
   });
 
-  it('reveals the mode and a rate label naming the new currency, never the active one', async () => {
+  it('reveals the mode and a rate label naming the localized new currency, never the active one', async () => {
     const user = userEvent.setup();
     renderWizard();
 
@@ -133,18 +133,31 @@ describe('CurrencyChangeWizard', () => {
 
     expect(screen.getByLabelText('Conversion mode')).toHaveValue('CustomExchangeRate');
 
-    const rate = screen.getByLabelText('1 IRT = how many USD?');
+    const rate = screen.getByLabelText('1 Toman = how many Dollar?');
     expect(rate).toHaveAttribute('inputmode', 'decimal');
     expect(rate).toHaveAttribute('dir', 'ltr');
     expect(rate).toHaveAttribute('autocomplete', 'off');
 
-    const step = screen.getByLabelText('Rounding step (USD)');
+    const step = screen.getByLabelText('Rounding step (Dollar)');
     expect(step).toHaveAttribute('inputmode', 'decimal');
     expect(step).toHaveAttribute('dir', 'ltr');
     expect(step).toHaveAttribute('autocomplete', 'off');
 
-    expect(screen.queryByLabelText('1 IRT = how many IRT?')).toBeNull();
-    expect(screen.queryByText(/how many IRT/)).toBeNull();
+    // §3.1 — the wire codes never reach the label; only the display labels do.
+    expect(screen.queryByLabelText('1 Toman = how many Toman?')).toBeNull();
+    expect(document.body.textContent ?? '').not.toMatch(/\bIRT\b|\bUSD\b/);
+  });
+
+  it('labels the pair and the rounding step in Persian without wire codes', async () => {
+    const user = userEvent.setup();
+    setAppLanguage('fa');
+    renderWizard();
+
+    await user.selectOptions(screen.getByLabelText('واحد پول جدید'), 'USD');
+
+    expect(screen.getByLabelText('۱ تومان = چند دلار؟')).toBeInTheDocument();
+    expect(screen.getByLabelText('گام رند کردن (دلار)')).toBeInTheDocument();
+    expect(document.body.textContent ?? '').not.toMatch(/\bIRT\b|\bUSD\b/);
   });
 
   it('requires acknowledgement before KeepRawNumbers can be previewed', async () => {
@@ -194,6 +207,9 @@ describe('CurrencyChangeWizard', () => {
 
     expect(await screen.findByRole('heading', { name: 'Preview' })).toBeInTheDocument();
     expect(screen.getByText('Coffee beans')).toBeInTheDocument();
+    // §3.1 — the pair sentence names localized labels, not wire codes.
+    expect(screen.getByText(/From Toman to Dollar/)).toBeInTheDocument();
+    expect(screen.queryByText(/From IRT to USD/)).toBeNull();
 
     await user.click(screen.getByRole('button', { name: 'Confirm and convert prices' }));
 
@@ -211,6 +227,7 @@ describe('CurrencyChangeWizard', () => {
     });
 
     expect(await screen.findByText('Shop currency changed')).toBeInTheDocument();
+    expect(await screen.findByText('Every price was converted to Dollar.')).toBeInTheDocument();
     expect(onApplied).toHaveBeenCalledWith('USD');
   });
 

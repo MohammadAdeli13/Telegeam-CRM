@@ -3,11 +3,13 @@ import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { AppProviders } from '@/app/providers';
 import { ShippingMethodModal } from '@/features/merchant/ShippingMethodModal';
-import { problemMessage } from '@/shared/api/client';
+import { PROBLEM_CODE_KEYS, problemMessage } from '@/shared/api/client';
+import en from '@/locales/en.json';
+import fa from '@/locales/fa.json';
 import i18n, { setAppLanguage } from '@/shared/lib/i18n';
 
 /**
- * D-C5-8 — safe error copy.
+ * D-C5-8 / v0.3.0-a2 §4 — safe error copy.
  *
  * The server's problem `detail`/`title` is English, unlocalized and can leak
  * internals, so it must never become visible text. `problemMessage` maps an
@@ -54,27 +56,179 @@ const ALLOWED: Array<[string, string, string]> = [
     'این مورد هم‌زمان توسط کاربر دیگری تغییر کرد؛ فهرست به‌روزرسانی شد.',
   ],
   ['insufficient_stock', 'Not enough stock.', 'موجودی کافی نیست.'],
+  ['product_not_available', 'This product is no longer available.', 'این محصول دیگر در دسترس نیست.'],
+  ['product_not_found', 'This product was not found.', 'این محصول پیدا نشد.'],
   ['invalid_status_transition', 'That status change is not allowed.', 'این تغییر وضعیت مجاز نیست.'],
   ['forbidden', 'You do not have permission to do this.', 'اجازهٔ انجام این کار را ندارید.'],
-  ['tenant_isolation_violation', 'You do not have access to this shop.', 'دسترسی به این فروشگاه مجاز نیست.'],
+  ['forbidden_role', 'Your role does not allow this action.', 'نقش شما اجازهٔ انجام این کار را ندارد.'],
+  [
+    'tenant_isolation_violation',
+    'You do not have access to this shop.',
+    'دسترسی به این فروشگاه مجاز نیست.',
+  ],
+  [
+    'validation_failed',
+    'Some fields need your attention. Check the highlighted fields and try again.',
+    'برخی فیلدها نیاز به اصلاح دارند. موارد مشخص‌شده را بررسی کنید و دوباره تلاش کنید.',
+  ],
+  ['payload_too_large', 'Image is too large (5 MB maximum).', 'حجم تصویر بیش از حد مجاز است (حداکثر ۵ مگابایت).'],
+  ['upload_failed', 'Upload failed. Please try again.', 'بارگذاری انجام نشد؛ یک بار دیگر تلاش کنید.'],
   [
     'file_read_failed',
     'The image could not be read on this device. Choose another image or save it again.',
     'خواندن فایل تصویر روی دستگاه ممکن نشد. تصویر دیگری انتخاب کنید یا آن را دوباره ذخیره کنید.',
   ],
   [
+    'file_too_large',
+    'The file is too large. Choose a smaller image.',
+    'حجم فایل بیش از حد مجاز است؛ تصویر کوچک‌تری انتخاب کنید.',
+  ],
+  ['empty_file', 'The selected file is empty. Choose another file.', 'فایل انتخاب‌شده خالی است؛ فایل دیگری انتخاب کنید.'],
+  ['invalid_alt_text', 'The image description is too long.', 'توضیح تصویر بیش از حد طولانی است.'],
+  [
     'unsupported_media_type',
     'This image format is not supported. Use JPG, PNG, or WebP.',
     'فرمت تصویر پشتیبانی نمی‌شود. از JPG، PNG یا WebP استفاده کنید.',
   ],
+  [
+    'delivery_address_required',
+    'This delivery method needs a shipping address; choose one to continue.',
+    'این روش ارسال به نشانی تحویل نیاز دارد؛ یک نشانی انتخاب کنید.',
+  ],
+  [
+    'invalid_compare_at_price',
+    'Sale price must be lower than the original price.',
+    'قیمت فروش باید کمتر از قیمت اصلی باشد.',
+  ],
+  [
+    'invalid_price_range',
+    'That price range is not valid; the minimum cannot exceed the maximum.',
+    'بازهٔ قیمت معتبر نیست؛ کمترین قیمت نباید از بیشترین بیشتر باشد.',
+  ],
+  [
+    'sku_taken',
+    'This SKU is already used by another product.',
+    'این شناسهٔ کالا قبلاً برای محصول دیگری ثبت شده است.',
+  ],
+  ['category_not_found', 'That category was not found.', 'این دسته‌بندی پیدا نشد.'],
+  [
+    'category_in_use',
+    "Move or remove this category's products before deleting it.",
+    'برای حذف این دسته‌بندی، ابتدا محصولات آن را جابه‌جا یا حذف کنید.',
+  ],
+  [
+    'category_has_children',
+    "Move or delete this category's subcategories first.",
+    'برای حذف این دسته‌بندی، ابتدا زیردسته‌های آن را جابه‌جا یا حذف کنید.',
+  ],
+  [
+    'category_parent_invalid',
+    'A category cannot be its own parent.',
+    'یک دسته‌بندی نمی‌تواند والد خودش باشد.',
+  ],
+  [
+    'category_cycle_detected',
+    'That move would create a category cycle.',
+    'این جابه‌جایی در ساختار دسته‌بندی چرخه ایجاد می‌کند.',
+  ],
+  [
+    'category_depth_exceeded',
+    'Categories can be at most three levels deep.',
+    'دسته‌بندی حداکثر می‌تواند سه سطح داشته باشد.',
+  ],
+  [
+    'invalid_specification_template',
+    'Specification template keys must be unique, non-empty, and no longer than 64 characters (up to 30 keys).',
+    'کلیدهای الگوی مشخصات باید یکتا، غیرخالی و حداکثر ۶۴ نویسه باشند (حداکثر ۳۰ کلید).',
+  ],
+  [
+    'card_number_required',
+    'A card number is required to enable card-to-card payment.',
+    'برای فعال‌کردن پرداخت کارت‌به‌کارت، شمارهٔ کارت لازم است.',
+  ],
+  [
+    'shipping_method_not_found',
+    'That shipping method is no longer available.',
+    'این روش ارسال دیگر در دسترس نیست.',
+  ],
+  [
+    'payment_method_not_enabled',
+    'That payment method is not enabled for this shop.',
+    'این روش پرداخت برای این فروشگاه فعال نیست.',
+  ],
+  ['unsupported_currency', 'That currency is not supported.', 'این واحد پول پشتیبانی نمی‌شود.'],
+  ['currency_unchanged', 'The shop already uses that currency.', 'فروشگاه از قبل از این واحد پول استفاده می‌کند.'],
+  [
+    'invalid_exchange_rate',
+    'The exchange rate must be greater than zero and have at most six decimal places.',
+    'نرخ تبدیل باید بزرگ‌تر از صفر باشد و حداکثر شش رقم اعشار داشته باشد.',
+  ],
+  [
+    'exchange_rate_required',
+    'Enter an exchange rate for the custom conversion.',
+    'برای تبدیل با نرخ دلخواه، نرخ تبدیل را وارد کنید.',
+  ],
+  [
+    'exchange_rate_not_allowed',
+    'An exchange rate cannot be combined with this conversion mode.',
+    'نرخ تبدیل با این روش تبدیل قابل ترکیب نیست.',
+  ],
+  [
+    'currency_change_stale_preview',
+    'The shop currency changed since the preview. Run the preview again.',
+    'واحد پول فروشگاه از زمان پیش‌نمایش تغییر کرده است؛ دوباره پیش‌نمایش بگیرید.',
+  ],
+  [
+    'conversion_overflow',
+    'A converted amount is too large to save. Choose a different rate or rounding step.',
+    'یک مبلغ تبدیل‌شده برای ذخیره بیش از حد بزرگ است؛ نرخ یا گام رند کردن دیگری انتخاب کنید.',
+  ],
+  ['invalid_conversion_mode', 'That conversion mode is not valid.', 'روش تبدیل انتخابی معتبر نیست.'],
+  [
+    'mode_not_supported_for_currency_pair',
+    'That conversion mode is not available for this currency pair.',
+    'این روش تبدیل برای این جفت واحد پول مجاز نیست.',
+  ],
+  [
+    'invalid_rounding_step',
+    'The rounding step is not valid for this currency.',
+    'گام رند کردن برای این واحد پول معتبر نیست.',
+  ],
+  [
+    'acknowledge_no_conversion_required',
+    'To change the label without conversion, confirm the numbers are already in the new currency.',
+    'برای تغییر برچسب بدون تبدیل، تأیید کنید که اعداد از قبل به واحد جدید هستند.',
+  ],
+  [
+    'currency_change_requires_conversion_endpoint',
+    'Change the shop currency from the currency change section.',
+    'واحد پول فروشگاه را از بخش «تغییر واحد پول» عوض کنید.',
+  ],
 ];
 
 describe('problemMessage — allow-listed codes only', () => {
-  it.each(ALLOWED)('%s renders its localized copy in both locales', async (code, en, fa) => {
+  it('covers every allow-listed code exactly once, and nothing else', () => {
+    const tableCodes = ALLOWED.map(([code]) => code).sort();
+    const allowListCodes = Object.keys(PROBLEM_CODE_KEYS).sort();
+    expect(tableCodes).toEqual(allowListCodes);
+    expect(new Set(tableCodes).size).toBe(tableCodes.length);
+  });
+
+  it('has an errors.<code> entry in both locales for every allow-listed code', () => {
+    const allowListKeys = Object.values(PROBLEM_CODE_KEYS).sort();
+    const enErrors = Object.keys(en.errors).sort();
+    const faErrors = Object.keys(fa.errors).sort();
+    expect(enErrors).toEqual(allowListKeys.map((key) => key.replace('errors.', '')));
+    expect(faErrors).toEqual(enErrors);
+  });
+
+  it.each(ALLOWED)('%s renders its localized copy in both locales', async (code, enCopy, faCopy) => {
     await i18n.changeLanguage('en');
-    expect(problemMessage({ code, detail: RAW_DETAIL }, t)).toBe(en);
+    expect(problemMessage({ code, detail: RAW_DETAIL }, t)).toBe(enCopy);
     await i18n.changeLanguage('fa');
-    expect(problemMessage({ code, detail: RAW_DETAIL }, t)).toBe(fa);
+    expect(problemMessage({ code, detail: RAW_DETAIL }, t)).toBe(faCopy);
+    // A code never resolves to the generic sentence or to raw diagnostics.
+    expect(problemMessage({ code, detail: RAW_DETAIL }, t)).not.toBe(t('app.errorGeneric'));
   });
 
   it('falls back to the localized generic string for an unmapped code', async () => {

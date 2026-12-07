@@ -202,35 +202,37 @@ describe('currency change as a BottomSheet (UX-01)', () => {
 
     expect(optionValues).toEqual(['', 'IRR', 'USD', 'EUR']);
     expect(optionValues).not.toContain('IRT');
-    expect(screen.queryByRole('option', { name: 'Toman (IRT)' })).toBeNull();
+    expect(screen.queryByRole('option', { name: 'Toman' })).toBeNull();
   });
 
-  it('hides mode and rate until a different target is chosen, and never says IRT = IRT', async () => {
+  it('hides mode and rate until a different target is chosen, and never says Toman = Toman', async () => {
     const user = userEvent.setup();
     renderSettings();
-    await openCurrencySheet(user);
+    const dialog = await openCurrencySheet(user);
 
     expect(screen.getByLabelText('New currency')).toBeInTheDocument();
     expect(screen.queryByLabelText('Conversion mode')).toBeNull();
     expect(screen.queryByLabelText(/how many/)).toBeNull();
     expect(screen.queryByLabelText(/Rounding step/)).toBeNull();
-    expect(pageText()).not.toMatch(/IRT = how many IRT/);
-    expect(pageText()).not.toMatch(/چند IRT/);
+    expect(pageText()).not.toMatch(/Toman = how many Toman/);
+    expect(pageText()).not.toMatch(/چند تومان/);
 
     // A fixed-ratio pair gets a mode but still no exchange-rate field.
     await user.selectOptions(screen.getByLabelText('New currency'), 'IRR');
     expect(screen.getByLabelText('Conversion mode')).toHaveValue('AutoFixedRatio');
     expect(screen.queryByLabelText(/how many/)).toBeNull();
-    expect(pageText()).not.toMatch(/چند IRR/);
+    expect(pageText()).not.toMatch(/چند تومان/);
 
     // The custom-rate branch only exists with a valid, different target.
     await user.selectOptions(screen.getByLabelText('New currency'), 'USD');
     expect(screen.getByLabelText('Conversion mode')).toHaveValue('CustomExchangeRate');
-    expect(screen.getByLabelText('1 IRT = how many USD?')).toBeInTheDocument();
+    expect(screen.getByLabelText('1 Toman = how many Dollar?')).toBeInTheDocument();
 
-    expect(pageText()).toContain('1 IRT = how many USD?');
-    expect(pageText()).not.toMatch(/IRT = how many IRT/);
-    expect(pageText()).not.toMatch(/چند IRT/);
+    expect(pageText()).toContain('1 Toman = how many Dollar?');
+    expect(pageText()).not.toMatch(/Toman = how many Toman/);
+    expect(pageText()).not.toMatch(/چند تومان/);
+    // §3.1 — the option list and pair sentence never show a raw wire code.
+    expect(dialog.textContent ?? '').not.toMatch(/\bIRT\b|\bUSD\b|\bIRR\b|\bEUR\b/);
   });
 
   it('closes on Escape and on a backdrop click', async () => {

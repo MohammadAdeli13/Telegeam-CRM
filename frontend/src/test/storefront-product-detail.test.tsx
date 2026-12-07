@@ -227,6 +227,11 @@ describe('StorefrontProductDetailPage (v0.2.5 Wave 2B)', () => {
 
     // (150000 - 120000) / 150000 = 20 %.
     expect(screen.getByText('۲۰٪ تخفیف')).toBeInTheDocument();
+    expect(screen.getByText('۲۰٪ تخفیف')).toHaveClass(
+      'bg-destructive-soft',
+      'text-destructive-soft-foreground',
+      'border-destructive-soft-foreground/40',
+    );
   });
 
   it('stacks thumbnails for images 2 and 3 on the start edge, with no dots button at three', async () => {
@@ -621,6 +626,7 @@ describe('StorefrontProductDetailPage low-stock badge (v0.3.0-a1 item 4)', () =>
 
     const lowBadge = screen.getByTestId('pdp-low-stock-badge');
     expect(lowBadge).toHaveTextContent('موجودی محدود');
+    expect(lowBadge.querySelector('span.rounded-full')).toBeNull();
     expect(lowBadge.textContent).not.toMatch(/[0-9۰-۹]/);
     expect(lowBadge).toHaveClass('bg-warning-soft');
     // It sits in the availability row beside «موجود».

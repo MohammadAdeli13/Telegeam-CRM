@@ -585,7 +585,7 @@ export function StorefrontProductDetailPage() {
               </bdi>
             </p>
             {hasDiscount ? (
-              <Badge variant="default" className="shrink-0 whitespace-nowrap tabular-nums">
+              <Badge variant="destructive" className="shrink-0 whitespace-nowrap tabular-nums">
                 {t('storefront.discountBadge', {
                   percent: formatNumber(discountPercent, lang),
                 })}
@@ -602,9 +602,6 @@ export function StorefrontProductDetailPage() {
               className="whitespace-nowrap"
               data-testid="pdp-low-stock-badge"
             >
-              {shop.showStockCount ? null : (
-                <span className="size-1.5 rounded-full bg-current" aria-hidden="true" />
-              )}
               <span className="tabular-nums">{lowStockLabel}</span>
             </Badge>
           ) : null}

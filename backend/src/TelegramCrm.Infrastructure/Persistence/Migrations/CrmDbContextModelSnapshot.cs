@@ -55,6 +55,12 @@ namespace TelegramCrm.Infrastructure.Persistence.Migrations
                         .HasColumnType("integer")
                         .HasDefaultValue(0);
 
+                    b.Property<string>("SpecificationTemplateJson")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("jsonb")
+                        .HasDefaultValue("[]");
+
                     b.Property<Guid>("TenantId")
                         .HasColumnType("uuid");
 
@@ -72,7 +78,10 @@ namespace TelegramCrm.Infrastructure.Persistence.Migrations
                     b.HasIndex("TenantId", "Slug")
                         .IsUnique();
 
-                    b.ToTable("Categories", (string)null);
+                    b.ToTable("Categories", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_Categories_SpecificationTemplate", "CASE WHEN jsonb_typeof(\"SpecificationTemplateJson\") = 'array' THEN jsonb_array_length(\"SpecificationTemplateJson\") <= 30 ELSE false END");
+                        });
                 });
 
             modelBuilder.Entity("TelegramCrm.Domain.Entities.Customer", b =>

@@ -73,7 +73,7 @@ public sealed class PreparedShareServiceTests
 
         // href: exactly what MiniAppLinkBuilder returned — never re-composed here.
         Assert.StartsWith($"<a href=\"{bed.ExpectedProductUrl}\">", command.MessageTextHtml, StringComparison.Ordinal);
-        Assert.EndsWith("\n99.50 USD", command.MessageTextHtml, StringComparison.Ordinal);
+        Assert.EndsWith("\n99.50 Dollar", command.MessageTextHtml, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -326,6 +326,22 @@ public sealed class PreparedShareServiceTests
         Assert.Empty(bed.Sender.Commands);
     }
 
+    [Theory]
+    [InlineData("IRT", "fa", "1,235 تومان")]
+    [InlineData("IRR", "fa", "1,235 ریال")]
+    [InlineData("USD", "fa", "1,234.56 دلار")]
+    [InlineData("EUR", "fa", "1,234.56 یورو")]
+    [InlineData("IRT", "en", "1,235 Toman")]
+    [InlineData("IRR", "en", "1,235 Rial")]
+    [InlineData("USD", "en", "1,234.56 Dollar")]
+    [InlineData("EUR", "en", "1,234.56 Euro")]
+    public async Task ProductShare_AllCurrencyLabels_KeepTheExistingFractionRules(string currency, string language, string expected)
+    {
+        var bed = await TestBed.CreateAsync(currency: currency, language: language, price: 1234.56m);
+        await bed.Service.PrepareAsync(new PrepareShareRequest("product", bed.Slug, bed.ProductId));
+        Assert.EndsWith("\n" + WebUtility.HtmlEncode(expected), Assert.Single(bed.Sender.Commands).MessageTextHtml, StringComparison.Ordinal);
+    }
+
     private static int CountOccurrences(string text, string value)
     {
         var count = 0;
@@ -420,12 +436,22 @@ public sealed class PreparedShareServiceTests
 
             context.SetTenant(tenant.Id);
 
+            var categoryId = Guid.NewGuid();
+            db.Categories.Add(new Category
+            {
+                Id = categoryId,
+                TenantId = tenant.Id,
+                Name = "Category",
+                Slug = "category",
+                CreatedAt = clock.UtcNow,
+                UpdatedAt = clock.UtcNow,
+            });
             var productId = Guid.NewGuid();
             db.Products.Add(new Product
             {
                 Id = productId,
                 TenantId = tenant.Id,
-                CategoryId = Guid.NewGuid(),
+                CategoryId = categoryId,
                 Name = productName,
                 Price = price,
                 Stock = 3,

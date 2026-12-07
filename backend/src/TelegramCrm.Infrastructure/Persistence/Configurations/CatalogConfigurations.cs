@@ -17,6 +17,14 @@ public sealed class CategoryConfiguration : IEntityTypeConfiguration<Category>
         builder.Property(e => e.SortOrder).IsRequired().HasDefaultValue(0);
         builder.Property(e => e.IsActive).IsRequired();
 
+        builder.Property(e => e.SpecificationTemplateJson)
+            .IsRequired()
+            .HasColumnType("jsonb")
+            .HasDefaultValue("[]");
+        builder.ToTable(t => t.HasCheckConstraint(
+            "CK_Categories_SpecificationTemplate",
+            "CASE WHEN jsonb_typeof(\"SpecificationTemplateJson\") = 'array' THEN jsonb_array_length(\"SpecificationTemplateJson\") <= 30 ELSE false END"));
+
         builder.HasIndex(e => new { e.TenantId, e.Slug }).IsUnique();
 
         // Self-referencing tree: RESTRICT keeps a category with children from vanishing silently —

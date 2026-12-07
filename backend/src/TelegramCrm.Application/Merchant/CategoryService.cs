@@ -64,6 +64,7 @@ public sealed class CategoryService : MerchantServiceBase
         CreateCategoryRequest request,
         CancellationToken cancellationToken = default)
     {
+        var templateJson = CategorySpecificationTemplate.Serialize(request.SpecificationTemplate);
         var slug = request.Slug.Trim().ToLowerInvariant();
         await EnsureSlugIsFreeAsync(slug, excludingId: null, cancellationToken).ConfigureAwait(false);
 
@@ -87,6 +88,7 @@ public sealed class CategoryService : MerchantServiceBase
             SortOrder = request.SortOrder ?? 0,
             IsActive = request.IsActive ?? true,
             ParentCategoryId = parentCategoryId,
+            SpecificationTemplateJson = templateJson,
             CreatedAt = now,
             UpdatedAt = now,
         };
@@ -106,6 +108,10 @@ public sealed class CategoryService : MerchantServiceBase
             .FirstOrDefaultAsync(c => c.Id == id, cancellationToken)
             .ConfigureAwait(false)
             ?? throw NotFound(id);
+
+        var templateJson = request.SpecificationTemplate is null
+            ? category.SpecificationTemplateJson
+            : CategorySpecificationTemplate.Serialize(request.SpecificationTemplate);
 
         if (request.Slug is not null)
         {
@@ -155,6 +161,7 @@ public sealed class CategoryService : MerchantServiceBase
             category.IsActive = request.IsActive.Value;
         }
 
+        category.SpecificationTemplateJson = templateJson;
         category.UpdatedAt = Clock.UtcNow;
         await Db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
 
@@ -299,5 +306,6 @@ public sealed class CategoryService : MerchantServiceBase
             c.IsActive,
             c.CreatedAt,
             c.UpdatedAt,
-            c.ParentCategoryId);
+            c.ParentCategoryId,
+            CategorySpecificationTemplate.Deserialize(c.SpecificationTemplateJson));
 }

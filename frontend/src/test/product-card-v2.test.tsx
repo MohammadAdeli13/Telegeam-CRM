@@ -194,6 +194,11 @@ describe('ProductCardV2 discount price (Wave 9 §2)', () => {
 
     // (150000 - 120000) / 150000 = 20 %.
     expect(screen.getByText('۲۰٪ تخفیف')).toBeInTheDocument();
+    expect(screen.getByText('۲۰٪ تخفیف')).toHaveClass(
+      'bg-destructive-soft',
+      'text-destructive-soft-foreground',
+      'border-destructive-soft-foreground/40',
+    );
   });
 
   it('ignores a compare-at price that is not strictly above the price', () => {

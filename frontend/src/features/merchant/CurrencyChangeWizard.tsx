@@ -3,7 +3,7 @@ import { AlertTriangle, Check, RefreshCw, ShieldAlert } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { apiClient, extractProblemCode, problemMessage } from '@/shared/api/client';
-import { formatMoney, toLatinDigits, toNumber } from '@/shared/lib/format';
+import { formatMoney, getCurrencyUnit, toLatinDigits, toNumber } from '@/shared/lib/format';
 import { normalizeLanguage } from '@/shared/lib/i18n';
 import { triggerHaptic } from '@/shared/lib/telegram';
 import { Badge } from '@/shared/ui/badge';
@@ -241,6 +241,10 @@ export function CurrencyChangeWizard({
 
   const previewSummary = preview ?? applied;
   const requiresAck = preview?.requiresAcknowledgeNoConversion === true;
+  // §3.1 — every visible currency token is the localized label; the wire code
+  // stays in state, request bodies and `value=` only.
+  const currentLabel = getCurrencyUnit(currentCurrency, lang);
+  const targetLabel = targetCurrencyCode ? getCurrencyUnit(targetCurrencyCode, lang) : null;
 
   return (
     <div className="space-y-4">
@@ -253,7 +257,7 @@ export function CurrencyChangeWizard({
             <Check className="size-4 shrink-0" aria-hidden="true" />
             <span>{t('merchant.currencyWizard.successTitle')}</span>
           </p>
-          <p>{t('merchant.currencyWizard.successDesc', { currency: applied.targetCurrency })}</p>
+          <p>{t('merchant.currencyWizard.successDesc', { currency: getCurrencyUnit(applied.targetCurrency, lang) })}</p>
         </div>
       ) : null}
 
@@ -311,8 +315,8 @@ export function CurrencyChangeWizard({
                   <div className="space-y-1.5">
                     <Label htmlFor="currency-wizard-rate">
                       {t('merchant.currencyWizard.exchangeRateLabel', {
-                        from: currentCurrency,
-                        to: targetCurrencyCode,
+                        from: currentLabel,
+                        to: targetLabel,
                       })}
                     </Label>
                     <Input
@@ -336,7 +340,7 @@ export function CurrencyChangeWizard({
                   <div className="space-y-1.5">
                     <Label htmlFor="currency-wizard-step">
                       {t('merchant.currencyWizard.roundingStepLabel', {
-                        currency: targetCurrencyCode,
+                        currency: targetLabel,
                       })}
                     </Label>
                     <Input
@@ -423,8 +427,8 @@ export function CurrencyChangeWizard({
             </h3>
             <p className="text-xs text-muted-foreground">
               {t('merchant.currencyWizard.previewCurrencyPair', {
-                from: previewSummary.fromCurrency,
-                to: previewSummary.targetCurrency,
+                from: getCurrencyUnit(previewSummary.fromCurrency, lang),
+                to: getCurrencyUnit(previewSummary.targetCurrency, lang),
               })}{' '}
               ·{' '}
               {t('merchant.currencyWizard.effectiveRate', {

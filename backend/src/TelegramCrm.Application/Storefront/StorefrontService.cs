@@ -1,5 +1,7 @@
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 using TelegramCrm.Application.Abstractions;
 using TelegramCrm.Application.Common;
 using TelegramCrm.Application.Orders;
@@ -21,9 +23,10 @@ public sealed class StorefrontService
 
     /// <summary>
     /// Number of category levels a storefront breadcrumb may carry (root → child → grandchild), the
-    /// same cap the category tree enforces on the write path.
+    /// same cap the category tree enforces on the write path. Eligibility is checked against the
+    /// complete tenant-local graph before loading this breadcrumb; hidden/corrupt chains never reach it.
     /// </summary>
-    private const int _categoryPathDepth = 3;
+    private const int _categoryPathDepth = CategoryHierarchy.MaxDepth;
 
     private static readonly JsonSerializerOptions _json = new(JsonSerializerDefaults.Web);
 
@@ -34,6 +37,7 @@ public sealed class StorefrontService
     private readonly IFileStorageService _storage;
     private readonly OrderService _orderService;
     private readonly MiniAppLinkBuilder _miniAppLinks;
+    private readonly ILogger<StorefrontService> _logger;
 
     public StorefrontService(
         IAppDbContext db,
@@ -42,7 +46,8 @@ public sealed class StorefrontService
         IClock clock,
         IFileStorageService storage,
         OrderService orderService,
-        MiniAppLinkBuilder miniAppLinks)
+        MiniAppLinkBuilder miniAppLinks,
+        ILogger<StorefrontService>? logger = null)
     {
         _db = db;
         _tenantContext = tenantContext;
@@ -51,6 +56,7 @@ public sealed class StorefrontService
         _storage = storage;
         _orderService = orderService;
         _miniAppLinks = miniAppLinks;
+        _logger = logger ?? NullLogger<StorefrontService>.Instance;
     }
 
     public async Task<StorefrontShopDto> GetShopAsync(CancellationToken cancellationToken = default)
@@ -142,9 +148,12 @@ public sealed class StorefrontService
     {
         _ = RequireTenantId();
 
+        var visibleIds = (await StorefrontCategoryVisibility.LoadAsync(
+            _db.Categories, RequireTenantId(), _logger, cancellationToken).ConfigureAwait(false)).VisibleIds();
+
         return await _db.Categories
             .AsNoTracking()
-            .Where(c => c.IsActive)
+            .Where(c => visibleIds.Contains(c.Id))
             .OrderBy(c => c.SortOrder)
             .ThenBy(c => c.Name)
             .Select(c => new StorefrontCategoryDto(c.Id, c.Name, c.NameEn, c.Slug, c.SortOrder, c.ParentCategoryId))
@@ -177,19 +186,12 @@ public sealed class StorefrontService
 
         EnsureValidPriceRange(minPrice, maxPrice);
 
+        var visibility = await StorefrontCategoryVisibility.LoadAsync(
+            _db.Categories, tenantId, _logger, cancellationToken).ConfigureAwait(false);
+        var visibleIds = visibility.VisibleIds(categoryId);
         var query = _db.Products
             .AsNoTracking()
-            .Where(p => p.IsActive);
-
-        if (categoryId.HasValue)
-        {
-            // A parent category shows the products of its whole subtree, not only its own.
-            var subtree = await CategoryHierarchy
-                .CollectSubtreeIdsAsync(_db.Categories, categoryId.Value, cancellationToken)
-                .ConfigureAwait(false);
-
-            query = query.Where(p => subtree.Contains(p.CategoryId));
-        }
+            .Where(p => p.IsActive && visibleIds.Contains(p.CategoryId));
 
         if (inStockOnly == true)
         {
@@ -304,13 +306,15 @@ public sealed class StorefrontService
             throw new NotFoundException("product_not_found", $"Product '{id}' was not found.");
         }
 
+        var visibleIds = (await StorefrontCategoryVisibility.LoadAsync(
+            _db.Categories, tenantId, _logger, cancellationToken).ConfigureAwait(false)).VisibleIds();
         var product = await _db.Products
             .AsNoTracking()
             .Include(p => p.Images)
             .Include(p => p.Category)
                 .ThenInclude(c => c!.ParentCategory)
                 .ThenInclude(c => c!.ParentCategory)
-            .FirstOrDefaultAsync(p => p.Id == productId && p.IsActive, cancellationToken)
+            .FirstOrDefaultAsync(p => p.Id == productId && p.IsActive && visibleIds.Contains(p.CategoryId), cancellationToken)
             .ConfigureAwait(false)
             ?? throw new NotFoundException("product_not_found", $"Product '{id}' was not found.");
 
@@ -350,11 +354,8 @@ public sealed class StorefrontService
 
     /// <summary>
     /// Root-first breadcrumb for the product's own category: at most
-    /// <see cref="_categoryPathDepth"/> elements, the last one being the product's category. The chain
-    /// is built from the stored parents <em>regardless of their <c>IsActive</c> flag</em> — a product
-    /// filed under an inactive category is still listed, so its breadcrumb must not be truncated. A
-    /// hand-edited chain deeper than the cap yields the deepest three (the query only loads two hops
-    /// up, so nothing further can leak in), never an empty array.
+    /// <see cref="_categoryPathDepth"/> elements, the last one being the product's category.
+    /// Only a chain proven storefront-visible against the complete tenant-local graph reaches here.
     /// </summary>
     private static List<StorefrontCategoryDto> BuildCategoryPath(Category? category)
     {
@@ -391,9 +392,11 @@ public sealed class StorefrontService
         var merged = MergeLines(request.Items);
         var productIds = merged.Select(m => m.ProductId).ToList();
 
+        var visibleIds = (await StorefrontCategoryVisibility.LoadAsync(
+            _db.Categories, RequireTenantId(), _logger, cancellationToken).ConfigureAwait(false)).VisibleIds();
         var products = await _db.Products
             .AsNoTracking()
-            .Where(p => productIds.Contains(p.Id) && p.IsActive)
+            .Where(p => productIds.Contains(p.Id) && p.IsActive && visibleIds.Contains(p.CategoryId))
             .ToDictionaryAsync(p => p.Id, cancellationToken)
             .ConfigureAwait(false);
 
@@ -573,11 +576,19 @@ public sealed class StorefrontService
             ValidatePaymentMethodAgainstTenant(paymentMethod, tenant);
 
             var productIds = merged.Select(m => m.ProductId).ToList();
+            var visibleIds = (await StorefrontCategoryVisibility.LoadAsync(
+                _db.Categories, tenantId, _logger, cancellationToken).ConfigureAwait(false)).VisibleIds();
             var productQuery = isInMemory ? _db.Products : _db.Products.AsNoTracking();
             var products = await productQuery
-                .Where(p => productIds.Contains(p.Id) && p.IsActive)
+                .Where(p => productIds.Contains(p.Id) && p.IsActive && visibleIds.Contains(p.CategoryId))
                 .ToDictionaryAsync(p => p.Id, cancellationToken)
                 .ConfigureAwait(false);
+
+            // Reject the complete cart before any stock write, including the in-memory test path.
+            if (merged.Any(line => !products.ContainsKey(line.ProductId)))
+            {
+                throw new DomainException("product_not_available", "A product is not available in this shop.");
+            }
 
             var now = _clock.UtcNow;
             var orderItems = new List<OrderItem>(merged.Count);

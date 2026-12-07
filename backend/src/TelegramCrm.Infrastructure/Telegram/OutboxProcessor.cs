@@ -309,33 +309,8 @@ public sealed partial class OutboxProcessor
         };
     }
 
-    public static string FormatAmount(decimal amount, string currency, bool isPersian)
-    {
-        var isZeroDecimal = string.Equals(currency, "IRT", StringComparison.OrdinalIgnoreCase) ||
-            string.Equals(currency, "IRR", StringComparison.OrdinalIgnoreCase);
-
-        var numeric = amount.ToString(isZeroDecimal ? "N0" : "N2", CultureInfo.InvariantCulture);
-
-        if (isPersian)
-        {
-            var label = currency.ToUpperInvariant() switch
-            {
-                "IRT" => "تومان",
-                "IRR" => "ریال",
-                "USD" => "دلار",
-                "EUR" => "یورو",
-                _ => currency,
-            };
-
-            return $"{numeric} {label}";
-        }
-
-        var enLabel = string.Equals(currency, "IRT", StringComparison.OrdinalIgnoreCase)
-            ? "Toman"
-            : currency;
-
-        return $"{numeric} {enLabel}";
-    }
+    public static string FormatAmount(decimal amount, string currency, bool isPersian) =>
+        CurrencyDisplay.FormatAmount(amount, currency, isPersian);
 
     [LoggerMessage(
         EventId = 2001,

@@ -4369,7 +4369,8 @@
           "isActive",
           "createdAt",
           "updatedAt",
-          "parentCategoryId"
+          "parentCategoryId",
+          "specificationTemplate"
         ],
         "type": "object",
         "properties": {
@@ -4414,6 +4415,12 @@
               "string"
             ],
             "format": "uuid"
+          },
+          "specificationTemplate": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
           }
         },
         "description": "A category as returned by the merchant back-office."
@@ -4461,6 +4468,15 @@
               "string"
             ],
             "format": "uuid"
+          },
+          "specificationTemplate": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "type": "string"
+            }
           }
         },
         "description": "Request body of `POST /merchant/categories`."
@@ -7650,6 +7666,15 @@
               "null",
               "boolean"
             ]
+          },
+          "specificationTemplate": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "type": "string"
+            }
           }
         },
         "description": "Request body of `PATCH /merchant/categories/{id}` — every field optional."

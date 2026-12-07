@@ -144,23 +144,56 @@ const PROBLEM_CODE_KEYS = {
   shop_limit_reached: 'errors.shop_limit_reached',
   concurrency_conflict: 'errors.concurrency_conflict',
   insufficient_stock: 'errors.insufficient_stock',
+  product_not_available: 'errors.product_not_available',
+  product_not_found: 'errors.product_not_found',
   invalid_status_transition: 'errors.invalid_status_transition',
   forbidden: 'errors.forbidden',
+  forbidden_role: 'errors.forbidden_role',
   tenant_isolation_violation: 'errors.tenant_isolation_violation',
   payload_too_large: 'errors.payload_too_large',
   upload_failed: 'errors.upload_failed',
   file_read_failed: 'errors.file_read_failed',
+  file_too_large: 'errors.file_too_large',
+  empty_file: 'errors.empty_file',
+  invalid_alt_text: 'errors.invalid_alt_text',
   unsupported_media_type: 'errors.unsupported_media_type',
   delivery_address_required: 'errors.delivery_address_required',
-  // v0.3.0-a1 §5 — the structured-catalog 409 family. Both delete guards and all
-  // three hierarchy rejections must reach the user as localized copy; anything
-  // unlisted still degrades to the generic message.
+  // v0.3.0-a2 §4 — validation + catalog family. The shipped field-level wiring
+  // (sale/original field, template editor) still wins where it exists; these
+  // entries cover every other surface and the all-code audit.
+  validation_failed: 'errors.validation_failed',
+  invalid_compare_at_price: 'errors.invalid_compare_at_price',
+  invalid_price_range: 'errors.invalid_price_range',
   sku_taken: 'errors.sku_taken',
+  category_not_found: 'errors.category_not_found',
+  category_in_use: 'errors.category_in_use',
   category_has_children: 'errors.category_has_children',
   category_parent_invalid: 'errors.category_parent_invalid',
   category_cycle_detected: 'errors.category_cycle_detected',
   category_depth_exceeded: 'errors.category_depth_exceeded',
+  invalid_specification_template: 'errors.invalid_specification_template',
+  // Cart/checkout/settings domain answers.
+  card_number_required: 'errors.card_number_required',
+  shipping_method_not_found: 'errors.shipping_method_not_found',
+  payment_method_not_enabled: 'errors.payment_method_not_enabled',
+  // ADR-0002 currency-change family.
+  unsupported_currency: 'errors.unsupported_currency',
+  currency_unchanged: 'errors.currency_unchanged',
+  invalid_exchange_rate: 'errors.invalid_exchange_rate',
+  exchange_rate_required: 'errors.exchange_rate_required',
+  exchange_rate_not_allowed: 'errors.exchange_rate_not_allowed',
+  currency_change_stale_preview: 'errors.currency_change_stale_preview',
+  conversion_overflow: 'errors.conversion_overflow',
+  invalid_conversion_mode: 'errors.invalid_conversion_mode',
+  mode_not_supported_for_currency_pair: 'errors.mode_not_supported_for_currency_pair',
+  invalid_rounding_step: 'errors.invalid_rounding_step',
+  acknowledge_no_conversion_required: 'errors.acknowledge_no_conversion_required',
+  currency_change_requires_conversion_endpoint:
+    'errors.currency_change_requires_conversion_endpoint',
 } as const satisfies Record<string, string>;
+
+/** The sole allow-list; exported only so the all-code audit can iterate it. */
+export { PROBLEM_CODE_KEYS };
 
 type AllowedProblemCode = keyof typeof PROBLEM_CODE_KEYS;
 
