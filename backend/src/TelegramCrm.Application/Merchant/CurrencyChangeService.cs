@@ -160,9 +160,11 @@ public sealed class CurrencyChangeService : MerchantServiceBase
 
             if (!plan.IsIdentity)
             {
-                foreach (var (product, newPrice, newCostPrice) in outcome.ProductUpdates)
+                foreach (var (product, newPrice, newCostPrice, newCompareAtPrice, newDiscountBasePrice) in outcome.ProductUpdates)
                 {
                     product.Price = newPrice;
+                    product.CompareAtPrice = newCompareAtPrice;
+                    product.DiscountBasePrice = newDiscountBasePrice;
                     if (newCostPrice.HasValue)
                     {
                         // Same plan and rounding as Price, in the same transaction; a null cost
@@ -181,11 +183,22 @@ public sealed class CurrencyChangeService : MerchantServiceBase
                 }
             }
 
-            await Db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
-
-            if (transaction is not null)
+            try
             {
-                await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
+                await Db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+
+                if (transaction is not null)
+                {
+                    await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
+                }
+            }
+            catch (DbUpdateException)
+            {
+                // ADR-0009 §2.8: a rejected write is a client-actionable 422, never an unhandled 500 —
+                // and never the raw SQL/constraint text.
+                throw new DomainException(
+                    "currency_change_failed",
+                    "The currency change could not be saved.");
             }
 
             return new CurrencyChangeResultDto(
@@ -227,7 +240,7 @@ public sealed class CurrencyChangeService : MerchantServiceBase
         List<ShippingMethod> shippingMethods)
     {
         var samples = new List<CurrencyChangeSampleDto>();
-        var productUpdates = new List<(Product Product, decimal NewPrice, decimal? NewCostPrice)>(products.Count);
+        var productUpdates = new List<(Product Product, decimal NewPrice, decimal? NewCostPrice, decimal? NewCompareAtPrice, decimal? NewDiscountBasePrice)>(products.Count);
         var shippingUpdates = new List<(ShippingMethod Method, decimal NewPrice, decimal? NewFreeAboveAmount)>(shippingMethods.Count);
 
         decimal productBefore = 0m;
@@ -247,9 +260,41 @@ public sealed class CurrencyChangeService : MerchantServiceBase
                 GuardRange(newCostPrice.Value, "productId", product.Id);
             }
 
+            decimal? newCompareAtPrice = null;
+            if (product.CompareAtPrice.HasValue)
+            {
+                newCompareAtPrice = ConvertAmount(plan, product.CompareAtPrice.Value);
+                GuardRange(newCompareAtPrice.Value, "productId", product.Id);
+                if (newCompareAtPrice.Value <= newPrice)
+                {
+                    newCompareAtPrice = null;
+                }
+
+                if (newCompareAtPrice != product.CompareAtPrice.Value * plan.ExchangeRate)
+                {
+                    samples.Add(new CurrencyChangeSampleDto("Product", product.Id, product.Name, "CompareAtPrice", product.CompareAtPrice.Value, newCompareAtPrice ?? 0m));
+                }
+            }
+
+            decimal? newDiscountBasePrice = null;
+            if (product.DiscountBasePrice.HasValue)
+            {
+                newDiscountBasePrice = ConvertAmount(plan, product.DiscountBasePrice.Value);
+                GuardRange(newDiscountBasePrice.Value, "productId", product.Id);
+                if (newDiscountBasePrice.Value <= newPrice)
+                {
+                    newDiscountBasePrice = null;
+                }
+
+                if (newDiscountBasePrice != product.DiscountBasePrice.Value * plan.ExchangeRate)
+                {
+                    samples.Add(new CurrencyChangeSampleDto("Product", product.Id, product.Name, "DiscountBasePrice", product.DiscountBasePrice.Value, newDiscountBasePrice ?? 0m));
+                }
+            }
+
             productBefore += product.Price;
             productAfter += newPrice;
-            productUpdates.Add((product, newPrice, newCostPrice));
+            productUpdates.Add((product, newPrice, newCostPrice, newCompareAtPrice, newDiscountBasePrice));
 
             if (!plan.IsIdentity && newPrice != product.Price * plan.ExchangeRate)
             {
@@ -394,6 +439,6 @@ public sealed class CurrencyChangeService : MerchantServiceBase
         IReadOnlyList<CurrencyChangeSampleDto> Samples,
         CurrencyAmountTotalsDto ProductTotals,
         CurrencyAmountTotalsDto ShippingTotals,
-        IReadOnlyList<(Product Product, decimal NewPrice, decimal? NewCostPrice)> ProductUpdates,
+        IReadOnlyList<(Product Product, decimal NewPrice, decimal? NewCostPrice, decimal? NewCompareAtPrice, decimal? NewDiscountBasePrice)> ProductUpdates,
         IReadOnlyList<(ShippingMethod Method, decimal NewPrice, decimal? NewFreeAboveAmount)> ShippingUpdates);
 }

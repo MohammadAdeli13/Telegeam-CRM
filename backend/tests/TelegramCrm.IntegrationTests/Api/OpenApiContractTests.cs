@@ -58,6 +58,12 @@ public sealed class OpenApiContractTests : IClassFixture<CrmApiFactory>
             "GET /api/v1/storefront/{shopSlug}/products",
             "GET /api/v1/storefront/{shopSlug}/products/{id}",
             "GET /api/v1/public/tma-redirect",
+            // v0.3.0-b2 FR-10 — QR bytes encode an already-public deep link; WebView downloads them
+            // without a bearer token, so the document must not claim a security requirement.
+            "GET /api/v1/public/shops/{slug}/qr.svg",
+            "GET /api/v1/public/shops/{slug}/qr.png",
+            "GET /api/v1/public/shops/{slug}/products/{shortId}/qr.svg",
+            "GET /api/v1/public/shops/{slug}/products/{shortId}/qr.png",
             "POST /api/v1/telegram/webhook",
         };
 
@@ -81,6 +87,56 @@ public sealed class OpenApiContractTests : IClassFixture<CrmApiFactory>
         }
 
         Assert.Empty(missing);
+    }
+
+    [Fact]
+    public async Task Document_CreateCompareAtPriceIsOptional_WithoutChangingResponseOrPatchIntent()
+    {
+        using var scope = _factory.Services.CreateScope();
+        var provider = scope.ServiceProvider
+            .GetRequiredKeyedService<IOpenApiDocumentProvider>(OpenApiExporter.DocumentName);
+        var document = await provider.GetOpenApiDocumentAsync(CancellationToken.None);
+
+        using var buffer = new MemoryStream();
+        await using (var writer = new StreamWriter(buffer, leaveOpen: true))
+        {
+            var jsonWriter = new Microsoft.OpenApi.OpenApiJsonWriter(writer);
+            document.SerializeAsV31(jsonWriter);
+            await jsonWriter.FlushAsync();
+        }
+        buffer.Position = 0;
+        using var json = await JsonDocument.ParseAsync(buffer);
+        var schemas = json.RootElement.GetProperty("components").GetProperty("schemas");
+        var create = schemas.GetProperty("CreateProductRequest");
+        var required = create.GetProperty("required").EnumerateArray().Select(value => value.GetString()).ToArray();
+
+        // FR-5: regenerate contracts/openapi.json + frontend/src/types/api.d.ts, then remove the
+        // product form's @ts-expect-error. Generated create clients must not need this legacy field.
+        Assert.DoesNotContain("compareAtPrice", required);
+        Assert.Contains("categoryId", required);
+        Assert.Contains("price", required);
+        Assert.Contains("stock", required);
+        AssertNullableNumber(create, "compareAtPrice");
+
+        var product = schemas.GetProperty("ProductDto");
+        Assert.Contains("compareAtPrice", product.GetProperty("required").EnumerateArray().Select(value => value.GetString()));
+        AssertNullableNumber(product, "compareAtPrice");
+
+        var update = schemas.GetProperty("UpdateProductRequest");
+        var updateRequired = update.GetProperty("required").EnumerateArray().Select(value => value.GetString()).ToArray();
+        Assert.DoesNotContain("compareAtPrice", updateRequired);
+        Assert.DoesNotContain("clearCompareAtPrice", updateRequired);
+        AssertNullableNumber(update, "compareAtPrice");
+        Assert.Contains("boolean", update.GetProperty("properties").GetProperty("clearCompareAtPrice")
+            .GetProperty("type").EnumerateArray().Select(value => value.GetString()));
+    }
+
+    private static void AssertNullableNumber(JsonElement schema, string property)
+    {
+        var types = schema.GetProperty("properties").GetProperty(property).GetProperty("type")
+            .EnumerateArray().Select(value => value.GetString()).ToArray();
+        Assert.Contains("number", types);
+        Assert.Contains("null", types);
     }
 
     [Fact]

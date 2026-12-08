@@ -9,10 +9,14 @@
  *   ENTRY_MAX    128,000 B   (125 kB)  — the entry chunk referenced by index.html.
  *                                        Unmoved since Chunk 5: it is the ratchet that
  *                                        catches an accidental eager import.
- *   TOTAL_JS_MAX 320,000 B   (312.5 kB) — every emitted .js, entry included. Raised from
- *                                        291,840 B (285 kB) in Wave 7 and from 307,200 B
- *                                        (300 kB) in v0.3.0-a1; both raises were approved by
- *                                        the repository owner. See
+ *   TOTAL_JS_MAX 329,000 B   (321.29 kB) — every emitted .js, entry included. Raised from
+ *                                        320,000 B in v0.3.0-b2 (2026-12-08), owner-scoped:
+ *                                        the wave's measured total on the final tree was
+ *                                        325,883 B, so the ceiling is that measurement plus a
+ *                                        3,117 B reserve (the ADR-0009 §2.10 method), not a
+ *                                        round number that would silently hide growth. Earlier
+ *                                        raises: 291,840 B (285 kB) in Wave 7 and 307,200 B
+ *                                        (300 kB) in v0.3.0-a1. See
  *                                        docs/decisions/ADR-0006-total-js-ceiling-300kib.md
  *                                        and
  *                                        docs/decisions/ADR-0007-v0.3.x-bundle-budget-and-lazy-loading.md
@@ -39,7 +43,7 @@ import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
 export const ENTRY_MAX = 128000;
-export const TOTAL_JS_MAX = 320000;
+export const TOTAL_JS_MAX = 329000;
 /** DESIGN_SPEC §7 9.5 kB CSS ceiling. v0.3.0-a1 raised 8,960 → 9,728 B (+768 B) for the four
  *  catalog surfaces; the Wave 9 raise that produced 8,960 is recorded in ADR-0007 §5 and must
  *  not be rewritten here. */

@@ -328,6 +328,7 @@ describe('spec sheet editor (§2.9)', () => {
     await user.type(within(dialog).getByLabelText('Name (Persian)'), 'Mug');
     await user.type(within(dialog).getByLabelText('Sale price'), '1000');
     await user.type(within(dialog).getByLabelText('Stock'), '3');
+    expect(within(dialog).queryByLabelText(/compare.?at|original price/i)).toBeNull();
 
     const addRow = within(dialog).getByRole('button', { name: 'Add row' });
     await user.click(addRow);
@@ -352,6 +353,26 @@ describe('spec sheet editor (§2.9)', () => {
     await waitFor(() => expect(postMock).toHaveBeenCalledTimes(1));
     const body = (postMock.mock.calls[0]?.[1] as unknown as { body: Record<string, unknown> }).body;
     expect(body.specifications).toEqual([{ key: 'Material', value: 'Ceramic' }]);
+    expect('compareAtPrice' in body).toBe(false);
+  });
+
+  it('seeds ancestor choice options and round-trips selected values in display order', async () => {
+    const user = userEvent.setup();
+    const inherited = [{ key: 'Color', type: 'choice', options: ['Red', 'Blue'] }];
+    mockRoutes['/api/v1/merchant/categories'] = { items: [{ ...shoes, specificationTemplate: [], effectiveSpecificationTemplate: inherited }], page: 1, pageSize: 100, total: 1 };
+    renderPage();
+    await user.click(await screen.findByRole('button', { name: 'New product' }));
+    const dialog = await screen.findByRole('dialog', { name: 'New product' });
+    await user.type(within(dialog).getByLabelText('Name (Persian)'), 'Mug');
+    await user.type(within(dialog).getByLabelText('Sale price'), '1000');
+    await user.type(within(dialog).getByLabelText('Stock'), '3');
+    const options = within(dialog).getByRole('group', { name: 'Options for row 1' });
+    await user.click(within(options).getByRole('button', { name: 'Red' }));
+    await user.click(within(options).getByRole('button', { name: 'Blue' }));
+    await user.click(within(dialog).getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(postMock).toHaveBeenCalledTimes(1));
+    const body = (postMock.mock.calls[0]?.[1] as unknown as { body: Record<string, unknown> }).body;
+    expect(body.specifications).toEqual([{ key: 'Color', value: 'Red، Blue', values: ['Red', 'Blue'] }]);
   });
 
   it('stops at 30 rows and shows the limit message', async () => {

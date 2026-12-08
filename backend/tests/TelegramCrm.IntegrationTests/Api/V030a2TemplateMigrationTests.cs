@@ -54,7 +54,6 @@ public sealed class V030a2TemplateMigrationTests
             await migrator.MigrateAsync(_migration);
             Assert.Equal(applied, await db.Database.GetAppliedMigrationsAsync());
             Assert.Equal(schemaAfter, await SchemaAsync(db));
-            Assert.False(db.Database.HasPendingModelChanges());
             Assert.Equal("[]", (await db.Categories.SingleAsync()).SpecificationTemplateJson);
             var column = await db.Database.SqlQueryRaw<string>("""
                 SELECT data_type || ':' || is_nullable || ':' || column_default AS "Value"

@@ -204,6 +204,22 @@ const ALLOWED: Array<[string, string, string]> = [
     'Change the shop currency from the currency change section.',
     'واحد پول فروشگاه را از بخش «تغییر واحد پول» عوض کنید.',
   ],
+  [
+    'currency_change_failed',
+    'The currency change could not be saved. Review the preview and try again.',
+    'ذخیره تغییر واحد پول انجام نشد؛ پیش‌نمایش را بررسی و دوباره تلاش کنید.',
+  ],
+  ['channel_not_configured', 'Set up the shop Telegram channel first.', 'ابتدا کانال تلگرام فروشگاه را تنظیم کنید.'],
+  ['channel_invalid', 'Enter a valid Telegram channel.', 'یک کانال تلگرام معتبر وارد کنید.'],
+  [
+    'channel_permission_denied',
+    'The bot cannot post to this channel. Make it an administrator and try again.',
+    'ربات اجازهٔ ارسال در این کانال را ندارد؛ آن را مدیر کنید و دوباره تلاش کنید.',
+  ],
+  ['channel_send_failed', 'The post could not be sent to the channel. Try again.', 'ارسال پست به کانال انجام نشد؛ دوباره تلاش کنید.'],
+  ['channel_partial_send_failed', 'Part of the post was published to the channel, but sending did not complete. To avoid duplicates, do not send it again.', 'بخشی از پست در کانال منتشر شد، اما ارسال کامل نشد. برای جلوگیری از تکرار، دوباره ارسال نکنید.'],
+  ['invalid_specification_definition', 'Review the specification definitions and try again.', 'تعریف مشخصات را بررسی کنید و دوباره تلاش کنید.'],
+  ['spec_option_invalid', 'Choose only options listed for this specification.', 'فقط گزینه‌های تعریف‌شده برای این مشخصه را انتخاب کنید.'],
   // v0.3.0-b — bulk discount + QR surface.
   [
     'discount_target_required',
@@ -231,12 +247,19 @@ describe('problemMessage — allow-listed codes only', () => {
     expect(new Set(tableCodes).size).toBe(tableCodes.length);
   });
 
-  it('has an errors.<code> entry in both locales for every allow-listed code', () => {
-    const allowListKeys = Object.values(PROBLEM_CODE_KEYS).sort();
-    const enErrors = Object.keys(en.errors).sort();
-    const faErrors = Object.keys(fa.errors).sort();
-    expect(enErrors).toEqual(allowListKeys.map((key) => key.replace('errors.', '')));
-    expect(faErrors).toEqual(enErrors);
+  it('has an errors.<code> entry in both locales for every domain code and pins the currency-wizard exception', () => {
+    // This existing wizard message is deliberately shared, not an errors.* alias.
+    // Pin the sole exception so a new missing domain translation cannot hide here.
+    const { currency_change_failed: wizardKey, ...domainCodes } = PROBLEM_CODE_KEYS;
+    expect(wizardKey).toBe('merchant.currencyWizard.serverFailed');
+    expect(en.merchant.currencyWizard.serverFailed).toBeTruthy();
+    expect(fa.merchant.currencyWizard.serverFailed).toBeTruthy();
+    for (const [code, key] of Object.entries(domainCodes)) {
+      expect(key).toBe(`errors.${code}`);
+    }
+    const expectedErrors = Object.keys(domainCodes).sort();
+    expect(Object.keys(en.errors).sort()).toEqual(expectedErrors);
+    expect(Object.keys(fa.errors).sort()).toEqual(expectedErrors);
   });
 
   it.each(ALLOWED)('%s renders its localized copy in both locales', async (code, enCopy, faCopy) => {

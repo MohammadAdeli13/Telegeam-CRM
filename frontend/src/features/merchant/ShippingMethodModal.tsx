@@ -171,11 +171,11 @@ export function ShippingMethodModal({
       size="tall"
       title={editing ? t('merchant.shipping.editTitle') : t('merchant.shipping.addNew')}
       footer={
-        <div className="flex flex-col-reverse gap-2 pb-3 sm:flex-row sm:justify-end">
-          <Button type="button" variant="outline" onClick={onClose} disabled={mutation.isPending}>
+        <div className="flex flex-col-reverse gap-2 pb-[max(env(safe-area-inset-bottom),0.75rem)] sm:flex-row sm:justify-end">
+          <Button type="button" variant="outline" className="min-h-11" onClick={onClose} disabled={mutation.isPending}>
             {t('common.discard')}
           </Button>
-          <Button type="submit" form="shipping-method-form" disabled={mutation.isPending}>
+          <Button type="submit" form="shipping-method-form" className="min-h-11" disabled={mutation.isPending}>
             {mutation.isPending ? t('common.saving') : t('common.save')}
           </Button>
         </div>

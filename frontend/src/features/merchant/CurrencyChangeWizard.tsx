@@ -2,10 +2,11 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { AlertTriangle, Check, RefreshCw, ShieldAlert } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { apiClient, extractProblemCode, problemMessage } from '@/shared/api/client';
+import { apiClient, extractProblemCode } from '@/shared/api/client';
 import { formatMoney, getCurrencyUnit, toLatinDigits, toNumber } from '@/shared/lib/format';
 import { normalizeLanguage } from '@/shared/lib/i18n';
 import { triggerHaptic } from '@/shared/lib/telegram';
+import { refinementMessage } from './refinement-messages';
 import { Badge } from '@/shared/ui/badge';
 import { Button } from '@/shared/ui/button';
 import { Input } from '@/shared/ui/input';
@@ -23,6 +24,17 @@ import {
 
 type CurrencyChangePreviewResponse = components['schemas']['CurrencyChangePreviewResponse'];
 type CurrencyChangeResultDto = components['schemas']['CurrencyChangeResultDto'];
+
+class CurrencyHttpError extends Error {
+  readonly responseStatus: number;
+  readonly code: string | null;
+  constructor(payload: unknown, responseStatus: number) {
+    super('Currency change request failed');
+    this.name = 'CurrencyHttpError';
+    this.responseStatus = responseStatus;
+    this.code = extractProblemCode(payload);
+  }
+}
 
 function parseOptionalAmount(raw: string): number | null {
   const trimmed = toLatinDigits(raw).trim();
@@ -96,6 +108,8 @@ export function CurrencyChangeWizard({
 
   const handleApiError = (err: unknown) => {
     const code = extractProblemCode(err);
+    // ProblemDetails status is untrusted; only the actual HTTP response determines it.
+    const status = err instanceof CurrencyHttpError ? err.responseStatus : null;
 
     if (code === 'currency_change_stale_preview') {
       triggerHaptic('warning');
@@ -130,8 +144,40 @@ export function CurrencyChangeWizard({
       return;
     }
 
+    if (code === 'currency_change_failed') {
+      triggerHaptic('error');
+      setFormError(refinementMessage('currencyServer', i18n.language));
+      return;
+    }
+    if (status === null) {
+      const errorName = err && typeof err === 'object' && 'name' in err && typeof err.name === 'string' ? err.name : '';
+      triggerHaptic('error');
+      setFormError(refinementMessage(errorName === 'AbortError' ? 'currencyAborted' : errorName === 'TimeoutError' ? 'currencyTimeout' : 'currencyNetwork', i18n.language));
+      return;
+    }
+    if (status === 403 || code === 'forbidden' || code === 'forbidden_role') {
+      triggerHaptic('error');
+      setForbidden(true);
+      return;
+    }
+    if (status === 409) {
+      triggerHaptic('warning');
+      setFormError(refinementMessage('currencyConflict', i18n.language));
+      return;
+    }
+    if (status === 422) {
+      triggerHaptic('error');
+      setFormError(refinementMessage('currencyInvalid', i18n.language));
+      return;
+    }
+    if (status >= 500) {
+      triggerHaptic('error');
+      setFormError(refinementMessage('currencyServerGeneric', i18n.language));
+      return;
+    }
+
     triggerHaptic('error');
-    setFormError(problemMessage(err, t));
+    setFormError(refinementMessage('currencyServerGeneric', i18n.language));
   };
 
   const buildBody = () => {
@@ -186,14 +232,16 @@ export function CurrencyChangeWizard({
 
   const previewMutation = useMutation({
     mutationFn: async () => {
-      const { data, error } = await apiClient.POST(
+      const result = await apiClient.POST(
         '/api/v1/merchant/shop/currency-change-preview',
-        { body: buildBody() },
+        { body: buildBody(), parseAs: 'text' },
       );
-      if (error || !data) {
-        throw error ?? new Error('Currency change preview failed');
+      let payload: unknown = null;
+      try { payload = result.data ? JSON.parse(result.data) : null; } catch { /* malformed gateway response */ }
+      if (!result.response.ok || result.error || !payload) {
+        throw new CurrencyHttpError(payload ?? result.error, result.response.status);
       }
-      return data;
+      return payload as CurrencyChangePreviewResponse;
     },
     onSuccess: (data) => {
       triggerHaptic('success');
@@ -205,13 +253,16 @@ export function CurrencyChangeWizard({
 
   const applyMutation = useMutation({
     mutationFn: async () => {
-      const { data, error } = await apiClient.POST('/api/v1/merchant/shop/change-currency', {
+      const result = await apiClient.POST('/api/v1/merchant/shop/change-currency', {
         body: { fromCurrency: currentCurrency, ...buildBody() },
+        parseAs: 'text',
       });
-      if (error || !data) {
-        throw error ?? new Error('Currency change failed');
+      let payload: unknown = null;
+      try { payload = result.data ? JSON.parse(result.data) : null; } catch { /* malformed gateway response */ }
+      if (!result.response.ok || result.error || !payload) {
+        throw new CurrencyHttpError(payload ?? result.error, result.response.status);
       }
-      return data;
+      return payload as CurrencyChangeResultDto;
     },
     onSuccess: (data) => {
       triggerHaptic('success');

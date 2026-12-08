@@ -431,9 +431,21 @@ describe('merchant settings sections (W7-2)', () => {
     fireEvent.click(input);
     expect(writes).toEqual(['']);
   });
-});
+  it('seeds the seller channel, validates it, and submits null to clear it', async () => {
+    mockRoutes['/api/v1/merchant/shop'] = { ...shopProfile, telegramChannel: '@noor_updates' };
+    const patchMock = vi.mocked(apiClient.PATCH);
+    patchMock.mockReset().mockResolvedValue({ data: { ...shopProfile, telegramChannel: null }, response: new Response() } as never);
+    const user = userEvent.setup();
+    renderSettings();
+    await openSection(user, 'profile');
+    const channel = await screen.findByLabelText('Seller Telegram channel link or ID');
+    expect(channel).toHaveValue('@noor_updates');
+    await user.clear(channel);
+    await user.click(screen.getByRole('button', { name: 'Save profile' }));
+    await waitFor(() => expect(patchMock).toHaveBeenCalledWith('/api/v1/merchant/shop', { body: expect.objectContaining({ telegramChannel: null }) }));
+  });
 
-describe('shop address as a textarea (W7-3)', () => {
+
   it('renders a 3-row textarea that keeps the label, id and cap', async () => {
     mockRoutes['/api/v1/merchant/settings'] = [setting('shop_address', 'Tehran, Valiasr St.')];
     const user = userEvent.setup();

@@ -56,5 +56,8 @@ public class Tenant : Entity
 
     public string? BankName { get; set; }
 
+    /// <summary>Public Telegram channel handle or invite link the shop posts products to (nullable).</summary>
+    public string? TelegramChannel { get; set; }
+
     public ICollection<TenantMember> Members { get; set; } = new List<TenantMember>();
 }

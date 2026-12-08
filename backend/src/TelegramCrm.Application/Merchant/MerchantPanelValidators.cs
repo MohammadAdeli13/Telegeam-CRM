@@ -208,7 +208,12 @@ public sealed class CreateProductRequestValidator : AbstractValidator<CreateProd
                             $"Specification keys must be at most {ProductSpecifications.MaxKeyLength} characters after trimming.");
                     }
 
-                    var value = row.Value;
+                    // A choice row may carry only its selections; `value` is derived on serialisation.
+                    var selections = row.Values?
+                        .Where(selection => !string.IsNullOrWhiteSpace(selection))
+                        .Select(selection => selection.Trim())
+                        .ToArray() ?? [];
+                    var value = selections.Length == 0 ? row.Value : string.Join("، ", selections);
                     if (string.IsNullOrWhiteSpace(value))
                     {
                         context.AddFailure(
@@ -301,7 +306,12 @@ public sealed class UpdateProductRequestValidator : AbstractValidator<UpdateProd
                             $"Specification keys must be at most {ProductSpecifications.MaxKeyLength} characters after trimming.");
                     }
 
-                    var value = row.Value;
+                    // A choice row may carry only its selections; `value` is derived on serialisation.
+                    var selections = row.Values?
+                        .Where(selection => !string.IsNullOrWhiteSpace(selection))
+                        .Select(selection => selection.Trim())
+                        .ToArray() ?? [];
+                    var value = selections.Length == 0 ? row.Value : string.Join("، ", selections);
                     if (string.IsNullOrWhiteSpace(value))
                     {
                         context.AddFailure(

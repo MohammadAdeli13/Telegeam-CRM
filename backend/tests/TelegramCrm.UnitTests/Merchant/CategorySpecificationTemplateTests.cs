@@ -9,39 +9,73 @@ namespace TelegramCrm.UnitTests.Merchant;
 
 public sealed class CategorySpecificationTemplateTests
 {
-    public static TheoryData<string[], string> InvalidTemplates => new()
+    [Fact]
+    public void InvalidDefinitions_ValidatorAndServiceAgreeOnPaths()
     {
-        { [" "], "specificationTemplate[0]" },
-        { [null!], "specificationTemplate[0]" },
-        { [new string('x', 65)], "specificationTemplate[0]" },
-        { [" Color ", "color"], "specificationTemplate" },
-        { Enumerable.Range(0, 31).Select(i => $"Key {i}").ToArray(), "specificationTemplate" },
-    };
+        var cases = new (IReadOnlyList<CategorySpecificationDefinitionDto> Definitions, string Field)[]
+        {
+            ([new(" ", "text", [])], "specificationTemplate[0].key"),
+            ([new(null!, "text", [])], "specificationTemplate[0].key"),
+            ([new(new string('x', 65), "text", [])], "specificationTemplate[0].key"),
+            ([new(" Color ", "text", []), new("color", "text", [])], "specificationTemplate"),
+            (Enumerable.Range(0, 31).Select(i => new CategorySpecificationDefinitionDto($"Key {i}", "text", [])).ToArray(),
+                "specificationTemplate"),
+            ([new("Color", "color", [])], "specificationTemplate[0].type"),
+            ([new("Color", "choice", [])], "specificationTemplate[0].options"),
+            ([new("Color", "choice", Enumerable.Range(0, 21).Select(i => $"Option {i}").ToArray())],
+                "specificationTemplate[0].options"),
+            ([new("Color", "choice", ["Red", " red "])], "specificationTemplate[0].options"),
+            ([new("Color", "text", ["Red"])], "specificationTemplate[0].options"),
+        };
 
-    [Theory]
-    [MemberData(nameof(InvalidTemplates))]
-    public void InvalidTemplate_ValidatorAndServiceAgreeOnPaths(string[] keys, string field)
-    {
-        var create = new CreateCategoryRequestValidator().Validate(
-            new CreateCategoryRequest("Name", null, "name", null, null, SpecificationTemplate: keys));
-        var update = new UpdateCategoryRequestValidator().Validate(
-            new UpdateCategoryRequest(null, null, null, null, null, SpecificationTemplate: keys));
-        Assert.Contains(create.Errors, e => e.PropertyName == field && e.ErrorCode == CategorySpecificationTemplate.InvalidCode);
-        Assert.Contains(update.Errors, e => e.PropertyName == field && e.ErrorCode == CategorySpecificationTemplate.InvalidCode);
-        var exception = Assert.Throws<DomainException>(() => CategorySpecificationTemplate.Serialize(keys));
-        Assert.Equal(CategorySpecificationTemplate.InvalidCode, exception.Code);
-        Assert.Contains(field, Assert.IsType<Dictionary<string, string[]>>(exception.Details["errors"]).Keys);
+        foreach (var (definitions, field) in cases)
+        {
+            var create = new CreateCategoryRequestValidator().Validate(
+                new CreateCategoryRequest("Name", null, "name", null, null, SpecificationTemplate: definitions));
+            var update = new UpdateCategoryRequestValidator().Validate(
+                new UpdateCategoryRequest(null, null, null, null, null, SpecificationTemplate: definitions));
+            Assert.Contains(create.Errors, e => e.PropertyName == field && e.ErrorCode == CategorySpecificationTemplate.InvalidCode);
+            Assert.Contains(update.Errors, e => e.PropertyName == field && e.ErrorCode == CategorySpecificationTemplate.InvalidCode);
+            var exception = Assert.Throws<DomainException>(() => CategorySpecificationTemplate.Serialize(definitions));
+            Assert.Equal(CategorySpecificationTemplate.InvalidCode, exception.Code);
+            Assert.Contains(field, Assert.IsType<Dictionary<string, string[]>>(exception.Details["errors"]).Keys);
+        }
     }
 
     [Fact]
     public void Serialization_PreservesOrderUnicodeAndEscapedText_AtLimits()
     {
-        var keys = Enumerable.Range(0, 28).Select(i => $"Key {i}")
-            .Concat([new string('x', 64), "  رنگ <\"a\">  "]).ToArray();
-        var json = CategorySpecificationTemplate.Serialize(keys);
-        Assert.Equal(keys.Select(k => k.Trim()), CategorySpecificationTemplate.Deserialize(json));
+        var definitions = Enumerable.Range(0, 28)
+            .Select(i => new CategorySpecificationDefinitionDto($"Key {i}", "text", []))
+            .Concat(
+            [
+                new(new string('x', 64), "text", []),
+                new("  رنگ <\"a\">  ", "choice", ["  قرمز ", "آبی"]),
+            ])
+            .ToArray();
+
+        var json = CategorySpecificationTemplate.Serialize(definitions);
+        var roundTripped = CategorySpecificationTemplate.Deserialize(json);
+
+        Assert.Equal(definitions.Select(d => d.Key.Trim()), roundTripped.Select(d => d.Key));
+        Assert.Equal("choice", roundTripped[^1].Type);
+        Assert.Equal(["قرمز", "آبی"], roundTripped[^1].Options);
         Assert.Equal("[]", CategorySpecificationTemplate.Serialize(null));
         Assert.Empty(CategorySpecificationTemplate.Deserialize("null"));
+    }
+
+    [Fact]
+    public void LegacyStringArray_DeserialisesAsTextDefinitionsWithoutOptions()
+    {
+        var definitions = CategorySpecificationTemplate.Deserialize("[\" Size \",\"رنگ\"]");
+
+        Assert.Equal(2, definitions.Count);
+        Assert.All(definitions, definition =>
+        {
+            Assert.Equal("text", definition.Type);
+            Assert.Empty(definition.Options);
+        });
+        Assert.Equal(["Size", "رنگ"], definitions.Select(d => d.Key));
     }
 
     [Theory]
@@ -52,6 +86,8 @@ public sealed class CategorySpecificationTemplateTests
     [InlineData("[1]")]
     [InlineData("[null]")]
     [InlineData("[\"Color\",\" color \"]")]
+    [InlineData("[{\"key\":\"Color\",\"type\":\"bogus\",\"options\":[]}]")]
+    [InlineData("[{\"key\":\"Color\",\"type\":\"choice\",\"options\":[]}]")]
     public void CorruptStoredTemplate_ReadsAsEmpty(string? json) =>
         Assert.Empty(CategorySpecificationTemplate.Deserialize(json));
 
@@ -70,21 +106,66 @@ public sealed class CategorySpecificationTemplateTests
             TenantId = tenant.TenantId!.Value,
             CategoryId = created.Id,
             Name = "Custom",
-            SpecificationsJson = "[{\"key\":\"Custom\",\"value\":\"Retained\"}]"
+            SpecificationsJson = "[{\"key\":\"Custom\",\"value\":\"Retained\"}]",
         };
         db.Products.Add(product);
         await db.SaveChangesAsync();
         var original = product.SpecificationsJson;
+        var template = new List<CategorySpecificationDefinitionDto>
+        {
+            new(" Size ", "text", []),
+            new("رنگ", "choice", [" قرمز ", "آبی"]),
+        };
         var replace = await service.UpdateAsync(created.Id,
-            new UpdateCategoryRequest(null, null, null, null, null, SpecificationTemplate: [" Size ", "رنگ"]));
-        Assert.Equal(new List<string> { "Size", "رنگ" }, replace.SpecificationTemplate);
+            new UpdateCategoryRequest(null, null, null, null, null, SpecificationTemplate: template));
+        Assert.Equal(["Size", "رنگ"], replace.SpecificationTemplate.Select(d => d.Key));
+        Assert.Equal(["قرمز", "آبی"], replace.SpecificationTemplate[1].Options);
         var absent = await service.UpdateAsync(created.Id, new UpdateCategoryRequest("Rename", null, null, null, null));
-        Assert.Equal(replace.SpecificationTemplate, absent.SpecificationTemplate);
-        Assert.Equal(replace.SpecificationTemplate, (await service.ListAsync(null, null, null)).Items.Single().SpecificationTemplate);
-        Assert.Equal(replace.SpecificationTemplate, (await service.GetAsync(created.Id)).SpecificationTemplate);
+        Assert.Equal(Snapshot(replace.SpecificationTemplate), Snapshot(absent.SpecificationTemplate));
+        Assert.Equal(Snapshot(replace.SpecificationTemplate),
+            Snapshot((await service.ListAsync(null, null, null)).Items.Single().SpecificationTemplate));
+        Assert.Equal(Snapshot(replace.SpecificationTemplate), Snapshot((await service.GetAsync(created.Id)).SpecificationTemplate));
         var clear = await service.UpdateAsync(created.Id,
             new UpdateCategoryRequest(null, null, null, null, null, SpecificationTemplate: []));
         Assert.Empty(clear.SpecificationTemplate);
         Assert.Equal(original, (await db.Products.SingleAsync()).SpecificationsJson);
     }
+
+    [Fact]
+    public async Task EffectiveTemplate_IsRootToParentToOwn_AndAChildOverrideKeepsTheAncestorPosition()
+    {
+        var tenant = new TenantContext();
+        tenant.SetTenant(Guid.NewGuid());
+        await using var db = new CrmDbContext(new DbContextOptionsBuilder<CrmDbContext>()
+            .UseInMemoryDatabase(Guid.NewGuid().ToString()).Options, tenant);
+        var service = new CategoryService(db, tenant, new SystemClock());
+
+        var root = await service.CreateAsync(new CreateCategoryRequest("Root", null, "root", null, null,
+            SpecificationTemplate:
+            [
+                new("Color", "choice", ["Red", "Blue"]),
+                new("Size", "text", []),
+            ]));
+        var child = await service.CreateAsync(new CreateCategoryRequest("Child", null, "child", null, null, root.Id,
+            SpecificationTemplate:
+            [
+                new("Size", "choice", ["S", "M"]),
+                new("Material", "text", []),
+            ]));
+        var grandchild = await service.CreateAsync(new CreateCategoryRequest("Leaf", null, "leaf", null, null, child.Id));
+
+        Assert.Equal(["Color", "Size"], root.EffectiveSpecificationTemplate.Select(d => d.Key));
+        Assert.Equal(["Color", "Size", "Material"], grandchild.EffectiveSpecificationTemplate.Select(d => d.Key));
+
+        var inheritedSize = grandchild.EffectiveSpecificationTemplate[1];
+        Assert.Equal("Size", inheritedSize.Key);
+        Assert.Equal("choice", inheritedSize.Type);
+        Assert.Equal(["S", "M"], inheritedSize.Options);
+        Assert.Equal(["Size", "Material"], child.SpecificationTemplate.Select(d => d.Key));
+    }
+
+    /// <summary>Record equality compares the <c>Options</c> list by reference, so compare a stable snapshot.</summary>
+    private static string Snapshot(IReadOnlyList<CategorySpecificationDefinitionDto> definitions) =>
+        string.Join("|", definitions.Select(definition =>
+            $"{definition.Key}:{definition.Type}:{string.Join(",", definition.Options)}"));
 }

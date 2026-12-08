@@ -54,6 +54,17 @@ public static class MerchantShareEndpoints
             .ProducesProblem(StatusCodes.Status404NotFound)
             .ProducesProblem(StatusCodes.Status503ServiceUnavailable);
 
+        group.MapPost("/products/{id:guid}/channel-post/send", SendChannelPostAsync)
+            .WithName("Merchant_Share_ChannelSend")
+            .WithSummary("Publish a product post to the shop's configured Telegram channel.")
+            .Produces<ChannelSendResultDto>(StatusCodes.Status200OK)
+            .ProducesProblem(StatusCodes.Status400BadRequest)
+            .ProducesProblem(StatusCodes.Status401Unauthorized)
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status502BadGateway)
+            .ProducesProblem(StatusCodes.Status503ServiceUnavailable);
+
         return app;
     }
 
@@ -88,6 +99,10 @@ public static class MerchantShareEndpoints
         var post = await service.BuildChannelPostAsync(id, cancellationToken).ConfigureAwait(false);
         return TypedResults.Ok(post);
     }
+
+    private static async Task<Ok<ChannelSendResultDto>> SendChannelPostAsync(
+        Guid id, MerchantShareService service, CancellationToken cancellationToken) =>
+        TypedResults.Ok(await service.SendToChannelAsync(id, cancellationToken).ConfigureAwait(false));
 
     private static FileContentHttpResult WriteSvg(HttpResponse response, string svg)
     {

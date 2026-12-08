@@ -2126,6 +2126,103 @@
         ]
       }
     },
+    "/api/v1/merchant/products/{id}/channel-post/send": {
+      "post": {
+        "tags": [
+          "Merchant.Share"
+        ],
+        "summary": "Publish a product post to the shop's configured Telegram channel.",
+        "operationId": "Merchant_Share_ChannelSend",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChannelSendResultDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "Bad Gateway",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "Bearer": [ ]
+          }
+        ]
+      }
+    },
     "/api/v1/merchant/customers": {
       "get": {
         "tags": [
@@ -4354,6 +4451,126 @@
           }
         }
       }
+    },
+    "/api/v1/public/shops/{slug}/qr.svg": {
+      "get": {
+        "tags": [
+          "Public"
+        ],
+        "operationId": "Public_ShopQr_svg",
+        "parameters": [
+          {
+            "name": "slug",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "404": {
+            "description": "Not Found"
+          }
+        }
+      }
+    },
+    "/api/v1/public/shops/{slug}/products/{shortId}/qr.svg": {
+      "get": {
+        "tags": [
+          "Public"
+        ],
+        "operationId": "Public_ProductQr_svg",
+        "parameters": [
+          {
+            "name": "slug",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "shortId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "404": {
+            "description": "Not Found"
+          }
+        }
+      }
+    },
+    "/api/v1/public/shops/{slug}/qr.png": {
+      "get": {
+        "tags": [
+          "Public"
+        ],
+        "operationId": "Public_ShopQr_png",
+        "parameters": [
+          {
+            "name": "slug",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "404": {
+            "description": "Not Found"
+          }
+        }
+      }
+    },
+    "/api/v1/public/shops/{slug}/products/{shortId}/qr.png": {
+      "get": {
+        "tags": [
+          "Public"
+        ],
+        "operationId": "Public_ProductQr_png",
+        "parameters": [
+          {
+            "name": "slug",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "shortId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "404": {
+            "description": "Not Found"
+          }
+        }
+      }
     }
   },
   "components": {
@@ -4696,7 +4913,8 @@
           "createdAt",
           "updatedAt",
           "parentCategoryId",
-          "specificationTemplate"
+          "specificationTemplate",
+          "effectiveSpecificationTemplate"
         ],
         "type": "object",
         "properties": {
@@ -4745,11 +4963,39 @@
           "specificationTemplate": {
             "type": "array",
             "items": {
-              "type": "string"
+              "$ref": "#/components/schemas/CategorySpecificationDefinitionDto"
+            }
+          },
+          "effectiveSpecificationTemplate": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CategorySpecificationDefinitionDto"
             }
           }
         },
         "description": "A category as returned by the merchant back-office."
+      },
+      "CategorySpecificationDefinitionDto": {
+        "required": [
+          "key",
+          "type",
+          "options"
+        ],
+        "type": "object",
+        "properties": {
+          "key": {
+            "type": "string"
+          },
+          "type": {
+            "type": "string"
+          },
+          "options": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
       },
       "ChannelPostDto": {
         "required": [
@@ -4761,7 +5007,13 @@
           "captionText",
           "prepared",
           "preparedMessageId",
-          "expiresAt"
+          "expiresAt",
+          "description",
+          "images",
+          "specifications",
+          "compareAtPriceLabel",
+          "discountPercent",
+          "miniAppProductUrl"
         ],
         "type": "object",
         "properties": {
@@ -4810,9 +5062,83 @@
             ],
             "description": "Informational expiry of the prepared id, when Telegram returned one.",
             "format": "date-time"
+          },
+          "description": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "Trimmed product description; rendered after the specification lines."
+          },
+          "images": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Relative same-origin image URLs, primary first, then by sort order."
+          },
+          "specifications": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ProductSpecificationDto"
+            },
+            "description": "The product's specification rows, ordered by the effective category template."
+          },
+          "compareAtPriceLabel": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "Localised strike-through price when a discount is active; otherwise null."
+          },
+          "discountPercent": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "null",
+              "number",
+              "string"
+            ],
+            "description": "Discount percentage relative to the effective compare-at price; otherwise null.",
+            "format": "double"
+          },
+          "miniAppProductUrl": {
+            "type": "string",
+            "description": "The product deep link, repeated for clients that render the link separately."
           }
         },
         "description": "Response body of `POST /merchant/products/{id}/channel-post`."
+      },
+      "ChannelSendResultDto": {
+        "required": [
+          "messageId",
+          "chatTitle",
+          "mediaCount"
+        ],
+        "type": "object",
+        "properties": {
+          "messageId": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          },
+          "chatTitle": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "mediaCount": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          }
+        }
       },
       "CreateCategoryRequest": {
         "required": [
@@ -4864,7 +5190,7 @@
               "array"
             ],
             "items": {
-              "type": "string"
+              "$ref": "#/components/schemas/CategorySpecificationDefinitionDto"
             }
           }
         },
@@ -5009,7 +5335,6 @@
           "nameEn",
           "description",
           "price",
-          "compareAtPrice",
           "stock",
           "isActive"
         ],
@@ -5037,15 +5362,6 @@
           "price": {
             "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
             "type": [
-              "number",
-              "string"
-            ],
-            "format": "double"
-          },
-          "compareAtPrice": {
-            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
-            "type": [
-              "null",
               "number",
               "string"
             ],
@@ -5088,6 +5404,16 @@
             "items": {
               "$ref": "#/components/schemas/ProductSpecificationDto"
             }
+          },
+          "compareAtPrice": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "null",
+              "number",
+              "string"
+            ],
+            "description": "Legacy API input; omitted by the product form and null unless explicitly supplied.",
+            "format": "double"
           }
         },
         "description": "Request body of `POST /merchant/products`."
@@ -6025,6 +6351,12 @@
             "format": "date-time"
           },
           "miniAppUrl": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "telegramChannel": {
             "type": [
               "null",
               "string"
@@ -7072,6 +7404,15 @@
           },
           "value": {
             "type": "string"
+          },
+          "values": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "type": "string"
+            }
           }
         },
         "description": "One row of a product's specification sheet, in the merchant's order."
@@ -8122,7 +8463,7 @@
               "array"
             ],
             "items": {
-              "type": "string"
+              "$ref": "#/components/schemas/CategorySpecificationDefinitionDto"
             }
           }
         },
@@ -8309,6 +8650,12 @@
               "string"
             ],
             "format": "int32"
+          },
+          "telegramChannel": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         },
         "description": "Request body of `PATCH /merchant/shop` — every field optional."

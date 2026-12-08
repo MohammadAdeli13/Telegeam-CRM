@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import { chromium } from 'playwright';
+import { runB2Refinements } from './b2-refinements.mjs';
 
 const BASE_URL = (process.env.E2E_BASE_URL || 'http://localhost:8080').replace(/\/$/, '');
 const BOT_TOKEN = process.env.TELEGRAM_BOT_TOKEN;
@@ -379,6 +380,7 @@ async function run() {
         }
       }
     });
+    return { pageErrors, sameOriginConsoleErrors };
   };
 
   /**
@@ -807,6 +809,17 @@ async function run() {
     } else {
       console.log('[E2E] 6/7 TMA-blocked variant skipped (E2E_EXPECT_TMA_GATE=0).');
     }
+
+    await runB2Refinements({
+      browser,
+      baseUrl: BASE_URL,
+      botToken: BOT_TOKEN,
+      stubTelegramBootstrap,
+      attachErrorListeners,
+      pageErrors,
+      sameOriginConsoleErrors,
+      scratchDir: process.env.HERMES_AGENT_WORKSPACE || process.env.TMPDIR || process.cwd(),
+    });
   } finally {
     await browser.close();
   }

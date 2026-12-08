@@ -17,5 +17,8 @@ public interface IFileStorageService
 
     Task DeleteAsync(Guid tenantId, string storagePath, CancellationToken cancellationToken = default);
 
+    /// <summary>Opens a tenant-owned file for reading; caller disposes the stream. Missing files return null.</summary>
+    Task<Stream?> OpenReadAsync(Guid tenantId, string storagePath, CancellationToken cancellationToken = default);
+
     string GetPublicUrl(string storagePath);
 }

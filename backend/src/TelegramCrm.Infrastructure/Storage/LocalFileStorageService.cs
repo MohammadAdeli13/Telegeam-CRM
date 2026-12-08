@@ -52,6 +52,50 @@ public sealed class LocalFileStorageService : IFileStorageService
         return Task.CompletedTask;
     }
 
+    public Task<Stream?> OpenReadAsync(Guid tenantId, string storagePath, CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        if (!storagePath.StartsWith($"{tenantId}/", StringComparison.Ordinal) ||
+            storagePath.Contains('\\') || storagePath.Split('/').Any(segment => segment is "." or ".."))
+        {
+            throw new UnauthorizedAccessException("Storage path does not belong to the tenant.");
+        }
+
+        var tenantRoot = Path.GetFullPath(Path.Combine(_rootPath, tenantId.ToString())) + Path.DirectorySeparatorChar;
+        var absolute = Path.GetFullPath(Path.Combine(_rootPath, storagePath));
+        if (!absolute.StartsWith(tenantRoot, StringComparison.Ordinal))
+        {
+            throw new UnauthorizedAccessException("Storage path does not belong to the tenant.");
+        }
+
+        // Lexical containment is not sufficient when a tenant-controlled directory entry is a
+        // symlink: reject links in every path component before opening the file.
+        var current = Path.GetFullPath(_rootPath);
+        foreach (var segment in storagePath.Split('/'))
+        {
+            current = Path.Combine(current, segment);
+            FileSystemInfo entry = Directory.Exists(current) ? new DirectoryInfo(current) : new FileInfo(current);
+            if (entry.LinkTarget is not null || (entry.Exists && (entry.Attributes & FileAttributes.ReparsePoint) != 0))
+            {
+                throw new UnauthorizedAccessException("Storage path must not contain symbolic links.");
+            }
+        }
+
+        try
+        {
+            return Task.FromResult<Stream?>(new FileStream(absolute, FileMode.Open, FileAccess.Read, FileShare.Read,
+                bufferSize: 81920, FileOptions.Asynchronous | FileOptions.SequentialScan));
+        }
+        catch (FileNotFoundException)
+        {
+            return Task.FromResult<Stream?>(null);
+        }
+        catch (DirectoryNotFoundException)
+        {
+            return Task.FromResult<Stream?>(null);
+        }
+    }
+
     public string GetPublicUrl(string storagePath) => $"{_publicBaseUrl}/{storagePath}";
 
     private static string BuildRelativePath(Guid tenantId, string entity, Guid entityId, string fileName) =>

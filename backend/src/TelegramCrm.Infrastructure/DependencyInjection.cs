@@ -101,6 +101,7 @@ public static class DependencyInjection
         services.AddScoped<CustomerAddressService>();
         services.AddScoped<StorefrontService>();
         services.AddScoped<TmaRedirectService>();
+        services.AddScoped<PublicQrService>();
         services.AddScoped<TelegramWebhookService>();
         services.AddScoped<PreparedShareService>();
 
@@ -122,7 +123,11 @@ public static class DependencyInjection
         services.AddScoped<CreateCustomerAddressRequestValidator>();
         services.AddScoped<UpdateCustomerAddressRequestValidator>();
 
-        services.AddSingleton<ITelegramBotSender, TelegramBotSender>();
+        // Bot API URLs contain the token. Keep the SDK-owned transport: DI must not resolve the
+        // optional HttpClient argument from IHttpClientFactory, whose default handlers log URLs.
+        services.AddSingleton<ITelegramBotSender>(sp => new TelegramBotSender(
+            sp.GetRequiredService<IOptions<TelegramBotOptions>>(),
+            sp.GetRequiredService<IConfiguration>()));
 
         // Prepared-share transport (ADR D-W2-3): raw HttpClient with a hard 5 s budget and no retry, so a
         // slow Bot API degrades to 503 share_unavailable instead of holding the request open.

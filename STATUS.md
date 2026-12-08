@@ -4027,3 +4027,115 @@ the next UI string needs an ADR-0007 re-ratification rather than more trimming (
 
 Status: **committed on `feat/v0.3.0-b-wave`, PR open to `main` — no merge, no deploy.**
 
+## v0.3.0-b2 refinements — execution ledger (2026-12-08)
+
+- Branch: `feat/v0.3.0-b2-refinements`, based on `f553f66` (PR #42 merge).
+- Request: `docs/requests/v0.3.0-b2-refinements.md`; design and architect feasibility review:
+  `docs/decisions/ADR-0009-v030b2-refinements.md` (§6).
+- Scope: all 18 requested refinements; no merge to `main` and no production deployment authorized.
+- Intake/design review completed; the architect's storage-read, public-QR resolution and conditional
+  currency-constraint corrections were incorporated before their corresponding implementation.
+- Intermediate verification, re-run by `default` before the final frontend/backend completion passes:
+  backend build 0 warnings / 0 errors; unit **524 passed / 0 skipped**; integration on real PostgreSQL
+  **301 passed / 0 skipped**. Earlier `132 passed / 166 skipped` output was **not a passing PG gate**:
+  the test connection environment must be exported in the same shell invocation as `dotnet test`.
+- `OpenApiContractTests` explicitly records the four anonymous public QR artifact routes; OpenAPI
+  and client types were regenerated (final byte-identical regeneration still pending).
+- Interruption recovery: the filesystem filled during an earlier backend pass. Build cache and unused
+  pnpm-store entries were cleared; source edits were retained, then build/tests were re-executed.
+- **In progress, not a release claim:** frontend typed editors and sharing/channel/currency surfaces,
+  effective-discount storefront filtering/sorting/projection, complete-caption transport verification,
+  bundle re-ratification, final all-mode UI/E2E gates and independent `qasec` review. No commit/push/PR
+  has been authorized before those gates finish.
+
+### 2026-12-08T14:02Z — continuation checkpoint (not final acceptance)
+
+- Existing work was retained on the same branch; no reset, merge, production deployment or GitHub
+  write was performed. Specialist ownership is split between product/category UI, sharing/currency
+  surfaces, backend channel transport, and durable E2E authoring.
+- Storefront effective-discount projection/filter/sort and clear/restore regression coverage landed.
+  The backend implementer reported **524 unit / 302 PostgreSQL integration** passes; these are
+  intermediate self-reports, not the orchestrator's final frozen-tree gate.
+- Sharing/QR/settings/currency/shipping UI landed. Its implementer reported **50 targeted tests**
+  passing; whole-app typecheck remains pending the typed category/product editor completion.
+- Review found two explicit closure items: complete long channel-post content beyond Telegram's
+  1024/4096-character limits, and HTTP-status preservation for currency failures without a problem
+  code. Compact order/footer actions must retain a 44px touch target.
+- Disk inspection found 1,242 accumulated `crm_test_*` databases (~10 GB) on the disk-backed local
+  test instance. Cleanup permission was not received, so none were deleted. Final PostgreSQL gates
+  will use the existing tmpfs-backed `crm-a2-pg:55433` instead; no application database is removed.
+- Bundle re-ratification, stable contract regeneration, final build/test/E2E execution, independent
+  `qasec` approval and devops commit/push/PR remain pending. No final success is claimed here.
+
+### 2026-12-08T16:10Z — final wave ledger, all gates executed on the frozen tree
+
+Branch `feat/v0.3.0-b2-refinements` (base `main` @ `f553f66`, post PR #42). No merge to `main`, no
+production deploy, no GitHub write. Everything below was executed by the orchestrator (or verified
+from specialist transcripts) against the final working tree; counts are real command output.
+
+**Backend (frozen tree, final gate):**
+- `dotnet format backend/TelegramCrm.sln --verify-no-changes` → exit 0.
+- `dotnet build backend/TelegramCrm.sln -c Release` → 0 Warnings / 0 Errors.
+- Unit tests (tmpfs PostgreSQL runner, no skips accepted): **538 passed / 0 failed / 0 skipped**.
+- Integration tests on real PostgreSQL 16 (`crm-a2-pg:55433`): **306 passed / 0 failed / 0 skipped**,
+  including the channel-transport, storage/symlink, migration (up → no-op re-apply → down → up),
+  currency-conversion (both directions with active discount + legacy compare-at) and the new
+  on-sale-filter regression.
+- Fixes landed during final review: `CreateProductRequest.CompareAtPrice` is now an optional init
+  property (OpenAPI no longer marks it required; the frontend suppression was removed), merchant
+  `onSaleOnly` now matches the storefront expression
+  `(DiscountBasePrice ?? CompareAtPrice) > Price` (bulk-discounted products were excluded), channel
+  posts keep FULL content (caption ≤ 1024 + plain-text follow-ups ≤ 4096, Unicode-safe splitting,
+  `channel_partial_send_failed` for partial publishes), the Bot API transport hides upstream
+  token-bearing URLs (DI regression + mutation control), and public QR product routes resolve the
+  active storefront product with masked 404s.
+
+**Contracts (regenerated twice, byte-stable):**
+- `contracts/openapi.json` sha256 `8c0a3bb80b2e3c3e85970b8a8fcb3543a29221fbe445f7f64ff9065bee860e34`.
+- `frontend/src/types/api.d.ts` sha256 `35a797077625bb92389a2a0fca696001105cbb37b93cda5135b2ca81a7b44763`.
+
+**Frontend (frozen tree, final gate):**
+- `pnpm --dir frontend typecheck` → exit 0. `lint` → exit 0. `tokens:check` → 0 errors
+  (1 pre-existing warning, `src/lib/telegram-theme-engine.ts:425`).
+- Full suite: **93 files / 1371 tests passed** (includes the repaired stale
+  `merchant-catalog-f1` + `safe-error-copy` expectations and the migrated locale copy).
+- `pnpm --dir frontend build` → success. `check-bundle-budget.mjs` → entry 125,363 / 128,000,
+  total JS 325,883 / **329,000 (raised from 320,000 by measurement + 3,117 B reserve)**,
+  CSS 9,052 / 9,728 — all PASS. The raise is synchronised across
+  `check-bundle-budget.mjs`, `bundle-budget.test.ts`, `DESIGN_SPEC.md` §7, ADR-0007 §8 (appended
+  row, prior caps untouched) and ADR-0009 §2.10 (final measured table).
+- Locale copy consolidated: `refinement-messages.ts` is now derived from `fa.json`/`en.json`
+  (`merchant.refinements.*` + `errors.*`), exact owner strings verified: «تخفیف‌ها»,
+  «QR code محصول», «پست آماده محصول», «ارسال به تلگرام», «ارسال به کانال»,
+  «مبلغ تخفیف بیش از قیمت محصول است».
+
+**Full-stack E2E (local compose, rebuilt from this tree at 15:56Z):**
+- Stack: `docker compose -f infrastructure/docker-compose.yml --env-file <local scratch env>` on
+  `http://localhost:8090` (`PROXY_HTTP_PORT=8090` because Hermes owns 8080), `TELEGRAM_ENABLE_OUTBOX_WORKER=false`,
+  `APP_ENFORCE_TMA_ONLY=false`, dummy/test bot token, all four containers healthy, API image built
+  2026-12-08T15:56:34Z.
+- `node /tmp/pw/full-stack.mjs` with `frontend/e2e/*.mjs` copied to `/tmp/pw`
+  → **[E2E] 7/7 Zero uncaught page errors and zero console errors. ALL E2E CHECKS PASSED!** (exit 0).
+  The original seven journeys (health/security headers, webhook auth, live shop/category/product/
+  shipping/image setup, storefront RTL/LTR + language persistence, lightbox, checkout/order,
+  merchant status transition, large receipt upload) plus the new B2 module checks (dashboard KPI
+  geometry in 4 locale/theme modes via real UI language switching, product + shop QR PNG real
+  downloads incl. bridge-refusal fallback, prepared-post contents with no QR block, share gesture +
+  separate copy, missing-channel error UX, parent/child typed template save/readback) passed.
+- Honestly NOT RUN in the browser (documented, not hidden): a live "send to channel" happy path
+  (no reachable Telegram Bot API from this VM; real transport is proven by stubbed HTTP unit tests
+  + PG integration tests) and the deeper merchant-form browser flows (discount boundary clicks,
+  reorder persistence, currency wizard round trip) — these are covered at component level by the
+  1371-test suite. `qasec`'s final report: `/home/ubuntu/.hermes/cache/scratch/b2-qasec-acceptance.md`
+  (REQUEST_CHANGES → green suite for the executed scope; remaining cases explicitly listed as NOT RUN,
+  no unresolved product defect found in its review of tenant isolation, QR masking, storage traversal,
+  typed-spec validation, migration and currency paths).
+- CI wiring: the `e2e` job now copies both E2E modules (`cp frontend/e2e/*.mjs /tmp/pw/`).
+
+**Test-infrastructure cleanup (owner-approved, Telegram 1764):** 994 old disposable `crm_test_*`
+databases (zero sessions, ≥30 min old, double-snapshot guard, no FORCE) removed from the LOCAL
+`crm-test-pg` container; ~10.8 GB reclaimed; protected databases (app DB, migration scratch,
+`crm-a2-pg`) untouched and OID-verified. Audit: `/home/ubuntu/.hermes/cache/scratch/b2-test-db-cleanup-final.json`.
+
+**Remaining before merge (owner-controlled):** devops commit + push + PR to `main` (next step, no
+merge, no deploy); CI run on GitHub is the final public gate for the `e2e` job.

@@ -190,6 +190,14 @@ const PROBLEM_CODE_KEYS = {
   acknowledge_no_conversion_required: 'errors.acknowledge_no_conversion_required',
   currency_change_requires_conversion_endpoint:
     'errors.currency_change_requires_conversion_endpoint',
+  currency_change_failed: 'merchant.currencyWizard.serverFailed',
+  channel_not_configured: 'errors.channel_not_configured',
+  channel_invalid: 'errors.channel_invalid',
+  channel_permission_denied: 'errors.channel_permission_denied',
+  channel_send_failed: 'errors.channel_send_failed',
+  channel_partial_send_failed: 'errors.channel_partial_send_failed',
+  invalid_specification_definition: 'errors.invalid_specification_definition',
+  spec_option_invalid: 'errors.spec_option_invalid',
   // v0.3.0-b — bulk discount + QR surface.
   discount_target_required: 'errors.discount_target_required',
   discount_mode_invalid: 'errors.discount_mode_invalid',

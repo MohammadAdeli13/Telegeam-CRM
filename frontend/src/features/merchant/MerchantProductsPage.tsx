@@ -6,6 +6,7 @@ import {
   ChevronDown,
   Copy,
   FolderOpen,
+  GripVertical,
   ImagePlus,
   MoreHorizontal,
   Package,
@@ -28,7 +29,7 @@ import { Link } from 'react-router';
 import { z } from 'zod';
 import { useAuth } from '@/features/auth/auth-context';
 import { consumePreparedShareId, warmPreparedShare } from '@/features/storefront/prepared-share-cache';
-import { apiClient, extractProblemCode, extractProblemMessage, problemMessage } from '@/shared/api/client';
+import { apiClient, extractProblemCode, problemMessage } from '@/shared/api/client';
 import { uploadProductImage } from '@/shared/api/uploads';
 import {
   buildCategoryTree,
@@ -54,6 +55,7 @@ import {
   shareProduct,
   triggerHaptic,
 } from '@/shared/lib/telegram';
+import { moveRow, useRowReorder } from '@/shared/lib/use-row-reorder';
 import { Badge } from '@/shared/ui/badge';
 import { BottomSheet } from '@/shared/ui/bottom-sheet';
 import { Button } from '@/shared/ui/button';
@@ -71,10 +73,14 @@ import { Textarea } from '@/shared/ui/textarea';
 import type { components } from '@/types/api';
 import { createCategoryWithGeneratedSlug } from './category-slug';
 import { ProductShareDialog } from './ProductShareDialog';
+import { ProductQrDialog } from './ProductQrDialog';
+import { StickyFormFooter } from '@/shared/ui/sticky-form-footer';
 
 type CategoryDto = components['schemas']['CategoryDto'];
+type CategoryDefinitionDto = { key: string; type: 'text' | 'choice'; options: string[] };
 type ProductDto = components['schemas']['ProductDto'];
 type ProductImageDto = components['schemas']['ProductImageDto'];
+type ProductSpecificationDto = components['schemas']['ProductSpecificationDto'];
 
 const IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/webp', 'image/gif'];
 const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
@@ -114,6 +120,41 @@ function discountPercent(price: number, compareAtPrice: number): number {
     return 0;
   }
   return Math.round(((compareAtPrice - price) / compareAtPrice) * 100);
+}
+
+/**
+ * ADR-0009 §2.4 — the strike price is **derived, never written**.
+ *
+ * A bulk discount captures the pre-discount price in `discountBasePrice`; a
+ * legacy merchandising value lives in `compareAtPrice`. The effective strike is
+ * the captured base first, the legacy value second, and only when it is strictly
+ * greater than the current price (an equal number is not a discount).
+ */
+function effectiveStrikePrice(
+  price: number,
+  product: Pick<ProductDto, 'compareAtPrice' | 'discountBasePrice'>,
+): number | null {
+  const base = product.discountBasePrice != null ? toNumber(product.discountBasePrice) : null;
+  const candidate =
+    base ?? (product.compareAtPrice != null ? toNumber(product.compareAtPrice) : null);
+  return candidate !== null && candidate > price ? candidate : null;
+}
+
+/** The `، `-joined display of a choice row (ADR-0009 §2.3) — one separator everywhere. */
+const SPEC_CHOICE_JOIN = '، ';
+
+/** `رنگ` / ` colour ` / `COLOR` are the same definition key. Old string-array
+ *  templates may hand us a bare string or `undefined`, so never throw on input. */
+function normalizeSpecKey(key: string | null | undefined): string {
+  return typeof key === 'string' ? key.trim().toLocaleLowerCase() : '';
+}
+
+/** A display string back into its selections (legacy rows carry only `value`). */
+function splitSpecChoices(value: string): string[] {
+  return value
+    .split(/[،,]/)
+    .map((part) => part.trim())
+    .filter(Boolean);
 }
 
 interface QueuedImage {
@@ -291,16 +332,16 @@ function Panel({
           {error}
         </p>
       ) : null}
-      <div className="flex flex-col-reverse gap-2 pt-1 sm:flex-row sm:justify-end">
-        <Button type="button" variant="outline" onClick={onClose} className="w-full sm:w-auto">
+      <StickyFormFooter className="flex flex-col-reverse gap-2 pt-1 sm:flex-row sm:justify-end">
+        <Button type="button" variant="outline" onClick={onClose} className="min-h-11 w-full sm:w-auto">
           {t('common.discard')}
         </Button>
         {submitLabel ? (
-          <Button type="submit" disabled={busy} className="w-full sm:w-auto">
+          <Button type="submit" disabled={busy} className="min-h-11 w-full sm:w-auto">
             {busy ? t('common.saving') : submitLabel}
           </Button>
         ) : null}
-      </div>
+      </StickyFormFooter>
     </>
   );
 
@@ -432,6 +473,7 @@ export function MerchantProductsPage() {
   const [sharingProductId, setSharingProductId] = useState<string | null>(null);
   /** W5.2 — the row whose prepared channel post is open. */
   const [channelPostProduct, setChannelPostProduct] = useState<ProductDto | null>(null);
+  const [qrProduct, setQrProduct] = useState<ProductDto | null>(null);
   /** W4 — the row whose «حذف تخفیف» request is in flight. */
   const [clearingDiscountId, setClearingDiscountId] = useState<string | null>(null);
 
@@ -875,10 +917,12 @@ export function MerchantProductsPage() {
                 {productsQuery.data.items.map((product) => {
                   const stock = toNumber(product.stock);
                   const thumb = product.primaryImageUrl ?? fallbackImage;
-                  const discount = discountPercent(
-                    toNumber(product.price),
-                    toNumber(product.compareAtPrice),
-                  );
+                  const price = toNumber(product.price);
+                  // ADR-0009 §2.4 — the derived strike (`discountBasePrice` first,
+                  // the legacy compare-at second) drives both the struck run and
+                  // the percent pill, so a bulk discount is visible on the row.
+                  const strike = effectiveStrikePrice(price, product);
+                  const discount = strike === null ? 0 : discountPercent(price, strike);
                   return (
                     <li
                       key={product.id}
@@ -917,10 +961,10 @@ export function MerchantProductsPage() {
                                 is its own `<bdi>` so «۱۲,۰۰۰ تومان» and «۱۰,۰۰۰ تومان» can
                                 never merge into one bidi paragraph, and the badge is the
                                 subtle shared pill (border + soft tint), never a filled CTA. */}
-                            {discount > 0 ? (
+                            {strike !== null ? (
                               <>
                                 <bdi className="tabular-nums whitespace-nowrap text-caption text-muted-foreground line-through">
-                                  {formatMoney(product.compareAtPrice ?? 0, currency, lang)}
+                                  {formatMoney(strike, currency, lang)}
                                 </bdi>
                                 <Badge variant="success" className="whitespace-nowrap">
                                   <bdi dir="ltr" className="tabular-nums">
@@ -1280,16 +1324,30 @@ export function MerchantProductsPage() {
             type="button"
             variant="outline"
             className="w-full justify-start"
+            disabled={!menuProduct?.isActive || !menuProduct?.shortId}
             onClick={() => {
-              if (!menuProduct) {
-                return;
-              }
+              if (!menuProduct) return;
+              setQrProduct(menuProduct);
+              setMenuProduct(null);
+            }}
+          >
+            <Package className="size-4 shrink-0" aria-hidden="true" />
+            <span>{t('merchant.catalog.productQr')}</span>
+          </Button>
+
+          <Button
+            type="button"
+            variant="outline"
+            className="w-full justify-start"
+            disabled={!menuProduct?.isActive || !menuProduct?.shortId}
+            onClick={() => {
+              if (!menuProduct) return;
               setChannelPostProduct(menuProduct);
               setMenuProduct(null);
             }}
           >
             <Send className="size-4 shrink-0" aria-hidden="true" />
-            <span className="truncate">{t('merchant.share.channelPost')}</span>
+            <span>{t('merchant.catalog.preparedProductPost')}</span>
           </Button>
 
           <div className="mt-2 border-t border-border pt-2">
@@ -1316,6 +1374,7 @@ export function MerchantProductsPage() {
         </div>
       </BottomSheet>
 
+      <ProductQrDialog product={qrProduct} shopSlug={shopSlug} onClose={() => setQrProduct(null)} />
       <ProductShareDialog
         product={channelPostProduct}
         onClose={() => setChannelPostProduct(null)}
@@ -1334,10 +1393,14 @@ const categorySchema = z.object({
   isActive: z.boolean(),
   /** `''` = root (§1.5): the sheet sends `clearParentCategory`, never a null parent. */
   parentCategoryId: z.string(),
-  specificationTemplate: z.array(z.string()),
+  specificationTemplate: z.array(z.object({ key: z.string(), type: z.enum(['text', 'choice']), options: z.array(z.string()) })),
 });
 
 type CategoryFormValues = z.infer<typeof categorySchema>;
+
+function parseTemplateOptions(raw: string): string[] {
+  return [...new Set(raw.split(/[،,]/).map((item) => item.trim()).filter(Boolean))];
+}
 
 function CategoryPanel({
   tenantKey,
@@ -1356,6 +1419,7 @@ function CategoryPanel({
   const queryClient = useQueryClient();
   const [serverError, setServerError] = useState<string | null>(null);
 
+  const initialDefinitions: CategoryDefinitionDto[] = (editing?.specificationTemplate ?? []).map((definition) => ({ key: definition.key, type: definition.type === 'choice' ? 'choice' : 'text', options: definition.options ?? [] }));
   const {
     register,
     watch,
@@ -1370,16 +1434,19 @@ function CategoryPanel({
       sortOrder: String(editing ? toNumber(editing.sortOrder) : 0),
       isActive: editing ? editing.isActive : true,
       parentCategoryId: editing?.parentCategoryId ?? '',
-      specificationTemplate: editing?.specificationTemplate ?? [],
+      specificationTemplate: initialDefinitions,
     },
   });
-  /** Stable row ids keep each key's accessible name attached to its own row. */
-  const templateSeq = useRef(editing?.specificationTemplate?.length ?? 0);
-  const [templateRows, setTemplateRows] = useState<{ id: number; key: string }[]>(() =>
-    (editing?.specificationTemplate ?? []).map((key, index) => ({ id: index + 1, key })),
+  const [templateRows, setTemplateRows] = useState<{ id: number; definition: CategoryDefinitionDto }[]>(() =>
+    initialDefinitions.map((definition, index) => ({ id: index + 1, definition })),
   );
-  const templateKeys = templateRows.map((row) => row.key);
+  const templateSeq = useRef(editing?.specificationTemplate?.length ?? 0);
+  const templateDefinitions = templateRows.map((row) => row.definition);
+  const templateKeys = templateDefinitions.map((definition) => definition.key);
+  const templateReorder = useRowReorder({ count: templateRows.length, onMove: (from, to) => { setTemplateRows((rows) => moveRow(rows, from, to)); setTemplateTouched(true); } });
   const [templateDraft, setTemplateDraft] = useState('');
+  const [templateTypeDraft, setTemplateTypeDraft] = useState<'text' | 'choice'>('text');
+  const [templateOptionsDraft, setTemplateOptionsDraft] = useState('');
   const [templateError, setTemplateError] = useState<string | null>(null);
   const [deactivationPending, setDeactivationPending] = useState(false);
   const [templateTouched, setTemplateTouched] = useState(false);
@@ -1387,22 +1454,26 @@ function CategoryPanel({
 
   const addTemplateKey = () => {
     const key = templateDraft.trim();
-    const keys = [...templateKeys, key];
-    const error = keys.length > 30
+    const options = parseTemplateOptions(templateOptionsDraft);
+    const type = templateTypeDraft;
+    const definitions = [...templateDefinitions, { key, type, options: type === 'choice' ? options : [] }];
+    const error = definitions.length > 30
       ? t('merchant.catalog.templateLimit')
       : !key || key.length > 64
         ? t('merchant.catalog.templateValidation')
-        : new Set(keys.map((item) => item.trim().toLocaleLowerCase())).size !== keys.length
-          ? t('merchant.catalog.templateValidation')
-          : null;
+        : type === 'choice' && (options.length < 1 || options.length > 20 || options.some((item) => item.length > 64) || new Set(options).size !== options.length)
+          ? t('merchant.catalog.specOptionsRequired')
+          : new Set(definitions.map((item) => item.key.trim().toLocaleLowerCase())).size !== definitions.length
+            ? t('merchant.catalog.templateValidation')
+            : null;
     if (error) {
       setTemplateError(error);
       return;
     }
-    templateSeq.current += 1;
-    setTemplateRows((rows) => [...rows, { id: templateSeq.current, key }]);
+    setTemplateRows((rows) => [...rows, { id: ++templateSeq.current, definition: { key, type, options: type === 'choice' ? options : [] } }]);
     setTemplateTouched(true);
     setTemplateDraft('');
+    setTemplateOptionsDraft('');
     setTemplateError(null);
   };
 
@@ -1426,9 +1497,9 @@ function CategoryPanel({
       );
       const nameEn = values.nameEn || null;
       const parentCategoryId = values.parentCategoryId || null;
-      const normalizedTemplate = templateKeys.map((key) => key.trim());
-      const uniqueTemplate = new Set(normalizedTemplate.map((key) => key.toLocaleLowerCase()));
-      if (normalizedTemplate.length > 30 || normalizedTemplate.some((key) => key.length < 1 || key.length > 64) || uniqueTemplate.size !== normalizedTemplate.length) {
+      const normalizedTemplate: CategoryDefinitionDto[] = templateDefinitions.map(({ key, type, options }) => ({ key: key.trim(), type, options: type === 'choice' ? options : [] }));
+      const uniqueTemplate = new Set(normalizedTemplate.map(({ key }) => key.toLocaleLowerCase()));
+      if (normalizedTemplate.length > 30 || normalizedTemplate.some(({ key, type, options }) => key.length < 1 || key.length > 64 || (type === 'choice' && (options.length < 1 || options.length > 20 || options.some((option) => option.length < 1 || option.length > 64)))) || uniqueTemplate.size !== normalizedTemplate.length) {
         // Inline on the editor only — never the generic banner (§4.4).
         setTemplateError(t('merchant.catalog.templateValidation'));
         throw { code: 'invalid_specification_template' };
@@ -1608,26 +1679,38 @@ function CategoryPanel({
         <legend className="text-label text-foreground">
           {t('merchant.catalog.templateLabel')}
         </legend>
-        <div className="space-y-2">
-          {templateRows.map((row) => (
-            <div key={row.id} className="flex items-center gap-2">
+        <div ref={templateReorder.containerRef} className="space-y-2">
+          {(() => {
+            const own = new Set(templateKeys.map(normalizeSpecKey));
+            const inherited = (editing?.effectiveSpecificationTemplate ?? []).filter((definition) => !own.has(normalizeSpecKey(definition.key))).map((definition) => definition.key);
+            return inherited.length ? <p role="note" className="text-caption text-muted-foreground">{t('merchant.catalog.templateInheritedHint', { keys: inherited.join('، ') })}</p> : null;
+          })()}
+          {templateRows.map((row, index) => (
+            <div key={row.id} data-reorder-row className="grid grid-cols-[auto_minmax(0,1fr)_minmax(0,1fr)_auto_auto_auto] items-center gap-2">
               <label htmlFor={`category-template-${row.id}`} className="sr-only">
                 {t('merchant.catalog.templateKeyLabel', { number: row.id })}
               </label>
+              <button type="button" aria-label={t('merchant.catalog.dragHandleLabel', { number: index + 1 })} className="min-h-11 min-w-11 touch-none" {...templateReorder.getHandleProps(index)}><GripVertical aria-hidden="true" /></button>
               <Input
                 id={`category-template-${row.id}`}
-                value={row.key}
+                value={row.definition.key}
                 maxLength={64}
                 aria-label={t('merchant.catalog.templateKeyLabel', { number: row.id })}
                 onChange={(event) => {
                   const value = event.target.value;
                   setTemplateRows((rows) =>
-                    rows.map((item) => (item.id === row.id ? { ...item, key: value } : item)),
+                    rows.map((item) => (item.id === row.id ? { ...item, definition: { ...item.definition, key: value } } : item)),
                   );
                   setTemplateTouched(true);
                   setTemplateError(null);
                 }}
               />
+              <Select aria-label={t('merchant.catalog.specTypeLabel')} value={row.definition.type} onChange={(event) => { const type = event.target.value as 'text' | 'choice'; setTemplateRows((rows) => rows.map((item) => item.id === row.id ? { ...item, definition: { ...item.definition, type, options: type === 'text' ? [] : item.definition.options } } : item)); setTemplateTouched(true); }}>
+                <option value="text">{t('merchant.catalog.specTypeText')}</option><option value="choice">{t('merchant.catalog.specTypeChoice')}</option>
+              </Select>
+              {row.definition.type === 'choice' ? <Input aria-label={t('merchant.catalog.specOptionsLabel')} value={row.definition.options.join('، ')} onChange={(event) => { const options = parseTemplateOptions(event.target.value); setTemplateRows((rows) => rows.map((item) => item.id === row.id ? { ...item, definition: { ...item.definition, options } } : item)); setTemplateTouched(true); }} /> : null}
+              <Button type="button" variant="ghost" size="icon" disabled={index === 0} aria-label={t('merchant.catalog.moveTemplateRowUp', { number: index + 1 })} onClick={() => { setTemplateRows((rows) => moveRow(rows, index, index - 1)); setTemplateTouched(true); }}><ChevronDown className="size-4 rotate-180" aria-hidden="true" /></Button>
+              <Button type="button" variant="ghost" size="icon" disabled={index === templateRows.length - 1} aria-label={t('merchant.catalog.moveTemplateRowDown', { number: index + 1 })} onClick={() => { setTemplateRows((rows) => moveRow(rows, index, index + 1)); setTemplateTouched(true); }}><ChevronDown className="size-4" aria-hidden="true" /></Button>
               <Button
                 type="button"
                 variant="ghost"
@@ -1659,6 +1742,10 @@ function CategoryPanel({
               }
             }}
           />
+          <Select aria-label={t('merchant.catalog.specTypeLabel')} value={templateTypeDraft} onChange={(event) => setTemplateTypeDraft(event.target.value as 'text' | 'choice')}>
+            <option value="text">{t('merchant.catalog.specTypeText')}</option><option value="choice">{t('merchant.catalog.specTypeChoice')}</option>
+          </Select>
+          {templateTypeDraft === 'choice' ? <Input aria-label={t('merchant.catalog.specOptionsLabel')} value={templateOptionsDraft} onChange={(event) => setTemplateOptionsDraft(event.target.value)} placeholder={t('merchant.catalog.specOptionsHint')} /> : null}
           <Button type="button" variant="outline" disabled={templateKeys.length >= 30} onClick={addTemplateKey}>
             <Plus className="size-4" aria-hidden="true" />
             {t('merchant.catalog.addTemplateKey')}
@@ -1699,16 +1786,6 @@ const productSchema = z
         const normalized = toLatinDigits(v);
         return normalized.length > 0 && !Number.isNaN(Number(normalized)) && Number(normalized) >= 0;
       }),
-    /**
-     * Wave 9 §2 — optional «قیمت قبل از تخفیف». Empty clears it; when present it
-     * must be strictly greater than the price in the same form (the cross-field
-     * check below, because zod cannot see a sibling from a field-level refine).
-     */
-    compareAtPrice: z.string().trim(),
-    /**
-     * §2.9 — optional SKU. `maxLength={64}` caps the raw input; the value is trimmed on
-     * submit and a blank (or whitespace-only) field counts as «no SKU».
-     */
     sku: z.string(),
     /** §2.9 — optional merchant-only purchase cost; empty clears it, `0` is a real value. */
     costPrice: z
@@ -1724,22 +1801,6 @@ const productSchema = z
       .refine((v) => /^\d+$/.test(toLatinDigits(v))),
     description: z.string().max(4000),
     isActive: z.boolean(),
-  })
-  .superRefine((values, ctx) => {
-    const raw = toLatinDigits(values.compareAtPrice).trim();
-    if (raw === '') {
-      return;
-    }
-    const compareAt = Number(raw);
-    const saleRaw = toLatinDigits(values.price).trim();
-    const price = Number(saleRaw);
-    if (!saleRaw || !Number.isFinite(compareAt) || !(price < compareAt)) {
-      ctx.addIssue({
-        code: z.ZodIssueCode.custom,
-        path: ['price'],
-        message: 'invalid_compare_at_price',
-      });
-    }
   });
 
 type ProductFormValues = z.infer<typeof productSchema>;
@@ -1763,6 +1824,8 @@ interface SpecRow {
   id: number;
   key: string;
   value: string;
+  definition?: CategoryDefinitionDto;
+  values: string[];
 }
 
 /**
@@ -1776,7 +1839,8 @@ function specRowsErrorKey(rows: readonly SpecRow[]): string | null {
   const seen = new Set<string>();
   for (const row of rows) {
     const key = row.key.trim();
-    const value = row.value.trim();
+    const value = row.definition?.type === 'choice' ? row.values.join(SPEC_CHOICE_JOIN).trim() : row.value.trim();
+    if (row.definition?.type === 'choice' && row.values.some((selected) => !row.definition?.options.includes(selected))) return 'merchant.catalog.specOptionsInvalid';
     if (!key || !value) {
       return 'merchant.catalog.specValidationEmpty';
     }
@@ -1810,8 +1874,6 @@ function ProductPanel({
   const lang = normalizeLanguage(i18n.language);
   const currencyUnit = getCurrencyUnit(currency, lang);
   const [serverError, setServerError] = useState<string | null>(null);
-  /** Raw 400 detail for the compare-at field: diagnostics only, never visible copy. */
-  const [compareAtDetail, setCompareAtDetail] = useState<string | null>(null);
   /**
    * §2.9 — the spec editor lives in local state until Save. `specTouched` is what decides
    * between «send the array» (touched, `[]` clears) and «omit the field» (never touched).
@@ -1822,18 +1884,21 @@ function ProductPanel({
       id: (specSeq.current += 1),
       key: spec.key,
       value: spec.value,
+      values: spec.values ?? (spec.value ? splitSpecChoices(spec.value) : []),
     }));
     const categoryId = editing?.categoryId ?? categories[0]?.id;
-    const template = categories.find((category) => category.id === categoryId)?.specificationTemplate ?? [];
-    const known = new Set(rows.map((row) => row.key.trim().toLocaleLowerCase()));
-    return [...rows, ...template.filter((key) => !known.has(key.trim().toLocaleLowerCase())).map((key) => ({ id: (specSeq.current += 1), key, value: '' }))];
+    const template = (categories.find((category) => category.id === categoryId)?.effectiveSpecificationTemplate ?? categories.find((category) => category.id === categoryId)?.specificationTemplate ?? []).map((definition): CategoryDefinitionDto => ({ key: definition.key, type: definition.type === 'choice' ? 'choice' : 'text', options: definition.options ?? [] }));
+    const known = new Set(rows.map((row) => normalizeSpecKey(row.key)));
+    const hydrated = rows.map((row) => ({ ...row, definition: template.find((definition) => normalizeSpecKey(definition.key) === normalizeSpecKey(row.key)) }));
+    const suggestions = template.filter((definition) => !known.has(normalizeSpecKey(definition.key))).map((definition) => ({ id: (specSeq.current += 1), key: definition.key, value: '', values: [], definition }));
+    return [...hydrated, ...suggestions].slice(0, SPEC_MAX_ROWS);
   });
   const [specTouched, setSpecTouched] = useState(false);
-  /** Client validation only surfaces after a submit attempt, like every other field here. */
+  const productReorder = useRowReorder({ count: specRows.length, onMove: (from, to) => { setSpecRows((rows) => moveRow(rows, from, to)); setSpecTouched(true); } });
   const [specAttempted, setSpecAttempted] = useState(false);
   // Template keys are suggestions: a row without a value is an unfilled suggestion, so
   // it must neither block saving nor travel as a key with an empty value.
-  const effectiveSpecRows = specRows.filter((row) => row.value.trim() !== '');
+  const effectiveSpecRows = specRows.filter((row) => row.definition?.type === 'choice' ? row.values.length > 0 : row.value.trim() !== '');
   const specErrorKey = specRowsErrorKey(effectiveSpecRows);
 
   const {
@@ -1851,8 +1916,6 @@ function ProductPanel({
       name: editing?.name ?? '',
       nameEn: editing?.nameEn ?? '',
       price: editing ? String(toNumber(editing.price)) : '',
-      compareAtPrice:
-        editing?.compareAtPrice != null ? String(toNumber(editing.compareAtPrice)) : '',
       sku: editing?.sku ?? '',
       costPrice: editing?.costPrice != null ? String(toNumber(editing.costPrice)) : '',
       stock: editing ? String(toNumber(editing.stock)) : '0',
@@ -1865,16 +1928,18 @@ function ProductPanel({
   useEffect(() => {
     if (appliedCategoryRef.current === selectedCategoryId) return;
     appliedCategoryRef.current = selectedCategoryId;
+    if (specTouched) return;
     const selected = categories.find((category) => category.id === selectedCategoryId);
-    if (!selected?.specificationTemplate?.length) return;
+    if (!selected?.effectiveSpecificationTemplate?.length && !selected?.specificationTemplate?.length) return;
     setSpecRows((rows) => {
-      const known = new Set(rows.map((row) => row.key.trim().toLocaleLowerCase()).filter(Boolean));
-      const missing = selected.specificationTemplate.filter((key) => !known.has(key.trim().toLocaleLowerCase()));
+      const known = new Set(rows.map((row) => normalizeSpecKey(row.key)).filter(Boolean));
+      const definitions = selected.effectiveSpecificationTemplate ?? selected.specificationTemplate ?? [];
+      const missing = definitions.filter((definition) => !known.has(normalizeSpecKey(definition.key))).map((definition): CategoryDefinitionDto => ({ key: definition.key, type: definition.type === 'choice' ? 'choice' : 'text', options: definition.options ?? [] }));
       if (!missing.length) return rows;
-      return [...rows, ...missing.map((key) => ({ id: ++specSeq.current, key, value: '' }))];
+      return [...missing.map((definition) => ({ id: ++specSeq.current, key: definition.key, value: '', values: [], definition })), ...rows];
     });
     setSpecTouched(true);
-  }, [selectedCategoryId, categories]);
+  }, [selectedCategoryId, categories, specTouched]);
 
   const addSpecRow = () => {
     if (specRows.length >= SPEC_MAX_ROWS) {
@@ -1882,12 +1947,12 @@ function ProductPanel({
     }
     specSeq.current += 1;
     const id = specSeq.current;
-    setSpecRows((rows) => [...rows, { id, key: '', value: '' }]);
+    setSpecRows((rows) => [...rows, { id, key: '', value: '', values: [] }]);
     setSpecTouched(true);
   };
 
   const changeSpecRow = (id: number, patch: Partial<Pick<SpecRow, 'key' | 'value'>>) => {
-    setSpecRows((rows) => rows.map((row) => (row.id === id ? { ...row, ...patch } : row)));
+    setSpecRows((rows) => rows.map((row) => row.id === id ? { ...row, ...patch, ...(Object.hasOwn(patch, 'key') ? { definition: undefined } : {}) } : row));
     setSpecTouched(true);
   };
 
@@ -1897,21 +1962,14 @@ function ProductPanel({
     setSpecTouched(true);
   };
 
-  // Live discount preview while a valid «قیمت قبل از تخفیف» is typed.
-  const typedCompareAt = parsedOptionalNumber(watch('compareAtPrice') ?? '');
-  const typedPrice = parsedOptionalNumber(watch('price') ?? '');
-  const livePercent =
-    typedCompareAt !== null && typedPrice !== null ? discountPercent(typedPrice, typedCompareAt) : 0;
-
   const mutation = useMutation({
     mutationFn: async (values: ProductFormValues) => {
-      const compareAtPrice = parsedOptionalNumber(values.compareAtPrice);
       const sku = values.sku.trim();
       const costPrice = parsedOptionalNumber(values.costPrice);
       // Untouched editor sends nothing; touched sends the whole array in display order (`[]`
       // when the last row was removed, which the contract reads as «clear»).
-      const specifications = specTouched
-        ? effectiveSpecRows.map((row) => ({ key: row.key.trim(), value: row.value.trim() }))
+      const specifications: ProductSpecificationDto[] | null = specTouched
+        ? effectiveSpecRows.map((row) => ({ key: row.key.trim(), value: row.definition?.type === 'choice' ? row.values.join(SPEC_CHOICE_JOIN) : row.value.trim(), ...(row.definition?.type === 'choice' && row.values.length ? { values: row.values } : {}) }))
         : null;
       const body = {
         categoryId: values.categoryId,
@@ -1919,7 +1977,6 @@ function ProductPanel({
         nameEn: values.nameEn || null,
         description: values.description.trim() || null,
         price: Number(toLatinDigits(values.price)),
-        compareAtPrice,
         isActive: values.isActive,
       };
 
@@ -1932,7 +1989,6 @@ function ProductPanel({
             params: { path: { id: editing.id } },
             body: {
               ...body,
-              clearCompareAtPrice: compareAtPrice === null,
               ...(sku ? { sku } : editing.sku ? { clearSku: true } : {}),
               ...(costPrice !== null
                 ? { costPrice }
@@ -1945,8 +2001,6 @@ function ProductPanel({
         : await apiClient.POST('/api/v1/merchant/products', {
             body: {
               ...body,
-              // Required-but-nullable on create: an unset discount must still be sent.
-              compareAtPrice,
               stock: Math.max(0, Number.parseInt(toLatinDigits(values.stock), 10) || 0),
               ...(sku ? { sku } : {}),
               ...(costPrice !== null ? { costPrice } : {}),
@@ -1972,14 +2026,6 @@ function ProductPanel({
         setError('sku', { type: 'server', message: 'sku_taken' });
         return;
       }
-      // Wave 9 §2 — the API's `invalid_compare_at_price` belongs on the field, not in
-      // the generic banner. The raw detail is kept on the input as diagnostics.
-      if (extractProblemCode(error) === 'invalid_compare_at_price') {
-        setCompareAtDetail(extractProblemMessage(error, '') || null);
-        setServerError(null);
-        setError('price', { type: 'server', message: 'invalid_compare_at_price' });
-        return;
-      }
       setServerError(problemMessage(error, t));
     },
   });
@@ -1993,9 +2039,6 @@ function ProductPanel({
       onClose={onClose}
       onSubmit={(event) =>
         void handleSubmit((values) => {
-          setCompareAtDetail(null);
-          // §2.4 — the spec sheet's client mirror blocks the round trip; the inline
-          // message appears under the editor on the first attempt.
           if (specTouched && specErrorKey) {
             setSpecAttempted(true);
             return;
@@ -2065,9 +2108,7 @@ function ProductPanel({
           // `invalid_compare_at_price`) — reports the same exact locale sentence.
           error={
             errors.price
-              ? errors.price.type === 'custom' || errors.price.type === 'server'
-                ? t('merchant.catalog.validationCompareAtPrice')
-                : t('merchant.catalog.validationPrice')
+              ? t('merchant.catalog.validationPrice')
               : null
           }
         >
@@ -2077,17 +2118,7 @@ function ProductPanel({
             inputMode="decimal"
             aria-invalid={Boolean(errors.price)}
             aria-describedby={errors.price ? 'prod-price-error' : 'prod-price-hint'}
-            data-error-detail={compareAtDetail ?? undefined}
-            {...register('price', {
-              onChange: () => {
-                // The sale/original pair is one invariant: editing either side drops
-                // the server-mapped error (and its diagnostic) from the sale field.
-                if (compareAtDetail) {
-                  setCompareAtDetail(null);
-                  clearErrors('price');
-                }
-              },
-            })}
+            {...register('price')}
           />
         </Field>
 
@@ -2109,42 +2140,6 @@ function ProductPanel({
         ) : null}
       </div>
 
-      {/* Original price is optional; the sale field above remains the API Price. */}
-      <Field
-        id="prod-compare-at"
-        label={t('merchant.catalog.compareAtPrice')}
-        error={errors.compareAtPrice ? t('merchant.catalog.validationCompareAtPrice') : null}
-        hint={
-          livePercent > 0
-            ? `${t('merchant.catalog.compareAtPricePercent', { percent: formatNumber(livePercent, lang) })} · ${currencyUnit}`
-            : currencyUnit
-        }
-      >
-        <Input
-          id="prod-compare-at"
-          type="number"
-          inputMode="numeric"
-          min={0}
-          dir="ltr"
-          autoComplete="off"
-          aria-invalid={Boolean(errors.compareAtPrice)}
-          aria-describedby={errors.compareAtPrice ? 'prod-compare-at-error' : 'prod-compare-at-hint'}
-          {...register('compareAtPrice', {
-            onChange: () => {
-              // Editing the original side also drops the invariant's server-mapped
-              // error (and its diagnostic) from the sale field.
-              if (compareAtDetail) {
-                setCompareAtDetail(null);
-                clearErrors('price');
-              }
-            },
-          })}
-        />
-      </Field>
-
-      {/* §2.9 — merchant-only purchase cost, directly under the price and compare-at.
-          Empty clears it, `0` is a real value, and the hint says it never reaches the
-          storefront. */}
       <Field
         id="prod-cost-price"
         label={t('merchant.catalog.costPriceLabel')}
@@ -2169,16 +2164,17 @@ function ProductPanel({
           Rows submit in display order; the whole array goes only once it is touched. */}
       <fieldset className="min-w-0 space-y-2">
         <legend className="text-label text-foreground">{t('merchant.catalog.specificationsLabel')}</legend>
-        <div data-testid="specification-rows" className="min-w-0 space-y-2">
+        <div ref={productReorder.containerRef} data-testid="specification-rows" className="min-w-0 space-y-2">
           {specRows.map((row, index) => (
-            <div key={row.id} className="grid min-w-0 grid-cols-1 gap-2 rounded-control border border-border p-2 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto_auto_auto] sm:items-end">
+            <div key={row.id} data-reorder-row className="grid min-w-0 grid-cols-[auto_minmax(0,1fr)_minmax(0,1fr)] items-end gap-2 rounded-control border border-border p-2">
+              <button type="button" aria-label={t('merchant.catalog.dragHandleLabel', { number: index + 1 })} className="min-h-11 min-w-11 touch-none" {...productReorder.getHandleProps(index)}><GripVertical aria-hidden="true" /></button>
               <Field id={`spec-key-${row.id}`} label={t('merchant.catalog.specKeyLabel')}>
                 <Textarea id={`spec-key-${row.id}`} rows={1} className="min-h-11 field-sizing-content" maxLength={SPEC_MAX_KEY} value={row.key} onChange={(event) => changeSpecRow(row.id, { key: event.target.value })} />
               </Field>
-              <Field id={`spec-value-${row.id}`} label={t('merchant.catalog.specValueLabel')}>
+              {row.definition?.type === 'choice' ? <div className="col-span-2 min-w-0"><FilterChips options={row.definition.options.map((option) => ({ value: option, label: option }))} selected={row.values} onToggle={(value) => { setSpecRows((rows) => rows.map((item) => item.id === row.id ? { ...item, values: item.values.includes(value) ? item.values.filter((selected) => selected !== value) : [...item.values, value] } : item)); setSpecTouched(true); }} ariaLabel={t('merchant.catalog.specChoiceGroupLabel', { number: index + 1 })} /><span className="sr-only">{row.values.join(SPEC_CHOICE_JOIN)}</span></div> : <Field id={`spec-value-${row.id}`} label={t('merchant.catalog.specValueLabel')}>
                 <Textarea id={`spec-value-${row.id}`} rows={1} className="min-h-11 field-sizing-content" maxLength={SPEC_MAX_VALUE} value={row.value} onChange={(event) => changeSpecRow(row.id, { value: event.target.value })} />
-              </Field>
-              <div className="flex items-center justify-end gap-1 sm:contents">
+              </Field>}
+              <div className="col-span-3 flex items-center justify-end gap-1">
               <Button type="button" variant="ghost" size="icon" disabled={index === 0} aria-label={t('merchant.catalog.moveSpecificationUp', { number: index + 1 })} onClick={() => { setSpecRows((rows) => { const next = [...rows]; [next[index - 1], next[index]] = [next[index]!, next[index - 1]!]; return next; }); setSpecTouched(true); }}>
                 <ChevronDown className="size-4 rotate-180" aria-hidden="true" />
               </Button>

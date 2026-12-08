@@ -31,16 +31,22 @@ describe('DESIGN_SPEC §7 bundle budget constants', () => {
     expect(constant('ENTRY_MAX')).toBe(128000);
   });
 
-  it('pins the total-JS ceiling to 312.5 kB', () => {
+  it('pins the total-JS ceiling to 329,000 B (measured + reserve)', () => {
     // Wave 7 raised 285 kB → 300 kB (291,840 → 307,200 B) with the owner's explicit
     // approval, because the lazy-chunk sum was exhausted (768 B) while entry had
     // 15 kB free. v0.3.0-a1 raised 300 kB → 312.5 kB (307,200 → 320,000 B) for the four
     // catalog surfaces, which had 2,631 B of room at the tip (ADR-0007).
-    // Both raises are their own reviewed diff: ADR-0006 / ADR-0007 +
-    // docs/requests/{wave7-merchant-panel-support,v0.3.0-a1-structured-catalog}.md.
-    // ENTRY_MAX and CSS_MAX did not move in Wave 7; CSS moved in v0.3.0-a1.
-    expect(constant('TOTAL_JS_MAX')).toBe(312.5 * KIB);
-    expect(constant('TOTAL_JS_MAX')).toBe(320000);
+    // v0.3.0-b2 (2026-12-08) raised 320,000 → 329,000 B: the final tree measured
+    // 325,883 B gzip -9 total JS, so the cap is that measurement plus a 3,117 B
+    // reserve — the ADR-0009 §2.10 method, expressed in bytes rather than a round kB.
+    // Every raise is its own reviewed diff: ADR-0006 / ADR-0007 +
+    // docs/requests/{wave7-merchant-panel-support,v0.3.0-a1-structured-catalog,
+    // v0.3.0-b2-refinements}.md.
+    expect(constant('TOTAL_JS_MAX')).toBe(329000);
+    // The wave must not silently widen entry or CSS: both still pass on that tree
+    // (entry 125,363 / 128,000 B; CSS 9,052 / 9,728 B).
+    expect(constant('ENTRY_MAX')).toBe(128000);
+    expect(constant('CSS_MAX')).toBe(9728);
   });
 
   it('holds CSS at the v0.3.0-a1 ceiling of 9.5 kB', () => {
@@ -61,12 +67,12 @@ describe('DESIGN_SPEC §7 bundle budget constants', () => {
     expect(SOURCE).toContain('Wave 9');
   });
 
-  it('keeps the entry ceiling untouched by the CSS flip', () => {
+  it('keeps the entry ceiling untouched by later CSS/total flips', () => {
     // The flip is CSS-only: a bigger entry ceiling would hide a JS regression.
-    // 291,840 → 307,200 happened later, in Wave 7; 307,200 → 320,000 in v0.3.0-a1.
-    // Both are pinned by the test above; entry has never moved.
+    // 291,840 → 307,200 happened later, in Wave 7; 307,200 → 320,000 in v0.3.0-a1;
+    // 320,000 → 329,000 in v0.3.0-b2. Entry has never moved, by design.
     expect(constant('ENTRY_MAX')).toBe(128000);
-    expect(constant('TOTAL_JS_MAX')).toBe(320000);
+    expect(constant('TOTAL_JS_MAX')).toBe(329000);
   });
 
   it('is wired to the `bundle:check` package script', () => {
