@@ -15,7 +15,7 @@ import {
   User,
   Users,
   X,
-} from 'lucide-react';
+} from '@/shared/ui/icons';
 import {
   useCallback,
   useMemo,

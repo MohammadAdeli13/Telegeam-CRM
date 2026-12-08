@@ -6,7 +6,7 @@ import {
   LogIn,
   PlusCircle,
   Store,
-} from 'lucide-react';
+} from '@/shared/ui/icons';
 import { useId, useState, type FormEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, useNavigate } from 'react-router';

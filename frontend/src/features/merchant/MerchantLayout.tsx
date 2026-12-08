@@ -7,8 +7,8 @@ import {
   ShoppingBag,
   Store,
   Users,
-} from 'lucide-react';
-import type { LucideIcon } from 'lucide-react';
+} from '@/shared/ui/icons';
+import type { IconComponent } from '@/shared/ui/icons';
 import { useQuery } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { Link, Navigate, NavLink, Outlet } from 'react-router';
@@ -38,7 +38,7 @@ interface NavItem {
   to: string;
   end: boolean;
   key: string;
-  icon: LucideIcon;
+  icon: IconComponent;
 }
 
 interface NavGroup {

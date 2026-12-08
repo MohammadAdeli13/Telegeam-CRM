@@ -1,5 +1,5 @@
 import { zodResolver } from '@hookform/resolvers/zod';
-import { ArrowLeft, ArrowRight, ChevronDown, Store } from 'lucide-react';
+import { ArrowLeft, ArrowRight, ChevronDown, Store } from '@/shared/ui/icons';
 import { useEffect, useId, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { useTranslation } from 'react-i18next';

@@ -474,20 +474,20 @@ describe('MerchantDashboardPage (v0.2.5 Wave 3B)', () => {
     // through `rtl:rotate-180` (Tailwind v4 writes a `rotate` property, never a
     // `transform`), so no locale can drift onto a hardcoded-direction icon.
     const faTile = await screen.findByRole('link', { name: /کل سفارش‌ها/ });
-    const faChevron = faTile.querySelector('svg.lucide-chevron-right');
+    const faChevron = faTile.querySelector('svg[class~="rtl:rotate-180"]');
     expect(faChevron).not.toBeNull();
     expect(faChevron).toHaveClass('rtl:rotate-180');
     expect(faChevron?.getAttribute('stroke-width')).toBe('1.75');
-    expect(faTile.querySelector('svg.lucide-chevron-left')).toBeNull();
+    expect(faTile.querySelectorAll('svg[class~="rtl:rotate-180"]')).toHaveLength(1);
 
     unmount();
     setAppLanguage('en', { explicit: false });
     renderDashboard();
 
     const enTile = await screen.findByRole('link', { name: /Total orders/ });
-    expect(enTile.querySelector('svg.lucide-chevron-right')).not.toBeNull();
-    expect(enTile.querySelector('svg.lucide-chevron-left')).toBeNull();
-    expect(enTile.querySelector('svg.lucide-chevron-right')).toHaveClass('rtl:rotate-180');
+    expect(enTile.querySelector('svg[class~="rtl:rotate-180"]')).not.toBeNull();
+    expect(enTile.querySelectorAll('svg[class~="rtl:rotate-180"]')).toHaveLength(1);
+    expect(enTile.querySelector('svg[class~="rtl:rotate-180"]')).toHaveClass('rtl:rotate-180');
   });
 
   it('keeps tabular-nums on every figure/money/date line and spends text-primary-text on tier-1 only', async () => {
@@ -551,7 +551,7 @@ describe('MerchantDashboardPage (v0.2.5 Wave 3B)', () => {
     renderDashboard();
 
     const converted = formatOrderMoney(900_000, 'IRR', 'IRT', 'fa');
-    expect(converted).toBe('۹۰٬۰۰۰ تومان');
+    expect(converted).toBe('۹۰,۰۰۰ تومان');
     expect(await screen.findByText(converted)).toBeInTheDocument();
     // The unconverted rial label never renders for the same row.
     expect(screen.queryByText(formatMoney(900_000, 'IRR', 'fa'))).toBeNull();

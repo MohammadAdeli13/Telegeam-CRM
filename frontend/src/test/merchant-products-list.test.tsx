@@ -223,14 +223,15 @@ describe('MerchantProductsPage — W6-7 products list', () => {
 
     const edit = within(card).getByRole('button', { name: 'Edit product' });
     const stock = within(card).getByRole('button', { name: 'Stock' });
-    const share = within(card).getByRole('button', { name: 'Share product' });
+    // F4 — the third action manages images; the share button is gone from the row.
+    const images = within(card).getByRole('button', { name: 'Manage images' });
     const more = within(card).getByRole('button', { name: 'More: Handmade mug' });
 
     // Visible short labels, 44 px tall, flexing inside the row.
     expect(within(edit).getByText('Edit')).toBeInTheDocument();
     expect(within(stock).getByText('Stock')).toBeInTheDocument();
-    expect(within(share).getByText('Share')).toBeInTheDocument();
-    for (const button of [edit, stock, share]) {
+    expect(within(images).getByText('Images')).toBeInTheDocument();
+    for (const button of [edit, stock, images]) {
       expect(button.className).toContain('min-h-11');
       expect(button.className).toContain('flex-1');
       expect(button.className).toContain('min-w-0');
@@ -240,11 +241,12 @@ describe('MerchantProductsPage — W6-7 products list', () => {
 
     const row = edit.parentElement as HTMLElement;
     expect(stock.parentElement).toBe(row);
-    expect(share.parentElement).toBe(row);
+    expect(images.parentElement).toBe(row);
     expect(more.parentElement).toBe(row);
     expect(row.className).toContain('flex');
     expect(row.className).not.toContain('flex-wrap');
     expect(within(row).getAllByRole('button')).toHaveLength(4);
+    expect(within(card).queryByRole('button', { name: 'Share product' })).toBeNull();
   });
 
   it('keeps images, copy link and a separated destructive delete in the ⋯ sheet', async () => {
@@ -301,8 +303,9 @@ describe('MerchantProductsPage — W6-7 products list', () => {
     const edit = within(card).getByRole('button', { name: 'ویرایش محصول' });
     expect(within(edit).getByText('ویرایش')).toBeInTheDocument();
     expect(within(card).getByRole('button', { name: 'موجودی' })).toBeInTheDocument();
-    const share = within(card).getByRole('button', { name: 'اشتراک محصول' });
-    expect(within(share).getByText('اشتراک')).toBeInTheDocument();
+    // F4 — the row's third action is «مدیریت تصاویر», not a share button.
+    const images = within(card).getByRole('button', { name: 'مدیریت تصاویر' });
+    expect(within(images).getByText('تصاویر')).toBeInTheDocument();
     expect(
       within(card).getByRole('button', { name: 'بیشتر: Handmade mug' }),
     ).toBeInTheDocument();

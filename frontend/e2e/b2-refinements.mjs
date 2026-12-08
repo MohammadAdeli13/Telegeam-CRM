@@ -168,8 +168,12 @@ export async function runB2Refinements({ browser, baseUrl, botToken, stubTelegra
   // Product action is a real navigation to the prepared post; no business API is fulfilled/mocked.
   await page.getByRole('button', { name: /بستن|Close/ }).last().click().catch(() => {});
   await page.getByRole('button', { name: /بیشتر.*B2 QA Product|More.*B2 QA Product/i }).click();
-  await page.getByRole('button', { name: /پست آماده محصول|Prepared product post/ }).click();
-  await page.getByText('Durable refinement test fixture', { exact: true }).waitFor({ timeout: 15000 });
+  await page.getByRole('button', { name: /پست آماده محصول|Prepared product post|Product post preview/ }).click();
+  // F3 — the preview renders the outgoing caption once; the description lives inside it.
+  await page
+    .getByTestId('channel-caption')
+    .filter({ hasText: 'Durable refinement test fixture' })
+    .waitFor({ timeout: 15000 });
   assert.equal(await page.locator('[role="dialog"] img[src*="qr"]').count(), 0, 'Prepared post must not contain QR markup');
   const share = page.getByRole('button', { name: /ارسال به تلگرام|Send to Telegram/ });
   await share.click();

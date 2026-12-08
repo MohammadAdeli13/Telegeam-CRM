@@ -12,6 +12,7 @@ import { BottomSheet } from '@/shared/ui/bottom-sheet';
 import { Button } from '@/shared/ui/button';
 import { Input } from '@/shared/ui/input';
 import { Label } from '@/shared/ui/label';
+import { MoneyInput } from '@/shared/ui/money-input';
 import { Switch } from '@/shared/ui/switch';
 import type { components } from '@/types/api';
 
@@ -81,6 +82,7 @@ export function ShippingMethodModal({
     register,
     control,
     watch,
+    setValue,
     handleSubmit,
     formState: { errors },
   } = useForm<ShippingFormValues>({
@@ -254,13 +256,13 @@ export function ShippingMethodModal({
               <Label htmlFor="ship-price">
                 {t('merchant.shipping.priceLabel', { currency: currencyUnit })}
               </Label>
-              <Input
+              <MoneyInput
                 id="ship-price"
-                dir="ltr"
-                inputMode="decimal"
+                currency={currency}
+                value={watch('price')}
+                onChange={(raw) => setValue('price', raw, { shouldDirty: true })}
                 aria-invalid={Boolean(errors.price)}
                 aria-describedby={errors.price ? 'ship-price-error' : undefined}
-                {...register('price')}
               />
               {errors.price ? (
                 <p id="ship-price-error" className="mt-1 text-caption text-destructive-soft-foreground">
@@ -273,13 +275,13 @@ export function ShippingMethodModal({
               <Label htmlFor="ship-free">
                 {t('merchant.shipping.freeAboveLabel', { currency: currencyUnit })}
               </Label>
-              <Input
+              <MoneyInput
                 id="ship-free"
-                dir="ltr"
-                inputMode="decimal"
+                currency={currency}
+                value={watch('freeAboveAmount')}
+                onChange={(raw) => setValue('freeAboveAmount', raw, { shouldDirty: true })}
                 aria-invalid={Boolean(errors.freeAboveAmount)}
                 aria-describedby={errors.freeAboveAmount ? 'ship-free-above-error' : undefined}
-                {...register('freeAboveAmount')}
               />
               {errors.freeAboveAmount ? (
                 <p

@@ -259,7 +259,7 @@ describe('/auth — shop picker (Wave 1 item 7)', () => {
     const backIcon = backLink.querySelector('svg');
     expect(backIcon).not.toBeNull();
     // RTL: "back" points toward the start line, so the arrow faces right.
-    expect(backIcon).toHaveClass('lucide-arrow-right');
+    expect(backIcon?.querySelector('path')).toHaveAttribute('d', 'M14 17L19 12L14 7M19 12H5');
   });
 
   it('keeps the shop name alone on the start line and stacks the status badges at the end', async () => {
@@ -293,6 +293,6 @@ describe('/auth — shop picker (Wave 1 item 7)', () => {
     expect(endSide.className).toContain('shrink-0');
     const arrow = endSide.querySelector('svg');
     expect(arrow).not.toBeNull();
-    expect(arrow).toHaveClass('lucide-arrow-left');
+    expect(arrow?.querySelector('path')).toHaveAttribute('d', 'M10 7L5 12L10 17M5 12H19');
   });
 });

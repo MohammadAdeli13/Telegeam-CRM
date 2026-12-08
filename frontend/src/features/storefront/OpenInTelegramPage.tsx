@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query';
-import { AlertTriangle, LogIn, Send, Store } from 'lucide-react';
+import { AlertTriangle, LogIn, Send, Store } from '@/shared/ui/icons';
 import { useTranslation } from 'react-i18next';
 import { buildOpenInTelegramUrl, readShopSlugFromPath } from '@/app/tma-entry';
 import { apiClient } from '@/shared/api/client';

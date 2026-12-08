@@ -124,9 +124,11 @@ function imageFile(name: string, type = 'image/png'): File {
 }
 
 async function openRowMenu(user: ReturnType<typeof userEvent.setup>) {
-  // W6-7 — the row's secondary actions live behind one labelled «⋯» sheet.
+  // W6-7 — the row's secondary actions live behind one labelled «⋯» sheet. The row's own
+  // «Manage images» action (F4) shares the label, so scope the sheet copy to the dialog.
   await user.click(await screen.findByRole('button', { name: /^More:/ }));
-  await user.click(await screen.findByRole('button', { name: 'Manage images' }));
+  const sheet = await screen.findByRole('dialog');
+  await user.click(within(sheet).getByRole('button', { name: 'Manage images' }));
 }
 
 async function openImagesPanel() {

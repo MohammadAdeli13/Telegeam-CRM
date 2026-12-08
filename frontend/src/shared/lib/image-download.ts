@@ -31,8 +31,20 @@ import { downloadFileViaBridge, isInsideTelegram } from './telegram';
  */
 const ALLOWED_IMAGE_SCHEMES = new Set(['http:', 'https:', 'blob:']);
 
-/** What happened to one download; the caller renders refused/unsupported. */
-export type DownloadOutcome = 'downloaded' | 'browser' | 'refused' | 'unsupported' | 'blocked';
+/**
+ * What happened to one download; the caller renders refused/unsupported.
+ *
+ * `pending` means the Bot API call was issued and its verdict has not arrived yet
+ * (the 8.0 callback is asynchronous) — it is never a success: `downloaded` is
+ * reported only for an explicit `accepted === true`.
+ */
+export type DownloadOutcome =
+  | 'downloaded'
+  | 'browser'
+  | 'refused'
+  | 'unsupported'
+  | 'blocked'
+  | 'pending';
 
 /** True when the resolved URL may be handed to the downloader. */
 export function isSafeImageUrl(src: string): boolean {
@@ -161,7 +173,9 @@ export function downloadImage(
 
   if (isInsideTelegram()) {
     let settled = false;
-    let outcome: DownloadOutcome = 'downloaded';
+    // Not `downloaded`: the 8.0 verdict is asynchronous, so an unanswered call is
+    // still in flight — `onOutcome` reports the real outcome when it lands.
+    let outcome: DownloadOutcome = 'pending';
     const settle = (next: DownloadOutcome): DownloadOutcome => {
       if (settled) return outcome;
       settled = true;
@@ -214,7 +228,8 @@ export function downloadImage(
     if (!issued) {
       return openLinkNow('unsupported');
     }
-    // A synchronous refusal callback has already replaced this optimistic value.
+    // A verdict that arrived synchronously has already replaced this value; without
+    // one the call is still pending and the callback reports the final outcome.
     return outcome;
   }
 

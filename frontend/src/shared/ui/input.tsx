@@ -1,7 +1,14 @@
-import type { InputHTMLAttributes } from 'react';
+import type { InputHTMLAttributes, Ref } from 'react';
 import { cn } from '@/shared/lib/cn';
 
-export type InputProps = InputHTMLAttributes<HTMLInputElement>;
+/**
+ * `ref` is a plain prop in React 19, so the type is widened here (never a
+ * wrapper component) — `MoneyInput` needs the node only to restore the caret
+ * after a grouped re-render.
+ */
+export type InputProps = InputHTMLAttributes<HTMLInputElement> & {
+  ref?: Ref<HTMLInputElement>;
+};
 
 /**
  * DESIGN_SPEC §3/§4/§6.7 — 16px type (`text-base`) prevents WebView auto-zoom,

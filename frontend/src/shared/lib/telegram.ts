@@ -543,7 +543,9 @@ export function downloadFileViaBridge(
   }
   try {
     downloadFile({ url, file_name: fileName }, (accepted) => {
-      onResult?.(accepted !== false);
+      // Only a literal `true` is a success. A missing/`undefined` verdict is not an
+      // acceptance — never synthesise one.
+      onResult?.(accepted === true);
     });
     return true;
   } catch {

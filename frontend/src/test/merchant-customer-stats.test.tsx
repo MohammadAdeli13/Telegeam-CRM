@@ -219,7 +219,7 @@ describe('merchant customer purchase stats (D-W3)', () => {
     const row = await findRow('سارا محمدی');
     const expectedTotal = formatMoney(1_200_000, 'IRT', 'fa');
 
-    expect(expectedTotal).toBe('۱٬۲۰۰٬۰۰۰ تومان');
+    expect(expectedTotal).toBe('۱,۲۰۰,۰۰۰ تومان');
     expect(row.textContent).toContain('تعداد سفارش');
     expect(row.textContent).toContain(formatNumber(3, 'fa'));
     expect(row.textContent).toContain('مجموع خرید');

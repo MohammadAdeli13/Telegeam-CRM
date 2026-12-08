@@ -1,4 +1,4 @@
-import { ChevronDown } from 'lucide-react';
+import { ChevronDown } from '@/shared/ui/icons';
 import type { SelectHTMLAttributes } from 'react';
 import { cn } from '@/shared/lib/cn';
 

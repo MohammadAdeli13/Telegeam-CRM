@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { ChevronRight, RefreshCw, RotateCcw, ShoppingBag } from 'lucide-react';
+import { ChevronRight, RefreshCw, RotateCcw, ShoppingBag } from '@/shared/ui/icons';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, useParams } from 'react-router';

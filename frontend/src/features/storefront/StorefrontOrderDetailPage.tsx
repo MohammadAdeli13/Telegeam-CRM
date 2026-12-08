@@ -16,8 +16,8 @@ import {
   Truck,
   Upload,
   XCircle,
-  type LucideIcon,
-} from 'lucide-react';
+  type IconComponent,
+} from '@/shared/ui/icons';
 import { useEffect, useId, useState, type FormEvent, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
@@ -98,7 +98,7 @@ function SectionCard({
   children,
 }: {
   title: string;
-  icon?: LucideIcon;
+  icon?: IconComponent;
   tone?: 'primary' | 'success' | 'destructive';
   badge?: ReactNode;
   children: ReactNode;

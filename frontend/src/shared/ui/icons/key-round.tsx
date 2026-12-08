@@ -1,0 +1,3 @@
+import { createIcon } from './create-icon';
+
+export const KeyRound = createIcon(["M12 12L21 3M3 16C3 18.76142 5.23858 21 8 21C10.76142 21 13 18.76142 13 16C13 13.23858 10.76142 11 8 11C5.23858 11 3 13.23858 3 16ZM16 8L18 10M19 5L21 7"]);

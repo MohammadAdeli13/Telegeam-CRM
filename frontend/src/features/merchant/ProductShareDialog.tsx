@@ -1,9 +1,8 @@
-import { Check, Copy, Send } from 'lucide-react';
+import { Check, Copy, Send } from '@/shared/ui/icons';
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { apiClient, extractProblemCode } from '@/shared/api/client';
 import { openTelegramLink, copyTextToClipboard, triggerHaptic } from '@/shared/lib/telegram';
-import { Badge } from '@/shared/ui/badge';
 import { Button } from '@/shared/ui/button';
 import { ModalDialog } from '@/shared/ui/dialog';
 import type { components } from '@/types/api';
@@ -75,13 +74,11 @@ export function ProductShareDialog({ product, onClose }: { product: ProductDto |
       {loading ? <p role="status" className="text-caption text-muted-foreground">{t('common.loading')}</p> : null}
       {error ? <p role="alert" className="text-caption text-destructive-soft-foreground">{error}</p> : null}
       {post ? <article className="max-h-[55dvh] space-y-3 overflow-y-auto rounded-control border border-border bg-background p-3">
+        {/* F3 — one source of truth: images + the literal caption Telegram receives.
+            `ChannelPostCaption.BuildText` already starts with the title and ends with the
+            deep link, so a separate <h3>/link line would print both twice. */}
         {post.images.length ? <div className="flex gap-2 overflow-x-auto" aria-label={refinementMessage('shareImagesLabel', language)}>{post.images.map((image, index) => <img key={`${image}-${index}`} src={image} alt={`${post.title} ${index + 1}`} className="size-24 shrink-0 rounded-control object-cover" />)}</div> : null}
-        <h3 className="text-card-title text-foreground">{post.title}</h3>
-        {post.description ? <p className="whitespace-pre-wrap break-words text-body text-foreground">{post.description}</p> : null}
-        <div className="flex flex-wrap items-center gap-2"><bdi className="tabular-nums text-body font-semibold text-foreground">{post.priceLabel}</bdi>{post.compareAtPriceLabel ? <s className="tabular-nums text-caption text-muted-foreground">{post.compareAtPriceLabel}</s> : null}{post.discountPercent !== null ? <Badge variant="warning">{post.discountPercent}%</Badge> : null}</div>
-        {post.specifications.length ? <dl className="space-y-1">{post.specifications.map((spec) => <div key={spec.key} className="grid grid-cols-[minmax(0,1fr)_minmax(0,2fr)] gap-2 text-caption"><dt className="font-medium text-muted-foreground">{spec.key}</dt><dd className="break-words text-foreground">{spec.values?.length ? spec.values.join('، ') : spec.value}</dd></div>)}</dl> : null}
-        <p dir="ltr" className="break-all text-caption text-primary-text">{post.deepLink}</p>
-        <p className="whitespace-pre-wrap break-words text-caption text-muted-foreground">{post.captionText}</p>
+        <p data-testid="channel-caption" className="whitespace-pre-wrap break-words text-body text-foreground">{post.captionText}</p>
       </article> : null}
       {feedback ? <p role="status" className="rounded-control border border-border bg-muted px-3 py-2 text-caption text-foreground">{feedback}</p> : null}
       {post ? <div className="grid gap-2 sm:grid-cols-3">

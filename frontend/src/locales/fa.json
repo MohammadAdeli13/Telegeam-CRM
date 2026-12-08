@@ -159,6 +159,7 @@
   "merchant": {
     "refinements": {
       "qrDownloaded": "بارگیری کد تصویری آغاز شد.",
+      "qrDownloadCancelled": "بارگیری لغو شد.",
       "qrShopLabel": "کد تصویری فروشگاه",
       "qrProductLabel": "QR code محصول",
       "downloadImageLabel": "بارگیری تصویر",
@@ -289,6 +290,7 @@
       "shareAction": "اشتراک",
       "moreActions": "بیشتر",
       "manageImagesAction": "مدیریت تصاویر",
+      "manageImagesShort": "تصاویر",
       "compareAtPrice": "قیمت اصلی (اختیاری)",
       "compareAtPriceHint": "اختیاری؛ مبلغ اصلی محصول.",
       "salePriceLabel": "قیمت فروش",
@@ -342,7 +344,10 @@
       "preparedProductPost": "پست آماده محصول",
       "moveTemplateRowUp": "جابه‌جایی ردیف الگو {{number}} به بالا",
       "moveTemplateRowDown": "جابه‌جایی ردیف الگو {{number}} به پایین",
-      "templateInheritedHint": "کلیدهای به‌ارث‌رسیده (فقط‌خواندنی): {{keys}}"
+      "templateInheritedHint": "کلیدهای به‌ارث‌رسیده (فقط‌خواندنی): {{keys}}",
+      "specOptionsHelper": "گزینه‌ها را با ویرگول فارسی جدا کنید؛ ترتیب همین فهرست در فروشگاه نمایش داده می‌شود. نمونه: قرمز، آبی، سبز",
+      "specChoiceHelper": "گزینه‌های این ویژگی از دسته‌بندی آمده‌اند؛ هر تعداد را می‌توانید انتخاب یا لغو کنید.",
+      "specChoiceSelectedCount": "{{count}} گزینه انتخاب شد"
     },
     "customers": {
       "title": "مشتریان و برچسب‌ها",
@@ -590,7 +595,7 @@
       "qrProduct": "کد QR محصول",
       "downloadQr": "دانلود کد QR",
       "qrFailed": "ساخت کد QR ممکن نشد.",
-      "channelPost": "پست آماده برای کانال",
+      "channelPost": "پست آماده محصول",
       "copied": "کپی شد",
       "sendToTelegram": "ارسال به تلگرام",
       "postUnavailable": "ارسال مستقیم فعلاً در دسترس نیست. متن را کپی کنید و در کانال جای‌گذاری کنید."
@@ -788,6 +793,7 @@
     "save": "ذخیره",
     "saving": "در حال ذخیره...",
     "cancel": "انصراف",
+    "back": "بازگشت",
     "discard": "انصراف",
     "close": "بستن",
     "create": "ایجاد",

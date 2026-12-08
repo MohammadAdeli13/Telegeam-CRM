@@ -14,9 +14,9 @@ export default defineConfig({
     rollupOptions: {
       output: {
         manualChunks: {
-          'react-vendor': ['react', 'react-dom', 'react-router'],
+          'react-vendor': ['react', 'react/jsx-runtime', 'react-dom', 'react-router'],
           'query-forms': ['@tanstack/react-query', 'react-hook-form', '@hookform/resolvers', 'zod'],
-          'i18n-ui': ['i18next', 'react-i18next', 'lucide-react'],
+          'i18n-ui': ['i18next', 'react-i18next', path.resolve(__dirname, './src/shared/ui/icons/index.ts')],
         },
       },
     },

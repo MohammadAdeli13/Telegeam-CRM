@@ -1,4 +1,4 @@
-import { X } from 'lucide-react';
+import { X } from '@/shared/ui/icons';
 import { useEffect, useId, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { cn } from '@/shared/lib/cn';

@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { cn } from '@/shared/lib/cn';
 import { formatNumber } from '@/shared/lib/format';
 import { triggerHaptic } from '@/shared/lib/telegram';
+import { Check } from './icons';
 
 /**
  * Horizontal chip strip (DESIGN_SPEC §6.3 filter row; ADR-0004 §3.3.5).
@@ -41,6 +42,14 @@ export interface FilterChipsProps<T extends string> {
   ariaLabel: string;
   /** Renders a «همه» reset chip at the logical start. */
   onClear?: () => void;
+  /**
+   * F7 — a *selected* chip carries a leading check glyph. An unselected chip
+   * renders nothing in that slot (no empty box, no reserved width), so the
+   * glyph only ever appears next to the chip the user just turned on. The
+   * selected/unselected fills stay the shared contract: `primary-soft` vs
+   * `border-border bg-card`, both themes.
+   */
+  showCheck?: boolean;
 }
 
 const CHIP_BASE =
@@ -63,6 +72,7 @@ export function FilterChips<T extends string>({
   mode = 'multi',
   ariaLabel,
   onClear,
+  showCheck = false,
 }: FilterChipsProps<T>) {
   const { t, i18n } = useTranslation();
 
@@ -123,6 +133,11 @@ export function FilterChips<T extends string>({
               onClick={() => handleToggle(option.value)}
               className={chipClassName(active, option.disabled)}
             >
+              {/* F7/review M1 — the slot is reserved in both states so toggling a
+                  chip never shifts the strip; the empty box stays hidden from AT. */}
+              {showCheck ? (
+                <Check className={cn('size-4 shrink-0', active ? '' : 'invisible')} aria-hidden="true" />
+              ) : null}
               <span>{option.label}</span>
               {option.count !== undefined ? (
                 <span className="tabular-nums text-caption opacity-70">

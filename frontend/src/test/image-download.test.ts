@@ -173,6 +173,8 @@ describe('image download bridge gate (Wave 9 item 4, Wave 10 A-5)', () => {
   afterEach(() => {
     delete window.Telegram;
     openLinkMock.mockReset();
+    // An `<a download>` spy from one case must never leak into the next one.
+    vi.restoreAllMocks();
     window.history.replaceState({}, '', '/');
   });
 
@@ -253,6 +255,62 @@ describe('image download bridge gate (Wave 9 item 4, Wave 10 A-5)', () => {
     expect(openLinkMock).not.toHaveBeenCalled();
     expect(outcome).toBe('downloaded');
     expectReportedOnce(onOutcome, 'downloaded');
+  });
+
+  /**
+   * F2 — a missing verdict is NOT an acceptance. The previous
+   * `accepted !== false` check reported a started download for `undefined`.
+   */
+  it('reports a missing verdict as a refusal, never as a started download', () => {
+    const download = vi.fn(
+      (_params: { url: string; file_name: string }, callback?: (accepted?: boolean) => void) => {
+        callback?.(undefined);
+      },
+    );
+    installWebApp({ version: true, download: download as never });
+    const onOutcome = vi.fn();
+
+    const outcome = downloadImage(IMAGE, FILE, onOutcome);
+
+    expect(outcome).toBe('refused');
+    expect(outcome).not.toBe('downloaded');
+    expectReportedOnce(onOutcome, 'refused');
+  });
+
+  it('reports pending (not downloaded) when the client never calls back', () => {
+    const download = vi.fn();
+    installWebApp({ version: true, download });
+    const onOutcome = vi.fn();
+
+    const outcome = downloadImage(IMAGE, FILE, onOutcome);
+
+    expect(download).toHaveBeenCalledTimes(1);
+    // The call is issued, the verdict is still in flight: nothing claims success.
+    expect(outcome).toBe('pending');
+    expect(onOutcome).not.toHaveBeenCalledWith('downloaded');
+    expect(onOutcome).not.toHaveBeenCalled();
+  });
+
+  it('reports an explicit refusal once, and the fallback still saves the file', () => {
+    const download = vi.fn(
+      (_params: { url: string; file_name: string }, callback?: (accepted: boolean) => void) => {
+        callback?.(false);
+      },
+    );
+    installWebApp({ version: true, download });
+    const clicked: string[] = [];
+    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (
+      this: HTMLAnchorElement,
+    ) {
+      clicked.push(this.download);
+    });
+    const onOutcome = vi.fn();
+
+    const outcome = downloadImage(IMAGE, FILE, onOutcome);
+
+    expect(outcome).toBe('refused');
+    expect(clicked).toEqual([FILE]);
+    expectReportedOnce(onOutcome, 'refused');
   });
 
   it('merges the flag into an image URL that already has a query', () => {
