@@ -197,7 +197,9 @@ describe('category specification template editor (§2.3)', () => {
     expect(within(dialog).getAllByLabelText(/^Template key /)).toHaveLength(1);
   });
 
-  it('stops at 30 template keys', async () => {
+  // 60 user events on a cold runner exceed vitest's 5 s default: the loop is the point (30 keys), the
+  // wall clock is not, so the timeout only absorbs CI scheduling noise.
+  it('stops at 30 template keys', { timeout: 30_000 }, async () => {
     const user = userEvent.setup();
     renderPage();
     await openCategoriesTab(user);
