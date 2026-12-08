@@ -1318,6 +1318,62 @@
         ]
       }
     },
+    "/api/v1/merchant/products/discount": {
+      "post": {
+        "tags": [
+          "Merchant.Products"
+        ],
+        "summary": "Apply or remove one group discount over a category subtree or an explicit product selection.",
+        "operationId": "Merchant_Products_BulkDiscount",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BulkDiscountRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BulkDiscountResultDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "Bearer": [ ]
+          }
+        ]
+      }
+    },
     "/api/v1/merchant/products/{id}": {
       "get": {
         "tags": [
@@ -1918,6 +1974,142 @@
           },
           "404": {
             "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "Bearer": [ ]
+          }
+        ]
+      }
+    },
+    "/api/v1/merchant/qr/shop.svg": {
+      "get": {
+        "tags": [
+          "Merchant.Share"
+        ],
+        "summary": "SVG QR code of the shop's Mini App link.",
+        "operationId": "Merchant_Share_ShopQr",
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "Bearer": [ ]
+          }
+        ]
+      }
+    },
+    "/api/v1/merchant/products/{id}/qr.svg": {
+      "get": {
+        "tags": [
+          "Merchant.Share"
+        ],
+        "summary": "SVG QR code of one product's Mini App link.",
+        "operationId": "Merchant_Share_ProductQr",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "Bearer": [ ]
+          }
+        ]
+      }
+    },
+    "/api/v1/merchant/products/{id}/channel-post": {
+      "post": {
+        "tags": [
+          "Merchant.Share"
+        ],
+        "summary": "Caption + prepared inline message for a Telegram channel post about one product.",
+        "operationId": "Merchant_Share_ChannelPost",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChannelPostDto"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -4268,6 +4460,140 @@
         },
         "description": "The authenticated user as exposed to the client."
       },
+      "BulkDiscountItemDto": {
+        "required": [
+          "productId",
+          "name",
+          "oldPrice",
+          "newPrice",
+          "status",
+          "reason"
+        ],
+        "type": "object",
+        "properties": {
+          "productId": {
+            "type": "string",
+            "description": "The addressed id, echoed even when it does not exist in this shop.",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string",
+            "description": "Stored name; empty for a masked `not_found` row (no cross-tenant leak)."
+          },
+          "oldPrice": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "number",
+              "string"
+            ],
+            "description": "Stored `Price` before the operation (0 for a masked `not_found` row).",
+            "format": "double"
+          },
+          "newPrice": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "null",
+              "number",
+              "string"
+            ],
+            "description": "Price after the operation, or `null` when the row was skipped.",
+            "format": "double"
+          },
+          "status": {
+            "type": "string",
+            "description": "`updated` or `skipped`."
+          },
+          "reason": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "Why a row was skipped: `not_found`, `price_not_below_base`, `no_discount`, `unchanged`,\n`compare_at_conflict`. `null` for an updated row."
+          }
+        },
+        "description": "One addressed product in a bulk-discount report."
+      },
+      "BulkDiscountRequest": {
+        "required": [
+          "categoryId",
+          "productIds",
+          "mode",
+          "value"
+        ],
+        "type": "object",
+        "properties": {
+          "categoryId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "productIds": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          "mode": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "value": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "null",
+              "number",
+              "string"
+            ],
+            "format": "double"
+          }
+        },
+        "description": "Request body of `POST /merchant/products/discount`."
+      },
+      "BulkDiscountResultDto": {
+        "required": [
+          "currency",
+          "updatedCount",
+          "skippedCount",
+          "items"
+        ],
+        "type": "object",
+        "properties": {
+          "currency": {
+            "type": "string"
+          },
+          "updatedCount": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "skippedCount": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/BulkDiscountItemDto"
+            }
+          }
+        },
+        "description": "Response body of `POST /merchant/products/discount`."
+      },
       "CancelOrderRequest": {
         "required": [
           "reason"
@@ -4424,6 +4750,69 @@
           }
         },
         "description": "A category as returned by the merchant back-office."
+      },
+      "ChannelPostDto": {
+        "required": [
+          "title",
+          "priceLabel",
+          "imageUrl",
+          "deepLink",
+          "captionHtml",
+          "captionText",
+          "prepared",
+          "preparedMessageId",
+          "expiresAt"
+        ],
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string",
+            "description": "Raw product name — the Bot API never parses a title, so it is not HTML-encoded."
+          },
+          "priceLabel": {
+            "type": "string",
+            "description": "Localised money string, e.g. «۱٬۰۰۰ تومان» / \"1,000 Toman\"."
+          },
+          "imageUrl": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "The <em>relative</em> same-origin media path (`/files/…`) used for the in-panel preview and the download\ncontrol. It is never sent to Telegram: this deployment has no absolute public media base, and\n`InlineQueryResultPhoto` would additionally require a JPEG `photo_url` while uploads accept PNG/WebP."
+          },
+          "deepLink": {
+            "type": "string",
+            "description": "Product Mini App link; also the `href` of the caption anchor."
+          },
+          "captionHtml": {
+            "type": "string",
+            "description": "HTML caption for `parse_mode = HTML`; every interpolated value is encoded."
+          },
+          "captionText": {
+            "type": "string",
+            "description": "The same caption as plain text, for «کپی متن پست»."
+          },
+          "prepared": {
+            "type": "boolean",
+            "description": "True when the Bot API returned a single-use prepared message id."
+          },
+          "preparedMessageId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "Id to hand to `WebApp.shareMessage`; `null` when Prepared is false."
+          },
+          "expiresAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "Informational expiry of the prepared id, when Telegram returned one.",
+            "format": "date-time"
+          }
+        },
+        "description": "Response body of `POST /merchant/products/{id}/channel-post`."
       },
       "CreateCategoryRequest": {
         "required": [
@@ -5217,7 +5606,8 @@
           "notes",
           "tags",
           "createdAt",
-          "updatedAt"
+          "updatedAt",
+          "stats"
         ],
         "type": "object",
         "properties": {
@@ -5270,6 +5660,9 @@
           "updatedAt": {
             "type": "string",
             "format": "date-time"
+          },
+          "stats": {
+            "$ref": "#/components/schemas/CustomerStatsDto"
           }
         },
         "description": "A customer as returned by the merchant back-office."
@@ -5324,6 +5717,53 @@
           }
         },
         "description": "One order in a customer's order history."
+      },
+      "CustomerStatsDto": {
+        "required": [
+          "orderCount",
+          "totalSpent",
+          "currency",
+          "lastOrderAt",
+          "unconvertedOrderCount"
+        ],
+        "type": "object",
+        "properties": {
+          "orderCount": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "totalSpent": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "currency": {
+            "type": "string"
+          },
+          "lastOrderAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "unconvertedOrderCount": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          }
+        },
+        "description": "Purchase statistics of one customer (W3, ADR-0008 §3): cancelled orders are ignored, and the total is\nnormalised to the shop's current currency. Orders whose currency the system cannot convert (USD/EUR against\nIRT/IRR, or USD↔EUR) are excluded from decimal CustomerStatsDto.TotalSpent and reported through\nint CustomerStatsDto.UnconvertedOrderCount so the merchant never reads a silently wrong number."
       },
       "CustomerTelegramRefreshDto": {
         "required": [
@@ -6561,6 +7001,15 @@
             "items": {
               "$ref": "#/components/schemas/ProductSpecificationDto"
             }
+          },
+          "discountBasePrice": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "null",
+              "number",
+              "string"
+            ],
+            "format": "double"
           }
         },
         "description": "A product as returned by the merchant back-office."
@@ -8207,6 +8656,18 @@
               "null",
               "string"
             ]
+          },
+          "nameEn": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "primaryImageUrl": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         },
         "description": "Server-validated status of one cart line."
@@ -8248,6 +8709,9 @@
     },
     {
       "name": "Merchant.ProductImages"
+    },
+    {
+      "name": "Merchant.Share"
     },
     {
       "name": "Merchant.Customers"

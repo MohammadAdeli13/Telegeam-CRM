@@ -204,6 +204,23 @@ const ALLOWED: Array<[string, string, string]> = [
     'Change the shop currency from the currency change section.',
     'واحد پول فروشگاه را از بخش «تغییر واحد پول» عوض کنید.',
   ],
+  // v0.3.0-b — bulk discount + QR surface.
+  [
+    'discount_target_required',
+    'Choose a category or at least one product.',
+    'یک دسته‌بندی یا حداقل یک محصول را انتخاب کنید.',
+  ],
+  ['discount_mode_invalid', 'Choose a valid discount type.', 'نوع تخفیف را درست انتخاب کنید.'],
+  [
+    'discount_value_invalid',
+    'The discount value is out of range.',
+    'مقدار تخفیف خارج از محدوده مجاز است.',
+  ],
+  [
+    'qr_unavailable',
+    'The QR code could not be created for this link.',
+    'ساخت کد QR برای این لینک ممکن نشد.',
+  ],
 ];
 
 describe('problemMessage — allow-listed codes only', () => {

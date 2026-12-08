@@ -121,6 +121,7 @@ public sealed partial class ExceptionHandlingMiddleware
             or "invalid_rounding_step" or "currency_change_stale_preview" or "conversion_overflow"
             or "invalid_sort_by" or "invalid_shop_slug" or "delivery_address_required"
             or "invalid_compare_at_price" or "invalid_price_range"
+            or "discount_target_required" or "discount_mode_invalid" or "discount_value_invalid"
             => StatusCodes.Status400BadRequest,
 
         "init_data_missing" or "init_data_malformed" or "init_data_hash_missing" or
@@ -149,7 +150,9 @@ public sealed partial class ExceptionHandlingMiddleware
 
         // ADR D-W2-3: token missing, unusable Mini App link configuration, or a failing Bot API call all
         // collapse into one code — the client's only correct reaction is the silent legacy fallback.
-        "share_unavailable" => StatusCodes.Status503ServiceUnavailable,
+        // ADR-0008 §5: qr_unavailable is the same class of failure for the server-rendered QR (the Mini App link
+        // cannot be built), and it is equally not the browser's fault.
+        "share_unavailable" or "qr_unavailable" => StatusCodes.Status503ServiceUnavailable,
 
         _ => StatusCodes.Status422UnprocessableEntity,
     };

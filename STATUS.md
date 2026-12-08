@@ -3974,3 +3974,56 @@ prefixed `v0.3.0-a2 —` (category template + inactive note, template key list, 
 spec table, storefront cards, PDP badges, PDP specs, settings currency).
 
 Status: **HARD STOP before any commit/push/PR** — awaiting the owner's visual approval in Stitch.
+
+## v0.3.0-b bundle 1 — payment reminder, reorder, customer stats, bulk discount, QR + channel post (2026-12-08)
+
+Branch `feat/v0.3.0-b-wave` off `origin/main` @ `7d42bd1` (v0.3.0-a2 on production). Contract
+`docs/requests/v0.3.0-b-bundle1.md` (§7 is the frozen architect-review addendum), ADR
+`docs/decisions/ADR-0008-v030b-bundle1.md`. **No merge to `main`, no production deploy.**
+
+- **W1 payment reminder (§2 D-W1):** a second scan in `OrderExpiryProcessor` (`ProcessPaymentRemindersAsync`)
+  claims `PaymentReminderSentAt` with a conditional `ExecuteUpdateAsync` (`TenantId == tenant`) and enqueues the
+  outbox row in the same transaction inside the 15-minute window; `OutboxProcessor` sends one fa/en plain-text
+  reminder through the Mini App button. `ProcessExpiredOrdersAsync` is **additions-only (0 removed lines)**, so
+  the auto-cancel behaviour, stock restore and `PaymentExpiresAt` are byte-identical. The dispatcher re-reads the
+  order in the payload's tenant before sending, so a backlog that lands after a receipt, a merchant cancel or an
+  expiry sends nothing.
+- **W2 reorder (§2 D-W2):** «تکرار سفارش» on the storefront orders list and detail rebuilds the cart from the
+  server-validated lines of the previous order (current price/stock), skips unavailable/inactive lines and says so.
+- **W3 customer stats (§2 D-W3):** `CustomerDto.stats` = order count, total spent in shop currency, last purchase,
+  `unconvertedOrderCount`; one grouped query plus the shop-currency scalar, no N+1; list row and expanded detail
+  render native digits, `<bdi>` money runs and `statsNone` for zero-order customers.
+- **W4 bulk discount (§2 D-W4):** `POST /merchant/products/discount` with category-subtree or explicit ids and
+  percent / fixed / clear; `DiscountBasePrice` captures the pre-discount price (never `CompareAtPrice`), rounding
+  is away-from-zero to the currency step, `compare_at_conflict` and `price_not_below_base` skip with a reason, and
+  the report lists updated/skipped rows. The product row now shows «تخفیف فعال» from `discountBasePrice` and a
+  one-tap «حذف تخفیف» that posts `{productIds:[id], mode:"clear"}`.
+- **W5 QR + prepared channel post (§2 D-W5):** server-rendered SVG (`Net.Codecrete.QrCodeGenerator`, no client QR
+  lib) for the shop and any active product; `POST /merchant/products/{id}/channel-post` returns title, price
+  label, relative image URL, deep link and an `InlineQueryResultArticle`-backed prepared message. The post is
+  text-only (title + price + deep link) — the photo variant stays dropped per the review addendum. The caption
+  anchor label follows the shop language (`Open in the app` for non-Persian shops), and an inactive product is
+  masked with the same 404 the QR route returns.
+
+Gates on this tree: `verify-local.sh backend` on PostgreSQL 16 — `dotnet format` exit 0, build **0 warnings /
+0 errors**, Unit **513**, Integration **296**, zero skipped (the three new tests were proven RED→GREEN by
+reverting each guard). `verify-local.sh frontend` — typecheck/lint/tokens clean, **1343 tests / 91 files**,
+production build, bundle entry **123,245/128,000 B**, total JS **319,820/320,000 B** (180 B, identical under
+`node:20`), CSS **8,960/9,728 B**. UI audit `/merchant/products` 4/4 modes PASS with the new badge probed
+(`/tmp/ui-audit/f3-products/report.json`). Full-stack **E2E 7/7** on compose rebuilt from this tree
+(`PROXY_HTTP_PORT=8090`). `contracts/openapi.json` + `gen:api` regenerate byte-identically (sha256 verified
+twice). Independent QR check: the emitted SVG was parsed back to a module matrix and decoded with OpenCV —
+it yields the exact deep link.
+
+`qasec` independent review: one MEDIUM (`DiscountBasePrice` never consumed by the panel → no «تخفیف فعال» and no
+per-product clear) and four LOW (missing 1e9 fixed-value guard, no dispatch-time order re-read, no QR download on
+the product sheet, wrong diff base). All five are fixed above; the last one is arithmetic — `git diff origin/main`
+was **62 source paths / 10,182 insertions** at review time, and the PR (this ledger block included) is
+**65 files / 10,779 insertions**.
+
+Bundle note: this bundle spent 7,508 of the 7,688 B that ADR-0007 left, so the ceiling is effectively exhausted;
+the next UI string needs an ADR-0007 re-ratification rather than more trimming (AGENTS.md still quotes the older
+307,200 B figure and is superseded by the script).
+
+Status: **committed on `feat/v0.3.0-b-wave`, PR open to `main` — no merge, no deploy.**
+

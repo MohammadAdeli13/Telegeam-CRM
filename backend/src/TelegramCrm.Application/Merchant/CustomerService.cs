@@ -3,6 +3,7 @@ using TelegramCrm.Application.Abstractions;
 using TelegramCrm.Application.Common;
 using TelegramCrm.Application.Telegram;
 using TelegramCrm.Domain.Entities;
+using TelegramCrm.Domain.Enums;
 using TelegramCrm.Domain.Exceptions;
 
 namespace TelegramCrm.Application.Merchant;
@@ -67,8 +68,14 @@ public sealed class CustomerService : MerchantServiceBase
             .ToListAsync(cancellationToken)
             .ConfigureAwait(false);
 
+        // One grouped query for the whole page — never one stats query per customer.
+        var stats = await LoadStatsForCustomersAsync(
+                customers.ConvertAll(c => c.Id),
+                cancellationToken)
+            .ConfigureAwait(false);
+
         return new PagedResult<CustomerDto>(
-            customers.Select(ToDto).ToList(),
+            customers.ConvertAll(c => ToDto(c, stats.For(c.Id))),
             total,
             normalizedPage,
             normalizedSize);
@@ -84,7 +91,7 @@ public sealed class CustomerService : MerchantServiceBase
             .ConfigureAwait(false)
             ?? throw NotFound(id);
 
-        return ToDto(customer);
+        return ToDto(customer, await LoadStatsAsync(customer.Id, cancellationToken).ConfigureAwait(false));
     }
 
     public async Task<CustomerDto> CreateAsync(
@@ -131,7 +138,7 @@ public sealed class CustomerService : MerchantServiceBase
         Db.Customers.Add(customer);
         await Db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
 
-        return ToDto(customer);
+        return ToDto(customer, await LoadStatsAsync(customer.Id, cancellationToken).ConfigureAwait(false));
     }
 
     public async Task<CustomerDto> UpdateAsync(
@@ -169,7 +176,7 @@ public sealed class CustomerService : MerchantServiceBase
         customer.UpdatedAt = Clock.UtcNow;
         await Db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
 
-        return ToDto(customer);
+        return ToDto(customer, await LoadStatsAsync(customer.Id, cancellationToken).ConfigureAwait(false));
     }
 
     /// <summary>
@@ -339,7 +346,7 @@ public sealed class CustomerService : MerchantServiceBase
             await Db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
         }
 
-        return ToDto(customer);
+        return ToDto(customer, await LoadStatsAsync(customer.Id, cancellationToken).ConfigureAwait(false));
     }
 
     public async Task<CustomerDto> DetachTagAsync(
@@ -362,13 +369,13 @@ public sealed class CustomerService : MerchantServiceBase
             await Db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
         }
 
-        return ToDto(customer);
+        return ToDto(customer, await LoadStatsAsync(customer.Id, cancellationToken).ConfigureAwait(false));
     }
 
     private static NotFoundException NotFound(Guid id) =>
         new("customer_not_found", $"Customer '{id}' was not found.");
 
-    private static CustomerDto ToDto(Customer c) =>
+    private static CustomerDto ToDto(Customer c, CustomerStatsDto stats) =>
         new(
             c.Id,
             c.TelegramUserId,
@@ -382,5 +389,76 @@ public sealed class CustomerService : MerchantServiceBase
                 .OrderBy(t => t.Name)
                 .ToList(),
             c.CreatedAt,
-            c.UpdatedAt);
+            c.UpdatedAt,
+            stats);
+
+    /// <summary>Stats of a single customer — the shape every write response reuses.</summary>
+    private async Task<CustomerStatsDto> LoadStatsAsync(Guid customerId, CancellationToken cancellationToken)
+    {
+        var lookup = await LoadStatsForCustomersAsync([customerId], cancellationToken).ConfigureAwait(false);
+        return lookup.For(customerId);
+    }
+
+    /// <summary>
+    /// Loads the stats of every customer in <paramref name="customerIds"/> with exactly one grouped query plus the
+    /// shop-currency scalar. Grouping by <c>(CustomerId, Currency)</c> is what makes the per-currency exclusion and
+    /// the IRR ⇄ IRT normalisation possible without N+1 reads.
+    /// </summary>
+    private async Task<CustomerStatsLookup> LoadStatsForCustomersAsync(
+        List<Guid> customerIds,
+        CancellationToken cancellationToken)
+    {
+        var shopCurrency = await Db.Tenants
+            .AsNoTracking()
+            .Where(t => t.Id == TenantId)
+            .Select(t => t.Currency)
+            .FirstAsync(cancellationToken)
+            .ConfigureAwait(false);
+
+        if (customerIds.Count == 0)
+        {
+            return new CustomerStatsLookup(shopCurrency, new Dictionary<Guid, CustomerStatsDto>());
+        }
+
+        var groups = await Db.Orders
+            .AsNoTracking()
+            .Where(o => customerIds.Contains(o.CustomerId) && o.Status != OrderStatus.Cancelled)
+            .GroupBy(o => new { o.CustomerId, o.Currency })
+            .Select(g => new
+            {
+                g.Key.CustomerId,
+                g.Key.Currency,
+                OrderCount = g.Count(),
+                TotalAmount = g.Sum(o => o.TotalAmount),
+                LastOrderAt = g.Max(o => (DateTimeOffset?)o.PlacedAt),
+            })
+            .ToListAsync(cancellationToken)
+            .ConfigureAwait(false);
+
+        var byCustomerId = groups
+            .GroupBy(g => g.CustomerId)
+            .ToDictionary(
+                customerGroup => customerGroup.Key,
+                customerGroup => CustomerStatsCalculator.Aggregate(
+                    shopCurrency,
+                    customerGroup.Select(g => new CustomerStatsCalculator.CurrencyGroup(
+                        g.Currency,
+                        g.OrderCount,
+                        g.TotalAmount,
+                        g.LastOrderAt))));
+
+        return new CustomerStatsLookup(shopCurrency, byCustomerId);
+    }
+
+    /// <summary>The shop currency plus the stats rows found for this page of customers.</summary>
+    private sealed record CustomerStatsLookup(
+        string ShopCurrency,
+        IReadOnlyDictionary<Guid, CustomerStatsDto> ByCustomerId)
+    {
+        /// <summary>A customer with no orders: <c>0 / 0 / shopCurrency / null / 0</c> — never <c>null</c>.</summary>
+        public CustomerStatsDto For(Guid customerId) =>
+            ByCustomerId.TryGetValue(customerId, out var stats)
+                ? stats
+                : new CustomerStatsDto(0, 0m, ShopCurrency, null, 0);
+    }
 }

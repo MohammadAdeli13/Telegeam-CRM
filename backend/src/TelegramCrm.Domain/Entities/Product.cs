@@ -44,6 +44,16 @@ public class Product : Entity, ITenantOwned
     /// </summary>
     public decimal? CompareAtPrice { get; set; }
 
+    /// <summary>
+    /// The price captured immediately before a bulk discount was applied (W4, ADR-0008 §4). It is the
+    /// base every subsequent bulk apply computes from — <c>base = DiscountBasePrice ?? Price</c> — which is
+    /// what makes re-applying a group discount idempotent instead of compounding, and what makes
+    /// <c>clear</c> restore an exact number. Kept strictly apart from <see cref="CompareAtPrice"/>, whose
+    /// merchandising meaning this feature never writes. Always written together with <see cref="Price"/>
+    /// by the bulk-discount path only; <c>NULL</c> means "no bulk discount active".
+    /// </summary>
+    public decimal? DiscountBasePrice { get; set; }
+
     public int Stock { get; set; }
 
     public bool IsActive { get; set; } = true;

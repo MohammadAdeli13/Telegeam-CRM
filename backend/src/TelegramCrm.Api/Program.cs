@@ -139,6 +139,7 @@ app.MapShippingMethodEndpoints();
 app.MapCategoryEndpoints();
 app.MapProductEndpoints();
 app.MapProductImageEndpoints();
+app.MapMerchantShareEndpoints();
 app.MapCustomerEndpoints();
 app.MapTagEndpoints();
 app.MapSettingsEndpoints();

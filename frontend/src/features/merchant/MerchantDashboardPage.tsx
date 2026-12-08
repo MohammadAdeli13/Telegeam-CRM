@@ -40,6 +40,7 @@ import { SkeletonGroup } from '@/shared/ui/skeleton';
 import { EmptyState, ErrorState } from '@/shared/ui/state-views';
 import type { components } from '@/types/api';
 import { ReceiptReviewPanel } from './ReceiptReviewPanel';
+import { ShopShareDialog } from './ShopShareDialog';
 
 type OrderSummary = components['schemas']['OrderSummaryDto'];
 
@@ -111,6 +112,8 @@ export function MerchantDashboardPage() {
 
   const [copyState, setCopyState] = useState<'idle' | 'copied' | 'failed'>('idle');
   const [sharePending, setSharePending] = useState(false);
+  /** W5.1 — the shop QR sheet. */
+  const [qrOpen, setQrOpen] = useState(false);
   // W7-11 — the receipt under review, rendered in a dashboard-local modal.
   const [reviewOrderId, setReviewOrderId] = useState<string | null>(null);
   const resetTimer = useRef<number | null>(null);
@@ -538,6 +541,18 @@ export function MerchantDashboardPage() {
             </Button>
           </div>
 
+          <Button
+            type="button"
+            variant="outline"
+            className="w-full px-3 text-caption"
+            onClick={() => {
+              triggerHaptic('light');
+              setQrOpen(true);
+            }}
+          >
+            <span className="min-w-0 truncate whitespace-nowrap">{t('merchant.share.qrShop')}</span>
+          </Button>
+
           {previewPath ? (
             <Button asChild variant="outline" className="w-full gap-1.5">
               <Link to={previewPath}>
@@ -575,6 +590,8 @@ export function MerchantDashboardPage() {
           onClose={() => setReviewOrderId(null)}
         />
       ) : null}
+
+      <ShopShareDialog open={qrOpen} onClose={() => setQrOpen(false)} />
     </div>
   );
 }

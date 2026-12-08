@@ -286,6 +286,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/merchant/products/discount": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Apply or remove one group discount over a category subtree or an explicit product selection. */
+        post: operations["Merchant_Products_BulkDiscount"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/merchant/products/{id}": {
         parameters: {
             query?: never;
@@ -374,6 +391,57 @@ export interface paths {
         head?: never;
         /** Alias of POST .../primary — make this image the product's only primary image. */
         patch: operations["Merchant_ProductImages_SetPrimaryPatch"];
+        trace?: never;
+    };
+    "/api/v1/merchant/qr/shop.svg": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** SVG QR code of the shop's Mini App link. */
+        get: operations["Merchant_Share_ShopQr"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/merchant/products/{id}/qr.svg": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** SVG QR code of one product's Mini App link. */
+        get: operations["Merchant_Share_ProductQr"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/merchant/products/{id}/channel-post": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Caption + prepared inline message for a Telegram channel post about one product. */
+        post: operations["Merchant_Share_ChannelPost"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/api/v1/merchant/customers": {
@@ -905,6 +973,51 @@ export interface components {
             lastName: null | string;
             languageCode: null | string;
         };
+        /** @description One addressed product in a bulk-discount report. */
+        BulkDiscountItemDto: {
+            /**
+             * Format: uuid
+             * @description The addressed id, echoed even when it does not exist in this shop.
+             */
+            productId: string;
+            /** @description Stored name; empty for a masked `not_found` row (no cross-tenant leak). */
+            name: string;
+            /**
+             * Format: double
+             * @description Stored `Price` before the operation (0 for a masked `not_found` row).
+             */
+            oldPrice: number | string;
+            /**
+             * Format: double
+             * @description Price after the operation, or `null` when the row was skipped.
+             */
+            newPrice: null | number | string;
+            /** @description `updated` or `skipped`. */
+            status: string;
+            /**
+             * @description Why a row was skipped: `not_found`, `price_not_below_base`, `no_discount`, `unchanged`,
+             *     `compare_at_conflict`. `null` for an updated row.
+             */
+            reason: null | string;
+        };
+        /** @description Request body of `POST /merchant/products/discount`. */
+        BulkDiscountRequest: {
+            /** Format: uuid */
+            categoryId: null | string;
+            productIds: null | string[];
+            mode: null | string;
+            /** Format: double */
+            value: null | number | string;
+        };
+        /** @description Response body of `POST /merchant/products/discount`. */
+        BulkDiscountResultDto: {
+            currency: string;
+            /** Format: int32 */
+            updatedCount: number | string;
+            /** Format: int32 */
+            skippedCount: number | string;
+            items: components["schemas"]["BulkDiscountItemDto"][];
+        };
         /** @description Optional request body of `POST /storefront/{shopSlug}/orders/{id}/cancel`. */
         CancelOrderRequest: {
             reason: null | string;
@@ -946,6 +1059,34 @@ export interface components {
             /** Format: uuid */
             parentCategoryId: null | string;
             specificationTemplate: string[];
+        };
+        /** @description Response body of `POST /merchant/products/{id}/channel-post`. */
+        ChannelPostDto: {
+            /** @description Raw product name — the Bot API never parses a title, so it is not HTML-encoded. */
+            title: string;
+            /** @description Localised money string, e.g. «۱٬۰۰۰ تومان» / "1,000 Toman". */
+            priceLabel: string;
+            /**
+             * @description The <em>relative</em> same-origin media path (`/files/…`) used for the in-panel preview and the download
+             *     control. It is never sent to Telegram: this deployment has no absolute public media base, and
+             *     `InlineQueryResultPhoto` would additionally require a JPEG `photo_url` while uploads accept PNG/WebP.
+             */
+            imageUrl: null | string;
+            /** @description Product Mini App link; also the `href` of the caption anchor. */
+            deepLink: string;
+            /** @description HTML caption for `parse_mode = HTML`; every interpolated value is encoded. */
+            captionHtml: string;
+            /** @description The same caption as plain text, for «کپی متن پست». */
+            captionText: string;
+            /** @description True when the Bot API returned a single-use prepared message id. */
+            prepared: boolean;
+            /** @description Id to hand to `WebApp.shareMessage`; `null` when Prepared is false. */
+            preparedMessageId: null | string;
+            /**
+             * Format: date-time
+             * @description Informational expiry of the prepared id, when Telegram returned one.
+             */
+            expiresAt: null | string;
         };
         /** @description Request body of `POST /merchant/categories`. */
         CreateCategoryRequest: {
@@ -1154,6 +1295,7 @@ export interface components {
             createdAt: string;
             /** Format: date-time */
             updatedAt: string;
+            stats: components["schemas"]["CustomerStatsDto"];
         };
         /** @description One order in a customer's order history. */
         CustomerOrderDto: {
@@ -1168,6 +1310,23 @@ export interface components {
             note: null | string;
             /** Format: date-time */
             placedAt: string;
+        };
+        /**
+         * @description Purchase statistics of one customer (W3, ADR-0008 §3): cancelled orders are ignored, and the total is
+         *     normalised to the shop's current currency. Orders whose currency the system cannot convert (USD/EUR against
+         *     IRT/IRR, or USD↔EUR) are excluded from decimal CustomerStatsDto.TotalSpent and reported through
+         *     int CustomerStatsDto.UnconvertedOrderCount so the merchant never reads a silently wrong number.
+         */
+        CustomerStatsDto: {
+            /** Format: int32 */
+            orderCount: number | string;
+            /** Format: double */
+            totalSpent: number | string;
+            currency: string;
+            /** Format: date-time */
+            lastOrderAt: null | string;
+            /** Format: int32 */
+            unconvertedOrderCount: number | string;
         };
         /**
          * @description Response body of `POST /merchant/customers/{id}/refresh-telegram` (W6-3): the handle the shop holds now,
@@ -1493,6 +1652,8 @@ export interface components {
             /** Format: double */
             costPrice: null | number | string;
             specifications: components["schemas"]["ProductSpecificationDto"][];
+            /** Format: double */
+            discountBasePrice?: null | number | string;
         };
         /** @description A product image as returned by the merchant back-office. */
         ProductImageDto: {
@@ -1876,6 +2037,8 @@ export interface components {
             lineTotal: number | string;
             isAvailable: boolean;
             issue: null | string;
+            nameEn?: null | string;
+            primaryImageUrl?: null | string;
         };
     };
     responses: never;
@@ -2795,6 +2958,48 @@ export interface operations {
             };
         };
     };
+    Merchant_Products_BulkDiscount: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BulkDiscountRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BulkDiscountResultDto"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
     Merchant_Products_Get: {
         parameters: {
             query?: never;
@@ -3179,6 +3384,111 @@ export interface operations {
             };
             /** @description Not Found */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    Merchant_Share_ShopQr: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    Merchant_Share_ProductQr: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    Merchant_Share_ChannelPost: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChannelPostDto"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
                 headers: {
                     [name: string]: unknown;
                 };

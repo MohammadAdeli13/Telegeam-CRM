@@ -190,6 +190,11 @@ const PROBLEM_CODE_KEYS = {
   acknowledge_no_conversion_required: 'errors.acknowledge_no_conversion_required',
   currency_change_requires_conversion_endpoint:
     'errors.currency_change_requires_conversion_endpoint',
+  // v0.3.0-b — bulk discount + QR surface.
+  discount_target_required: 'errors.discount_target_required',
+  discount_mode_invalid: 'errors.discount_mode_invalid',
+  discount_value_invalid: 'errors.discount_value_invalid',
+  qr_unavailable: 'errors.qr_unavailable',
 } as const satisfies Record<string, string>;
 
 /** The sole allow-list; exported only so the all-code audit can iterate it. */

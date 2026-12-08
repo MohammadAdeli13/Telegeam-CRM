@@ -50,6 +50,7 @@ public sealed class ProductConfiguration : IEntityTypeConfiguration<Product>
         builder.Property(e => e.Description).HasMaxLength(4000);
         builder.Property(e => e.Price).HasPrecision(18, 2).IsRequired();
         builder.Property(e => e.CompareAtPrice).HasPrecision(18, 2);
+        builder.Property(e => e.DiscountBasePrice).HasPrecision(18, 2);
         builder.Property(e => e.CostPrice).HasPrecision(18, 2);
         builder.Property(e => e.Sku).HasMaxLength(64);
         builder.Property(e => e.SpecificationsJson)

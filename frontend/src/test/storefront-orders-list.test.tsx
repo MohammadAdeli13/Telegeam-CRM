@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Outlet, Route, Routes } from 'react-router';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { AppProviders } from '@/app/providers';
+import { StorefrontCartProvider } from '@/features/storefront/StorefrontCartProvider';
 import { StorefrontOrdersPage } from '@/features/storefront/StorefrontOrdersPage';
 import { apiClient } from '@/shared/api/client';
 import { clearSession, setSession } from '@/shared/api/session';
@@ -108,11 +109,15 @@ function renderOrders() {
   return render(
     <AppProviders telegram={browserTelegramEnv}>
       <MemoryRouter initialEntries={['/s/demo-shop/orders']}>
-        <Routes>
-          <Route path="/s/:shopSlug" element={<LayoutStub />}>
-            <Route path="orders" element={<StorefrontOrdersPage />} />
-          </Route>
-        </Routes>
+        {/* D-W2 — the page now owns a reorder action, so it needs the cart provider that
+            `StorefrontLayout` supplies in the real app. */}
+        <StorefrontCartProvider shopSlug="demo-shop">
+          <Routes>
+            <Route path="/s/:shopSlug" element={<LayoutStub />}>
+              <Route path="orders" element={<StorefrontOrdersPage />} />
+            </Route>
+          </Routes>
+        </StorefrontCartProvider>
       </MemoryRouter>
     </AppProviders>,
   );

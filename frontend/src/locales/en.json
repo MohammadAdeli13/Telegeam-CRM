@@ -80,7 +80,11 @@
     "mode_not_supported_for_currency_pair": "That conversion mode is not available for this currency pair.",
     "invalid_rounding_step": "The rounding step is not valid for this currency.",
     "acknowledge_no_conversion_required": "To change the label without conversion, confirm the numbers are already in the new currency.",
-    "currency_change_requires_conversion_endpoint": "Change the shop currency from the currency change section."
+    "currency_change_requires_conversion_endpoint": "Change the shop currency from the currency change section.",
+    "discount_target_required": "Choose a category or at least one product.",
+    "discount_mode_invalid": "Choose a valid discount type.",
+    "discount_value_invalid": "The discount value is out of range.",
+    "qr_unavailable": "The QR code could not be created for this link."
   },
   "currencies": {
     "IRT": "Toman",
@@ -330,7 +334,13 @@
       "copyTelegramId": "Copy Telegram ID",
       "copyUsername": "Copy username",
       "copyTelegramIdHint": "If Telegram didn't open the chat by ID, the customer's privacy settings have blocked it.",
-      "refreshingTelegram": "Refreshing Telegram handle…"
+      "refreshingTelegram": "Refreshing Telegram handle…",
+      "statsTitle": "Purchase stats",
+      "statsOrders": "Orders",
+      "statsTotal": "Total spent",
+      "statsLastOrder": "Last purchase",
+      "statsNone": "No purchases yet",
+      "statsUnconverted": "{{count}} order(s) in another currency are not included in the total."
     },
     "shipping": {
       "sectionTitle": "Shipping methods & rates",
@@ -493,6 +503,43 @@
       "applying": "Converting...",
       "successTitle": "Shop currency changed",
       "successDesc": "Every price was converted to {{currency}}."
+    },
+    "discounts": {
+      "title": "Bulk discount",
+      "subtitle": "Apply a percent or fixed discount to a category or selected products.",
+      "targetLabel": "Discount target",
+      "targetCategory": "Category",
+      "targetProducts": "Selected products",
+      "modeLabel": "Discount type",
+      "modePercent": "Percentage",
+      "modeFixed": "Fixed amount",
+      "modeClear": "Remove discount",
+      "active": "Bulk discount active",
+      "valueLabel": "Value",
+      "valueHintPercent": "1 to 90",
+      "valueHintFixed": "Below the product price",
+      "chooseCategory": "Choose a category",
+      "selectedCount": "{{count}} product(s) selected",
+      "apply": "Apply discount",
+      "clear": "Remove discount",
+      "resultTitle": "Result",
+      "resultUpdated": "{{count}} product(s) updated",
+      "resultSkipped": "{{count}} product(s) skipped",
+      "reasonNotFound": "Product not found",
+      "reasonPriceNotBelowBase": "The price would not fall below the original",
+      "reasonNoDiscount": "No bulk discount is recorded on this product",
+      "reasonUnchanged": "The price would not change",
+      "reasonCompareAtConflict": "Restoring the base would break the current sale price"
+    },
+    "share": {
+      "qrShop": "Shop QR code",
+      "qrProduct": "Product QR code",
+      "downloadQr": "Download QR code",
+      "qrFailed": "Could not create the QR code.",
+      "channelPost": "Prepared channel post",
+      "copied": "Copied",
+      "sendToTelegram": "Send to Telegram",
+      "postUnavailable": "Direct sharing is unavailable right now. Copy the text and paste it into your channel."
     }
   },
   "storefront": {
@@ -676,7 +723,12 @@
     "discountBadge": "{{percent}}% off",
     "previousPrice": "Previous price",
     "breadcrumbLabel": "Category path",
-    "specificationsTitle": "Product specifications"
+    "specificationsTitle": "Product specifications",
+    "repeatOrder": "Reorder",
+    "repeatOrderBusy": "Checking availability…",
+    "repeatOrderSuccess": "{{count}} item(s) added to your cart.",
+    "repeatOrderSkipped": "{{count}} item(s) are no longer available.",
+    "repeatOrderFailed": "Could not repeat this order. Please try again."
   },
   "common": {
     "save": "Save",

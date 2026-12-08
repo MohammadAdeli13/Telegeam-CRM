@@ -7,6 +7,7 @@ public static class OutboxEventTypes
     public const string OrderStatusChanged = "order.status_changed";
     public const string OrderReceiptSubmitted = "order.receipt_submitted";
     public const string OrderPaymentReviewed = "order.payment_reviewed";
+    public const string OrderPaymentReminder = "order.payment_reminder";
     public const string BotReply = "bot.reply";
 }
 
@@ -71,6 +72,23 @@ public sealed record OrderPaymentReviewedOutboxPayload(
     bool Approved,
     bool AutoConfirmed,
     string? Reason,
+    DateTimeOffset OccurredAt);
+
+/// <summary>
+/// Outbox payload queued once per order when its receipt deadline enters the reminder window (W1). Delivered by
+/// <c>OutboxProcessor</c> as a plain-text DM with an «ارسال فیش» Web App button when the shop link is buildable.
+/// </summary>
+public sealed record OrderPaymentReminderOutboxPayload(
+    Guid OrderId,
+    int OrderNumber,
+    Guid TenantId,
+    string ShopName,
+    string ShopSlug,
+    string ShopLanguage,
+    string Currency,
+    decimal TotalAmount,
+    DateTimeOffset PaymentExpiresAt,
+    long CustomerTelegramUserId,
     DateTimeOffset OccurredAt);
 
 /// <summary>Outbox payload queued by the Telegram webhook for asynchronous reply delivery.</summary>

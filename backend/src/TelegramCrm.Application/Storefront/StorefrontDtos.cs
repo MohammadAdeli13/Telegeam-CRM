@@ -160,6 +160,11 @@ public sealed record ValidateCartRequest(
     Guid? ShippingMethodId = null);
 
 /// <summary>Server-validated status of one cart line.</summary>
+/// <remarks>
+/// <c>NameEn</c> and <c>PrimaryImageUrl</c> were appended in v0.3.0-b so the reorder flow can rebuild a
+/// complete cart line (name + image) from a validated order without a second product read. Both are null
+/// when the product is not available, and both default to <c>null</c> so existing constructors still compile.
+/// </remarks>
 public sealed record ValidatedCartLineDto(
     Guid ProductId,
     string? ProductName,
@@ -168,7 +173,9 @@ public sealed record ValidatedCartLineDto(
     int AvailableStock,
     decimal LineTotal,
     bool IsAvailable,
-    string? Issue);
+    string? Issue,
+    string? NameEn = null,
+    string? PrimaryImageUrl = null);
 
 /// <summary>Response body of <c>POST /storefront/{shopSlug}/cart/validate</c>.</summary>
 public sealed record CartValidationResponse(
