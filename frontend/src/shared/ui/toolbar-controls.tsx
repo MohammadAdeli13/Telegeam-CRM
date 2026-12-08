@@ -1,4 +1,4 @@
-import { Languages, Moon, Sun } from 'lucide-react';
+import { Languages, Moon, Sun } from '@/shared/ui/icons';
 import { useTranslation } from 'react-i18next';
 import { normalizeLanguage, setAppLanguage } from '@/shared/lib/i18n';
 import { useTheme } from '@/shared/lib/theme-context';

@@ -9,7 +9,7 @@ import {
   ShoppingBag,
   Store,
   Users,
-} from 'lucide-react';
+} from '@/shared/ui/icons';
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router';

@@ -439,7 +439,7 @@ describe('MerchantCustomersPage (chunk-4 wave C4-C)', () => {
     expect(screen.queryByRole('dialog')).toBeNull();
     // W3-7 — the row converts the IRR snapshot into the shop's IRT unit, the
     // same string the dashboard prints for this order.
-    expect(within(region).getByText('۹۰٬۰۰۰ تومان')).toBeInTheDocument();
+    expect(within(region).getByText('۹۰,۰۰۰ تومان')).toBeInTheDocument();
 
     await user.click(expand);
     expect(expand).toHaveAttribute('aria-expanded', 'false');

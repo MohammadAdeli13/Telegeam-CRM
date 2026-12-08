@@ -1,4 +1,4 @@
-import { Minus, Package, Plus, Trash2 } from 'lucide-react';
+import { Minus, Package, Plus, Trash2 } from '@/shared/ui/icons';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router';
 import { cn } from '@/shared/lib/cn';

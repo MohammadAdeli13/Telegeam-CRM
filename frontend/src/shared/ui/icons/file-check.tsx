@@ -1,0 +1,3 @@
+import { createIcon } from './create-icon';
+
+export const FileCheck = createIcon(["M13 3H7C5.89543 3 5 3.89543 5 5V19C5 20.10457 5.89543 21 7 21H17C18.10457 21 19 20.10457 19 19V9M13 3L19 9M13 3V7C13 8.10457 13.89543 9 15 9H19M9 15L11 17L15 13"]);

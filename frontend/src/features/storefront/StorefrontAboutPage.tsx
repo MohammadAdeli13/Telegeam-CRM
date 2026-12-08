@@ -7,8 +7,8 @@ import {
   Phone,
   Send,
   Store,
-  type LucideIcon,
-} from 'lucide-react';
+  type IconComponent,
+} from '@/shared/ui/icons';
 import { useTranslation } from 'react-i18next';
 import { useOutletContext } from 'react-router';
 import { toLatinDigits } from '@/shared/lib/format';
@@ -119,7 +119,7 @@ function contactValues(
 
 /** W7-5 (lever L3) — one descriptor per channel; the card renders this array once. */
 interface ContactChannel {
-  icon: LucideIcon;
+  icon: IconComponent;
   title: string;
   values: string[];
   href: (value: string) => string;

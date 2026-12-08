@@ -36,14 +36,40 @@ export function toLatinDigits(raw: string): string {
   return out;
 }
 
+/**
+ * v0.3.0-b3 F8 — the ONE grouping rule for the whole app.
+ *
+ * Digits are grouped in threes from the right with the **ASCII comma** in both
+ * locales, while the digit shapes stay locale-native (`fa` → Persian digits,
+ * `en` → Latin). `Intl` for `fa-IR` writes the Arabic thousands separator
+ * (U+066C) and the Arabic decimal separator (U+066B), so both are rewritten
+ * after formatting; `en-US` already writes `,`/`.`.
+ *
+ * The same pass drops the leading LEFT-TO-RIGHT MARK and maps the locale minus
+ * sign (U+2212) to the ASCII hyphen, so a negative amount reads identically in
+ * both locales. Callers that need an ungrouped number pass `useGrouping: false`
+ * (order codes, zero-padded counters) and keep their exact previous output.
+ */
+export function formatGroupedNumber(
+  numeric: number,
+  language: string,
+  options?: Intl.NumberFormatOptions,
+): string {
+  const locale = language.startsWith('fa') ? 'fa-IR' : 'en-US';
+  return new Intl.NumberFormat(locale, options)
+    .format(numeric)
+    .replace(/[\u066C\u060C]/g, ',')
+    .replace(/\u066B/g, '.')
+    .replace(/\u2212/g, '-')
+    .replace(/\u200e/g, '');
+}
+
 export function formatNumber(
   value: number | string | null | undefined,
   language: string,
   options?: Intl.NumberFormatOptions,
 ): string {
-  const numeric = toNumber(value);
-  const locale = language.startsWith('fa') ? 'fa-IR' : 'en-US';
-  return new Intl.NumberFormat(locale, options).format(numeric);
+  return formatGroupedNumber(toNumber(value), language, options);
 }
 
 /**
@@ -91,10 +117,10 @@ export function formatMoney(
 
   // The label is the only currency token in visible text: no Intl `currency`
   // style (its `$`/`€` symbols) and never the raw wire code.
-  const formatted = new Intl.NumberFormat(isFa ? 'fa-IR' : 'en-US', {
+  const formatted = formatGroupedNumber(numeric, language, {
     minimumFractionDigits: isZeroDecimal ? 0 : 2,
     maximumFractionDigits: isZeroDecimal ? 0 : 2,
-  }).format(numeric);
+  });
   return `${formatted} ${getCurrencyUnit(code, isFa ? 'fa' : 'en')}`;
 }
 

@@ -1,5 +1,5 @@
 import { useDirection } from '@radix-ui/react-direction';
-import { ChevronLeft, ChevronRight, Download, ImageOff, X } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Download, ImageOff, X } from '@/shared/ui/icons';
 import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import { cn } from '@/shared/lib/cn';

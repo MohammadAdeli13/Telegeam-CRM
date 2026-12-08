@@ -31,6 +31,13 @@ const postMock = vi.mocked(apiClient.POST);
 const getMock = vi.mocked(apiClient.GET);
 const telegramEnv = { inTelegram: false, initDataRaw: null, startParam: null, colorScheme: 'dark' as const, userLanguageCode: null };
 function renderWithProviders(node: ReactElement) { return render(<AppProviders telegram={telegramEnv}><MemoryRouter>{node}</MemoryRouter></AppProviders>); }
+/** F3 — the preview's own anchor: the caption Telegram receives, rendered once. */
+function waitForPreview() { return screen.findByTestId('channel-caption'); }
+/** How many rendered elements carry exactly this string (whitespace-normalised). */
+function occurrences(needle: string): number {
+  const normalized = needle.replace(/\s+/g, ' ').trim();
+  return screen.queryAllByText((_content, element) => (element?.textContent ?? '').replace(/\s+/g, ' ').trim() === normalized).length;
+}
 beforeEach(() => {
   clearSession(); setSession(session); setAppLanguage('en', { explicit: false });
   telegramMocks.copyTextToClipboard.mockReset().mockResolvedValue(true); telegramMocks.openTelegramLink.mockReset(); downloadMocks.downloadImage.mockReset(); getMock.mockReset(); postMock.mockReset();
@@ -67,7 +74,7 @@ describe('ProductShareDialog', () => {
       : ({ data: channelPost, response: new Response() }) as never);
     const user = userEvent.setup();
     renderWithProviders(<ProductShareDialog product={product} onClose={() => {}} />);
-    await screen.findByText('A handcrafted mug');
+    await waitForPreview();
     await user.click(screen.getByRole('button', { name: 'Send to channel' }));
     expect(await screen.findByRole('status')).toHaveTextContent(message);
     expect(screen.getByRole('button', { name: 'Send to channel' })).toBeEnabled();
@@ -83,7 +90,7 @@ describe('ProductShareDialog', () => {
       : ({ data: channelPost, response: new Response() }) as never);
     const user = userEvent.setup();
     renderWithProviders(<ProductShareDialog product={product} onClose={() => {}} />);
-    await screen.findByText('A handcrafted mug');
+    await waitForPreview();
     await user.click(screen.getByRole('button', { name: label }));
     expect(await screen.findByRole('status')).toHaveTextContent(warning);
     expect(screen.queryByText(/Unsafe server detail/)).not.toBeInTheDocument();
@@ -92,12 +99,13 @@ describe('ProductShareDialog', () => {
     expect(postMock).toHaveBeenNthCalledWith(2, '/api/v1/merchant/products/{id}/channel-post/send', { params: { path: { id: PRODUCT_ID } } });
   });
 
-  it('renders complete post details and opens Telegram share synchronously without copying', async () => {
+  it('renders the outgoing message once and opens Telegram share synchronously', async () => {
     const user = userEvent.setup(); renderWithProviders(<ProductShareDialog product={product} onClose={() => {}} />);
-    expect(await screen.findByText('A handcrafted mug')).toBeInTheDocument();
+    const caption = await waitForPreview();
     expect(screen.getAllByRole('img')).toHaveLength(2);
-    expect(screen.getByText('Material')).toBeInTheDocument(); expect(screen.getByText('Ceramic')).toBeInTheDocument();
-    expect(screen.getByText('300,000 Toman')).toBeInTheDocument(); expect(screen.getByText(channelPost.deepLink)).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: channelPost.title })).not.toBeInTheDocument();
+    expect(caption).toHaveTextContent('245,000 Toman');
+    expect(caption).toHaveAttribute('data-testid', 'channel-caption');
     await user.click(screen.getByRole('button', { name: 'Send to Telegram' }));
     expect(telegramMocks.openTelegramLink).toHaveBeenCalledWith(expect.stringContaining('https://t.me/share/url?'));
     const shareUrl = new URL(telegramMocks.openTelegramLink.mock.calls[0]?.[0]);
@@ -105,15 +113,52 @@ describe('ProductShareDialog', () => {
     expect(telegramMocks.copyTextToClipboard).not.toHaveBeenCalled();
     expect(screen.queryByRole('img', { name: 'Product QR code' })).not.toBeInTheDocument();
   });
+
+  /**
+   * F3 regression — the preview used to print the description paragraph, the
+   * caption AND a price/spec block, so the same string appeared twice. Now the
+   * outgoing message is the only source: description is gone, caption appears once.
+   */
+  it('never shows a string twice in the preview', async () => {
+    renderWithProviders(<ProductShareDialog product={product} onClose={() => {}} />);
+    await waitForPreview();
+
+    expect(occurrences(channelPost.description)).toBe(0);
+    expect(screen.getByTestId('channel-caption').textContent).toContain(channelPost.captionText);
+    // The removed price/spec block: neither the compare-at label nor the spec rows.
+    expect(occurrences(channelPost.compareAtPriceLabel)).toBe(0);
+    expect(occurrences('Material')).toBe(0);
+    expect(occurrences('A handcrafted mug')).toBe(0);
+    // …and the caption itself is never split into a second copy.
+    expect(screen.getAllByTestId('channel-caption')).toHaveLength(1);
+  });
+
+  /**
+   * F3 regression (review B2) — the backend caption already starts with the title
+   * and ends with the deep link. The preview must not print either of them again.
+   */
+  it('prints the title and the deep link exactly once', async () => {
+    const link = 'https://t.me/audit_bot/noor-gallery?startapp=p-AbCdEfGhIjKlMnOpQrStUv';
+    const captionText = ['Ceramic mug', '245,000 Toman', 'Material: Ceramic', 'A handcrafted mug', link].join(String.fromCharCode(10));
+    postMock.mockImplementation(async () => ({ data: { ...channelPost, captionText }, response: new Response() }) as never);
+    renderWithProviders(<ProductShareDialog product={product} onClose={() => {}} />);
+    await waitForPreview();
+
+    const dialogText = (screen.getByRole('dialog').textContent ?? '').replace(/\s+/g, ' ');
+    expect(dialogText.split('Ceramic mug').length - 1).toBe(1);
+    expect(dialogText.split(link).length - 1).toBe(1);
+    expect(dialogText.split('A handcrafted mug').length - 1).toBe(1);
+  });
+
   it('copies text only through the separate action', async () => {
     const user = userEvent.setup(); renderWithProviders(<ProductShareDialog product={product} onClose={() => {}} />);
-    await screen.findByText('A handcrafted mug'); await user.click(screen.getByRole('button', { name: 'Copy text' }));
+    await waitForPreview(); await user.click(screen.getByRole('button', { name: 'Copy text' }));
     expect(telegramMocks.copyTextToClipboard).toHaveBeenCalledWith(channelPost.captionText);
   });
   it('sends the channel request and reports messageId/mediaCount', async () => {
     const user = userEvent.setup();
     postMock.mockImplementation(async (path) => path === '/api/v1/merchant/products/{id}/channel-post/send' ? ({ data: { messageId: 42, chatTitle: 'Shop', mediaCount: 2 }, response: new Response() }) as never : ({ data: channelPost, response: new Response() }) as never);
-    renderWithProviders(<ProductShareDialog product={product} onClose={() => {}} />); await screen.findByText('A handcrafted mug');
+    renderWithProviders(<ProductShareDialog product={product} onClose={() => {}} />); await waitForPreview();
     await user.click(screen.getByRole('button', { name: 'Send to channel' }));
     expect(await screen.findByRole('status')).toHaveTextContent(/42.*2 images sent/i);
     expect(postMock).toHaveBeenCalledWith('/api/v1/merchant/products/{id}/channel-post/send', { params: { path: { id: PRODUCT_ID } } });

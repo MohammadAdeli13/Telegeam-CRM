@@ -4139,3 +4139,71 @@ databases (zero sessions, ≥30 min old, double-snapshot guard, no FORCE) remove
 
 **Remaining before merge (owner-controlled):** devops commit + push + PR to `main` (next step, no
 merge, no deploy); CI run on GitHub is the final public gate for the `e2e` job.
+
+## 2026-12-08 — frontend — v0.3.0-b3 phase 3a (icons only)
+
+- Branch remains `feat/v0.3.0-b3-ux-and-icons` at HEAD `49696f812ce0f7b52bab8112be1e02018f13908d`; no commit/push/main/backend/contract changes. F1–F8 untouched.
+- Created `frontend/src/shared/ui/icons/`: 65 used icon components, typed path-data factory, barrel, README with MIT attribution. Every path array was verified against official `@coolicons/svg` 5.5.0 line/regular source; no mapping deviations and no unused glyph files.
+- Migrated all 38 Lucide imports in 37 files; diff equivalence verifies only import-path and `LucideIcon`→`IconComponent` edits in those consumers. `Image as ImageIcon` and all existing RTL policies remain intact. Removed Lucide from package.json and pnpm-lock.yaml via pnpm install; no other lockfile versions changed. Vite manual chunk references now use the local icon barrel and explicitly group the JSX runtime.
+- Documentation: `docs/ui-reference/icon-migration.md` contains the mapping/usage table, 34 directional/action JSX call-site audit rows, architecture, RTL exceptions and measured bundle delta. Added an Icons item to DESIGN_SPEC's existing component inventory; no budget ceilings changed.
+- Final commands: `pnpm --dir frontend typecheck` → exit 0; `pnpm --dir frontend lint` → exit 0; `pnpm --dir frontend tokens:check` → exit 0, `0 error(s), 1 warning(s)` (pre-existing comment in `src/lib/telegram-theme-engine.ts:425`). `src/shared` already covers the icon folder in STRICT_DIRS.
+- `pnpm --dir frontend test` → `Test Files 95 passed (95)`, `Tests 1441 passed (1441)`. New `icons.test.tsx` + `icon-exports.test.tsx` cover defaults, accessible titles, SVG props/ref, directional neutrality and all 65 exports. Existing auth-page-defects and merchant-dashboard tests stopped querying vendor-only CSS classes; equivalent arrow/mirroring guards remain.
+- `pnpm --dir frontend build && node frontend/scripts/check-bundle-budget.mjs` → exit 0: entry `125,367 / 128,000 B`, total JS `325,894 / 329,000 B` (40 files), CSS `9,052 / 9,728 B`, all PASS. Before editing: entry `125,363 B`, total JS `325,883 B`, CSS `9,052 B`; delta `+4 / +11 / 0 B` (gzip -9). No reduction claimed. An intermediate eager-JSX factory caused a production chunk initialization error; corrected to path-data arrays, then production /auth smoke and the final audit matrix passed.
+- Production `ui:audit` passed fa-light/fa-dark/en-light/en-dark for merchant dashboard, merchant products and storefront PDP (12/12 modes), all on visible content fixtures. Reports/contact sheets: `/home/ubuntu/.hermes/profiles/frontend/cache/scratch/b3-audit-{dashboard,merchant-products,product}/`. Initial runs before the path-data correction / with an incorrect PDP route failed and are not claimed as evidence.
+- PDP vision self-review reported no missing/broken/clipped icons; geometry is backed by the DOM audit. No individual-browser-coverage claim for every hidden dialog/action. No full-stack E2E or independent qasec review in this implementation pass. Contact sheets retained locally; visual owner approval is pending and no phase transition is authorized. Telegram delivery is not performed (no connected send-photo tool; request document also excludes Telegram screenshots).
+
+## 2026-12-08 — frontend — v0.3.0-b3 phase 3b-2 (F6/F7 finish + gate repair)
+
+- Branch `feat/v0.3.0-b3-ux-and-icons`, HEAD `49696f8` unchanged; no commit, no push, no main, no backend/contract/infra edit. Icons subsystem untouched (verified: `grep -rn lucide src package.json` → 0 hits).
+- **F6 — product spec editor lock** (`features/merchant/MerchantProductsPage.tsx`). New pure helper `orderSpecRows(rows, template)` plus `categoryDefinitions(category)`; the rendered order is a derived array (`orderedSpecRows`) computed per render, so `specRows` stays the single source of truth and the submitted order is exactly the rendered order. A row is inherited when `row.definition != null` OR its normalised key is in the selected category's `effectiveSpecificationTemplate`; inherited rows render first in template order, everything else (seller rows, and a row left over from a previous category) follows in insertion order. Inherited rows: key Textarea `disabled` (value visible), no drag handle, no up/down, **no remove button**; value (or choice chips) still editable. Seller rows keep an editable key, editable value and the only remove button. `productReorder`/`useRowReorder` removed from the product editor entirely (`grep productReorder src` → 0); the category editor still owns `templateReorder`, its drag handle and its up/down buttons (asserted). «افزودن ویژگی» stays under the table with the 30-row stop; its template suggestion fields (`moveSpecificationUp/Down` locale keys) are now unused but deliberately not swept (no dead-key sweep inside a feature wave).
+- **F7 — choice UX wiring.** `FilterChips` gained optional `showCheck`: a selected chip renders `<Check className="size-4 shrink-0" aria-hidden />` before its label and an unselected chip renders nothing in that slot; roles, `aria-pressed`/`aria-checked`, `min-h-11` targets and the `primary-soft` vs `border-border bg-card` contract are unchanged. The products editor's choice rows pass `showCheck` and now show `merchant.catalog.specChoiceHelper` plus a live `merchant.catalog.specChoiceSelectedCount` line. The count is passed **pre-formatted** (`formatNumber(...)`, so fa→`۲ گزینه انتخاب شد`) — a string `count` skips i18next plural-key lookup, so no `_one`/`_other` keys were needed. The category editor shows `merchant.catalog.specOptionsHelperFa` under a choice row (helper placed outside the `[data-reorder-row]` grid so drag geometry is untouched) and under the add-key draft when its type is «choice». No new locale keys; fa/en parity unchanged (`i18n-parity.test.ts` green).
+- **F8 — verified, no change needed.** The product form's `prod-price` and `prod-cost-price` were already `MoneyInput` (`value={watch(...)}` + `onChange={raw => setValue(..., { shouldDirty: true })}`), so the raw string is what reaches zod and the API; stock / sort order / expiry / low-stock threshold remain plain inputs. Shipping price + free-above, fixed discounts and the currency wizard all still emit raw strings (read, behaviour unchanged). No `.toLocaleString()` left in `src/**`.
+- **Tests added** — `src/test/merchant-catalog-structure.test.tsx` +4 (inherited row pinned order / disabled key / no reorder controls / value still editable; seller row editable + only-removable + submission order === render order; choice helper + live count + check glyph on selected chips and none on unselected; category editor keeps drag handle, up/down and options guidance in row + draft). `features/merchant/__tests__/merchant-catalog-f1.test.tsx` re-pinned to the F6 contract (inherited-first order `Material, Capacity, Custom` and `Material, Diameter, Custom, Capacity`; two-column grid class without the handle column).
+- **Gate repair for the wave's earlier red tests** (all caused by F2/F4/F8 landings from phase 3b-1, not by new code): `merchant-image-queue` (7) and `category-form` (3) now scope the sheet's «Manage images» to the open dialog because the row carries the same label after F4; `merchant-products-list` (2) asserts the row's third action is «مدیریت تصاویر»/"Manage images" and that no share button exists; `product-share-links` share-sheet case replaced by an F4 assertion (row has the image action, ⋯ sheet keeps copy-link, no share action); `merchant-products-wave9` (2) expect the grouped `250,000` display and the unsigned money field (sign dropped, empty price still blocks with `aria-invalid` and no POST); `shipping-sheet-validation` free-above case now pins F8 behaviour (letters dropped, grouped display, raw `1250000` on the wire) because a money field can no longer carry an invalid amount. Deleted `src/test/merchant-product-share.test.tsx` (8 tests of the merchant-row native-share surface that F4 removed; the prepared-share cache itself stays covered by `prepared-share.test.tsx` and the storefront PDP test).
+- **Gates** (single chain, exit 0):
+  - `pnpm --dir frontend typecheck` → PASS (no output).
+  - `pnpm --dir frontend lint` → `✖ 3 problems (0 errors, 3 warnings)`; all three are the pre-existing `react-refresh/only-export-components` warnings on `src/shared/ui/money-input.tsx` helper exports (exit 0).
+  - `pnpm --dir frontend tokens:check` → `0 error(s), 1 warning(s)` (pre-existing comment in `src/lib/telegram-theme-engine.ts:425`, untouched file).
+  - `pnpm --dir frontend test` → `Test Files 96 passed (96)`, `Tests 1464 passed (1464)` (the 4 new F6/F7 tests included; the deleted file accounted for −8).
+  - `pnpm --dir frontend build && node frontend/scripts/check-bundle-budget.mjs` → entry `125,593 / 128,000 B` (headroom 2,407), total JS `326,978 / 329,000 B` (40 files, headroom 2,022), CSS `9,038 / 9,728 B` (headroom 690) — all PASS, production artifact (`grep -l react-dom-client.development dist/assets/*.js` → none).
+  - Custom-JS delta vs the phase-3a baseline in this ledger (125,367 / 325,894 / 9,052): entry `+226 B`, total `+1,084 B`, CSS `−14 B` — inside ADR-0010's 3,106 B F1–F8 reserve; no ceiling touched.
+  - Ceiling drift noted, not changed: `AGENTS.md` (locally excluded) still says 307,200 B total JS / 8,704 B CSS while the tracked script, its pinned test, `DESIGN_SPEC.md` §7 and ADR-0010 say 329,000 B / 9,728 B. Reported only.
+- **Not run, by instruction:** `ui:audit` (Playwright/preview) and full-stack E2E — the brief assigns both to the next phase. No visual or screenshot approval is claimed; the geometry-sensitive parts of this change (helper text under a choice row, chip glyph) are asserted at DOM/ARIA level only.
+
+## 2026-12-08 — qasec review round + full-stack E2E (v0.3.0-b3)
+
+- **Review inputs:** independent qasec audit of the whole wave (unit gates re-run from a clean
+  checkout, live Playwright probes on a real stack, and a spec-by-spec pass over F1–F8). Findings:
+  3 blocking (B1 stale E2E assertion, B2 duplicate title/link in the prepared-post preview, B3 the
+  row button truncated at 375 px), 5 medium (M1 chip width shift on toggle, M2 discount page chips
+  had no glyph, M3 shop-dialog download verdicts untested, M4 the duplicate-text test could not
+  detect a repeat, M5 category reorder click-through untested), 7 low (copy and comment drift).
+- **B1** — `frontend/e2e/b2-refinements.mjs` no longer waits for a heading or for the deep link as
+  standalone text: it waits for `[data-testid="channel-caption"]` filtered by the fixture
+  description, and its action matcher accepts the new «پست آماده محصول» / "Prepared product post".
+- **B2** — the preview now renders **images + `captionText` only**. `ChannelPostCaption.BuildText`
+  already emits title → price → specs → description → deep link, so the extra `<h3>` and the extra
+  deep-link paragraph printed both twice. Removed; regression test asserts each of title, description
+  and link occurs exactly once in the dialog's text.
+- **B3** — the row action keeps `aria-label` = full «مدیریت تصاویر»/"Manage images" but its visible
+  label is the new short key `merchant.catalog.manageImagesShort` («تصاویر»/"Images"), which does not
+  truncate in the 3-button row at 375 px.
+- **M1/M2** — `FilterChips` reserves the check slot in both states (glyph `invisible` when
+  unselected), so toggling never shifts the strip; the discount page's target and mode chip rows now
+  use `showCheck` like the other single-select groups.
+- **M3/M4/M5** — new tests: shop-dialog `undefined` and silent verdicts (no success copy, no false
+  status), a realistic caption asserting single occurrence of title/description/link, and a
+  category-editor click-through that up/down really reorders the inherited keys and restores them.
+- **Low** — en plural copy is `{{count}} selected`; the misleading `specOptionsHelperFa` key renamed
+  to `specOptionsHelper` (both locales, request doc updated); ADR-0010 now states that the React JSX
+  runtime was pinned into `react-vendor` so the icon factory cannot pull it into a shared chunk.
+- **Gates** (single chain, exit 0): typecheck PASS · lint `0 problems` (the three react-refresh
+  warnings are gone after the `src/shared/lib/money.ts` extraction) · tokens `0 error(s), 1 warning`
+  (pre-existing) · `Test Files 96 passed (96)`, `Tests 1467 passed (1467)` · build PASS.
+  Bundle: entry `125,609 / 128,000 B` (2,391 headroom), total JS `327,091 / 329,000 B` (1,909
+  headroom, 40 files), CSS `9,026 / 9,728 B` (702 headroom) — all PASS, no ceiling touched.
+- **Full-stack E2E** on the local compose stack (`:8090`, rebuilt web image from this tree,
+  `APP_ENFORCE_TMA_ONLY=false`): steps 1–6/7 pass — onboarding/catalog, cash + physical shipping with
+  the `delivery_address_required` gate, storefront RTL/LTR + lightbox + language persistence, cart
+  validation and idempotent placement, merchant Confirmed → Preparing, card-to-card with a >1.5 MB
+  receipt through Nginx, and the TMA-blocked variant with zero business requests.

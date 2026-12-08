@@ -1,18 +1,20 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { ArrowRight, Tag } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Tag } from '@/shared/ui/icons';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { useNavigate } from 'react-router';
 import { useAuth } from '@/features/auth/auth-context';
 import { apiClient, problemMessage } from '@/shared/api/client';
 import { flattenCategories } from '@/shared/lib/category-tree';
 import { formatMoney, formatNumber, toLatinDigits, toNumber } from '@/shared/lib/format';
-import { normalizeLanguage } from '@/shared/lib/i18n';
+import { getDirection, normalizeLanguage } from '@/shared/lib/i18n';
 import { triggerHaptic } from '@/shared/lib/telegram';
 import { Button } from '@/shared/ui/button';
 import { Card } from '@/shared/ui/card';
 import { FilterChips } from '@/shared/ui/filter-chips';
 import { Input } from '@/shared/ui/input';
 import { Label } from '@/shared/ui/label';
+import { MoneyInput } from '@/shared/ui/money-input';
 import { Pagination } from '@/shared/ui/pagination';
 import { Select } from '@/shared/ui/select';
 import { EmptyState, ErrorState, LoadingState } from '@/shared/ui/state-views';
@@ -53,9 +55,13 @@ function productLabel(product: ProductDto, lang: string): string {
 
 export function MerchantDiscountsPage() {
   const { t, i18n } = useTranslation();
+  const navigate = useNavigate();
   const { session } = useAuth();
   const queryClient = useQueryClient();
   const lang = normalizeLanguage(i18n.language);
+  const isRtl = getDirection(lang) === 'rtl';
+  /** Same convention as the storefront product page: the arrow points «back». */
+  const BackIcon = isRtl ? ArrowRight : ArrowLeft;
   const shop = session?.activeTenant;
   const tenantKey = shop?.id ?? 'none';
   const currency = shop?.currency ?? 'IRT';
@@ -173,12 +179,24 @@ export function MerchantDiscountsPage() {
   return (
     <div className="space-y-4">
       <header className="space-y-1">
+        <Button
+          type="button"
+          variant="ghost"
+          size="sm"
+          className="min-h-11 px-2"
+          aria-label={t('common.back')}
+          onClick={() => navigate(-1)}
+        >
+          <BackIcon className="size-4 shrink-0" aria-hidden="true" />
+          <span>{t('common.back')}</span>
+        </Button>
         <h1 className="text-page-title text-foreground">{t('merchant.discounts.title')}</h1>
         <p className="text-caption text-muted-foreground">{t('merchant.discounts.subtitle')}</p>
       </header>
 
       <Card className="space-y-4">
         <FilterChips
+          showCheck
           ariaLabel={t('merchant.discounts.targetLabel')}
           mode="single"
           selected={[target]}
@@ -282,6 +300,7 @@ export function MerchantDiscountsPage() {
 
       <Card className="space-y-4">
         <FilterChips
+          showCheck
           ariaLabel={t('merchant.discounts.modeLabel')}
           mode="single"
           selected={[mode]}
@@ -299,20 +318,35 @@ export function MerchantDiscountsPage() {
         {mode === 'clear' ? null : (
           <div>
             <Label htmlFor="discount-value">{t('merchant.discounts.valueLabel')}</Label>
-            <Input
-              id="discount-value"
-              type="text"
-              inputMode="decimal"
-              dir="ltr"
-              value={value}
-              aria-invalid={guardError === 'discount_value_invalid' || undefined}
-              aria-describedby="discount-value-hint"
-              onChange={(event) => {
-                setValue(event.target.value);
-                setGuardError(null);
-              }}
-              className="tabular-nums"
-            />
+            {mode === 'fixed' ? (
+              // F8 — a fixed discount is money: grouped while typing, raw on the wire.
+              <MoneyInput
+                id="discount-value"
+                currency={currency}
+                value={value}
+                onChange={(raw) => {
+                  setValue(raw);
+                  setGuardError(null);
+                }}
+                aria-invalid={guardError === 'discount_value_invalid' || undefined}
+                aria-describedby="discount-value-hint"
+              />
+            ) : (
+              <Input
+                id="discount-value"
+                type="text"
+                inputMode="numeric"
+                dir="ltr"
+                value={value}
+                aria-invalid={guardError === 'discount_value_invalid' || undefined}
+                aria-describedby="discount-value-hint"
+                onChange={(event) => {
+                  setValue(event.target.value);
+                  setGuardError(null);
+                }}
+                className="tabular-nums"
+              />
+            )}
             <p id="discount-value-hint" className="mt-1.5 text-caption text-muted-foreground">
               {valueHint}
             </p>

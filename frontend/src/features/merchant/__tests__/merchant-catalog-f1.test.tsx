@@ -174,9 +174,13 @@ describe('category-driven specification suggestions (§2.3)', () => {
   it('seeds template keys, preserves saved values, and retains custom rows', async () => {
     const { dialog } = await openEditProduct();
     const keys = within(dialog).getAllByLabelText('Key').map((input) => (input as HTMLInputElement).value);
-    expect(keys).toEqual(['Material', 'Custom', 'Capacity']);
+    // F6 — inherited rows come first in the category template's own order; the seller's
+    // own row (Custom) follows them.
+    expect(keys).toEqual(['Material', 'Capacity', 'Custom']);
     const values = within(dialog).getAllByLabelText('Value');
-    expect(values[0]).toHaveValue('Ceramic'); expect(values[1]).toHaveValue('Gift box'); expect(values[2]).toHaveValue('');
+    expect(values[keys.indexOf('Material')]).toHaveValue('Ceramic');
+    expect(values[keys.indexOf('Capacity')]).toHaveValue('');
+    expect(values[keys.indexOf('Custom')]).toHaveValue('Gift box');
   });
   it('omits specifications from an untouched PATCH', async () => {
     const { user, dialog } = await openEditProduct(); await user.click(within(dialog).getByRole('button', { name: 'Save' }));
@@ -185,21 +189,25 @@ describe('category-driven specification suggestions (§2.3)', () => {
   it('adds only missing keys on category change without dropping saved rows', async () => {
     const { user, dialog } = await openEditProduct(); await user.selectOptions(within(dialog).getByLabelText('Category'), pots.id);
     const keys = within(dialog).getAllByLabelText('Key').map((input) => (input as HTMLInputElement).value);
-    expect(keys).toEqual(['Diameter', 'Material', 'Custom', 'Capacity']); expect(new Set(keys.map((key) => key.toLocaleLowerCase())).size).toBe(keys.length);
+    expect(keys).toEqual(['Material', 'Diameter', 'Custom', 'Capacity']); expect(new Set(keys.map((key) => key.toLocaleLowerCase())).size).toBe(keys.length);
     const values = within(dialog).getAllByLabelText('Value');
     expect(values[keys.indexOf('Material')]).toHaveValue('Ceramic'); expect(values[keys.indexOf('Custom')]).toHaveValue('Gift box'); expect(values[keys.indexOf('Diameter')]).toHaveValue('');
   });
   it('sends the merged rows once the editor is touched', async () => {
-    const { user, dialog } = await openEditProduct(); await user.type(within(dialog).getAllByLabelText('Value')[2]!, '350ml');
+    const { user, dialog } = await openEditProduct();
+    // F6 — the render order is the submit order: inherited (Material, Capacity) then Custom.
+    const keys = within(dialog).getAllByLabelText('Key').map((input) => (input as HTMLInputElement).value);
+    await user.type(within(dialog).getAllByLabelText('Value')[keys.indexOf('Capacity')]!, '350ml');
     await user.click(within(dialog).getByRole('button', { name: 'Save' })); await waitFor(() => expect(patchMock).toHaveBeenCalledTimes(1));
-    expect(bodyOf(patchMock.mock.calls[0])).toMatchObject({ specifications: [{ key: 'Material', value: 'Ceramic' }, { key: 'Custom', value: 'Gift box' }, { key: 'Capacity', value: '350ml' }] });
+    expect(bodyOf(patchMock.mock.calls[0])).toMatchObject({ specifications: [{ key: 'Material', value: 'Ceramic' }, { key: 'Capacity', value: '350ml' }, { key: 'Custom', value: 'Gift box' }] });
   });
   it('keeps the shipped two-column key/value editor usable at a 360px viewport', async () => {
     const originalWidth = window.innerWidth; Object.defineProperty(window, 'innerWidth', { configurable: true, value: 360 });
     try {
       const { user, dialog } = await openEditProduct();
       const row = within(dialog).getByTestId('specification-rows').firstElementChild as HTMLElement;
-      expect(row).toHaveClass('grid', 'min-w-0', 'grid-cols-[auto_minmax(0,1fr)_minmax(0,1fr)]');
+      // F6 — no drag-handle column: the sheet is key + value only.
+      expect(row).toHaveClass('grid', 'min-w-0', 'grid-cols-[minmax(0,1fr)_minmax(0,1fr)]');
       const key = within(row).getByRole('textbox', { name: 'Key' }); const value = within(row).getByRole('textbox', { name: 'Value' });
       for (const control of [key, value]) { expect(control.tagName).toBe('TEXTAREA'); expect(control).toHaveAttribute('rows', '1'); expect(control).toHaveClass('field-sizing-content'); expect(control).not.toHaveClass('truncate'); }
       await user.clear(value); await user.type(value, 'A long ceramic specification that wraps within its value column');

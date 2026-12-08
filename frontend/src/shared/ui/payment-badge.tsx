@@ -1,4 +1,4 @@
-import { CheckCircle2, Clock, FileCheck, XCircle, type LucideIcon } from 'lucide-react';
+import { CheckCircle2, Clock, FileCheck, XCircle, type IconComponent } from '@/shared/ui/icons';
 import { useTranslation } from 'react-i18next';
 import { Badge } from './badge';
 
@@ -13,7 +13,7 @@ const PAYMENT_META: Record<
   Exclude<PaymentStatusValue, 'NotRequired'>,
   {
     variant: 'warning' | 'default' | 'success' | 'destructive';
-    icon: LucideIcon;
+    icon: IconComponent;
   }
 > = {
   AwaitingReceipt: { variant: 'warning', icon: Clock },

@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 
 import { shopProfileQueryKey } from './shop-query';
-import { AlertTriangle, Check, CheckCircle2, Copy, CreditCard, XCircle, ZoomIn } from 'lucide-react';
+import { AlertTriangle, Check, CheckCircle2, Copy, CreditCard, XCircle, ZoomIn } from '@/shared/ui/icons';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { invalidateOrderCaches } from '@/features/merchant/merchant-state';

@@ -79,10 +79,10 @@ describe('currency label matrix — helper', () => {
     ['IRR', 'en', '1,234,567 Rial'],
     ['USD', 'en', '49.50 Dollar'],
     ['EUR', 'en', '49.50 Euro'],
-    ['IRT', 'fa', '۱٬۲۳۴٬۵۶۷ تومان'],
-    ['IRR', 'fa', '۱٬۲۳۴٬۵۶۷ ریال'],
-    ['USD', 'fa', '۴۹٫۵۰ دلار'],
-    ['EUR', 'fa', '۴۹٫۵۰ یورو'],
+    ['IRT', 'fa', '۱,۲۳۴,۵۶۷ تومان'],
+    ['IRR', 'fa', '۱,۲۳۴,۵۶۷ ریال'],
+    ['USD', 'fa', '۴۹.۵۰ دلار'],
+    ['EUR', 'fa', '۴۹.۵۰ یورو'],
   ] as Array<[Code, Lang, string]>)(
     'formatMoney keeps precision and appends the label for %s/%s',
     (code, lang, expected) => {

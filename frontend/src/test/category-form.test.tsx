@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -141,9 +141,11 @@ async function openCategoriesTab(user: ReturnType<typeof userEvent.setup>) {
 }
 
 async function openImagesPanel(user: ReturnType<typeof userEvent.setup>) {
-  // W6-7 — manage-images moved behind the row's «⋯» sheet.
+  // W6-7 — manage-images moved behind the row's «⋯» sheet. The row also carries its own
+  // «Manage images» action (F4), so the sheet's copy is scoped to the open dialog.
   await user.click(await screen.findByRole('button', { name: /^More:/ }));
-  await user.click(await screen.findByRole('button', { name: 'Manage images' }));
+  const sheet = await screen.findByRole('dialog');
+  await user.click(within(sheet).getByRole('button', { name: 'Manage images' }));
 }
 
 function capturedBody(call: unknown): Record<string, unknown> {

@@ -1,0 +1,3 @@
+import { createIcon } from './create-icon';
+
+export const RotateCcw = createIcon(["M19 14V18C19 19.10457 18.10457 20 17 20H7C5.89543 20 5 19.10457 5 18V8C5 6.89543 5.89543 6 7 6H8M12 6H17C18.10457 6 19 6.89543 19 8V10M15 3L12 6L15 9"]);

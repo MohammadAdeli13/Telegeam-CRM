@@ -291,6 +291,28 @@ describe('image download bridge shape (Wave 10 A-5)', () => {
     expect(noVerdict).not.toHaveBeenCalled();
   });
 
+  /**
+   * F2 — the bridge reports the LITERAL verdict. `accepted !== false` used to turn
+   * a missing (`undefined`) answer into a success, and the dialog then printed
+   * «بارگیری کد تصویری آغاز شد.» for a download that never started.
+   */
+  it('reports a missing verdict as a refusal, never as an acceptance', () => {
+    const silentVerdict = vi.fn(
+      (_params: object, callback?: (accepted: boolean) => void) =>
+        callback?.(undefined as unknown as boolean),
+    );
+    window.Telegram = {
+      WebApp: { initData: INIT_DATA, downloadFile: silentVerdict, isVersionAtLeast: () => true },
+    };
+    const onResult = vi.fn();
+
+    expect(downloadFileViaBridge(URL, 'a.png', onResult)).toBe(true);
+
+    expect(onResult).toHaveBeenCalledTimes(1);
+    expect(onResult).toHaveBeenCalledWith(false);
+    expect(onResult).not.toHaveBeenCalledWith(true);
+  });
+
   it('never calls the client below Bot API 8.0, outside Telegram or without the method', () => {
     const downloadFile = vi.fn();
     window.Telegram = {

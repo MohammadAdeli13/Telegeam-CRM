@@ -171,6 +171,8 @@ Always build from `frontend/src/components/ui/` primitives (`Button`, `Input`, `
    - Info footer (`p-3 space-y-1.5`): max 2-line title (`line-clamp-2 text-card-title`), price (`font-bold tabular-nums`), and action button/stepper wrapped in `relative z-20`.
    - Product detail (PDP) gallery: the full-width grey `h-[260px]` mat is replaced by one centred square frame — `w-full max-w-[260px] aspect-square mx-auto overflow-hidden rounded-card` with the image `size-full object-cover`; swipe, `touch-pan-y` and keyboard handlers stay, and tapping the frame opens the lightbox. The lightbox itself stays `object-contain` so zoom and pan never crop. (Same owner decision, 2026-12-03.)
 
+9. **Icons (v0.3.0-b3, phase 3a):** Import only from `@/shared/ui/icons`. Locally vendored coolicons v5.5.0 line/regular paths replace Lucide (superseding §1's earlier icon-package guidance). Keep existing component names, 1.75 default stroke, currentColor, and call-site RTL mirroring; see `icon-migration.md` and the icons README for provenance and addition rules.
+
 ---
 
 ## 7. Motion & Performance Budget

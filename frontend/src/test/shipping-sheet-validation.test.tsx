@@ -73,8 +73,8 @@ beforeEach(() => {
   patchMock.mockClear();
 });
 
-describe('shipping method sheet — invalid free-above amount is announced', () => {
-  it('shows a described error instead of silently blocking submit', async () => {
+describe('shipping method sheet — free-above amount is a money field', () => {
+  it('drops a non-numeric amount and posts the raw digits instead of blocking', async () => {
     const user = userEvent.setup();
     renderSheet();
 
@@ -82,19 +82,23 @@ describe('shipping method sheet — invalid free-above amount is announced', () 
     expect(field).toHaveAttribute('aria-invalid', 'false');
     expect(field).not.toHaveAttribute('aria-describedby');
 
+    // F8 — the money field only ever holds digits, so `abc` cannot invalidate the form.
     await user.type(field, 'abc');
+    expect(field).toHaveValue('');
+    expect(field).not.toHaveAttribute('aria-invalid', 'true');
+
+    // Grouped while typing, raw on the wire.
+    await user.type(field, '1250000');
+    expect(field).toHaveValue('1,250,000');
+
     await user.type(screen.getByLabelText('Method name'), 'Courier');
     await user.click(screen.getByRole('button', { name: 'Save' }));
 
-    const error = await screen.findByText(
-      'Free-above amount must be a valid non-negative number.',
-    );
-    expect(error).toHaveAttribute('id', 'ship-free-above-error');
-    expect(error).toHaveAttribute('role', 'status');
-    await waitFor(() => expect(field).toHaveAttribute('aria-invalid', 'true'));
-    expect(field).toHaveAttribute('aria-describedby', 'ship-free-above-error');
+    await waitFor(() => expect(postMock).toHaveBeenCalledTimes(1));
+    const body = (postMock.mock.calls[0]?.[1] as unknown as { body: Record<string, unknown> })
+      .body;
+    expect(body.freeAboveAmount).toBe(1250000);
     expect(screen.getByLabelText('Method name')).not.toHaveAttribute('aria-invalid', 'true');
-    expect(postMock).not.toHaveBeenCalled();
   });
 });
 

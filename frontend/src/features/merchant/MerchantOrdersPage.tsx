@@ -11,7 +11,7 @@ import {
   ShoppingBag,
   Truck,
   X,
-} from 'lucide-react';
+} from '@/shared/ui/icons';
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useAuth } from '@/features/auth/auth-context';

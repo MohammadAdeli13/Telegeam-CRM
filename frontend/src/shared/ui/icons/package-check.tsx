@@ -1,0 +1,3 @@
+import { createIcon } from './create-icon';
+
+export const PackageCheck = createIcon(["M5 6C5.61287 4.77427 6.38713 4 7 4H17C17.61287 4 18.38713 4.77427 19 6L20 8V18C20 19.10457 19.10457 20 18 20H6C4.89543 20 4 19.10457 4 18V8L5 6ZM4 8H20M9 14L11 16L15 12"]);

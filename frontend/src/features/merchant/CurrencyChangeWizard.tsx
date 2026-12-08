@@ -1,5 +1,5 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { AlertTriangle, Check, RefreshCw, ShieldAlert } from 'lucide-react';
+import { AlertTriangle, Check, RefreshCw, ShieldAlert } from '@/shared/ui/icons';
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { apiClient, extractProblemCode } from '@/shared/api/client';
@@ -11,6 +11,7 @@ import { Badge } from '@/shared/ui/badge';
 import { Button } from '@/shared/ui/button';
 import { Input } from '@/shared/ui/input';
 import { Label } from '@/shared/ui/label';
+import { MoneyInput } from '@/shared/ui/money-input';
 import { Select } from '@/shared/ui/select';
 import type { components } from '@/types/api';
 import {
@@ -394,15 +395,13 @@ export function CurrencyChangeWizard({
                         currency: targetLabel,
                       })}
                     </Label>
-                    <Input
+                    <MoneyInput
                       id="currency-wizard-step"
-                      dir="ltr"
-                      inputMode="decimal"
-                      autoComplete="off"
+                      currency={targetCurrency || currentCurrency}
                       value={roundingStep}
                       aria-invalid={Boolean(roundingStepError)}
-                      onChange={(e) => {
-                        setRoundingStep(e.target.value);
+                      onChange={(raw) => {
+                        setRoundingStep(raw);
                         setRoundingStepError(null);
                       }}
                       placeholder={t('merchant.currencyWizard.roundingStepPlaceholder')}

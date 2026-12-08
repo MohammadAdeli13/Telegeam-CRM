@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query';
-import { ArrowLeft, Info, Menu, PackageSearch, ShoppingBag, ShoppingCart, Store } from 'lucide-react';
+import { ArrowLeft, Info, Menu, PackageSearch, ShoppingBag, ShoppingCart, Store } from '@/shared/ui/icons';
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, NavLink, Outlet, useLocation, useNavigate, useParams } from 'react-router';

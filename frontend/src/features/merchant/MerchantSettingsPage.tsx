@@ -11,8 +11,8 @@ import {
   Store,
   Trash2,
   Truck,
-  type LucideIcon,
-} from 'lucide-react';
+  type IconComponent,
+} from '@/shared/ui/icons';
 import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, useNavigate } from 'react-router';
@@ -559,7 +559,7 @@ function SettingsSection({
   children,
 }: {
   id: SectionId;
-  icon: LucideIcon;
+  icon: IconComponent;
   title: string;
   description?: string;
   summary?: ReactNode;
@@ -1373,7 +1373,7 @@ export function MerchantSettingsPage() {
         register={registerSection}
       >
         {shopGate ?? (
-          <form onSubmit={handleProfileSubmit} noValidate className="space-y-4 pb-16">
+          <form onSubmit={handleProfileSubmit} noValidate className="space-y-4">
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <Field
                 id="settings-shop-name"
@@ -1527,7 +1527,7 @@ export function MerchantSettingsPage() {
         register={registerSection}
       >
         {shopGate ?? (
-          <form onSubmit={handleCheckoutSubmit} noValidate className="space-y-4 pb-16">
+          <form onSubmit={handleCheckoutSubmit} noValidate className="space-y-4">
             <ToggleRow
               id="chk-require-approval"
               label={t('merchant.checkoutSettings.requireApprovalLabel')}
@@ -1835,7 +1835,7 @@ export function MerchantSettingsPage() {
         ) : settingsQuery.isError ? (
           <ErrorState onRetry={() => void settingsQuery.refetch()} />
         ) : (
-          <form onSubmit={handleDetailsSubmit} noValidate className="space-y-4 pb-16">
+          <form onSubmit={handleDetailsSubmit} noValidate className="space-y-4">
             {/* W6-8 — up to 5 support accounts; account 1 also mirrors to the legacy
                 `support_telegram` key on save so older clients keep working. */}
             <RepeatableRows

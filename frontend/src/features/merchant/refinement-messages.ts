@@ -1,5 +1,6 @@
 import en from '@/locales/en.json';
 import fa from '@/locales/fa.json';
+import type { DownloadOutcome } from '@/shared/lib/image-download';
 
 export type RefinementLanguage = 'fa' | 'en';
 
@@ -19,4 +20,28 @@ export function refinementMessage(key: RefinementMessageKey, language: string, v
     (message, [name, value]) => message.replaceAll(`{{${name}}}`, String(value)),
     refinementMessages[key][lang],
   );
+}
+
+/**
+ * F2 — one mapping from a download outcome to its copy, shared by both QR dialogs.
+ *
+ * Only an explicit `downloaded` may print the success sentence; a refusal gets its
+ * own neutral copy (the fallback still ran, so it was not an error), and an
+ * unsupported/blocked path reports the failure copy. `null`/`pending` render
+ * nothing: the verdict simply has not arrived.
+ */
+export function downloadOutcomeMessageKey(
+  outcome: DownloadOutcome | null,
+): RefinementMessageKey | null {
+  switch (outcome) {
+    case 'downloaded':
+      return 'qrDownloaded';
+    case 'refused':
+      return 'qrDownloadCancelled';
+    case 'unsupported':
+    case 'blocked':
+      return 'qrFailed';
+    default:
+      return null;
+  }
 }

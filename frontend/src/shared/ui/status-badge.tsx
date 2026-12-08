@@ -4,8 +4,8 @@ import {
   PackageCheck,
   Truck,
   XCircle,
-  type LucideIcon,
-} from 'lucide-react';
+  type IconComponent,
+} from '@/shared/ui/icons';
 import { useTranslation } from 'react-i18next';
 import { Badge } from './badge';
 
@@ -30,7 +30,7 @@ const STATUS_META: Record<
   OrderStatusValue,
   {
     variant: 'warning' | 'info' | 'secondary' | 'success' | 'destructive';
-    icon: LucideIcon;
+    icon: IconComponent;
   }
 > = {
   Pending: { variant: 'warning', icon: Clock },

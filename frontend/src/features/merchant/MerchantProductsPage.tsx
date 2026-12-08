@@ -12,23 +12,20 @@ import {
   Package,
   Pencil,
   Plus,
-  RefreshCw,
   Search,
   Send,
-  Share2,
   Star,
   Tag,
   Trash2,
   Upload,
   X,
-} from 'lucide-react';
-import { useCallback, useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from 'react';
+} from '@/shared/ui/icons';
+import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { useForm } from 'react-hook-form';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router';
 import { z } from 'zod';
 import { useAuth } from '@/features/auth/auth-context';
-import { consumePreparedShareId, warmPreparedShare } from '@/features/storefront/prepared-share-cache';
 import { apiClient, extractProblemCode, problemMessage } from '@/shared/api/client';
 import { uploadProductImage } from '@/shared/api/uploads';
 import {
@@ -48,11 +45,7 @@ import {
 } from '@/shared/lib/format';
 import { normalizeLanguage } from '@/shared/lib/i18n';
 import {
-  canShareMessage,
   copyTextToClipboard,
-  isInsideTelegram,
-  sharePreparedMessage,
-  shareProduct,
   triggerHaptic,
 } from '@/shared/lib/telegram';
 import { moveRow, useRowReorder } from '@/shared/lib/use-row-reorder';
@@ -65,6 +58,7 @@ import { FilterChips } from '@/shared/ui/filter-chips';
 import { FilterSheet, FilterToolbar } from '@/shared/ui/filter-toolbar';
 import { Input } from '@/shared/ui/input';
 import { Label } from '@/shared/ui/label';
+import { MoneyInput } from '@/shared/ui/money-input';
 import { Pagination } from '@/shared/ui/pagination';
 import { Select } from '@/shared/ui/select';
 import { EmptyState, ErrorState, LoadingState } from '@/shared/ui/state-views';
@@ -469,76 +463,14 @@ export function MerchantProductsPage() {
   >(null);
   const [banner, setBanner] = useState<string | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
-  /** W4-4 — the row whose button is waiting on a prepared-share id. */
-  const [sharingProductId, setSharingProductId] = useState<string | null>(null);
   /** W5.2 — the row whose prepared channel post is open. */
   const [channelPostProduct, setChannelPostProduct] = useState<ProductDto | null>(null);
   const [qrProduct, setQrProduct] = useState<ProductDto | null>(null);
   /** W4 — the row whose «حذف تخفیف» request is in flight. */
   const [clearingDiscountId, setClearingDiscountId] = useState<string | null>(null);
 
-  // `isInsideTelegram()` reads the WebView bridge once per mount; outside Telegram
-  // only the copy action is offered (share needs the client's share sheet).
-  const canShare = isInsideTelegram();
-
-  /**
-   * W3-6 — prepared-share warm-up, on intent only.
-   *
-   * The list can hold dozens of rows, so nothing is prefetched on mount: a
-   * pointer/focus intent on ONE row's share control warms that product, and the
-   * cache's single-flight/TTL/budget guards absorb the rest. The tap itself
-   * never waits for this request.
-   */
+  /** The shop slug addresses the public QR PNG and the copy-link URL. */
   const shopSlug = shop?.slug ?? '';
-  const warmRowShare = useCallback(
-    (productId: string) => {
-      if (!shopSlug || !canShareMessage()) {
-        return;
-      }
-      void warmPreparedShare(shopSlug, productId);
-    },
-    [shopSlug],
-  );
-
-  /**
-   * W4-4 — first-tap share.
-   *
-   * A tap whose id is already cached hands it to the share sheet in the same
-   * tick. Otherwise the row shows an inline spinner while ONE warm request is
-   * awaited, and the id it returns is shared — the legacy `t.me/share/url` sheet
-   * is only for an API failure or a client without `shareMessage` (decided
-   * synchronously, so that fallback still runs inside the gesture).
-   */
-  const shareRow = async (product: ProductDto) => {
-    triggerHaptic('light');
-
-    const preparedId = consumePreparedShareId(product.id);
-    if (preparedId && sharePreparedMessage(preparedId)) {
-      // The intent warm-up (pointerdown/enter/focus) owns the next id, so the tap
-      // itself never issues a second POST.
-      return;
-    }
-
-    if (!canShareMessage()) {
-      shareProduct(product.miniAppProductUrl ?? '', product.name);
-      return;
-    }
-
-    setSharingProductId(product.id);
-    try {
-      const id = await warmPreparedShare(shopSlug, product.id);
-      if (id) {
-        // The message is single-use: never leave the spent entry for a later tap.
-        consumePreparedShareId(product.id);
-        if (sharePreparedMessage(id)) {
-          return;
-        }
-      }
-      shareProduct(product.miniAppProductUrl ?? '', product.name);
-    } finally {
-      setSharingProductId(null);
-    }
-  };
 
   const categoriesQuery = useQuery({
     queryKey: ['merchant', tenantKey, 'categories'],
@@ -1020,39 +952,19 @@ export function MerchantProductsPage() {
                           <Boxes className="size-4 shrink-0" aria-hidden="true" />
                           <span className="truncate">{t('merchant.catalog.stockAction')}</span>
                         </Button>
-                        {canShare ? (
-                          <Button
-                            type="button"
-                            variant="outline"
-                            size="sm"
-                            className="min-w-0 flex-1 px-2"
-                            disabled={
-                              !product.miniAppProductUrl || sharingProductId === product.id
-                            }
-                            aria-label={t('merchant.catalog.shareProduct')}
-                            aria-busy={sharingProductId === product.id}
-                            onPointerDown={() => {
-                              warmRowShare(product.id);
-                            }}
-                            onPointerEnter={() => {
-                              warmRowShare(product.id);
-                            }}
-                            onFocus={() => {
-                              warmRowShare(product.id);
-                            }}
-                            onClick={() => void shareRow(product)}
-                          >
-                            {sharingProductId === product.id ? (
-                              <RefreshCw
-                                className="size-4 shrink-0 animate-spin"
-                                aria-hidden="true"
-                              />
-                            ) : (
-                              <Share2 className="size-4 shrink-0" aria-hidden="true" />
-                            )}
-                            <span className="truncate">{t('merchant.catalog.shareAction')}</span>
-                          </Button>
-                        ) : null}
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          className="min-w-0 flex-1 px-2"
+                          aria-label={t('merchant.catalog.manageImagesAction')}
+                          onClick={() => setImagesProduct(product)}
+                        >
+                          <ImagePlus className="size-4 shrink-0" aria-hidden="true" />
+                          {/* F4/review B3 — the full label is the accessible name; the
+                              visible slot stays short so it never truncates at 375 px. */}
+                          <span className="truncate">{t('merchant.catalog.manageImagesShort')}</span>
+                        </Button>
                         {product.discountBasePrice != null ? (
                           <Button
                             type="button"
@@ -1686,7 +1598,8 @@ function CategoryPanel({
             return inherited.length ? <p role="note" className="text-caption text-muted-foreground">{t('merchant.catalog.templateInheritedHint', { keys: inherited.join('، ') })}</p> : null;
           })()}
           {templateRows.map((row, index) => (
-            <div key={row.id} data-reorder-row className="grid grid-cols-[auto_minmax(0,1fr)_minmax(0,1fr)_auto_auto_auto] items-center gap-2">
+            <div key={row.id} className="space-y-1">
+            <div data-reorder-row className="grid grid-cols-[auto_minmax(0,1fr)_minmax(0,1fr)_auto_auto_auto] items-center gap-2">
               <label htmlFor={`category-template-${row.id}`} className="sr-only">
                 {t('merchant.catalog.templateKeyLabel', { number: row.id })}
               </label>
@@ -1725,6 +1638,13 @@ function CategoryPanel({
                 <Trash2 className="size-4" aria-hidden="true" />
               </Button>
             </div>
+            {/* F7 — choice rows explain the separator and that the order is the storefront order. */}
+            {row.definition.type === 'choice' ? (
+              <p className="text-caption text-muted-foreground">
+                {t('merchant.catalog.specOptionsHelper')}
+              </p>
+            ) : null}
+            </div>
           ))}
         </div>
         <div className="flex gap-2">
@@ -1751,6 +1671,10 @@ function CategoryPanel({
             {t('merchant.catalog.addTemplateKey')}
           </Button>
         </div>
+        {/* F7 — the same guidance while a choice key is still a draft. */}
+        {templateTypeDraft === 'choice' ? (
+          <p className="text-caption text-muted-foreground">{t('merchant.catalog.specOptionsHelper')}</p>
+        ) : null}
         {templateKeys.length >= 30 ? <p className="text-caption text-muted-foreground">{t('merchant.catalog.templateLimit')}</p> : null}
         {templateError ? <p role="alert" className="text-caption text-destructive-soft-foreground">{templateError}</p> : null}
       </fieldset>
@@ -1828,6 +1752,55 @@ interface SpecRow {
   values: string[];
 }
 
+/** The effective template of one category, normalized to the editor's definition shape. */
+function categoryDefinitions(category: CategoryDto | undefined): CategoryDefinitionDto[] {
+  return (category?.effectiveSpecificationTemplate ?? category?.specificationTemplate ?? []).map(
+    (definition) => ({
+      key: definition.key,
+      type: definition.type === 'choice' ? 'choice' : 'text',
+      options: definition.options ?? [],
+    }),
+  );
+}
+
+/**
+ * F6 — the rendered order of a product's spec sheet.
+ *
+ * A row belongs to the selected category when it carries a `definition` or its key
+ * matches one in the effective template. Those rows are pinned in template order;
+ * everything else (seller-added rows, and a row left over from a previous category)
+ * follows in insertion order. `specRows` stays the single source of truth — this is a
+ * pure projection at render time, so the submitted order is the rendered order and no
+ * effect ever mutates state to sort it.
+ */
+function orderSpecRows(
+  rows: readonly SpecRow[],
+  template: readonly CategoryDefinitionDto[],
+): SpecRow[] {
+  const slots = new Map<string, number>();
+  template.forEach((definition, index) => {
+    const key = normalizeSpecKey(definition.key);
+    if (key && !slots.has(key)) {
+      slots.set(key, index);
+    }
+  });
+  const pinned: { row: SpecRow; slot: number }[] = [];
+  const rest: SpecRow[] = [];
+  const taken = new Set<number>();
+  for (const row of rows) {
+    const slot = slots.get(normalizeSpecKey(row.key));
+    // A duplicated template key keeps its first row pinned; the copy stays a free row.
+    if (slot !== undefined && !taken.has(slot)) {
+      taken.add(slot);
+      pinned.push({ row, slot });
+    } else {
+      rest.push(row);
+    }
+  }
+  pinned.sort((left, right) => left.slot - right.slot);
+  return [...pinned.map((entry) => entry.row), ...rest];
+}
+
 /**
  * §2.4 client mirror — the locale key of the first invalid row, or `null`.
  *
@@ -1887,19 +1860,14 @@ function ProductPanel({
       values: spec.values ?? (spec.value ? splitSpecChoices(spec.value) : []),
     }));
     const categoryId = editing?.categoryId ?? categories[0]?.id;
-    const template = (categories.find((category) => category.id === categoryId)?.effectiveSpecificationTemplate ?? categories.find((category) => category.id === categoryId)?.specificationTemplate ?? []).map((definition): CategoryDefinitionDto => ({ key: definition.key, type: definition.type === 'choice' ? 'choice' : 'text', options: definition.options ?? [] }));
+    const template = categoryDefinitions(categories.find((category) => category.id === categoryId));
     const known = new Set(rows.map((row) => normalizeSpecKey(row.key)));
     const hydrated = rows.map((row) => ({ ...row, definition: template.find((definition) => normalizeSpecKey(definition.key) === normalizeSpecKey(row.key)) }));
     const suggestions = template.filter((definition) => !known.has(normalizeSpecKey(definition.key))).map((definition) => ({ id: (specSeq.current += 1), key: definition.key, value: '', values: [], definition }));
     return [...hydrated, ...suggestions].slice(0, SPEC_MAX_ROWS);
   });
   const [specTouched, setSpecTouched] = useState(false);
-  const productReorder = useRowReorder({ count: specRows.length, onMove: (from, to) => { setSpecRows((rows) => moveRow(rows, from, to)); setSpecTouched(true); } });
   const [specAttempted, setSpecAttempted] = useState(false);
-  // Template keys are suggestions: a row without a value is an unfilled suggestion, so
-  // it must neither block saving nor travel as a key with an empty value.
-  const effectiveSpecRows = specRows.filter((row) => row.definition?.type === 'choice' ? row.values.length > 0 : row.value.trim() !== '');
-  const specErrorKey = specRowsErrorKey(effectiveSpecRows);
 
   const {
     register,
@@ -1924,6 +1892,25 @@ function ProductPanel({
     },
   });
   const selectedCategoryId = watch('categoryId');
+  /**
+   * F6 — the product editor's spec sheet has no drag & drop: rows that come from the
+   * selected category are pinned in the category's own template order, their key is
+   * read-only, and only the seller's own rows stay free (editable key + removable).
+   * `specRows` remains the source of truth; the order is derived here every render so
+   * the rendered order is exactly the submitted order.
+   */
+  const effectiveTemplate = categoryDefinitions(
+    categories.find((category) => category.id === selectedCategoryId),
+  );
+  const inheritedTemplateKeys = new Set(effectiveTemplate.map((definition) => normalizeSpecKey(definition.key)));
+  const isInheritedSpecRow = (row: SpecRow): boolean =>
+    row.definition != null || inheritedTemplateKeys.has(normalizeSpecKey(row.key));
+  const orderedSpecRows = orderSpecRows(specRows, effectiveTemplate);
+  // Template keys are suggestions: a row without a value is an unfilled suggestion, so
+  // it must neither block saving nor travel as a key with an empty value.
+  const effectiveSpecRows = orderedSpecRows.filter((row) => row.definition?.type === 'choice' ? row.values.length > 0 : row.value.trim() !== '');
+  const specErrorKey = specRowsErrorKey(effectiveSpecRows);
+
   const appliedCategoryRef = useRef(selectedCategoryId);
   useEffect(() => {
     if (appliedCategoryRef.current === selectedCategoryId) return;
@@ -2112,13 +2099,13 @@ function ProductPanel({
               : null
           }
         >
-          <Input
+          <MoneyInput
             id="prod-price"
-            dir="ltr"
-            inputMode="decimal"
+            currency={currency}
+            value={watch('price')}
+            onChange={(raw) => setValue('price', raw, { shouldDirty: true })}
             aria-invalid={Boolean(errors.price)}
             aria-describedby={errors.price ? 'prod-price-error' : 'prod-price-hint'}
-            {...register('price')}
           />
         </Field>
 
@@ -2146,47 +2133,78 @@ function ProductPanel({
         error={errors.costPrice ? t('merchant.catalog.validationPrice') : null}
         hint={t('merchant.catalog.costPriceHint')}
       >
-        <Input
+        <MoneyInput
           id="prod-cost-price"
-          type="number"
-          inputMode="decimal"
-          min={0}
-          dir="ltr"
-          autoComplete="off"
+          currency={currency}
+          value={watch('costPrice')}
+          onChange={(raw) => setValue('costPrice', raw, { shouldDirty: true })}
           aria-invalid={Boolean(errors.costPrice)}
           aria-describedby={errors.costPrice ? 'prod-cost-price-error' : 'prod-cost-price-hint'}
-          {...register('costPrice')}
         />
       </Field>
 
-      {/* §2.9 — the repeatable spec sheet: key + value + remove per row, one add control,
-          a hard stop at 30 rows, and the client-side mirror of §2.4 under the editor.
-          Rows submit in display order; the whole array goes only once it is touched. */}
+      {/* §2.9 + F6 — the spec sheet: rows inherited from the selected category are pinned
+          (no drag, no up/down, read-only key), seller rows stay free (editable key, removable).
+          One add control, a hard stop at 30 rows, and the §2.4 client mirror underneath.
+          Rows submit in the order they are rendered; the whole array goes only once touched. */}
       <fieldset className="min-w-0 space-y-2">
         <legend className="text-label text-foreground">{t('merchant.catalog.specificationsLabel')}</legend>
-        <div ref={productReorder.containerRef} data-testid="specification-rows" className="min-w-0 space-y-2">
-          {specRows.map((row, index) => (
-            <div key={row.id} data-reorder-row className="grid min-w-0 grid-cols-[auto_minmax(0,1fr)_minmax(0,1fr)] items-end gap-2 rounded-control border border-border p-2">
-              <button type="button" aria-label={t('merchant.catalog.dragHandleLabel', { number: index + 1 })} className="min-h-11 min-w-11 touch-none" {...productReorder.getHandleProps(index)}><GripVertical aria-hidden="true" /></button>
-              <Field id={`spec-key-${row.id}`} label={t('merchant.catalog.specKeyLabel')}>
-                <Textarea id={`spec-key-${row.id}`} rows={1} className="min-h-11 field-sizing-content" maxLength={SPEC_MAX_KEY} value={row.key} onChange={(event) => changeSpecRow(row.id, { key: event.target.value })} />
-              </Field>
-              {row.definition?.type === 'choice' ? <div className="col-span-2 min-w-0"><FilterChips options={row.definition.options.map((option) => ({ value: option, label: option }))} selected={row.values} onToggle={(value) => { setSpecRows((rows) => rows.map((item) => item.id === row.id ? { ...item, values: item.values.includes(value) ? item.values.filter((selected) => selected !== value) : [...item.values, value] } : item)); setSpecTouched(true); }} ariaLabel={t('merchant.catalog.specChoiceGroupLabel', { number: index + 1 })} /><span className="sr-only">{row.values.join(SPEC_CHOICE_JOIN)}</span></div> : <Field id={`spec-value-${row.id}`} label={t('merchant.catalog.specValueLabel')}>
-                <Textarea id={`spec-value-${row.id}`} rows={1} className="min-h-11 field-sizing-content" maxLength={SPEC_MAX_VALUE} value={row.value} onChange={(event) => changeSpecRow(row.id, { value: event.target.value })} />
-              </Field>}
-              <div className="col-span-3 flex items-center justify-end gap-1">
-              <Button type="button" variant="ghost" size="icon" disabled={index === 0} aria-label={t('merchant.catalog.moveSpecificationUp', { number: index + 1 })} onClick={() => { setSpecRows((rows) => { const next = [...rows]; [next[index - 1], next[index]] = [next[index]!, next[index - 1]!]; return next; }); setSpecTouched(true); }}>
-                <ChevronDown className="size-4 rotate-180" aria-hidden="true" />
-              </Button>
-              <Button type="button" variant="ghost" size="icon" disabled={index === specRows.length - 1} aria-label={t('merchant.catalog.moveSpecificationDown', { number: index + 1 })} onClick={() => { setSpecRows((rows) => { const next = [...rows]; [next[index], next[index + 1]] = [next[index + 1]!, next[index]!]; return next; }); setSpecTouched(true); }}>
-                <ChevronDown className="size-4" aria-hidden="true" />
-              </Button>
-              <Button type="button" variant="ghost" size="icon" className="text-destructive-soft-foreground" aria-label={t('merchant.catalog.removeSpecification')} onClick={() => removeSpecRow(row.id)}>
-                <Trash2 className="size-4" aria-hidden="true" />
-              </Button>
+        <div data-testid="specification-rows" className="min-w-0 space-y-2">
+          {orderedSpecRows.map((row, index) => {
+            const inherited = isInheritedSpecRow(row);
+            const selectedCount = formatNumber(row.values.length, lang);
+            return (
+              <div
+                key={row.id}
+                data-spec-row
+                data-inherited={inherited ? 'true' : undefined}
+                className="grid min-w-0 grid-cols-[minmax(0,1fr)_minmax(0,1fr)] items-end gap-2 rounded-control border border-border p-2"
+              >
+                <Field id={`spec-key-${row.id}`} label={t('merchant.catalog.specKeyLabel')}>
+                  <Textarea
+                    id={`spec-key-${row.id}`}
+                    rows={1}
+                    className="min-h-11 field-sizing-content disabled:opacity-70"
+                    maxLength={SPEC_MAX_KEY}
+                    value={row.key}
+                    disabled={inherited}
+                    onChange={(event) => changeSpecRow(row.id, { key: event.target.value })}
+                  />
+                </Field>
+                {row.definition?.type === 'choice' ? (
+                  <div className="col-span-2 min-w-0 space-y-1">
+                    <FilterChips
+                      showCheck
+                      options={row.definition.options.map((option) => ({ value: option, label: option }))}
+                      selected={row.values}
+                      onToggle={(value) => {
+                        setSpecRows((rows) => rows.map((item) => item.id === row.id ? { ...item, values: item.values.includes(value) ? item.values.filter((selected) => selected !== value) : [...item.values, value] } : item));
+                        setSpecTouched(true);
+                      }}
+                      ariaLabel={t('merchant.catalog.specChoiceGroupLabel', { number: index + 1 })}
+                    />
+                    <p className="text-caption text-muted-foreground">{t('merchant.catalog.specChoiceHelper')}</p>
+                    {/* The chosen count stays live; `count` is pre-formatted so no plural key is looked up. */}
+                    <p aria-live="polite" className="text-caption tabular-nums text-foreground">
+                      {t('merchant.catalog.specChoiceSelectedCount', { count: selectedCount })}
+                    </p>
+                    <span className="sr-only">{row.values.join(SPEC_CHOICE_JOIN)}</span>
+                  </div>
+                ) : (
+                  <Field id={`spec-value-${row.id}`} label={t('merchant.catalog.specValueLabel')}>
+                    <Textarea id={`spec-value-${row.id}`} rows={1} className="min-h-11 field-sizing-content" maxLength={SPEC_MAX_VALUE} value={row.value} onChange={(event) => changeSpecRow(row.id, { value: event.target.value })} />
+                  </Field>
+                )}
+                {inherited ? null : (
+                  <div className="col-span-2 flex items-center justify-end gap-1">
+                    <Button type="button" variant="ghost" size="icon" className="text-destructive-soft-foreground" aria-label={t('merchant.catalog.removeSpecification')} onClick={() => removeSpecRow(row.id)}>
+                      <Trash2 className="size-4" aria-hidden="true" />
+                    </Button>
+                  </div>
+                )}
               </div>
-            </div>
-          ))}
+            );
+          })}
         </div>
         <Button type="button" variant="outline" size="sm" className="w-full" disabled={specRows.length >= SPEC_MAX_ROWS} onClick={addSpecRow}>
           <Plus className="size-4 shrink-0" aria-hidden="true" /><span>{t('merchant.catalog.addSpecification')}</span>

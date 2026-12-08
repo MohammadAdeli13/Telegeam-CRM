@@ -441,3 +441,150 @@ describe('spec sheet editor (§2.9)', () => {
     expect(within(dialog).queryByRole('status')).toBeNull();
   });
 });
+
+/**
+ * v0.3.0-b3 F6/F7 — the product spec sheet's inherited rows are pinned (category order,
+ * read-only key, no reorder controls) while the seller's own rows stay editable, and a
+ * choice row explains itself with a live selected count and a check glyph per chip.
+ * The category editor keeps its own drag handle and its choice-options guidance.
+ */
+describe('inherited specification rows (§F6) + choice guidance (§F7)', () => {
+  const template = [
+    { key: 'Color', type: 'choice', options: ['Red', 'Blue'] },
+    { key: 'Material', type: 'text', options: [] },
+  ];
+
+  function seedTemplatedCategory() {
+    mockRoutes['/api/v1/merchant/categories'] = {
+      items: [{ ...shoes, specificationTemplate: template, effectiveSpecificationTemplate: template }],
+      page: 1,
+      pageSize: 100,
+      total: 1,
+    };
+  }
+
+  async function openEditMug(user: ReturnType<typeof userEvent.setup>) {
+    const card = (await screen.findByText('Handmade mug')).closest('li') as HTMLElement;
+    await user.click(within(card).getByRole('button', { name: 'Edit product' }));
+    return screen.findByRole('dialog', { name: 'Edit product' });
+  }
+
+  it('pins inherited rows in template order with a read-only key and no reorder controls', async () => {
+    seedTemplatedCategory();
+    const user = userEvent.setup();
+    renderPage();
+    const dialog = await openEditMug(user);
+
+    const rows = [...dialog.querySelectorAll('[data-spec-row]')] as HTMLElement[];
+    expect(rows).toHaveLength(2);
+    rows.forEach((row) => expect(row).toHaveAttribute('data-inherited', 'true'));
+
+    const keys = within(dialog).getAllByLabelText('Key') as HTMLTextAreaElement[];
+    expect(keys.map((input) => input.value)).toEqual(['Color', 'Material']);
+    keys.forEach((input) => expect(input).toBeDisabled());
+
+    // No drag handle and no up/down affordance anywhere in the product editor.
+    expect(within(dialog).queryByRole('button', { name: /Reorder row|Move row/ })).toBeNull();
+    expect(dialog.querySelector('[data-reorder-row]')).toBeNull();
+
+    // …but the inherited row's value is still the merchant's to fill in.
+    const value = within(dialog).getByLabelText('Value');
+    expect(value).not.toBeDisabled();
+    await user.clear(value);
+    await user.type(value, 'Porcelain');
+    expect(value).toHaveValue('Porcelain');
+  });
+
+  it('keeps seller rows free and submits them after the inherited rows', async () => {
+    seedTemplatedCategory();
+    const user = userEvent.setup();
+    renderPage();
+    const dialog = await openEditMug(user);
+
+    await user.click(within(within(dialog).getByRole('group', { name: 'Options for row 1' })).getByRole('button', { name: 'Red' }));
+    await user.click(within(dialog).getByRole('button', { name: 'Add row' }));
+
+    const rows = [...dialog.querySelectorAll('[data-spec-row]')] as HTMLElement[];
+    expect(rows).toHaveLength(3);
+    const seller = rows[2] as HTMLElement;
+    expect(seller).not.toHaveAttribute('data-inherited');
+
+    const sellerKey = within(seller).getByRole('textbox', { name: 'Key' });
+    expect(sellerKey).not.toBeDisabled();
+    await user.type(sellerKey, 'Weight');
+    await user.type(within(seller).getByRole('textbox', { name: 'Value' }), '300g');
+
+    // Only the seller's own row can be removed — inherited rows have no remove button.
+    expect(within(dialog).getAllByRole('button', { name: 'Remove row' })).toHaveLength(1);
+
+    await user.click(within(dialog).getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(patchMock).toHaveBeenCalledTimes(1));
+    const body = (patchMock.mock.calls[0]?.[1] as unknown as { body: Record<string, unknown> }).body;
+    // Rendered order === submitted order: template first, seller rows after.
+    expect(body.specifications).toEqual([
+      { key: 'Color', value: 'Red', values: ['Red'] },
+      { key: 'Material', value: 'Ceramic' },
+      { key: 'Weight', value: '300g' },
+    ]);
+  });
+
+  it('explains a choice row: helper copy, live selected count and a check glyph on selected chips', async () => {
+    seedTemplatedCategory();
+    const user = userEvent.setup();
+    renderPage();
+    const dialog = await openEditMug(user);
+
+    const group = within(dialog).getByRole('group', { name: 'Options for row 1' });
+    expect(within(dialog).getByText(/These options come from the category/)).toBeInTheDocument();
+    expect(within(dialog).getByText('0 selected')).toBeInTheDocument();
+
+    const red = within(group).getByRole('button', { name: 'Red' });
+    const blue = within(group).getByRole('button', { name: 'Blue' });
+    expect(red).toHaveAttribute('aria-pressed', 'false');
+    // An unselected chip still reserves the slot, but the glyph is invisible.
+    expect(red.querySelector('svg')?.getAttribute('class')).toContain('invisible');
+
+    await user.click(red);
+    await user.click(blue);
+    expect(red).toHaveAttribute('aria-pressed', 'true');
+    expect(red.querySelector('svg')?.getAttribute('class')).not.toContain('invisible');
+    expect(blue.querySelector('svg')?.getAttribute('class')).not.toContain('invisible');
+    expect(within(dialog).getByText('2 selected')).toBeInTheDocument();
+
+    await user.click(red);
+    expect(red.querySelector('svg')?.getAttribute('class')).toContain('invisible');
+    expect(within(dialog).getByText('1 selected')).toBeInTheDocument();
+  });
+
+  it('keeps the category editor’s drag handle, up/down buttons and options guidance', async () => {
+    seedTemplatedCategory();
+    const user = userEvent.setup();
+    renderPage();
+    await openCategoriesTab(user);
+
+    const shoesRow = await rowCard('Shoes');
+    await user.click(within(shoesRow).getByRole('button', { name: 'Edit' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Edit category' });
+
+    expect(within(dialog).getByRole('button', { name: 'Reorder row 1' })).toBeInTheDocument();
+    expect(within(dialog).getByRole('button', { name: 'Move template row 2 up' })).toBeInTheDocument();
+    expect(within(dialog).getByRole('button', { name: 'Move template row 1 down' })).toBeInTheDocument();
+
+    // The choice row explains the separator; switching the draft to «choice» repeats it there.
+    expect(within(dialog).getAllByText(/Separate options with a comma/)).toHaveLength(1);
+    await user.selectOptions(within(dialog).getAllByLabelText('Type')[1] as HTMLElement, 'choice');
+    expect(within(dialog).getAllByText(/Separate options with a comma/)).toHaveLength(2);
+
+    // Zero-Feature-Loss (review M5): the category order controls still reorder for real.
+    const templateKeys = () =>
+      (within(dialog).getAllByLabelText(/^Template key/) as HTMLInputElement[]).map((input) => input.value);
+    const before = templateKeys();
+    expect(before.length).toBeGreaterThan(1);
+    await user.click(within(dialog).getByRole('button', { name: 'Move template row 2 up' }));
+    const afterUp = templateKeys();
+    expect(afterUp[0]).toBe(before[1]);
+    expect(afterUp[1]).toBe(before[0]);
+    await user.click(within(dialog).getByRole('button', { name: 'Move template row 1 down' }));
+    expect(templateKeys()).toEqual(before);
+  });
+});

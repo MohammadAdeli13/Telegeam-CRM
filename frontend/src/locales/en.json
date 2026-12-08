@@ -159,6 +159,7 @@
   "merchant": {
     "refinements": {
       "qrDownloaded": "QR image download started.",
+      "qrDownloadCancelled": "Download cancelled.",
       "qrShopLabel": "Shop QR code",
       "qrProductLabel": "Product QR code",
       "downloadImageLabel": "Download image",
@@ -289,6 +290,7 @@
       "shareAction": "Share",
       "moreActions": "More",
       "manageImagesAction": "Manage images",
+      "manageImagesShort": "Images",
       "compareAtPrice": "Original price (optional)",
       "compareAtPriceHint": "Optional original amount.",
       "salePriceLabel": "Sale price",
@@ -342,7 +344,10 @@
       "preparedProductPost": "Prepared product post",
       "moveTemplateRowUp": "Move template row {{number}} up",
       "moveTemplateRowDown": "Move template row {{number}} down",
-      "templateInheritedHint": "Inherited keys (read-only): {{keys}}"
+      "templateInheritedHint": "Inherited keys (read-only): {{keys}}",
+      "specOptionsHelper": "Separate options with a comma; this order is the order shown in the storefront. Example: Red, Blue, Green",
+      "specChoiceHelper": "These options come from the category; select or clear any number of them.",
+      "specChoiceSelectedCount": "{{count}} selected"
     },
     "customers": {
       "title": "Customers & Tags",
@@ -590,7 +595,7 @@
       "qrProduct": "Product QR code",
       "downloadQr": "Download QR code",
       "qrFailed": "Could not create the QR code.",
-      "channelPost": "Prepared channel post",
+      "channelPost": "Product post preview",
       "copied": "Copied",
       "sendToTelegram": "Send to Telegram",
       "postUnavailable": "Direct sharing is unavailable right now. Copy the text and paste it into your channel."
@@ -788,6 +793,7 @@
     "save": "Save",
     "saving": "Saving...",
     "cancel": "Cancel",
+    "back": "Back",
     "discard": "Discard",
     "close": "Close",
     "create": "Create",

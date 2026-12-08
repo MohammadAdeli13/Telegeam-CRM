@@ -1,0 +1,3 @@
+import { createIcon } from './create-icon';
+
+export const Copy = createIcon(["M3 9C3 7.89543 3.89543 7 5 7H15C16.10457 7 17 7.89543 17 9V19C17 20.10457 16.10457 21 15 21H5C3.89543 21 3 20.10457 3 19ZM7 3H19C20.10457 3 21 3.89543 21 5V17"]);

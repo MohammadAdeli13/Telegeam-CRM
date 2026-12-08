@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { ReactElement } from 'react';
 import { MemoryRouter } from 'react-router';
@@ -155,19 +155,23 @@ describe('merchant product native share/copy links (ADR-0003 §3.2)', () => {
     expect(await screen.findByRole('button', { name: 'Copied' })).toBeInTheDocument();
   });
 
-  it('shares the native product link through the Telegram share sheet', async () => {
-    const openTelegramLink = vi.fn();
+  it('keeps the row’s image action and offers no Telegram share action (F4)', async () => {
     window.Telegram = {
-      WebApp: { initData: 'query_id=AAH&hash=deadbeef', openTelegramLink },
+      WebApp: { initData: 'query_id=AAH&hash=deadbeef', openTelegramLink: vi.fn() },
     };
     const user = userEvent.setup();
     renderRoute(<MerchantProductsPage />);
 
-    await user.click(await screen.findByRole('button', { name: 'Share product' }));
+    const card = (await screen.findByText(PRODUCT_NAME)).closest('li') as HTMLElement;
+    // F4 — «مدیریت تصاویر» replaced the share button on the row.
+    expect(within(card).getByRole('button', { name: 'Manage images' })).toBeInTheDocument();
+    expect(within(card).queryByRole('button', { name: 'Share product' })).toBeNull();
 
-    expect(openTelegramLink).toHaveBeenCalledWith(
-      `https://t.me/share/url?url=${encodeURIComponent(expectedProductUrl)}&text=${encodeURIComponent(PRODUCT_NAME)}`,
-    );
+    await user.click(within(card).getByRole('button', { name: `More: ${PRODUCT_NAME}` }));
+    const sheet = await screen.findByRole('dialog');
+    // The ⋯ sheet keeps copy-link and adds no native share.
+    expect(within(sheet).getByRole('button', { name: 'Copy product link' })).toBeInTheDocument();
+    expect(within(sheet).queryByRole('button', { name: /share/i })).toBeNull();
   });
 
   it('never offers the Telegram share action outside Telegram', async () => {

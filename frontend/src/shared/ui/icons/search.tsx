@@ -1,0 +1,3 @@
+import { createIcon } from './create-icon';
+
+export const Search = createIcon(["M3 10C3 13.86599 6.13401 17 10 17C13.86599 17 17 13.86599 17 10C17 6.13401 13.86599 3 10 3C6.13401 3 3 6.13401 3 10ZM15 15L21 21"]);

@@ -354,15 +354,20 @@ describe('MerchantProductsPage — Wave 9 compare-at price form', () => {
     });
   });
 
-  it('rejects a negative sale price without an original-price input or a request', async () => {
+  it('never carries a negative sign and blocks an empty sale price without a request', async () => {
     const { user, dialog } = await openCreateForm();
 
     await user.type(within(dialog).getByLabelText('Name (Persian)'), 'Sale mug');
-    await user.type(within(dialog).getByLabelText('Sale price'), '-1');
+    const sale = within(dialog).getByLabelText('Sale price');
+    // F8 — the money field is unsigned: the sign is dropped and never reaches the form.
+    await user.type(sale, '-1');
+    expect(sale).toHaveValue('1');
     expect(within(dialog).queryByLabelText('Original price (optional)')).toBeNull();
+
+    await user.clear(sale);
     await user.click(within(dialog).getByRole('button', { name: 'Save' }));
 
-    await waitFor(() => expect(within(dialog).getByLabelText('Sale price')).toHaveAttribute('aria-invalid', 'true'));
+    await waitFor(() => expect(sale).toHaveAttribute('aria-invalid', 'true'));
     expect(harness.requests.some((request) => request.method === 'POST')).toBe(false);
   });
 
@@ -399,7 +404,8 @@ describe('MerchantProductsPage — Wave 9 compare-at price form', () => {
     const dialog = await screen.findByRole('dialog', { name: 'Edit product' });
 
     expect(within(dialog).queryByLabelText('Original price (optional)')).toBeNull();
-    expect(within(dialog).getByLabelText('Sale price')).toHaveValue('250000');
+    // F8 — the money field shows the grouped value and still emits the raw number.
+    expect(within(dialog).getByLabelText('Sale price')).toHaveValue('250,000');
     await user.clear(within(dialog).getByLabelText('Sale price'));
     await user.type(within(dialog).getByLabelText('Sale price'), '300000');
     await user.click(within(dialog).getByRole('button', { name: 'Save' }));

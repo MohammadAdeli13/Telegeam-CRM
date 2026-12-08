@@ -10,7 +10,7 @@ import {
   Plus,
   Share2,
   ShoppingCart,
-} from 'lucide-react';
+} from '@/shared/ui/icons';
 import { useEffect, useRef, useState, type KeyboardEvent, type MouseEvent, type PointerEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, useOutletContext, useParams } from 'react-router';

@@ -720,3 +720,29 @@ wave.
 | 1d | Frontend lane F2 (W3/W4/W5 UI) | `frontend` | customer stats block, «تخفیف گروهی» page, QR modal + prepared/ copy channel post | targeted vitest + typecheck green |
 | 2 | Authoritative gate + QA | `default` + `qasec` | full `verify-local.sh frontend`, backend gate on PostgreSQL, 4-mode audit on changed routes, full-stack e2e, diff review | every command observed green; zero BLOCKING/MEDIUM findings |
 | 3 | Delivery (no merge, no deploy) | `devops` | STATUS entry, commit, push, PR to `main` | PR open, CI jobs green, production untouched |
+
+---
+
+# v0.3.0-b3 — coolicons icon subsystem + eight UI/UX fixes — appended 2026-12-08
+
+- **Design input:** `docs/requests/v0.3.0-b3-ux-and-icons.md` (owner brief, scope-locked §1 + F1–F8),
+  `docs/decisions/ADR-0010-icon-subsystem-and-b3-budget.md`, `docs/ui-reference/icon-migration.md`.
+- **Branch:** `feat/v0.3.0-b3-ux-and-icons`, cut from `main` @ `49696f8` (PR #43 merge). No merge, no
+  deploy, no commit to `main`.
+- **Frontend-only wave:** no backend, no contract regeneration, no migration.
+
+## v0.3.0-b3 phase index
+
+| # | Phase | Owner | Primary output | Gate |
+|---|---|---|---|---|
+| B3-0 | Intake + scope freeze | `default` | request doc, branch off `main`, mapping pre-verified against the coolicons v5.5.0 manifest | branch clean; every mapped name exists; 66 lucide identifiers enumerated |
+| B3-1 | Icon subsystem (phase 3a) | `frontend` | `src/shared/ui/icons/*` (65 vendored line/regular glyphs + factory + barrel + README), all 38 import statements migrated, `lucide-react` removed, `icon-migration.md`, DESIGN_SPEC inventory note | typecheck/lint/tokens/test/build/bundle green; entry and total JS not above their ceilings; zero `lucide` references |
+| B3-2 | Eight fixes (phase 3b) | `frontend` | F1 back button, F2 truthful QR download outcome, F3 single-source post preview, F4 manage-images row action, F5 settings dead space, F6 locked inherited spec rows + seller extras, F7 choice UX + Persian guidance, F8 comma grouping + `MoneyInput` | same chained gate green; per-item tests; no budget raise without ADR; category-editor DnD untouched |
+| B3-3 | Verification & security review | `qasec` | findings on the whole diff, spec compliance F1–F8, icon rules §1, full-stack E2E | every gate command observed green; zero BLOCKING/MEDIUM; E2E passes or is reported unverified with its exact blocker |
+| B3-4 | Delivery (no merge, no deploy) | `devops` | `STATUS.md` entry, scoped commit, push, PR to `main` | PR open, CI green, `main`/production untouched |
+
+## v0.3.0-b3 status ledger (append one row per phase, do not rewrite)
+
+| Phase | Owner | Gate result | total JS / entry / CSS gzip | Date (UTC) | Note |
+|---|---|---|---|---|---|
+| B3-1 icons | `frontend` | typecheck, lint, tokens, 95 files / 1,441 tests, build + budget: PASS; zero lucide refs | 325,894 / 125,367 / 9,052 (ceiling 329,000 / 128,000 / 9,728) | 2026-12-08 | 65 glyphs, no mapping deviations; manual chunk entry re-pointed at the local barrel; two Lucide-class test assertions replaced with path-based checks |

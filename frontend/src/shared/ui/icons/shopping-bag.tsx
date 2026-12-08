@@ -1,0 +1,3 @@
+import { createIcon } from './create-icon';
+
+export const ShoppingBag = createIcon(["M5 8C5 6.89543 5.89543 6 7 6H17C18.10457 6 19 6.89543 19 8V19C19 20.10457 18.10457 21 17 21H7C5.89543 21 5 20.10457 5 19ZM9 6C9 4.34315 10.34315 3 12 3C13.65685 3 15 4.34315 15 6"]);
