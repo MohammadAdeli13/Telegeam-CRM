@@ -208,11 +208,11 @@ public sealed class StorefrontService
             query = query.Where(p => p.Price <= maxPrice.Value);
         }
 
-        // A product is on sale only when it has a compare-at price strictly above its price; the
-        // explicit null guard keeps the predicate honest under nullable comparison semantics.
+        // The captured bulk-discount base takes precedence over the legacy compare-at value. Apply
+        // this expression in SQL so sale filtering, ordering, and pagination see the same price.
         if (onSaleOnly == true)
         {
-            query = query.Where(p => p.CompareAtPrice != null && p.CompareAtPrice > p.Price);
+            query = query.Where(p => (p.DiscountBasePrice ?? p.CompareAtPrice) > p.Price);
         }
 
         if (!string.IsNullOrWhiteSpace(q))
@@ -232,11 +232,10 @@ public sealed class StorefrontService
             "price_asc" => query.OrderBy(p => p.Price).ThenBy(p => p.Name),
             "price_desc" => query.OrderByDescending(p => p.Price).ThenBy(p => p.Name),
 
-            // Depth of the discount: (CompareAtPrice - Price) DESC. The leading CASE sorts rows
-            // without a compare-at price into a trailing bucket regardless of provider defaults.
+            // Sort by the same effective strike price used by the filter and response projection.
             "discount_desc" => query
-                .OrderBy(p => p.CompareAtPrice == null ? 1 : 0)
-                .ThenByDescending(p => (p.CompareAtPrice ?? 0m) - p.Price)
+                .OrderBy(p => (p.DiscountBasePrice ?? p.CompareAtPrice) == null ? 1 : 0)
+                .ThenByDescending(p => ((p.DiscountBasePrice ?? p.CompareAtPrice) ?? 0m) - p.Price)
                 .ThenBy(p => p.Name),
 
             _ => throw new DomainException(
@@ -280,7 +279,7 @@ public sealed class StorefrontService
                     p.Name,
                     p.NameEn,
                     p.Price,
-                    p.CompareAtPrice,
+                    EffectiveCompareAtPrice(p),
                     p.Stock,
                     primary is null ? defaultImageUrl : _storage.GetPublicUrl(primary.StoragePath),
                     ProductShortId.Encode(p.Id));
@@ -343,13 +342,19 @@ public sealed class StorefrontService
             product.NameEn,
             product.Description,
             product.Price,
-            product.CompareAtPrice,
+            EffectiveCompareAtPrice(product),
             product.Stock,
             images,
             ProductShortId.Encode(product.Id),
             _miniAppLinks.BuildProductLink(slug, product.Id),
             BuildCategoryPath(product.Category),
             ProductSpecifications.Deserialize(product.SpecificationsJson));
+    }
+
+    private static decimal? EffectiveCompareAtPrice(Product product)
+    {
+        var compareAtPrice = product.DiscountBasePrice ?? product.CompareAtPrice;
+        return compareAtPrice > product.Price ? compareAtPrice : null;
     }
 
     /// <summary>

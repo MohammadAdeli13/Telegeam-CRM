@@ -343,7 +343,7 @@ jobs:
 
       - name: Run full-stack Playwright E2E suite
         run: |
-          cp frontend/e2e/full-stack.mjs /tmp/pw/full-stack.mjs && node /tmp/pw/full-stack.mjs
+          cp frontend/e2e/*.mjs /tmp/pw/ && node /tmp/pw/full-stack.mjs
 
       - name: Dump compose logs on failure
         if: failure()

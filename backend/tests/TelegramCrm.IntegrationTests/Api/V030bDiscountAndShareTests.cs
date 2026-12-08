@@ -42,6 +42,91 @@ public sealed class V030bDiscountAndShareTests : IClassFixture<CrmApiFactory>
     // -----------------------------------------------------------------------
 
     [PostgresFact]
+    public async Task PercentDiscount_IsVisibleInStorefrontFiltersSortAndDetail_AndClearRemovesStrike()
+    {
+        var merchant = await MerchantTestClient.CreateAsync(_factory, 96329);
+        var category = await CreateCategoryAsync(merchant.Client, "Storefront discount");
+        var product = await CreateProductAsync(merchant.Client, category.Id, "Effective strike", 1_000m);
+
+        var applied = await ApplyAsync(merchant.Client, new { productIds = new[] { product.Id }, mode = "percent", value = 10m });
+        Assert.Equal(900m, Assert.Single(applied.Items).NewPrice);
+
+        using var storefront = _factory.CreateClient();
+        var listPath = $"/api/v1/storefront/{merchant.Slug}/products";
+        using (var sale = await storefront.GetAsync(new Uri($"{listPath}?onSaleOnly=true&pageSize=50", UriKind.Relative)))
+        {
+            sale.EnsureSuccessStatusCode();
+            using var json = JsonDocument.Parse(await sale.Content.ReadAsStringAsync());
+            var item = Assert.Single(json.RootElement.GetProperty("items").EnumerateArray());
+            Assert.Equal(1_000m, item.GetProperty("compareAtPrice").GetDecimal());
+        }
+
+        using (var sorted = await storefront.GetAsync(new Uri($"{listPath}?sortBy=discount_desc&pageSize=50", UriKind.Relative)))
+        {
+            sorted.EnsureSuccessStatusCode();
+            using var json = JsonDocument.Parse(await sorted.Content.ReadAsStringAsync());
+            Assert.Equal(product.Id, json.RootElement.GetProperty("items")[0].GetProperty("id").GetGuid());
+            Assert.Equal(1_000m, json.RootElement.GetProperty("items")[0].GetProperty("compareAtPrice").GetDecimal());
+        }
+
+        using (var detail = await storefront.GetAsync(new Uri($"{listPath}/{product.Id}", UriKind.Relative)))
+        {
+            detail.EnsureSuccessStatusCode();
+            using var json = JsonDocument.Parse(await detail.Content.ReadAsStringAsync());
+            Assert.Equal(1_000m, json.RootElement.GetProperty("compareAtPrice").GetDecimal());
+        }
+
+        await ApplyAsync(merchant.Client, new { productIds = new[] { product.Id }, mode = "clear" });
+        using (var cleared = await storefront.GetAsync(new Uri($"{listPath}?onSaleOnly=true&pageSize=50", UriKind.Relative)))
+        {
+            cleared.EnsureSuccessStatusCode();
+            using var json = JsonDocument.Parse(await cleared.Content.ReadAsStringAsync());
+            Assert.Empty(json.RootElement.GetProperty("items").EnumerateArray());
+        }
+        using (var detail = await storefront.GetAsync(new Uri($"{listPath}/{product.Id}", UriKind.Relative)))
+        {
+            detail.EnsureSuccessStatusCode();
+            using var json = JsonDocument.Parse(await detail.Content.ReadAsStringAsync());
+            Assert.Equal(1_000m, json.RootElement.GetProperty("price").GetDecimal());
+            Assert.False(json.RootElement.TryGetProperty("compareAtPrice", out var compareAt) &&
+                compareAt.ValueKind != JsonValueKind.Null);
+        }
+    }
+
+    [PostgresFact]
+    public async Task Merchant_OnSaleOnly_IncludesBulkDiscountsAndLegacyCompareAt_AndClearRemovesOnlyBulkDiscount()
+    {
+        var merchant = await MerchantTestClient.CreateAsync(_factory, 96330);
+        var category = await CreateCategoryAsync(merchant.Client, "Merchant discount filter");
+        var bulkDiscounted = await CreateProductAsync(merchant.Client, category.Id, "Bulk discounted", 1_000m);
+        var legacyCompareAt = await CreateProductWithCompareAtAsync(
+            merchant.Client, category.Id, "Legacy compare-at", 500m, 600m);
+
+        await ApplyAsync(
+            merchant.Client,
+            new { productIds = new[] { bulkDiscounted.Id }, mode = "percent", value = 10m });
+
+        var discounted = await GetMerchantSaleProductsAsync(merchant.Client);
+        var discountedBulkProduct = Assert.Single(discounted, product => product.Id == bulkDiscounted.Id);
+        Assert.Equal(900m, discountedBulkProduct.Price);
+        Assert.Null(discountedBulkProduct.CompareAtPrice);
+        Assert.Equal(1_000m, discountedBulkProduct.DiscountBasePrice);
+        Assert.Contains(discounted, product => product.Id == legacyCompareAt.Id);
+
+        await ApplyAsync(
+            merchant.Client,
+            new { productIds = new[] { bulkDiscounted.Id }, mode = "clear" });
+
+        var afterClear = await GetMerchantSaleProductsAsync(merchant.Client);
+        Assert.DoesNotContain(afterClear, product => product.Id == bulkDiscounted.Id);
+        var remainingLegacyProduct = Assert.Single(afterClear);
+        Assert.Equal(legacyCompareAt.Id, remainingLegacyProduct.Id);
+        Assert.Equal(500m, remainingLegacyProduct.Price);
+        Assert.Equal(600m, remainingLegacyProduct.CompareAtPrice);
+        Assert.Null(remainingLegacyProduct.DiscountBasePrice);
+    }
+
+    [PostgresFact]
     public async Task PercentApply_IsIdempotent_RecomputesFromTheCapturedBase_AndClearRestoresIt()
     {
         var merchant = await MerchantTestClient.CreateAsync(_factory, 96301);
@@ -244,7 +329,7 @@ public sealed class V030bDiscountAndShareTests : IClassFixture<CrmApiFactory>
             (new { productIds = Enumerable.Range(0, 501).Select(_ => Guid.NewGuid()).ToArray(), mode = "percent", value = 10m }, "discount_target_required"),
             (new { productIds = new[] { product.Id }, mode = "half", value = 10m }, "discount_mode_invalid"),
             (new { productIds = new[] { product.Id }, mode = "percent", value = 0m }, "discount_value_invalid"),
-            (new { productIds = new[] { product.Id }, mode = "percent", value = 91m }, "discount_value_invalid"),
+            (new { productIds = new[] { product.Id }, mode = "percent", value = 101m }, "discount_value_invalid"),
             (new { productIds = new[] { product.Id }, mode = "percent" }, "discount_value_invalid"),
             (new { productIds = new[] { product.Id }, mode = "fixed", value = 0m }, "discount_value_invalid"),
             (new { productIds = new[] { product.Id }, mode = "fixed", value = 1_000_000_001m }, "discount_value_invalid"),
@@ -651,6 +736,29 @@ public sealed class V030bDiscountAndShareTests : IClassFixture<CrmApiFactory>
         return (await response.Content.ReadFromJsonAsync<ProductDto>(_json))!;
     }
 
+    private static async Task<ProductDto> CreateProductWithCompareAtAsync(
+        HttpClient client,
+        Guid categoryId,
+        string name,
+        decimal price,
+        decimal compareAtPrice)
+    {
+        var response = await client.PostAsJsonAsync(
+            new Uri("/api/v1/merchant/products", UriKind.Relative),
+            new { categoryId, name, price, compareAtPrice, stock = 5 });
+
+        response.EnsureSuccessStatusCode();
+        return (await response.Content.ReadFromJsonAsync<ProductDto>(_json))!;
+    }
+
+    private static async Task<List<ProductDto>> GetMerchantSaleProductsAsync(HttpClient client)
+    {
+        var page = await client.GetFromJsonAsync<PagedProductsDto>(
+            new Uri("/api/v1/merchant/products?onSaleOnly=true&pageSize=50", UriKind.Relative),
+            _json);
+        return page!.Items;
+    }
+
     private static async Task<ProductDto> GetProductAsync(HttpClient client, Guid id) =>
         (await client.GetFromJsonAsync<ProductDto>(
             new Uri($"/api/v1/merchant/products/{id}", UriKind.Relative),
@@ -671,6 +779,8 @@ public sealed class V030bDiscountAndShareTests : IClassFixture<CrmApiFactory>
     }
 
     private sealed record CategoryDto(Guid Id, string Name);
+
+    private sealed record PagedProductsDto(List<ProductDto> Items, int Total, int Page, int PageSize);
 
     private sealed record ProductDto(
         Guid Id,

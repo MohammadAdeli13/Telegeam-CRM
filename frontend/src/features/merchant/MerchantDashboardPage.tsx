@@ -417,10 +417,10 @@ export function MerchantDashboardPage() {
                     aria-hidden="true"
                   />
                 </div>
-                <div className="min-w-0">
-                  <p className="text-start text-caption text-muted-foreground">{label}</p>
+                <div className="flex min-w-0 items-center justify-between gap-2">
+                  <p className="min-w-0 truncate text-start text-caption text-muted-foreground">{label}</p>
                   {/* Tier-1 (DESIGN_SPEC §1): the KPI figure is the one blue moment. */}
-                  <p className="text-page-title tabular-nums text-primary-text">{value}</p>
+                  <p className="shrink-0 text-page-title tabular-nums text-primary-text">{value}</p>
                 </div>
               </Card>
             </Link>

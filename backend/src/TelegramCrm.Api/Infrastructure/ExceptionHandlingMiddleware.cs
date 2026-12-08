@@ -152,6 +152,10 @@ public sealed partial class ExceptionHandlingMiddleware
         // collapse into one code — the client's only correct reaction is the silent legacy fallback.
         // ADR-0008 §5: qr_unavailable is the same class of failure for the server-rendered QR (the Mini App link
         // cannot be built), and it is equally not the browser's fault.
+        "channel_invalid" or "channel_not_configured" => StatusCodes.Status400BadRequest,
+        "channel_permission_denied" => StatusCodes.Status403Forbidden,
+        "channel_send_failed" or "channel_partial_send_failed" => StatusCodes.Status502BadGateway,
+
         "share_unavailable" or "qr_unavailable" => StatusCodes.Status503ServiceUnavailable,
 
         _ => StatusCodes.Status422UnprocessableEntity,

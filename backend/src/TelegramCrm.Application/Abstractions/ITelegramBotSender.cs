@@ -8,6 +8,14 @@ public interface ITelegramBotSender
 {
     Task SendMessageAsync(long chatId, string text, CancellationToken cancellationToken = default);
 
+    Task<ChannelSendResult> SendChannelPostAsync(
+        string chat,
+        string captionHtml,
+        string fullText,
+        bool includeFullTextFollowUp,
+        IReadOnlyList<ChannelPhoto> photos,
+        CancellationToken cancellationToken = default);
+
     Task SendWebAppButtonAsync(
         long chatId,
         string text,

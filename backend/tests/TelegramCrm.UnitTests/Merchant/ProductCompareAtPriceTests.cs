@@ -32,7 +32,7 @@ public sealed class ProductCompareAtPriceTests
         var service = CreateService(db, tenantContext);
 
         var exception = await Assert.ThrowsAsync<DomainException>(() => service.CreateAsync(
-            new CreateProductRequest(categoryId, "Phone", null, null, 100.00m, compareAtPrice, 5, null)));
+            new CreateProductRequest(categoryId, "Phone", null, null, 100.00m, 5, null) { CompareAtPrice = compareAtPrice }));
 
         Assert.Equal("invalid_compare_at_price", exception.Code);
         Assert.Empty(db.Products);
@@ -47,7 +47,7 @@ public sealed class ProductCompareAtPriceTests
         var service = CreateService(db, tenantContext);
 
         var created = await service.CreateAsync(
-            new CreateProductRequest(categoryId, "Phone", null, null, 100.00m, 149.00m, 5, null));
+            new CreateProductRequest(categoryId, "Phone", null, null, 100.00m, 5, null) { CompareAtPrice = 149.00m });
 
         Assert.Equal(149.00m, created.CompareAtPrice);
         Assert.Equal(149.00m, (await LoadStoredAsync(db, created.Id)).CompareAtPrice);
@@ -61,8 +61,10 @@ public sealed class ProductCompareAtPriceTests
         var categoryId = await SeedCategoryAsync(db);
         var service = CreateService(db, tenantContext);
 
-        var created = await service.CreateAsync(
-            new CreateProductRequest(categoryId, "Phone", null, null, 100.00m, null, 5, null));
+        var create = new CreateProductRequest(categoryId, "Phone", null, null, 100.00m, 5, null);
+        Assert.Null(create.CompareAtPrice);
+
+        var created = await service.CreateAsync(create);
 
         Assert.Null(created.CompareAtPrice);
         Assert.Null((await LoadStoredAsync(db, created.Id)).CompareAtPrice);
@@ -78,7 +80,7 @@ public sealed class ProductCompareAtPriceTests
         var categoryId = await SeedCategoryAsync(db);
         var service = CreateService(db, tenantContext);
         var created = await service.CreateAsync(
-            new CreateProductRequest(categoryId, "Phone", null, null, 100.00m, 120.00m, 5, null));
+            new CreateProductRequest(categoryId, "Phone", null, null, 100.00m, 5, null) { CompareAtPrice = 120.00m });
 
         // Price-only PATCH validates against the stored original (120).
         var exception = await Assert.ThrowsAsync<DomainException>(
@@ -99,7 +101,7 @@ public sealed class ProductCompareAtPriceTests
         var categoryId = await SeedCategoryAsync(db);
         var service = CreateService(db, tenantContext);
         var created = await service.CreateAsync(
-            new CreateProductRequest(categoryId, "Phone", null, null, 100.00m, 120.00m, 5, null));
+            new CreateProductRequest(categoryId, "Phone", null, null, 100.00m, 5, null) { CompareAtPrice = 120.00m });
 
         var exception = await Assert.ThrowsAsync<DomainException>(
             () => service.UpdateAsync(created.Id, Patch(compareAtPrice: 100.00m)));
@@ -120,7 +122,7 @@ public sealed class ProductCompareAtPriceTests
         var categoryId = await SeedCategoryAsync(db);
         var service = CreateService(db, tenantContext);
         var created = await service.CreateAsync(
-            new CreateProductRequest(categoryId, "Phone", null, null, 100.00m, 120.00m, 5, null));
+            new CreateProductRequest(categoryId, "Phone", null, null, 100.00m, 5, null) { CompareAtPrice = 120.00m });
 
         var patched = await service.UpdateAsync(created.Id, Patch(name: "Phone 2"));
 
@@ -136,7 +138,7 @@ public sealed class ProductCompareAtPriceTests
         var categoryId = await SeedCategoryAsync(db);
         var service = CreateService(db, tenantContext);
         var created = await service.CreateAsync(
-            new CreateProductRequest(categoryId, "Phone", null, null, 100.00m, 120.00m, 5, null));
+            new CreateProductRequest(categoryId, "Phone", null, null, 100.00m, 5, null) { CompareAtPrice = 120.00m });
 
         // Raising the price above the stored compare-at price would fail without the clear flag.
         var refused = await Assert.ThrowsAsync<DomainException>(
@@ -224,6 +226,9 @@ public sealed class ProductCompareAtPriceTests
 
         public Task DeleteAsync(Guid tenantId, string storagePath, CancellationToken cancellationToken = default) =>
             Task.CompletedTask;
+
+        public Task<Stream?> OpenReadAsync(Guid tenantId, string storagePath, CancellationToken cancellationToken = default) =>
+            Task.FromResult<Stream?>(null);
 
         public string GetPublicUrl(string storagePath) => $"/files/{storagePath}";
     }

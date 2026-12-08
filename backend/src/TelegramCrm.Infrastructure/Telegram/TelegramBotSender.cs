@@ -1,9 +1,13 @@
+using System.Globalization;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Options;
 using Telegram.Bot;
+using Telegram.Bot.Exceptions;
 using Telegram.Bot.Types;
+using Telegram.Bot.Types.Enums;
 using Telegram.Bot.Types.ReplyMarkups;
 using TelegramCrm.Application.Abstractions;
+using TelegramCrm.Domain.Exceptions;
 
 namespace TelegramCrm.Infrastructure.Telegram;
 
@@ -15,7 +19,7 @@ public sealed class TelegramBotSender : ITelegramBotSender
 {
     private readonly Lazy<TelegramBotClient> _client;
 
-    public TelegramBotSender(IOptions<TelegramBotOptions> options, IConfiguration configuration)
+    public TelegramBotSender(IOptions<TelegramBotOptions> options, IConfiguration configuration, HttpClient? httpClient = null)
     {
         var token = configuration["TELEGRAM_BOT_TOKEN"];
         if (string.IsNullOrWhiteSpace(token))
@@ -30,7 +34,7 @@ public sealed class TelegramBotSender : ITelegramBotSender
                 throw new InvalidOperationException("TELEGRAM_BOT_TOKEN is not configured.");
             }
 
-            return new TelegramBotClient(token);
+            return new TelegramBotClient(token, httpClient);
         });
     }
 
@@ -40,6 +44,137 @@ public sealed class TelegramBotSender : ITelegramBotSender
             .SendMessage(chatId: chatId, text: text, cancellationToken: cancellationToken)
             .ConfigureAwait(false);
     }
+
+    public async Task<ChannelSendResult> SendChannelPostAsync(
+        string chat, string captionHtml, string fullText, bool includeFullTextFollowUp, IReadOnlyList<ChannelPhoto> photos, CancellationToken cancellationToken = default)
+    {
+        var canonicalChat = TelegramCrm.Application.Merchant.TelegramChannelSetting.Normalize(chat)
+            ?? throw new DomainException("channel_invalid", "The Telegram channel identifier is invalid.");
+        ChatId chatId = canonicalChat[0] == '@' ? new ChatId(canonicalChat)
+            : new ChatId(long.Parse(canonicalChat, CultureInfo.InvariantCulture));
+        var selected = photos.Take(10).ToArray();
+        Message first;
+        try
+        {
+            if (selected.Length >= 2)
+            {
+                var media = selected.Select((photo, index) => new InputMediaPhoto(new InputFileStream(photo.Content, photo.FileName))
+                {
+                    Caption = index == 0 ? captionHtml : null,
+                    ParseMode = ParseMode.Html,
+                }).ToArray();
+                var messages = await _client.Value.SendMediaGroup(chatId, media, cancellationToken: cancellationToken)
+                    .ConfigureAwait(false);
+                first = messages[0];
+            }
+            else if (selected.Length == 1)
+            {
+                first = await _client.Value.SendPhoto(chatId, new InputFileStream(selected[0].Content, selected[0].FileName),
+                    caption: captionHtml, parseMode: ParseMode.Html, cancellationToken: cancellationToken).ConfigureAwait(false);
+            }
+            else
+            {
+                var chunks = SplitText(fullText, 4096);
+                first = await _client.Value.SendMessage(chatId, chunks[0], cancellationToken: cancellationToken)
+                    .ConfigureAwait(false);
+            }
+        }
+        catch (ApiRequestException exception)
+        {
+            throw MapApiFailure(exception);
+        }
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+        {
+            throw SendFailed();
+        }
+        catch (RequestException)
+        {
+            throw SendFailed();
+        }
+        catch (HttpRequestException)
+        {
+            throw SendFailed();
+        }
+        catch (InvalidOperationException)
+        {
+            throw SendFailed();
+        }
+
+        if (selected.Length == 0)
+        {
+            await SendTextRemainderAsync(chatId, SplitText(fullText, 4096), startIndex: 1, cancellationToken)
+                .ConfigureAwait(false);
+        }
+        else if (includeFullTextFollowUp)
+        {
+            // The photo/album is committed. Follow-up failures are explicitly partial and must not be retried
+            // as a whole post, which would duplicate the media post.
+            await SendTextRemainderAsync(chatId, SplitText(fullText, 4096), startIndex: 0, cancellationToken)
+                .ConfigureAwait(false);
+        }
+
+        return new ChannelSendResult(first.Id, first.Chat.Title, selected.Length);
+    }
+
+    private async Task SendTextRemainderAsync(ChatId chatId, List<string> chunks, int startIndex, CancellationToken cancellationToken)
+    {
+        try
+        {
+            for (var index = startIndex; index < chunks.Count; index++)
+            {
+                await _client.Value.SendMessage(chatId, chunks[index], cancellationToken: cancellationToken)
+                    .ConfigureAwait(false);
+            }
+        }
+        catch (Exception exception) when (exception is RequestException or HttpRequestException or InvalidOperationException ||
+                                           exception is OperationCanceledException && !cancellationToken.IsCancellationRequested)
+        {
+            throw new DomainException("channel_partial_send_failed",
+                "The channel post was published, but some full-content messages could not be sent. Do not retry the post.");
+        }
+    }
+
+    private static DomainException MapApiFailure(ApiRequestException exception)
+    {
+        // Never propagate or log the upstream exception: its request URL contains the bot token.
+        if (exception.ErrorCode == 403 || exception.Message.Contains("not enough rights", StringComparison.OrdinalIgnoreCase) ||
+            exception.Message.Contains("chat not found", StringComparison.OrdinalIgnoreCase))
+        {
+            return new DomainException("channel_permission_denied", "The bot cannot publish to this channel. Check its administrator permissions.");
+        }
+        if (exception.ErrorCode == 400 && (exception.Message.Contains("chat", StringComparison.OrdinalIgnoreCase) ||
+            exception.Message.Contains("username", StringComparison.OrdinalIgnoreCase)))
+        {
+            return new DomainException("channel_invalid", "The Telegram channel identifier is invalid.");
+        }
+        return SendFailed();
+    }
+
+    private static List<string> SplitText(string text, int maxScalars)
+    {
+        var chunks = new List<string>();
+        var chunk = new System.Text.StringBuilder();
+        var count = 0;
+        foreach (var rune in text.EnumerateRunes())
+        {
+            if (count == maxScalars)
+            {
+                chunks.Add(chunk.ToString());
+                chunk.Clear();
+                count = 0;
+            }
+            chunk.Append(rune.ToString());
+            count++;
+        }
+        if (chunk.Length > 0 || chunks.Count == 0)
+        {
+            chunks.Add(chunk.ToString());
+        }
+        return chunks;
+    }
+
+    private static DomainException SendFailed() => new("channel_send_failed", "Telegram could not publish the post. Try again later.");
+
 
     public async Task SendWebAppButtonAsync(
         long chatId,

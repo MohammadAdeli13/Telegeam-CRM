@@ -14,6 +14,14 @@ public sealed class V030a2SaleInvariantTests(CrmApiFactory factory) : IClassFixt
         using var client = merchant.Client;
         using var category = await client.PostAsJsonAsync(new Uri("/api/v1/merchant/categories", UriKind.Relative), new { name = "Sale", slug = "sale" });
         var categoryId = (await JsonAsync(category)).GetProperty("id").GetGuid();
+        using var omitted = await client.PostAsJsonAsync(new Uri("/api/v1/merchant/products", UriKind.Relative),
+            new { categoryId, name = "No legacy compare-at", price = 100m, stock = 1 });
+        Assert.Equal(HttpStatusCode.Created, omitted.StatusCode);
+        var omittedId = (await JsonAsync(omitted)).GetProperty("id").GetGuid();
+        var omittedStored = await client.GetFromJsonAsync<JsonElement>(
+            new Uri($"/api/v1/merchant/products/{omittedId}", UriKind.Relative));
+        Assert.True(!omittedStored.TryGetProperty("compareAtPrice", out var omittedValue) || omittedValue.ValueKind == JsonValueKind.Null);
+
         foreach (var original in new[] { 99m, 100m })
         {
             using var invalid = await client.PostAsJsonAsync(new Uri("/api/v1/merchant/products", UriKind.Relative),

@@ -1,5 +1,4 @@
 using System.Globalization;
-using System.Net;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using TelegramCrm.Application.Abstractions;
@@ -30,6 +29,12 @@ public sealed partial class MerchantShareService : MerchantServiceBase
     /// <summary>Bot API limit for <c>InlineQueryResultArticle.title</c>.</summary>
     public const int MaxPreparedTitleLength = 64;
 
+    /// <summary>Bot API limit of a media caption (albums and single photos).</summary>
+    public const int MaxMediaCaptionLength = 1024;
+
+    /// <summary>Bot API limit of a text message.</summary>
+    public const int MaxTextCaptionLength = 4096;
+
     /// <summary>The anchor text of the caption's deep link (product-facing Persian copy, as specified).</summary>
     public const string DeepLinkLabel = "لینک ورود مستقیم";
 
@@ -39,6 +44,8 @@ public sealed partial class MerchantShareService : MerchantServiceBase
     private readonly IFileStorageService _storage;
     private readonly MiniAppLinkBuilder _miniAppLinks;
     private readonly ITelegramPreparedMessageSender _sender;
+    private readonly ITelegramBotSender _channelSender;
+    private readonly CategoryService _categories;
     private readonly ICurrentUser _currentUser;
     private readonly ILogger<MerchantShareService> _logger;
 
@@ -49,6 +56,8 @@ public sealed partial class MerchantShareService : MerchantServiceBase
         IFileStorageService storage,
         MiniAppLinkBuilder miniAppLinks,
         ITelegramPreparedMessageSender sender,
+        ITelegramBotSender channelSender,
+        CategoryService categories,
         ICurrentUser currentUser,
         ILogger<MerchantShareService> logger)
         : base(db, tenantContext, clock)
@@ -56,6 +65,8 @@ public sealed partial class MerchantShareService : MerchantServiceBase
         _storage = storage;
         _miniAppLinks = miniAppLinks;
         _sender = sender;
+        _channelSender = channelSender;
+        _categories = categories;
         _currentUser = currentUser;
         _logger = logger;
     }
@@ -105,29 +116,129 @@ public sealed partial class MerchantShareService : MerchantServiceBase
         Guid productId,
         CancellationToken cancellationToken = default)
     {
+        var post = await BuildPostAsync(productId, cancellationToken).ConfigureAwait(false);
+
+        var (prepared, preparedMessageId, expiresAt) = await PrepareAsync(
+                productId,
+                post.Title,
+                post.CaptionHtml,
+                cancellationToken)
+            .ConfigureAwait(false);
+
+        return new ChannelPostDto(
+            post.Title,
+            post.PriceLabel,
+            post.ImageUrl,
+            post.DeepLink,
+            post.CaptionHtml,
+            post.CaptionText,
+            prepared,
+            preparedMessageId,
+            expiresAt,
+            post.Description,
+            post.Images.Select(image => image.Url).ToArray(),
+            post.Specifications,
+            post.CompareAtPriceLabel,
+            post.DiscountPercent,
+            post.MiniAppProductUrl);
+    }
+
+    /// <summary>
+    /// Publishes the product post to the shop's configured Telegram channel (ADR-0009 §2.6).
+    /// </summary>
+    /// <exception cref="NotFoundException"><c>404 product_not_found</c> for a missing or cross-tenant product.</exception>
+    /// <exception cref="DomainException"><c>400 channel_not_configured</c> when the shop has no channel.</exception>
+    /// <exception cref="DomainException">
+    /// <c>403 channel_permission_denied</c> / <c>400 channel_invalid</c> / <c>502 channel_send_failed</c> —
+    /// the Bot API's own verdict, mapped to a stable code.
+    /// </exception>
+    public async Task<ChannelSendResultDto> SendToChannelAsync(
+        Guid productId,
+        CancellationToken cancellationToken = default)
+    {
+        var tenantId = TenantId;
+        var channel = await Db.Tenants
+            .AsNoTracking()
+            .Where(t => t.Id == tenantId)
+            .Select(t => t.TelegramChannel)
+            .FirstOrDefaultAsync(cancellationToken)
+            .ConfigureAwait(false);
+
+        var post = await BuildPostAsync(productId, cancellationToken).ConfigureAwait(false);
+
+        if (string.IsNullOrWhiteSpace(channel))
+        {
+            throw new DomainException(
+                "channel_not_configured",
+                "The shop has no Telegram channel configured.");
+        }
+
+        var photos = new List<ChannelPhoto>();
+        try
+        {
+            foreach (var image in post.Images.Take(10))
+            {
+                var stream = await _storage
+                    .OpenReadAsync(tenantId, image.StoragePath, cancellationToken)
+                    .ConfigureAwait(false);
+                if (stream is null)
+                {
+                    // A missing file degrades the post to fewer photos; the result's mediaCount says what was sent.
+                    LogChannelImageMissing(productId, image.StoragePath);
+                    continue;
+                }
+
+                photos.Add(new ChannelPhoto(Path.GetFileName(image.StoragePath), stream));
+            }
+
+            var fullCaption = ChannelPostCaption.BuildHtmlComplete(
+                post.Title,
+                post.PriceLabel,
+                post.CompareAtPriceLabel,
+                post.Specifications,
+                post.Description,
+                post.DeepLink,
+                post.LinkLabel);
+            var includeFullTextFollowUp = photos.Count > 0 && fullCaption.Length > MaxMediaCaptionLength;
+            var caption = includeFullTextFollowUp
+                ? ChannelPostCaption.BuildHtml(post.Title, post.PriceLabel, post.CompareAtPriceLabel,
+                    post.DeepLink, post.LinkLabel, MaxMediaCaptionLength)
+                : fullCaption;
+
+            var result = await _channelSender
+                .SendChannelPostAsync(channel, caption, post.CaptionText, includeFullTextFollowUp, photos, cancellationToken)
+                .ConfigureAwait(false);
+
+            LogChannelSent(productId, result.MediaCount);
+
+            return new ChannelSendResultDto(result.MessageId, result.ChatTitle, result.MediaCount);
+        }
+        finally
+        {
+            foreach (var photo in photos)
+            {
+                await photo.Content.DisposeAsync().ConfigureAwait(false);
+            }
+        }
+    }
+
+    /// <summary>
+    /// The full channel-post payload: title, money, effective specifications, description, images and the deep link.
+    /// </summary>
+    private async Task<PreparedProductPost> BuildPostAsync(Guid productId, CancellationToken cancellationToken)
+    {
         var tenantId = TenantId;
 
         var shop = await Db.Tenants
             .AsNoTracking()
             .Where(t => t.Id == tenantId)
-            .Select(t => new { t.Slug, t.Currency, t.DefaultLanguage, t.DefaultProductImageStoragePath })
             .FirstOrDefaultAsync(cancellationToken)
             .ConfigureAwait(false);
 
         var product = await Db.Products
             .AsNoTracking()
+            .Include(p => p.Images)
             .Where(p => p.Id == productId && p.IsActive)
-            .Select(p => new
-            {
-                p.Id,
-                p.Name,
-                p.Price,
-                PrimaryImagePath = p.Images
-                    .OrderByDescending(i => i.IsPrimary)
-                    .ThenBy(i => i.SortOrder)
-                    .Select(i => i.StoragePath)
-                    .FirstOrDefault(),
-            })
             .FirstOrDefaultAsync(cancellationToken)
             .ConfigureAwait(false)
             ?? throw ProductNotFound(productId);
@@ -136,45 +247,94 @@ public sealed partial class MerchantShareService : MerchantServiceBase
             ?? throw new DomainException("share_unavailable", "The Mini App product link is not configured.");
 
         var isPersian = string.Equals(shop?.DefaultLanguage, "fa", StringComparison.OrdinalIgnoreCase);
-        var priceLabel = CurrencyDisplay.FormatAmount(product.Price, shop?.Currency ?? "IRT", isPersian);
-        // The anchor label follows the shop language: a fixed Persian label inside an English caption is the
-        // one piece of the post the merchant cannot edit around.
+        var currency = shop?.Currency ?? "IRT";
+        var priceLabel = CurrencyDisplay.FormatAmount(product.Price, currency, isPersian);
+
+        // The strike-through price is the bulk-discount base when one is active, otherwise the legacy compare-at
+        // price — and only while it is genuinely above the selling price.
+        var compareAt = product.DiscountBasePrice ?? product.CompareAtPrice;
+        compareAt = compareAt > product.Price ? compareAt : null;
+        var compareAtLabel = compareAt.HasValue
+            ? CurrencyDisplay.FormatAmount(compareAt.Value, currency, isPersian)
+            : null;
+        var discountPercent = compareAt.HasValue
+            ? decimal.Round((1 - (product.Price / compareAt.Value)) * 100, 2, MidpointRounding.AwayFromZero)
+            : (decimal?)null;
+
+        var specifications = await BuildSpecificationsAsync(product, cancellationToken).ConfigureAwait(false);
+
+        // The storefront shows the primary image first, then the remaining ones by sort order; the same order is
+        // what the channel album uses.
+        var images = product.Images
+            .OrderByDescending(i => i.IsPrimary)
+            .ThenBy(i => i.SortOrder)
+            .ThenBy(i => i.Id)
+            .Select(i => new PostImage(i.StoragePath, _storage.GetPublicUrl(i.StoragePath)))
+            .ToArray();
+
+        var description = product.Description?.Trim();
         var linkLabel = isPersian ? DeepLinkLabel : OpenLinkLabel;
 
-        // Relative on purpose: this deployment has no absolute public media base, and the value is only ever used for
-        // the in-panel preview and the download control — it never reaches the Bot API (ADR-0008 §5).
-        var imagePath = product.PrimaryImagePath ?? shop?.DefaultProductImageStoragePath;
-        var imageUrl = string.IsNullOrWhiteSpace(imagePath) ? null : _storage.GetPublicUrl(imagePath);
+        var captionHtml = ChannelPostCaption.BuildHtml(
+            product.Name,
+            priceLabel,
+            compareAtLabel,
+            deepLink,
+            linkLabel,
+            MaxMediaCaptionLength);
 
-        // Every interpolated value goes through HtmlEncode: the title is merchant-controlled free text and the href is
-        // derived from a slug whose character set this method does not own, so encoding is what keeps the attribute
-        // and the <b> element closed. For real t.me links HtmlEncode is a no-op.
-        var captionHtml = string.Create(
-            CultureInfo.InvariantCulture,
-            $"<b>{WebUtility.HtmlEncode(product.Name)}</b>\n{WebUtility.HtmlEncode(priceLabel)}\n<a href=\"{WebUtility.HtmlEncode(deepLink)}\">{WebUtility.HtmlEncode(linkLabel)}</a>");
+        var captionText = ChannelPostCaption.BuildText(
+            product.Name,
+            priceLabel,
+            compareAtLabel,
+            specifications,
+            description,
+            deepLink);
 
-        // Plain-text twin for «کپی متن پست»: without anchors the URL itself has to carry the link.
-        var captionText = string.Create(
-            CultureInfo.InvariantCulture,
-            $"{product.Name}\n{priceLabel}\n{deepLink}");
+        var imageUrl = images.FirstOrDefault()?.Url
+            ?? (string.IsNullOrWhiteSpace(shop?.DefaultProductImageStoragePath)
+                ? null
+                : _storage.GetPublicUrl(shop.DefaultProductImageStoragePath));
 
-        var (prepared, preparedMessageId, expiresAt) = await PrepareAsync(
-                productId,
-                product.Name,
-                captionHtml,
-                cancellationToken)
-            .ConfigureAwait(false);
-
-        return new ChannelPostDto(
+        return new PreparedProductPost(
             product.Name,
             priceLabel,
             imageUrl,
             deepLink,
             captionHtml,
             captionText,
-            prepared,
-            preparedMessageId,
-            expiresAt);
+            description,
+            images,
+            specifications,
+            compareAtLabel,
+            discountPercent,
+            deepLink,
+            linkLabel);
+    }
+
+    /// <summary>
+    /// The product's specification rows, ordered by the effective category template (root → own), with any
+    /// free-form row the template does not define appended after the defined ones.
+    /// </summary>
+    private async Task<IReadOnlyList<ProductSpecificationDto>> BuildSpecificationsAsync(
+        Domain.Entities.Product product,
+        CancellationToken cancellationToken)
+    {
+        var rows = ProductSpecifications.Deserialize(product.SpecificationsJson);
+        if (rows.Count == 0)
+        {
+            return [];
+        }
+
+        var category = await _categories.GetAsync(product.CategoryId, cancellationToken).ConfigureAwait(false);
+        var template = category.EffectiveSpecificationTemplate;
+
+        return template
+            .SelectMany(definition => rows.Where(row =>
+                string.Equals(row.Key.Trim(), definition.Key.Trim(), StringComparison.OrdinalIgnoreCase)))
+            .Concat(rows.Where(row => !template.Any(definition =>
+                string.Equals(row.Key.Trim(), definition.Key.Trim(), StringComparison.OrdinalIgnoreCase))))
+            .ToArray();
     }
 
     /// <summary>
@@ -259,9 +419,40 @@ public sealed partial class MerchantShareService : MerchantServiceBase
         Level = LogLevel.Warning,
         Message = "Prepared channel post for product {ProductId} degraded to caption-only ({Cause}).")]
     private partial void LogPreparedUnavailable(Guid productId, string cause);
+
+    [LoggerMessage(
+        EventId = 2301,
+        Level = LogLevel.Information,
+        Message = "Published the channel post of product {ProductId} with {MediaCount} photos.")]
+    private partial void LogChannelSent(Guid productId, int mediaCount);
+
+    [LoggerMessage(
+        EventId = 2302,
+        Level = LogLevel.Warning,
+        Message = "A product image of {ProductId} is missing from storage ({StoragePath}); the post continues with fewer photos.")]
+    private partial void LogChannelImageMissing(Guid productId, string storagePath);
 }
 
 /// <summary>One rendered QR code: the payload that was encoded and the SVG that encodes it.</summary>
 /// <param name="Payload">The Mini App deep link the QR encodes (assertable without decoding the matrix).</param>
 /// <param name="Svg">The complete SVG document.</param>
 public sealed record QrDocument(string Payload, string Svg);
+
+/// <summary>One product image of the channel post: the storage key and its relative public URL.</summary>
+public sealed record PostImage(string StoragePath, string Url);
+
+/// <summary>The rendered channel-post payload, shared by the preview and the publish paths.</summary>
+internal sealed record PreparedProductPost(
+    string Title,
+    string PriceLabel,
+    string? ImageUrl,
+    string DeepLink,
+    string CaptionHtml,
+    string CaptionText,
+    string? Description,
+    IReadOnlyList<PostImage> Images,
+    IReadOnlyList<ProductSpecificationDto> Specifications,
+    string? CompareAtPriceLabel,
+    decimal? DiscountPercent,
+    string MiniAppProductUrl,
+    string LinkLabel);

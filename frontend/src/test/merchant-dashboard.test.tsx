@@ -320,6 +320,24 @@ describe('MerchantDashboardPage (v0.2.5 Wave 3B)', () => {
     );
   });
 
+  it('keeps every KPI icon above one justify-between label/value row (FR-1)', async () => {
+    mockApi();
+    renderDashboard();
+    await screen.findByRole('link', { name: /کل سفارش‌ها/ });
+    for (const name of [/کل سفارش‌ها/, /سفارش‌های در انتظار/, /محصولات/, /مشتریان/]) {
+      const card = screen.getByRole('link', { name }).firstElementChild;
+      expect(card).toHaveClass('flex', 'flex-col');
+      expect(card?.children).toHaveLength(2);
+      const iconRow = card?.children[0];
+      const dataRow = card?.children[1];
+      expect(iconRow?.querySelector('svg')).not.toBeNull();
+      expect(iconRow?.querySelector('p')).toBeNull();
+      expect(dataRow).toHaveClass('flex', 'justify-between');
+      expect(dataRow?.querySelectorAll('p')).toHaveLength(2);
+      expect(dataRow?.querySelector('svg')).toBeNull();
+    }
+  });
+
   it('lists pending receipts and new orders under "نیازمند اقدام فوری" with a one-tap route each', async () => {
     mockApi();
     renderDashboard();

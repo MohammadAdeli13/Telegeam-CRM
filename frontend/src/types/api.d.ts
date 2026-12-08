@@ -444,6 +444,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/merchant/products/{id}/channel-post/send": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Publish a product post to the shop's configured Telegram channel. */
+        post: operations["Merchant_Share_ChannelSend"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/merchant/customers": {
         parameters: {
             query?: never;
@@ -944,6 +961,70 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/public/shops/{slug}/qr.svg": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["Public_ShopQr_svg"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/public/shops/{slug}/products/{shortId}/qr.svg": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["Public_ProductQr_svg"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/public/shops/{slug}/qr.png": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["Public_ShopQr_png"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/public/shops/{slug}/products/{shortId}/qr.png": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["Public_ProductQr_png"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -1058,7 +1139,13 @@ export interface components {
             updatedAt: string;
             /** Format: uuid */
             parentCategoryId: null | string;
-            specificationTemplate: string[];
+            specificationTemplate: components["schemas"]["CategorySpecificationDefinitionDto"][];
+            effectiveSpecificationTemplate: components["schemas"]["CategorySpecificationDefinitionDto"][];
+        };
+        CategorySpecificationDefinitionDto: {
+            key: string;
+            type: string;
+            options: string[];
         };
         /** @description Response body of `POST /merchant/products/{id}/channel-post`. */
         ChannelPostDto: {
@@ -1087,6 +1174,28 @@ export interface components {
              * @description Informational expiry of the prepared id, when Telegram returned one.
              */
             expiresAt: null | string;
+            /** @description Trimmed product description; rendered after the specification lines. */
+            description: null | string;
+            /** @description Relative same-origin image URLs, primary first, then by sort order. */
+            images: string[];
+            /** @description The product's specification rows, ordered by the effective category template. */
+            specifications: components["schemas"]["ProductSpecificationDto"][];
+            /** @description Localised strike-through price when a discount is active; otherwise null. */
+            compareAtPriceLabel: null | string;
+            /**
+             * Format: double
+             * @description Discount percentage relative to the effective compare-at price; otherwise null.
+             */
+            discountPercent: null | number | string;
+            /** @description The product deep link, repeated for clients that render the link separately. */
+            miniAppProductUrl: string;
+        };
+        ChannelSendResultDto: {
+            /** Format: int64 */
+            messageId: number | string;
+            chatTitle: null | string;
+            /** Format: int32 */
+            mediaCount: number | string;
         };
         /** @description Request body of `POST /merchant/categories`. */
         CreateCategoryRequest: {
@@ -1098,7 +1207,7 @@ export interface components {
             isActive: null | boolean;
             /** Format: uuid */
             parentCategoryId?: null | string;
-            specificationTemplate?: null | string[];
+            specificationTemplate?: null | components["schemas"]["CategorySpecificationDefinitionDto"][];
         };
         /** @description Request body of `POST /storefront/{shopSlug}/addresses`. */
         CreateCustomerAddressRequest: {
@@ -1138,8 +1247,6 @@ export interface components {
             description: null | string;
             /** Format: double */
             price: number | string;
-            /** Format: double */
-            compareAtPrice: null | number | string;
             /** Format: int32 */
             stock: number | string;
             isActive: null | boolean;
@@ -1147,6 +1254,11 @@ export interface components {
             /** Format: double */
             costPrice?: null | number | string;
             specifications?: null | components["schemas"]["ProductSpecificationDto"][];
+            /**
+             * Format: double
+             * @description Legacy API input; omitted by the product form and null unless explicitly supplied.
+             */
+            compareAtPrice?: null | number | string;
         };
         /** @description Request body of `POST /merchant/shipping-methods`. */
         CreateShippingMethodRequest: {
@@ -1398,6 +1510,7 @@ export interface components {
             /** Format: date-time */
             updatedAt: string;
             miniAppUrl: null | string;
+            telegramChannel?: null | string;
         };
         /** @description Full order detail including snapshotted items, shipping, payment, and timeline. */
         OrderDetailDto: {
@@ -1672,6 +1785,7 @@ export interface components {
         ProductSpecificationDto: {
             key: string;
             value: string;
+            values?: null | string[];
         };
         /** @description A delivery method configured by the merchant. */
         ShippingMethodDto: {
@@ -1922,7 +2036,7 @@ export interface components {
             /** Format: uuid */
             parentCategoryId?: null | string;
             clearParentCategory?: null | boolean;
-            specificationTemplate?: null | string[];
+            specificationTemplate?: null | components["schemas"]["CategorySpecificationDefinitionDto"][];
         };
         /** @description Request body of `PATCH /storefront/{shopSlug}/addresses/{id}`. */
         UpdateCustomerAddressRequest: {
@@ -1960,6 +2074,7 @@ export interface components {
             bankName?: null | string;
             /** Format: int32 */
             lowStockThreshold?: null | number | string;
+            telegramChannel?: null | string;
         };
         /** @description Request body of `PATCH /merchant/orders/{id}/status`. */
         UpdateOrderStatusRequest: {
@@ -3498,6 +3613,82 @@ export interface operations {
             };
         };
     };
+    Merchant_Share_ChannelSend: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChannelSendResultDto"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Bad Gateway */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
     Merchant_Customers_List: {
         parameters: {
             query?: {
@@ -4885,6 +5076,116 @@ export interface operations {
                 content: {
                     "application/problem+json": components["schemas"]["ProblemDetails"];
                 };
+            };
+        };
+    };
+    Public_ShopQr_svg: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                slug: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    Public_ProductQr_svg: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                slug: string;
+                shortId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    Public_ShopQr_png: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                slug: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    Public_ProductQr_png: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                slug: string;
+                shortId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };

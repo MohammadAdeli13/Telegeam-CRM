@@ -27,7 +27,8 @@ public sealed record MerchantShopDto(
     string? BankName,
     DateTimeOffset CreatedAt,
     DateTimeOffset UpdatedAt,
-    string? MiniAppUrl);
+    string? MiniAppUrl,
+    string? TelegramChannel = null);
 
 /// <summary>Request body of <c>PATCH /merchant/shop</c> — every field optional.</summary>
 public sealed record UpdateMerchantShopRequest(
@@ -42,7 +43,23 @@ public sealed record UpdateMerchantShopRequest(
     string? CardNumber = null,
     string? CardHolderName = null,
     string? BankName = null,
-    int? LowStockThreshold = null);
+    int? LowStockThreshold = null)
+{
+    private string? _telegramChannel;
+
+    public string? TelegramChannel
+    {
+        get => _telegramChannel;
+        init
+        {
+            _telegramChannel = value;
+            TelegramChannelSpecified = true;
+        }
+    }
+
+    [System.Text.Json.Serialization.JsonIgnore]
+    public bool TelegramChannelSpecified { get; private init; }
+}
 
 
 // ---------------------------------------------------------------------------
@@ -104,7 +121,8 @@ public sealed record CategoryDto(
     DateTimeOffset CreatedAt,
     DateTimeOffset UpdatedAt,
     Guid? ParentCategoryId,
-    IReadOnlyList<string> SpecificationTemplate);
+    IReadOnlyList<CategorySpecificationDefinitionDto> SpecificationTemplate,
+    IReadOnlyList<CategorySpecificationDefinitionDto> EffectiveSpecificationTemplate);
 
 /// <summary>Request body of <c>POST /merchant/categories</c>.</summary>
 /// <remarks>
@@ -120,7 +138,7 @@ public sealed record CreateCategoryRequest(
     int? SortOrder,
     bool? IsActive,
     Guid? ParentCategoryId = null,
-    IReadOnlyList<string>? SpecificationTemplate = null);
+    IReadOnlyList<CategorySpecificationDefinitionDto>? SpecificationTemplate = null);
 
 /// <summary>Request body of <c>PATCH /merchant/categories/{id}</c> — every field optional.</summary>
 /// <remarks>
@@ -135,7 +153,7 @@ public sealed record UpdateCategoryRequest(
     bool? IsActive,
     Guid? ParentCategoryId = null,
     bool? ClearParentCategory = null,
-    IReadOnlyList<string>? SpecificationTemplate = null);
+    IReadOnlyList<CategorySpecificationDefinitionDto>? SpecificationTemplate = null);
 
 
 // ---------------------------------------------------------------------------
@@ -181,12 +199,15 @@ public sealed record CreateProductRequest(
     string? NameEn,
     string? Description,
     decimal Price,
-    decimal? CompareAtPrice,
     int Stock,
     bool? IsActive,
     string? Sku = null,
     decimal? CostPrice = null,
-    IReadOnlyList<ProductSpecificationDto>? Specifications = null);
+    IReadOnlyList<ProductSpecificationDto>? Specifications = null)
+{
+    /// <summary>Legacy API input; omitted by the product form and null unless explicitly supplied.</summary>
+    public decimal? CompareAtPrice { get; init; }
+}
 
 /// <summary>Request body of <c>PATCH /merchant/products/{id}</c> — every field optional.</summary>
 /// <remarks>
@@ -285,7 +306,7 @@ public static class BulkDiscountLimits
     public const decimal MinPercent = 1m;
 
     /// <summary>Upper bound of the <c>percent</c> mode (inclusive).</summary>
-    public const decimal MaxPercent = 90m;
+    public const decimal MaxPercent = 100m;
 
     /// <summary>Exclusive lower bound and inclusive upper bound of the <c>fixed</c> mode.</summary>
     public const decimal MaxFixedValue = 1_000_000_000m;
@@ -302,6 +323,7 @@ public static class BulkDiscountLimits
     public const string ReasonNoDiscount = "no_discount";
     public const string ReasonUnchanged = "unchanged";
     public const string ReasonCompareAtConflict = "compare_at_conflict";
+    public const string ReasonFixedExceedsPrice = "fixed_discount_exceeds_price";
 }
 
 // ---------------------------------------------------------------------------
@@ -324,6 +346,12 @@ public static class BulkDiscountLimits
 /// <param name="Prepared">True when the Bot API returned a single-use prepared message id.</param>
 /// <param name="PreparedMessageId">Id to hand to <c>WebApp.shareMessage</c>; <c>null</c> when <paramref name="Prepared"/> is false.</param>
 /// <param name="ExpiresAt">Informational expiry of the prepared id, when Telegram returned one.</param>
+/// <param name="Description">Trimmed product description; rendered after the specification lines.</param>
+/// <param name="Images">Relative same-origin image URLs, primary first, then by sort order.</param>
+/// <param name="Specifications">The product's specification rows, ordered by the effective category template.</param>
+/// <param name="CompareAtPriceLabel">Localised strike-through price when a discount is active; otherwise null.</param>
+/// <param name="DiscountPercent">Discount percentage relative to the effective compare-at price; otherwise null.</param>
+/// <param name="MiniAppProductUrl">The product deep link, repeated for clients that render the link separately.</param>
 public sealed record ChannelPostDto(
     string Title,
     string PriceLabel,
@@ -333,7 +361,15 @@ public sealed record ChannelPostDto(
     string CaptionText,
     bool Prepared,
     string? PreparedMessageId,
-    DateTimeOffset? ExpiresAt);
+    DateTimeOffset? ExpiresAt,
+    string? Description,
+    IReadOnlyList<string> Images,
+    IReadOnlyList<ProductSpecificationDto> Specifications,
+    string? CompareAtPriceLabel,
+    decimal? DiscountPercent,
+    string MiniAppProductUrl);
+
+public sealed record ChannelSendResultDto(long MessageId, string? ChatTitle, int MediaCount);
 
 // ---------------------------------------------------------------------------
 // Product images — contract v1.2 §4.3

@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Tag } from 'lucide-react';
+import { ArrowRight, Tag } from 'lucide-react';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useAuth } from '@/features/auth/auth-context';
@@ -40,6 +40,7 @@ const SKIP_REASON_KEYS: Record<string, string> = {
   no_discount: 'merchant.discounts.reasonNoDiscount',
   unchanged: 'merchant.discounts.reasonUnchanged',
   compare_at_conflict: 'merchant.discounts.reasonCompareAtConflict',
+  fixed_discount_exceeds_price: 'merchant.discounts.reasonFixedDiscountExceedsPrice',
 };
 
 function categoryLabel(category: CategoryDto, lang: string): string {
@@ -365,17 +366,15 @@ export function MerchantDiscountsPage() {
                     {item.name || item.productId.slice(0, 8)}
                   </span>
                   {item.status === 'updated' && item.newPrice !== null ? (
-                    <bdi className="shrink-0 tabular-nums whitespace-nowrap text-caption font-medium text-foreground">
-                      {`${formatMoney(item.oldPrice, result.currency, lang)} → ${formatMoney(
-                        item.newPrice,
-                        result.currency,
-                        lang,
-                      )}`}
-                    </bdi>
+                    <span className="inline-flex shrink-0 items-center gap-1 text-caption font-medium text-foreground">
+                      <bdi className="tabular-nums whitespace-nowrap">{formatMoney(item.oldPrice, result.currency, lang)}</bdi>
+                      <ArrowRight className="size-4 shrink-0 rtl:rotate-180" strokeWidth={1.75} aria-hidden="true" />
+                      <bdi className="tabular-nums whitespace-nowrap">{formatMoney(item.newPrice, result.currency, lang)}</bdi>
+                    </span>
                   ) : (
                     <span
                       data-reason={item.reason ?? ''}
-                      className="shrink-0 text-caption text-muted-foreground"
+                      className={`shrink-0 text-caption ${item.reason === 'fixed_discount_exceeds_price' ? 'text-destructive-soft-foreground' : 'text-muted-foreground'}`}
                     >
                       {reasonKey ? t(reasonKey) : t('app.errorGeneric')}
                     </span>

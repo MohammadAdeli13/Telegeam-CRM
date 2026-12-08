@@ -35,7 +35,7 @@ export function discountGuardError(input: DiscountGuardInput): string | null {
   if (!Number.isFinite(numeric)) {
     return 'discount_value_invalid';
   }
-  if (input.mode === 'percent' && (numeric < 1 || numeric > 90)) {
+  if (input.mode === 'percent' && (numeric < 1 || numeric > 100)) {
     return 'discount_value_invalid';
   }
   if (input.mode === 'fixed' && (numeric <= 0 || numeric > 1_000_000_000)) {

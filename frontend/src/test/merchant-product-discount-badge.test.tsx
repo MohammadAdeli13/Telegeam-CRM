@@ -8,6 +8,7 @@ import { apiClient } from '@/shared/api/client';
 import { clearSession, setSession } from '@/shared/api/session';
 import '@/shared/lib/i18n';
 import { setAppLanguage } from '@/shared/lib/i18n';
+import { formatMoney } from '@/shared/lib/format';
 
 /**
  * W4 — the row-level bulk-discount affordance on the merchant product list.
@@ -78,7 +79,7 @@ function discountedProduct() {
     name: 'Handmade mug',
     nameEn: null,
     description: null,
-    price: 225000,
+    price: discountActive ? 225000 : 250000,
     compareAtPrice: null,
     stock: 7,
     isActive: true,
@@ -209,6 +210,8 @@ describe('MerchantProductsPage — row bulk-discount badge (W4)', () => {
     const badges = screen.getAllByText('Bulk discount active');
     expect(badges).toHaveLength(1);
     expect(within(discountedRow).getByText('Bulk discount active')).toBeInTheDocument();
+    expect(within(discountedRow).getByText('-10%')).toBeInTheDocument();
+    expect(within(discountedRow).getByText(formatMoney(250000, 'IRT', 'en'))).toHaveClass('line-through');
 
     expect(within(discountedRow).getByRole('button', { name: 'Remove discount' })).toBeInTheDocument();
 
@@ -256,6 +259,9 @@ describe('MerchantProductsPage — row bulk-discount badge (W4)', () => {
     // and the row the server cleared no longer offers the badge or the control.
     await waitFor(() => expect(productFetchCount()).toBeGreaterThan(fetchesBefore));
     await waitFor(() => expect(screen.queryByText('Bulk discount active')).toBeNull());
+    const restored = screen.getByText('Handmade mug').closest('li') as HTMLElement;
+    expect(within(restored).getByText(formatMoney(250000, 'IRT', 'en'))).toBeInTheDocument();
+    expect(within(restored).queryByText(formatMoney(225000, 'IRT', 'en'))).toBeNull();
     expect(
       within((screen.getByText('Handmade mug').closest('li') as HTMLElement)).queryByRole('button', {
         name: 'Remove discount',

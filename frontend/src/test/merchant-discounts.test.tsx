@@ -185,6 +185,10 @@ describe('guard helper (D-W4 client mirror)', () => {
     expect(discountGuardError({ ...base, categoryId: CATEGORY_ID, value: '0' })).toBe(
       'discount_value_invalid',
     );
+    expect(discountGuardError({ ...base, categoryId: CATEGORY_ID, value: '100' })).toBeNull();
+    expect(discountGuardError({ ...base, categoryId: CATEGORY_ID, value: '101' })).toBe(
+      'discount_value_invalid',
+    );
     expect(
       discountGuardError({
         ...base,
@@ -390,9 +394,20 @@ describe('MerchantDiscountsPage (W4)', () => {
     expect(screen.getByText('4 product(s) skipped')).toBeInTheDocument();
 
     const updatedRow = screen.getByText('Mug').closest('li') as HTMLElement;
-    expect(updatedRow.textContent).toContain(
-      `${formatMoney(200_000, 'IRT', 'en')} → ${formatMoney(180_000, 'IRT', 'en')}`,
+    // FR-7: old and new price are separate <bdi> runs with a directional arrow between them.
+    const priceRuns = Array.from(updatedRow.querySelectorAll('bdi')).map(
+      (node) => node.textContent,
     );
+    expect(priceRuns).toEqual([
+      formatMoney(200_000, 'IRT', 'en'),
+      formatMoney(180_000, 'IRT', 'en'),
+    ]);
+    const arrow = updatedRow.querySelector('svg[aria-hidden="true"]');
+    expect(arrow).not.toBeNull();
+    expect(arrow?.parentElement?.children[0]?.textContent).toBe(priceRuns[0]);
+    expect(arrow?.parentElement?.children[2]?.textContent).toBe(priceRuns[1]);
+    expect(arrow).toHaveClass('rtl:rotate-180');
+    expect(updatedRow.textContent).not.toContain('→');
 
     for (const [reason, copy] of [
       ['not_found', 'Product not found'],
@@ -429,6 +444,53 @@ describe('MerchantDiscountsPage (W4)', () => {
         getMock.mock.calls.filter((call) => call[0] === '/api/v1/merchant/products').length,
       ).toBeGreaterThan(callsBefore),
     );
+  });
+
+  it.each(['en', 'fa'] as const)('places old, arrow, new in reading order in %s (FR-7)', async (language) => {
+    setAppLanguage(language, { explicit: false });
+    postMock.mockResolvedValue({ data: { currency: 'IRT', updatedCount: 1, skippedCount: 0, items: [{ productId: MUG_ID, name: 'Mug', oldPrice: 200000, newPrice: 180000, status: 'updated', reason: null }] }, response: new Response() } as never);
+    const user = userEvent.setup();
+    renderPage();
+    await user.selectOptions(await screen.findByLabelText(language === 'fa' ? 'انتخاب دسته‌بندی' : 'Choose a category'), CATEGORY_ID);
+    await user.type(screen.getByLabelText(language === 'fa' ? 'مقدار' : 'Value'), '10');
+    await user.click(screen.getByRole('button', { name: language === 'fa' ? /اعمال تخفیف/ : /Apply discount/ }));
+    const row = (await screen.findByText('Mug')).closest('li');
+    const runs = row?.querySelectorAll('bdi');
+    expect(runs).toHaveLength(2);
+    const oldPrice = runs?.[0];
+    const arrow = oldPrice?.nextElementSibling;
+    expect(oldPrice).toHaveTextContent(formatMoney(200000, 'IRT', language));
+    expect(arrow?.tagName.toLowerCase()).toBe('svg');
+    expect(arrow).toHaveClass('rtl:rotate-180');
+    expect(arrow?.nextElementSibling).toBe(runs?.[1]);
+    expect(runs?.[1]).toHaveTextContent(formatMoney(180000, 'IRT', language));
+    expect(oldPrice?.parentElement).toHaveClass('inline-flex');
+    expect(oldPrice?.parentElement?.className).not.toContain('flex-row-reverse');
+  });
+
+  it('renders excessive fixed discounts in exact Persian destructive copy (FR-9)', async () => {
+    setAppLanguage('fa', { explicit: false });
+    postMock.mockResolvedValue({ data: { currency: 'IRT', updatedCount: 0, skippedCount: 1, items: [{ productId: MUG_ID, name: 'Mug', oldPrice: 200000, newPrice: null, status: 'skipped', reason: 'fixed_discount_exceeds_price' }] }, response: new Response() } as never);
+    const user = userEvent.setup();
+    renderPage();
+    await user.selectOptions(await screen.findByLabelText('انتخاب دسته‌بندی'), CATEGORY_ID);
+    await user.click(screen.getByRole('radio', { name: 'مبلغی' }));
+    await user.type(screen.getByLabelText('مقدار'), '200000');
+    await user.click(screen.getByRole('button', { name: /اعمال تخفیف/ }));
+    expect(await screen.findByText('مبلغ تخفیف بیش از قیمت محصول است')).toHaveClass('text-destructive-soft-foreground');
+  });
+
+  it('refetches original prices after clearing a discount (FR-6)', async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await user.click(screen.getByRole('radio', { name: 'Selected products' }));
+    await user.click(await screen.findByText('Mug'));
+    const callsBefore = getMock.mock.calls.length;
+    await user.click(screen.getByRole('radio', { name: 'Remove discount' }));
+    await user.click(screen.getByRole('button', { name: /Remove discount/ }));
+    await waitFor(() => expect(getMock.mock.calls.length).toBeGreaterThan(callsBefore));
+    expect(postedBody()).toEqual({ categoryId: null, productIds: [MUG_ID], mode: 'clear', value: null });
+    expect(screen.getByText(formatMoney(200000, 'IRT', 'en'))).toBeInTheDocument();
   });
 
   it('maps a problem code to localised copy and shows no report', async () => {

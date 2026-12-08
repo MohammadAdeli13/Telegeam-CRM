@@ -152,7 +152,7 @@ public sealed class BulkDiscountService : MerchantServiceBase
     /// <summary>
     /// Pure per-row decision: either a write (<see cref="DiscountOutcome.NewPrice"/> set) or a skip reason.
     /// </summary>
-    private static DiscountOutcome Evaluate(
+    internal static DiscountOutcome Evaluate(
         ProductRow product,
         string mode,
         decimal value,
@@ -199,9 +199,14 @@ public sealed class BulkDiscountService : MerchantServiceBase
 
             newPrice = RoundToStep(raw, roundingStep);
 
-            // "no discount" (>= base) and "would be free or negative" (<= 0) are the same merchant mistake, and
-            // both are impossible to write: CK_Products_Price requires Price >= 0.
-            if (newPrice <= 0m || newPrice >= basePrice)
+            if (newPrice <= 0m)
+            {
+                return DiscountOutcome.Skip(string.Equals(mode, BulkDiscountLimits.ModeFixed, StringComparison.Ordinal)
+                    ? BulkDiscountLimits.ReasonFixedExceedsPrice
+                    : BulkDiscountLimits.ReasonPriceNotBelowBase);
+            }
+
+            if (newPrice >= basePrice)
             {
                 return DiscountOutcome.Skip(BulkDiscountLimits.ReasonPriceNotBelowBase);
             }
@@ -333,7 +338,7 @@ public sealed class BulkDiscountService : MerchantServiceBase
         return (request.CategoryId, null);
     }
 
-    private static decimal ResolveValue(string mode, decimal? rawValue)
+    internal static decimal ResolveValue(string mode, decimal? rawValue)
     {
         if (string.Equals(mode, BulkDiscountLimits.ModeClear, StringComparison.Ordinal))
         {
@@ -363,7 +368,7 @@ public sealed class BulkDiscountService : MerchantServiceBase
             throw new DomainException(
                 "discount_value_invalid",
                 string.Equals(mode, BulkDiscountLimits.ModePercent, StringComparison.Ordinal)
-                    ? "percent must be between 1 and 90."
+                    ? "percent must be between 1 and 100."
                     : "fixed must be greater than 0 and at most 1000000000.");
         }
 
@@ -371,7 +376,7 @@ public sealed class BulkDiscountService : MerchantServiceBase
     }
 
     /// <summary>One read-only product row, plus whether it actually exists in this shop.</summary>
-    private sealed record ProductRow(
+    internal sealed record ProductRow(
         Guid Id,
         string Name,
         decimal Price,
@@ -383,7 +388,7 @@ public sealed class BulkDiscountService : MerchantServiceBase
     /// A write (<see cref="BasePrice"/> + <see cref="NewPrice"/>) or a skip (<see cref="Reason"/>). <see cref="BasePrice"/>
     /// is <c>null</c> for a <c>clear</c>: the discount state is removed by writing NULL, not by re-writing the base.
     /// </summary>
-    private sealed record DiscountOutcome(decimal? BasePrice, decimal? NewPrice, string? Reason)
+    internal sealed record DiscountOutcome(decimal? BasePrice, decimal? NewPrice, string? Reason)
     {
         public static DiscountOutcome Apply(decimal? basePrice, decimal newPrice) => new(basePrice, newPrice, null);
 

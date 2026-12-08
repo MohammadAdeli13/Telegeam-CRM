@@ -42,6 +42,8 @@ import { Input } from '@/shared/ui/input';
 import { Label } from '@/shared/ui/label';
 import { Select } from '@/shared/ui/select';
 import { ErrorState, LoadingState } from '@/shared/ui/state-views';
+import { StickyFormFooter } from '@/shared/ui/sticky-form-footer';
+import { refinementMessage } from './refinement-messages';
 import { Switch } from '@/shared/ui/switch';
 import { Textarea } from '@/shared/ui/textarea';
 import type { components } from '@/types/api';
@@ -710,7 +712,7 @@ function ImageSlot({
   );
 }
 
-/** Discard + Save row (§6.7): outline reset, default submit. */
+/** Discard + Save row (§6.7): outline reset, default submit, pinned to the sheet bottom (FR-2). */
 function FormActions({
   dirty,
   busy,
@@ -724,14 +726,23 @@ function FormActions({
 }) {
   const { t } = useTranslation();
   return (
-    <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
-      <Button type="button" variant="outline" onClick={onDiscard} disabled={!dirty || busy}>
-        {t('common.discard')}
-      </Button>
-      <Button type="submit" disabled={!dirty || busy}>
-        {busy ? t('common.saving') : saveLabel}
-      </Button>
-    </div>
+    <StickyFormFooter>
+      <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          className="min-h-10"
+          onClick={onDiscard}
+          disabled={!dirty || busy}
+        >
+          {t('common.discard')}
+        </Button>
+        <Button type="submit" size="sm" className="min-h-10" disabled={!dirty || busy}>
+          {busy ? t('common.saving') : saveLabel}
+        </Button>
+      </div>
+    </StickyFormFooter>
   );
 }
 
@@ -747,6 +758,7 @@ export function MerchantSettingsPage() {
   // Shop profile draft
   const [shopName, setShopName] = useState(activeShop?.name ?? '');
   const [defaultLanguage, setDefaultLanguage] = useState(activeShop?.defaultLanguage ?? 'fa');
+  const [telegramChannel, setTelegramChannel] = useState('');
   const [profileDirty, setProfileDirty] = useState(false);
   const [profileMsg, setProfileMsg] = useState<Msg | null>(null);
 
@@ -862,6 +874,7 @@ export function MerchantSettingsPage() {
   const applyShopDraft = useCallback((shop: MerchantShopDto) => {
     setShopName(shop.name);
     setDefaultLanguage(shop.defaultLanguage);
+    setTelegramChannel(shop.telegramChannel ?? '');
     setProfileDirty(false);
     setProfileMsg(null);
     setCheckout({
@@ -1143,7 +1156,14 @@ export function MerchantSettingsPage() {
       setProfileMsg({ ok: false, text: t('onboarding.validationName') });
       return;
     }
-    shopMutation.mutate({ section: 'profile', body: { name: shopName.trim(), defaultLanguage } });
+    const channel = telegramChannel.trim();
+    const validChannel = /^@[A-Za-z0-9_]{5,32}$/.test(channel) || /^-100[0-9]{6,}$/.test(channel) || /^https:\/\/t\.me\/[A-Za-z0-9_]{5,32}$/.test(channel) || /^t\.me\/[A-Za-z0-9_]{5,32}$/.test(channel);
+    if (channel && !validChannel) {
+      openSection('profile');
+      setProfileMsg({ ok: false, text: refinementMessage('settingsChannelInvalid', i18n.language) });
+      return;
+    }
+    shopMutation.mutate({ section: 'profile', body: { name: shopName.trim(), defaultLanguage, telegramChannel: channel || null } });
   };
 
   const thresholdInvalid = (() => {
@@ -1353,7 +1373,7 @@ export function MerchantSettingsPage() {
         register={registerSection}
       >
         {shopGate ?? (
-          <form onSubmit={handleProfileSubmit} noValidate className="space-y-4">
+          <form onSubmit={handleProfileSubmit} noValidate className="space-y-4 pb-16">
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <Field
                 id="settings-shop-name"
@@ -1392,7 +1412,11 @@ export function MerchantSettingsPage() {
               </Select>
             </Field>
 
-            {profileMsg?.ok ? <Feedback msg={profileMsg} /> : null}
+            <Field id="settings-shop-channel" label={refinementMessage('settingsChannelLabel', i18n.language)}>
+              <Input id="settings-shop-channel" dir="ltr" value={telegramChannel} maxLength={255} aria-invalid={Boolean(profileMsg && !profileMsg.ok)} onChange={(event) => { setTelegramChannel(event.target.value); setProfileDirty(true); setProfileMsg(null); }} />
+            </Field>
+
+            {profileMsg ? <p role={profileMsg.ok ? 'status' : 'alert'} className={profileMsg.ok ? 'text-caption text-success-foreground' : 'text-caption text-destructive-soft-foreground'}>{profileMsg.text}</p> : null}
 
             <FormActions
               dirty={profileDirty}
@@ -1503,7 +1527,7 @@ export function MerchantSettingsPage() {
         register={registerSection}
       >
         {shopGate ?? (
-          <form onSubmit={handleCheckoutSubmit} noValidate className="space-y-4">
+          <form onSubmit={handleCheckoutSubmit} noValidate className="space-y-4 pb-16">
             <ToggleRow
               id="chk-require-approval"
               label={t('merchant.checkoutSettings.requireApprovalLabel')}
@@ -1811,7 +1835,7 @@ export function MerchantSettingsPage() {
         ) : settingsQuery.isError ? (
           <ErrorState onRetry={() => void settingsQuery.refetch()} />
         ) : (
-          <form onSubmit={handleDetailsSubmit} noValidate className="space-y-4">
+          <form onSubmit={handleDetailsSubmit} noValidate className="space-y-4 pb-16">
             {/* W6-8 — up to 5 support accounts; account 1 also mirrors to the legacy
                 `support_telegram` key on save so older clients keep working. */}
             <RepeatableRows

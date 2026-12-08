@@ -37,16 +37,15 @@ public sealed class CategoryService : MerchantServiceBase
         }
 
         var total = await query.CountAsync(cancellationToken).ConfigureAwait(false);
+        var hierarchy = await Db.Categories.AsNoTracking().ToListAsync(cancellationToken).ConfigureAwait(false);
         var items = await query
             .OrderBy(c => c.SortOrder)
             .ThenBy(c => c.Name)
             .Skip((normalizedPage - 1) * normalizedSize)
             .Take(normalizedSize)
-            .Select(c => ToDto(c))
-            .ToListAsync(cancellationToken)
-            .ConfigureAwait(false);
+            .ToListAsync(cancellationToken).ConfigureAwait(false);
 
-        return new PagedResult<CategoryDto>(items, total, normalizedPage, normalizedSize);
+        return new PagedResult<CategoryDto>(items.Select(c => ToDto(c, hierarchy)).ToList(), total, normalizedPage, normalizedSize);
     }
 
     public async Task<CategoryDto> GetAsync(Guid id, CancellationToken cancellationToken = default)
@@ -57,7 +56,8 @@ public sealed class CategoryService : MerchantServiceBase
             .ConfigureAwait(false)
             ?? throw NotFound(id);
 
-        return ToDto(category);
+        var hierarchy = await Db.Categories.AsNoTracking().ToListAsync(cancellationToken).ConfigureAwait(false);
+        return ToDto(category, hierarchy);
     }
 
     public async Task<CategoryDto> CreateAsync(
@@ -96,7 +96,8 @@ public sealed class CategoryService : MerchantServiceBase
         Db.Categories.Add(category);
         await Db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
 
-        return ToDto(category);
+        var hierarchy = await Db.Categories.AsNoTracking().ToListAsync(cancellationToken).ConfigureAwait(false);
+        return ToDto(category, hierarchy);
     }
 
     public async Task<CategoryDto> UpdateAsync(
@@ -165,7 +166,8 @@ public sealed class CategoryService : MerchantServiceBase
         category.UpdatedAt = Clock.UtcNow;
         await Db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
 
-        return ToDto(category);
+        var hierarchy = await Db.Categories.AsNoTracking().ToListAsync(cancellationToken).ConfigureAwait(false);
+        return ToDto(category, hierarchy);
     }
 
     public async Task DeleteAsync(Guid id, CancellationToken cancellationToken = default)
@@ -296,16 +298,26 @@ public sealed class CategoryService : MerchantServiceBase
     private static NotFoundException NotFound(Guid id) =>
         new("category_not_found", $"Category '{id}' was not found.");
 
-    private static CategoryDto ToDto(Category c) =>
-        new(
-            c.Id,
-            c.Name,
-            c.NameEn,
-            c.Slug,
-            c.SortOrder,
-            c.IsActive,
-            c.CreatedAt,
-            c.UpdatedAt,
-            c.ParentCategoryId,
-            CategorySpecificationTemplate.Deserialize(c.SpecificationTemplateJson));
+    private static CategoryDto ToDto(Category c, IReadOnlyList<Category> categories)
+    {
+        var own = CategorySpecificationTemplate.Deserialize(c.SpecificationTemplateJson);
+        var byId = categories.ToDictionary(x => x.Id);
+        var chain = new List<IReadOnlyList<CategorySpecificationDefinitionDto>> { own };
+        var visited = new HashSet<Guid> { c.Id };
+        var parentId = c.ParentCategoryId;
+        for (var hops = 0; parentId.HasValue && hops < 8; hops++)
+        {
+            if (!visited.Add(parentId.Value) || !byId.TryGetValue(parentId.Value, out var parent))
+            {
+                break;
+            }
+
+            chain.Add(CategorySpecificationTemplate.Deserialize(parent.SpecificationTemplateJson));
+            parentId = parent.ParentCategoryId;
+        }
+        chain.Reverse();
+        var effective = CategorySpecificationTemplate.Merge(chain);
+        return new CategoryDto(c.Id, c.Name, c.NameEn, c.Slug, c.SortOrder, c.IsActive, c.CreatedAt, c.UpdatedAt,
+            c.ParentCategoryId, own, effective);
+    }
 }

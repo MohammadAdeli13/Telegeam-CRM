@@ -88,9 +88,12 @@ public sealed class ProductService : MerchantServiceBase
             query = query.Where(p => p.IsActive == isActive.Value);
         }
 
+        // Same expression as the storefront list: the captured bulk-discount base takes
+        // precedence over the legacy compare-at value, so the «only discounted» filter
+        // also matches bulk-discounted products whose CompareAtPrice is still null.
         if (onSaleOnly == true)
         {
-            query = query.Where(p => p.CompareAtPrice != null && p.CompareAtPrice > p.Price);
+            query = query.Where(p => (p.DiscountBasePrice ?? p.CompareAtPrice) > p.Price);
         }
 
         if (lowStockBelow.HasValue)
@@ -144,6 +147,8 @@ public sealed class ProductService : MerchantServiceBase
     {
         await EnsureCategoryExistsAsync(request.CategoryId, cancellationToken).ConfigureAwait(false);
         EnsureValidCompareAtPrice(request.Price, request.CompareAtPrice);
+        var specifications = await ValidateSpecificationsAsync(
+            request.CategoryId, request.Specifications, cancellationToken).ConfigureAwait(false);
 
         var sku = NormalizeSku(request.Sku);
         if (sku is not null)
@@ -163,7 +168,7 @@ public sealed class ProductService : MerchantServiceBase
             CompareAtPrice = request.CompareAtPrice,
             CostPrice = request.CostPrice,
             Sku = sku,
-            SpecificationsJson = ProductSpecifications.Serialize(request.Specifications),
+            SpecificationsJson = ProductSpecifications.Serialize(specifications),
             Stock = request.Stock,
             IsActive = request.IsActive ?? true,
             CreatedAt = now,
@@ -263,7 +268,9 @@ public sealed class ProductService : MerchantServiceBase
         // List PATCH semantics: an omitted list leaves the sheet untouched, an empty list clears it.
         if (request.Specifications is not null)
         {
-            product.SpecificationsJson = ProductSpecifications.Serialize(request.Specifications);
+            var specifications = await ValidateSpecificationsAsync(
+                product.CategoryId, request.Specifications, cancellationToken).ConfigureAwait(false);
+            product.SpecificationsJson = ProductSpecifications.Serialize(specifications);
         }
 
         if (request.IsActive.HasValue)
@@ -384,6 +391,142 @@ public sealed class ProductService : MerchantServiceBase
                 "category_not_found",
                 $"Category '{categoryId}' was not found in this shop.");
         }
+    }
+
+    /// <summary>
+    /// Validates the merchant's sheet against the effective (inherited) category template
+    /// (ADR-0009 §2.3): blank rows are dropped, text rows need a non-empty value, and a choice row's
+    /// selections must be a subset of the matched definition's options. Order is preserved exactly.
+    /// </summary>
+    private async Task<IReadOnlyList<ProductSpecificationDto>> ValidateSpecificationsAsync(
+        Guid categoryId,
+        IReadOnlyList<ProductSpecificationDto>? specifications,
+        CancellationToken cancellationToken)
+    {
+        if (specifications is null || specifications.Count == 0)
+        {
+            return [];
+        }
+
+        var definitions = await LoadEffectiveTemplateAsync(categoryId, cancellationToken).ConfigureAwait(false);
+        var byKey = new Dictionary<string, CategorySpecificationDefinitionDto>(StringComparer.OrdinalIgnoreCase);
+        foreach (var definition in definitions)
+        {
+            byKey[definition.Key.Trim()] = definition;
+        }
+
+        var rows = new List<ProductSpecificationDto>(specifications.Count);
+        foreach (var specification in specifications)
+        {
+            if (specification is null || string.IsNullOrWhiteSpace(specification.Key))
+            {
+                // An empty suggestion row is omitted, never a validation error.
+                continue;
+            }
+
+            var key = specification.Key.Trim();
+            var selected = (specification.Values ?? [])
+                .Where(value => !string.IsNullOrWhiteSpace(value))
+                .Select(value => value.Trim())
+                .ToList();
+
+            // Tolerate a client that sent only the display string for a choice row.
+            if (selected.Count == 0 && !string.IsNullOrWhiteSpace(specification.Value))
+            {
+                selected.AddRange(specification.Value.Split('،', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+                    .Where(value => value.Length != 0));
+            }
+
+            byKey.TryGetValue(key, out var definition);
+            var isChoice = definition is not null &&
+                string.Equals(definition.Type, CategorySpecificationTemplate.ChoiceType, StringComparison.OrdinalIgnoreCase);
+
+            if (!isChoice)
+            {
+                var value = string.IsNullOrWhiteSpace(specification.Value)
+                    ? string.Join("، ", selected)
+                    : specification.Value.Trim();
+                if (value.Length == 0)
+                {
+                    throw new DomainException(
+                        "spec_value_required",
+                        $"The specification '{key}' needs a value.",
+                        new Dictionary<string, object?> { ["key"] = key });
+                }
+
+                rows.Add(new ProductSpecificationDto(key, value));
+                continue;
+            }
+
+            if (selected.Count == 0)
+            {
+                // A choice row with zero selections is an empty suggestion (ADR-0009 §2.3).
+                continue;
+            }
+
+            var canonical = new List<string>(selected.Count);
+            foreach (var option in selected)
+            {
+                var match = definition!.Options.FirstOrDefault(
+                    candidate => string.Equals(candidate.Trim(), option, StringComparison.OrdinalIgnoreCase));
+                if (match is null)
+                {
+                    throw new DomainException(
+                        "spec_option_invalid",
+                        $"'{option}' is not an option of '{definition.Key}'.",
+                        new Dictionary<string, object?> { ["key"] = definition.Key, ["option"] = option });
+                }
+
+                var trimmed = match.Trim();
+                if (!canonical.Contains(trimmed, StringComparer.Ordinal))
+                {
+                    canonical.Add(trimmed);
+                }
+            }
+
+            rows.Add(new ProductSpecificationDto(
+                definition!.Key.Trim(),
+                string.Join("، ", canonical),
+                canonical));
+        }
+
+        return rows;
+    }
+
+    /// <summary>Root → own definitions of <paramref name="categoryId"/>, with the same cycle/depth guard as the panel read.</summary>
+    private async Task<IReadOnlyList<CategorySpecificationDefinitionDto>> LoadEffectiveTemplateAsync(
+        Guid categoryId,
+        CancellationToken cancellationToken)
+    {
+        var chain = new List<IReadOnlyList<CategorySpecificationDefinitionDto>>();
+        var visited = new HashSet<Guid>();
+        Guid? currentId = categoryId;
+
+        for (var hops = 0; currentId.HasValue && hops < 8; hops++)
+        {
+            if (!visited.Add(currentId.Value))
+            {
+                break;
+            }
+
+            var category = await Db.Categories
+                .AsNoTracking()
+                .Where(c => c.Id == currentId.Value)
+                .Select(c => new { c.ParentCategoryId, c.SpecificationTemplateJson })
+                .FirstOrDefaultAsync(cancellationToken)
+                .ConfigureAwait(false);
+
+            if (category is null)
+            {
+                break;
+            }
+
+            chain.Add(CategorySpecificationTemplate.Deserialize(category.SpecificationTemplateJson));
+            currentId = category.ParentCategoryId;
+        }
+
+        chain.Reverse();
+        return CategorySpecificationTemplate.Merge(chain);
     }
 
     /// <summary>Friendly pre-check for the duplicate SKU; the unique index still guards the race.</summary>

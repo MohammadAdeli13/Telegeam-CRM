@@ -672,7 +672,7 @@ export function StorefrontProductDetailPage() {
                 <div key={`${specification.key}-${index}`} className="space-y-0.5">
                   <dt className="text-label text-foreground">{specification.key}</dt>
                   <dd className="text-body text-muted-foreground">
-                    <bdi>{specification.value}</bdi>
+                    <bdi>{specification.values?.length ? specification.values.join('، ') : specification.value}</bdi>
                   </dd>
                 </div>
               ))}

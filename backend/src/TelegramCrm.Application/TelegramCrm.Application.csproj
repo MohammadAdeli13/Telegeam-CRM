@@ -16,4 +16,8 @@
     <ProjectReference Include="..\TelegramCrm.Domain\TelegramCrm.Domain.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <InternalsVisibleTo Include="TelegramCrm.UnitTests" />
+  </ItemGroup>
+
 </Project>

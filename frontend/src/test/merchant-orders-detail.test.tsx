@@ -271,6 +271,30 @@ describe('MerchantOrdersPage detail region (chunk-4 wave C4-B)', () => {
     expect(screen.queryByRole('region', { name: '#۱۰۴۲' })).toBeNull();
   });
 
+  it('renders the entire multiline buyer note without truncating expanded details (FR-3)', async () => {
+    const note = `${'لطفاً پیش از ارسال تماس بگیرید. '.repeat(30)}\nپایان یادداشت مشتری`;
+    mockApi();
+    getMock.mockImplementation(async (path, options) => {
+      if (path === '/api/v1/merchant/orders/{id}') return ({ data: { ...orderDetail, note }, response: new Response() }) as never;
+      if (path === '/api/v1/merchant/orders/{id}/history') return ({ data: historyRows, response: new Response() }) as never;
+      if (path === '/api/v1/merchant/orders') {
+        const query = (options as unknown as OrdersQueryOptions | undefined)?.params?.query;
+        return ({ data: page(query?.pageSize === 1 ? [] : [orderSummary], query?.pageSize === 1 ? 0 : 1), response: new Response() }) as never;
+      }
+      return ({ data: null, response: new Response() }) as never;
+    });
+    const user = userEvent.setup();
+    renderPage();
+    await openDetail(user);
+    const region = screen.getByRole('region', { name: '#۱۰۴۲' });
+    const paragraph = within(region).getByText(/پایان یادداشت مشتری/);
+    expect(paragraph.textContent).toBe(note);
+    expect(paragraph).toHaveClass('whitespace-pre-wrap', 'break-words');
+    for (let element: HTMLElement | null = paragraph; element && region.contains(element); element = element.parentElement) {
+      expect(element.className).not.toMatch(/truncate|line-clamp|overflow-hidden/);
+    }
+  });
+
   it('opens the receipt in the lightbox with a counter and closes it on Escape', async () => {
     const user = userEvent.setup();
     mockApi();
@@ -467,8 +491,15 @@ describe('MerchantOrdersPage detail region (chunk-4 wave C4-B)', () => {
     renderPage();
     await openDetail(user);
 
-    expect(screen.getByRole('button', { name: 'تغییر به «تأیید شده»' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'تغییر به «لغو شده»' })).toBeInTheDocument();
+    const change = screen.getByRole('button', { name: 'تغییر به «تأیید شده»' });
+    expect(change).toHaveClass('min-h-11', 'w-full');
+    // FR-4: the destructive cancel action is its own explicit label.
+    const cancel = screen.getByRole('button', { name: 'لغو سفارش' });
+    expect(cancel).toHaveClass('min-h-11', 'w-full');
+    const reason = document.getElementById('order-reason');
+    expect(reason).not.toBeNull();
+    expect(change.compareDocumentPosition(reason as Node) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(cancel.compareDocumentPosition(reason as Node) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
 
     await user.click(screen.getByRole('button', { name: 'تغییر به «تأیید شده»' }));
 

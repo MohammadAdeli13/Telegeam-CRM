@@ -3,14 +3,14 @@ using System.Text.Json.Serialization;
 
 namespace TelegramCrm.Application.Common;
 
-/// <summary>
-/// One row of a product's specification sheet, in the merchant's order.
-/// </summary>
+public sealed record CategorySpecificationDefinitionDto(string Key, string Type, IReadOnlyList<string> Options);
+
+/// <summary>One row of a product's specification sheet, in the merchant's order.</summary>
 /// <remarks>
 /// Shared by the merchant panel and the storefront product page: both features reference this type
 /// from <c>Application.Common</c> so neither feature's DTO namespace depends on the other's.
 /// </remarks>
-public sealed record ProductSpecificationDto(string Key, string Value);
+public sealed record ProductSpecificationDto(string Key, string Value, IReadOnlyList<string>? Values = null);
 
 /// <summary>
 /// Canonical (de)serialisation of a product's specification sheet. The stored document is always a
@@ -33,7 +33,8 @@ public static class ProductSpecifications
     private static readonly JsonSerializerOptions _json = new()
     {
         PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
-        DefaultIgnoreCondition = JsonIgnoreCondition.Never,
+        // `values` is genuinely optional: a text row must keep the historical {key,value} shape.
+        DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
     };
 
     /// <summary>
@@ -57,9 +58,11 @@ public static class ProductSpecifications
                 continue;
             }
 
-            rows.Add(new SpecificationRow(
-                specification.Key?.Trim() ?? string.Empty,
-                specification.Value?.Trim() ?? string.Empty));
+            var selected = specification.Values is { Count: > 0 }
+                ? specification.Values.Select(v => v.Trim()).ToArray()
+                : null;
+            var value = selected is { Length: > 0 } ? string.Join("، ", selected) : specification.Value?.Trim() ?? string.Empty;
+            rows.Add(new SpecificationRow(specification.Key?.Trim() ?? string.Empty, value, selected));
         }
 
         return JsonSerializer.Serialize(rows, _json);
@@ -103,14 +106,23 @@ public static class ProductSpecifications
                     continue;
                 }
 
+                var values = row.TryGetProperty("values", out var selected) && selected.ValueKind == JsonValueKind.Array
+                    ? selected.EnumerateArray()
+                        .Where(item => item.ValueKind == JsonValueKind.String)
+                        .Select(item => item.GetString() ?? string.Empty)
+                        .Where(item => item.Length != 0)
+                        .ToArray()
+                    : [];
+
                 rows.Add(new ProductSpecificationDto(
                     key.GetString() ?? string.Empty,
-                    value.GetString() ?? string.Empty));
+                    value.GetString() ?? string.Empty,
+                    values is { Length: > 0 } ? values : null));
             }
 
             return rows;
         }
     }
 
-    private sealed record SpecificationRow(string Key, string Value);
+    private sealed record SpecificationRow(string Key, string Value, string[]? Values);
 }

@@ -335,43 +335,38 @@ describe('MerchantProductsPage — Wave 9 compare-at price form', () => {
     return { user, dialog };
   }
 
-  it('previews the discount live and posts the parsed number', async () => {
+  it('posts the parsed sale price without retired discount fields or preview', async () => {
     const { user, dialog } = await openCreateForm();
 
     await user.type(within(dialog).getByLabelText('Name (Persian)'), 'Sale mug');
     await user.type(within(dialog).getByLabelText('Sale price'), '100000');
-    const compareAt = within(dialog).getByLabelText('Original price (optional)');
-    expect(compareAt).toHaveAttribute('type', 'number');
-    expect(compareAt).toHaveAttribute('inputmode', 'numeric');
-
-    await user.type(compareAt, '150000');
-    // 100,000 out of a 150,000 compare-at price is a third off.
-    expect(within(dialog).getByText(/33% off/)).toBeInTheDocument();
+    expect(within(dialog).queryByLabelText('Original price (optional)')).toBeNull();
+    expect(within(dialog).queryByText(/33% off/)).toBeNull();
 
     await user.click(within(dialog).getByRole('button', { name: 'Save' }));
 
     await waitFor(() => {
       const post = harness.requests.find((request) => request.method === 'POST');
       expect(post?.path).toBe('/api/v1/merchant/products');
-      expect(post?.body).toMatchObject({ price: 100000, compareAtPrice: 150000 });
+      expect(post?.body).toMatchObject({ price: 100000 });
+      expect(post?.body).not.toHaveProperty('compareAtPrice');
+      expect(post?.body).not.toHaveProperty('clearCompareAtPrice');
     });
   });
 
-  it('rejects a sale price that is not strictly lower than the original price', async () => {
+  it('rejects a negative sale price without an original-price input or a request', async () => {
     const { user, dialog } = await openCreateForm();
 
     await user.type(within(dialog).getByLabelText('Name (Persian)'), 'Sale mug');
-    await user.type(within(dialog).getByLabelText('Sale price'), '100000');
-    await user.type(within(dialog).getByLabelText('Original price (optional)'), '100000');
+    await user.type(within(dialog).getByLabelText('Sale price'), '-1');
+    expect(within(dialog).queryByLabelText('Original price (optional)')).toBeNull();
     await user.click(within(dialog).getByRole('button', { name: 'Save' }));
 
-    expect(
-      await within(dialog).findByText('Sale price must be lower than the original price.'),
-    ).toBeInTheDocument();
+    await waitFor(() => expect(within(dialog).getByLabelText('Sale price')).toHaveAttribute('aria-invalid', 'true'));
     expect(harness.requests.some((request) => request.method === 'POST')).toBe(false);
   });
 
-  it('maps the API `invalid_compare_at_price` to the sale field and keeps the detail as diagnostics', async () => {
+  it('renders a legacy compare-at API rejection as safe localized feedback, not a retired field error', async () => {
     harness.mutationResult = {
       error: { code: 'invalid_compare_at_price', detail: 'CompareAtPrice must exceed Price.' },
     };
@@ -379,12 +374,14 @@ describe('MerchantProductsPage — Wave 9 compare-at price form', () => {
 
     await user.type(within(dialog).getByLabelText('Name (Persian)'), 'Sale mug');
     await user.type(within(dialog).getByLabelText('Sale price'), '100000');
-    await user.type(within(dialog).getByLabelText('Original price (optional)'), '150000');
+    expect(within(dialog).queryByLabelText('Original price (optional)')).toBeNull();
     await user.click(within(dialog).getByRole('button', { name: 'Save' }));
 
     const sale = within(dialog).getByLabelText('Sale price');
-    await waitFor(() => expect(sale).toHaveAttribute('aria-invalid', 'true'));
-    expect(sale).toHaveAttribute('data-error-detail', 'CompareAtPrice must exceed Price.');
+    await within(dialog).findByText('Sale price must be lower than the original price.');
+    expect(sale).toHaveAttribute('aria-invalid', 'false');
+    const post = harness.requests.find((request) => request.method === 'POST');
+    expect(post?.body).not.toHaveProperty('compareAtPrice');
     expect(
       within(dialog).getByText('Sale price must be lower than the original price.'),
     ).toBeInTheDocument();
@@ -392,7 +389,7 @@ describe('MerchantProductsPage — Wave 9 compare-at price form', () => {
     expect(screen.queryByText('CompareAtPrice must exceed Price.')).toBeNull();
   });
 
-  it('pre-fills the stored value when editing and clears it with `clearCompareAtPrice`', async () => {
+  it('edits the sale price without clearing the stored legacy discount', async () => {
     harness.routes['/api/v1/merchant/products'] = productPage([saleMug], 1);
     const user = userEvent.setup();
     renderPage();
@@ -401,16 +398,18 @@ describe('MerchantProductsPage — Wave 9 compare-at price form', () => {
     await user.click(within(card).getByRole('button', { name: 'Edit product' }));
     const dialog = await screen.findByRole('dialog', { name: 'Edit product' });
 
-    const compareAt = within(dialog).getByLabelText('Original price (optional)');
-    expect(compareAt).toHaveValue(500000);
-
-    await user.clear(compareAt);
+    expect(within(dialog).queryByLabelText('Original price (optional)')).toBeNull();
+    expect(within(dialog).getByLabelText('Sale price')).toHaveValue('250000');
+    await user.clear(within(dialog).getByLabelText('Sale price'));
+    await user.type(within(dialog).getByLabelText('Sale price'), '300000');
     await user.click(within(dialog).getByRole('button', { name: 'Save' }));
 
     await waitFor(() => {
       const patch = harness.requests.find((request) => request.method === 'PATCH');
       expect(patch?.path).toBe('/api/v1/merchant/products/{id}');
-      expect(patch?.body).toMatchObject({ compareAtPrice: null, clearCompareAtPrice: true });
+      expect(patch?.body).toMatchObject({ price: 300000 });
+      expect(patch?.body).not.toHaveProperty('compareAtPrice');
+      expect(patch?.body).not.toHaveProperty('clearCompareAtPrice');
     });
   });
 });

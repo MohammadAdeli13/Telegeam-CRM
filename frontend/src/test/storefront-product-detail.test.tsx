@@ -197,6 +197,14 @@ describe('StorefrontProductDetailPage (v0.2.5 Wave 2B)', () => {
     expect(within(bar).getByText(formatMoney(product.price, shop.currency, 'fa'))).toBeInTheDocument();
   });
 
+  it('renders every selected choice value rather than the legacy single value (FR-17)', async () => {
+    getMock.mockImplementation(async (path) => ({ data: path === '/api/v1/storefront/{shopSlug}/products/{id}' ? { ...product, specifications: [{ key: 'Color', value: 'legacy', values: ['Red', 'Blue'] }] } : path === '/api/v1/storefront/{shopSlug}' ? shop : null, response: new Response() }) as never);
+    renderProductDetail();
+    const specifications = await screen.findByTestId('pdp-spec-sheet');
+    expect(within(specifications).getByText('Color').nextElementSibling).toHaveTextContent('Red، Blue');
+    expect(within(specifications).queryByText('legacy')).toBeNull();
+  });
+
   it('renders the struck previous price and the discount pill in the buy box', async () => {
     getMock.mockImplementation(
       async () =>

@@ -460,7 +460,9 @@ export function MerchantOrdersPage() {
                       </p>
                     ) : null}
 
-                    {order.note ? (
+                    {/* FR-3: the one-line summary is the collapsed state only — the
+                        expanded detail region shows the full, wrapped note. */}
+                    {!isOpen && order.note ? (
                       <p className="text-caption line-clamp-1 text-muted-foreground">
                         {order.note}
                       </p>
@@ -724,7 +726,7 @@ function OrderDetailRegion({ tenantKey, orderId }: { tenantKey: string; orderId:
       {order.note ? (
         <div className="rounded-control border border-border bg-background p-3">
           <p className="text-caption font-medium text-muted-foreground">{t('orders.note')}</p>
-          <p className="mt-1 text-sm text-foreground">{order.note}</p>
+          <p data-testid="order-detail-note" className="mt-1 whitespace-pre-wrap break-words text-sm text-foreground">{order.note}</p>
         </div>
       ) : null}
 
@@ -854,6 +856,72 @@ function OrderDetailRegion({ tenantKey, orderId }: { tenantKey: string; orderId:
           <p className="text-xs text-muted-foreground">{t('orders.terminalHint')}</p>
         ) : (
           <>
+            {/* FR-4: transitions (including «لغو سفارش») sit above the carrier/reason fields. */}
+            {confirmCancel ? null : (
+              <div
+                className={cn(
+                  'grid gap-2',
+                  nextStatuses.length > 1 ? 'grid-cols-2' : 'grid-cols-1',
+                )}
+              >
+                {nextStatuses.map((target) => {
+                  const isCancel = target === 'Cancelled';
+                  return (
+                    <Button
+                      key={target}
+                      type="button"
+                      size="sm"
+                      className="min-h-11 w-full"
+                      variant={isCancel ? 'destructive' : 'default'}
+                      disabled={transitionMutation.isPending}
+                      onClick={() => {
+                        if (isCancel) {
+                          triggerHaptic('warning');
+                          setConfirmCancel(true);
+                        } else {
+                          transitionMutation.mutate(target);
+                        }
+                      }}
+                    >
+                      {isCancel
+                        ? t('storefront.cancelOrderButton')
+                        : t('orders.moveTo', { status: t(`orders.statuses.${target}`) })}
+                    </Button>
+                  );
+                })}
+              </div>
+            )}
+
+            {confirmCancel ? (
+              <div className="space-y-2.5 rounded-control border border-destructive/40 bg-destructive/10 p-3">
+                <div className="flex items-start gap-2 text-xs text-destructive">
+                  <AlertTriangle className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+                  <p>{t('orders.cancelConfirmWarning')}</p>
+                </div>
+                <div className="flex gap-2">
+                  <Button
+                    type="button"
+                    variant="destructive"
+                    size="sm"
+                    className="min-h-11"
+                    disabled={transitionMutation.isPending}
+                    onClick={() => transitionMutation.mutate('Cancelled')}
+                  >
+                    {t('common.confirm')}
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    className="min-h-11"
+                    onClick={() => setConfirmCancel(false)}
+                  >
+                    {t('common.cancel')}
+                  </Button>
+                </div>
+              </div>
+            ) : null}
+
             {canMoveToShipped ? (
               <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
                 <div className="space-y-1">
@@ -890,59 +958,6 @@ function OrderDetailRegion({ tenantKey, orderId }: { tenantKey: string; orderId:
                 placeholder={t('orders.reasonPlaceholder')}
               />
             </div>
-
-            {confirmCancel ? (
-              <div className="space-y-2.5 rounded-control border border-destructive/40 bg-destructive/10 p-3">
-                <div className="flex items-start gap-2 text-xs text-destructive">
-                  <AlertTriangle className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
-                  <p>{t('orders.cancelConfirmWarning')}</p>
-                </div>
-                <div className="flex gap-2">
-                  <Button
-                    type="button"
-                    variant="destructive"
-                    size="sm"
-                    disabled={transitionMutation.isPending}
-                    onClick={() => transitionMutation.mutate('Cancelled')}
-                  >
-                    {t('common.confirm')}
-                  </Button>
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    onClick={() => setConfirmCancel(false)}
-                  >
-                    {t('common.cancel')}
-                  </Button>
-                </div>
-              </div>
-            ) : (
-              <div className="flex flex-wrap gap-2">
-                {nextStatuses.map((target) => {
-                  const isCancel = target === 'Cancelled';
-                  return (
-                    <Button
-                      key={target}
-                      type="button"
-                      size="sm"
-                      variant={isCancel ? 'destructive' : 'default'}
-                      disabled={transitionMutation.isPending}
-                      onClick={() => {
-                        if (isCancel) {
-                          triggerHaptic('warning');
-                          setConfirmCancel(true);
-                        } else {
-                          transitionMutation.mutate(target);
-                        }
-                      }}
-                    >
-                      {t('orders.moveTo', { status: t(`orders.statuses.${target}`) })}
-                    </Button>
-                  );
-                })}
-              </div>
-            )}
           </>
         )}
 

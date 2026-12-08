@@ -100,6 +100,12 @@ public sealed class MerchantShopService : MerchantServiceBase
             changed = true;
         }
 
+        if (request.TelegramChannelSpecified)
+        {
+            tenant.TelegramChannel = TelegramChannelSetting.Normalize(request.TelegramChannel);
+            changed = true;
+        }
+
         if (request.EnablePayOnDelivery.HasValue)
         {
             tenant.EnablePayOnDelivery = request.EnablePayOnDelivery.Value;
@@ -284,5 +290,6 @@ public sealed class MerchantShopService : MerchantServiceBase
             t.BankName,
             t.CreatedAt,
             t.UpdatedAt,
-            _miniAppLinks.BuildShopLink(t.Slug));
+            _miniAppLinks.BuildShopLink(t.Slug),
+            t.TelegramChannel);
 }

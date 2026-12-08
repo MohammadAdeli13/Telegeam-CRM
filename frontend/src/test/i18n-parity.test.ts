@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import en from '@/locales/en.json';
 import fa from '@/locales/fa.json';
+import { refinementMessage, refinementMessages } from '@/features/merchant/refinement-messages';
 
 function flattenKeys(obj: Record<string, unknown>, prefix = ''): string[] {
   const keys: string[] = [];
@@ -16,6 +17,36 @@ function flattenKeys(obj: Record<string, unknown>, prefix = ''): string[] {
 }
 
 describe('i18n locale parity', () => {
+  it('has no empty translations in either locale or the compatibility adapter', () => {
+    const check = (value: unknown): void => {
+      if (typeof value === 'string') expect(value.trim()).not.toBe('');
+      else if (value && typeof value === 'object') Object.values(value).forEach(check);
+    };
+    check(fa);
+    check(en);
+    for (const messages of Object.values(refinementMessages)) {
+      expect(Object.keys(messages).sort()).toEqual(['en', 'fa']);
+      check(messages);
+    }
+  });
+
+  it('preserves the exact adapter locale values and interpolation behavior', () => {
+    for (const [key, messages] of Object.entries(refinementMessages)) {
+      expect(messages.fa).toBe(fa.merchant.refinements[key as keyof typeof fa.merchant.refinements]);
+      expect(messages.en).toBe(en.merchant.refinements[key as keyof typeof en.merchant.refinements]);
+    }
+    expect(refinementMessage('channelSuccess', 'fa-IR', { id: 42, count: 2 })).toBe('پیام با شناسه 42 به کانال فرستاده شد؛ 2 تصویر ارسال شد.');
+    expect(refinementMessage('channelSuccess', 'en-US', { id: 42, count: 2 })).toBe('Message 42 was sent to the channel; 2 images sent.');
+  });
+
+  it('preserves owner-requested Persian labels from the locale source', () => {
+    const strings = JSON.stringify(fa);
+    for (const label of ['تخفیف‌ها', 'QR code محصول', 'پست آماده محصول', 'ارسال به تلگرام', 'مبلغ تخفیف بیش از قیمت محصول است']) {
+      expect(strings).toContain(label);
+    }
+    expect(fa.merchant.refinements.shareSendChannel).toBe('ارسال به کانال');
+    expect(fa.merchant.refinements.qrProductLabel).toBe('QR code محصول');
+  });
   it('maintains 100% key parity between fa.json and en.json', () => {
     const faKeys = flattenKeys(fa);
     const enKeys = flattenKeys(en);
