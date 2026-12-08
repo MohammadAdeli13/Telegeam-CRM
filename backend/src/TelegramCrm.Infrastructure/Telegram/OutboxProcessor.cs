@@ -7,8 +7,10 @@ using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using TelegramCrm.Application.Abstractions;
 using TelegramCrm.Application.Common;
+using TelegramCrm.Application.Orders;
 using TelegramCrm.Application.Telegram;
 using TelegramCrm.Domain.Entities;
+using TelegramCrm.Domain.Enums;
 using TelegramCrm.Infrastructure.Persistence;
 
 namespace TelegramCrm.Infrastructure.Telegram;
@@ -25,6 +27,7 @@ public sealed partial class OutboxProcessor
     private readonly ITelegramBotSender _sender;
     private readonly IClock _clock;
     private readonly TelegramBotOptions _options;
+    private readonly MiniAppLinkBuilder _miniAppLinks;
     private readonly ILogger<OutboxProcessor> _logger;
 
     public OutboxProcessor(
@@ -32,12 +35,14 @@ public sealed partial class OutboxProcessor
         ITelegramBotSender sender,
         IClock clock,
         IOptions<TelegramBotOptions> options,
+        MiniAppLinkBuilder miniAppLinks,
         ILogger<OutboxProcessor> logger)
     {
         _scopeFactory = scopeFactory;
         _sender = sender;
         _clock = clock;
         _options = options.Value;
+        _miniAppLinks = miniAppLinks;
         _logger = logger;
     }
 
@@ -94,6 +99,7 @@ public sealed partial class OutboxProcessor
             OutboxEventTypes.OrderStatusChanged => DispatchOrderStatusChangedAsync(message.Payload, cancellationToken),
             OutboxEventTypes.OrderReceiptSubmitted => DispatchReceiptSubmittedAsync(message.Payload, cancellationToken),
             OutboxEventTypes.OrderPaymentReviewed => DispatchPaymentReviewedAsync(message.Payload, cancellationToken),
+            OutboxEventTypes.OrderPaymentReminder => DispatchPaymentReminderAsync(message.Payload, cancellationToken),
             OutboxEventTypes.BotReply => DispatchBotReplyAsync(message.Payload, cancellationToken),
             _ => HandleUnknownType(message),
         };
@@ -238,6 +244,79 @@ public sealed partial class OutboxProcessor
             .ConfigureAwait(false);
     }
 
+    private async Task DispatchPaymentReminderAsync(string rawPayload, CancellationToken cancellationToken)
+    {
+        var payload = JsonSerializer.Deserialize<OrderPaymentReminderOutboxPayload>(rawPayload, _json)
+            ?? throw new InvalidOperationException("Invalid OrderPaymentReminderOutboxPayload.");
+
+        // Orders created before a customer was linked (or a deleted chat) carry a non-positive id: nothing to send.
+        if (payload.CustomerTelegramUserId <= 0)
+        {
+            return;
+        }
+
+        // A claimed reminder can be dispatched long after the claim (backlog, retry, worker pause), so the
+        // state is re-read in the payload's own tenant before any message goes out: a receipt submitted, a
+        // merchant decision or an expiry that already ran must not be followed by "upload it in N minutes".
+        using (var scope = _scopeFactory.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<CrmDbContext>();
+            var stillAwaitingReceipt = await db.Orders
+                .IgnoreQueryFilters()
+                .AnyAsync(
+                    order =>
+                        order.Id == payload.OrderId
+                        && order.TenantId == payload.TenantId
+                        && order.Status == OrderStatus.Pending
+                        && order.PaymentExpiresAt > _clock.UtcNow,
+                    cancellationToken)
+                .ConfigureAwait(false);
+
+            if (!stillAwaitingReceipt)
+            {
+                LogPaymentReminderSkipped(payload.OrderId);
+                return;
+            }
+        }
+
+        var isPersian = string.Equals(payload.ShopLanguage, "fa", StringComparison.OrdinalIgnoreCase);
+        var orderLabel = FormatOrderLabel(payload.OrderId, payload.OrderNumber);
+        var formattedAmount = FormatAmount(payload.TotalAmount, payload.Currency, isPersian);
+        var remainingMinutes = PaymentReminderWindow
+            .RemainingMinutes(payload.PaymentExpiresAt, _clock.UtcNow)
+            .ToString(CultureInfo.InvariantCulture);
+
+        // Plain text only (no parse_mode), so shop and product names are interpolated raw, exactly like the other
+        // plain-text dispatchers — no HTML escaping is needed and none is sent.
+        var text = isPersian
+            ? $"مهلت ارسال فیش واریزی سفارش #{orderLabel} در {payload.ShopName} تا {remainingMinutes} دقیقه دیگر به پایان می‌رسد.\n" +
+              $"مبلغ: {formattedAmount}\n" +
+              "برای جلوگیری از لغو سفارش، فیش واریزی را از دکمه زیر ارسال کنید."
+            : $"The receipt window for order #{orderLabel} in {payload.ShopName} closes in {remainingMinutes} minute(s).\n" +
+              $"Amount: {formattedAmount}\n" +
+              "Upload your receipt from the button below to keep the order from being cancelled.";
+
+        var shopLink = _miniAppLinks.BuildShopLink(payload.ShopSlug);
+        if (!string.IsNullOrWhiteSpace(shopLink))
+        {
+            await _sender
+                .SendWebAppButtonAsync(
+                    payload.CustomerTelegramUserId,
+                    text,
+                    isPersian ? "ارسال فیش" : "Upload receipt",
+                    shopLink,
+                    cancellationToken)
+                .ConfigureAwait(false);
+        }
+        else
+        {
+            // A mis-configured Mini App (no bot username / short name) still gets the reminder as plain text.
+            await _sender
+                .SendMessageAsync(payload.CustomerTelegramUserId, text, cancellationToken)
+                .ConfigureAwait(false);
+        }
+    }
+
     private async Task DispatchBotReplyAsync(string rawPayload, CancellationToken cancellationToken)
     {
         var payload = JsonSerializer.Deserialize<BotReplyOutboxPayload>(rawPayload, _json)
@@ -323,6 +402,12 @@ public sealed partial class OutboxProcessor
         Level = LogLevel.Warning,
         Message = "Ignoring unknown outbox message type '{MessageType}' on message {MessageId}.")]
     private partial void LogUnknownOutboxType(Guid messageId, string messageType);
+
+    [LoggerMessage(
+        EventId = 2004,
+        Level = LogLevel.Information,
+        Message = "Skipped the payment reminder for order {OrderId}: it is no longer awaiting a receipt.")]
+    private partial void LogPaymentReminderSkipped(Guid orderId);
 }
 
 /// <summary>Hosted background worker polling <see cref="OutboxProcessor"/>.</summary>

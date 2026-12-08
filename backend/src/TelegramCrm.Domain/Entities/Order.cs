@@ -76,6 +76,14 @@ public class Order : Entity, ITenantOwned
 
     public DateTimeOffset? PaymentExpiresAt { get; set; }
 
+    /// <summary>
+    /// When the pre-deadline payment reminder was claimed (W1): the value doubles as the once-only claim
+    /// token — a conditional update writes it only while it is still <c>null</c>, so a second tick or a
+    /// second worker cannot queue a second reminder. It never affects expiry: the auto-cancel path keys
+    /// off <see cref="PaymentExpiresAt"/> alone (ADR-0008 §1).
+    /// </summary>
+    public DateTimeOffset? PaymentReminderSentAt { get; set; }
+
     public string? CarrierName { get; set; }
 
     public string? TrackingCode { get; set; }

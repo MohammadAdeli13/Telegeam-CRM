@@ -21,6 +21,14 @@
     <PackageVersion Include="Microsoft.AspNetCore.Authentication.JwtBearer" Version="10.0.15" />
     <PackageVersion Include="Microsoft.AspNetCore.OpenApi" Version="10.0.15" />
     <PackageVersion Include="Telegram.Bot" Version="22.0.0" />
+    <!--
+      QR rendering for the merchant share surface (W5). Chosen over QRCoder because it has no dependencies at
+      all: QRCoder's SVG renderer is fine but the package pulls System.Drawing.Common 6.0.0 (Windows-only
+      since .NET 6) on the net10.0 asset, and its QRCode/ArtQRCode renderers raise CA1416 under
+      warnings-as-errors. Net.Codecrete.QrCodeGenerator is netstandard2.0 + net6.0, pure managed, and writes
+      SVG through QrCode.SaveAsSvg.
+    -->
+    <PackageVersion Include="Net.Codecrete.QrCodeGenerator" Version="3.2.1" />
   </ItemGroup>
 
   <ItemGroup Label="Testing">

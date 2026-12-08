@@ -10,7 +10,9 @@ import {
   CreditCard,
   ExternalLink,
   MapPin,
+  RotateCcw,
   ShoppingBag,
+  ShoppingCart,
   Truck,
   Upload,
   XCircle,
@@ -53,6 +55,7 @@ import { PaymentStatusBadge } from '@/shared/ui/payment-badge';
 import { EmptyState, ErrorState, LoadingState } from '@/shared/ui/state-views';
 import { OrderStatusBadge } from '@/shared/ui/status-badge';
 import type { components } from '@/types/api';
+import { useReorderOrder } from './cart-context';
 
 type StorefrontShop = components['schemas']['StorefrontShopDto'];
 
@@ -142,6 +145,7 @@ export function StorefrontOrderDetailPage() {
   const shop = useOutletContext<StorefrontShop>();
   const { status: authStatus } = useAuth();
   const timelineId = useId();
+  const { status: reorderStatus, reorder } = useReorderOrder();
 
   const [showCancelDialog, setShowCancelDialog] = useState(false);
   const [cancelReason, setCancelReason] = useState('');
@@ -384,6 +388,17 @@ export function StorefrontOrderDetailPage() {
 
   const shippingFee = toNumber(order.shippingAmount, 0);
   const subtotalFee = toNumber(order.subtotalAmount, 0);
+
+  // D-W2 — the detail surface already carries the item lines, so no extra GET is needed.
+  const reorderBusy = reorderStatus?.phase === 'busy';
+  const handleReorder = () => {
+    void reorder(order.id, async () =>
+      order.items.map((item) => ({
+        productId: item.productId,
+        quantity: toNumber(item.quantity, 0),
+      })),
+    );
+  };
 
   return (
     <div className="space-y-4">
@@ -846,6 +861,58 @@ export function StorefrontOrderDetailPage() {
           ))}
         </ul>
       </SectionCard>
+
+      {/* D-W2 — «تکرار سفارش»: re-validates the order's lines and merges them into the cart
+          at the current price/stock. Never navigates: the customer may repeat another order. */}
+      <div className="space-y-2">
+        <Button
+          type="button"
+          variant="secondary"
+          className="w-full"
+          disabled={reorderBusy || order.items.length === 0}
+          onClick={handleReorder}
+        >
+          <RotateCcw className="size-4" strokeWidth={1.75} aria-hidden="true" />
+          <span>
+            {reorderBusy ? t('storefront.repeatOrderBusy') : t('storefront.repeatOrder')}
+          </span>
+        </Button>
+
+        {reorderStatus?.phase === 'done' ? (
+          <div
+            role="status"
+            className="space-y-2 rounded-control border border-border bg-card p-3 text-caption"
+          >
+            {reorderStatus.added > 0 ? (
+              <p className="text-success-foreground">
+                {t('storefront.repeatOrderSuccess', {
+                  count: formatNumber(reorderStatus.added, lang),
+                })}
+              </p>
+            ) : null}
+            {reorderStatus.skipped > 0 ? (
+              <p className="text-warning-foreground">
+                {t('storefront.repeatOrderSkipped', {
+                  count: formatNumber(reorderStatus.skipped, lang),
+                })}
+              </p>
+            ) : null}
+            <Button asChild variant="outline" size="sm" className="w-full">
+              <Link to={`/s/${shopSlug}/cart`}>
+                <ShoppingCart className="size-4" strokeWidth={1.75} aria-hidden="true" />
+                <span>{t('storefront.viewCart')}</span>
+              </Link>
+            </Button>
+          </div>
+        ) : reorderStatus?.phase === 'failed' ? (
+          <p
+            role="alert"
+            className="rounded-control border border-destructive/40 bg-destructive/10 p-3 text-caption text-destructive-soft-foreground"
+          >
+            {problemMessage(reorderStatus.error, t, 'storefront.repeatOrderFailed')}
+          </p>
+        ) : null}
+      </div>
 
       {/* Customer cancel action — the dialog is the only mutation gate (A7). */}
       {canCancel ? (

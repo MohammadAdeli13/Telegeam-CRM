@@ -13,8 +13,10 @@ import {
   Plus,
   RefreshCw,
   Search,
+  Send,
   Share2,
   Star,
+  Tag,
   Trash2,
   Upload,
   X,
@@ -22,6 +24,7 @@ import {
 import { useCallback, useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { useForm } from 'react-hook-form';
 import { useTranslation } from 'react-i18next';
+import { Link } from 'react-router';
 import { z } from 'zod';
 import { useAuth } from '@/features/auth/auth-context';
 import { consumePreparedShareId, warmPreparedShare } from '@/features/storefront/prepared-share-cache';
@@ -67,6 +70,7 @@ import { Switch } from '@/shared/ui/switch';
 import { Textarea } from '@/shared/ui/textarea';
 import type { components } from '@/types/api';
 import { createCategoryWithGeneratedSlug } from './category-slug';
+import { ProductShareDialog } from './ProductShareDialog';
 
 type CategoryDto = components['schemas']['CategoryDto'];
 type ProductDto = components['schemas']['ProductDto'];
@@ -426,6 +430,10 @@ export function MerchantProductsPage() {
   const [copiedId, setCopiedId] = useState<string | null>(null);
   /** W4-4 — the row whose button is waiting on a prepared-share id. */
   const [sharingProductId, setSharingProductId] = useState<string | null>(null);
+  /** W5.2 — the row whose prepared channel post is open. */
+  const [channelPostProduct, setChannelPostProduct] = useState<ProductDto | null>(null);
+  /** W4 — the row whose «حذف تخفیف» request is in flight. */
+  const [clearingDiscountId, setClearingDiscountId] = useState<string | null>(null);
 
   // `isInsideTelegram()` reads the WebView bridge once per mount; outside Telegram
   // only the copy action is offered (share needs the client's share sheet).
@@ -662,6 +670,30 @@ export function MerchantProductsPage() {
     setProductSheet({ editing });
   };
 
+  /**
+   * W4 — «حذف تخفیف» on a single row. Same endpoint the bulk page uses, one id and
+   * `clear`; the server restores `DiscountBasePrice` into `Price` and rolls the base back.
+   */
+  const clearRowDiscount = async (product: ProductDto) => {
+    setClearingDiscountId(product.id);
+    setBanner(null);
+    try {
+      const { error } = await apiClient.POST('/api/v1/merchant/products/discount', {
+        body: { categoryId: null, productIds: [product.id], mode: 'clear', value: null },
+      });
+      if (error) {
+        throw error;
+      }
+      triggerHaptic('success');
+      void queryClient.invalidateQueries({ queryKey: ['merchant', tenantKey, 'products'] });
+    } catch (error) {
+      triggerHaptic('error');
+      setBanner(problemText(error, {}, t('app.errorGeneric')));
+    } finally {
+      setClearingDiscountId(null);
+    }
+  };
+
   const copyLink = async (product: ProductDto) => {
     if (!product.miniAppProductUrl) {
       return;
@@ -685,24 +717,33 @@ export function MerchantProductsPage() {
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h1 className="text-page-title text-foreground">{t('merchant.catalog.title')}</h1>
 
-        {tab === 'products' ? (
-          <Button type="button" size="sm" onClick={() => openProductSheet(null)}>
-            <Plus className="size-4" aria-hidden="true" />
-            <span>{t('merchant.catalog.newProduct')}</span>
+        <div className="flex items-center gap-2">
+          <Button asChild variant="outline" size="sm">
+            <Link to="/merchant/discounts">
+              <Tag className="size-4 shrink-0" aria-hidden="true" />
+              <span>{t('merchant.discounts.title')}</span>
+            </Link>
           </Button>
-        ) : (
-          <Button
-            type="button"
-            size="sm"
-            onClick={() => {
-              setBanner(null);
-              setCategorySheet({ editing: null });
-            }}
-          >
-            <Plus className="size-4" aria-hidden="true" />
-            <span>{t('merchant.catalog.newCategory')}</span>
-          </Button>
-        )}
+
+          {tab === 'products' ? (
+            <Button type="button" size="sm" onClick={() => openProductSheet(null)}>
+              <Plus className="size-4" aria-hidden="true" />
+              <span>{t('merchant.catalog.newProduct')}</span>
+            </Button>
+          ) : (
+            <Button
+              type="button"
+              size="sm"
+              onClick={() => {
+                setBanner(null);
+                setCategorySheet({ editing: null });
+              }}
+            >
+              <Plus className="size-4" aria-hidden="true" />
+              <span>{t('merchant.catalog.newCategory')}</span>
+            </Button>
+          )}
+        </div>
       </div>
 
       <div
@@ -904,6 +945,11 @@ export function MerchantProductsPage() {
                             >
                               {product.isActive ? t('common.active') : t('common.inactive')}
                             </Badge>
+                            {product.discountBasePrice != null ? (
+                              <Badge variant="success" className="whitespace-nowrap">
+                                {t('merchant.discounts.active')}
+                              </Badge>
+                            ) : null}
                           </div>
                         </div>
                       </div>
@@ -961,6 +1007,20 @@ export function MerchantProductsPage() {
                               <Share2 className="size-4 shrink-0" aria-hidden="true" />
                             )}
                             <span className="truncate">{t('merchant.catalog.shareAction')}</span>
+                          </Button>
+                        ) : null}
+                        {product.discountBasePrice != null ? (
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="icon"
+                            className="shrink-0"
+                            aria-label={t('merchant.discounts.clear')}
+                            aria-busy={clearingDiscountId === product.id}
+                            disabled={clearingDiscountId === product.id}
+                            onClick={() => void clearRowDiscount(product)}
+                          >
+                            <X className="size-4" aria-hidden="true" />
                           </Button>
                         ) : null}
                         <Button
@@ -1216,6 +1276,22 @@ export function MerchantProductsPage() {
             </span>
           </Button>
 
+          <Button
+            type="button"
+            variant="outline"
+            className="w-full justify-start"
+            onClick={() => {
+              if (!menuProduct) {
+                return;
+              }
+              setChannelPostProduct(menuProduct);
+              setMenuProduct(null);
+            }}
+          >
+            <Send className="size-4 shrink-0" aria-hidden="true" />
+            <span className="truncate">{t('merchant.share.channelPost')}</span>
+          </Button>
+
           <div className="mt-2 border-t border-border pt-2">
             <Button
               type="button"
@@ -1239,6 +1315,11 @@ export function MerchantProductsPage() {
           </div>
         </div>
       </BottomSheet>
+
+      <ProductShareDialog
+        product={channelPostProduct}
+        onClose={() => setChannelPostProduct(null)}
+      />
     </div>
   );
 }

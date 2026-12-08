@@ -121,7 +121,14 @@
               }
             ],
             "createdAt": "2026-11-05T08:00:00.000Z",
-            "updatedAt": "2026-11-29T08:00:00.000Z"
+            "updatedAt": "2026-11-29T08:00:00.000Z",
+            "stats": {
+              "orderCount": 2,
+              "totalSpent": 410000,
+              "currency": "IRT",
+              "lastOrderAt": "2026-11-29T09:30:00.000Z",
+              "unconvertedOrderCount": 0
+            }
           }
         ],
         "total": 1,
@@ -148,7 +155,14 @@
           }
         ],
         "createdAt": "2026-11-05T08:00:00.000Z",
-        "updatedAt": "2026-11-29T08:00:00.000Z"
+        "updatedAt": "2026-11-29T08:00:00.000Z",
+        "stats": {
+          "orderCount": 2,
+          "totalSpent": 410000,
+          "currency": "IRT",
+          "lastOrderAt": "2026-11-29T09:30:00.000Z",
+          "unconvertedOrderCount": 0
+        }
       }
     },
     {

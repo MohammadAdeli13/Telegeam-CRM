@@ -25,6 +25,15 @@ public static class ProductEndpoints
             .ProducesValidationProblem()
             .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
 
+        // Declared before the parameterized routes on purpose: a static subpath must never be able to be shadowed by
+        // /{id} (W4, ADR-0008 §4).
+        group.MapPost("/discount", ApplyBulkDiscountAsync)
+            .WithName("Merchant_Products_BulkDiscount")
+            .WithSummary("Apply or remove one group discount over a category subtree or an explicit product selection.")
+            .Produces<BulkDiscountResultDto>(StatusCodes.Status200OK)
+            .ProducesProblem(StatusCodes.Status400BadRequest)
+            .ProducesProblem(StatusCodes.Status404NotFound);
+
         group.MapGet("/{id:guid}", GetAsync)
             .WithName("Merchant_Products_Get")
             .WithSummary("Get one product.")
@@ -107,6 +116,15 @@ public static class ProductEndpoints
     {
         var product = await service.GetAsync(id, cancellationToken).ConfigureAwait(false);
         return TypedResults.Ok(product);
+    }
+
+    private static async Task<Ok<BulkDiscountResultDto>> ApplyBulkDiscountAsync(
+        BulkDiscountRequest request,
+        BulkDiscountService service,
+        CancellationToken cancellationToken)
+    {
+        var result = await service.ApplyAsync(request, cancellationToken).ConfigureAwait(false);
+        return TypedResults.Ok(result);
     }
 
     private static async Task<Results<Ok<ProductDto>, ValidationProblem>> UpdateAsync(

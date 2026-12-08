@@ -32,6 +32,7 @@ import { apiClient, extractProblemCode, problemMessage } from '@/shared/api/clie
 import {
   buildTelegramChatUrl,
   formatDate,
+  formatMoney,
   formatNumber,
   formatOrderCode,
   formatOrderMoney,
@@ -64,8 +65,9 @@ import type { components } from '@/types/api';
  *
  * The list is `main ol > li` rows with a 44 px expand button; the profile grid
  * that used to live in a `ModalDialog` renders inline in the expanded region
- * (same queries, same fields — the frozen `CustomerDto` has no per-customer
- * stats and no `phoneNumber`, and none are rendered). The add/edit form moved
+ * (same queries, same fields — the frozen `CustomerDto` still has no
+ * `phoneNumber`, and its `stats` aggregate, added by D-W3, is rendered as a
+ * compact row line plus a block in that region). The add/edit form moved
  * into a `BottomSheet` (single overlay arbiter) and tag management into an
  * inline panel — no modal remains on this page. The row quick action is a real
  * anchor so the audit marker (`a[href^="https://t.me/"]`) matches the DOM;
@@ -78,6 +80,7 @@ import type { components } from '@/types/api';
 
 type CustomerDto = components['schemas']['CustomerDto'];
 type PagedCustomerDto = components['schemas']['PagedResultOfCustomerDto'];
+type CustomerStats = components['schemas']['CustomerStatsDto'];
 type TagDto = components['schemas']['TagDto'];
 
 /** Tag lists can repeat an id after an optimistic refresh; never render a chip twice. */
@@ -375,11 +378,46 @@ function DirectChatCta({ tenantKey, customer }: { tenantKey: string; customer: C
   );
 }
 
-export function MerchantCustomersPage() {
+/**
+ * D-W3 — the compact stats line under a customer's row header. The count always
+ * renders; a customer with no orders reads «هنوز خریدی ثبت نشده» instead of a
+ * `0` total. The money run is `<bdi>` (never `dir="ltr"`, see the skill) with
+ * `shrink-0`, so a long total can only push the count label to truncate, never
+ * wrap the line at 375 px. `stats.currency` — the shop currency the API
+ * normalised the total to — is the only unit used here.
+ */
+function CustomerStatsLine({ stats, lang }: { stats: CustomerStats | undefined; lang: string }) {
   const { t } = useTranslation();
+  const orderCount = toNumber(stats?.orderCount, 0);
+
+  return (
+    <p className="flex items-center justify-between gap-2 text-caption tabular-nums text-muted-foreground">
+      <span className="min-w-0 truncate">
+        {t('merchant.customers.statsOrders')}{' '}
+        <span className="font-semibold text-foreground">{formatNumber(orderCount, lang)}</span>
+      </span>
+      <span className="shrink-0 whitespace-nowrap">
+        {orderCount > 0 && stats ? (
+          <>
+            {t('merchant.customers.statsTotal')}{' '}
+            <bdi className="font-semibold text-foreground">
+              {formatMoney(stats.totalSpent, stats.currency, lang)}
+            </bdi>
+          </>
+        ) : (
+          t('merchant.customers.statsNone')
+        )}
+      </span>
+    </p>
+  );
+}
+
+export function MerchantCustomersPage() {
+  const { t, i18n } = useTranslation();
   const { session } = useAuth();
   const activeShop = session?.activeTenant;
   const tenantKey = activeShop?.id ?? 'none';
+  const lang = normalizeLanguage(i18n.language);
 
   const [searchTerm, setSearchTerm] = useState('');
   const [selectedTagId, setSelectedTagId] = useState<string | undefined>(undefined);
@@ -585,6 +623,10 @@ export function MerchantCustomersPage() {
                       />
                     </Button>
                   </div>
+
+                  {/* D-W3 — the compact purchase-stats line, full row width so
+                      neither column re-wraps at 375 px. */}
+                  <CustomerStatsLine stats={customer.stats} lang={lang} />
 
                   {customerTags.length > 0 ? (
                     <div className="flex flex-wrap gap-1.5">
@@ -1085,6 +1127,18 @@ function CustomerDetailRegion({
     return <ErrorState onRetry={() => void customerQuery.refetch()} />;
   }
 
+  // D-W3 — a payload cached before the field existed carries no `stats`; the
+  // empty shape keeps the block readable and falls back to the shop currency.
+  const stats: CustomerStats = customer.stats ?? {
+    orderCount: 0,
+    totalSpent: 0,
+    currency: shopCurrency,
+    lastOrderAt: null,
+    unconvertedOrderCount: 0,
+  };
+  const hasOrders = toNumber(stats.orderCount, 0) > 0;
+  const unconvertedCount = toNumber(stats.unconvertedOrderCount, 0);
+
   return (
     <div className="space-y-4">
       {/* Profile header with the bold direct-chat CTA and the edit entry. */}
@@ -1197,6 +1251,50 @@ function CustomerDetailRegion({
         {customer.notes ? (
           <p className="border-t border-border pt-2 text-sm text-foreground">
             {customer.notes}
+          </p>
+        ) : null}
+      </div>
+
+      {/* D-W3 — purchase stats: the count, the currency-normalised total and the
+          last purchase date. The total is always labelled with `stats.currency`
+          (the shop currency the API normalised to), never the cached shop value;
+          `statsNone` stands in for a customer with no orders, and the
+          unconverted hint is plain wrapping copy, never truncated. */}
+      <div className="space-y-2">
+        <h3 className="text-body font-semibold text-foreground">
+          {t('merchant.customers.statsTitle')}
+        </h3>
+        <dl className="grid grid-cols-2 gap-2 rounded-control border border-border bg-background p-3 text-xs">
+          <div className="flex min-w-0 flex-col items-start gap-0.5 text-start">
+            <dt className="text-muted-foreground">{t('merchant.customers.statsOrders')}</dt>
+            <dd className="font-semibold tabular-nums text-foreground">
+              {formatNumber(stats.orderCount, lang)}
+            </dd>
+          </div>
+          <div className="flex min-w-0 flex-col items-start gap-0.5 text-start">
+            <dt className="text-muted-foreground">{t('merchant.customers.statsTotal')}</dt>
+            <dd className="min-w-0 max-w-full font-semibold tabular-nums text-foreground">
+              {hasOrders ? (
+                <bdi>{formatMoney(stats.totalSpent, stats.currency, lang)}</bdi>
+              ) : (
+                t('merchant.customers.statsNone')
+              )}
+            </dd>
+          </div>
+          <div className="flex min-w-0 flex-col items-start gap-0.5 text-start">
+            <dt className="text-muted-foreground">{t('merchant.customers.statsLastOrder')}</dt>
+            <dd className="font-semibold tabular-nums text-foreground">
+              {hasOrders && stats.lastOrderAt
+                ? formatDate(stats.lastOrderAt, lang)
+                : t('merchant.customers.statsNone')}
+            </dd>
+          </div>
+        </dl>
+        {unconvertedCount > 0 ? (
+          <p className="text-caption text-muted-foreground">
+            {t('merchant.customers.statsUnconverted', {
+              count: formatNumber(unconvertedCount, lang),
+            })}
           </p>
         ) : null}
       </div>

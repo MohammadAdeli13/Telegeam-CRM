@@ -144,8 +144,9 @@ public sealed record UpdateCategoryRequest(
 
 /// <summary>A product as returned by the merchant back-office.</summary>
 /// <remarks>
-/// <c>Sku</c>, <c>CostPrice</c> and <c>Specifications</c> are merchant-only fields and never appear
-/// in a storefront response.
+/// <c>Sku</c>, <c>CostPrice</c>, <c>Specifications</c> and <c>DiscountBasePrice</c> are merchant-only fields and never
+/// appear in a storefront response. <c>DiscountBasePrice</c> is the captured pre-discount base (W4): <c>null</c> means no
+/// bulk discount is active, a value means <c>Price</c> was derived from it and «حذف تخفیف» restores it.
 /// </remarks>
 public sealed record ProductDto(
     Guid Id,
@@ -164,7 +165,8 @@ public sealed record ProductDto(
     string? MiniAppProductUrl,
     string? Sku,
     decimal? CostPrice,
-    IReadOnlyList<ProductSpecificationDto> Specifications);
+    IReadOnlyList<ProductSpecificationDto> Specifications,
+    decimal? DiscountBasePrice = null);
 
 /// <summary>Request body of <c>POST /merchant/products</c>.</summary>
 /// <remarks>
@@ -223,6 +225,117 @@ public sealed record StockAdjustRequest(int Delta, string? Reason);
 public sealed record StockAdjustResult(Guid ProductId, int Stock, int Delta);
 
 // ---------------------------------------------------------------------------
+// Bulk discount — W4, ADR-0008 §4
+// ---------------------------------------------------------------------------
+
+/// <summary>
+/// Request body of <c>POST /merchant/products/discount</c>.
+/// </summary>
+/// <remarks>
+/// Exactly one target is required: <paramref name="CategoryId"/> (which selects that category <em>and all its
+/// descendants</em>) or a non-empty <paramref name="ProductIds"/> list of at most
+/// <see cref="BulkDiscountLimits.MaxProductIds"/> ids. Both, neither, or an empty list is
+/// <c>400 discount_target_required</c>. <paramref name="Mode"/> is parsed strictly (<c>percent</c>, <c>fixed</c>,
+/// <c>clear</c>) and <paramref name="Value"/> is ignored for <c>clear</c>.
+/// </remarks>
+public sealed record BulkDiscountRequest(
+    Guid? CategoryId,
+    IReadOnlyList<Guid>? ProductIds,
+    string? Mode,
+    decimal? Value);
+
+/// <summary>
+/// One addressed product in a bulk-discount report.
+/// </summary>
+/// <param name="ProductId">The addressed id, echoed even when it does not exist in this shop.</param>
+/// <param name="Name">Stored name; empty for a masked <c>not_found</c> row (no cross-tenant leak).</param>
+/// <param name="OldPrice">Stored <c>Price</c> before the operation (0 for a masked <c>not_found</c> row).</param>
+/// <param name="NewPrice">Price after the operation, or <c>null</c> when the row was skipped.</param>
+/// <param name="Status"><c>updated</c> or <c>skipped</c>.</param>
+/// <param name="Reason">
+/// Why a row was skipped: <c>not_found</c>, <c>price_not_below_base</c>, <c>no_discount</c>, <c>unchanged</c>,
+/// <c>compare_at_conflict</c>. <c>null</c> for an updated row.
+/// </param>
+public sealed record BulkDiscountItemDto(
+    Guid ProductId,
+    string Name,
+    decimal OldPrice,
+    decimal? NewPrice,
+    string Status,
+    string? Reason);
+
+/// <summary>Response body of <c>POST /merchant/products/discount</c>.</summary>
+/// <remarks>
+/// One row per addressed product, ordered by (name, id). Validation outcomes are rows, not exceptions: the whole
+/// operation commits in one transaction and a single skipped row never aborts the other writes.
+/// </remarks>
+public sealed record BulkDiscountResultDto(
+    string Currency,
+    int UpdatedCount,
+    int SkippedCount,
+    IReadOnlyList<BulkDiscountItemDto> Items);
+
+/// <summary>Fixed limits and codes of the bulk-discount surface.</summary>
+public static class BulkDiscountLimits
+{
+    /// <summary>Maximum number of ids accepted in one request (each id is one row in the report).</summary>
+    public const int MaxProductIds = 500;
+
+    /// <summary>Lower bound of the <c>percent</c> mode (inclusive).</summary>
+    public const decimal MinPercent = 1m;
+
+    /// <summary>Upper bound of the <c>percent</c> mode (inclusive).</summary>
+    public const decimal MaxPercent = 90m;
+
+    /// <summary>Exclusive lower bound and inclusive upper bound of the <c>fixed</c> mode.</summary>
+    public const decimal MaxFixedValue = 1_000_000_000m;
+
+    public const string ModePercent = "percent";
+    public const string ModeFixed = "fixed";
+    public const string ModeClear = "clear";
+
+    public const string StatusUpdated = "updated";
+    public const string StatusSkipped = "skipped";
+
+    public const string ReasonNotFound = "not_found";
+    public const string ReasonPriceNotBelowBase = "price_not_below_base";
+    public const string ReasonNoDiscount = "no_discount";
+    public const string ReasonUnchanged = "unchanged";
+    public const string ReasonCompareAtConflict = "compare_at_conflict";
+}
+
+// ---------------------------------------------------------------------------
+// QR + prepared channel post — W5, ADR-0008 §5
+// ---------------------------------------------------------------------------
+
+/// <summary>
+/// Response body of <c>POST /merchant/products/{id}/channel-post</c>.
+/// </summary>
+/// <param name="Title">Raw product name — the Bot API never parses a title, so it is not HTML-encoded.</param>
+/// <param name="PriceLabel">Localised money string, e.g. «۱٬۰۰۰ تومان» / "1,000 Toman".</param>
+/// <param name="ImageUrl">
+/// The <em>relative</em> same-origin media path (<c>/files/…</c>) used for the in-panel preview and the download
+/// control. It is never sent to Telegram: this deployment has no absolute public media base, and
+/// <c>InlineQueryResultPhoto</c> would additionally require a JPEG <c>photo_url</c> while uploads accept PNG/WebP.
+/// </param>
+/// <param name="DeepLink">Product Mini App link; also the <c>href</c> of the caption anchor.</param>
+/// <param name="CaptionHtml">HTML caption for <c>parse_mode = HTML</c>; every interpolated value is encoded.</param>
+/// <param name="CaptionText">The same caption as plain text, for «کپی متن پست».</param>
+/// <param name="Prepared">True when the Bot API returned a single-use prepared message id.</param>
+/// <param name="PreparedMessageId">Id to hand to <c>WebApp.shareMessage</c>; <c>null</c> when <paramref name="Prepared"/> is false.</param>
+/// <param name="ExpiresAt">Informational expiry of the prepared id, when Telegram returned one.</param>
+public sealed record ChannelPostDto(
+    string Title,
+    string PriceLabel,
+    string? ImageUrl,
+    string DeepLink,
+    string CaptionHtml,
+    string CaptionText,
+    bool Prepared,
+    string? PreparedMessageId,
+    DateTimeOffset? ExpiresAt);
+
+// ---------------------------------------------------------------------------
 // Product images — contract v1.2 §4.3
 // ---------------------------------------------------------------------------
 
@@ -243,6 +356,19 @@ public sealed record UpdateProductImageRequest(string? AltText, int? SortOrder);
 // Customers & tags — contract v1.2 §4.3
 // ---------------------------------------------------------------------------
 
+/// <summary>
+/// Purchase statistics of one customer (W3, ADR-0008 §3): cancelled orders are ignored, and the total is
+/// normalised to the shop's current currency. Orders whose currency the system cannot convert (USD/EUR against
+/// IRT/IRR, or USD↔EUR) are excluded from <see cref="TotalSpent"/> and reported through
+/// <see cref="UnconvertedOrderCount"/> so the merchant never reads a silently wrong number.
+/// </summary>
+public sealed record CustomerStatsDto(
+    int OrderCount,
+    decimal TotalSpent,
+    string Currency,
+    DateTimeOffset? LastOrderAt,
+    int UnconvertedOrderCount);
+
 /// <summary>A customer as returned by the merchant back-office.</summary>
 public sealed record CustomerDto(
     Guid Id,
@@ -253,7 +379,8 @@ public sealed record CustomerDto(
     string? Notes,
     IReadOnlyList<TagDto> Tags,
     DateTimeOffset CreatedAt,
-    DateTimeOffset UpdatedAt);
+    DateTimeOffset UpdatedAt,
+    CustomerStatsDto Stats);
 
 /// <summary>Request body of <c>POST /merchant/customers</c>.</summary>
 public sealed record CreateCustomerRequest(

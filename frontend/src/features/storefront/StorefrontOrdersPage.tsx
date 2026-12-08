@@ -1,26 +1,47 @@
-import { useQuery } from '@tanstack/react-query';
-import { ChevronRight, RefreshCw, ShoppingBag } from 'lucide-react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { ChevronRight, RefreshCw, RotateCcw, ShoppingBag } from 'lucide-react';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, useParams } from 'react-router';
 import { useAuth } from '@/features/auth/auth-context';
-import { apiClient } from '@/shared/api/client';
-import { formatDate, formatMoney, formatOrderCode, toNumber } from '@/shared/lib/format';
+import { apiClient, problemMessage } from '@/shared/api/client';
+import { formatDate, formatMoney, formatNumber, formatOrderCode, toNumber } from '@/shared/lib/format';
 import { normalizeLanguage } from '@/shared/lib/i18n';
 import { Button } from '@/shared/ui/button';
 import { Pagination } from '@/shared/ui/pagination';
 import { PaymentStatusBadge } from '@/shared/ui/payment-badge';
 import { EmptyState, ErrorState, LoadingState } from '@/shared/ui/state-views';
 import { OrderStatusBadge } from '@/shared/ui/status-badge';
+import { useReorderOrder, type ReorderLine } from './cart-context';
 
 /** Q-C3-2 — fixed scan order; a group with no orders is omitted. */
 const STATUS_ORDER = ['Pending', 'Confirmed', 'Preparing', 'Shipped', 'Delivered', 'Cancelled'];
+
+/**
+ * D-W2 — the list rows only carry an `OrderSummaryDto`, so the item lines a repeat needs
+ * are read from the order detail route the row already links to. Only `productId` and
+ * `quantity` are taken; the snapshot price/name are never reused for the cart.
+ */
+async function fetchReorderLines(shopSlug: string, orderId: string): Promise<ReorderLine[]> {
+  const { data, error } = await apiClient.GET('/api/v1/storefront/{shopSlug}/orders/{id}', {
+    params: { path: { shopSlug, id: orderId } },
+  });
+  if (error || !data) {
+    throw error ?? new Error('order_detail_failed');
+  }
+  return data.items.map((item) => ({
+    productId: item.productId,
+    quantity: toNumber(item.quantity, 0),
+  }));
+}
 
 export function StorefrontOrdersPage() {
   const { t, i18n } = useTranslation();
   const { shopSlug = '' } = useParams();
   const { status: authStatus } = useAuth();
+  const queryClient = useQueryClient();
   const [page, setPage] = useState(1);
+  const { status: reorderStatus, reorder } = useReorderOrder();
 
   const lang = normalizeLanguage(i18n.language);
   const isAuthenticated = authStatus === 'authenticated';
@@ -68,6 +89,16 @@ export function StorefrontOrdersPage() {
 
   const total = toNumber(ordersQuery.data?.total, 0);
   const pageSize = toNumber(ordersQuery.data?.pageSize, 20);
+
+  const handleReorder = (orderId: string) => {
+    void reorder(orderId, () =>
+      queryClient.fetchQuery({
+        queryKey: ['storefront-order-items', shopSlug, orderId],
+        staleTime: 0,
+        queryFn: () => fetchReorderLines(shopSlug, orderId),
+      }),
+    );
+  };
 
   return (
     <div className="space-y-4">
@@ -123,6 +154,8 @@ export function StorefrontOrdersPage() {
               <ul data-testid="orders-list" className="space-y-2">
                 {group.orders.map((order) => {
                   const code = formatOrderCode(order.id, order.orderNumber, lang);
+                  const rowStatus = reorderStatus?.orderId === order.id ? reorderStatus : null;
+                  const busy = rowStatus?.phase === 'busy';
                   return (
                     <li
                       key={order.id}
@@ -131,7 +164,7 @@ export function StorefrontOrdersPage() {
                       data-status={order.status}
                     >
                       <article className="relative isolate rounded-card border border-border bg-card">
-                        <div className="pointer-events-none flex flex-col gap-1.5 p-3 pe-10">
+                        <div className="pointer-events-none flex flex-col gap-1.5 p-3 pb-2 pe-10">
                           <div className="flex flex-wrap items-center justify-between gap-2">
                             <span className="tabular-nums text-sm font-bold text-primary-text">
                               <span dir="ltr" className="inline-block [unicode-bidi:isolate]">
@@ -158,6 +191,64 @@ export function StorefrontOrdersPage() {
                               <span dir="ltr" className="[unicode-bidi:isolate]">
                                 {order.trackingCode}
                               </span>
+                            </p>
+                          ) : null}
+                        </div>
+
+                        {/* Action slot — `z-20` keeps it above the stretched row link. */}
+                        <div className="relative z-20 flex flex-wrap items-center justify-between gap-2 px-3 pb-3 pe-10">
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            className="shrink-0"
+                            disabled={busy}
+                            onClick={() => handleReorder(order.id)}
+                          >
+                            <RotateCcw
+                              className="size-4"
+                              strokeWidth={1.75}
+                              aria-hidden="true"
+                            />
+                            <span>
+                              {busy
+                                ? t('storefront.repeatOrderBusy')
+                                : t('storefront.repeatOrder')}
+                            </span>
+                          </Button>
+
+                          {rowStatus?.phase === 'done' ? (
+                            <div
+                              role="status"
+                              className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 text-caption"
+                            >
+                              {rowStatus.added > 0 ? (
+                                <span className="text-success-foreground">
+                                  {t('storefront.repeatOrderSuccess', {
+                                    count: formatNumber(rowStatus.added, lang),
+                                  })}
+                                </span>
+                              ) : null}
+                              {rowStatus.skipped > 0 ? (
+                                <span className="text-warning-foreground">
+                                  {t('storefront.repeatOrderSkipped', {
+                                    count: formatNumber(rowStatus.skipped, lang),
+                                  })}
+                                </span>
+                              ) : null}
+                              <Link
+                                to={`/s/${shopSlug}/cart`}
+                                className="inline-flex min-h-11 items-center font-medium text-primary-text underline"
+                              >
+                                {t('storefront.viewCart')}
+                              </Link>
+                            </div>
+                          ) : rowStatus?.phase === 'failed' ? (
+                            <p
+                              role="alert"
+                              className="min-w-0 flex-1 text-caption text-destructive-soft-foreground"
+                            >
+                              {problemMessage(rowStatus.error, t, 'storefront.repeatOrderFailed')}
                             </p>
                           ) : null}
                         </div>

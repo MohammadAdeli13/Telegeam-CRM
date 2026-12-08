@@ -396,9 +396,33 @@ public sealed class StorefrontService
             _db.Categories, RequireTenantId(), _logger, cancellationToken).ConfigureAwait(false)).VisibleIds();
         var products = await _db.Products
             .AsNoTracking()
+            .Include(p => p.Images)
             .Where(p => productIds.Contains(p.Id) && p.IsActive && visibleIds.Contains(p.CategoryId))
             .ToDictionaryAsync(p => p.Id, cancellationToken)
             .ConfigureAwait(false);
+
+        // v0.3.0-b: the reorder flow rebuilds cart lines from this response, so it needs the same image
+        // fallback the product list uses. Resolved once for the whole request, not per line.
+        var defaultImagePath = await _db.Tenants
+            .AsNoTracking()
+            .Where(t => t.Id == RequireTenantId())
+            .Select(t => t.DefaultProductImageStoragePath)
+            .FirstOrDefaultAsync(cancellationToken)
+            .ConfigureAwait(false);
+
+        var defaultImageUrl = string.IsNullOrWhiteSpace(defaultImagePath)
+            ? null
+            : _storage.GetPublicUrl(defaultImagePath);
+
+        static string? ResolveImageUrl(Product product, string? fallbackUrl, IFileStorageService storage)
+        {
+            var primary = product.Images
+                .OrderByDescending(i => i.IsPrimary)
+                .ThenBy(i => i.SortOrder)
+                .FirstOrDefault();
+
+            return primary is null ? fallbackUrl : storage.GetPublicUrl(primary.StoragePath);
+        }
 
         var validatedLines = new List<ValidatedCartLineDto>(merged.Count);
         decimal subtotalAmount = 0m;
@@ -433,7 +457,9 @@ public sealed class StorefrontService
                     product.Stock,
                     lineTotal,
                     false,
-                    "insufficient_stock"));
+                    "insufficient_stock",
+                    product.NameEn,
+                    ResolveImageUrl(product, defaultImageUrl, _storage)));
                 continue;
             }
 
@@ -446,7 +472,9 @@ public sealed class StorefrontService
                 product.Stock,
                 lineTotal,
                 true,
-                null));
+                null,
+                product.NameEn,
+                ResolveImageUrl(product, defaultImageUrl, _storage)));
         }
 
         decimal shippingAmount = 0m;

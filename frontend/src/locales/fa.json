@@ -80,7 +80,11 @@
     "mode_not_supported_for_currency_pair": "این روش تبدیل برای این جفت واحد پول مجاز نیست.",
     "invalid_rounding_step": "گام رند کردن برای این واحد پول معتبر نیست.",
     "acknowledge_no_conversion_required": "برای تغییر برچسب بدون تبدیل، تأیید کنید که اعداد از قبل به واحد جدید هستند.",
-    "currency_change_requires_conversion_endpoint": "واحد پول فروشگاه را از بخش «تغییر واحد پول» عوض کنید."
+    "currency_change_requires_conversion_endpoint": "واحد پول فروشگاه را از بخش «تغییر واحد پول» عوض کنید.",
+    "discount_target_required": "یک دسته‌بندی یا حداقل یک محصول را انتخاب کنید.",
+    "discount_mode_invalid": "نوع تخفیف را درست انتخاب کنید.",
+    "discount_value_invalid": "مقدار تخفیف خارج از محدوده مجاز است.",
+    "qr_unavailable": "ساخت کد QR برای این لینک ممکن نشد."
   },
   "currencies": {
     "IRT": "تومان",
@@ -330,7 +334,13 @@
       "copyTelegramId": "کپی آیدی تلگرام",
       "copyUsername": "کپی نام کاربری",
       "copyTelegramIdHint": "اگر تلگرام چت را با آیدی باز نکرد، تنظیمات حریم خصوصی مشتری آن را مسدود کرده است.",
-      "refreshingTelegram": "در حال به‌روزرسانی آیدی تلگرام…"
+      "refreshingTelegram": "در حال به‌روزرسانی آیدی تلگرام…",
+      "statsTitle": "آمار خرید",
+      "statsOrders": "تعداد سفارش",
+      "statsTotal": "مجموع خرید",
+      "statsLastOrder": "آخرین خرید",
+      "statsNone": "هنوز خریدی ثبت نشده",
+      "statsUnconverted": "{{count}} سفارش با واحد پول دیگر در مجموع محاسبه نشده است."
     },
     "shipping": {
       "sectionTitle": "روش‌ها و تعرفه ارسال",
@@ -493,6 +503,43 @@
       "applying": "در حال تبدیل...",
       "successTitle": "واحد پول فروشگاه تغییر کرد",
       "successDesc": "همه قیمت‌ها به {{currency}} تبدیل شدند."
+    },
+    "discounts": {
+      "title": "تخفیف گروهی",
+      "subtitle": "تخفیف درصدی یا مبلغی روی یک دسته یا محصولات انتخابی.",
+      "targetLabel": "هدف تخفیف",
+      "targetCategory": "دسته‌بندی",
+      "targetProducts": "محصولات انتخاب‌شده",
+      "modeLabel": "نوع تخفیف",
+      "modePercent": "درصدی",
+      "modeFixed": "مبلغی",
+      "modeClear": "حذف تخفیف",
+      "active": "تخفیف فعال",
+      "valueLabel": "مقدار",
+      "valueHintPercent": "۱ تا ۹۰",
+      "valueHintFixed": "کمتر از قیمت محصول",
+      "chooseCategory": "انتخاب دسته‌بندی",
+      "selectedCount": "{{count}} محصول انتخاب شده",
+      "apply": "اعمال تخفیف",
+      "clear": "حذف تخفیف",
+      "resultTitle": "نتیجه",
+      "resultUpdated": "{{count}} محصول به‌روزرسانی شد",
+      "resultSkipped": "{{count}} محصول اعمال نشد",
+      "reasonNotFound": "محصول پیدا نشد",
+      "reasonPriceNotBelowBase": "قیمت کمتر از قیمت اصلی نمی‌شود",
+      "reasonNoDiscount": "برای این محصول تخفیف گروهی ثبت نشده است",
+      "reasonUnchanged": "قیمت تغییری نمی‌کند",
+      "reasonCompareAtConflict": "بازگرداندن قیمت اصلی با قیمت حراج ناسازگار است"
+    },
+    "share": {
+      "qrShop": "کد QR فروشگاه",
+      "qrProduct": "کد QR محصول",
+      "downloadQr": "دانلود کد QR",
+      "qrFailed": "ساخت کد QR ممکن نشد.",
+      "channelPost": "پست آماده برای کانال",
+      "copied": "کپی شد",
+      "sendToTelegram": "ارسال به تلگرام",
+      "postUnavailable": "ارسال مستقیم فعلاً در دسترس نیست. متن را کپی کنید و در کانال جای‌گذاری کنید."
     }
   },
   "storefront": {
@@ -676,7 +723,12 @@
     "discountBadge": "{{percent}}٪ تخفیف",
     "previousPrice": "قیمت قبل از تخفیف",
     "breadcrumbLabel": "مسیر دسته‌بندی",
-    "specificationsTitle": "مشخصات محصول"
+    "specificationsTitle": "مشخصات محصول",
+    "repeatOrder": "تکرار سفارش",
+    "repeatOrderBusy": "در حال بررسی موجودی…",
+    "repeatOrderSuccess": "{{count}} قلم به سبد خرید اضافه شد.",
+    "repeatOrderSkipped": "{{count}} قلم دیگر موجود نیست.",
+    "repeatOrderFailed": "تکرار سفارش انجام نشد. دوباره تلاش کنید."
   },
   "common": {
     "save": "ذخیره",

@@ -1,0 +1,264 @@
+{
+  "name": "merchant-discounts",
+  "session": {
+    "accessToken": "audit-token-merchant-discounts",
+    "expiresAt": "2027-01-01T00:00:00.000Z",
+    "user": {
+      "id": "11111111-1111-4111-8111-111111111111",
+      "telegramUserId": 100000001,
+      "firstName": "Noor",
+      "lastName": "Merchant",
+      "username": "audit_bot",
+      "languageCode": "fa"
+    },
+    "tenants": [
+      {
+        "id": "22222222-2222-4222-8222-222222222222",
+        "slug": "noor-gallery",
+        "name": "گالری نور",
+        "role": "MerchantOwner",
+        "defaultLanguage": "fa",
+        "currency": "IRT",
+        "logoUrl": null,
+        "defaultProductImageUrl": null,
+        "miniAppUrl": "https://t.me/audit_bot/noor-gallery"
+      }
+    ],
+    "activeTenant": {
+      "id": "22222222-2222-4222-8222-222222222222",
+      "slug": "noor-gallery",
+      "name": "گالری نور",
+      "role": "MerchantOwner",
+      "defaultLanguage": "fa",
+      "currency": "IRT",
+      "logoUrl": null,
+      "defaultProductImageUrl": null,
+      "miniAppUrl": "https://t.me/audit_bot/noor-gallery"
+    }
+  },
+  "api": [
+    {
+      "method": "GET",
+      "path": "/api/v1/merchant/shop",
+      "status": 200,
+      "json": {
+        "id": "22222222-2222-4222-8222-222222222222",
+        "slug": "noor-gallery",
+        "name": "گالری نور",
+        "defaultLanguage": "fa",
+        "currency": "IRT",
+        "isActive": true,
+        "logoUrl": null,
+        "defaultProductImageUrl": null,
+        "requireOrderApproval": false,
+        "showStockCount": true,
+        "paymentExpiryMinutes": 30,
+        "enableCardToCard": true,
+        "enablePayOnDelivery": true,
+        "cardNumber": "6037991112345678",
+        "cardHolderName": "نور محمدی",
+        "bankName": "بانک ملی ایران",
+        "createdAt": "2026-11-01T00:00:00Z",
+        "updatedAt": "2026-11-01T00:00:00Z",
+        "miniAppUrl": null,
+        "lowStockThreshold": 3
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/merchant/orders",
+      "query": {
+        "page": 1,
+        "pageSize": 1,
+        "status": "Pending"
+      },
+      "status": 200,
+      "json": {
+        "items": [],
+        "total": 2,
+        "page": 1,
+        "pageSize": 1
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/auth/telegram",
+      "status": 200,
+      "json": {
+        "accessToken": "audit-token-merchant-discounts",
+        "expiresAt": "2027-01-01T00:00:00.000Z",
+        "user": {
+          "id": "11111111-1111-4111-8111-111111111111",
+          "telegramUserId": 100000001,
+          "firstName": "Noor",
+          "lastName": "Merchant",
+          "username": "audit_bot",
+          "languageCode": "fa"
+        },
+        "tenants": [],
+        "activeTenant": null
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/merchant/categories",
+      "status": 200,
+      "json": {
+        "items": [
+          {
+            "id": "66666666-6666-4666-8666-666666666601",
+            "name": "لیوان و فنجان",
+            "nameEn": "Mugs & cups",
+            "slug": "cat-a1b2c3",
+            "sortOrder": 0,
+            "isActive": true,
+            "createdAt": "2026-11-01T00:00:00.000Z",
+            "updatedAt": "2026-11-20T00:00:00.000Z",
+            "parentCategoryId": null,
+            "specificationTemplate": []
+          },
+          {
+            "id": "66666666-6666-4666-8666-666666666602",
+            "name": "قوری و کتری",
+            "nameEn": "Teapots",
+            "slug": "cat-d4e5f6",
+            "sortOrder": 1,
+            "isActive": true,
+            "createdAt": "2026-11-01T00:00:00.000Z",
+            "updatedAt": "2026-11-20T00:00:00.000Z",
+            "parentCategoryId": null,
+            "specificationTemplate": []
+          },
+          {
+            "id": "66666666-6666-4666-8666-666666666603",
+            "name": "بشقاب و ظروف",
+            "nameEn": "Plates",
+            "slug": "cat-g7h8i9",
+            "sortOrder": 2,
+            "isActive": true,
+            "createdAt": "2026-11-01T00:00:00.000Z",
+            "updatedAt": "2026-11-20T00:00:00.000Z",
+            "parentCategoryId": null,
+            "specificationTemplate": []
+          },
+          {
+            "id": "66666666-6666-4666-8666-666666666604",
+            "name": "هدایا",
+            "nameEn": "Gifts",
+            "slug": "cat-j1k2l3",
+            "sortOrder": 3,
+            "isActive": true,
+            "createdAt": "2026-11-01T00:00:00.000Z",
+            "updatedAt": "2026-11-20T00:00:00.000Z",
+            "parentCategoryId": null,
+            "specificationTemplate": []
+          }
+        ],
+        "total": 4,
+        "page": 1,
+        "pageSize": 100
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/merchant/products",
+      "status": 200,
+      "json": {
+        "items": [
+          {
+            "id": "55555555-5555-4555-8555-555555555501",
+            "categoryId": "66666666-6666-4666-8666-666666666601",
+            "name": "فنجان سرامیکی دست‌ساز",
+            "nameEn": "Handmade ceramic mug",
+            "description": null,
+            "price": 245000,
+            "compareAtPrice": 326667,
+            "discountBasePrice": null,
+            "stock": 12,
+            "isActive": true,
+            "primaryImageUrl": null,
+            "createdAt": "2026-11-02T09:00:00.000Z",
+            "updatedAt": "2026-11-28T09:00:00.000Z",
+            "shortId": "AbCdEfGhIjKlMnOpQrStUv",
+            "miniAppProductUrl": "https://t.me/audit_bot/noor-gallery?startapp=p-AbCdEfGhIjKlMnOpQrStUv",
+            "sku": "NOOR-1042",
+            "costPrice": 120000,
+            "specifications": []
+          },
+          {
+            "id": "55555555-5555-4555-8555-555555555502",
+            "categoryId": "66666666-6666-4666-8666-666666666602",
+            "name": "قوری چینی گل‌دار",
+            "nameEn": "Porcelain teapot",
+            "description": null,
+            "price": 890000,
+            "compareAtPrice": null,
+            "discountBasePrice": 1000000,
+            "stock": 3,
+            "isActive": true,
+            "primaryImageUrl": null,
+            "createdAt": "2026-11-03T09:00:00.000Z",
+            "updatedAt": "2026-11-27T09:00:00.000Z",
+            "shortId": "WxYzAbCdEfGhIjKlMnOpQr",
+            "miniAppProductUrl": "https://t.me/audit_bot/noor-gallery?startapp=p-WxYzAbCdEfGhIjKlMnOpQr",
+            "sku": "NOOR-1043",
+            "costPrice": 135000,
+            "specifications": []
+          },
+          {
+            "id": "55555555-5555-4555-8555-555555555503",
+            "categoryId": "66666666-6666-4666-8666-666666666603",
+            "name": "بشقاب نقاشی‌شده",
+            "nameEn": "Painted plate",
+            "description": null,
+            "price": 420000,
+            "compareAtPrice": null,
+            "discountBasePrice": null,
+            "stock": 0,
+            "isActive": true,
+            "primaryImageUrl": null,
+            "createdAt": "2026-11-04T09:00:00.000Z",
+            "updatedAt": "2026-11-26T09:00:00.000Z",
+            "shortId": "StUvWxYzAbCdEfGhIjKlMn",
+            "miniAppProductUrl": "https://t.me/audit_bot/noor-gallery?startapp=p-StUvWxYzAbCdEfGhIjKlMn",
+            "sku": "NOOR-1044",
+            "costPrice": 150000,
+            "specifications": []
+          },
+          {
+            "id": "55555555-5555-4555-8555-555555555504",
+            "categoryId": "66666666-6666-4666-8666-666666666601",
+            "name": "زیرلیوانی چوبی",
+            "nameEn": "Wooden coaster",
+            "description": null,
+            "price": 85000,
+            "compareAtPrice": null,
+            "discountBasePrice": null,
+            "stock": 36,
+            "isActive": false,
+            "primaryImageUrl": null,
+            "createdAt": "2026-11-05T09:00:00.000Z",
+            "updatedAt": "2026-11-25T09:00:00.000Z",
+            "shortId": "OpQrStUvWxYzAbCdEfGhIj",
+            "miniAppProductUrl": "https://t.me/audit_bot/noor-gallery?startapp=p-OpQrStUvWxYzAbCdEfGhIj",
+            "sku": "NOOR-1045",
+            "costPrice": 165000,
+            "specifications": []
+          }
+        ],
+        "total": 4,
+        "page": 1,
+        "pageSize": 50
+      }
+    }
+  ],
+  "expect": {
+    "selector": "main [role=radiogroup]",
+    "min": 2,
+    "url": null,
+    "forbid": [
+      "[role=alert]",
+      "[aria-busy=true]"
+    ]
+  }
+}

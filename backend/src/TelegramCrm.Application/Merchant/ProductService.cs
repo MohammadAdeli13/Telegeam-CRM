@@ -482,7 +482,8 @@ public sealed class ProductService : MerchantServiceBase
             _miniAppLinks.BuildProductLink(shop.Slug, p.Id),
             p.Sku,
             p.CostPrice,
-            ProductSpecifications.Deserialize(p.SpecificationsJson));
+            ProductSpecifications.Deserialize(p.SpecificationsJson),
+            p.DiscountBasePrice);
     }
 
     /// <summary>Shop-wide projection values, resolved once per request.</summary>

@@ -34,6 +34,11 @@ const MerchantSettingsPage = lazy(() =>
     default: m.MerchantSettingsPage,
   })),
 );
+const MerchantDiscountsPage = lazy(() =>
+  import('@/features/merchant/MerchantDiscountsPage').then((m) => ({
+    default: m.MerchantDiscountsPage,
+  })),
+);
 
 const StorefrontLayout = lazy(() =>
   import('@/features/storefront/StorefrontLayout').then((m) => ({ default: m.StorefrontLayout })),
@@ -120,6 +125,14 @@ export const router = createBrowserRouter([
         element: (
           <LazyRoute>
             <MerchantSettingsPage />
+          </LazyRoute>
+        ),
+      },
+      {
+        path: 'discounts',
+        element: (
+          <LazyRoute>
+            <MerchantDiscountsPage />
           </LazyRoute>
         ),
       },

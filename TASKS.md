@@ -702,3 +702,21 @@ wave.
 | Phase | Owner | Gate result | total JS / entry / CSS gzip | Date (UTC) | Note |
 |---|---|---|---|---|---|
 | P1 design | `architect` | frozen contract delivered (items 1–4 + out-of-scope list), ADR-0007 + 3 instruments aligned, no code touched | 304,569 / 118,052 / 8,856 (baseline, verified) | 2026-12-07 | 5 brief corrections recorded (storefront detail has no `primaryImageUrl`, `sku` merchant-only, low-stock copy reuse, subtree-depth overflow, merchant filter stays exact-match) |
+
+---
+
+# TASKS — v0.3.0-b bundle 1 (reminders, reorder, customer stats, bulk discount, QR/channel post)
+
+- **Design input:** `docs/requests/v0.3.0-b-bundle1.md`, `docs/decisions/ADR-0008-v030b-bundle1.md`
+- **Branch:** `feat/v0.3.0-b-wave` (from `main` @ `7d42bd1`, PR #41 merged)
+- **Pipeline:** Autonomous Large-Wave v2 — Phase 0 contract freeze, Phase 1 non-overlapping lanes, Phase 2 single authoritative gate + QA/E2E, Phase 3 auto-fix and approved delivery.
+
+| # | Phase | Owner | Primary output | Gate |
+|---|---|---|---|---|
+| 0 | Contract freeze + shared core | `default` (orchestrator) | request doc, ADR-0008, branch, `ValidatedCartLineDto` extension, pre-seeded i18n keys, `PROBLEM_CODE_KEYS`, regenerated `contracts/openapi.json` + `api.d.ts` | generated contract contains `nameEn`/`primaryImageUrl`; branch clean off `main` |
+| 1a | Backend lane B1 (W1 + W3) | `backend` | reminder column + processor + outbox type; customer stats DTO/query; hand-written migration; unit + integration tests | `verify-local.sh backend` green on real PostgreSQL 16 with DB-backed cases executed |
+| 1b | Backend lane B2 (W4 + W5) | `backend` | bulk discount endpoint/report; `DiscountBasePrice` column; QR SVG endpoints; prepared photo channel post; tests | contract regenerated; cross-tenant 404s covered |
+| 1c | Frontend lane F1 (W2) | `frontend` | reorder on orders list + detail, validated-price cart rebuild, inline result copy | targeted vitest + typecheck green |
+| 1d | Frontend lane F2 (W3/W4/W5 UI) | `frontend` | customer stats block, «تخفیف گروهی» page, QR modal + prepared/ copy channel post | targeted vitest + typecheck green |
+| 2 | Authoritative gate + QA | `default` + `qasec` | full `verify-local.sh frontend`, backend gate on PostgreSQL, 4-mode audit on changed routes, full-stack e2e, diff review | every command observed green; zero BLOCKING/MEDIUM findings |
+| 3 | Delivery (no merge, no deploy) | `devops` | STATUS entry, commit, push, PR to `main` | PR open, CI jobs green, production untouched |

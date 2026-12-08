@@ -54,6 +54,11 @@ public sealed class OrderConfiguration : IEntityTypeConfiguration<Order>
         builder.Property(e => e.TrackingCode).HasMaxLength(100);
 
         builder.Property(e => e.Note).HasMaxLength(2000);
+
+        // Nullable with no database default and no backfill: NULL means "no reminder queued yet", so every
+        // existing row stays eligible for exactly one reminder (ADR-0008 §1).
+        builder.Property(e => e.PaymentReminderSentAt);
+
         builder.Property(e => e.PlacedAt).IsRequired();
         builder.Property(e => e.RowVersion).IsRowVersion();
 
