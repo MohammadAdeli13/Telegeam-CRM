@@ -4017,8 +4017,9 @@ it yields the exact deep link.
 
 `qasec` independent review: one MEDIUM (`DiscountBasePrice` never consumed by the panel → no «تخفیف فعال» and no
 per-product clear) and four LOW (missing 1e9 fixed-value guard, no dispatch-time order re-read, no QR download on
-the product sheet, wrong diff base). All five are fixed above; the remaining LOW is arithmetic in the report —
-`git diff origin/main` = **62 files / 10,182 insertions**.
+the product sheet, wrong diff base). All five are fixed above; the last one is arithmetic — `git diff origin/main`
+was **62 source paths / 10,182 insertions** at review time, and the PR (this ledger block included) is
+**65 files / 10,779 insertions**.
 
 Bundle note: this bundle spent 7,508 of the 7,688 B that ADR-0007 left, so the ceiling is effectively exhausted;
 the next UI string needs an ADR-0007 re-ratification rather than more trimming (AGENTS.md still quotes the older
