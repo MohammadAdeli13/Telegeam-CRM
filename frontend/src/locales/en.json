@@ -84,6 +84,16 @@
     "discount_target_required": "Choose a category or at least one product.",
     "discount_mode_invalid": "Choose a valid discount type.",
     "discount_value_invalid": "The discount value is out of range.",
+    "coupon_not_found": "This discount code is not valid.",
+    "coupon_inactive": "This discount code is inactive.",
+    "coupon_not_started": "This discount code is not active yet.",
+    "coupon_expired": "This discount code has expired.",
+    "coupon_usage_limit_reached": "This discount code has reached its usage limit.",
+    "coupon_min_order_not_met": "The order total is below the minimum required for this discount code.",
+    "coupon_code_taken": "This discount code is already in use.",
+    "coupon_invalid_value": "The discount value is not valid.",
+    "coupon_invalid_window": "The discount code time window is not valid.",
+    "coupon_usage_limit_invalid": "The usage limit for this discount code is not valid.",
     "qr_unavailable": "The QR code could not be created for this link.",
     "channel_not_configured": "Set up the shop Telegram channel first.",
     "channel_invalid": "Enter a valid Telegram channel.",
@@ -332,7 +342,12 @@
       "specTypeText": "Text",
       "specTypeChoice": "Multiple choice",
       "specOptionsLabel": "Options",
-      "specOptionsHint": "Separate options with «،» or a comma; up to 20.",
+      "specOptionsHint": "Type one option at a time; up to 20.",
+      "addSpecOption": "Add option",
+      "specOptionDraft": "New option",
+      "specOptionHelper": "Options keep this order in the storefront.",
+      "removeSpecOption": "Remove option {{name}}",
+      "specOptionsDuplicate": "This option already exists.",
       "specOptionsRequired": "A multiple-choice row needs at least one option.",
       "specOptionsLimit": "At most 20 options are allowed.",
       "specOptionsLength": "Each option must be 1–64 characters.",
@@ -588,7 +603,9 @@
       "reasonPriceNotBelowBase": "The price would not fall below the original",
       "reasonNoDiscount": "No bulk discount is recorded on this product",
       "reasonUnchanged": "The price would not change",
-      "reasonCompareAtConflict": "Restoring the base would break the current sale price"
+      "reasonCompareAtConflict": "Restoring the base would break the current sale price",
+      "tabProducts": "Product discounts",
+      "tabCoupons": "Coupon codes"
     },
     "share": {
       "qrShop": "Shop QR code",
@@ -599,6 +616,55 @@
       "copied": "Copied",
       "sendToTelegram": "Send to Telegram",
       "postUnavailable": "Direct sharing is unavailable right now. Copy the text and paste it into your channel."
+    },
+    "coupons": {
+      "tab": "Coupon codes",
+      "tabProducts": "Product discounts",
+      "newCoupon": "New coupon code",
+      "createTitle": "New coupon code",
+      "editTitle": "Edit coupon code",
+      "createAction": "Create code",
+      "sheetHint": "The code reaches the buyer at checkout; cart totals re-price automatically.",
+      "codeLabel": "Coupon code",
+      "codePlaceholder": "e.g. NOWRUZ25",
+      "typeLabel": "Discount type",
+      "typePercent": "Percentage",
+      "typeFixed": "Fixed amount",
+      "valuePercentLabel": "Discount percent (1-100)",
+      "valueFixedLabel": "Discount amount ({{currency}})",
+      "minOrderLabel": "Minimum order amount ({{currency}})",
+      "minOrderHint": "Carts whose item subtotal is below this cannot use the code.",
+      "maxDiscountLabel": "Discount cap ({{currency}})",
+      "maxDiscountHint": "The largest amount this code can subtract; percent codes only.",
+      "usageLimitLabel": "Usage limit",
+      "usageLimitHint": "Leave empty for unlimited uses.",
+      "activeLabel": "Code is active",
+      "startsAtLabel": "Start date (optional)",
+      "expiresAtLabel": "Expiry date (optional)",
+      "expiresOn": "Expires: {{date}}",
+      "noExpiry": "No expiry",
+      "empty": "No coupon codes yet.",
+      "emptyHint": "Create a code and share it in your channel so buyers can use it at checkout.",
+      "deleteTitle": "Delete coupon code",
+      "confirmDelete": "Delete code \"{{code}}\"? Past orders stay unchanged.",
+      "copyCode": "Copy code",
+      "copied": "Copied",
+      "editFor": "Edit code {{code}}",
+      "toggleFor": "Toggle code {{code}}",
+      "deleteFor": "Delete code {{code}}",
+      "badgeActive": "Active",
+      "badgeInactive": "Inactive",
+      "validation": {
+        "codeRequired": "Enter a coupon code.",
+        "codeLength": "The coupon code is at most 32 characters.",
+        "valueRequired": "Enter the discount value.",
+        "percentRange": "The percent must be a whole number between 1 and 100.",
+        "fixedPositive": "The discount amount must be greater than zero.",
+        "minOrderInvalid": "The minimum order amount must be a valid non-negative number.",
+        "maxDiscountInvalid": "The discount cap must be greater than zero.",
+        "usageLimitInvalid": "The usage limit must be a whole number between 1 and 1,000,000.",
+        "windowInvalid": "The expiry date must be after the start date."
+      }
     }
   },
   "storefront": {
@@ -787,7 +853,16 @@
     "repeatOrderBusy": "Checking availability…",
     "repeatOrderSuccess": "{{count}} item(s) added to your cart.",
     "repeatOrderSkipped": "{{count}} item(s) are no longer available.",
-    "repeatOrderFailed": "Could not repeat this order. Please try again."
+    "repeatOrderFailed": "Could not repeat this order. Please try again.",
+    "coupon": {
+      "title": "Coupon code",
+      "inputLabel": "Coupon code",
+      "placeholder": "Enter coupon code",
+      "apply": "Apply",
+      "applying": "Checking...",
+      "remove": "Remove code",
+      "applied": "Coupon applied"
+    }
   },
   "common": {
     "save": "Save",
@@ -817,7 +892,8 @@
     "noDescription": "No description",
     "optional": "Optional",
     "refresh": "Refresh",
-    "saved": "Changes saved."
+    "saved": "Changes saved.",
+    "loadMore": "Load more"
   },
   "orders": {
     "statuses": {
@@ -913,6 +989,7 @@
     "searchClear": "Clear search",
     "copyAmount": "Copy amount",
     "amountCopied": "Amount copied",
-    "receiptSummaryTitle": "Receipt summary"
+    "receiptSummaryTitle": "Receipt summary",
+    "coupon": "Coupon code"
   }
 }

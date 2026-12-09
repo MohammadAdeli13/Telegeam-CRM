@@ -6,6 +6,7 @@ using Microsoft.Extensions.Options;
 using TelegramCrm.Application.Abstractions;
 using TelegramCrm.Application.Auth;
 using TelegramCrm.Application.Common;
+using TelegramCrm.Application.Coupons;
 using TelegramCrm.Application.Merchant;
 using TelegramCrm.Application.Merchants;
 using TelegramCrm.Application.Orders;
@@ -100,6 +101,8 @@ public static class DependencyInjection
         services.AddScoped<OrderService>();
         services.AddScoped<CustomerAddressService>();
         services.AddScoped<StorefrontService>();
+        services.AddScoped<CouponService>();
+        services.AddScoped<CouponPreviewService>();
         services.AddScoped<TmaRedirectService>();
         services.AddScoped<PublicQrService>();
         services.AddScoped<TelegramWebhookService>();
@@ -120,6 +123,9 @@ public static class DependencyInjection
         services.AddScoped<CancelOrderRequestValidator>();
         services.AddScoped<ValidateCartRequestValidator>();
         services.AddScoped<PlaceOrderRequestValidator>();
+        services.AddScoped<CreateCouponRequestValidator>();
+        services.AddScoped<UpdateCouponRequestValidator>();
+        services.AddScoped<CouponPreviewRequestValidator>();
         services.AddScoped<CreateCustomerAddressRequestValidator>();
         services.AddScoped<UpdateCustomerAddressRequestValidator>();
 

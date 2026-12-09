@@ -9,7 +9,9 @@ describe('vendored icon exports', () => {
     expect(svg).toHaveAttribute('viewBox', '0 0 24 24');
     expect(svg).toHaveAttribute('fill', 'none');
     expect(svg).toHaveAttribute('stroke', 'currentColor');
-    expect(svg).toHaveAttribute('stroke-width', '1.75');
+    // `X` is the one documented exception: the close glyph is specified at stroke 2
+    // (a true × stays legible at 16 px), see ADR-0010 and `icons/x.tsx`.
+    expect(svg).toHaveAttribute('stroke-width', name === 'X' ? '2' : '1.75');
     expect(svg).toHaveAttribute('stroke-linecap', 'round');
     expect(svg).toHaveAttribute('stroke-linejoin', 'round');
     expect(svg.querySelectorAll('path').length).toBeGreaterThan(0);

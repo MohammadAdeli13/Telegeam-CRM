@@ -43,6 +43,8 @@ public class CrmApiFactory : WebApplicationFactory<Program>
 
     public bool UsesPostgres => !string.IsNullOrWhiteSpace(_postgresConnectionString);
 
+    internal string PostgresConnectionStringForTests => BuildTestDatabaseConnectionString();
+
     public FakeTelegramBotSender TelegramSender { get; } = new();
 
     public FakeTelegramPreparedMessageSender PreparedMessageSender { get; } = new();

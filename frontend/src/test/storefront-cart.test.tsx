@@ -500,6 +500,8 @@ describe('StorefrontCartPage staged checkout (v0.2.5 Wave 2B)', () => {
             addressId: 'addr-1',
             shippingMethodId: 'ship-1',
             paymentMethod: 'CardToCard',
+            // v0.3.0-b4 W3 — the coupon carrier travels on every placement.
+            couponCode: null,
           },
         }),
       );

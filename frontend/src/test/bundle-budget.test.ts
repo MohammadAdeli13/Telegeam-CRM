@@ -26,12 +26,15 @@ function constant(name: string): number {
 const KIB = 1024;
 
 describe('DESIGN_SPEC §7 bundle budget constants', () => {
-  it('pins the entry ceiling to 125 kB', () => {
-    expect(constant('ENTRY_MAX')).toBe(125 * KIB);
-    expect(constant('ENTRY_MAX')).toBe(128000);
+  it('pins the entry ceiling to 130,000 B (measured + reserve)', () => {
+    // v0.3.0-b4 (2026-12-09) raised the entry cap 128,000 → 130,000 B for the coupon
+    // module: the measured entry on the final tree is 127,623 B and the cap is that
+    // measurement rounded up plus the ADR-0011 entry reserve. Entry had not moved
+    // since Chunk 5; this raise is its own reviewed diff.
+    expect(constant('ENTRY_MAX')).toBe(130000);
   });
 
-  it('pins the total-JS ceiling to 329,000 B (measured + reserve)', () => {
+  it('pins the total-JS ceiling to 346,000 B (measured + reserve)', () => {
     // Wave 7 raised 285 kB → 300 kB (291,840 → 307,200 B) with the owner's explicit
     // approval, because the lazy-chunk sum was exhausted (768 B) while entry had
     // 15 kB free. v0.3.0-a1 raised 300 kB → 312.5 kB (307,200 → 320,000 B) for the four
@@ -39,13 +42,16 @@ describe('DESIGN_SPEC §7 bundle budget constants', () => {
     // v0.3.0-b2 (2026-12-08) raised 320,000 → 329,000 B: the final tree measured
     // 325,883 B gzip -9 total JS, so the cap is that measurement plus a 3,117 B
     // reserve — the ADR-0009 §2.10 method, expressed in bytes rather than a round kB.
+    // v0.3.0-b4 (2026-12-09) raised 329,000 → 346,000 B for the coupon system: the
+    // final tree measures 342,920 B gzip -9 (+15.8 kB over the b3 tree), so the cap
+    // is the measurement rounded up plus a 3,080 B reserve (ADR-0011 §budget).
     // Every raise is its own reviewed diff: ADR-0006 / ADR-0007 +
     // docs/requests/{wave7-merchant-panel-support,v0.3.0-a1-structured-catalog,
     // v0.3.0-b2-refinements}.md.
-    expect(constant('TOTAL_JS_MAX')).toBe(329000);
-    // The wave must not silently widen entry or CSS: both still pass on that tree
-    // (entry 125,363 / 128,000 B; CSS 9,052 / 9,728 B).
-    expect(constant('ENTRY_MAX')).toBe(128000);
+    expect(constant('TOTAL_JS_MAX')).toBe(346000);
+    // The wave must not silently widen CSS: it still passes on this tree
+    // (CSS 9,085 / 9,728 B) and keeps its v0.3.0-a1 ceiling.
+    expect(constant('CSS_MAX')).toBe(9728);
     expect(constant('CSS_MAX')).toBe(9728);
   });
 
@@ -67,12 +73,15 @@ describe('DESIGN_SPEC §7 bundle budget constants', () => {
     expect(SOURCE).toContain('Wave 9');
   });
 
-  it('keeps the entry ceiling untouched by later CSS/total flips', () => {
-    // The flip is CSS-only: a bigger entry ceiling would hide a JS regression.
-    // 291,840 → 307,200 happened later, in Wave 7; 307,200 → 320,000 in v0.3.0-a1;
-    // 320,000 → 329,000 in v0.3.0-b2. Entry has never moved, by design.
-    expect(constant('ENTRY_MAX')).toBe(128000);
-    expect(constant('TOTAL_JS_MAX')).toBe(329000);
+  it('moves the entry ceiling only together with an approved total-JS raise', () => {
+    // The flip is CSS-only in isolation: a bigger entry ceiling would hide a JS
+    // regression. 291,840 → 307,200 happened later, in Wave 7; 307,200 → 320,000 in
+    // v0.3.0-a1; 320,000 → 329,000 in v0.3.0-b2 — entry never moved on those.
+    // v0.3.0-b4 is the first wave that raised entry with total (128,000 → 130,000 B,
+    // measured 127,623 B): the coupon module grew the eagerly-loaded route shell.
+    // Both constants move in the same reviewed diff, or neither moves.
+    expect(constant('ENTRY_MAX')).toBe(130000);
+    expect(constant('TOTAL_JS_MAX')).toBe(346000);
   });
 
   it('is wired to the `bundle:check` package script', () => {

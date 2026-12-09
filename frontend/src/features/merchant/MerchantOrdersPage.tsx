@@ -731,7 +731,7 @@ function OrderDetailRegion({ tenantKey, orderId }: { tenantKey: string; orderId:
       ) : null}
 
       {/* Delivery, address snapshot and the cost breakdown it was priced with. */}
-      {order.shippingMethodNameSnapshot || order.shippingAddressSnapshot ? (
+      {order.shippingMethodNameSnapshot || order.shippingAddressSnapshot || order.couponCode ? (
         <div className="space-y-2 rounded-control border border-border bg-background p-3">
           <div className="flex items-center gap-2">
             <MapPin className="size-4 text-primary-text" aria-hidden="true" />
@@ -767,7 +767,7 @@ function OrderDetailRegion({ tenantKey, orderId }: { tenantKey: string; orderId:
               </p>
             ) : null}
           </div>
-          {order.shippingMethodNameSnapshot ? (
+          {order.shippingMethodNameSnapshot || order.couponCode ? (
             <div className="space-y-1 border-t border-border pt-2 text-xs">
               <div className="flex items-center justify-between gap-2">
                 <span className="text-muted-foreground">{t('orders.subtotal')}</span>
@@ -785,6 +785,19 @@ function OrderDetailRegion({ tenantKey, orderId }: { tenantKey: string; orderId:
                       : formatMoney(order.shippingAmount, order.currency, lang)}
                 </span>
               </div>
+              {order.couponCode ? (
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-muted-foreground">{t('orders.coupon')}</span>
+                  <span className="tabular-nums text-foreground">
+                    <bdi dir="ltr" className="font-medium [unicode-bidi:isolate]">
+                      {order.couponCode}
+                    </bdi>{' '}
+                    <bdi className="font-medium text-success-foreground">
+                      −{formatMoney(toNumber(order.couponDiscountAmount), order.currency, lang)}
+                    </bdi>
+                  </span>
+                </div>
+              ) : null}
             </div>
           ) : null}
         </div>

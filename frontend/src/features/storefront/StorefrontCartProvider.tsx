@@ -26,6 +26,12 @@ import {
  * Every mutation rotates `idempotencyKey`, which the checkout POST sends as
  * `Idempotency-Key`: a changed cart must never reuse the key of a request whose
  * body differed.
+ *
+ * v0.3.0-b4 W3 — the applied coupon code is session-only context state: it is
+ * never persisted (the stored shape stays `{ items, idempotencyKey }`), it is
+ * dropped the moment the cart empties or the shop changes, and a removed cart
+ * line that takes the total under the minimum is re-priced by the cart page's
+ * preview query, which clears the code through `setCouponCode(null)`.
  */
 export function StorefrontCartProvider({
   shopSlug,
@@ -36,6 +42,7 @@ export function StorefrontCartProvider({
 }) {
   const [state, setState] = useState<PersistedCartState>(() => loadCartState(shopSlug));
   const [hydrated, setHydrated] = useState(shopSlug === '');
+  const [couponCode, setCouponCodeState] = useState<string | null>(null);
   // Mirror of `state` so a mutation can compute + persist the next value outside
   // the `setState` updater (writing storage inside an updater runs twice under
   // StrictMode and is not a pure render function).
@@ -43,13 +50,19 @@ export function StorefrontCartProvider({
 
   // Slug change = a different shop's cart. Read it (never write it) and mark the
   // provider hydrated. `hydrated` starts false so a page can render its skeleton
-  // on the very first frame.
+  // on the very first frame. A coupon validated against the previous shop's cart
+  // is meaningless here, so it is dropped too.
   useEffect(() => {
     const next = loadCartState(shopSlug);
     stateRef.current = next;
     setState(next);
     setHydrated(true);
+    setCouponCodeState(null);
   }, [shopSlug]);
+
+  const setCouponCode = useCallback((code: string | null) => {
+    setCouponCodeState(code);
+  }, []);
 
   const commit = useCallback(
     (next: PersistedCartState) => {
@@ -75,6 +88,10 @@ export function StorefrontCartProvider({
   const setQuantity = useCallback(
     (productId: string, quantity: number) => {
       const items = setCartItemQuantity(stateRef.current.items, productId, quantity);
+      // An emptied cart cannot keep a coupon: the code is cleared with it.
+      if (items.length === 0) {
+        setCouponCodeState(null);
+      }
       commit({ items, idempotencyKey: generateIdempotencyKey() });
     },
     [commit],
@@ -86,6 +103,9 @@ export function StorefrontCartProvider({
       if (items.length === stateRef.current.items.length) {
         return;
       }
+      if (items.length === 0) {
+        setCouponCodeState(null);
+      }
       commit({ items, idempotencyKey: generateIdempotencyKey() });
     },
     [commit],
@@ -95,6 +115,7 @@ export function StorefrontCartProvider({
     if (stateRef.current.items.length === 0) {
       return;
     }
+    setCouponCodeState(null);
     commit(createEmptyCartState());
   }, [commit]);
 
@@ -111,6 +132,8 @@ export function StorefrontCartProvider({
       subtotal: computeCartSubtotal(state.items),
       idempotencyKey: state.idempotencyKey,
       hydrated,
+      couponCode,
+      setCouponCode,
       addItem,
       setQuantity,
       removeItem,
@@ -118,7 +141,18 @@ export function StorefrontCartProvider({
       clear: clearCart,
       getQuantity,
     }),
-    [shopSlug, state, hydrated, addItem, setQuantity, removeItem, clearCart, getQuantity],
+    [
+      shopSlug,
+      state,
+      hydrated,
+      couponCode,
+      setCouponCode,
+      addItem,
+      setQuantity,
+      removeItem,
+      clearCart,
+      getQuantity,
+    ],
   );
 
   return (

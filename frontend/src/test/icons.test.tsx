@@ -1,7 +1,7 @@
 import { createRef } from 'react';
 import { fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
-import { ArrowLeft, Check, type IconComponent } from '@/shared/ui/icons';
+import { ArrowLeft, Check, X, type IconComponent } from '@/shared/ui/icons';
 
  describe('local icon contract', () => {
   it('is decorative by default and keeps the standard SVG geometry', () => {
@@ -41,6 +41,11 @@ import { ArrowLeft, Check, type IconComponent } from '@/shared/ui/icons';
     expect(button).toHaveFocus();
     fireEvent.click(button);
     expect(onClick).toHaveBeenCalledOnce();
+  });
+
+  it('uses the Close_MD glyph for the X export', () => {
+    const { container } = render(<X />);
+    expect(container.querySelector('path')).toHaveAttribute('d', 'M6 6L18 18M18 6L6 18');
   });
 
   it.each(['rtl', 'ltr'])('does not mutate directional glyphs in %s', (dir) => {

@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import { chromium } from 'playwright';
 import { runB2Refinements } from './b2-refinements.mjs';
+import { runV030b4 } from './v030b4.mjs';
 
 const BASE_URL = (process.env.E2E_BASE_URL || 'http://localhost:8080').replace(/\/$/, '');
 const BOT_TOKEN = process.env.TELEGRAM_BOT_TOKEN;
@@ -817,6 +818,15 @@ async function run() {
       stubTelegramBootstrap,
       attachErrorListeners,
       pageErrors,
+      sameOriginConsoleErrors,
+      scratchDir: process.env.HERMES_AGENT_WORKSPACE || process.env.TMPDIR || process.cwd(),
+    });
+    await runV030b4({
+      browser,
+      baseUrl: BASE_URL,
+      botToken: BOT_TOKEN,
+      stubTelegramBootstrap,
+      attachErrorListeners,
       sameOriginConsoleErrors,
       scratchDir: process.env.HERMES_AGENT_WORKSPACE || process.env.TMPDIR || process.cwd(),
     });

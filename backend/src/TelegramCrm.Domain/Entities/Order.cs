@@ -35,6 +35,15 @@ public class Order : Entity, ITenantOwned
 
     public decimal TotalAmount { get; set; }
 
+    /// <summary>Coupon identifier captured at placement; intentionally has no foreign key.</summary>
+    public Guid? CouponId { get; set; }
+
+    /// <summary>Normalized coupon code captured at placement, independent of coupon lifetime.</summary>
+    public string? CouponCode { get; set; }
+
+    /// <summary>Coupon discount captured at placement.</summary>
+    public decimal CouponDiscountAmount { get; set; }
+
     /// <summary>
     /// Currency snapshot of the owning shop taken at order creation (ADR-0002 §3.1). It is
     /// written exactly once, on insert, and never rewritten — so a later shop currency change

@@ -885,10 +885,14 @@ public sealed class V030bPaymentReminderMigrationTests
             tenantContext.SetTenant(tenantId);
             await using (var db = new CrmDbContext(options, tenantContext))
             {
-                var order = await db.Orders.SingleAsync(o => o.Id == orderId);
-                Assert.Null(order.PaymentReminderSentAt);
-                Assert.Equal(100.00m, order.TotalAmount);
-                Assert.Equal(OrderStatus.Pending, order.Status);
+                var persistedOrder = await db.Database
+                    .SqlQueryRaw<string>("""SELECT "TotalAmount"::text || ':' || "Status"::text AS "Value" FROM "Orders" WHERE "Id" = {0}""", orderId)
+                    .SingleAsync();
+                Assert.Equal("100.00:Pending", persistedOrder);
+                var reminderIsNull = await db.Database
+                    .SqlQueryRaw<bool>("""SELECT "PaymentReminderSentAt" IS NULL AS "Value" FROM "Orders" WHERE "Id" = {0}""", orderId)
+                    .SingleAsync();
+                Assert.True(reminderIsNull);
 
                 var column = await db.Database
                     .SqlQueryRaw<string>("""

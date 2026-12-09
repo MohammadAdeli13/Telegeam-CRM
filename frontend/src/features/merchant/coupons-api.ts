@@ -1,0 +1,207 @@
+import { useQuery } from '@tanstack/react-query';
+import { apiClient } from '@/shared/api/client';
+import { toLatinDigits, toNumber } from '@/shared/lib/format';
+import type { components } from '@/types/api';
+
+export type CouponDto = components['schemas']['CouponDto'];
+export type CouponType = 'percent' | 'fixed';
+export type CreateCouponRequest = components['schemas']['CreateCouponRequest'];
+export type UpdateCouponRequest = components['schemas']['UpdateCouponRequest'];
+
+/** Matches the other merchant lists (`pageSize=20`, «بارگذاری بیشتر» paging). */
+export const COUPONS_PAGE_SIZE = 20;
+
+/** Server rule: codes are trimmed, invariant-uppercase, max 32 chars. */
+export const COUPON_CODE_MAX_LENGTH = 32;
+export const COUPON_USAGE_LIMIT_MAX = 1_000_000;
+
+/** Family key shared by the list page and every mutation invalidation. */
+export function couponsFamilyKey(tenantKey: string): readonly [string, string, string] {
+  return ['merchant', tenantKey, 'coupons'] as const;
+}
+
+export function useCouponsQuery({ tenantKey, page }: { tenantKey: string; page: number }) {
+  return useQuery({
+    queryKey: [...couponsFamilyKey(tenantKey), page] as const,
+    enabled: tenantKey !== 'none',
+    queryFn: async () => {
+      const { data, error } = await apiClient.GET('/api/v1/merchant/coupons', {
+        params: { query: { page, pageSize: COUPONS_PAGE_SIZE } },
+      });
+      if (error || !data) {
+        throw new Error('Failed to load coupons');
+      }
+      return data;
+    },
+  });
+}
+
+/** The create/edit form draft. Money fields stay raw strings until save. */
+export interface CouponFormState {
+  code: string;
+  type: CouponType;
+  value: string;
+  minOrderAmount: string;
+  maxDiscountAmount: string;
+  usageLimit: string;
+  /** `type="date"` values (`yyyy-mm-dd`), '' = unset. */
+  startsAt: string;
+  expiresAt: string;
+  isActive: boolean;
+}
+
+export function emptyCouponForm(): CouponFormState {
+  return {
+    code: '',
+    type: 'percent',
+    value: '',
+    minOrderAmount: '',
+    maxDiscountAmount: '',
+    usageLimit: '',
+    startsAt: '',
+    expiresAt: '',
+    isActive: true,
+  };
+}
+
+/** Prefills the edit sheet from the list row. */
+export function couponToForm(coupon: CouponDto): CouponFormState {
+  const amountToString = (raw: number | string | null | undefined): string =>
+    raw === null || raw === undefined ? '' : String(toNumber(raw));
+  return {
+    code: coupon.code,
+    type: coupon.type === 'fixed' ? 'fixed' : 'percent',
+    value: amountToString(coupon.value),
+    minOrderAmount: amountToString(coupon.minOrderAmount),
+    maxDiscountAmount: amountToString(coupon.maxDiscountAmount),
+    usageLimit:
+      coupon.usageLimit === null || coupon.usageLimit === undefined
+        ? ''
+        : String(toNumber(coupon.usageLimit)),
+    startsAt: coupon.startsAt ? coupon.startsAt.slice(0, 10) : '',
+    expiresAt: coupon.expiresAt ? coupon.expiresAt.slice(0, 10) : '',
+    isActive: coupon.isActive,
+  };
+}
+
+/**
+ * Client mirror of the server validators (ADR-0011). Returns the i18n key under
+ * `merchant.coupons.validation.*`, or `null` when the draft is legal. Dates are
+ * `yyyy-mm-dd`, so the window comparison can stay lexicographic.
+ */
+export function couponFormError(form: CouponFormState): string | null {
+  const code = form.code.trim();
+  if (code.length === 0) {
+    return 'merchant.coupons.validation.codeRequired';
+  }
+  if (code.length > COUPON_CODE_MAX_LENGTH) {
+    return 'merchant.coupons.validation.codeLength';
+  }
+  const rawValue = toLatinDigits(form.value).trim();
+  const value = Number(rawValue);
+  if (rawValue === '' || !Number.isFinite(value)) {
+    return 'merchant.coupons.validation.valueRequired';
+  }
+  if (form.type === 'percent' && (!Number.isInteger(value) || value < 1 || value > 100)) {
+    return 'merchant.coupons.validation.percentRange';
+  }
+  if (form.type === 'fixed' && value <= 0) {
+    return 'merchant.coupons.validation.fixedPositive';
+  }
+  const rawMin = toLatinDigits(form.minOrderAmount).trim();
+  if (rawMin !== '') {
+    const min = Number(rawMin);
+    if (!Number.isFinite(min) || min < 0) {
+      return 'merchant.coupons.validation.minOrderInvalid';
+    }
+  }
+  const rawMax = toLatinDigits(form.maxDiscountAmount).trim();
+  if (rawMax !== '') {
+    const max = Number(rawMax);
+    if (!Number.isFinite(max) || max <= 0) {
+      return 'merchant.coupons.validation.maxDiscountInvalid';
+    }
+  }
+  const rawLimit = toLatinDigits(form.usageLimit).trim();
+  if (rawLimit !== '') {
+    const limit = Number(rawLimit);
+    if (!Number.isInteger(limit) || limit < 1 || limit > COUPON_USAGE_LIMIT_MAX) {
+      return 'merchant.coupons.validation.usageLimitInvalid';
+    }
+  }
+  if (form.startsAt !== '' && form.expiresAt !== '' && form.expiresAt <= form.startsAt) {
+    return 'merchant.coupons.validation.windowInvalid';
+  }
+  return null;
+}
+
+/** `type="date"` value → the day's first moment (local offset, serialized to ISO). */
+export function couponStartOfDay(date: string): string | undefined {
+  if (!date) {
+    return undefined;
+  }
+  const parsed = new Date(`${date}T00:00:00`);
+  return Number.isNaN(parsed.getTime()) ? undefined : parsed.toISOString();
+}
+
+/** `type="date"` value → the day's last moment, so «expires today» stays usable all day. */
+export function couponEndOfDay(date: string): string | undefined {
+  if (!date) {
+    return undefined;
+  }
+  const parsed = new Date(`${date}T23:59:59.999`);
+  return Number.isNaN(parsed.getTime()) ? undefined : parsed.toISOString();
+}
+
+function optionalAmount(raw: string): number | undefined {
+  const trimmed = toLatinDigits(raw).trim();
+  if (trimmed === '') {
+    return undefined;
+  }
+  const parsed = Number(trimmed);
+  return Number.isFinite(parsed) ? parsed : undefined;
+}
+
+function optionalInt(raw: string): number | undefined {
+  const trimmed = toLatinDigits(raw).trim();
+  if (trimmed === '') {
+    return undefined;
+  }
+  const parsed = Number(trimmed);
+  return Number.isInteger(parsed) ? parsed : undefined;
+}
+
+/** The POST payload: optional fields travel only when the merchant set them. */
+export function buildCreateCouponPayload(form: CouponFormState): CreateCouponRequest {
+  return {
+    code: form.code.trim().toUpperCase(),
+    type: form.type,
+    value: Number(toLatinDigits(form.value).trim()),
+    minOrderAmount: optionalAmount(form.minOrderAmount),
+    // The discount cap only exists for percent codes.
+    maxDiscountAmount: form.type === 'percent' ? optionalAmount(form.maxDiscountAmount) : undefined,
+    usageLimit: optionalInt(form.usageLimit),
+    startsAt: couponStartOfDay(form.startsAt),
+    expiresAt: couponEndOfDay(form.expiresAt),
+    isActive: form.isActive,
+  };
+}
+
+/**
+ * The PATCH payload. The contract says a null/absent field is left unchanged, so
+ * a field the merchant cleared is omitted — clearing an optional field needs a
+ * server-side «clear» flag and is out of this wave's contract.
+ */
+export function buildUpdateCouponPayload(form: CouponFormState): UpdateCouponRequest {
+  return {
+    code: form.code.trim().toUpperCase(),
+    type: form.type,
+    value: Number(toLatinDigits(form.value).trim()),
+    minOrderAmount: optionalAmount(form.minOrderAmount),
+    maxDiscountAmount: form.type === 'percent' ? optionalAmount(form.maxDiscountAmount) : undefined,
+    usageLimit: optionalInt(form.usageLimit),
+    startsAt: couponStartOfDay(form.startsAt),
+    expiresAt: couponEndOfDay(form.expiresAt),
+    isActive: form.isActive,
+  };
+}

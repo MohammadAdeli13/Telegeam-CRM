@@ -138,8 +138,14 @@ public sealed partial class ExceptionHandlingMiddleware
             or "category_in_use" or "product_in_use" or "customer_exists" or "tag_exists"
             or "payment_not_reviewable" or "receipt_upload_not_allowed" or "shop_limit_reached"
             or "category_parent_invalid" or "category_cycle_detected" or "category_depth_exceeded"
-            or "category_has_children" or "sku_taken"
+            or "category_has_children" or "sku_taken" or "coupon_code_taken"
             => StatusCodes.Status409Conflict,
+
+        // ADR-0011 §status mapping: coupon business validation failures are 422; only duplicate codes conflict.
+        "coupon_not_found" or "coupon_inactive" or "coupon_not_started" or "coupon_expired"
+            or "coupon_usage_limit_reached" or "coupon_min_order_not_met" or "coupon_invalid_value"
+            or "coupon_invalid_window" or "coupon_usage_limit_invalid"
+            => StatusCodes.Status422UnprocessableEntity,
 
         "unsupported_media_type" => StatusCodes.Status415UnsupportedMediaType,
 

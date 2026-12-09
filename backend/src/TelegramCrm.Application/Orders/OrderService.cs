@@ -869,7 +869,9 @@ public sealed class OrderService
                     h.ActorRole,
                     h.Reason,
                     h.OccurredAt))
-                .ToList());
+                .ToList(),
+            order.CouponCode,
+            order.CouponDiscountAmount);
 
     /// <summary>
     /// W6-6 free-text search over the caller's orders: order number (with or without a leading «#», Persian/

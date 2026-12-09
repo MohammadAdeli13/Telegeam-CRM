@@ -334,8 +334,8 @@ describe('spec sheet editor (§2.9)', () => {
     await user.click(addRow);
     await user.click(addRow);
 
-    const keys = within(dialog).getAllByLabelText('Key');
-    const values = within(dialog).getAllByLabelText('Value');
+    const keys = within(dialog).getAllByRole('textbox', { name: /^Key:/ });
+    const values = within(dialog).getAllByRole('textbox', { name: /^Value:/ });
     expect(keys).toHaveLength(2);
     await user.type(keys[0] as HTMLElement, 'Weight');
     await user.type(values[0] as HTMLElement, '300g');
@@ -400,8 +400,8 @@ describe('spec sheet editor (§2.9)', () => {
     await user.click(within(card).getByRole('button', { name: 'Edit product' }));
     const dialog = await screen.findByRole('dialog', { name: 'Edit product' });
 
-    expect(within(dialog).getAllByLabelText('Key')).toHaveLength(1);
-    expect((within(dialog).getByLabelText('Key') as HTMLInputElement).value).toBe('Material');
+    expect(within(dialog).getAllByRole('textbox', { name: /^Key:/ })).toHaveLength(1);
+    expect((within(dialog).getByRole('textbox', { name: /^Key:/ }) as HTMLInputElement).value).toBe('Material');
 
     await user.click(within(dialog).getByRole('button', { name: 'Remove row' }));
 
@@ -479,7 +479,7 @@ describe('inherited specification rows (§F6) + choice guidance (§F7)', () => {
     expect(rows).toHaveLength(2);
     rows.forEach((row) => expect(row).toHaveAttribute('data-inherited', 'true'));
 
-    const keys = within(dialog).getAllByLabelText('Key') as HTMLTextAreaElement[];
+    const keys = within(dialog).getAllByRole('textbox', { name: /^Key:/ }) as HTMLTextAreaElement[];
     expect(keys.map((input) => input.value)).toEqual(['Color', 'Material']);
     keys.forEach((input) => expect(input).toBeDisabled());
 
@@ -488,7 +488,7 @@ describe('inherited specification rows (§F6) + choice guidance (§F7)', () => {
     expect(dialog.querySelector('[data-reorder-row]')).toBeNull();
 
     // …but the inherited row's value is still the merchant's to fill in.
-    const value = within(dialog).getByLabelText('Value');
+    const value = within(dialog).getAllByRole('textbox', { name: /^Value:/ })[0]!;
     expect(value).not.toBeDisabled();
     await user.clear(value);
     await user.type(value, 'Porcelain');
@@ -509,10 +509,10 @@ describe('inherited specification rows (§F6) + choice guidance (§F7)', () => {
     const seller = rows[2] as HTMLElement;
     expect(seller).not.toHaveAttribute('data-inherited');
 
-    const sellerKey = within(seller).getByRole('textbox', { name: 'Key' });
+    const sellerKey = within(seller).getByRole('textbox', { name: /^Key:/ });
     expect(sellerKey).not.toBeDisabled();
     await user.type(sellerKey, 'Weight');
-    await user.type(within(seller).getByRole('textbox', { name: 'Value' }), '300g');
+    await user.type(within(seller).getByRole('textbox', { name: /^Value:/ }), '300g');
 
     // Only the seller's own row can be removed — inherited rows have no remove button.
     expect(within(dialog).getAllByRole('button', { name: 'Remove row' })).toHaveLength(1);
@@ -541,18 +541,18 @@ describe('inherited specification rows (§F6) + choice guidance (§F7)', () => {
     const red = within(group).getByRole('button', { name: 'Red' });
     const blue = within(group).getByRole('button', { name: 'Blue' });
     expect(red).toHaveAttribute('aria-pressed', 'false');
-    // An unselected chip still reserves the slot, but the glyph is invisible.
-    expect(red.querySelector('svg')?.getAttribute('class')).toContain('invisible');
+    // No decorative check slot: the chip glyph area is empty in both states.
+    expect(red.querySelector('svg')).toBeNull();
 
     await user.click(red);
     await user.click(blue);
     expect(red).toHaveAttribute('aria-pressed', 'true');
-    expect(red.querySelector('svg')?.getAttribute('class')).not.toContain('invisible');
-    expect(blue.querySelector('svg')?.getAttribute('class')).not.toContain('invisible');
+    expect(red.querySelector('svg')).toBeNull();
+    expect(blue.querySelector('svg')).toBeNull();
     expect(within(dialog).getByText('2 selected')).toBeInTheDocument();
 
     await user.click(red);
-    expect(red.querySelector('svg')?.getAttribute('class')).toContain('invisible');
+    expect(red.querySelector('svg')).toBeNull();
     expect(within(dialog).getByText('1 selected')).toBeInTheDocument();
   });
 
@@ -566,14 +566,32 @@ describe('inherited specification rows (§F6) + choice guidance (§F7)', () => {
     await user.click(within(shoesRow).getByRole('button', { name: 'Edit' }));
     const dialog = await screen.findByRole('dialog', { name: 'Edit category' });
 
-    expect(within(dialog).getByRole('button', { name: 'Reorder row 1' })).toBeInTheDocument();
+    const firstTemplateRow = within(dialog).getAllByTestId('template-row')[0]!;
+    const reorderWrapper = firstTemplateRow.closest('[data-reorder-row]');
+    expect(reorderWrapper).toBe(firstTemplateRow);
+    const keyLine = firstTemplateRow.querySelector('.flex.min-w-0.items-center.gap-2');
+    const controlsLine = firstTemplateRow.querySelector('.flex.min-w-0.flex-wrap.items-center.gap-2');
+    expect(keyLine).toContainElement(within(firstTemplateRow).getByRole('textbox', { name: /^Template key/ }));
+    expect(keyLine).toContainElement(within(firstTemplateRow).getByRole('button', { name: 'Reorder row 1' }));
+    expect(keyLine).not.toContainElement(within(firstTemplateRow).getByLabelText('Type'));
+    expect(controlsLine).toContainElement(within(firstTemplateRow).getByLabelText('Type'));
+    const draftRow = within(dialog).getByTestId('template-draft-row');
+    const draftInput = within(draftRow).getByRole('textbox', { name: 'New specification key' });
+    const draftType = within(draftRow).getByLabelText('Type');
+    const draftTypeLine = draftType.closest('.flex.min-w-0.flex-wrap.items-center.gap-2');
+    expect(draftInput).toHaveClass('w-full');
+    expect(draftInput.parentElement).not.toContainElement(draftType);
+    expect(draftTypeLine).toContainElement(draftType);
+    expect(draftTypeLine).toContainElement(within(draftRow).getByRole('button', { name: 'Add key' }));
+    expect(within(dialog).getByRole('button', { name: 'Remove option Red' })).toHaveClass('size-11');
+    expect(within(dialog).getByRole('button', { name: 'Remove option Red' }).closest('li')).toHaveClass('min-h-11');
     expect(within(dialog).getByRole('button', { name: 'Move template row 2 up' })).toBeInTheDocument();
     expect(within(dialog).getByRole('button', { name: 'Move template row 1 down' })).toBeInTheDocument();
 
-    // The choice row explains the separator; switching the draft to «choice» repeats it there.
-    expect(within(dialog).getAllByText(/Separate options with a comma/)).toHaveLength(1);
+    // RED regression: choice options are discrete removable chips, not a comma string.
+    expect(within(dialog).getByRole('button', { name: 'Remove option Red' })).toBeInTheDocument();
     await user.selectOptions(within(dialog).getAllByLabelText('Type')[1] as HTMLElement, 'choice');
-    expect(within(dialog).getAllByText(/Separate options with a comma/)).toHaveLength(2);
+    expect(within(dialog).getAllByTestId('template-options-manager')).toHaveLength(2);
 
     // Zero-Feature-Loss (review M5): the category order controls still reorder for real.
     const templateKeys = () =>

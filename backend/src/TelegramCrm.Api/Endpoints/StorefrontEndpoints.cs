@@ -2,6 +2,7 @@ using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.AspNetCore.Mvc;
 using TelegramCrm.Api.Infrastructure;
 using TelegramCrm.Application.Common;
+using TelegramCrm.Application.Coupons;
 using TelegramCrm.Application.Orders;
 using TelegramCrm.Application.Storefront;
 
@@ -98,6 +99,15 @@ public static class StorefrontEndpoints
             .WithSummary("Validate cart items against current stock, prices, and optional shipping fee.")
             .RequireAuthorization()
             .Produces<CartValidationResponse>(StatusCodes.Status200OK)
+            .ProducesValidationProblem()
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
+
+        group.MapPost("/coupons/validate", ValidateCouponAsync)
+            .WithName("Storefront_Coupons_Validate")
+            .WithSummary("Validate a coupon against current cart prices and shipping.")
+            .RequireAuthorization()
+            .Produces<CouponPreviewDto>(StatusCodes.Status200OK)
             .ProducesValidationProblem()
             .ProducesProblem(StatusCodes.Status404NotFound)
             .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
@@ -309,6 +319,23 @@ public static class StorefrontEndpoints
 
         var result = await service.ValidateCartAsync(request, cancellationToken).ConfigureAwait(false);
         return TypedResults.Ok(result);
+    }
+
+    private static async Task<Results<Ok<CouponPreviewDto>, ValidationProblem>> ValidateCouponAsync(
+        string shopSlug,
+        CouponPreviewRequest request,
+        CouponPreviewRequestValidator validator,
+        CouponPreviewService service,
+        CancellationToken cancellationToken)
+    {
+        _ = shopSlug;
+        var problem = await Validation.CheckAsync(validator, request, cancellationToken).ConfigureAwait(false);
+        if (problem is not null)
+        {
+            return problem;
+        }
+
+        return TypedResults.Ok(await service.ValidateAsync(request, cancellationToken).ConfigureAwait(false));
     }
 
     private static async Task<Results<Created<OrderDetailDto>, Ok<OrderDetailDto>, ValidationProblem>> PlaceOrderAsync(

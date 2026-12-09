@@ -1310,10 +1310,6 @@ const categorySchema = z.object({
 
 type CategoryFormValues = z.infer<typeof categorySchema>;
 
-function parseTemplateOptions(raw: string): string[] {
-  return [...new Set(raw.split(/[،,]/).map((item) => item.trim()).filter(Boolean))];
-}
-
 function CategoryPanel({
   tenantKey,
   categories,
@@ -1358,35 +1354,40 @@ function CategoryPanel({
   const templateReorder = useRowReorder({ count: templateRows.length, onMove: (from, to) => { setTemplateRows((rows) => moveRow(rows, from, to)); setTemplateTouched(true); } });
   const [templateDraft, setTemplateDraft] = useState('');
   const [templateTypeDraft, setTemplateTypeDraft] = useState<'text' | 'choice'>('text');
-  const [templateOptionsDraft, setTemplateOptionsDraft] = useState('');
+  const [templateOptionsDraft, setTemplateOptionsDraft] = useState<string[]>([]);
+  const [templateOptionDraft, setTemplateOptionDraft] = useState('');
+  const [rowOptionDrafts, setRowOptionDrafts] = useState<Record<number, string>>({});
   const [templateError, setTemplateError] = useState<string | null>(null);
   const [deactivationPending, setDeactivationPending] = useState(false);
   const [templateTouched, setTemplateTouched] = useState(false);
   const [deactivationConfirmed, setDeactivationConfirmed] = useState(false);
 
-  const addTemplateKey = () => {
-    const key = templateDraft.trim();
-    const options = parseTemplateOptions(templateOptionsDraft);
-    const type = templateTypeDraft;
-    const definitions = [...templateDefinitions, { key, type, options: type === 'choice' ? options : [] }];
-    const error = definitions.length > 30
-      ? t('merchant.catalog.templateLimit')
-      : !key || key.length > 64
-        ? t('merchant.catalog.templateValidation')
-        : type === 'choice' && (options.length < 1 || options.length > 20 || options.some((item) => item.length > 64) || new Set(options).size !== options.length)
-          ? t('merchant.catalog.specOptionsRequired')
-          : new Set(definitions.map((item) => item.key.trim().toLocaleLowerCase())).size !== definitions.length
-            ? t('merchant.catalog.templateValidation')
-            : null;
-    if (error) {
-      setTemplateError(error);
-      return;
+  const addTemplateOption = (rowId: number | null) => {
+    const current = rowId === null ? templateOptionDraft : rowOptionDrafts[rowId] ?? '';
+    const option = current.trim();
+    const definition = rowId === null ? null : templateRows.find((row) => row.id === rowId)?.definition;
+    const options = definition?.options ?? templateOptionsDraft;
+    const error = !option || option.length > 64 ? t('merchant.catalog.specOptionsLength')
+      : options.includes(option) ? t('merchant.catalog.specOptionsDuplicate')
+        : options.length >= 20 ? t('merchant.catalog.specOptionsLimit') : null;
+    if (error) { setTemplateError(error); return; }
+    if (rowId === null) { setTemplateOptionsDraft((values) => [...values, option]); setTemplateOptionDraft(''); }
+    else {
+      setTemplateRows((rows) => rows.map((row) => row.id === rowId ? { ...row, definition: { ...row.definition, options: [...row.definition.options, option] } } : row));
+      setRowOptionDrafts((drafts) => ({ ...drafts, [rowId]: '' })); setTemplateTouched(true);
     }
-    setTemplateRows((rows) => [...rows, { id: ++templateSeq.current, definition: { key, type, options: type === 'choice' ? options : [] } }]);
-    setTemplateTouched(true);
-    setTemplateDraft('');
-    setTemplateOptionsDraft('');
     setTemplateError(null);
+  };
+
+  const addTemplateKey = () => {
+    const key = templateDraft.trim(); const options = templateOptionsDraft; const type = templateTypeDraft;
+    const definitions = [...templateDefinitions, { key, type, options: type === 'choice' ? options : [] }];
+    const error = definitions.length > 30 ? t('merchant.catalog.templateLimit') : !key || key.length > 64
+      ? t('merchant.catalog.templateValidation') : type === 'choice' && !options.length ? t('merchant.catalog.specOptionsRequired')
+        : new Set(definitions.map((item) => item.key.trim().toLocaleLowerCase())).size !== definitions.length ? t('merchant.catalog.templateValidation') : null;
+    if (error) { setTemplateError(error); return; }
+    setTemplateRows((rows) => [...rows, { id: ++templateSeq.current, definition: { key, type, options: type === 'choice' ? options : [] } }]);
+    setTemplateTouched(true); setTemplateDraft(''); setTemplateOptionsDraft([]); setTemplateOptionDraft(''); setTemplateError(null);
   };
 
   /**
@@ -1598,83 +1599,52 @@ function CategoryPanel({
             return inherited.length ? <p role="note" className="text-caption text-muted-foreground">{t('merchant.catalog.templateInheritedHint', { keys: inherited.join('، ') })}</p> : null;
           })()}
           {templateRows.map((row, index) => (
-            <div key={row.id} className="space-y-1">
-            <div data-reorder-row className="grid grid-cols-[auto_minmax(0,1fr)_minmax(0,1fr)_auto_auto_auto] items-center gap-2">
-              <label htmlFor={`category-template-${row.id}`} className="sr-only">
-                {t('merchant.catalog.templateKeyLabel', { number: row.id })}
-              </label>
-              <button type="button" aria-label={t('merchant.catalog.dragHandleLabel', { number: index + 1 })} className="min-h-11 min-w-11 touch-none" {...templateReorder.getHandleProps(index)}><GripVertical aria-hidden="true" /></button>
-              <Input
-                id={`category-template-${row.id}`}
-                value={row.definition.key}
-                maxLength={64}
-                aria-label={t('merchant.catalog.templateKeyLabel', { number: row.id })}
-                onChange={(event) => {
-                  const value = event.target.value;
-                  setTemplateRows((rows) =>
-                    rows.map((item) => (item.id === row.id ? { ...item, definition: { ...item.definition, key: value } } : item)),
-                  );
-                  setTemplateTouched(true);
-                  setTemplateError(null);
-                }}
-              />
-              <Select aria-label={t('merchant.catalog.specTypeLabel')} value={row.definition.type} onChange={(event) => { const type = event.target.value as 'text' | 'choice'; setTemplateRows((rows) => rows.map((item) => item.id === row.id ? { ...item, definition: { ...item.definition, type, options: type === 'text' ? [] : item.definition.options } } : item)); setTemplateTouched(true); }}>
-                <option value="text">{t('merchant.catalog.specTypeText')}</option><option value="choice">{t('merchant.catalog.specTypeChoice')}</option>
-              </Select>
-              {row.definition.type === 'choice' ? <Input aria-label={t('merchant.catalog.specOptionsLabel')} value={row.definition.options.join('، ')} onChange={(event) => { const options = parseTemplateOptions(event.target.value); setTemplateRows((rows) => rows.map((item) => item.id === row.id ? { ...item, definition: { ...item.definition, options } } : item)); setTemplateTouched(true); }} /> : null}
-              <Button type="button" variant="ghost" size="icon" disabled={index === 0} aria-label={t('merchant.catalog.moveTemplateRowUp', { number: index + 1 })} onClick={() => { setTemplateRows((rows) => moveRow(rows, index, index - 1)); setTemplateTouched(true); }}><ChevronDown className="size-4 rotate-180" aria-hidden="true" /></Button>
-              <Button type="button" variant="ghost" size="icon" disabled={index === templateRows.length - 1} aria-label={t('merchant.catalog.moveTemplateRowDown', { number: index + 1 })} onClick={() => { setTemplateRows((rows) => moveRow(rows, index, index + 1)); setTemplateTouched(true); }}><ChevronDown className="size-4" aria-hidden="true" /></Button>
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon"
-                aria-label={t('merchant.catalog.removeTemplateKey', { number: row.id })}
-                onClick={() => {
-                  setTemplateRows((rows) => rows.filter((item) => item.id !== row.id));
-                  setTemplateTouched(true);
-                  setTemplateError(null);
-                }}
-              >
-                <Trash2 className="size-4" aria-hidden="true" />
-              </Button>
+            <div key={row.id} data-reorder-row className="space-y-2 rounded-control border border-border p-2" data-testid="template-row">
+              <div className="space-y-2">
+              <div className="flex min-w-0 items-center gap-2">
+                <button type="button" aria-label={t('merchant.catalog.dragHandleLabel', { number: index + 1 })} className="min-h-11 min-w-11 touch-none shrink-0" {...templateReorder.getHandleProps(index)}><GripVertical aria-hidden="true" /></button>
+                <Input id={`category-template-${row.id}`} value={row.definition.key} maxLength={64} aria-label={t('merchant.catalog.templateKeyLabel', { number: row.id })} className="min-w-0 flex-1 text-base" onChange={(event) => { const value = event.target.value; setTemplateRows((rows) => rows.map((item) => item.id === row.id ? { ...item, definition: { ...item.definition, key: value } } : item)); setTemplateTouched(true); setTemplateError(null); }} />
+              </div>
+              <div className="flex min-w-0 flex-wrap items-center gap-2 ps-11">
+                <Select aria-label={t('merchant.catalog.specTypeLabel')} className="w-full min-w-0" value={row.definition.type} onChange={(event) => { const type = event.target.value as 'text' | 'choice'; setTemplateRows((rows) => rows.map((item) => item.id === row.id ? { ...item, definition: { ...item.definition, type, options: type === 'text' ? [] : item.definition.options } } : item)); setTemplateTouched(true); }}>
+                  <option value="text">{t('merchant.catalog.specTypeText')}</option><option value="choice">{t('merchant.catalog.specTypeChoice')}</option>
+                </Select>
+                <div className="flex shrink-0 items-center">
+                  <Button type="button" variant="ghost" size="icon" disabled={index === 0} aria-label={t('merchant.catalog.moveTemplateRowUp', { number: index + 1 })} onClick={() => { setTemplateRows((rows) => moveRow(rows, index, index - 1)); setTemplateTouched(true); }}><ChevronDown className="size-4 rotate-180" aria-hidden="true" /></Button>
+                  <Button type="button" variant="ghost" size="icon" disabled={index === templateRows.length - 1} aria-label={t('merchant.catalog.moveTemplateRowDown', { number: index + 1 })} onClick={() => { setTemplateRows((rows) => moveRow(rows, index, index + 1)); setTemplateTouched(true); }}><ChevronDown className="size-4" aria-hidden="true" /></Button>
+                  <Button type="button" variant="ghost" size="icon" aria-label={t('merchant.catalog.removeTemplateKey', { number: row.id })} onClick={() => { setTemplateRows((rows) => rows.filter((item) => item.id !== row.id)); setTemplateTouched(true); setTemplateError(null); }}><Trash2 className="size-4" aria-hidden="true" /></Button>
+                </div>
+              </div>
             </div>
-            {/* F7 — choice rows explain the separator and that the order is the storefront order. */}
-            {row.definition.type === 'choice' ? (
-              <p className="text-caption text-muted-foreground">
-                {t('merchant.catalog.specOptionsHelper')}
-              </p>
-            ) : null}
+              {row.definition.type === 'choice' ? <div className="space-y-1 ps-11" data-testid="template-options-manager">
+                <label htmlFor={`template-option-${row.id}`} className="text-caption text-foreground">{t('merchant.catalog.specOptionsLabel')}</label>
+                <div className="flex min-w-0 gap-2">
+                  <Input id={`template-option-${row.id}`} className="min-w-0 flex-1" aria-label={t('merchant.catalog.specOptionDraft')} value={rowOptionDrafts[row.id] ?? ''} onChange={(event) => setRowOptionDrafts((drafts) => ({ ...drafts, [row.id]: event.target.value }))} onKeyDown={(event) => { if (event.key === 'Enter') { event.preventDefault(); addTemplateOption(row.id); } }} />
+                  <Button type="button" variant="outline" onClick={() => addTemplateOption(row.id)}>+ {t('merchant.catalog.addSpecOption')}</Button>
+                </div>
+                <p className="text-caption text-muted-foreground">{t('merchant.catalog.specOptionHelper')}</p>
+                <ul className="flex flex-wrap gap-1" aria-label={t('merchant.catalog.specOptionsLabel')}>{row.definition.options.map((option) => <li key={option} className="inline-flex min-h-11 max-w-full items-center gap-1 rounded-full border border-border bg-muted ps-3 pe-0 py-0 text-caption text-foreground"><span className="break-all">{option}</span><button type="button" className="inline-flex size-11 shrink-0 items-center justify-center rounded-full" aria-label={t('merchant.catalog.removeSpecOption', { name: option })} onClick={() => { setTemplateRows((rows) => rows.map((item) => item.id === row.id ? { ...item, definition: { ...item.definition, options: item.definition.options.filter((value) => value !== option) } } : item)); setTemplateTouched(true); }}><X className="size-4" aria-hidden="true" /></button></li>)}</ul>
+              </div> : null}
             </div>
           ))}
         </div>
-        <div className="flex gap-2">
-          <label htmlFor="category-template-draft" className="sr-only">{t('merchant.catalog.templateDraftLabel')}</label>
-          <Input
-            id="category-template-draft"
-            value={templateDraft}
-            maxLength={64}
-            aria-label={t('merchant.catalog.templateDraftLabel')}
-            onChange={(event) => setTemplateDraft(event.target.value)}
-            onKeyDown={(event) => {
-              if (event.key === 'Enter') {
-                event.preventDefault();
-                addTemplateKey();
-              }
-            }}
-          />
-          <Select aria-label={t('merchant.catalog.specTypeLabel')} value={templateTypeDraft} onChange={(event) => setTemplateTypeDraft(event.target.value as 'text' | 'choice')}>
-            <option value="text">{t('merchant.catalog.specTypeText')}</option><option value="choice">{t('merchant.catalog.specTypeChoice')}</option>
-          </Select>
-          {templateTypeDraft === 'choice' ? <Input aria-label={t('merchant.catalog.specOptionsLabel')} value={templateOptionsDraft} onChange={(event) => setTemplateOptionsDraft(event.target.value)} placeholder={t('merchant.catalog.specOptionsHint')} /> : null}
-          <Button type="button" variant="outline" disabled={templateKeys.length >= 30} onClick={addTemplateKey}>
-            <Plus className="size-4" aria-hidden="true" />
-            {t('merchant.catalog.addTemplateKey')}
-          </Button>
+        <div className="space-y-2 rounded-control border border-border p-2" data-testid="template-draft-row">
+          <div>
+            <Input id="category-template-draft" className="w-full min-w-0 text-base" value={templateDraft} maxLength={64} aria-label={t('merchant.catalog.templateDraftLabel')} onChange={(event) => setTemplateDraft(event.target.value)} onKeyDown={(event) => { if (event.key === 'Enter') { event.preventDefault(); addTemplateKey(); } }} />
+          </div>
+          <div className="flex min-w-0 flex-wrap items-center gap-2">
+            <Select aria-label={t('merchant.catalog.specTypeLabel')} className="w-full min-w-0" value={templateTypeDraft} onChange={(event) => setTemplateTypeDraft(event.target.value as 'text' | 'choice')}>
+              <option value="text">{t('merchant.catalog.specTypeText')}</option><option value="choice">{t('merchant.catalog.specTypeChoice')}</option>
+            </Select>
+            <Button type="button" variant="outline" disabled={templateKeys.length >= 30} onClick={addTemplateKey}><Plus className="size-4" aria-hidden="true" />{t('merchant.catalog.addTemplateKey')}</Button>
+          </div>
+          {templateTypeDraft === 'choice' ? <div className="space-y-1 ps-11" data-testid="template-draft-options-manager">
+            <label htmlFor="category-template-option-draft" className="text-caption text-foreground">{t('merchant.catalog.specOptionsLabel')}</label>
+            <div className="flex min-w-0 gap-2"><Input id="category-template-option-draft" className="min-w-0 flex-1" aria-label={t('merchant.catalog.specOptionDraft')} value={templateOptionDraft} onChange={(event) => setTemplateOptionDraft(event.target.value)} onKeyDown={(event) => { if (event.key === 'Enter') { event.preventDefault(); addTemplateOption(null); } }} /><Button type="button" variant="outline" onClick={() => addTemplateOption(null)}>+ {t('merchant.catalog.addSpecOption')}</Button></div>
+            <p className="text-caption text-muted-foreground">{t('merchant.catalog.specOptionHelper')}</p>
+            <ul className="flex flex-wrap gap-1" aria-label={t('merchant.catalog.specOptionsLabel')}>{templateOptionsDraft.map((option) => <li key={option} className="inline-flex min-h-11 max-w-full items-center gap-1 rounded-full border border-border bg-muted ps-3 pe-0 py-0 text-caption text-foreground"><span className="break-all">{option}</span><button type="button" className="inline-flex size-11 shrink-0 items-center justify-center rounded-full" aria-label={t('merchant.catalog.removeSpecOption', { name: option })} onClick={() => setTemplateOptionsDraft((values) => values.filter((value) => value !== option))}><X className="size-4" aria-hidden="true" /></button></li>)}</ul>
+          </div> : null}
         </div>
-        {/* F7 — the same guidance while a choice key is still a draft. */}
-        {templateTypeDraft === 'choice' ? (
-          <p className="text-caption text-muted-foreground">{t('merchant.catalog.specOptionsHelper')}</p>
-        ) : null}
         {templateKeys.length >= 30 ? <p className="text-caption text-muted-foreground">{t('merchant.catalog.templateLimit')}</p> : null}
         {templateError ? <p role="alert" className="text-caption text-destructive-soft-foreground">{templateError}</p> : null}
       </fieldset>
@@ -2149,62 +2119,39 @@ function ProductPanel({
           Rows submit in the order they are rendered; the whole array goes only once touched. */}
       <fieldset className="min-w-0 space-y-2">
         <legend className="text-label text-foreground">{t('merchant.catalog.specificationsLabel')}</legend>
-        <div data-testid="specification-rows" className="min-w-0 space-y-2">
-          {orderedSpecRows.map((row, index) => {
-            const inherited = isInheritedSpecRow(row);
-            const selectedCount = formatNumber(row.values.length, lang);
-            return (
-              <div
-                key={row.id}
-                data-spec-row
-                data-inherited={inherited ? 'true' : undefined}
-                className="grid min-w-0 grid-cols-[minmax(0,1fr)_minmax(0,1fr)] items-end gap-2 rounded-control border border-border p-2"
-              >
-                <Field id={`spec-key-${row.id}`} label={t('merchant.catalog.specKeyLabel')}>
-                  <Textarea
-                    id={`spec-key-${row.id}`}
-                    rows={1}
-                    className="min-h-11 field-sizing-content disabled:opacity-70"
-                    maxLength={SPEC_MAX_KEY}
-                    value={row.key}
-                    disabled={inherited}
-                    onChange={(event) => changeSpecRow(row.id, { key: event.target.value })}
-                  />
-                </Field>
-                {row.definition?.type === 'choice' ? (
-                  <div className="col-span-2 min-w-0 space-y-1">
-                    <FilterChips
-                      showCheck
-                      options={row.definition.options.map((option) => ({ value: option, label: option }))}
-                      selected={row.values}
-                      onToggle={(value) => {
-                        setSpecRows((rows) => rows.map((item) => item.id === row.id ? { ...item, values: item.values.includes(value) ? item.values.filter((selected) => selected !== value) : [...item.values, value] } : item));
-                        setSpecTouched(true);
-                      }}
-                      ariaLabel={t('merchant.catalog.specChoiceGroupLabel', { number: index + 1 })}
-                    />
-                    <p className="text-caption text-muted-foreground">{t('merchant.catalog.specChoiceHelper')}</p>
-                    {/* The chosen count stays live; `count` is pre-formatted so no plural key is looked up. */}
-                    <p aria-live="polite" className="text-caption tabular-nums text-foreground">
-                      {t('merchant.catalog.specChoiceSelectedCount', { count: selectedCount })}
-                    </p>
-                    <span className="sr-only">{row.values.join(SPEC_CHOICE_JOIN)}</span>
-                  </div>
-                ) : (
-                  <Field id={`spec-value-${row.id}`} label={t('merchant.catalog.specValueLabel')}>
-                    <Textarea id={`spec-value-${row.id}`} rows={1} className="min-h-11 field-sizing-content" maxLength={SPEC_MAX_VALUE} value={row.value} onChange={(event) => changeSpecRow(row.id, { value: event.target.value })} />
-                  </Field>
-                )}
-                {inherited ? null : (
-                  <div className="col-span-2 flex items-center justify-end gap-1">
-                    <Button type="button" variant="ghost" size="icon" className="text-destructive-soft-foreground" aria-label={t('merchant.catalog.removeSpecification')} onClick={() => removeSpecRow(row.id)}>
-                      <Trash2 className="size-4" aria-hidden="true" />
-                    </Button>
-                  </div>
-                )}
-              </div>
-            );
-          })}
+        <div data-testid="specification-rows" className="min-w-0 overflow-x-auto pb-24 scroll-mb-24">
+          <table data-testid="specification-table" className="w-full table-fixed border-collapse text-start">
+            <thead>
+              <tr className="border-b border-border text-caption text-muted-foreground">
+                <th scope="col" className="w-1/2 border-e border-border px-2 py-2 text-start">{t('merchant.catalog.specKeyLabel')}</th>
+                <th scope="col" className="px-2 py-2 text-start">{t('merchant.catalog.specValueLabel')}</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-border">
+              {orderedSpecRows.map((row, index) => {
+                const inherited = isInheritedSpecRow(row);
+                const selectedCount = formatNumber(row.values.length, lang);
+                return (
+                  <tr key={row.id} data-spec-row data-testid="specification-row" data-inherited={inherited ? 'true' : undefined} className="align-top">
+                    <td className="w-1/2 border-e border-border p-2 align-top">
+                      <Textarea id={`spec-key-${row.id}`} aria-label={`${t('merchant.catalog.specKeyLabel')}: ${row.key || index + 1}`} rows={1} className="min-h-11 field-sizing-content break-words disabled:opacity-70" maxLength={SPEC_MAX_KEY} value={row.key} disabled={inherited} onChange={(event) => changeSpecRow(row.id, { key: event.target.value })} />
+                    </td>
+                    <td className="min-w-0 p-2 align-top">
+                      {row.definition?.type === 'choice' ? (
+                        <div className="min-w-0 space-y-1">
+                          <FilterChips options={row.definition.options.map((option) => ({ value: option, label: option }))} selected={row.values} onToggle={(value) => { setSpecRows((rows) => rows.map((item) => item.id === row.id ? { ...item, values: item.values.includes(value) ? item.values.filter((selected) => selected !== value) : [...item.values, value] } : item)); setSpecTouched(true); }} ariaLabel={t('merchant.catalog.specChoiceGroupLabel', { number: index + 1 })} />
+                          <p className="text-caption text-muted-foreground">{t('merchant.catalog.specChoiceHelper')}</p>
+                          <p aria-live="polite" className="text-caption tabular-nums text-foreground">{t('merchant.catalog.specChoiceSelectedCount', { count: selectedCount })}</p>
+                          <span className="sr-only">{row.values.join(SPEC_CHOICE_JOIN)}</span>
+                        </div>
+                      ) : <Textarea id={`spec-value-${row.id}`} aria-label={`${t('merchant.catalog.specValueLabel')}: ${row.key || index + 1}`} rows={1} className="min-h-11 field-sizing-content break-words" maxLength={SPEC_MAX_VALUE} value={row.value} onChange={(event) => changeSpecRow(row.id, { value: event.target.value })} />}
+                      {inherited ? null : <div className="mt-1 flex justify-end"><Button type="button" variant="ghost" size="icon" className="text-destructive-soft-foreground" aria-label={t('merchant.catalog.removeSpecification')} onClick={() => removeSpecRow(row.id)}><Trash2 className="size-4" aria-hidden="true" /></Button></div>}
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
         </div>
         <Button type="button" variant="outline" size="sm" className="w-full" disabled={specRows.length >= SPEC_MAX_ROWS} onClick={addSpecRow}>
           <Plus className="size-4 shrink-0" aria-hidden="true" /><span>{t('merchant.catalog.addSpecification')}</span>

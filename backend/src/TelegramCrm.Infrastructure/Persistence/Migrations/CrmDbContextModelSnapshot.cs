@@ -84,6 +84,89 @@ namespace TelegramCrm.Infrastructure.Persistence.Migrations
                         });
                 });
 
+            modelBuilder.Entity("TelegramCrm.Domain.Entities.Coupon", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Code")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTimeOffset?>("ExpiresAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<bool>("IsActive")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(true);
+
+                    b.Property<decimal?>("MaxDiscountAmount")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)");
+
+                    b.Property<decimal?>("MinOrderAmount")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)");
+
+                    b.Property<DateTimeOffset?>("StartsAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Type")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<int?>("UsageLimit")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("UsedCount")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(0);
+
+                    b.Property<decimal>("Value")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("TenantId");
+
+                    b.HasIndex("TenantId", "Code")
+                        .IsUnique()
+                        .HasDatabaseName("UX_Coupons_TenantId_Code");
+
+                    b.HasIndex("TenantId", "IsActive");
+
+                    b.ToTable("Coupons", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_Coupons_MaxDiscountAmount", "\"MaxDiscountAmount\" IS NULL OR (\"Type\" = 'Percent' AND \"MaxDiscountAmount\" > 0)");
+
+                            t.HasCheckConstraint("CK_Coupons_MinOrderAmount", "\"MinOrderAmount\" IS NULL OR \"MinOrderAmount\" >= 0");
+
+                            t.HasCheckConstraint("CK_Coupons_Type", "\"Type\" IN ('Percent','Fixed')");
+
+                            t.HasCheckConstraint("CK_Coupons_UsageLimit", "\"UsageLimit\" IS NULL OR \"UsageLimit\" BETWEEN 1 AND 1000000");
+
+                            t.HasCheckConstraint("CK_Coupons_UsedCount", "\"UsedCount\" >= 0 AND (\"UsageLimit\" IS NULL OR \"UsedCount\" <= \"UsageLimit\")");
+
+                            t.HasCheckConstraint("CK_Coupons_Value", "\"Value\" > 0 AND (\"Type\" <> 'Percent' OR \"Value\" <= 100)");
+
+                            t.HasCheckConstraint("CK_Coupons_Window", "\"StartsAt\" IS NULL OR \"ExpiresAt\" IS NULL OR \"ExpiresAt\" > \"StartsAt\"");
+                        });
+                });
+
             modelBuilder.Entity("TelegramCrm.Domain.Entities.Customer", b =>
                 {
                     b.Property<Guid>("Id")
@@ -233,6 +316,19 @@ namespace TelegramCrm.Infrastructure.Persistence.Migrations
                     b.Property<string>("CarrierName")
                         .HasMaxLength(80)
                         .HasColumnType("character varying(80)");
+
+                    b.Property<string>("CouponCode")
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
+
+                    b.Property<decimal>("CouponDiscountAmount")
+                        .ValueGeneratedOnAdd()
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)")
+                        .HasDefaultValue(0m);
+
+                    b.Property<Guid?>("CouponId")
+                        .HasColumnType("uuid");
 
                     b.Property<DateTimeOffset>("CreatedAt")
                         .HasColumnType("timestamp with time zone");
@@ -391,6 +487,8 @@ namespace TelegramCrm.Infrastructure.Persistence.Migrations
 
                     b.ToTable("Orders", null, t =>
                         {
+                            t.HasCheckConstraint("CK_Orders_CouponDiscountAmount", "\"CouponDiscountAmount\" >= 0");
+
                             t.HasCheckConstraint("CK_Orders_Currency", "\"Currency\" IN ('IRT','IRR','USD','EUR')");
 
                             t.HasCheckConstraint("CK_Orders_PaymentMethod", "\"PaymentMethod\" IN ('None','PayOnDelivery','CardToCard')");

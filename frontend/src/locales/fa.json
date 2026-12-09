@@ -84,6 +84,16 @@
     "discount_target_required": "یک دسته‌بندی یا حداقل یک محصول را انتخاب کنید.",
     "discount_mode_invalid": "نوع تخفیف را درست انتخاب کنید.",
     "discount_value_invalid": "مقدار تخفیف خارج از محدوده مجاز است.",
+    "coupon_not_found": "کد تخفیف نامعتبر است.",
+    "coupon_inactive": "این کد تخفیف غیرفعال است.",
+    "coupon_not_started": "این کد تخفیف هنوز فعال نشده است.",
+    "coupon_expired": "این کد تخفیف منقضی شده است.",
+    "coupon_usage_limit_reached": "ظرفیت استفاده از این کد تخفیف تکمیل شده است.",
+    "coupon_min_order_not_met": "مبلغ سفارش کمتر از حداقل لازم برای این کد تخفیف است.",
+    "coupon_code_taken": "این کد تخفیف قبلاً استفاده شده است.",
+    "coupon_invalid_value": "مقدار کد تخفیف نامعتبر است.",
+    "coupon_invalid_window": "بازهٔ زمانی کد تخفیف نامعتبر است.",
+    "coupon_usage_limit_invalid": "سقف استفادهٔ کد تخفیف نامعتبر است.",
     "qr_unavailable": "ساخت کد QR برای این لینک ممکن نشد.",
     "channel_not_configured": "ابتدا کانال تلگرام فروشگاه را تنظیم کنید.",
     "channel_invalid": "یک کانال تلگرام معتبر وارد کنید.",
@@ -332,7 +342,12 @@
       "specTypeText": "متنی",
       "specTypeChoice": "چندگزینه‌ای",
       "specOptionsLabel": "گزینه‌ها",
-      "specOptionsHint": "گزینه‌ها را با «،» یا ویرگول جدا کنید؛ حداکثر ۲۰ گزینه.",
+      "specOptionsHint": "هر بار یک گزینه وارد کنید؛ حداکثر ۲۰ گزینه.",
+      "addSpecOption": "افزودن گزینه",
+      "specOptionDraft": "گزینهٔ جدید",
+      "specOptionHelper": "ترتیب گزینه‌ها در فروشگاه حفظ می‌شود.",
+      "removeSpecOption": "حذف گزینه {{name}}",
+      "specOptionsDuplicate": "این گزینه قبلاً اضافه شده است.",
       "specOptionsRequired": "ردیف چندگزینه‌ای حداقل به یک گزینه نیاز دارد.",
       "specOptionsLimit": "حداکثر ۲۰ گزینه مجاز است.",
       "specOptionsLength": "هر گزینه باید ۱ تا ۶۴ نویسه باشد.",
@@ -588,7 +603,9 @@
       "reasonPriceNotBelowBase": "قیمت کمتر از قیمت اصلی نمی‌شود",
       "reasonNoDiscount": "برای این محصول تخفیف گروهی ثبت نشده است",
       "reasonUnchanged": "قیمت تغییری نمی‌کند",
-      "reasonCompareAtConflict": "بازگرداندن قیمت اصلی با قیمت حراج ناسازگار است"
+      "reasonCompareAtConflict": "بازگرداندن قیمت اصلی با قیمت حراج ناسازگار است",
+      "tabProducts": "تخفیف محصولات",
+      "tabCoupons": "کدهای تخفیف"
     },
     "share": {
       "qrShop": "کد QR فروشگاه",
@@ -599,6 +616,55 @@
       "copied": "کپی شد",
       "sendToTelegram": "ارسال به تلگرام",
       "postUnavailable": "ارسال مستقیم فعلاً در دسترس نیست. متن را کپی کنید و در کانال جای‌گذاری کنید."
+    },
+    "coupons": {
+      "tab": "کدهای تخفیف",
+      "tabProducts": "تخفیف محصولات",
+      "newCoupon": "کد تخفیف جدید",
+      "createTitle": "کد تخفیف جدید",
+      "editTitle": "ویرایش کد تخفیف",
+      "createAction": "ساخت کد",
+      "sheetHint": "کد در صفحه پرداخت به خریدار می‌رسد و جمع سبد خودکار به‌روز می‌شود.",
+      "codeLabel": "کد تخفیف",
+      "codePlaceholder": "مثلاً NOWRUZ25",
+      "typeLabel": "نوع تخفیف",
+      "typePercent": "درصدی",
+      "typeFixed": "مبلغی",
+      "valuePercentLabel": "درصد تخفیف (۱ تا ۱۰۰)",
+      "valueFixedLabel": "مبلغ تخفیف ({{currency}})",
+      "minOrderLabel": "حداقل مبلغ سفارش ({{currency}})",
+      "minOrderHint": "سبدی که جمع کالاهایش کمتر از این مبلغ باشد نمی‌تواند از کد استفاده کند.",
+      "maxDiscountLabel": "سقف مبلغ تخفیف ({{currency}})",
+      "maxDiscountHint": "بیشترین مبلغی که این کد از سفارش کم می‌کند؛ فقط برای تخفیف درصدی.",
+      "usageLimitLabel": "سقف تعداد استفاده",
+      "usageLimitHint": "خالی بگذارید تا بدون سقف باشد.",
+      "activeLabel": "کد فعال باشد",
+      "startsAtLabel": "تاریخ شروع (اختیاری)",
+      "expiresAtLabel": "تاریخ انقضا (اختیاری)",
+      "expiresOn": "انقضا: {{date}}",
+      "noExpiry": "بدون انقضا",
+      "empty": "هنوز کد تخفیفی نساخته‌اید.",
+      "emptyHint": "یک کد بسازید و در کانال خود بگذارید تا خریدارها در پرداخت استفاده کنند.",
+      "deleteTitle": "حذف کد تخفیف",
+      "confirmDelete": "کد «{{code}}» حذف شود؟ سفارش‌های قبلی بدون تغییر می‌مانند.",
+      "copyCode": "کپی کد",
+      "copied": "کپی شد",
+      "editFor": "ویرایش کد {{code}}",
+      "toggleFor": "تغییر وضعیت کد {{code}}",
+      "deleteFor": "حذف کد {{code}}",
+      "badgeActive": "فعال",
+      "badgeInactive": "غیرفعال",
+      "validation": {
+        "codeRequired": "کد تخفیف را وارد کنید.",
+        "codeLength": "کد تخفیف حداکثر ۳۲ نویسه است.",
+        "valueRequired": "مقدار تخفیف را وارد کنید.",
+        "percentRange": "درصد باید عدد صحیح بین ۱ تا ۱۰۰ باشد.",
+        "fixedPositive": "مبلغ تخفیف باید بزرگ‌تر از صفر باشد.",
+        "minOrderInvalid": "حداقل مبلغ سفارش باید عدد معتبر و غیرمنفی باشد.",
+        "maxDiscountInvalid": "سقف مبلغ تخفیف باید بزرگ‌تر از صفر باشد.",
+        "usageLimitInvalid": "سقف تعداد استفاده باید عدد صحیح بین ۱ تا ۱٬۰۰۰٬۰۰۰ باشد.",
+        "windowInvalid": "تاریخ انقضا باید بعد از تاریخ شروع باشد."
+      }
     }
   },
   "storefront": {
@@ -787,7 +853,16 @@
     "repeatOrderBusy": "در حال بررسی موجودی…",
     "repeatOrderSuccess": "{{count}} قلم به سبد خرید اضافه شد.",
     "repeatOrderSkipped": "{{count}} قلم دیگر موجود نیست.",
-    "repeatOrderFailed": "تکرار سفارش انجام نشد. دوباره تلاش کنید."
+    "repeatOrderFailed": "تکرار سفارش انجام نشد. دوباره تلاش کنید.",
+    "coupon": {
+      "title": "کد تخفیف",
+      "inputLabel": "کد تخفیف",
+      "placeholder": "کد تخفیف را وارد کنید",
+      "apply": "اعمال",
+      "applying": "در حال بررسی...",
+      "remove": "حذف کد",
+      "applied": "کد تخفیف اعمال شد"
+    }
   },
   "common": {
     "save": "ذخیره",
@@ -817,7 +892,8 @@
     "noDescription": "بدون توضیح",
     "optional": "اختیاری",
     "refresh": "به‌روزرسانی",
-    "saved": "تغییرات ذخیره شد."
+    "saved": "تغییرات ذخیره شد.",
+    "loadMore": "بارگذاری بیشتر"
   },
   "orders": {
     "statuses": {
@@ -913,6 +989,7 @@
     "searchClear": "پاک کردن جست‌وجو",
     "copyAmount": "کپی مبلغ",
     "amountCopied": "مبلغ کپی شد",
-    "receiptSummaryTitle": "خلاصه فیش"
+    "receiptSummaryTitle": "خلاصه فیش",
+    "coupon": "کد تخفیف"
   }
 }
