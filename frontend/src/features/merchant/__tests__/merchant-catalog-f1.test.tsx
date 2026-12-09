@@ -173,11 +173,11 @@ describe('category-driven specification suggestions (§2.3)', () => {
   }
   it('seeds template keys, preserves saved values, and retains custom rows', async () => {
     const { dialog } = await openEditProduct();
-    const keys = within(dialog).getAllByLabelText('Key').map((input) => (input as HTMLInputElement).value);
+    const keys = within(dialog).getAllByRole('textbox', { name: /^Key:/ }).map((input) => (input as HTMLInputElement).value);
     // F6 — inherited rows come first in the category template's own order; the seller's
     // own row (Custom) follows them.
     expect(keys).toEqual(['Material', 'Capacity', 'Custom']);
-    const values = within(dialog).getAllByLabelText('Value');
+    const values = within(dialog).getAllByRole('textbox', { name: /^Value:/ });
     expect(values[keys.indexOf('Material')]).toHaveValue('Ceramic');
     expect(values[keys.indexOf('Capacity')]).toHaveValue('');
     expect(values[keys.indexOf('Custom')]).toHaveValue('Gift box');
@@ -188,16 +188,16 @@ describe('category-driven specification suggestions (§2.3)', () => {
   });
   it('adds only missing keys on category change without dropping saved rows', async () => {
     const { user, dialog } = await openEditProduct(); await user.selectOptions(within(dialog).getByLabelText('Category'), pots.id);
-    const keys = within(dialog).getAllByLabelText('Key').map((input) => (input as HTMLInputElement).value);
+    const keys = within(dialog).getAllByRole('textbox', { name: /^Key:/ }).map((input) => (input as HTMLInputElement).value);
     expect(keys).toEqual(['Material', 'Diameter', 'Custom', 'Capacity']); expect(new Set(keys.map((key) => key.toLocaleLowerCase())).size).toBe(keys.length);
-    const values = within(dialog).getAllByLabelText('Value');
+    const values = within(dialog).getAllByRole('textbox', { name: /^Value:/ });
     expect(values[keys.indexOf('Material')]).toHaveValue('Ceramic'); expect(values[keys.indexOf('Custom')]).toHaveValue('Gift box'); expect(values[keys.indexOf('Diameter')]).toHaveValue('');
   });
   it('sends the merged rows once the editor is touched', async () => {
     const { user, dialog } = await openEditProduct();
     // F6 — the render order is the submit order: inherited (Material, Capacity) then Custom.
-    const keys = within(dialog).getAllByLabelText('Key').map((input) => (input as HTMLInputElement).value);
-    await user.type(within(dialog).getAllByLabelText('Value')[keys.indexOf('Capacity')]!, '350ml');
+    const keys = within(dialog).getAllByRole('textbox', { name: /^Key:/ }).map((input) => (input as HTMLInputElement).value);
+    await user.type(within(dialog).getAllByRole('textbox', { name: /^Value:/ })[keys.indexOf('Capacity')]!, '350ml');
     await user.click(within(dialog).getByRole('button', { name: 'Save' })); await waitFor(() => expect(patchMock).toHaveBeenCalledTimes(1));
     expect(bodyOf(patchMock.mock.calls[0])).toMatchObject({ specifications: [{ key: 'Material', value: 'Ceramic' }, { key: 'Capacity', value: '350ml' }, { key: 'Custom', value: 'Gift box' }] });
   });
@@ -205,10 +205,12 @@ describe('category-driven specification suggestions (§2.3)', () => {
     const originalWidth = window.innerWidth; Object.defineProperty(window, 'innerWidth', { configurable: true, value: 360 });
     try {
       const { user, dialog } = await openEditProduct();
-      const row = within(dialog).getByTestId('specification-rows').firstElementChild as HTMLElement;
-      // F6 — no drag-handle column: the sheet is key + value only.
-      expect(row).toHaveClass('grid', 'min-w-0', 'grid-cols-[minmax(0,1fr)_minmax(0,1fr)]');
-      const key = within(row).getByRole('textbox', { name: 'Key' }); const value = within(row).getByRole('textbox', { name: 'Value' });
+      const table = within(dialog).getByTestId('specification-table');
+      expect(table).toHaveClass('w-full', 'table-fixed');
+      expect(within(table).getAllByRole('columnheader')).toHaveLength(2);
+      const rows = within(table).getAllByTestId('specification-row');
+      expect(rows.length).toBeGreaterThan(0);
+      const key = within(rows[0]!).getByRole('textbox', { name: /^Key:/ }); const value = within(rows[0]!).getByRole('textbox', { name: /^Value:/ });
       for (const control of [key, value]) { expect(control.tagName).toBe('TEXTAREA'); expect(control).toHaveAttribute('rows', '1'); expect(control).toHaveClass('field-sizing-content'); expect(control).not.toHaveClass('truncate'); }
       await user.clear(value); await user.type(value, 'A long ceramic specification that wraps within its value column');
       await user.click(within(dialog).getByRole('button', { name: 'Save' })); await waitFor(() => expect(patchMock).toHaveBeenCalledTimes(1));

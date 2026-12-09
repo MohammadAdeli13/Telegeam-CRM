@@ -19,6 +19,13 @@ export interface StorefrontCartContextValue {
   subtotal: number;
   idempotencyKey: string;
   hydrated: boolean;
+  /**
+   * The applied coupon code (v0.3.0-b4 W3). Session-only UI state — it is never
+   * persisted with the cart lines, is reset when the cart empties or the shop
+   * changes, and travels to the server only as `PlaceOrderRequest.couponCode`.
+   */
+  couponCode: string | null;
+  setCouponCode: (code: string | null) => void;
   addItem: (item: Omit<CartItem, 'quantity'>, delta?: number) => void;
   setQuantity: (productId: string, quantity: number) => void;
   removeItem: (productId: string) => void;

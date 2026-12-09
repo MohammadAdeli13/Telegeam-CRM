@@ -35,6 +35,8 @@ public interface IAppDbContext
 
     DbSet<Order> Orders { get; }
 
+    DbSet<Coupon> Coupons { get; }
+
     DbSet<OrderItem> OrderItems { get; }
 
     DbSet<OrderStatusHistory> OrderStatusHistories { get; }

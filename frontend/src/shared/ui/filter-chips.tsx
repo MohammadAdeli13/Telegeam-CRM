@@ -53,7 +53,7 @@ export interface FilterChipsProps<T extends string> {
 }
 
 const CHIP_BASE =
-  'inline-flex min-h-11 shrink-0 cursor-pointer snap-start items-center gap-1.5 rounded-full border px-3 text-body font-medium transition-colors duration-150 motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background';
+  'inline-flex min-h-11 min-w-11 shrink-0 cursor-pointer snap-start items-center gap-1.5 rounded-full border px-3 text-body font-medium transition-colors duration-150 motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background';
 
 function chipClassName(active: boolean, disabled?: boolean): string {
   return cn(

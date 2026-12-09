@@ -1,0 +1,357 @@
+import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { useEffect, useState } from 'react';
+import { useTranslation } from 'react-i18next';
+import { apiClient, extractProblemMessage, problemMessage } from '@/shared/api/client';
+import { triggerHaptic } from '@/shared/lib/telegram';
+import { BottomSheet } from '@/shared/ui/bottom-sheet';
+import { Button } from '@/shared/ui/button';
+import { FilterChips } from '@/shared/ui/filter-chips';
+import { Input } from '@/shared/ui/input';
+import { Label } from '@/shared/ui/label';
+import { MoneyInput } from '@/shared/ui/money-input';
+import { Switch } from '@/shared/ui/switch';
+import {
+  buildCreateCouponPayload,
+  buildUpdateCouponPayload,
+  COUPON_CODE_MAX_LENGTH,
+  couponFormError,
+  couponToForm,
+  couponsFamilyKey,
+  emptyCouponForm,
+  type CouponDto,
+  type CouponFormState,
+  type CouponType,
+} from './coupons-api';
+
+/**
+ * The «کدهای تخفیف» create/edit sheet (request §5.3/§5.4, ADR-0011).
+ *
+ * Every field is prefilled from the row being edited; validation mirrors the
+ * server contract client-side (percent 1–100 integer, fixed > 0, optional
+ * non-negative min order, positive cap, 1–1,000,000 usage limit, expiry after
+ * start) and any server problem still maps through `t('errors.…')` — raw
+ * `detail` never becomes visible text, it only travels in `data-error-detail`.
+ */
+export function CouponFormSheet({
+  open,
+  editing,
+  currency,
+  tenantKey,
+  onClose,
+}: {
+  open: boolean;
+  /** `null` = create; otherwise the row being edited. */
+  editing: CouponDto | null;
+  currency: string;
+  tenantKey: string;
+  onClose: () => void;
+}) {
+  const { t } = useTranslation();
+  const queryClient = useQueryClient();
+  const [form, setForm] = useState<CouponFormState>(() =>
+    editing ? couponToForm(editing) : emptyCouponForm(),
+  );
+  const [validationKey, setValidationKey] = useState<string | null>(null);
+  const [serverError, setServerError] = useState<{ message: string; detail: string } | null>(null);
+
+  // Re-seed the draft every time the sheet opens so a cancelled edit never leaks
+  // into the next open.
+  useEffect(() => {
+    if (open) {
+      setForm(editing ? couponToForm(editing) : emptyCouponForm());
+      setValidationKey(null);
+      setServerError(null);
+    }
+  }, [open, editing]);
+
+  const invalidateCoupons = () => {
+    void queryClient.invalidateQueries({ queryKey: couponsFamilyKey(tenantKey) });
+  };
+
+  const createMutation = useMutation({
+    mutationFn: async (payload: ReturnType<typeof buildCreateCouponPayload>) => {
+      const { data, error } = await apiClient.POST('/api/v1/merchant/coupons', { body: payload });
+      if (error || !data) {
+        throw error ?? new Error('Coupon create failed');
+      }
+      return data;
+    },
+    onSuccess: () => {
+      triggerHaptic('success');
+      invalidateCoupons();
+      onClose();
+    },
+    onError: (error) => {
+      triggerHaptic('error');
+      setServerError({
+        message: problemMessage(error, t),
+        detail: extractProblemMessage(error, ''),
+      });
+    },
+  });
+
+  const updateMutation = useMutation({
+    mutationFn: async ({
+      id,
+      payload,
+    }: {
+      id: string;
+      payload: ReturnType<typeof buildUpdateCouponPayload>;
+    }) => {
+      const { data, error } = await apiClient.PATCH('/api/v1/merchant/coupons/{id}', {
+        params: { path: { id } },
+        body: payload,
+      });
+      if (error || !data) {
+        throw error ?? new Error('Coupon update failed');
+      }
+      return data;
+    },
+    onSuccess: () => {
+      triggerHaptic('success');
+      invalidateCoupons();
+      onClose();
+    },
+    onError: (error) => {
+      triggerHaptic('error');
+      setServerError({
+        message: problemMessage(error, t),
+        detail: extractProblemMessage(error, ''),
+      });
+    },
+  });
+
+  const isSaving = createMutation.isPending || updateMutation.isPending;
+
+  const patch = (next: Partial<CouponFormState>) => {
+    setForm((current) => ({ ...current, ...next }));
+    // A fresh keystroke clears the stale validation banner.
+    setValidationKey(null);
+  };
+
+  const handleSave = () => {
+    const errorKey = couponFormError(form);
+    setValidationKey(errorKey);
+    if (errorKey) {
+      triggerHaptic('error');
+      return;
+    }
+    setServerError(null);
+    if (editing) {
+      updateMutation.mutate({ id: editing.id, payload: buildUpdateCouponPayload(form) });
+    } else {
+      createMutation.mutate(buildCreateCouponPayload(form));
+    }
+  };
+
+  const typeOptions: Array<{ value: CouponType; label: string }> = [
+    { value: 'percent', label: t('merchant.coupons.typePercent') },
+    { value: 'fixed', label: t('merchant.coupons.typeFixed') },
+  ];
+
+  return (
+    <BottomSheet
+      open={open}
+      onClose={onClose}
+      title={editing ? t('merchant.coupons.editTitle') : t('merchant.coupons.createTitle')}
+      description={t('merchant.coupons.sheetHint')}
+      size="tall"
+      footer={
+        <Button
+          type="button"
+          className="w-full"
+          disabled={isSaving}
+          onClick={handleSave}
+          data-testid="coupon-save"
+        >
+          {editing ? t('common.save') : t('merchant.coupons.createAction')}
+        </Button>
+      }
+    >
+      <div className="space-y-4">
+        <div className="space-y-1.5">
+          <Label htmlFor="coupon-code">{t('merchant.coupons.codeLabel')}</Label>
+          <Input
+            id="coupon-code"
+            dir="ltr"
+            className="text-start"
+            autoComplete="off"
+            maxLength={COUPON_CODE_MAX_LENGTH}
+            value={form.code}
+            onChange={(event) => patch({ code: event.target.value })}
+            placeholder={t('merchant.coupons.codePlaceholder')}
+            aria-invalid={
+              validationKey === 'merchant.coupons.validation.codeRequired' ||
+              validationKey === 'merchant.coupons.validation.codeLength' ||
+              undefined
+            }
+            data-testid="coupon-code-input"
+          />
+        </div>
+
+        <div className="space-y-1.5">
+          <Label>{t('merchant.coupons.typeLabel')}</Label>
+          <FilterChips<CouponType>
+            mode="single"
+            ariaLabel={t('merchant.coupons.typeLabel')}
+            options={typeOptions}
+            selected={[form.type]}
+            onToggle={(type) => patch({ type })}
+          />
+        </div>
+
+        {form.type === 'percent' ? (
+          <div className="space-y-1.5">
+            <Label htmlFor="coupon-value">{t('merchant.coupons.valuePercentLabel')}</Label>
+            <Input
+              id="coupon-value"
+              dir="ltr"
+              className="text-start tabular-nums"
+              inputMode="numeric"
+              autoComplete="off"
+              value={form.value}
+              onChange={(event) => patch({ value: event.target.value })}
+              placeholder="25"
+              aria-invalid={
+                validationKey === 'merchant.coupons.validation.percentRange' || undefined
+              }
+              data-testid="coupon-value-input"
+            />
+          </div>
+        ) : (
+          <div className="space-y-1.5">
+            <Label htmlFor="coupon-value">
+              {t('merchant.coupons.valueFixedLabel', { currency })}
+            </Label>
+            <MoneyInput
+              id="coupon-value"
+              currency={currency}
+              value={form.value}
+              onChange={(raw) => patch({ value: raw })}
+              aria-invalid={
+                validationKey === 'merchant.coupons.validation.fixedPositive' || undefined
+              }
+              data-testid="coupon-value-input"
+            />
+          </div>
+        )}
+
+        <div className="space-y-1.5">
+          <Label htmlFor="coupon-min-order">
+            {t('merchant.coupons.minOrderLabel', { currency })}
+          </Label>
+          <MoneyInput
+            id="coupon-min-order"
+            currency={currency}
+            value={form.minOrderAmount}
+            onChange={(raw) => patch({ minOrderAmount: raw })}
+            aria-invalid={
+              validationKey === 'merchant.coupons.validation.minOrderInvalid' || undefined
+            }
+            data-testid="coupon-min-order-input"
+          />
+          <p className="text-caption text-muted-foreground">{t('merchant.coupons.minOrderHint')}</p>
+        </div>
+
+        {form.type === 'percent' ? (
+          <div className="space-y-1.5">
+            <Label htmlFor="coupon-max-discount">
+              {t('merchant.coupons.maxDiscountLabel', { currency })}
+            </Label>
+            <MoneyInput
+              id="coupon-max-discount"
+              currency={currency}
+              value={form.maxDiscountAmount}
+              onChange={(raw) => patch({ maxDiscountAmount: raw })}
+              aria-invalid={
+                validationKey === 'merchant.coupons.validation.maxDiscountInvalid' || undefined
+              }
+              data-testid="coupon-max-discount-input"
+            />
+            <p className="text-caption text-muted-foreground">
+              {t('merchant.coupons.maxDiscountHint')}
+            </p>
+          </div>
+        ) : null}
+
+        <div className="space-y-1.5">
+          <Label htmlFor="coupon-usage-limit">{t('merchant.coupons.usageLimitLabel')}</Label>
+          <Input
+            id="coupon-usage-limit"
+            dir="ltr"
+            className="text-start tabular-nums"
+            inputMode="numeric"
+            autoComplete="off"
+            value={form.usageLimit}
+            onChange={(event) => patch({ usageLimit: event.target.value })}
+            placeholder="50"
+            aria-invalid={
+              validationKey === 'merchant.coupons.validation.usageLimitInvalid' || undefined
+            }
+            data-testid="coupon-usage-limit-input"
+          />
+          <p className="text-caption text-muted-foreground">
+            {t('merchant.coupons.usageLimitHint')}
+          </p>
+        </div>
+
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          <div className="space-y-1.5">
+            <Label htmlFor="coupon-starts-at">{t('merchant.coupons.startsAtLabel')}</Label>
+            <Input
+              id="coupon-starts-at"
+              type="date"
+              className="tabular-nums"
+              value={form.startsAt}
+              onChange={(event) => patch({ startsAt: event.target.value })}
+              data-testid="coupon-starts-at-input"
+            />
+          </div>
+          <div className="space-y-1.5">
+            <Label htmlFor="coupon-expires-at">{t('merchant.coupons.expiresAtLabel')}</Label>
+            <Input
+              id="coupon-expires-at"
+              type="date"
+              className="tabular-nums"
+              value={form.expiresAt}
+              onChange={(event) => patch({ expiresAt: event.target.value })}
+              aria-invalid={
+                validationKey === 'merchant.coupons.validation.windowInvalid' || undefined
+              }
+              data-testid="coupon-expires-at-input"
+            />
+          </div>
+        </div>
+
+        <div className="flex items-center justify-between gap-3">
+          <Label htmlFor="coupon-active" className="shrink-0">
+            {t('merchant.coupons.activeLabel')}
+          </Label>
+          <Switch
+            id="coupon-active"
+            checked={form.isActive}
+            onCheckedChange={(isActive) => patch({ isActive })}
+            ariaLabel={t('merchant.coupons.activeLabel')}
+          />
+        </div>
+
+        {validationKey ? (
+          <p role="alert" className="text-caption text-destructive">
+            {t(validationKey)}
+          </p>
+        ) : null}
+
+        {serverError ? (
+          <p
+            role="alert"
+            data-testid="coupon-server-error"
+            data-error-detail={serverError.detail}
+            className="text-caption text-destructive"
+          >
+            {serverError.message}
+          </p>
+        ) : null}
+      </div>
+    </BottomSheet>
+  );
+}

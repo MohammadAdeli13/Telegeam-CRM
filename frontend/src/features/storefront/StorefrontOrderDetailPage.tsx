@@ -468,6 +468,19 @@ export function StorefrontOrderDetailPage() {
               </div>
             </>
           ) : null}
+          {order.couponCode ? (
+            <div className="flex items-center justify-between gap-3">
+              <dt className="text-muted-foreground">{t('orders.coupon')}</dt>
+              <dd className="tabular-nums text-foreground">
+                <bdi dir="ltr" className="font-medium [unicode-bidi:isolate]">
+                  {order.couponCode}
+                </bdi>{' '}
+                <bdi className="font-medium text-success-foreground">
+                  −{formatMoney(toNumber(order.couponDiscountAmount), order.currency, lang)}
+                </bdi>
+              </dd>
+            </div>
+          ) : null}
           <div className="flex items-center justify-between gap-3 pt-1 text-sm">
             <dt className="text-muted-foreground">{t('orders.total')}</dt>
             <dd className="tabular-nums text-lg font-bold text-primary-text">

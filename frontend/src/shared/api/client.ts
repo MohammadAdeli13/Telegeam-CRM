@@ -202,6 +202,16 @@ const PROBLEM_CODE_KEYS = {
   discount_target_required: 'errors.discount_target_required',
   discount_mode_invalid: 'errors.discount_mode_invalid',
   discount_value_invalid: 'errors.discount_value_invalid',
+  coupon_not_found: 'errors.coupon_not_found',
+  coupon_inactive: 'errors.coupon_inactive',
+  coupon_not_started: 'errors.coupon_not_started',
+  coupon_expired: 'errors.coupon_expired',
+  coupon_usage_limit_reached: 'errors.coupon_usage_limit_reached',
+  coupon_min_order_not_met: 'errors.coupon_min_order_not_met',
+  coupon_code_taken: 'errors.coupon_code_taken',
+  coupon_invalid_value: 'errors.coupon_invalid_value',
+  coupon_invalid_window: 'errors.coupon_invalid_window',
+  coupon_usage_limit_invalid: 'errors.coupon_usage_limit_invalid',
   qr_unavailable: 'errors.qr_unavailable',
 } as const satisfies Record<string, string>;
 

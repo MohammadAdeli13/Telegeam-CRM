@@ -43,6 +43,8 @@ public class CrmDbContext : DbContext, IAppDbContext
 
     public DbSet<Order> Orders => Set<Order>();
 
+    public DbSet<Coupon> Coupons => Set<Coupon>();
+
     public DbSet<OrderItem> OrderItems => Set<OrderItem>();
 
     public DbSet<OrderStatusHistory> OrderStatusHistories => Set<OrderStatusHistory>();

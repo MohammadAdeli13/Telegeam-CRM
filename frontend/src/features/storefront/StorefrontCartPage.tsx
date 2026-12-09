@@ -50,6 +50,8 @@ import { StickyActionBar } from '@/shared/ui/sticky-action-bar';
 import { Textarea } from '@/shared/ui/textarea';
 import type { components } from '@/types/api';
 import { useStorefrontCart } from './cart-context';
+import { useCartCoupon } from './cart-coupon';
+import { CartCouponBox } from './CartCouponBox';
 import { CustomerAddressModal } from './CustomerAddressModal';
 
 type StorefrontShop = components['schemas']['StorefrontShopDto'];
@@ -236,6 +238,11 @@ function ChoiceRow({
  * cart persistence are the v0.2.1 ones. The four steps are address → contact →
  * shipping → payment, the note stays collapsed in «تنظیمات پیشرفته», and the
  * `StickyActionBar` carries the single submit action (hidden while a sheet is open).
+ *
+ * v0.3.0-b4 W3 — the coupon box sits above the totals card (authenticated buyers
+ * only, because validation is customer-scoped): applying a code re-prices every
+ * total from `POST …/coupons/validate` and the code travels on the order as
+ * `PlaceOrderRequest.couponCode`.
  */
 export function StorefrontCartPage() {
   const { t, i18n } = useTranslation();
@@ -435,6 +442,9 @@ export function StorefrontCartPage() {
   const requiresAddress = selectedShipping?.requiresAddress !== false;
   const isCardToCard = selectedPaymentMethod === 'CardToCard';
 
+  // v0.3.0-b4 W3 — the coupon lifecycle (apply / re-price / clear) lives in one hook.
+  const coupon = useCartCoupon({ shopSlug, items, shippingMethodId: selectedShippingId });
+
   /**
    * W4-2 — the order and its card-to-card receipt are one submit: `POST /orders`
    * then `POST /orders/{id}/receipt`. The order exists once the first call answers,
@@ -458,6 +468,7 @@ export function StorefrontCartPage() {
           addressId: requiresAddress ? selectedAddressId : null,
           shippingMethodId: selectedShippingId,
           paymentMethod: selectedPaymentMethod,
+          couponCode: coupon.couponCode ?? null,
         },
       });
       if (error || !data) {
@@ -626,18 +637,29 @@ export function StorefrontCartPage() {
     validation?.items.map((line) => [line.productId, line]) ?? [],
   );
 
-  const effectiveSubtotal = validation ? toNumber(validation.subtotalAmount) : subtotal;
-  const effectiveShipping = validation
-    ? toNumber(validation.shippingAmount)
-    : selectedShipping
-      ? computeEffectiveShippingCost(selectedShipping, effectiveSubtotal)
-      : 0;
+  // v0.3.0-b4 W3 — a server-validated coupon preview re-prices every total; without
+  // one, the validated cart (or the client fallback) is the source of truth.
+  const couponPreview = coupon.preview;
+  const effectiveSubtotal = couponPreview
+    ? toNumber(couponPreview.subtotalAmount)
+    : validation
+      ? toNumber(validation.subtotalAmount)
+      : subtotal;
+  const effectiveShipping = couponPreview
+    ? toNumber(couponPreview.shippingAmount)
+    : validation
+      ? toNumber(validation.shippingAmount)
+      : selectedShipping
+        ? computeEffectiveShippingCost(selectedShipping, effectiveSubtotal)
+        : 0;
   const isPayAtDest = validation
     ? validation.isShippingPayAtDestination
     : Boolean(selectedShipping?.isPayAtDestination);
-  const effectiveTotal = validation
-    ? toNumber(validation.totalAmount)
-    : effectiveSubtotal + effectiveShipping;
+  const effectiveTotal = couponPreview
+    ? toNumber(couponPreview.totalAmount)
+    : validation
+      ? toNumber(validation.totalAmount)
+      : effectiveSubtotal + effectiveShipping;
 
   /** Wave 10 B-2 — the shop's own deadline; no countdown is invented here. */
   const paymentExpiryMinutes = Math.max(0, Math.trunc(toNumber(shop.paymentExpiryMinutes, 0)));
@@ -1364,6 +1386,9 @@ export function StorefrontCartPage() {
         </Card>
       )}
 
+      {/* v0.3.0-b4 W3 — the coupon box above the totals; validation is customer-scoped. */}
+      {isAuthenticated ? <CartCouponBox coupon={coupon} currency={shop.currency} /> : null}
+
       {/* Amounts — always `formatMoney` with the shop currency, always tabular. */}
       <Card className="space-y-3">
         <h2 className="text-section-title text-start text-foreground">
@@ -1387,6 +1412,19 @@ export function StorefrontCartPage() {
                   : formatMoney(effectiveShipping, shop.currency, lang)}
             </dd>
           </div>
+          {coupon.couponCode && coupon.preview ? (
+            <div className="flex items-center justify-between gap-3">
+              <dt className="text-muted-foreground">{t('orders.coupon')}</dt>
+              <dd className="tabular-nums font-medium text-success-foreground">
+                <bdi dir="ltr" className="[unicode-bidi:isolate]">
+                  {coupon.couponCode}
+                </bdi>{' '}
+                <bdi>
+                  −{formatMoney(toNumber(coupon.preview.discountAmount), shop.currency, lang)}
+                </bdi>
+              </dd>
+            </div>
+          ) : null}
 
           <div className="flex items-center justify-between gap-3 border-t border-border pt-2">
             <dt className="text-muted-foreground">
@@ -1455,7 +1493,13 @@ export function StorefrontCartPage() {
             disabled={
               placeOrderMutation.isPending ||
               (validation !== null && !validation.isValid) ||
-              (requiresAddress && !selectedAddressId)
+              (requiresAddress && !selectedAddressId) ||
+              // v0.3.0-b4 — never submit with a coupon whose price is not yet settled:
+              // the server re-prices, so an unvalidated code would show one total and
+              // charge another. Wait for the preview that matches this exact cart.
+              coupon.isApplying ||
+              coupon.isRefreshing ||
+              (coupon.couponCode !== null && coupon.preview === null)
             }
             className="shrink-0"
           >

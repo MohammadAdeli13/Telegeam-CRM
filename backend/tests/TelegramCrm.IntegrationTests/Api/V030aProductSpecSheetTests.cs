@@ -478,6 +478,97 @@ public sealed class V030aProductSpecSheetTests : IClassFixture<CrmApiFactory>
         Assert.Equal("sku_taken", problem!.Code);
     }
 
+    /// <summary>
+    /// The live-production bug that started v0.3.0-b4: a category choice definition and the
+    /// product's selected values must survive save → re-read → storefront PDP, in order.
+    /// A unit/E2E-only proof is not enough: this is the persistence contract.
+    /// </summary>
+    private static readonly string[] _choiceOptions = ["آبی", "سبز", "سفید"];
+    private static readonly string[] _selectedOptions = ["آبی", "سبز"];
+    private static readonly string[] _rowKeys = ["جنس", "رنگ"];
+    private static readonly string[] _rejectedOptions = ["قرمز"];
+
+    [PostgresFact]
+    public async Task ChoiceSpecifications_PersistThroughCategoryProductAndStorefrontPdp()
+    {
+        var tenant = await MerchantTestClient.CreateAsync(_factory, 96108);
+        var categoryResponse = await tenant.Client.PostAsJsonAsync(
+            new Uri("/api/v1/merchant/categories", UriKind.Relative),
+            new
+            {
+                name = "Choice ware",
+                slug = $"choice-{Guid.NewGuid():N}"[..20],
+                specificationTemplate = new object[]
+                {
+                    new { key = "جنس", type = "text", options = Array.Empty<string>() },
+                    new { key = "رنگ", type = "choice", options = _choiceOptions },
+                },
+            });
+        Assert.Equal(HttpStatusCode.Created, categoryResponse.StatusCode);
+        var category = await categoryResponse.Content.ReadFromJsonAsync<CategoryDto>(_json);
+
+        // Re-read the category: the type and option order came back from PostgreSQL, not the request.
+        var categoryDetail = await tenant.Client.GetFromJsonAsync<JsonElement>(
+            new Uri($"/api/v1/merchant/categories/{category!.Id}", UriKind.Relative), _json);
+        var template = categoryDetail.GetProperty("effectiveSpecificationTemplate");
+        Assert.Equal("choice", template[1].GetProperty("type").GetString());
+        Assert.Equal(_choiceOptions,
+            template[1].GetProperty("options").EnumerateArray().Select(o => o.GetString()));
+
+        var created = await tenant.Client.PostAsJsonAsync(
+            new Uri("/api/v1/merchant/products", UriKind.Relative),
+            new
+            {
+                categoryId = category.Id,
+                name = "Choice mug",
+                price = 10m,
+                stock = 3,
+                specifications = new object[]
+                {
+                    new { key = "جنس", value = "سرامیک" },
+                    new { key = "رنگ", value = "سبز، آبی", values = _selectedOptions },
+                },
+            });
+        Assert.Equal(HttpStatusCode.Created, created.StatusCode);
+
+        var reread = await tenant.Client.GetFromJsonAsync<JsonElement>(
+            new Uri($"/api/v1/merchant/products/{(await ReadJsonAsync(created)).GetProperty("id").GetGuid()}", UriKind.Relative), _json);
+        var rows = reread.GetProperty("specifications");
+        Assert.Equal(_rowKeys, rows.EnumerateArray().Select(r => r.GetProperty("key").GetString()));
+        // The merchant's selection order is preserved, and the display string is derived from it.
+        Assert.Equal(_selectedOptions,
+            rows[1].GetProperty("values").EnumerateArray().Select(v => v.GetString()));
+        Assert.Equal("آبی، سبز", rows[1].GetProperty("value").GetString());
+
+        // The storefront PDP projects the same selections to anonymous buyers.
+        using var anon = _factory.CreateClient();
+        var pdp = await anon.GetFromJsonAsync<JsonElement>(
+            new Uri($"/api/v1/storefront/{tenant.Slug}/products/{reread.GetProperty("id").GetGuid()}", UriKind.Relative), _json);
+        var pdpRows = pdp.GetProperty("specifications");
+        Assert.Equal(_selectedOptions,
+            pdpRows[1].GetProperty("values").EnumerateArray().Select(v => v.GetString()));
+
+        // An option that is not part of the category definition cannot be stored.
+        var rejected = await tenant.Client.PostAsJsonAsync(
+            new Uri("/api/v1/merchant/products", UriKind.Relative),
+            new
+            {
+                categoryId = category.Id,
+                name = "Bad choice mug",
+                price = 10m,
+                stock = 1,
+                specifications = new object[]
+                {
+                    new { key = "رنگ", value = "قرمز", values = _rejectedOptions },
+                },
+            });
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, rejected.StatusCode);
+        Assert.Equal("spec_option_invalid", (await rejected.Content.ReadFromJsonAsync<ProblemDto>(_json))!.Code);
+    }
+
+    private static async Task<JsonElement> ReadJsonAsync(HttpResponseMessage response) =>
+        JsonSerializer.Deserialize<JsonElement>(await response.Content.ReadAsStringAsync(), _json);
+
     private static async Task<HttpResponseMessage> PostWithSpecificationsAsync(
         HttpClient client,
         Guid categoryId,

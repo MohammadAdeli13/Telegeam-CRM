@@ -72,7 +72,9 @@ public sealed record OrderDetailDto(
     DateTimeOffset PlacedAt,
     uint RowVersion,
     IReadOnlyList<OrderItemDto> Items,
-    IReadOnlyList<OrderStatusHistoryDto> StatusHistory);
+    IReadOnlyList<OrderStatusHistoryDto> StatusHistory,
+    string? CouponCode,
+    decimal CouponDiscountAmount);
 
 /// <summary>Request body of <c>PATCH /merchant/orders/{id}/status</c>.</summary>
 public sealed record UpdateOrderStatusRequest(

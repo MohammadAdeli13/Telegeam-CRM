@@ -4207,3 +4207,38 @@ merge, no deploy); CI run on GitHub is the final public gate for the `e2e` job.
   the `delivery_address_required` gate, storefront RTL/LTR + lightbox + language persistence, cart
   validation and idempotent placement, merchant Confirmed → Preparing, card-to-card with a >1.5 MB
   receipt through Nginx, and the TMA-blocked variant with zero business requests.
+
+## 2026-12-09T11:27Z — v0.3.0-b4 implementation checkpoint (final QA pending)
+
+- Branch `feat/v0.3.0-b4-fixes-and-coupons` was created directly from fetched `origin/main` at
+  `c2cdddd` (PR #44). Main and production remain untouched; no commit/push/PR yet.
+- Landed the four requested frontend fixes and the coupon domain, migration, merchant CRUD,
+  buyer preview, atomic tenant-scoped usage claim before stock writes, order snapshots and coupon UI.
+  Request: `docs/requests/v0.3.0-b4-fixes-and-coupons.md`; decisions: ADR-0011.
+- Verified backend: format exit 0; build 0 warnings/0 errors; real PostgreSQL 16 tests
+  `563 Unit passed, 311 Integration passed, 0 failed, 0 skipped` (exit 0).
+  Evidence: `/tmp/b4-backend-test.log`. Tests include usage-limit concurrency, replay,
+  tenant isolation, lifecycle, eligibility matrix, rejection rollback and migration reapplication.
+- Generated OpenAPI and `api.d.ts`; successive OpenAPI generations matched SHA-256
+  `4c68c46fce4b3e213cc7c36fa9d130916e8adf331a8efd7477fab1eca2bfd541`.
+- Verified frontend: typecheck/lint exit 0; tokens 0 errors with the existing theme-engine comment
+  warning; `99 files / 1519 tests passed` (exit 0, `/tmp/fx-test3-full.log`). Build passes.
+  Production bundle measured entry `127,623 B`, total JS `342,920 B`, CSS `9,085 B`.
+  Coupon budget ratified in checker/tests/DESIGN_SPEC/ADR: entry `130,000 B`, total `346,000 B`,
+  CSS `9,728 B` unchanged. A build after built-CSS tests is required before measuring `dist/`.
+- Visual matrix reports: `/tmp/ui-audit/b4-coupons`, `b4-cart`, `b4-order-coupon`,
+  `b4-product-choice`, `b4-category-choice`, `b4-discounts`; each has fa/en × light/dark PASS.
+- Independent qasec E2E is in progress. Its real-browser choice scenario passed through
+  category save/reload, product selections save/reload/API and buyer PDP. Coupon scenario and
+  final independent review remain pending; this checkpoint is not a release approval.
+
+## 2026-12-09T16:48Z — v0.3.0-b4 final independent approval and shipping handoff
+
+- Continued the existing `feat/v0.3.0-b4-fixes-and-coupons` working tree without rewriting completed waves. `HEAD` and `origin/main` remain `c2cdddd45a9ce5086a7f9149ee8a3811f30a8d44`; no main or production changes.
+- Regenerated OpenAPI and frontend types twice consecutively, both commands exit 0, with identical SHA-256 in both runs: `contracts/openapi.json` = `4c68c46fce4b3e213cc7c36fa9d130916e8adf331a8efd7477fab1eca2bfd541`; `frontend/src/types/api.d.ts` = `923fd9eac522fd42f49e005e51e2025ad4865ba1b9e68c50811df9afecb9b94f`. No contract drift from the prior working tree.
+- Independent qasec first found a concurrent coupon-edit TOCTOU and missing complete coupon E2E evidence. The checkout claim now compares all loaded coupon eligibility/pricing terms atomically before stock writes; a failed claim reloads and revalidates current tenant-scoped state, returning the actual eligibility error or existing `concurrency_conflict`. A deterministic real-PG regression observes the blocked coupon UPDATE from a separate connection, changes expiry, and asserts `422/coupon_expired` with unchanged order count, stock and usage. Early lock-observer attempts failed because observation ran inside the locking transaction; those failures are superseded by the successful separate-session regression.
+- Fresh independent backend gate, `/home/ubuntu/.hermes/cache/scratch/b4-backend-closure-gate.log`: `dotnet format backend/TelegramCrm.sln --verify-no-changes` exit 0; `dotnet build backend/TelegramCrm.sln` exit 0, 0 warnings/0 errors; `env -u APP_ENFORCE_TMA_ONLY dotnet test backend/TelegramCrm.sln --no-build` against PostgreSQL 16 on local port 55434: **563 Unit + 314 Integration passed, 0 failed, 0 skipped**, exit 0.
+- Unchanged frontend source evidence supersedes the earlier checkpoint counts: `/tmp/b4e-test.log` = **99 files / 1534 tests passed**, exit 0; typecheck/lint/token/build gates green (token checker retains its existing theme-engine comment warning). `/tmp/b4e-build.log` and current independent bundle remeasurement agree: gzip entry **127,619 / 130,000 B**, total JS **342,983 / 346,000 B** (41 files), CSS **9,096 / 9,728 B**, all PASS. No budget increase during closure.
+- Independent full registered E2E, `set -a; . /tmp/e2e.env; set +a; E2E_BASE_URL=http://localhost:8090 node /tmp/pw/full-stack.mjs`, exit 0: B4 A PASS and B4 B PASS, final **7/7 ALL E2E CHECKS PASSED**, zero uncaught page/console errors. Coupon UI create/configure/copy, invalid/valid preview, apply/remove/Enter reapply, checkout, both invoice views, usage 1/2, confirmed delete and historical snapshots passed. Evidence: `/home/ubuntu/.hermes/cache/scratch/b4-qasec-e2e-result.md`. This local image run preceded the narrow race fix; the final backend suite covers that fix and PR CI will exercise final images.
+- Fresh qasec reviewed the complete 72-file snapshot `/tmp/review.diff` (SHA-256 `fdb5f19f3b110377d5197de087a95e52c5f9b381c835e2ce1dc728f2100ae9d4`) and live source: **VERDICT: APPROVE; BLOCKING: 0, MEDIUM: 0, LOW: 0, INFO: 0**. Report: `/home/ubuntu/.hermes/cache/scratch/b4-qasec-closure-review.md`. No source changed after approval; this append records evidence only. The closure did not separately rerun migration up/down, dependency auditing or the full visual matrix; earlier wave evidence remains identified above. Diff static scan found no credential signatures/unsafe evaluation/dependency-manifest changes.
+- Authorized next delivery: devops creates one coherent commit, pushes this feature branch, and opens a PR to main; no merge, tag, release or deploy. Monitor all seven CI jobs on the final head and clean up only the identified local test resources afterward.

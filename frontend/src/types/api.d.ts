@@ -703,6 +703,43 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/merchant/coupons": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List the shop's coupons. */
+        get: operations["Merchant_Coupons_List"];
+        put?: never;
+        /** Create a coupon. */
+        post: operations["Merchant_Coupons_Create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/merchant/coupons/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get one coupon. */
+        get: operations["Merchant_Coupons_Get"];
+        put?: never;
+        post?: never;
+        /** Delete a coupon without changing order history. */
+        delete: operations["Merchant_Coupons_Delete"];
+        options?: never;
+        head?: never;
+        /** Partially update a coupon. */
+        patch: operations["Merchant_Coupons_Update"];
+        trace?: never;
+    };
     "/api/v1/storefront/{shopSlug}": {
         parameters: {
             query?: never;
@@ -852,6 +889,23 @@ export interface paths {
         put?: never;
         /** Validate cart items against current stock, prices, and optional shipping fee. */
         post: operations["Storefront_Cart_Validate"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/storefront/{shopSlug}/coupons/validate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Validate a coupon against current cart prices and shipping. */
+        post: operations["Storefront_Coupons_Validate"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1197,6 +1251,55 @@ export interface components {
             /** Format: int32 */
             mediaCount: number | string;
         };
+        /** @description Merchant-facing coupon representation. */
+        CouponDto: {
+            /** Format: uuid */
+            id: string;
+            code: string;
+            type: string;
+            /** Format: double */
+            value: number | string;
+            /** Format: double */
+            minOrderAmount: null | number | string;
+            /** Format: double */
+            maxDiscountAmount: null | number | string;
+            /** Format: int32 */
+            usageLimit: null | number | string;
+            /** Format: int32 */
+            usedCount: number | string;
+            /** Format: date-time */
+            startsAt: null | string;
+            /** Format: date-time */
+            expiresAt: null | string;
+            isActive: boolean;
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: date-time */
+            updatedAt: string;
+        };
+        /** @description Coupon discount preview with server-computed cart totals. */
+        CouponPreviewDto: {
+            code: string;
+            type: string;
+            /** Format: double */
+            value: number | string;
+            /** Format: double */
+            discountAmount: number | string;
+            /** Format: double */
+            subtotalAmount: number | string;
+            /** Format: double */
+            shippingAmount: number | string;
+            /** Format: double */
+            totalAmount: number | string;
+            currency: string;
+        };
+        /** @description Buyer request to validate a coupon against a server-priced cart. */
+        CouponPreviewRequest: {
+            code: string;
+            items: components["schemas"]["CartLineRequest"][];
+            /** Format: uuid */
+            shippingMethodId?: null | string;
+        };
         /** @description Request body of `POST /merchant/categories`. */
         CreateCategoryRequest: {
             name: string;
@@ -1208,6 +1311,25 @@ export interface components {
             /** Format: uuid */
             parentCategoryId?: null | string;
             specificationTemplate?: null | components["schemas"]["CategorySpecificationDefinitionDto"][];
+        };
+        /** @description Creates a tenant-scoped coupon. */
+        CreateCouponRequest: {
+            code: string;
+            type: string;
+            /** Format: double */
+            value: number | string;
+            /** Format: double */
+            minOrderAmount?: null | number | string;
+            /** Format: double */
+            maxDiscountAmount?: null | number | string;
+            /** Format: int32 */
+            usageLimit?: null | number | string;
+            /** Format: date-time */
+            startsAt?: null | string;
+            /** Format: date-time */
+            expiresAt?: null | string;
+            /** @default true */
+            isActive: boolean;
         };
         /** @description Request body of `POST /storefront/{shopSlug}/addresses`. */
         CreateCustomerAddressRequest: {
@@ -1558,6 +1680,9 @@ export interface components {
             rowVersion: number | string;
             items: components["schemas"]["OrderItemDto"][];
             statusHistory: components["schemas"]["OrderStatusHistoryDto"][];
+            couponCode: null | string;
+            /** Format: double */
+            couponDiscountAmount: number | string;
         };
         /** @description One snapshotted line item of an order. */
         OrderItemDto: {
@@ -1620,6 +1745,19 @@ export interface components {
          */
         PagedResultOfCategoryDto: {
             items: components["schemas"]["CategoryDto"][];
+            /** Format: int32 */
+            total: number | string;
+            /** Format: int32 */
+            page: number | string;
+            /** Format: int32 */
+            pageSize: number | string;
+        };
+        /**
+         * @description One page of a collection, as returned by every list endpoint
+         *     (`?page=&amp;pageSize=` per contract v1.2 §4).
+         */
+        PagedResultOfCouponDto: {
+            items: components["schemas"]["CouponDto"][];
             /** Format: int32 */
             total: number | string;
             /** Format: int32 */
@@ -1707,6 +1845,7 @@ export interface components {
             /** Format: uuid */
             shippingMethodId?: null | string;
             paymentMethod?: null | string;
+            couponCode?: null | string;
         };
         /** @description Response body of `POST /api/v1/telegram/prepared-share`. */
         PreparedShareDto: {
@@ -2037,6 +2176,24 @@ export interface components {
             parentCategoryId?: null | string;
             clearParentCategory?: null | boolean;
             specificationTemplate?: null | components["schemas"]["CategorySpecificationDefinitionDto"][];
+        };
+        /** @description Partially updates a coupon; null fields are left unchanged. */
+        UpdateCouponRequest: {
+            code?: null | string;
+            type?: null | string;
+            /** Format: double */
+            value?: null | number | string;
+            /** Format: double */
+            minOrderAmount?: null | number | string;
+            /** Format: double */
+            maxDiscountAmount?: null | number | string;
+            /** Format: int32 */
+            usageLimit?: null | number | string;
+            /** Format: date-time */
+            startsAt?: null | string;
+            /** Format: date-time */
+            expiresAt?: null | string;
+            isActive?: null | boolean;
         };
         /** @description Request body of `PATCH /storefront/{shopSlug}/addresses/{id}`. */
         UpdateCustomerAddressRequest: {
@@ -4311,6 +4468,186 @@ export interface operations {
             };
         };
     };
+    Merchant_Coupons_List: {
+        parameters: {
+            query?: {
+                page?: number | string;
+                pageSize?: number | string;
+                isActive?: boolean;
+                q?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PagedResultOfCouponDto"];
+                };
+            };
+        };
+    };
+    Merchant_Coupons_Create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateCouponRequest"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CouponDto"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["HttpValidationProblemDetails"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    Merchant_Coupons_Get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CouponDto"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    Merchant_Coupons_Delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    Merchant_Coupons_Update: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateCouponRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CouponDto"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["HttpValidationProblemDetails"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
     Storefront_GetShop: {
         parameters: {
             query?: never;
@@ -4690,6 +5027,59 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["CartValidationResponse"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["HttpValidationProblemDetails"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    Storefront_Coupons_Validate: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                shopSlug: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CouponPreviewRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CouponPreviewDto"];
                 };
             };
             /** @description Bad Request */

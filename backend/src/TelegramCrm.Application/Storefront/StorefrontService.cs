@@ -4,6 +4,7 @@ using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using TelegramCrm.Application.Abstractions;
 using TelegramCrm.Application.Common;
+using TelegramCrm.Application.Coupons;
 using TelegramCrm.Application.Orders;
 using TelegramCrm.Application.Telegram;
 using TelegramCrm.Domain.Entities;
@@ -627,49 +628,20 @@ public sealed class StorefrontService
             var orderItems = new List<OrderItem>(merged.Count);
             decimal subtotalAmount = 0m;
 
-            // Process in deterministic ProductId order to prevent row-lock deadlocks.
+            // Validate every line and derive the full goods subtotal before any stock write.
             foreach (var line in merged)
             {
                 if (!products.TryGetValue(line.ProductId, out var product))
                 {
-                    throw new DomainException(
-                        "product_not_available",
-                        $"Product '{line.ProductId}' is not available in this shop.");
+                    throw new DomainException("product_not_available", $"Product '{line.ProductId}' is not available in this shop.");
                 }
 
-                if (isInMemory)
+                if (product.Stock < line.Quantity)
                 {
-                    if (product.Stock < line.Quantity)
-                    {
-                        throw new DomainException(
-                            "insufficient_stock",
-                            $"Insufficient stock for product '{product.Name}'.");
-                    }
-
-                    product.Stock -= line.Quantity;
-                    product.UpdatedAt = now;
-                }
-                else
-                {
-                    var affected = await _db.Products
-                        .Where(p => p.Id == line.ProductId && p.TenantId == tenantId && p.IsActive && p.Stock >= line.Quantity)
-                        .ExecuteUpdateAsync(
-                            setters => setters
-                                .SetProperty(p => p.Stock, p => p.Stock - line.Quantity)
-                                .SetProperty(p => p.UpdatedAt, now),
-                            cancellationToken)
-                        .ConfigureAwait(false);
-
-                    if (affected == 0)
-                    {
-                        throw new DomainException(
-                            "insufficient_stock",
-                            $"Insufficient stock for product '{product.Name}'.");
-                    }
+                    throw new DomainException("insufficient_stock", $"Insufficient stock for product '{product.Name}'.");
                 }
 
                 subtotalAmount += product.Price * line.Quantity;
-
                 orderItems.Add(new OrderItem
                 {
                     TenantId = tenantId,
@@ -682,6 +654,83 @@ public sealed class StorefrontService
                     UpdatedAt = now,
                 });
             }
+
+            Coupon? appliedCoupon = null;
+            var couponDiscountAmount = 0m;
+            var normalizedCouponCode = string.IsNullOrWhiteSpace(request.CouponCode)
+                ? null
+                : CouponPricing.NormalizeCode(request.CouponCode);
+            if (normalizedCouponCode is not null)
+            {
+                appliedCoupon = await _db.Coupons
+                    .FirstOrDefaultAsync(c => c.TenantId == tenantId && c.Code == normalizedCouponCode, cancellationToken)
+                    .ConfigureAwait(false);
+                CouponPricing.EnsureEligible(appliedCoupon, subtotalAmount, now);
+                couponDiscountAmount = CouponPricing.CalculateDiscount(appliedCoupon!, subtotalAmount);
+
+                if (isInMemory)
+                {
+                    if (!appliedCoupon!.IsActive || (appliedCoupon.UsageLimit.HasValue && appliedCoupon.UsedCount >= appliedCoupon.UsageLimit.Value))
+                    {
+                        throw new DomainException("coupon_usage_limit_reached", "Coupon usage limit has been reached.");
+                    }
+
+                    appliedCoupon.UsedCount++;
+                    appliedCoupon.UpdatedAt = now;
+                }
+                else
+                {
+                    var claimed = await _db.Coupons
+                        .Where(c => c.Id == appliedCoupon!.Id && c.TenantId == tenantId &&
+                            c.Code == appliedCoupon.Code && c.IsActive == appliedCoupon.IsActive &&
+                            c.StartsAt == appliedCoupon.StartsAt && c.ExpiresAt == appliedCoupon.ExpiresAt &&
+                            c.MinOrderAmount == appliedCoupon.MinOrderAmount &&
+                            c.Type == appliedCoupon.Type && c.Value == appliedCoupon.Value &&
+                            c.MaxDiscountAmount == appliedCoupon.MaxDiscountAmount &&
+                            c.UsageLimit == appliedCoupon.UsageLimit &&
+                            (!c.UsageLimit.HasValue || c.UsedCount < c.UsageLimit.Value))
+                        .ExecuteUpdateAsync(setters => setters
+                            .SetProperty(c => c.UsedCount, c => c.UsedCount + 1)
+                            .SetProperty(c => c.UpdatedAt, now), cancellationToken)
+                        .ConfigureAwait(false);
+                    if (claimed != 1)
+                    {
+                        var currentCoupon = await _db.Coupons
+                            .AsNoTracking()
+                            .FirstOrDefaultAsync(c => c.Id == appliedCoupon!.Id && c.TenantId == tenantId, cancellationToken)
+                            .ConfigureAwait(false);
+                        CouponPricing.EnsureEligible(currentCoupon, subtotalAmount, _clock.UtcNow);
+                        throw new DomainException(
+                            "concurrency_conflict",
+                            "Coupon changed during checkout; please retry.");
+                    }
+                }
+            }
+
+            // Coupon claim is the serialization point; only after it succeeds may stock be written.
+            foreach (var line in merged)
+            {
+                var product = products[line.ProductId];
+                if (isInMemory)
+                {
+                    product.Stock -= line.Quantity;
+                    product.UpdatedAt = now;
+                }
+                else
+                {
+                    var affected = await _db.Products
+                        .Where(p => p.Id == line.ProductId && p.TenantId == tenantId && p.IsActive && p.Stock >= line.Quantity)
+                        .ExecuteUpdateAsync(setters => setters
+                            .SetProperty(p => p.Stock, p => p.Stock - line.Quantity)
+                            .SetProperty(p => p.UpdatedAt, now), cancellationToken)
+                        .ConfigureAwait(false);
+                    if (affected == 0)
+                    {
+                        throw new DomainException("insufficient_stock", $"Insufficient stock for product '{product.Name}'.");
+                    }
+                }
+            }
+
 
             // Allocate sequential per-tenant OrderNumber atomically inside the transaction.
             int orderNumber;
@@ -712,7 +761,7 @@ public sealed class StorefrontService
             var shippingAmount = shippingMethod is null
                 ? 0m
                 : ComputeShippingCost(shippingMethod, subtotalAmount);
-            var totalAmount = subtotalAmount + shippingAmount;
+            var totalAmount = Math.Max(0m, subtotalAmount - couponDiscountAmount + shippingAmount);
 
             var paymentStatus = paymentMethod == PaymentMethod.CardToCard
                 ? PaymentStatus.AwaitingReceipt
@@ -743,6 +792,9 @@ public sealed class StorefrontService
                 SubtotalAmount = subtotalAmount,
                 ShippingAmount = shippingAmount,
                 TotalAmount = totalAmount,
+                CouponId = appliedCoupon?.Id,
+                CouponCode = normalizedCouponCode,
+                CouponDiscountAmount = couponDiscountAmount,
                 Currency = tenant.Currency,
                 ShippingMethodId = shippingMethod?.Id,
                 ShippingMethodNameSnapshot = shippingMethod?.Name,

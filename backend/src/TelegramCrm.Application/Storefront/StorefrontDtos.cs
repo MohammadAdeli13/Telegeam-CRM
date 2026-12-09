@@ -194,4 +194,5 @@ public sealed record PlaceOrderRequest(
     string? Phone = null,
     Guid? AddressId = null,
     Guid? ShippingMethodId = null,
-    string? PaymentMethod = null);
+    string? PaymentMethod = null,
+    string? CouponCode = null);
