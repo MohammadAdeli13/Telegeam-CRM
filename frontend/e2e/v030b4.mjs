@@ -110,7 +110,7 @@ export async function runV030b4({ browser, baseUrl, botToken, stubTelegramBootst
       else await draft.getByRole('button', { name: /افزودن گزینه/ }).click();
     }
     assert.deepEqual(await draft.locator('ul > li > span').allTextContents(), ['آبی', 'سبز', 'سفید']);
-    await draft.getByRole('button', { name: /افزودن کلید/ }).click();
+    await draft.getByRole('button', { name: /افزودن ویژگی/ }).click();
     await savePanel(merchant, '/api/v1/merchant/categories', 'POST', 201);
     await merchant.reload({ waitUntil: 'networkidle' });
     await merchant.getByRole('button', { name: /^دسته‌بندی‌ها/ }).click();
@@ -147,7 +147,7 @@ export async function runV030b4({ browser, baseUrl, botToken, stubTelegramBootst
     await buyer.goto(`${baseUrl}/s/${slug}`, { waitUntil: 'networkidle' });
     await buyer.getByRole('link', { name: 'محصول آزمون رنگ', exact: true }).first().click();
     await visible(buyer.getByTestId('pdp-spec-sheet'));
-    assert.equal(await buyer.getByTestId('pdp-spec-sheet').locator('dd').innerText(), 'آبی، سبز');
+    assert.equal(await buyer.getByTestId('pdp-spec-sheet').locator('tbody tr').first().locator('td').innerText(), 'آبی، سبز');
     console.log('[E2E] B4 A PASS: category UI button/Enter options → save/reload/reopen/API; inherited product lock, two choices → save/reload/reopen/API → buyer PDP.');
 
     await merchant.goto(`${baseUrl}/merchant/discounts`, { waitUntil: 'networkidle' });

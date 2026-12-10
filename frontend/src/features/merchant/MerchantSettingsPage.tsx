@@ -556,6 +556,7 @@ function SettingsSection({
   dirty,
   register,
   className,
+  flushFooter,
   children,
 }: {
   id: SectionId;
@@ -566,6 +567,8 @@ function SettingsSection({
   dirty?: boolean;
   register: (id: SectionId, node: HTMLDetailsElement | null) => void;
   className?: string;
+  /** A pinned form footer owns the bottom edge; drop the wrapper's trailing padding. */
+  flushFooter?: boolean;
   children: ReactNode;
 }) {
   const { t } = useTranslation();
@@ -601,7 +604,7 @@ function SettingsSection({
           aria-hidden="true"
         />
       </summary>
-      <div className="space-y-4 border-t border-border p-4">
+      <div className={`space-y-4 border-t border-border p-4 ${flushFooter ? 'pb-0' : ''}`}>
         {description ? (
           <p className="text-caption text-muted-foreground">{description}</p>
         ) : null}
@@ -1230,6 +1233,9 @@ export function MerchantSettingsPage() {
   };
 
   const handleCopyLink = async () => {
+    if (!shopLink) {
+      return;
+    }
     const ok = await copyTextToClipboard(shopLink);
     if (ok) {
       triggerHaptic('success');
@@ -1343,7 +1349,14 @@ export function MerchantSettingsPage() {
   const shopProfile = shopQuery.data;
   const shopCurrency = shopProfile?.currency ?? activeShop?.currency ?? 'IRT';
   const shopSlug = shopProfile?.slug ?? activeShop?.slug ?? null;
-  const shopLink = buildOpenInTelegramUrl(shopSlug);
+  // DTO first (the backend owns the absolute link); the helper only covers a
+  // profile that has not been enriched yet, and a relative fallback is not a
+  // copyable/shareable address — the actions stay disabled instead.
+  const dtoShopLink = (shopProfile?.miniAppUrl ?? activeShop?.miniAppUrl ?? '').trim();
+  const fallbackShopLink = buildOpenInTelegramUrl(shopSlug);
+  const shopLink =
+    dtoShopLink || (/^https?:\/\//i.test(fallbackShopLink) ? fallbackShopLink : '');
+  const hasShopLink = shopLink.length > 0;
   const logoUrl = shopProfile?.logoUrl ?? activeShop?.logoUrl ?? null;
   const defaultProductImageUrl =
     shopProfile?.defaultProductImageUrl ?? activeShop?.defaultProductImageUrl ?? null;
@@ -1372,6 +1385,7 @@ export function MerchantSettingsPage() {
         summary={shopName || undefined}
         dirty={profileDirty}
         register={registerSection}
+        flushFooter
       >
         {shopGate ?? (
           <form onSubmit={handleProfileSubmit} noValidate className="space-y-4">
@@ -1442,12 +1456,37 @@ export function MerchantSettingsPage() {
         register={registerSection}
       >
         <div className="space-y-3">
-          <Input dir="ltr" readOnly value={shopLink} aria-label={t('merchant.settings.storefrontLinkTitle')} className="cursor-default" />
+          <Input
+            dir="ltr"
+            readOnly
+            value={shopLink}
+            placeholder={t('merchant.settings.storefrontLinkTitle')}
+            aria-label={t('merchant.settings.storefrontLinkTitle')}
+            className="cursor-default"
+          />
           <div className="flex flex-wrap gap-2">
-            <Button type="button" variant="outline" size="sm" onClick={() => void handleCopyLink()}>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={!hasShopLink}
+              aria-disabled={!hasShopLink}
+              onClick={() => void handleCopyLink()}
+            >
               {linkCopied ? t('merchant.linkCopied') : t('merchant.copyShopLink')}
             </Button>
-            <Button type="button" variant="outline" size="sm" onClick={() => openTelegramLink(shopLink)}>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={!hasShopLink}
+              aria-disabled={!hasShopLink}
+              onClick={() => {
+                if (shopLink) {
+                  openTelegramLink(shopLink);
+                }
+              }}
+            >
               {t('merchant.settings.openInTelegram')}
             </Button>
           </div>
@@ -1526,6 +1565,7 @@ export function MerchantSettingsPage() {
         description={t('merchant.checkoutSettings.sectionDesc')}
         dirty={checkoutDirty}
         register={registerSection}
+        flushFooter
       >
         {shopGate ?? (
           <form onSubmit={handleCheckoutSubmit} noValidate className="space-y-4">
@@ -1830,6 +1870,7 @@ export function MerchantSettingsPage() {
         description={t('merchant.settings.shopInfoDesc')}
         dirty={detailsDirty}
         register={registerSection}
+        flushFooter
       >
         {settingsQuery.isLoading ? (
           <LoadingState rows={2} />

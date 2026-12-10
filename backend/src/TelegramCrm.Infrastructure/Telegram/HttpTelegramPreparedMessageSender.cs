@@ -66,11 +66,7 @@ public sealed partial class HttpTelegramPreparedMessageSender : ITelegramPrepare
 
         var payload = new SavePreparedInlineMessagePayload(
             command.TargetUserId,
-            new PreparedInlineResultPayload(
-                "article",
-                command.ArticleId,
-                command.Title,
-                new PreparedInlineMessageContentPayload(command.MessageTextHtml, "HTML")),
+            BuildResult(command),
             AllowUserChats: true,
             AllowBotChats: true,
             AllowGroupChats: true,
@@ -121,6 +117,41 @@ public sealed partial class HttpTelegramPreparedMessageSender : ITelegramPrepare
         }
     }
 
+    private static PreparedInlineResultPayload BuildResult(PreparedInlineMessageCommand command)
+    {
+        PreparedInlineReplyMarkupPayload? keyboard = null;
+        if (!string.IsNullOrWhiteSpace(command.ButtonText) && !string.IsNullOrWhiteSpace(command.ButtonUrl))
+        {
+            keyboard = new PreparedInlineReplyMarkupPayload(
+                [[new PreparedInlineKeyboardButtonPayload(command.ButtonText!, command.ButtonUrl!)]]);
+        }
+
+        if (command.HasPhoto)
+        {
+            return new PreparedInlineResultPayload(
+                Type: "photo",
+                Id: command.ArticleId,
+                Title: command.Title,
+                PhotoUrl: command.PhotoUrl,
+                ThumbnailUrl: command.PhotoUrl,
+                Caption: command.MessageTextHtml,
+                ParseMode: "HTML",
+                InputMessageContent: null,
+                ReplyMarkup: keyboard);
+        }
+
+        return new PreparedInlineResultPayload(
+            Type: "article",
+            Id: command.ArticleId,
+            Title: command.Title,
+            PhotoUrl: null,
+            ThumbnailUrl: null,
+            Caption: null,
+            ParseMode: null,
+            InputMessageContent: new PreparedInlineMessageContentPayload(command.MessageTextHtml, "HTML", keyboard),
+            ReplyMarkup: null);
+    }
+
     private string BuildUrl() =>
         string.Create(CultureInfo.InvariantCulture, $"{_apiBaseUrl}/bot{_botToken}/savePreparedInlineMessage");
 
@@ -159,12 +190,33 @@ public sealed partial class HttpTelegramPreparedMessageSender : ITelegramPrepare
     internal sealed record PreparedInlineResultPayload(
         [property: JsonPropertyName("type")] string Type,
         [property: JsonPropertyName("id")] string Id,
-        [property: JsonPropertyName("title")] string Title,
-        [property: JsonPropertyName("input_message_content")] PreparedInlineMessageContentPayload InputMessageContent);
+        [property: JsonPropertyName("title")]
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Title,
+        [property: JsonPropertyName("photo_url")]
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? PhotoUrl,
+        [property: JsonPropertyName("thumbnail_url")]
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? ThumbnailUrl,
+        [property: JsonPropertyName("caption")]
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Caption,
+        [property: JsonPropertyName("parse_mode")]
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? ParseMode,
+        [property: JsonPropertyName("input_message_content")]
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] PreparedInlineMessageContentPayload? InputMessageContent,
+        [property: JsonPropertyName("reply_markup")]
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] PreparedInlineReplyMarkupPayload? ReplyMarkup);
 
     internal sealed record PreparedInlineMessageContentPayload(
         [property: JsonPropertyName("message_text")] string MessageText,
-        [property: JsonPropertyName("parse_mode")] string ParseMode);
+        [property: JsonPropertyName("parse_mode")] string ParseMode,
+        [property: JsonPropertyName("reply_markup")]
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] PreparedInlineReplyMarkupPayload? ReplyMarkup = null);
+
+    internal sealed record PreparedInlineReplyMarkupPayload(
+        [property: JsonPropertyName("inline_keyboard")] IReadOnlyList<IReadOnlyList<PreparedInlineKeyboardButtonPayload>> InlineKeyboard);
+
+    internal sealed record PreparedInlineKeyboardButtonPayload(
+        [property: JsonPropertyName("text")] string Text,
+        [property: JsonPropertyName("url")] string Url);
 
     internal sealed record SavePreparedInlineMessageResponse(
         [property: JsonPropertyName("ok")] bool Ok,

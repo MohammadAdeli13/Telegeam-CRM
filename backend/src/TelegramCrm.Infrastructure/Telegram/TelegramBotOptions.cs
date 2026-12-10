@@ -17,13 +17,13 @@ public sealed class TelegramBotOptions
     /// <c>https://t.me/{BotUsername}/{MiniAppShortName}</c>. Overridden by
     /// <c>TELEGRAM_BOT_USERNAME</c>.
     /// </summary>
-    public string BotUsername { get; set; } = "Tlgrm_CRM_bot";
+    public string BotUsername { get; set; } = "jarasapp_bot";
 
     /// <summary>
     /// BotFather <c>short_name</c> of the Mini App. Overridden by
     /// <c>TELEGRAM_MINIAPP_SHORT_NAME</c>.
     /// </summary>
-    public string MiniAppShortName { get; set; } = "SHOP";
+    public string MiniAppShortName { get; set; } = "shop";
 
     public int OutboxPollingIntervalSeconds { get; set; } = 5;
 

@@ -1,9 +1,13 @@
 /**
- * Telegram-Mini-App entry helpers (ADR-0003 §3.8). This is the *only* place a raw
- * `t.me` Mini App URL is composed, and it uses the frozen BotFather address from
- * the ADR. Real shop/product links always come from the API DTOs.
+ * Telegram Mini App entry helpers.
+ *
+ * The bot identity is deployment configuration, never a frontend constant: the
+ * host injects the absolute base link (`https://t.me/<bot>/<short-name>`) via
+ * `setMiniAppBaseLink`, usually from `/api/v1/public/config`. Until that value is
+ * known, no absolute link may be invented — the helpers return `null` (deep
+ * links) or the webview-relative `?startapp=` navigation.
  */
-export const TMA_BOT_SHOP_URL = 'https://t.me/Tlgrm_CRM_bot/SHOP';
+let __baseLink: string | null = null;
 
 const SHOP_PATH_PATTERN = /^\/s\/([a-z0-9-]{3,40})(?:\/|$)/i;
 
@@ -17,14 +21,50 @@ export function readShopSlugFromPath(pathname: string): string | null {
   return slug && slug.length > 0 ? slug : null;
 }
 
-export function buildOpenInTelegramUrl(shopSlug: string | null): string {
-  return shopSlug ? `${TMA_BOT_SHOP_URL}?startapp=shop_${shopSlug}` : TMA_BOT_SHOP_URL;
+/** Stores the runtime Mini App base link. Empty values clear it; trailing `/`s are trimmed. */
+export function setMiniAppBaseLink(value: string | null | undefined): void {
+  const trimmed = value?.trim() ?? '';
+  const normalised = trimmed.replace(/\/+$/, '');
+  __baseLink = normalised.length > 0 ? normalised : null;
+}
+
+export function getMiniAppBaseLink(): string | null {
+  return __baseLink;
+}
+
+/**
+ * Deep link for a shop or product (ADR-0003 §3.2). `null` means the runtime base
+ * link is not known yet — callers must not invent one.
+ */
+export function buildMiniAppLink(shopSlug: string, productShortId?: string): string | null {
+  if (!__baseLink) {
+    return null;
+  }
+  const startParam = productShortId
+    ? `shop_${shopSlug}__p_${productShortId}`
+    : `shop_${shopSlug}`;
+  return `${__baseLink}?startapp=${startParam}`;
 }
 
 /**
  * Product deep link (ADR-0003 §3.2): `shop_<slug>__p_<shortId>`. The short id is
  * the API DTO field — never a client-composed id or a web path.
  */
-export function buildProductMiniAppLink(shopSlug: string, productShortId: string): string {
-  return `${TMA_BOT_SHOP_URL}?startapp=shop_${shopSlug}__p_${productShortId}`;
+export function buildProductMiniAppLink(
+  shopSlug: string,
+  productShortId: string,
+): string | null {
+  return buildMiniAppLink(shopSlug, productShortId);
+}
+
+/**
+ * CTA target for the browser fallback: an absolute deep link once the runtime
+ * base link is known, otherwise the relative `?startapp=...` the Mini App WebView
+ * navigates to internally (`''` when the shop is unknown too).
+ */
+export function buildOpenInTelegramUrl(shopSlug: string | null): string {
+  if (!shopSlug) {
+    return __baseLink ?? '';
+  }
+  return buildMiniAppLink(shopSlug) ?? `?startapp=shop_${shopSlug}`;
 }

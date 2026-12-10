@@ -27,9 +27,10 @@ export function StickyFormFooter({
       data-raised={raised || undefined}
       className={cn(
         'sticky z-30 -mx-4 border-t border-border bg-card px-4 pt-2 [&_button]:min-h-11',
+        'pb-[calc(0.75rem+var(--app-safe-bottom))]',
         raised
-          ? 'bottom-[calc(3.5rem+var(--app-safe-bottom))] pb-2'
-          : 'bottom-0 pb-[max(0.5rem,var(--app-safe-bottom))]',
+          ? 'bottom-[calc(3.5rem+var(--app-safe-bottom))]'
+          : 'bottom-0',
         className,
       )}
     >

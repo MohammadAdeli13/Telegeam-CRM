@@ -12,7 +12,15 @@ vi.mock('@/shared/api/client', async (importOriginal) => {
   return {
     ...actual,
     apiClient: {
-      GET: vi.fn(() => Promise.resolve({ data: null, response: new Response() })),
+      GET: vi.fn((path?: string) =>
+        Promise.resolve({
+          data:
+            path === '/api/v1/public/config'
+              ? { miniAppBaseLink: 'https://t.me/example_bot/shop' }
+              : null,
+          response: new Response(),
+        }),
+      ),
       POST: vi.fn(),
       PATCH: vi.fn(),
       DELETE: vi.fn(),
@@ -76,10 +84,10 @@ describe('TmaOnlyGate (ADR-0003 §3.8)', () => {
     expect(screen.queryByText('catalog-tree')).toBeNull();
     expect(screen.getByText('برای ادامه، مینی‌اپ را در تلگرام باز کنید')).toBeInTheDocument();
 
-    const link = screen.getByRole('link', { name: /باز کردن در تلگرام/ });
+    const link = await screen.findByRole('link', { name: /باز کردن در تلگرام/ });
     expect(link).toHaveAttribute(
       'href',
-      'https://t.me/Tlgrm_CRM_bot/SHOP?startapp=shop_demo-shop',
+      'https://t.me/example_bot/shop?startapp=shop_demo-shop',
     );
 
     // Let the optional tma-redirect enrichment settle, then prove no business read fired.
@@ -108,10 +116,12 @@ describe('TmaOnlyGate (ADR-0003 §3.8)', () => {
     expect(screen.queryByText('merchant-tree')).toBeNull();
     expect(screen.getByText('برای ادامه، مینی‌اپ را در تلگرام باز کنید')).toBeInTheDocument();
 
-    // The fallback for /merchant has no shop context, so no redirect lookup either.
+    // The fallback for /merchant has no shop context, so no redirect lookup either;
+    // the only public read is the runtime config (no business payload).
     const requestedPaths = getMock.mock.calls.map((call) => String(call[0]));
     expect(requestedPaths.some((path) => path.startsWith('/api/v1/merchant'))).toBe(false);
-    expect(requestedPaths.some((path) => path.startsWith('/api/v1/public'))).toBe(false);
+    expect(requestedPaths).not.toContain('/api/v1/public/tma-redirect');
+    expect(requestedPaths.every((path) => path === '/api/v1/public/config')).toBe(true);
   });
 
   it('mounts the business tree when enforcement is switched off (VITE_ENFORCE_TMA_ONLY=false)', async () => {

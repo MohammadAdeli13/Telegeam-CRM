@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react';
+import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { ReactElement } from 'react';
 import { MemoryRouter } from 'react-router';
@@ -60,6 +60,104 @@ describe('public QR dialogs', () => {
     expect(screen.getByRole('img', { name: 'Product QR code' })).toHaveAttribute('src', url);
     await user.click(screen.getByRole('button', { name: 'Download image' }));
     expect(downloadMocks.downloadImage).toHaveBeenCalledWith(url, `product-${product.shortId}-qr.png`, expect.any(Function));
+  });
+});
+
+describe('ShopShareDialog prepared share (v0.3.0-b7 §1.3)', () => {
+  const SHARE_URL = 'https://shop.example/share/s/noor-gallery';
+
+  afterEach(() => {
+    delete window.Telegram;
+  });
+
+  function mockPreparedShare(data: { preparedMessageId: string | null; shareUrl: string } | null) {
+    postMock.mockImplementation(async (path) =>
+      path === '/api/v1/merchant/shop/prepared-share'
+        ? ({ data, response: new Response() } as never)
+        : ({ data: channelPost, response: new Response() } as never),
+    );
+  }
+
+  it('requests the shop card and hands the prepared id to shareMessage', async () => {
+    const user = userEvent.setup();
+    const shareMessage = vi.fn();
+    window.Telegram = {
+      WebApp: {
+        initData: 'query_id=AAH&hash=deadbeef',
+        shareMessage,
+        isVersionAtLeast: () => true,
+      },
+    };
+    mockPreparedShare({ preparedMessageId: 'pm-shop-1', shareUrl: SHARE_URL });
+
+    renderWithProviders(<ShopShareDialog open onClose={() => {}} />);
+    await user.click(screen.getByRole('button', { name: 'Share in Telegram' }));
+
+    await waitFor(() =>
+      expect(postMock).toHaveBeenCalledWith('/api/v1/merchant/shop/prepared-share', {}),
+    );
+    await waitFor(() => expect(shareMessage).toHaveBeenCalledTimes(1));
+    expect((shareMessage.mock.calls[0] as unknown[])[0]).toBe('pm-shop-1');
+    // The prepared card is the primary path; no legacy t.me sheet.
+    expect(telegramMocks.openTelegramLink).not.toHaveBeenCalled();
+  });
+
+  it('falls back to the public share URL when the Bot API returns no id', async () => {
+    const user = userEvent.setup();
+    window.Telegram = { WebApp: { shareMessage: vi.fn(), isVersionAtLeast: () => true } };
+    mockPreparedShare({ preparedMessageId: null, shareUrl: SHARE_URL });
+
+    renderWithProviders(<ShopShareDialog open onClose={() => {}} />);
+    await user.click(screen.getByRole('button', { name: 'Share in Telegram' }));
+
+    await waitFor(() => expect(telegramMocks.openTelegramLink).toHaveBeenCalledWith(SHARE_URL));
+    expect(String(telegramMocks.openTelegramLink.mock.calls[0]?.[0])).not.toContain('t.me');
+  });
+
+  it('copies the public share URL, never a t.me deep link', async () => {
+    const user = userEvent.setup();
+    mockPreparedShare({ preparedMessageId: 'pm-shop-2', shareUrl: SHARE_URL });
+
+    renderWithProviders(<ShopShareDialog open onClose={() => {}} />);
+    await user.click(screen.getByRole('button', { name: 'Copy shop link' }));
+
+    await waitFor(() => expect(telegramMocks.copyTextToClipboard).toHaveBeenCalledWith(SHARE_URL));
+    expect(
+      String((telegramMocks.copyTextToClipboard.mock.calls[0] as unknown[] | undefined)?.[0]),
+    ).not.toContain('t.me');
+    expect(await screen.findByRole('status')).toHaveTextContent('Shop link copied');
+  });
+
+  it('falls back to the public shop URL when the endpoint fails (§2.1: no dead button)', async () => {
+    const user = userEvent.setup();
+    postMock.mockRejectedValue(new Error('network down'));
+
+    renderWithProviders(<ShopShareDialog open onClose={() => {}} />);
+    await user.click(screen.getByRole('button', { name: 'Share in Telegram' }));
+
+    await waitFor(() => expect(postMock).toHaveBeenCalled());
+    const expectedFallback = `${window.location.origin}/share/s/noor-gallery`;
+    await waitFor(() =>
+      expect(telegramMocks.openTelegramLink).toHaveBeenCalledWith(expectedFallback),
+    );
+    expect(String(telegramMocks.openTelegramLink.mock.calls[0]?.[0])).not.toContain('t.me');
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Share in Telegram' })).toBeEnabled();
+  });
+
+  it('copies the composed shop link when the endpoint fails', async () => {
+    const user = userEvent.setup();
+    postMock.mockRejectedValue(new Error('network down'));
+
+    renderWithProviders(<ShopShareDialog open onClose={() => {}} />);
+    await user.click(screen.getByRole('button', { name: 'Copy shop link' }));
+
+    await waitFor(() =>
+      expect(telegramMocks.copyTextToClipboard).toHaveBeenCalledWith(
+        `${window.location.origin}/share/s/noor-gallery`,
+      ),
+    );
+    expect(await screen.findByRole('status')).toHaveTextContent('Shop link copied');
   });
 });
 

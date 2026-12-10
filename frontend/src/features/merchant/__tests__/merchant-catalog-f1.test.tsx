@@ -66,32 +66,32 @@ describe('category specification template editor (§2.3)', () => {
     const user = userEvent.setup(); renderPage(); await openCategoriesTab(user);
     await user.click(await screen.findByRole('button', { name: 'New category' }));
     const dialog = await screen.findByRole('dialog', { name: 'New category' });
-    const draft = within(dialog).getByLabelText('New specification key');
-    await user.click(within(dialog).getByRole('button', { name: 'Add key' }));
-    expect(within(dialog).getByRole('alert')).toHaveTextContent('Key must be 1–64 characters and unique.');
-    await user.type(draft, '  Material  '); await user.click(within(dialog).getByRole('button', { name: 'Add key' }));
-    expect(within(dialog).getByLabelText('Template key 1')).toHaveValue('Material');
-    await user.type(draft, 'material'); await user.click(within(dialog).getByRole('button', { name: 'Add key' }));
-    expect(within(dialog).getByRole('alert')).toHaveTextContent('Key must be 1–64 characters and unique.');
-    expect(within(dialog).getAllByLabelText(/^Template key /)).toHaveLength(1);
+    const draft = within(dialog).getByLabelText('New specification name');
+    await user.click(within(dialog).getByRole('button', { name: 'Add specification' }));
+    expect(within(dialog).getByRole('alert')).toHaveTextContent('A specification must be 1–64 characters and unique.');
+    await user.type(draft, '  Material  '); await user.click(within(dialog).getByRole('button', { name: 'Add specification' }));
+    expect(within(dialog).getByLabelText('Template specification 1')).toHaveValue('Material');
+    await user.type(draft, 'material'); await user.click(within(dialog).getByRole('button', { name: 'Add specification' }));
+    expect(within(dialog).getByRole('alert')).toHaveTextContent('A specification must be 1–64 characters and unique.');
+    expect(within(dialog).getAllByLabelText(/^Template specification /)).toHaveLength(1);
   });
   it('stops at 30 template keys', { timeout: 30_000 }, async () => {
     const user = userEvent.setup(); renderPage(); await openCategoriesTab(user);
     await user.click(await screen.findByRole('button', { name: 'New category' }));
     const dialog = await screen.findByRole('dialog', { name: 'New category' });
-    const draft = within(dialog).getByLabelText('New specification key');
-    for (let index = 0; index < 30; index += 1) { await user.type(draft, `Key ${index}`); await user.click(within(dialog).getByRole('button', { name: 'Add key' })); }
-    expect(within(dialog).getByRole('button', { name: 'Add key' })).toBeDisabled();
-    expect(within(dialog).getByText('At most 30 keys are allowed.')).toBeInTheDocument();
-    expect(within(dialog).getAllByLabelText(/^Template key /)).toHaveLength(30);
+    const draft = within(dialog).getByLabelText('New specification name');
+    for (let index = 0; index < 30; index += 1) { await user.type(draft, `Key ${index}`); await user.click(within(dialog).getByRole('button', { name: 'Add specification' })); }
+    expect(within(dialog).getByRole('button', { name: 'Add specification' })).toBeDisabled();
+    expect(within(dialog).getByText('Up to 30 specifications.')).toBeInTheDocument();
+    expect(within(dialog).getAllByLabelText(/^Template specification /)).toHaveLength(30);
   });
   it('creates with the normalized definition array', async () => {
     const user = userEvent.setup(); renderPage(); await openCategoriesTab(user);
     await user.click(await screen.findByRole('button', { name: 'New category' }));
     const dialog = await screen.findByRole('dialog', { name: 'New category' });
     await user.type(within(dialog).getByLabelText('Name (Persian)'), 'Cups');
-    await user.type(within(dialog).getByLabelText('New specification key'), 'Material');
-    await user.click(within(dialog).getByRole('button', { name: 'Add key' }));
+    await user.type(within(dialog).getByLabelText('New specification name'), 'Material');
+    await user.click(within(dialog).getByRole('button', { name: 'Add specification' }));
     await user.click(within(dialog).getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(postMock).toHaveBeenCalledTimes(1));
     expect(bodyOf(postMock.mock.calls[0])).toMatchObject({ name: 'Cups', specificationTemplate: [{ key: 'Material', type: 'text', options: [] }] });
@@ -104,7 +104,7 @@ describe('category specification template editor (§2.3)', () => {
     await user.type(within(dialog).getByLabelText('Name (Persian)'), 'Cups');
     await user.click(within(dialog).getByRole('button', { name: 'Save' }));
     const alert = await within(dialog).findByRole('alert');
-    expect(alert).toHaveTextContent('Specification template keys must be unique, non-empty, and no longer than 64 characters (up to 30 keys).');
+    expect(alert).toHaveTextContent('Specification names must be unique, non-empty and at most 64 characters (up to 30).');
     expect(within(dialog).queryByRole('status')).toBeNull();
     expect(document.body.textContent ?? '').not.toContain('raw server text');
   });
@@ -113,8 +113,8 @@ describe('category specification template editor (§2.3)', () => {
     const row = (await screen.findByRole('button', { name: 'Products in Mugs' })).closest('li') as HTMLElement;
     await user.click(within(row).getByRole('button', { name: 'Edit' }));
     const dialog = await screen.findByRole('dialog', { name: 'Edit category' });
-    expect(within(dialog).getByLabelText('Template key 1')).toHaveValue('Material');
-    expect(within(dialog).getByLabelText('Template key 2')).toHaveValue('Capacity');
+    expect(within(dialog).getByLabelText('Template specification 1')).toHaveValue('Material');
+    expect(within(dialog).getByLabelText('Template specification 2')).toHaveValue('Capacity');
     await user.click(within(dialog).getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(patchMock).toHaveBeenCalledTimes(1));
     expect(bodyOf(patchMock.mock.calls[0])).not.toHaveProperty('specificationTemplate');
@@ -122,8 +122,8 @@ describe('category specification template editor (§2.3)', () => {
     const again = (await screen.findByRole('button', { name: 'Products in Mugs' })).closest('li') as HTMLElement;
     await user.click(within(again).getByRole('button', { name: 'Edit' }));
     const reopened = await screen.findByRole('dialog', { name: 'Edit category' });
-    await user.click(within(reopened).getByRole('button', { name: 'Remove key 1' }));
-    await user.click(within(reopened).getByRole('button', { name: 'Remove key 2' }));
+    await user.click(within(reopened).getByRole('button', { name: 'Remove specification 1' }));
+    await user.click(within(reopened).getByRole('button', { name: 'Remove specification 2' }));
     await user.click(within(reopened).getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(patchMock).toHaveBeenCalledTimes(1));
     expect(bodyOf(patchMock.mock.calls[0])).toMatchObject({ specificationTemplate: [] });
@@ -173,11 +173,11 @@ describe('category-driven specification suggestions (§2.3)', () => {
   }
   it('seeds template keys, preserves saved values, and retains custom rows', async () => {
     const { dialog } = await openEditProduct();
-    const keys = within(dialog).getAllByRole('textbox', { name: /^Key:/ }).map((input) => (input as HTMLInputElement).value);
+    const keys = within(dialog).getAllByRole('textbox', { name: /^e\.g\. Dimensions, weight, material:/ }).map((input) => (input as HTMLInputElement).value);
     // F6 — inherited rows come first in the category template's own order; the seller's
     // own row (Custom) follows them.
     expect(keys).toEqual(['Material', 'Capacity', 'Custom']);
-    const values = within(dialog).getAllByRole('textbox', { name: /^Value:/ });
+    const values = within(dialog).getAllByRole('textbox', { name: /^e\.g\. 150 g, cotton:/ });
     expect(values[keys.indexOf('Material')]).toHaveValue('Ceramic');
     expect(values[keys.indexOf('Capacity')]).toHaveValue('');
     expect(values[keys.indexOf('Custom')]).toHaveValue('Gift box');
@@ -188,16 +188,16 @@ describe('category-driven specification suggestions (§2.3)', () => {
   });
   it('adds only missing keys on category change without dropping saved rows', async () => {
     const { user, dialog } = await openEditProduct(); await user.selectOptions(within(dialog).getByLabelText('Category'), pots.id);
-    const keys = within(dialog).getAllByRole('textbox', { name: /^Key:/ }).map((input) => (input as HTMLInputElement).value);
+    const keys = within(dialog).getAllByRole('textbox', { name: /^e\.g\. Dimensions, weight, material:/ }).map((input) => (input as HTMLInputElement).value);
     expect(keys).toEqual(['Material', 'Diameter', 'Custom', 'Capacity']); expect(new Set(keys.map((key) => key.toLocaleLowerCase())).size).toBe(keys.length);
-    const values = within(dialog).getAllByRole('textbox', { name: /^Value:/ });
+    const values = within(dialog).getAllByRole('textbox', { name: /^e\.g\. 150 g, cotton:/ });
     expect(values[keys.indexOf('Material')]).toHaveValue('Ceramic'); expect(values[keys.indexOf('Custom')]).toHaveValue('Gift box'); expect(values[keys.indexOf('Diameter')]).toHaveValue('');
   });
   it('sends the merged rows once the editor is touched', async () => {
     const { user, dialog } = await openEditProduct();
     // F6 — the render order is the submit order: inherited (Material, Capacity) then Custom.
-    const keys = within(dialog).getAllByRole('textbox', { name: /^Key:/ }).map((input) => (input as HTMLInputElement).value);
-    await user.type(within(dialog).getAllByRole('textbox', { name: /^Value:/ })[keys.indexOf('Capacity')]!, '350ml');
+    const keys = within(dialog).getAllByRole('textbox', { name: /^e\.g\. Dimensions, weight, material:/ }).map((input) => (input as HTMLInputElement).value);
+    await user.type(within(dialog).getAllByRole('textbox', { name: /^e\.g\. 150 g, cotton:/ })[keys.indexOf('Capacity')]!, '350ml');
     await user.click(within(dialog).getByRole('button', { name: 'Save' })); await waitFor(() => expect(patchMock).toHaveBeenCalledTimes(1));
     expect(bodyOf(patchMock.mock.calls[0])).toMatchObject({ specifications: [{ key: 'Material', value: 'Ceramic' }, { key: 'Capacity', value: '350ml' }, { key: 'Custom', value: 'Gift box' }] });
   });
@@ -207,10 +207,10 @@ describe('category-driven specification suggestions (§2.3)', () => {
       const { user, dialog } = await openEditProduct();
       const table = within(dialog).getByTestId('specification-table');
       expect(table).toHaveClass('w-full', 'table-fixed');
-      expect(within(table).getAllByRole('columnheader')).toHaveLength(2);
+      expect(within(table).queryAllByRole('columnheader')).toHaveLength(0);
       const rows = within(table).getAllByTestId('specification-row');
       expect(rows.length).toBeGreaterThan(0);
-      const key = within(rows[0]!).getByRole('textbox', { name: /^Key:/ }); const value = within(rows[0]!).getByRole('textbox', { name: /^Value:/ });
+      const key = within(rows[0]!).getByRole('textbox', { name: /^e\.g\. Dimensions, weight, material:/ }); const value = within(rows[0]!).getByRole('textbox', { name: /^e\.g\. 150 g, cotton:/ });
       for (const control of [key, value]) { expect(control.tagName).toBe('TEXTAREA'); expect(control).toHaveAttribute('rows', '1'); expect(control).toHaveClass('field-sizing-content'); expect(control).not.toHaveClass('truncate'); }
       await user.clear(value); await user.type(value, 'A long ceramic specification that wraps within its value column');
       await user.click(within(dialog).getByRole('button', { name: 'Save' })); await waitFor(() => expect(patchMock).toHaveBeenCalledTimes(1));
@@ -232,13 +232,13 @@ describe('sale-price-only product form (§5.1; FR-5)', () => {
   }
   it('does not render an original-price field and omits compareAtPrice on create', async () => {
     const { user, dialog } = await openCreateProduct(); expect(within(dialog).queryByLabelText('Original price (optional)')).toBeNull();
-    await user.type(within(dialog).getByLabelText('Name (Persian)'), 'Sale mug'); await user.type(within(dialog).getByLabelText('Sale price'), '100000');
+    await user.type(within(dialog).getByLabelText('Name (Persian)'), 'Sale mug'); await user.type(within(dialog).getByLabelText(/^Sale price/), '100000');
     await user.click(within(dialog).getByRole('button', { name: 'Save' })); await waitFor(() => expect(postMock).toHaveBeenCalledTimes(1));
     expect(bodyOf(postMock.mock.calls[0])).toMatchObject({ price: 100000 }); expect(bodyOf(postMock.mock.calls[0])).not.toHaveProperty('compareAtPrice');
   });
   it('does not render the retired field or submit compareAtPrice on a normal create', async () => {
     const { user, dialog } = await openCreateProduct(); expect(within(dialog).queryByLabelText('Original price (optional)')).toBeNull();
-    await user.type(within(dialog).getByLabelText('Name (Persian)'), 'Everyday mug'); await user.type(within(dialog).getByLabelText('Sale price'), '125000');
+    await user.type(within(dialog).getByLabelText('Name (Persian)'), 'Everyday mug'); await user.type(within(dialog).getByLabelText(/^Sale price/), '125000');
     await user.click(within(dialog).getByRole('button', { name: 'Save' })); await waitFor(() => expect(postMock).toHaveBeenCalledTimes(1));
     expect(bodyOf(postMock.mock.calls[0])).not.toHaveProperty('compareAtPrice');
   });
@@ -252,7 +252,7 @@ describe('sale-price-only product form (§5.1; FR-5)', () => {
   });
   it('does not let an unfilled template suggestion block a category switch', async () => {
     const { user, dialog } = await openCreateProduct(); await user.selectOptions(within(dialog).getByLabelText('Category'), 'cat-pots');
-    await user.type(within(dialog).getByLabelText('Name (Persian)'), 'Blank template mug'); await user.type(within(dialog).getByLabelText('Sale price'), '120000');
+    await user.type(within(dialog).getByLabelText('Name (Persian)'), 'Blank template mug'); await user.type(within(dialog).getByLabelText(/^Sale price/), '120000');
     await user.click(within(dialog).getByRole('button', { name: 'Save' })); await waitFor(() => expect(postMock).toHaveBeenCalledTimes(1));
     expect(within(dialog).queryByText('Every row must be complete.')).toBeNull();
     const body = bodyOf(postMock.mock.calls[0]); expect(body).toMatchObject({ price: 120000, categoryId: 'cat-pots' }); expect(body.specifications ?? []).toEqual([]);

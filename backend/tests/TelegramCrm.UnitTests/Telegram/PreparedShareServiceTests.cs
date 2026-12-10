@@ -18,8 +18,8 @@ namespace TelegramCrm.UnitTests.Telegram;
 /// </summary>
 public sealed class PreparedShareServiceTests
 {
-    private const string _botUsername = "Tlgrm_CRM_bot";
-    private const string _shortName = "SHOP";
+    private const string _botUsername = "jarasapp_bot";
+    private const string _shortName = "shop";
     private const long _telegramUserId = 777001;
     private const string _hostileName = "<b>x</b> & \"y\" </a><a href=\"https://evil.example\">pwn";
 
@@ -295,7 +295,7 @@ public sealed class PreparedShareServiceTests
             new PrepareShareRequest(PreparedShareService.ProductKind, bed.Slug, bed.ProductId));
 
         var expectedUrl =
-            $"https://t.me/Tlgrm_CRM_bot/SHOP?startapp=shop_dsadasadca__p_{ProductShortId.Encode(bed.ProductId)}";
+            $"https://t.me/jarasapp_bot/shop?startapp=shop_dsadasadca__p_{ProductShortId.Encode(bed.ProductId)}";
         Assert.Equal(expectedUrl, bed.ExpectedProductUrl);
 
         var payload = expectedUrl[(expectedUrl.IndexOf('=') + 1)..];

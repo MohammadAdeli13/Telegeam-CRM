@@ -329,7 +329,7 @@ public sealed class V021CurrencyAndTmaTests : IClassFixture<CrmApiFactory>, ICla
         Assert.Equal(["found", "miniAppUrl", "shopName", "shopSlug"], keys);
         Assert.True(document.RootElement.GetProperty("found").GetBoolean());
         Assert.Equal(
-            $"https://t.me/Tlgrm_CRM_bot/SHOP?startapp=shop_{merchant.Slug}",
+            $"https://t.me/jarasapp_bot/shop?startapp=shop_{merchant.Slug}",
             document.RootElement.GetProperty("miniAppUrl").GetString());
 
         Assert.DoesNotContain("\"price\"", body, StringComparison.OrdinalIgnoreCase);

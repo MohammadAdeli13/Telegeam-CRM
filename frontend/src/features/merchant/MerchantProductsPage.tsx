@@ -69,6 +69,7 @@ import type { components } from '@/types/api';
 import { createCategoryWithGeneratedSlug } from './category-slug';
 import { ProductShareDialog } from './ProductShareDialog';
 import { ProductQrDialog } from './ProductQrDialog';
+import { HistoryIcon, StockHistorySheet } from './StockHistorySheet';
 import { StickyFormFooter } from '@/shared/ui/sticky-form-footer';
 
 type CategoryDto = components['schemas']['CategoryDto'];
@@ -327,12 +328,12 @@ function Panel({
           {error}
         </p>
       ) : null}
-      <StickyFormFooter className="flex flex-col-reverse gap-2 pt-1 sm:flex-row sm:justify-end">
-        <Button type="button" variant="outline" onClick={onClose} className="min-h-11 w-full sm:w-auto">
+      <StickyFormFooter className="grid grid-cols-2 gap-3 pt-1">
+        <Button type="button" variant="outline" onClick={onClose} className="min-h-11 w-full">
           {t('common.discard')}
         </Button>
         {submitLabel ? (
-          <Button type="submit" disabled={busy} className="min-h-11 w-full sm:w-auto">
+          <Button type="submit" disabled={busy} className="min-h-11 w-full">
             {busy ? t('common.saving') : submitLabel}
           </Button>
         ) : null}
@@ -341,7 +342,13 @@ function Panel({
   );
 
   return (
-    <ModalDialog open title={title} description={description} onClose={onClose}>
+    <ModalDialog
+      open
+      title={title}
+      description={description}
+      onClose={onClose}
+      className="pb-0 sm:pb-0"
+    >
       {onSubmit ? (
         <form onSubmit={onSubmit} className="space-y-3" noValidate>
           {body}
@@ -354,12 +361,15 @@ function Panel({
 }
 
 /**
- * §1.5/§2.3 — the categories tab as a tree. A child card keeps its full width (no
- * ragged indent): the hierarchy is shown inside the card with a start-side connector
- * (`border-s-2`) plus a «زیردسته» badge, both logical, so nesting reads the same in
- * RTL and LTR. The API stays flat and `buildCategoryTree` promotes an orphan (its
- * parent is not in the loaded page) to a root instead of hiding it. Every existing
- * row keeps its badge, edit and delete affordances.
+ * §1.5/§2.3 — the categories tab as a tree. A parent that has children renders its
+ * descendants in an indented group with a start-side guide rail (`border-s-2` +
+ * `ps-4 ms-2`, both logical, so the rail sits on the RTL start edge and mirrors in
+ * LTR). The parent row carries the child counter and an expand/collapse control
+ * (`aria-expanded` + a named label); expansion is the default, so the first paint
+ * shows the whole tree. The API stays flat and `buildCategoryTree` promotes an
+ * orphan (its parent is not in the loaded page) to a root instead of hiding it.
+ * Every row keeps its badge, edit and delete affordances; the row action buttons
+ * never bubble into the body button that opens the category's products.
  */
 function CategoryTreeList({
   nodes,
@@ -376,24 +386,73 @@ function CategoryTreeList({
   onDelete: (category: CategoryDto) => void;
   onOpen: (category: CategoryDto) => void;
 }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
+  const lang = normalizeLanguage(i18n.language);
+  const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(() => new Set());
+  const toggle = (id: string) => {
+    triggerHaptic('selection');
+    setCollapsed((current) => {
+      const next = new Set(current);
+      if (next.has(id)) {
+        next.delete(id);
+      } else {
+        next.add(id);
+      }
+      return next;
+    });
+  };
+
   return (
-    <ul className="space-y-2.5">
+    <ul className={cn('space-y-2.5', indent && 'ms-2 border-s-2 border-border ps-4')}>
       {nodes.map((node) => {
         const category = node.category;
+        const childCount = node.children.length;
+        const isCollapsed = collapsed.has(category.id);
         return (
           <li key={category.id} className="space-y-2.5">
-            <div
-              className={cn(
-                'flex items-center justify-between gap-2 rounded-control border border-border bg-card p-3',
-                indent && 'border-s-2 border-s-border',
-              )}
-            >
-              <button type="button" className="min-h-11 min-w-0 flex-1 text-start" aria-haspopup="dialog" aria-label={t('merchant.catalog.viewCategoryProducts', { name: category.name })} onClick={() => onOpen(category)}>
-                <span className="block truncate text-card-title text-foreground">{category.name}</span>
-                {indent ? <Badge variant="secondary">{t('merchant.catalog.subcategory')}</Badge> : null}
-                {category.nameEn ? <span dir="ltr" className="block truncate text-caption text-muted-foreground">{category.nameEn}</span> : null}
-              </button>
+            <div className="flex items-center justify-between gap-2 rounded-control border border-border bg-card p-3">
+              <div className="flex min-w-0 flex-1 items-center gap-1">
+                {childCount > 0 ? (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon"
+                    className="shrink-0"
+                    aria-expanded={!isCollapsed}
+                    aria-label={
+                      isCollapsed
+                        ? t('merchant.catalog.categoryExpand', { name: category.name })
+                        : t('merchant.catalog.categoryCollapse', { name: category.name })
+                    }
+                    onClick={() => toggle(category.id)}
+                  >
+                    <ChevronDown
+                      className={cn('size-4 transition-transform', !isCollapsed && 'rotate-180')}
+                      aria-hidden="true"
+                    />
+                  </Button>
+                ) : null}
+                <button
+                  type="button"
+                  className="min-h-11 min-w-0 flex-1 text-start"
+                  aria-haspopup="dialog"
+                  aria-label={t('merchant.catalog.viewCategoryProducts', { name: category.name })}
+                  onClick={() => onOpen(category)}
+                >
+                  <span className="block truncate text-card-title text-foreground">{category.name}</span>
+                  <span className="mt-0.5 flex flex-wrap items-center gap-1">
+                    {childCount > 0 ? (
+                      <Badge variant="secondary">
+                        {t('merchant.catalog.categoryChildrenCount', {
+                          count: formatNumber(childCount, lang),
+                        })}
+                      </Badge>
+                    ) : null}
+                    {indent ? <Badge variant="secondary">{t('merchant.catalog.subcategory')}</Badge> : null}
+                  </span>
+                  {category.nameEn ? <span dir="ltr" className="block truncate text-caption text-muted-foreground">{category.nameEn}</span> : null}
+                </button>
+              </div>
               <div className="flex shrink-0 items-center gap-1">
                 <Badge variant={category.isActive ? 'default' : 'secondary'}>
                   {category.isActive ? t('common.active') : t('common.inactive')}
@@ -420,7 +479,7 @@ function CategoryTreeList({
                 </Button>
               </div>
             </div>
-            {node.children.length > 0 ? (
+            {childCount > 0 && !isCollapsed ? (
               <CategoryTreeList
                 nodes={node.children}
                 busy={busy}
@@ -575,6 +634,8 @@ export function MerchantProductsPage() {
   const [imagesProduct, setImagesProduct] = useState<ProductDto | null>(null);
   /** W6-7 — the row whose «⋯» sheet is open (manage images / copy link / delete). */
   const [menuProduct, setMenuProduct] = useState<ProductDto | null>(null);
+  /** b7 §2.5 — the product whose stock-movement sheet is open. */
+  const [historyProduct, setHistoryProduct] = useState<ProductDto | null>(null);
   const [pendingDelete, setPendingDelete] = useState<
     { kind: 'product' | 'category'; id: string; name: string } | null
   >(null);
@@ -1201,6 +1262,7 @@ export function MerchantProductsPage() {
         <StockPanel
           tenantKey={tenantKey}
           product={stockProduct}
+          onHistory={() => setHistoryProduct(stockProduct)}
           onClose={() => setStockProduct(null)}
         />
       ) : null}
@@ -1323,6 +1385,19 @@ export function MerchantProductsPage() {
             type="button"
             variant="outline"
             className="w-full justify-start"
+            onClick={() => {
+              setHistoryProduct(menuProduct);
+              setMenuProduct(null);
+            }}
+          >
+            <HistoryIcon className="size-4 shrink-0" />
+            <span className="truncate">{t('merchant.catalog.stockHistoryAction')}</span>
+          </Button>
+
+          <Button
+            type="button"
+            variant="outline"
+            className="w-full justify-start"
             disabled={!menuProduct?.miniAppProductUrl}
             onClick={() => {
               if (menuProduct) {
@@ -1395,6 +1470,15 @@ export function MerchantProductsPage() {
           </div>
         </div>
       </BottomSheet>
+
+      {historyProduct ? (
+        <StockHistorySheet
+          key={historyProduct.id}
+          product={historyProduct}
+          tenantKey={tenantKey}
+          onClose={() => setHistoryProduct(null)}
+        />
+      ) : null}
 
       <ProductQrDialog product={qrProduct} shopSlug={shopSlug} onClose={() => setQrProduct(null)} />
       <ProductShareDialog
@@ -2152,7 +2236,7 @@ function ProductPanel({
           dir="ltr"
           maxLength={SPEC_MAX_KEY}
           autoComplete="off"
-          placeholder={t('merchant.catalog.skuPlaceholder')}
+          placeholder="NOOR-1042"
           aria-invalid={Boolean(errors.sku)}
           aria-describedby={errors.sku ? 'prod-sku-error' : 'prod-sku-hint'}
           {...register('sku', {
@@ -2169,8 +2253,7 @@ function ProductPanel({
       <div className={cn('grid gap-3', !editing && 'grid-cols-2')}>
         <Field
           id="prod-price"
-          label={t('merchant.catalog.salePriceLabel')}
-          hint={currencyUnit}
+          label={`${t('merchant.catalog.salePriceLabel')} (${currencyUnit})`}
           // The sale/original invariant — client (`custom`) or server (`server`,
           // `invalid_compare_at_price`) — reports the same exact locale sentence.
           error={
@@ -2209,7 +2292,7 @@ function ProductPanel({
 
       <Field
         id="prod-cost-price"
-        label={t('merchant.catalog.costPriceLabel')}
+        label={`${t('merchant.catalog.costPriceLabel')} (${currencyUnit})`}
         error={errors.costPrice ? t('merchant.catalog.validationPrice') : null}
         hint={t('merchant.catalog.costPriceHint')}
       >
@@ -2226,25 +2309,36 @@ function ProductPanel({
       {/* §2.9 + F6 — the spec sheet: rows inherited from the selected category are pinned
           (no drag, no up/down, read-only key), seller rows stay free (editable key, removable).
           One add control, a hard stop at 30 rows, and the §2.4 client mirror underneath.
-          Rows submit in the order they are rendered; the whole array goes only once touched. */}
+          Rows submit in the order they are rendered; the whole array goes only once touched.
+          b7 §2.6 — a header-less two-column table: the placeholders carry the column
+          meaning, so neither «کلید» nor «مقدار» appears anywhere in the editor. */}
       <fieldset className="min-w-0 space-y-2">
         <legend className="text-label text-foreground">{t('merchant.catalog.specificationsLabel')}</legend>
         <div data-testid="specification-rows" className="min-w-0 overflow-x-auto pb-24 scroll-mb-24">
           <table data-testid="specification-table" className="w-full table-fixed border-collapse text-start">
-            <thead>
-              <tr className="border-b border-border text-caption text-muted-foreground">
-                <th scope="col" className="w-1/2 border-e border-border px-2 py-2 text-start">{t('merchant.catalog.specKeyLabel')}</th>
-                <th scope="col" className="px-2 py-2 text-start">{t('merchant.catalog.specValueLabel')}</th>
-              </tr>
-            </thead>
+            <colgroup>
+              <col className="w-[38%]" />
+              <col />
+            </colgroup>
             <tbody className="divide-y divide-border">
               {orderedSpecRows.map((row, index) => {
                 const inherited = isInheritedSpecRow(row);
                 const selectedCount = formatNumber(row.values.length, lang);
+                const rowName = row.key || String(index + 1);
                 return (
                   <tr key={row.id} data-spec-row data-testid="specification-row" data-inherited={inherited ? 'true' : undefined} className="align-top">
-                    <td className="w-1/2 border-e border-border p-2 align-top">
-                      <Textarea id={`spec-key-${row.id}`} aria-label={`${t('merchant.catalog.specKeyLabel')}: ${row.key || index + 1}`} rows={1} className="min-h-11 field-sizing-content break-words disabled:opacity-70" maxLength={SPEC_MAX_KEY} value={row.key} disabled={inherited} onChange={(event) => changeSpecRow(row.id, { key: event.target.value })} />
+                    <td className="p-2 align-top">
+                      <Textarea
+                        id={`spec-key-${row.id}`}
+                        aria-label={`${t('merchant.catalog.specNamePlaceholder')}: ${rowName}`}
+                        placeholder={t('merchant.catalog.specNamePlaceholder')}
+                        rows={1}
+                        className="min-h-11 field-sizing-content break-words disabled:opacity-70"
+                        maxLength={SPEC_MAX_KEY}
+                        value={row.key}
+                        disabled={inherited}
+                        onChange={(event) => changeSpecRow(row.id, { key: event.target.value })}
+                      />
                     </td>
                     <td className="min-w-0 p-2 align-top">
                       {row.definition?.type === 'choice' ? (
@@ -2254,7 +2348,7 @@ function ProductPanel({
                           <p aria-live="polite" className="text-caption tabular-nums text-foreground">{t('merchant.catalog.specChoiceSelectedCount', { count: selectedCount })}</p>
                           <span className="sr-only">{row.values.join(SPEC_CHOICE_JOIN)}</span>
                         </div>
-                      ) : <Textarea id={`spec-value-${row.id}`} aria-label={`${t('merchant.catalog.specValueLabel')}: ${row.key || index + 1}`} rows={1} className="min-h-11 field-sizing-content break-words" maxLength={SPEC_MAX_VALUE} value={row.value} onChange={(event) => changeSpecRow(row.id, { value: event.target.value })} />}
+                      ) : <Textarea id={`spec-value-${row.id}`} aria-label={`${t('merchant.catalog.specValuePlaceholder')}: ${rowName}`} placeholder={t('merchant.catalog.specValuePlaceholder')} rows={1} className="min-h-11 field-sizing-content break-words" maxLength={SPEC_MAX_VALUE} value={row.value} onChange={(event) => changeSpecRow(row.id, { value: event.target.value })} />}
                       {inherited ? null : <div className="mt-1 flex justify-end"><Button type="button" variant="ghost" size="icon" className="text-destructive-soft-foreground" aria-label={t('merchant.catalog.removeSpecification')} onClick={() => removeSpecRow(row.id)}><Trash2 className="size-4" aria-hidden="true" /></Button></div>}
                     </td>
                   </tr>
@@ -2308,13 +2402,18 @@ const stockSchema = z.object({
 
 type StockFormValues = z.infer<typeof stockSchema>;
 
+/** §2.5 — the only amount presets; the direction toggle decides the sign. */
+const STOCK_PRESETS = [1, 5, 10, 50, 100] as const;
+
 function StockPanel({
   tenantKey,
   product,
+  onHistory,
   onClose,
 }: {
   tenantKey: string;
   product: ProductDto;
+  onHistory?: () => void;
   onClose: () => void;
 }) {
   const { t, i18n } = useTranslation();
@@ -2326,12 +2425,25 @@ function StockPanel({
   const {
     register,
     setValue,
+    watch,
     handleSubmit,
     formState: { errors },
   } = useForm<StockFormValues>({
     resolver: zodResolver(stockSchema),
     defaultValues: { delta: '1', reason: '' },
   });
+
+  // §2.5 — direction is owned by the toggle only. A preset is a plain amount: with
+  // «کاهش» selected, `50` means −۵۰ and the preview follows the same sign.
+  const deltaAmount = Math.max(
+    0,
+    Number.parseInt(toLatinDigits(watch('delta') || ''), 10) || 0,
+  );
+  const currentStock = toNumber(product.stock);
+  const newStock = Math.max(
+    0,
+    currentStock + (stockMode === 'increase' ? deltaAmount : -deltaAmount),
+  );
 
   const mutation = useMutation({
     mutationFn: async (values: StockFormValues) => {
@@ -2375,29 +2487,46 @@ function StockPanel({
       onClose={onClose}
       onSubmit={(event) => void handleSubmit((values) => mutation.mutate(values))(event)}
     >
+      {onHistory ? (
+        <Button
+          type="button"
+          variant="outline"
+          className="min-h-11 w-full justify-start"
+          onClick={onHistory}
+        >
+          <HistoryIcon className="size-4 shrink-0" />
+          <span className="truncate">{t('merchant.catalog.stockHistoryAction')}</span>
+        </Button>
+      ) : null}
+
       <div className="flex flex-wrap gap-2" role="group" aria-label={t('merchant.catalog.stockDirection')}>
         <Button type="button" variant={stockMode === 'increase' ? 'default' : 'outline'} aria-pressed={stockMode === 'increase'} onClick={() => setStockMode('increase')}>{t('merchant.catalog.increaseStock')}</Button>
         <Button type="button" variant={stockMode === 'decrease' ? 'default' : 'outline'} aria-pressed={stockMode === 'decrease'} onClick={() => setStockMode('decrease')}>{t('merchant.catalog.decreaseStock')}</Button>
       </div>
       <div className="flex flex-wrap gap-2">
-        {[-5, -1, 1, 5, 10].map((preset) => (
+        {STOCK_PRESETS.map((preset) => (
           <Button
             key={preset}
             type="button"
-            variant="outline"
+            variant={deltaAmount === preset ? 'default' : 'outline'}
             size="sm"
-            dir="ltr"
+            aria-pressed={deltaAmount === preset}
             className="min-w-11 tabular-nums"
             onClick={() => {
               triggerHaptic('selection');
-              setStockMode(preset < 0 ? 'decrease' : 'increase');
-              setValue('delta', String(Math.abs(preset)), { shouldValidate: true });
+              setValue('delta', String(preset), { shouldValidate: true });
             }}
           >
-            {preset > 0 ? `+${preset}` : preset}
+            {formatNumber(preset, lang, { useGrouping: false })}
           </Button>
         ))}
       </div>
+
+      <p aria-live="polite" className="text-caption tabular-nums text-foreground">
+        {t('merchant.catalog.stockNewValuePreview', {
+          count: formatNumber(newStock, lang),
+        })}
+      </p>
 
       <Field
         id="stock-delta"
@@ -2418,7 +2547,7 @@ function StockPanel({
         <Input
           id="stock-reason"
           maxLength={500}
-          placeholder={t('merchant.catalog.deltaReasonPlaceholder')}
+          placeholder={t('merchant.catalog.stockReasonPlaceholder')}
           {...register('reason')}
         />
       </Field>

@@ -21,6 +21,8 @@
     <PackageVersion Include="Microsoft.AspNetCore.Authentication.JwtBearer" Version="10.0.15" />
     <PackageVersion Include="Microsoft.AspNetCore.OpenApi" Version="10.0.15" />
     <PackageVersion Include="Telegram.Bot" Version="22.0.0" />
+    <!-- Transitive via JwtBearer; pinned to the patched build that clears GHSA-jhxf-6qff-p2jg. -->
+    <PackageVersion Include="Microsoft.Bcl.Cryptography" Version="10.0.16" />
     <!--
       QR rendering for the merchant share surface (W5). Chosen over QRCoder because it has no dependencies at
       all: QRCoder's SVG renderer is fine but the package pulls System.Drawing.Common 6.0.0 (Windows-only

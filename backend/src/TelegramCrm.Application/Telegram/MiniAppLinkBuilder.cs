@@ -54,6 +54,12 @@ public sealed partial class MiniAppLinkBuilder
             ? $"https://t.me/{_botUsername}/{_miniAppShortName}"
             : null;
 
+    /// <summary>Configured bot username, or <c>null</c> when it is missing/invalid.</summary>
+    public string? BotUsername => _botUsername;
+
+    /// <summary>Configured Mini App short name, or <c>null</c> when it is missing/invalid.</summary>
+    public string? MiniAppShortName => _miniAppShortName;
+
     /// <summary><c>https://t.me/{bot}/{short}?startapp=shop_{slug}</c>.</summary>
     public string? BuildShopLink(string? slug)
     {

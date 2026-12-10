@@ -339,7 +339,7 @@ describe('MerchantProductsPage — Wave 9 compare-at price form', () => {
     const { user, dialog } = await openCreateForm();
 
     await user.type(within(dialog).getByLabelText('Name (Persian)'), 'Sale mug');
-    await user.type(within(dialog).getByLabelText('Sale price'), '100000');
+    await user.type(within(dialog).getByLabelText(/^Sale price/), '100000');
     expect(within(dialog).queryByLabelText('Original price (optional)')).toBeNull();
     expect(within(dialog).queryByText(/33% off/)).toBeNull();
 
@@ -358,7 +358,7 @@ describe('MerchantProductsPage — Wave 9 compare-at price form', () => {
     const { user, dialog } = await openCreateForm();
 
     await user.type(within(dialog).getByLabelText('Name (Persian)'), 'Sale mug');
-    const sale = within(dialog).getByLabelText('Sale price');
+    const sale = within(dialog).getByLabelText(/^Sale price/);
     // F8 — the money field is unsigned: the sign is dropped and never reaches the form.
     await user.type(sale, '-1');
     expect(sale).toHaveValue('1');
@@ -378,11 +378,11 @@ describe('MerchantProductsPage — Wave 9 compare-at price form', () => {
     const { user, dialog } = await openCreateForm();
 
     await user.type(within(dialog).getByLabelText('Name (Persian)'), 'Sale mug');
-    await user.type(within(dialog).getByLabelText('Sale price'), '100000');
+    await user.type(within(dialog).getByLabelText(/^Sale price/), '100000');
     expect(within(dialog).queryByLabelText('Original price (optional)')).toBeNull();
     await user.click(within(dialog).getByRole('button', { name: 'Save' }));
 
-    const sale = within(dialog).getByLabelText('Sale price');
+    const sale = within(dialog).getByLabelText(/^Sale price/);
     await within(dialog).findByText('Sale price must be lower than the original price.');
     expect(sale).toHaveAttribute('aria-invalid', 'false');
     const post = harness.requests.find((request) => request.method === 'POST');
@@ -405,9 +405,9 @@ describe('MerchantProductsPage — Wave 9 compare-at price form', () => {
 
     expect(within(dialog).queryByLabelText('Original price (optional)')).toBeNull();
     // F8 — the money field shows the grouped value and still emits the raw number.
-    expect(within(dialog).getByLabelText('Sale price')).toHaveValue('250,000');
-    await user.clear(within(dialog).getByLabelText('Sale price'));
-    await user.type(within(dialog).getByLabelText('Sale price'), '300000');
+    expect(within(dialog).getByLabelText(/^Sale price/)).toHaveValue('250,000');
+    await user.clear(within(dialog).getByLabelText(/^Sale price/));
+    await user.type(within(dialog).getByLabelText(/^Sale price/), '300000');
     await user.click(within(dialog).getByRole('button', { name: 'Save' }));
 
     await waitFor(() => {

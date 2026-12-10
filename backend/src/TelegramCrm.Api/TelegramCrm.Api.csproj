@@ -21,4 +21,9 @@
     <InternalsVisibleTo Include="TelegramCrm.IntegrationTests" />
   </ItemGroup>
 
+  <ItemGroup>
+    <!-- Built-in JARAS icon served by /share/assets/jaras-default.png (v0.3.0-b7 §1.2). -->
+    <Content Include="Assets\jaras-default.png" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
 </Project>

@@ -3,11 +3,13 @@ import { parseStartParam, readStartParam } from '@/shared/lib/telegram';
 import {
   buildOpenInTelegramUrl,
   buildProductMiniAppLink,
+  getMiniAppBaseLink,
   readShopSlugFromPath,
-  TMA_BOT_SHOP_URL,
+  setMiniAppBaseLink,
 } from '@/app/tma-entry';
 
 const TOKEN_22 = 'AbCdEfGhIjKlMnOpQrStUv';
+const RUNTIME_BASE = 'https://t.me/jarasapp_bot/shop';
 
 function startAppOf(link: string): string {
   const marker = '?startapp=';
@@ -75,14 +77,36 @@ describe('Telegram entry routing (ADR-0003 §3.2)', () => {
 describe('browser fallback entry (ADR-0003 §3.8)', () => {
   afterEach(() => {
     window.history.replaceState({}, '', '/');
+    setMiniAppBaseLink(null);
   });
 
-  it('builds the frozen bot Mini App address, with shop context only when known', () => {
-    expect(TMA_BOT_SHOP_URL).toBe('https://t.me/Tlgrm_CRM_bot/SHOP');
-    expect(buildOpenInTelegramUrl(null)).toBe('https://t.me/Tlgrm_CRM_bot/SHOP');
+  it('never invents an absolute link until the runtime base link is known', () => {
+    expect(getMiniAppBaseLink()).toBeNull();
+    expect(buildOpenInTelegramUrl(null)).toBe('');
+    expect(buildOpenInTelegramUrl('noor-gallery')).toBe('?startapp=shop_noor-gallery');
+    expect(buildProductMiniAppLink('noor-gallery', TOKEN_22)).toBeNull();
+  });
+
+  it('derives every absolute link from setMiniAppBaseLink and trims a trailing slash', () => {
+    setMiniAppBaseLink(`${RUNTIME_BASE}/`);
+
+    expect(getMiniAppBaseLink()).toBe(RUNTIME_BASE);
+    expect(buildOpenInTelegramUrl(null)).toBe(RUNTIME_BASE);
     expect(buildOpenInTelegramUrl('noor-gallery')).toBe(
-      'https://t.me/Tlgrm_CRM_bot/SHOP?startapp=shop_noor-gallery',
+      `${RUNTIME_BASE}?startapp=shop_noor-gallery`,
     );
+    expect(buildProductMiniAppLink('noor-gallery', TOKEN_22)).toBe(
+      `${RUNTIME_BASE}?startapp=shop_noor-gallery__p_${TOKEN_22}`,
+    );
+  });
+
+  it('ignores an empty base link instead of producing a partial URL', () => {
+    setMiniAppBaseLink('   ');
+    expect(getMiniAppBaseLink()).toBeNull();
+
+    setMiniAppBaseLink(undefined);
+    expect(getMiniAppBaseLink()).toBeNull();
+    expect(buildProductMiniAppLink('noor-gallery', TOKEN_22)).toBeNull();
   });
 
   it('extracts a normalised shop slug from an old-style web path only', () => {
@@ -95,16 +119,17 @@ describe('browser fallback entry (ADR-0003 §3.8)', () => {
   });
 
   it('composes the product deep link from API-provided parts within the 512-char startapp budget', () => {
+    setMiniAppBaseLink(RUNTIME_BASE);
     const link = buildProductMiniAppLink('noor-gallery', TOKEN_22);
 
     expect(link).toBe(
-      `https://t.me/Tlgrm_CRM_bot/SHOP?startapp=shop_noor-gallery__p_${TOKEN_22}`,
+      `${RUNTIME_BASE}?startapp=shop_noor-gallery__p_${TOKEN_22}`,
     );
 
     // The longest legal slug (40) is the worst case the backend can produce (ADR-0003 §8):
     // 5 + 40 + 4 + 22 = 71 characters, far inside the 512-character Mini App limit.
     const slug40 = 'a'.repeat(40);
-    const startApp = startAppOf(buildProductMiniAppLink(slug40, TOKEN_22));
+    const startApp = startAppOf(buildProductMiniAppLink(slug40, TOKEN_22) ?? '');
     expect(startApp).toBe(`shop_${slug40}__p_${TOKEN_22}`);
     expect(startApp.length).toBe(71);
     expect(startApp.length).toBeLessThanOrEqual(512);
@@ -116,7 +141,8 @@ describe('browser fallback entry (ADR-0003 §3.8)', () => {
    * of its own; the backend owns the single bound (this test pins that the worst case stays sane).
    */
   it('keeps the worst-case product payload far inside the 512-character limit', () => {
-    const startApp = startAppOf(buildProductMiniAppLink('a'.repeat(40), TOKEN_22));
+    setMiniAppBaseLink(RUNTIME_BASE);
+    const startApp = startAppOf(buildProductMiniAppLink('a'.repeat(40), TOKEN_22) ?? '');
     expect(startApp.length).toBe(71);
     expect(startApp.length).toBeLessThanOrEqual(512);
   });

@@ -5,6 +5,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using TelegramCrm.Application.Abstractions;
 using TelegramCrm.Application.Common;
 using TelegramCrm.Application.Coupons;
+using TelegramCrm.Application.Inventory;
 using TelegramCrm.Application.Orders;
 using TelegramCrm.Application.Telegram;
 using TelegramCrm.Domain.Entities;
@@ -855,6 +856,30 @@ public sealed class StorefrontService
 
             _db.Orders.Add(order);
             _db.OrderItems.AddRange(orderItems);
+
+            // Stock ledger: one row per ordered line, tagged with the order that consumed it. Inserted here
+            // because the order number is only allocated above; still the same transaction (v0.3.0-b7 §1.4).
+            var stockAfterByProduct = isInMemory
+                ? merged.ToDictionary(l => l.ProductId, l => products[l.ProductId].Stock)
+                : await _db.Products
+                    .AsNoTracking()
+                    .Where(p => p.TenantId == tenantId && merged.Select(l => l.ProductId).Contains(p.Id))
+                    .Select(p => new { p.Id, p.Stock })
+                    .ToDictionaryAsync(x => x.Id, x => x.Stock, cancellationToken)
+                    .ConfigureAwait(false);
+
+            foreach (var line in merged)
+            {
+                StockLedger.Add(_db, StockLedger.Record(
+                    tenantId,
+                    line.ProductId,
+                    -line.Quantity,
+                    stockAfterByProduct[line.ProductId],
+                    StockMovementSource.OrderPlaced,
+                    now,
+                    orderId: orderId,
+                    orderNumber: orderNumber));
+            }
 
             var payload = new OrderPlacedOutboxPayload(
                 orderId,

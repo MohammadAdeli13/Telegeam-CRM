@@ -135,7 +135,7 @@ describe('BottomSheet — scrim (P1-3) and scroll safety (P0-3)', () => {
     // The footer keeps a visible boundary and the safe-area inset.
     expect(footer.className).toContain('border-t');
     expect(footer.className).toContain('max(0.75rem,var(--app-safe-bottom))');
-    expect(dialog).toHaveClass('pb-2');
+    expect(dialog).toHaveClass('pb-0');
 
     // dvh sizing is preserved.
     expect(dialog.className).toContain('max-h-[70dvh]');
@@ -166,7 +166,7 @@ describe('BottomSheet safe area (v0.3.0-b6)', () => {
   it('gives the footer exactly one bottom floor and no second copy on the body', () => {
     renderSheet({ footer: <button type="button">تأیید</button> });
     const dialog = screen.getByRole('dialog');
-    expect(dialog.className).toContain('pb-2');
+    expect(dialog.className).toContain('pb-0');
     expect(dialog.className).not.toContain('var(--app-safe-bottom)');
 
     const footer = screen.getByRole('button', { name: 'تأیید' }).parentElement!;

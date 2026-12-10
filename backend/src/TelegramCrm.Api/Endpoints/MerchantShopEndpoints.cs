@@ -25,6 +25,15 @@ public static class MerchantShopEndpoints
             .ProducesValidationProblem()
             .ProducesProblem(StatusCodes.Status404NotFound);
 
+        group.MapPost("/prepared-share", PrepareShareAsync)
+            .WithName("Merchant_Shop_PreparedShare")
+            .WithSummary("Build a Telegram share card (logo + name + «ورود به فروشگاه») and return the public share URL.")
+            .RequireRateLimiting(PreparedShareEndpoints.RateLimitPolicy)
+            .Produces<ShopPreparedShareDto>(StatusCodes.Status200OK)
+            .ProducesProblem(StatusCodes.Status401Unauthorized)
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status429TooManyRequests);
+
         // Currency conversion (ADR-0002 §3.6–§3.7). Owner-only, enforced in the service so the
         // existing `Merchant` policy stays unchanged.
         group.MapPost("/currency-change-preview", PreviewCurrencyChangeAsync)
@@ -72,6 +81,17 @@ public static class MerchantShopEndpoints
             .Produces<MerchantShopDto>(StatusCodes.Status200OK);
 
         return app;
+    }
+
+    private static async Task<Ok<ShopPreparedShareDto>> PrepareShareAsync(
+        MerchantShopShareService service,
+        HttpContext httpContext,
+        IConfiguration configuration,
+        CancellationToken cancellationToken)
+    {
+        var publicBaseUrl = Infrastructure.PublicBaseUrlResolver.Resolve(httpContext, configuration);
+        var result = await service.PrepareAsync(publicBaseUrl, cancellationToken).ConfigureAwait(false);
+        return TypedResults.Ok(result);
     }
 
     private static async Task<Ok<MerchantShopDto>> GetAsync(

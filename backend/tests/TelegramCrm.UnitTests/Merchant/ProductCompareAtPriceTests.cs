@@ -188,7 +188,7 @@ public sealed class ProductCompareAtPriceTests
             tenantContext,
             new SystemClock(),
             new StubFileStorage(),
-            new MiniAppLinkBuilder("Tlgrm_CRM_bot", "SHOP", NullLogger<MiniAppLinkBuilder>.Instance));
+            new MiniAppLinkBuilder("jarasapp_bot", "shop", NullLogger<MiniAppLinkBuilder>.Instance));
 
     private static async Task<Guid> SeedCategoryAsync(CrmDbContext db)
     {

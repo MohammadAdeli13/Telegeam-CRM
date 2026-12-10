@@ -18,7 +18,7 @@ namespace TelegramCrm.UnitTests.Telegram;
 public sealed class HttpTelegramPreparedMessageSenderTests
 {
     private const string _token = "123456:AAH-test-bot-token-never-logged";
-    private const string _messageText = "<a href=\"https://t.me/Tlgrm_CRM_bot/SHOP?startapp=shop_x\">کیف</a>\n1,000 تومان";
+    private const string _messageText = "<a href=\"https://t.me/jarasapp_bot/shop?startapp=shop_x\">کیف</a>\n1,000 تومان";
     private const string _articleId = "ps_product_0123456789abcdef0123456789abcdef_20261203";
 
     private static readonly PreparedInlineMessageCommand _command =

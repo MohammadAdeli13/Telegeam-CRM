@@ -42,7 +42,7 @@ const tenant = {
   currency: 'IRT',
   logoUrl: null,
   defaultProductImageUrl: null,
-  miniAppUrl: 'https://t.me/Tlgrm_CRM_bot/SHOP?startapp=shop_noor-gallery',
+  miniAppUrl: 'https://t.me/example_bot/shop?startapp=shop_noor-gallery',
 };
 
 function setAuth(options: {

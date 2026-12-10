@@ -120,7 +120,7 @@ public sealed partial class ExceptionHandlingMiddleware
             or "invalid_exchange_rate" or "exchange_rate_not_allowed" or "acknowledge_no_conversion_required"
             or "invalid_rounding_step" or "currency_change_stale_preview" or "conversion_overflow"
             or "invalid_sort_by" or "invalid_shop_slug" or "delivery_address_required"
-            or "invalid_compare_at_price" or "invalid_price_range"
+            or "invalid_compare_at_price" or "invalid_price_range" or "invalid_stock_filter"
             or "discount_target_required" or "discount_mode_invalid" or "discount_value_invalid"
             => StatusCodes.Status400BadRequest,
 

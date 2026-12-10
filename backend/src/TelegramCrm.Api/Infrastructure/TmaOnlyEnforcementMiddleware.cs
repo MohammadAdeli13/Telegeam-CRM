@@ -28,6 +28,7 @@ public sealed class TmaOnlyEnforcementMiddleware
         "/api/v1/health",
         "/api/v1/auth",
         "/api/v1/public",
+        "/share",
         "/api/v1/telegram/webhook",
         "/files",
         "/openapi",

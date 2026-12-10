@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Outlet, Route, Routes } from 'react-router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AppProviders } from '@/app/providers';
-import { buildOpenInTelegramUrl, buildProductMiniAppLink } from '@/app/tma-entry';
+import { buildOpenInTelegramUrl, buildProductMiniAppLink, setMiniAppBaseLink } from '@/app/tma-entry';
 import { MerchantDashboardPage } from '@/features/merchant/MerchantDashboardPage';
 import { StorefrontProductDetailPage } from '@/features/storefront/StorefrontProductDetailPage';
 import { resetPreparedShareCache } from '@/features/storefront/prepared-share-cache';
@@ -94,7 +94,7 @@ const activeTenant = {
   currency: 'IRT',
   logoUrl: null,
   defaultProductImageUrl: null,
-  miniAppUrl: null,
+  miniAppUrl: 'https://t.me/example_bot/shop?startapp=shop_noor-gallery',
 };
 
 const session = {
@@ -200,6 +200,7 @@ function renderDetail() {
 
 beforeEach(() => {
   setAppLanguage('fa', { explicit: false });
+  setMiniAppBaseLink('https://t.me/example_bot/shop');
   getMock.mockReset();
   postMock.mockReset();
   shareProductSpy.mockReset();
@@ -209,6 +210,7 @@ beforeEach(() => {
 
 afterEach(() => {
   delete window.Telegram;
+  setMiniAppBaseLink(null);
   resetPreparedShareCache();
   vi.restoreAllMocks();
   clearSession();

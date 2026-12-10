@@ -138,8 +138,8 @@ const ALLOWED: Array<[string, string, string]> = [
   ],
   [
     'invalid_specification_template',
-    'Specification template keys must be unique, non-empty, and no longer than 64 characters (up to 30 keys).',
-    'کلیدهای الگوی مشخصات باید یکتا، غیرخالی و حداکثر ۶۴ نویسه باشند (حداکثر ۳۰ کلید).',
+    'Specification names must be unique, non-empty and at most 64 characters (up to 30).',
+    'ویژگی\u200cهای الگوی مشخصات باید یکتا، غیرخالی و حداکثر ۶۴ نویسه باشند (حداکثر ۳۰ ویژگی).',
   ],
   [
     'card_number_required',

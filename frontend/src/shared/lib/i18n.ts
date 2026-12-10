@@ -69,6 +69,9 @@ export function applyDocumentDirection(lang: AppLanguage): void {
   const dir = getDirection(lang);
   document.documentElement.lang = lang;
   document.documentElement.dir = dir;
+  // The static index.html title is Persian (the default locale); keep the tab
+  // label in step when the user picks English.
+  document.title = lang === 'en' ? 'JARAS' : 'جرس';
 }
 
 export function hasExplicitLanguagePreference(): boolean {

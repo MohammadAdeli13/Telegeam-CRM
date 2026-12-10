@@ -65,6 +65,12 @@ public sealed class OpenApiContractTests : IClassFixture<CrmApiFactory>
             "GET /api/v1/public/shops/{slug}/products/{shortId}/qr.svg",
             "GET /api/v1/public/shops/{slug}/products/{shortId}/qr.png",
             "POST /api/v1/telegram/webhook",
+            // v0.3.0-b7 §1.2/§2.1 — the share page is fetched by Telegram's crawler (no token can
+            // exist there), the default icon must load unauthenticated, and /public/config exposes
+            // only the runtime bot identity (never a secret).
+            "GET /share/s/{slug}",
+            "GET /share/assets/jaras-default.png",
+            "GET /api/v1/public/config",
         };
 
         var missing = new List<string>();

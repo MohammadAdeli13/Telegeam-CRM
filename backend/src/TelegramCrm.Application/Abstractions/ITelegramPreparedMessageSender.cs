@@ -9,11 +9,26 @@ namespace TelegramCrm.Application.Abstractions;
 /// <param name="ArticleId">Deterministic <c>InlineQueryResultArticle.id</c>, at most 64 characters.</param>
 /// <param name="Title">Article title. Plain text — the Bot API does not parse it, so it is never HTML-encoded.</param>
 /// <param name="MessageTextHtml">Message body, HTML with <c>parse_mode = "HTML"</c>; every value already escaped.</param>
+/// <param name="PhotoUrl">
+/// Optional absolute HTTPS image. When set the prepared result is an <c>InlineQueryResultPhoto</c> (a card
+/// with the image above the caption) instead of an article; the text moves to <c>caption</c>.
+/// </param>
+/// <param name="ButtonText">Optional inline-keyboard button label; requires <paramref name="ButtonUrl"/>.</param>
+/// <param name="ButtonUrl">Optional inline-keyboard URL the button opens.</param>
 public sealed record PreparedInlineMessageCommand(
     long TargetUserId,
     string ArticleId,
     string Title,
-    string MessageTextHtml);
+    string MessageTextHtml,
+    string? PhotoUrl = null,
+    string? ButtonText = null,
+    string? ButtonUrl = null)
+{
+    /// <summary>True when the card variant should be produced.</summary>
+    public bool HasPhoto => !string.IsNullOrWhiteSpace(PhotoUrl) &&
+                            !string.IsNullOrWhiteSpace(ButtonText) &&
+                            !string.IsNullOrWhiteSpace(ButtonUrl);
+}
 
 /// <summary>Successful <c>savePreparedInlineMessage</c> result.</summary>
 /// <param name="PreparedMessageId">Telegram's <c>result.id</c>; short-lived and single-use.</param>

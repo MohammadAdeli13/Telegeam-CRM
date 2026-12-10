@@ -245,6 +245,34 @@ public sealed record StockAdjustRequest(int Delta, string? Reason);
 /// <summary>Result of a stock adjustment.</summary>
 public sealed record StockAdjustResult(Guid ProductId, int Stock, int Delta);
 
+/// <summary>One row of <c>GET /merchant/products/{id}/stock-history</c> (v0.3.0-b7 §1.4).</summary>
+/// <param name="Id">Row id.</param>
+/// <param name="CreatedAtUtc">Event time, the ordering key.</param>
+/// <param name="Delta">Signed change; <c>StockAfter - StockBefore</c>.</param>
+/// <param name="StockBefore">Stock right before the change.</param>
+/// <param name="StockAfter">Stock right after the change.</param>
+/// <param name="Source"><c>ManualAdjustment</c>|<c>OrderPlaced</c>|<c>OrderCancelled</c>|<c>OrderExpired</c>.</param>
+/// <param name="Reason">Merchant-entered reason, when one was given.</param>
+/// <param name="OrderId">Order that caused the change, when any.</param>
+/// <param name="OrderNumber">Present for order-driven movements, in the shop's own numbering.</param>
+public sealed record StockMovementDto(
+    Guid Id,
+    DateTimeOffset CreatedAtUtc,
+    int Delta,
+    int StockBefore,
+    int StockAfter,
+    string Source,
+    string? Reason,
+    Guid? OrderId,
+    int? OrderNumber);
+
+/// <summary>Paged stock ledger of one product.</summary>
+public sealed record StockHistoryDto(
+    IReadOnlyList<StockMovementDto> Items,
+    int Total,
+    int Page,
+    int PageSize);
+
 // ---------------------------------------------------------------------------
 // Bulk discount — W4, ADR-0008 §4
 // ---------------------------------------------------------------------------

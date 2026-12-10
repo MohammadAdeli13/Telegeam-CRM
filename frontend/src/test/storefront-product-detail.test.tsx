@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { MemoryRouter, Outlet, Route, Routes } from 'react-router';
 import { AppProviders } from '@/app/providers';
-import { buildProductMiniAppLink } from '@/app/tma-entry';
+import { buildProductMiniAppLink, setMiniAppBaseLink } from '@/app/tma-entry';
 import { StorefrontProductDetailPage } from '@/features/storefront/StorefrontProductDetailPage';
 import { StorefrontCartProvider } from '@/features/storefront/StorefrontCartProvider';
 import { apiClient } from '@/shared/api/client';
@@ -144,6 +144,7 @@ function useImages(count: number) {
 describe('StorefrontProductDetailPage (v0.2.5 Wave 2B)', () => {
   beforeEach(() => {
     setAppLanguage('fa', { explicit: false });
+    setMiniAppBaseLink('https://t.me/example_bot/shop');
     getMock.mockReset();
     getMock.mockImplementation(
       async () =>
@@ -156,6 +157,7 @@ describe('StorefrontProductDetailPage (v0.2.5 Wave 2B)', () => {
 
   afterEach(() => {
     delete window.Telegram;
+    setMiniAppBaseLink(null);
     vi.restoreAllMocks();
   });
 
@@ -197,12 +199,69 @@ describe('StorefrontProductDetailPage (v0.2.5 Wave 2B)', () => {
     expect(within(bar).getByText(formatMoney(product.price, shop.currency, 'fa'))).toBeInTheDocument();
   });
 
-  it('renders every selected choice value rather than the legacy single value (FR-17)', async () => {
+  it('renders every selected choice value in the header-less specification table (FR-17, b7 §2.6)', async () => {
     getMock.mockImplementation(async (path) => ({ data: path === '/api/v1/storefront/{shopSlug}/products/{id}' ? { ...product, specifications: [{ key: 'Color', value: 'legacy', values: ['Red', 'Blue'] }] } : path === '/api/v1/storefront/{shopSlug}' ? shop : null, response: new Response() }) as never);
     renderProductDetail();
     const specifications = await screen.findByTestId('pdp-spec-sheet');
-    expect(within(specifications).getByText('Color').nextElementSibling).toHaveTextContent('Red، Blue');
+    expect(within(specifications).getByText('جدول مشخصات')).toBeInTheDocument();
+
+    // A real table with no header row and no «کلید/مقدار/Key/Value» wording.
+    const table = within(specifications).getByRole('table');
+    expect(table.querySelector('thead')).toBeNull();
+    expect(within(specifications).queryByText(/کلید|مقدار|Key|Value/)).toBeNull();
+
+    const key = within(specifications).getByRole('rowheader', { name: 'Color' });
+    expect(key).toHaveClass('w-[38%]');
+    expect(key).toHaveClass('bg-muted/50');
+    const row = key.closest('tr') as HTMLElement;
+    expect(row).toHaveClass('align-top');
+    const value = within(row).getByRole('cell');
+    expect(value).toHaveTextContent('Red، Blue');
     expect(within(specifications).queryByText('legacy')).toBeNull();
+  });
+
+  it('renders boolean specification values as Check/X icons with readable labels (b7 §2.6)', async () => {
+    getMock.mockImplementation(
+      async () =>
+        ({
+          data: {
+            ...product,
+            specifications: [
+              { key: 'ارسال رایگان', value: 'بله' },
+              { key: 'ارسال سریع', value: 'no' },
+              { key: 'جنس', value: 'نخ' },
+            ],
+          },
+          response: new Response(),
+        }) as never,
+    );
+    renderProductDetail();
+
+    const specifications = await screen.findByTestId('pdp-spec-sheet');
+    const cellOf = (label: string) =>
+      within(
+        within(specifications).getByRole('rowheader', { name: label }).closest('tr') as HTMLElement,
+      ).getByRole('cell');
+
+    // No raw ✅/❌ mark survives in the markup.
+    expect(specifications.textContent).not.toMatch(/[✅❌]/);
+    expect(within(specifications).queryByText('بله')).toBeNull();
+    expect(within(specifications).queryByText('no')).toBeNull();
+
+    const yesCell = cellOf('ارسال رایگان');
+    expect(within(yesCell).getByText('دارد')).toHaveClass('sr-only');
+    expect(yesCell.querySelector('svg')).toHaveClass('text-success-foreground');
+
+    const noCell = cellOf('ارسال سریع');
+    expect(within(noCell).getByText('ندارد')).toHaveClass('sr-only');
+    expect(noCell.querySelector('svg')).toHaveClass('text-muted-foreground');
+
+    // Anything that is not boolean-ish stays plain, wrapping text.
+    const plainCell = cellOf('جنس');
+    expect(plainCell).toHaveTextContent('نخ');
+    expect(plainCell.querySelector('svg')).toBeNull();
+    expect(plainCell).toHaveClass('whitespace-normal');
+    expect(plainCell).toHaveClass('break-words');
   });
 
   it('renders the struck previous price and the discount pill in the buy box', async () => {
@@ -442,11 +501,26 @@ describe('StorefrontProductDetailPage (v0.2.5 Wave 2B)', () => {
     const share = await screen.findByRole('link', { name: 'اشتراک‌گذاری' });
     expect(share).toHaveAttribute(
       'href',
-      buildProductMiniAppLink('demo-shop', product.shortId),
+      buildProductMiniAppLink('demo-shop', product.shortId) ?? '',
     );
     expect(share.getAttribute('href')).toBe(
-      `https://t.me/Tlgrm_CRM_bot/SHOP?startapp=shop_demo-shop__p_${product.shortId}`,
+      `https://t.me/example_bot/shop?startapp=shop_demo-shop__p_${product.shortId}`,
     );
+  });
+
+  it('shares the API miniAppProductUrl when the DTO carries it (b7 §2.1)', async () => {
+    const deepLink = 'https://t.me/jarasapp_bot/shop?startapp=shop_demo-shop__p_short1';
+    getMock.mockImplementation(
+      async () =>
+        ({
+          data: { ...product, miniAppProductUrl: deepLink },
+          response: new Response(),
+        }) as never,
+    );
+    renderProductDetail();
+
+    const share = await screen.findByRole('link', { name: 'اشتراک‌گذاری' });
+    expect(share).toHaveAttribute('href', deepLink);
   });
 
   it('adds to the cart from the sticky bar and then links to it', async () => {

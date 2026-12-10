@@ -62,7 +62,28 @@ public static class ProductEndpoints
             .ProducesProblem(StatusCodes.Status404NotFound)
             .ProducesProblem(StatusCodes.Status409Conflict);
 
+        group.MapGet("/{id:guid}/stock-history", GetStockHistoryAsync)
+            .WithName("Merchant_Products_StockHistory")
+            .WithSummary("Paged stock ledger of one product; filter=all|manual|orders.")
+            .Produces<StockHistoryDto>(StatusCodes.Status200OK)
+            .ProducesProblem(StatusCodes.Status400BadRequest)
+            .ProducesProblem(StatusCodes.Status404NotFound);
+
         return app;
+    }
+
+    private static async Task<Ok<StockHistoryDto>> GetStockHistoryAsync(
+        Guid id,
+        ProductService service,
+        CancellationToken cancellationToken,
+        int? page = null,
+        int? pageSize = null,
+        string? filter = null)
+    {
+        var history = await service
+            .GetStockHistoryAsync(id, page, pageSize, filter, cancellationToken)
+            .ConfigureAwait(false);
+        return TypedResults.Ok(history);
     }
 
     private static async Task<Ok<PagedResult<ProductDto>>> ListAsync(

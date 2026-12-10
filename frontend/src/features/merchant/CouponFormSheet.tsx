@@ -338,7 +338,7 @@ export function CouponFormSheet({
               <Input
                 id="coupon-starts-at"
                 type="date"
-                className="tabular-nums pe-9"
+                className="appearance-none tabular-nums pe-9 [&::-webkit-calendar-picker-indicator]:absolute [&::-webkit-calendar-picker-indicator]:inset-0 [&::-webkit-calendar-picker-indicator]:h-full [&::-webkit-calendar-picker-indicator]:w-full [&::-webkit-calendar-picker-indicator]:cursor-pointer [&::-webkit-calendar-picker-indicator]:opacity-0"
                 value={form.startsAt}
                 onChange={(event) => patch({ startsAt: event.target.value })}
                 aria-describedby="coupon-dates-hint"
@@ -356,7 +356,7 @@ export function CouponFormSheet({
               <Input
                 id="coupon-expires-at"
                 type="date"
-                className="tabular-nums pe-9"
+                className="appearance-none tabular-nums pe-9 [&::-webkit-calendar-picker-indicator]:absolute [&::-webkit-calendar-picker-indicator]:inset-0 [&::-webkit-calendar-picker-indicator]:h-full [&::-webkit-calendar-picker-indicator]:w-full [&::-webkit-calendar-picker-indicator]:cursor-pointer [&::-webkit-calendar-picker-indicator]:opacity-0"
                 value={form.expiresAt}
                 onChange={(event) => patch({ expiresAt: event.target.value })}
                 aria-invalid={
