@@ -1,5 +1,5 @@
 import { zodResolver } from '@hookform/resolvers/zod';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   Boxes,
   Check,
@@ -10,6 +10,7 @@ import {
   ImagePlus,
   MoreHorizontal,
   Package,
+  QrCode,
   Pencil,
   Plus,
   Search,
@@ -353,10 +354,12 @@ function Panel({
 }
 
 /**
- * §1.5 — the categories tab as a tree. A child list is indented by the already-emitted
- * `ps-3` utility, so the nesting costs no new CSS; the API stays flat and
- * `buildCategoryTree` promotes an orphan (its parent is not in the loaded page) to a root
- * instead of hiding it. Every existing row keeps its badge, edit and delete affordances.
+ * §1.5/§2.3 — the categories tab as a tree. A child card keeps its full width (no
+ * ragged indent): the hierarchy is shown inside the card with a start-side connector
+ * (`border-s-2`) plus a «زیردسته» badge, both logical, so nesting reads the same in
+ * RTL and LTR. The API stays flat and `buildCategoryTree` promotes an orphan (its
+ * parent is not in the loaded page) to a root instead of hiding it. Every existing
+ * row keeps its badge, edit and delete affordances.
  */
 function CategoryTreeList({
   nodes,
@@ -364,29 +367,33 @@ function CategoryTreeList({
   indent,
   onEdit,
   onDelete,
+  onOpen,
 }: {
   nodes: CategoryTreeNode<CategoryDto>[];
   busy: boolean;
   indent?: boolean;
   onEdit: (category: CategoryDto) => void;
   onDelete: (category: CategoryDto) => void;
+  onOpen: (category: CategoryDto) => void;
 }) {
   const { t } = useTranslation();
   return (
-    <ul className={cn('space-y-2.5', indent && 'ps-3')}>
+    <ul className="space-y-2.5">
       {nodes.map((node) => {
         const category = node.category;
         return (
           <li key={category.id} className="space-y-2.5">
-            <div className="flex items-center justify-between gap-2 rounded-control border border-border bg-card p-3">
-              <div className="min-w-0">
-                <h2 className="truncate text-card-title text-foreground">{category.name}</h2>
-                {category.nameEn ? (
-                  <p dir="ltr" className="truncate text-caption text-muted-foreground">
-                    {category.nameEn}
-                  </p>
-                ) : null}
-              </div>
+            <div
+              className={cn(
+                'flex items-center justify-between gap-2 rounded-control border border-border bg-card p-3',
+                indent && 'border-s-2 border-s-border',
+              )}
+            >
+              <button type="button" className="min-h-11 min-w-0 flex-1 text-start" aria-haspopup="dialog" aria-label={t('merchant.catalog.viewCategoryProducts', { name: category.name })} onClick={() => onOpen(category)}>
+                <span className="block truncate text-card-title text-foreground">{category.name}</span>
+                {indent ? <Badge variant="secondary">{t('merchant.catalog.subcategory')}</Badge> : null}
+                {category.nameEn ? <span dir="ltr" className="block truncate text-caption text-muted-foreground">{category.nameEn}</span> : null}
+              </button>
               <div className="flex shrink-0 items-center gap-1">
                 <Badge variant={category.isActive ? 'default' : 'secondary'}>
                   {category.isActive ? t('common.active') : t('common.inactive')}
@@ -420,12 +427,103 @@ function CategoryTreeList({
                 indent
                 onEdit={onEdit}
                 onDelete={onDelete}
+                onOpen={onOpen}
               />
             ) : null}
           </li>
         );
       })}
     </ul>
+  );
+}
+
+/**
+ * §2.3 — the ONE product action surface. The catalogue row and the category-products
+ * sheet both render this block, so a product behaves identically wherever it is listed:
+ * edit (the product form sheet), stock, images, «حذف تخفیف» (only when one is set) and
+ * the «⋯» sheet (copy link / QR / prepared post / delete). Extracted, not duplicated —
+ * the list is the single source of the markup and both surfaces share it.
+ */
+function ProductActions({
+  product,
+  clearingDiscountId,
+  onEdit,
+  onStock,
+  onImages,
+  onClearDiscount,
+  onMore,
+}: {
+  product: ProductDto;
+  clearingDiscountId: string | null;
+  onEdit: (product: ProductDto) => void;
+  onStock: (product: ProductDto) => void;
+  onImages: (product: ProductDto) => void;
+  onClearDiscount: (product: ProductDto) => void;
+  onMore: (product: ProductDto) => void;
+}) {
+  const { t } = useTranslation();
+  return (
+    <div className="mt-2 flex items-center gap-1">
+      <Button
+        type="button"
+        variant="outline"
+        size="sm"
+        className="min-w-0 flex-1 px-2"
+        aria-label={t('merchant.catalog.editProduct')}
+        onClick={() => onEdit(product)}
+      >
+        <Pencil className="size-4 shrink-0" aria-hidden="true" />
+        <span className="truncate">{t('merchant.catalog.editAction')}</span>
+      </Button>
+      <Button
+        type="button"
+        variant="outline"
+        size="sm"
+        className="min-w-0 flex-1 px-2"
+        onClick={() => onStock(product)}
+      >
+        <Boxes className="size-4 shrink-0" aria-hidden="true" />
+        <span className="truncate">{t('merchant.catalog.stockAction')}</span>
+      </Button>
+      <Button
+        type="button"
+        variant="outline"
+        size="sm"
+        className="min-w-0 flex-1 px-2"
+        aria-label={t('merchant.catalog.manageImagesShort')}
+        onClick={() => onImages(product)}
+      >
+        <ImagePlus className="size-4 shrink-0" aria-hidden="true" />
+        {/* F4/review B3 — the full label is the accessible name; the visible slot stays
+            short so it never truncates at 375 px. */}
+        <span className="truncate">{t('merchant.catalog.manageImagesShort')}</span>
+      </Button>
+      {product.discountBasePrice != null ? (
+        <Button
+          type="button"
+          variant="outline"
+          size="icon"
+          className="shrink-0"
+          aria-label={t('merchant.discounts.clear')}
+          aria-busy={clearingDiscountId === product.id}
+          disabled={clearingDiscountId === product.id}
+          onClick={() => onClearDiscount(product)}
+        >
+          <X className="size-4" aria-hidden="true" />
+        </Button>
+      ) : null}
+      <Button
+        type="button"
+        variant="outline"
+        size="icon"
+        className="shrink-0"
+        aria-label={`${t('merchant.catalog.moreActions')}: ${product.name}`}
+        aria-haspopup="dialog"
+        onClick={() => onMore(product)}
+      >
+        <MoreHorizontal className="size-4" aria-hidden="true" />
+      </Button>
+    </div>
   );
 }
 
@@ -451,9 +549,28 @@ export function MerchantProductsPage() {
   const [filterDraft, setFilterDraft] = useState<ProductFilterDraft | null>(null);
 
   const [productSheet, setProductSheet] = useState<{ editing: ProductDto | null } | null>(null);
-  const [categorySheet, setCategorySheet] = useState<{ editing: CategoryDto | null } | null>(
-    null,
-  );
+  const [categorySheet, setCategorySheet] = useState<{ editing: CategoryDto | null } | null>(null);
+  const [categoryProducts, setCategoryProducts] = useState<CategoryDto | null>(null);
+  // The shop can hold more than one page per category (the API caps pageSize at 100), so the
+  // sheet pages instead of silently truncating: `hasNextPage` walks `total` from the response.
+  const categoryProductsQuery = useInfiniteQuery({
+    queryKey: ['merchant', tenantKey, 'products', 'category-sheet', categoryProducts?.id ?? 'none'],
+    enabled: categoryProducts !== null,
+    initialPageParam: 1,
+    queryFn: async ({ pageParam }) => {
+      const { data, error } = await apiClient.GET('/api/v1/merchant/products', {
+        params: { query: { page: pageParam, pageSize: 100, categoryId: categoryProducts?.id } },
+      });
+      if (error || !data) throw new Error('Failed to load products');
+      return data;
+    },
+    getNextPageParam: (lastPage) => {
+      const page = Number(lastPage.page ?? 1);
+      const pageSize = Number(lastPage.pageSize ?? 100);
+      return page * pageSize < Number(lastPage.total ?? 0) ? page + 1 : undefined;
+    },
+  });
+  const categorySheetProducts = categoryProductsQuery.data?.pages.flatMap((page) => page.items) ?? [];
   const [stockProduct, setStockProduct] = useState<ProductDto | null>(null);
   const [imagesProduct, setImagesProduct] = useState<ProductDto | null>(null);
   /** W6-7 — the row whose «⋯» sheet is open (manage images / copy link / delete). */
@@ -930,67 +1047,15 @@ export function MerchantProductsPage() {
                         </div>
                       </div>
 
-                      <div className="mt-2 flex items-center gap-1">
-                        <Button
-                          type="button"
-                          variant="outline"
-                          size="sm"
-                          className="min-w-0 flex-1 px-2"
-                          aria-label={t('merchant.catalog.editProduct')}
-                          onClick={() => openProductSheet(product)}
-                        >
-                          <Pencil className="size-4 shrink-0" aria-hidden="true" />
-                          <span className="truncate">{t('merchant.catalog.editAction')}</span>
-                        </Button>
-                        <Button
-                          type="button"
-                          variant="outline"
-                          size="sm"
-                          className="min-w-0 flex-1 px-2"
-                          onClick={() => setStockProduct(product)}
-                        >
-                          <Boxes className="size-4 shrink-0" aria-hidden="true" />
-                          <span className="truncate">{t('merchant.catalog.stockAction')}</span>
-                        </Button>
-                        <Button
-                          type="button"
-                          variant="outline"
-                          size="sm"
-                          className="min-w-0 flex-1 px-2"
-                          aria-label={t('merchant.catalog.manageImagesAction')}
-                          onClick={() => setImagesProduct(product)}
-                        >
-                          <ImagePlus className="size-4 shrink-0" aria-hidden="true" />
-                          {/* F4/review B3 — the full label is the accessible name; the
-                              visible slot stays short so it never truncates at 375 px. */}
-                          <span className="truncate">{t('merchant.catalog.manageImagesShort')}</span>
-                        </Button>
-                        {product.discountBasePrice != null ? (
-                          <Button
-                            type="button"
-                            variant="outline"
-                            size="icon"
-                            className="shrink-0"
-                            aria-label={t('merchant.discounts.clear')}
-                            aria-busy={clearingDiscountId === product.id}
-                            disabled={clearingDiscountId === product.id}
-                            onClick={() => void clearRowDiscount(product)}
-                          >
-                            <X className="size-4" aria-hidden="true" />
-                          </Button>
-                        ) : null}
-                        <Button
-                          type="button"
-                          variant="outline"
-                          size="icon"
-                          className="shrink-0"
-                          aria-label={`${t('merchant.catalog.moreActions')}: ${product.name}`}
-                          aria-haspopup="dialog"
-                          onClick={() => setMenuProduct(product)}
-                        >
-                          <MoreHorizontal className="size-4" aria-hidden="true" />
-                        </Button>
-                      </div>
+                      <ProductActions
+                        product={product}
+                        clearingDiscountId={clearingDiscountId}
+                        onEdit={openProductSheet}
+                        onStock={setStockProduct}
+                        onImages={setImagesProduct}
+                        onClearDiscount={(target) => void clearRowDiscount(target)}
+                        onMore={setMenuProduct}
+                      />
                     </li>
                   );
                 })}
@@ -1104,6 +1169,7 @@ export function MerchantProductsPage() {
                 onDelete={(category) =>
                   setPendingDelete({ kind: 'category', id: category.id, name: category.name })
                 }
+                onOpen={setCategoryProducts}
               />
               {/* §1.5 — a merchant with more than one page of categories is told the tree
                   is partial; the list itself stays usable (non-blocking note). */}
@@ -1147,6 +1213,66 @@ export function MerchantProductsPage() {
         />
       ) : null}
 
+      {/* §2.3 — the category card body opens this sheet. It lists the category's own
+          products through the same `merchant products` request (`categoryId`) and reuses
+          the shared `ProductActions` block, so edit / stock / images / clear-discount /
+          «⋯» behave exactly as they do in the catalogue list. The sheet body keeps
+          loading / error / empty states; the query key is distinct from the list's, and
+          the page's product mutations invalidate the `products` prefix, which refreshes
+          this query too (it lives under the same prefix). */}
+      <BottomSheet
+        open={categoryProducts !== null}
+        onClose={() => setCategoryProducts(null)}
+        title={categoryProducts?.name ?? ''}
+      >
+        {categoryProductsQuery.isLoading ? (
+          <LoadingState rows={2} />
+        ) : categoryProductsQuery.isError ? (
+          <ErrorState onRetry={() => void categoryProductsQuery.refetch()} />
+        ) : categorySheetProducts.length === 0 ? (
+          <EmptyState
+            icon={<FolderOpen className="size-6" aria-hidden="true" />}
+            description={t('merchant.catalog.emptyProducts')}
+          />
+        ) : (
+          <ul className="space-y-2.5 pb-2">
+            {categorySheetProducts.map((product) => (
+              <li
+                key={product.id}
+                className="rounded-control border border-border bg-card p-3"
+              >
+                <h3 className="truncate text-card-title font-semibold text-foreground">
+                  {product.name}
+                </h3>
+                <bdi className="tabular-nums text-caption text-muted-foreground">
+                  {formatMoney(product.price, currency, lang)}
+                </bdi>
+                <ProductActions
+                  product={product}
+                  clearingDiscountId={clearingDiscountId}
+                  onEdit={openProductSheet}
+                  onStock={setStockProduct}
+                  onImages={setImagesProduct}
+                  onClearDiscount={(target) => void clearRowDiscount(target)}
+                  onMore={setMenuProduct}
+                />
+              </li>
+            ))}
+          </ul>
+        )}
+        {categoryProductsQuery.hasNextPage ? (
+          <Button
+            type="button"
+            variant="outline"
+            className="mt-2 w-full"
+            data-testid="category-products-load-more"
+            disabled={categoryProductsQuery.isFetchingNextPage}
+            onClick={() => void categoryProductsQuery.fetchNextPage()}
+          >
+            {t('merchant.catalog.loadMore')}
+          </Button>
+        ) : null}
+      </BottomSheet>
       {categorySheet ? (
         <CategoryPanel
           tenantKey={tenantKey}
@@ -1197,22 +1323,6 @@ export function MerchantProductsPage() {
             type="button"
             variant="outline"
             className="w-full justify-start"
-            onClick={() => {
-              if (!menuProduct) {
-                return;
-              }
-              setImagesProduct(menuProduct);
-              setMenuProduct(null);
-            }}
-          >
-            <ImagePlus className="size-4 shrink-0" aria-hidden="true" />
-            <span className="truncate">{t('merchant.catalog.manageImagesAction')}</span>
-          </Button>
-
-          <Button
-            type="button"
-            variant="outline"
-            className="w-full justify-start"
             disabled={!menuProduct?.miniAppProductUrl}
             onClick={() => {
               if (menuProduct) {
@@ -1243,7 +1353,7 @@ export function MerchantProductsPage() {
               setMenuProduct(null);
             }}
           >
-            <Package className="size-4 shrink-0" aria-hidden="true" />
+            <QrCode className="size-4 shrink-0" strokeWidth={1.75} aria-hidden="true" />
             <span>{t('merchant.catalog.productQr')}</span>
           </Button>
 
@@ -2191,7 +2301,7 @@ const stockSchema = z.object({
     .refine((v) => {
       const normalized = toLatinDigits(v);
       const parsed = Number.parseInt(normalized, 10);
-      return /^-?\d+$/.test(normalized) && !Number.isNaN(parsed) && parsed !== 0;
+      return /^\d+$/.test(normalized) && Number.isSafeInteger(parsed) && parsed > 0;
     }),
   reason: z.string().trim().max(500),
 });
@@ -2210,6 +2320,7 @@ function StockPanel({
   const { t, i18n } = useTranslation();
   const queryClient = useQueryClient();
   const lang = normalizeLanguage(i18n.language);
+  const [stockMode, setStockMode] = useState<'increase' | 'decrease'>('increase');
   const [serverError, setServerError] = useState<string | null>(null);
 
   const {
@@ -2227,7 +2338,7 @@ function StockPanel({
       const { error } = await apiClient.POST('/api/v1/merchant/products/{id}/stock-adjust', {
         params: { path: { id: product.id } },
         body: {
-          delta: Number.parseInt(toLatinDigits(values.delta), 10),
+          delta: Number.parseInt(toLatinDigits(values.delta), 10) * (stockMode === 'increase' ? 1 : -1),
           reason: values.reason || null,
         },
       });
@@ -2264,6 +2375,10 @@ function StockPanel({
       onClose={onClose}
       onSubmit={(event) => void handleSubmit((values) => mutation.mutate(values))(event)}
     >
+      <div className="flex flex-wrap gap-2" role="group" aria-label={t('merchant.catalog.stockDirection')}>
+        <Button type="button" variant={stockMode === 'increase' ? 'default' : 'outline'} aria-pressed={stockMode === 'increase'} onClick={() => setStockMode('increase')}>{t('merchant.catalog.increaseStock')}</Button>
+        <Button type="button" variant={stockMode === 'decrease' ? 'default' : 'outline'} aria-pressed={stockMode === 'decrease'} onClick={() => setStockMode('decrease')}>{t('merchant.catalog.decreaseStock')}</Button>
+      </div>
       <div className="flex flex-wrap gap-2">
         {[-5, -1, 1, 5, 10].map((preset) => (
           <Button
@@ -2275,7 +2390,8 @@ function StockPanel({
             className="min-w-11 tabular-nums"
             onClick={() => {
               triggerHaptic('selection');
-              setValue('delta', String(preset), { shouldValidate: true });
+              setStockMode(preset < 0 ? 'decrease' : 'increase');
+              setValue('delta', String(Math.abs(preset)), { shouldValidate: true });
             }}
           >
             {preset > 0 ? `+${preset}` : preset}

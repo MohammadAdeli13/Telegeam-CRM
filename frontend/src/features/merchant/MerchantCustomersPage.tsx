@@ -48,6 +48,7 @@ import { normalizeLanguage } from '@/shared/lib/i18n';
 import { copyTextToClipboard, openTelegramLink, triggerHaptic } from '@/shared/lib/telegram';
 import { Badge } from '@/shared/ui/badge';
 import { BottomSheet } from '@/shared/ui/bottom-sheet';
+import { ConfirmDialog } from '@/shared/ui/confirm-dialog';
 import { Button } from '@/shared/ui/button';
 import { Card } from '@/shared/ui/card';
 import { FilterChips } from '@/shared/ui/filter-chips';
@@ -904,6 +905,7 @@ function TagManagerPanel({ tenantKey, tags }: { tenantKey: string; tags: TagDto[
   const queryClient = useQueryClient();
   const [name, setName] = useState('');
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [deleteTagId, setDeleteTagId] = useState<string | null>(null);
 
   const createMutation = useMutation({
     mutationFn: async () => {
@@ -962,15 +964,16 @@ function TagManagerPanel({ tenantKey, tags }: { tenantKey: string; tags: TagDto[
     >
       <h2 className="text-body font-semibold text-foreground">{t('merchant.customers.tagsTitle')}</h2>
 
-      <form onSubmit={handleSubmit} className="flex gap-2">
+      <form onSubmit={handleSubmit} className="flex items-center gap-2">
         <Input
+          className="min-w-0"
           value={name}
           onChange={(e) => setName(e.target.value)}
           placeholder={t('merchant.customers.newTagPlaceholder')}
           aria-label={t('merchant.customers.newTagPlaceholder')}
           maxLength={60}
         />
-        <Button type="submit" disabled={createMutation.isPending || !name.trim()}>
+        <Button type="submit" className="min-h-11 shrink-0" disabled={createMutation.isPending || !name.trim()}>
           {t('merchant.customers.addTag')}
         </Button>
       </form>
@@ -994,7 +997,7 @@ function TagManagerPanel({ tenantKey, tags }: { tenantKey: string; tags: TagDto[
                 size="icon"
                 aria-label={t('merchant.customers.removeTagLabel', { name: tag.name })}
                 disabled={deleteMutation.isPending}
-                onClick={() => deleteMutation.mutate(tag.id)}
+                onClick={() => setDeleteTagId(tag.id)}
                 className="text-destructive hover:bg-destructive/10"
               >
                 <Trash2 className="size-4" aria-hidden="true" />
@@ -1003,6 +1006,16 @@ function TagManagerPanel({ tenantKey, tags }: { tenantKey: string; tags: TagDto[
           ))}
         </ul>
       )}
+      <ConfirmDialog
+        open={deleteTagId !== null}
+        title={t('merchant.customers.removeTagLabel', { name: tags.find((tag) => tag.id === deleteTagId)?.name ?? '' })}
+        description={t('merchant.customers.deleteTagConfirmation')}
+        busy={deleteMutation.isPending}
+        onCancel={() => setDeleteTagId(null)}
+        onConfirm={() => {
+          if (deleteTagId) deleteMutation.mutate(deleteTagId, { onSettled: () => setDeleteTagId(null) });
+        }}
+      />
     </div>
   );
 }
@@ -1029,6 +1042,7 @@ function CustomerDetailRegion({
   const lang = normalizeLanguage(i18n.language);
   const shopCurrency = session?.activeTenant?.currency ?? 'IRT';
   const [copiedTelegramId, setCopiedTelegramId] = useState(false);
+  const [detachTagId, setDetachTagId] = useState<string | null>(null);
 
   const customerQuery = useQuery({
     queryKey: ['merchant', tenantKey, 'customer-detail', customerId],
@@ -1320,7 +1334,7 @@ function CustomerDetailRegion({
             selected={[...attachedIds]}
             onToggle={(tagId) => {
               if (attachedIds.has(tagId)) {
-                detachMutation.mutate(tagId);
+                setDetachTagId(tagId);
               } else {
                 attachMutation.mutate(tagId);
               }
@@ -1379,6 +1393,18 @@ function CustomerDetailRegion({
           </ul>
         )}
       </div>
+      <ConfirmDialog
+        open={detachTagId !== null}
+        title={t('merchant.customers.removeTagLabel', {
+          name: tagsById.get(detachTagId ?? '')?.name ?? '',
+        })}
+        description={t('merchant.customers.detachTagConfirmation')}
+        busy={detachMutation.isPending}
+        onCancel={() => setDetachTagId(null)}
+        onConfirm={() => {
+          if (detachTagId) detachMutation.mutate(detachTagId, { onSettled: () => setDetachTagId(null) });
+        }}
+      />
     </div>
   );
 }

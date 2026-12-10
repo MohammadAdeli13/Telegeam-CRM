@@ -288,12 +288,12 @@ function StorefrontShell({ shopSlug }: { shopSlug: string }) {
                     )
                   }
                 >
-                  <span className="relative">
+                  <span className="relative inline-flex h-6 items-center">
                     <Icon className="size-5" strokeWidth={1.75} aria-hidden="true" />
                     {badge > 0 ? (
                       <span
                         aria-hidden="true"
-                        className="absolute -end-2.5 -top-1.5 flex min-w-5 items-center justify-center rounded-full bg-primary px-1 text-[10px] font-bold leading-none tabular-nums text-primary-foreground"
+                        className="absolute -end-2.5 top-0 flex min-w-5 items-center justify-center rounded-full bg-primary px-1 text-[10px] font-bold leading-none tabular-nums text-primary-foreground"
                       >
                         {formatBadge(badge)}
                       </span>

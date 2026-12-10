@@ -106,3 +106,45 @@ describe('BottomSheet', () => {
     expect(screen.queryByText('بدنه شیت')).not.toBeInTheDocument();
   });
 });
+
+describe('BottomSheet — scrim (P1-3) and scroll safety (P0-3)', () => {
+  it('uses the same 55% black scrim as ModalDialog', () => {
+    renderSheet();
+
+    const backdrop = screen.getByRole('dialog').parentElement as HTMLElement;
+    expect(backdrop.className).toContain('bg-black/55');
+    expect(backdrop.className).not.toContain('bg-foreground/40');
+  });
+
+  it('keeps the footer a bordered sibling of the scroll region with bottom room (P0-3)', () => {
+    renderSheet({ footer: <button type="button">ذخیره</button> });
+
+    const dialog = screen.getByRole('dialog');
+    const footer = screen.getByRole('button', { name: 'ذخیره' }).parentElement as HTMLElement;
+    // The submit bar is a SIBLING of the scroller — never inside it — so the
+    // last field can scroll fully into view without ever sliding behind it.
+    expect(footer.previousElementSibling).not.toBeNull();
+    const scroller = footer.previousElementSibling as HTMLElement;
+    expect(scroller.contains(footer)).toBe(false);
+    expect(dialog.contains(scroller)).toBe(true);
+
+    // The scroll region carries safe bottom padding above the footer boundary.
+    expect(scroller.className).toContain('overflow-y-auto');
+    expect(scroller.className).toContain('overscroll-contain');
+    expect(scroller.className).toMatch(/pb-\d/);
+    // The footer keeps a visible boundary and the safe-area inset.
+    expect(footer.className).toContain('border-t');
+    expect(footer.className).toContain('safe-area-inset-bottom');
+
+    // dvh sizing is preserved.
+    expect(dialog.className).toContain('max-h-[70dvh]');
+  });
+
+  it('keeps the tall variant on 85dvh with the same footer structure', () => {
+    renderSheet({ size: 'tall', footer: <button type="button">ذخیره</button> });
+
+    expect(screen.getByRole('dialog').className).toContain('max-h-[85dvh]');
+    const footer = screen.getByRole('button', { name: 'ذخیره' }).parentElement as HTMLElement;
+    expect(footer.previousElementSibling).toHaveClass('overflow-y-auto');
+  });
+});

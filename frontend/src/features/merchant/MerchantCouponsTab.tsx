@@ -221,15 +221,36 @@ export function MerchantCouponsTab({
                     {couponValueSummary(coupon, currency, lang)}
                   </bdi>
                   <span aria-hidden="true">·</span>
+                  {/* §2.1 — a `dir="ltr"` isolate so the slash never re-orders, with the
+                      RUN ORDER chosen per locale: fa paints limit-then-used left→right, which an RTL
+                      reader reads as «۰ از ۲»; en paints used-then-limit («0 / 2»).
+                      Each side is its own <bdi> so Persian/Arabic digits stay isolated. */}
                   <span
                     dir="ltr"
+                    data-testid={`coupon-usage-${coupon.id}`}
                     className="inline-block whitespace-nowrap tabular-nums [unicode-bidi:isolate]"
                   >
-                    {formatNumber(coupon.usedCount, lang)}
-                    {' / '}
-                    {coupon.usageLimit === null || coupon.usageLimit === undefined
-                      ? '∞'
-                      : formatNumber(coupon.usageLimit, lang)}
+                    {lang === 'fa' ? (
+                      <>
+                        <bdi>
+                          {coupon.usageLimit === null || coupon.usageLimit === undefined
+                            ? '∞'
+                            : formatNumber(coupon.usageLimit, lang)}
+                        </bdi>
+                        {' / '}
+                        <bdi>{formatNumber(coupon.usedCount, lang)}</bdi>
+                      </>
+                    ) : (
+                      <>
+                        <bdi>{formatNumber(coupon.usedCount, lang)}</bdi>
+                        {' / '}
+                        <bdi>
+                          {coupon.usageLimit === null || coupon.usageLimit === undefined
+                            ? '∞'
+                            : formatNumber(coupon.usageLimit, lang)}
+                        </bdi>
+                      </>
+                    )}
                   </span>
                   <span aria-hidden="true">·</span>
                   <span className="tabular-nums whitespace-nowrap">

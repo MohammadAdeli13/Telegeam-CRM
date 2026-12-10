@@ -6,6 +6,7 @@ import {
   readTelegramThemeInput,
   resolveTheme,
   subscribeThemeChanged,
+  type TelegramThemeInput,
 } from '@/lib/telegram-theme-engine';
 
 /**
@@ -112,6 +113,85 @@ const WHITE_BLUE = {
     destructive_text_color: '#E53935',
   },
 };
+
+/** P1-2 matrix — every real light palette family plus the two dark families. */
+const LIGHT_GREEN = {
+  colorScheme: 'light' as const,
+  themeParams: {
+    bg_color: '#E3F4E7',
+    secondary_bg_color: '#F2FAF4',
+    section_bg_color: '#F2FAF4',
+    text_color: '#173B22',
+    hint_color: '#5E7A66',
+    subtitle_text_color: '#5E7A66',
+    button_color: '#4FAE4E',
+    button_text_color: '#FFFFFF',
+    accent_text_color: '#4FAE4E',
+    link_color: '#4FAE4E',
+    destructive_text_color: '#D14B3F',
+  },
+};
+
+const WARM_CREAM = {
+  colorScheme: 'light' as const,
+  themeParams: {
+    bg_color: '#F7EFD9',
+    secondary_bg_color: '#FDF8EC',
+    section_bg_color: '#FDF8EC',
+    text_color: '#3E2F14',
+    hint_color: '#8A7752',
+    subtitle_text_color: '#8A7752',
+    button_color: '#D99A2B',
+    button_text_color: '#FFFFFF',
+    accent_text_color: '#D99A2B',
+    link_color: '#D99A2B',
+    destructive_text_color: '#C2482F',
+  },
+};
+
+const NEUTRAL_GREY = {
+  colorScheme: 'light' as const,
+  themeParams: {
+    bg_color: '#E9E9E9',
+    secondary_bg_color: '#F5F5F5',
+    section_bg_color: '#F5F5F5',
+    text_color: '#1F1F1F',
+    hint_color: '#6E6E6E',
+    subtitle_text_color: '#6E6E6E',
+    button_color: '#7A7A7A',
+    button_text_color: '#FFFFFF',
+    accent_text_color: '#7A7A7A',
+    link_color: '#7A7A7A',
+    destructive_text_color: '#C0392B',
+  },
+};
+
+const DARK_BLUE = {
+  colorScheme: 'dark' as const,
+  themeParams: {
+    bg_color: '#17212B',
+    secondary_bg_color: '#232E3C',
+    section_bg_color: '#232E3C',
+    text_color: '#FFFFFF',
+    hint_color: '#8B97A5',
+    subtitle_text_color: '#8B97A5',
+    button_color: '#5288C1',
+    button_text_color: '#FFFFFF',
+    accent_text_color: '#6AB3F3',
+    link_color: '#6AB3F3',
+    destructive_text_color: '#E53935',
+  },
+};
+
+/** >=5 distinct Telegram palettes: 4 light families + dark + AMOLED. */
+const PALETTES = [
+  ['white-blue', WHITE_BLUE],
+  ['light-green', LIGHT_GREEN],
+  ['warm-cream', WARM_CREAM],
+  ['neutral-grey', NEUTRAL_GREY],
+  ['dark-blue', DARK_BLUE],
+  ['green-amoled', GREEN_AMOLED],
+] as const;
 
 function expectFloors(theme: ReturnType<typeof resolveTheme>) {
   const { tokens } = theme;
@@ -401,9 +481,10 @@ describe('telegram-theme-engine — ramp ordering and opposite-side secondaries'
   it('keeps the popover past the card instead of between canvas and card (M1)', () => {
     const theme = resolveTheme(WHITE_BLUE);
     const y = (token: string) => luminance(theme.tokens[token] ?? '');
-    // white-blue: white canvas, light-grey section -> the ramp walks darker.
-    expect(y('card')).toBeLessThan(y('background'));
-    expect(y('popover')).toBeLessThan(y('card'));
+    // P1-2 — the ramp climbs on a white client too: the white canvas is capped
+    // under the card level (hue preserved) instead of the ramp walking darker.
+    expect(y('card')).toBeGreaterThan(y('background'));
+    expect(y('popover')).toBeGreaterThan(y('card'));
     expect(contrast(theme.tokens.popover ?? '', theme.tokens.card ?? '')).toBeGreaterThanOrEqual(1.05);
     expect(contrast(theme.tokens.popover ?? '', theme.tokens.background ?? '')).toBeGreaterThanOrEqual(1.1);
   });
@@ -423,6 +504,114 @@ describe('telegram-theme-engine — ramp ordering and opposite-side secondaries'
     expect(theme.source).toBe('telegram');
     expect(theme.tokens.card).not.toBe('#000000');
     expectFloors(theme);
+  });
+});
+
+/**
+ * P1-2 / P2-3 — the palette matrix. Every assertion below is derived from the
+ * resolved tokens (luminance + contrast maths), never fixed hex expectations,
+ * so the suite holds for ANY palette of the same family.
+ */
+describe('telegram-theme-engine — light/dark palette matrix (P1-2, P2-3)', () => {
+  function surfaceInvariants(name: string, input: TelegramThemeInput) {
+    const theme = resolveTheme(input);
+    const { tokens, mode, report } = theme;
+    const y = (token: string) => luminance(tokens[token] ?? '');
+
+    // 1. Strict ascending three-level ramp in BOTH modes. The canvas -> card
+    //    step always clears the 1.06 surface floor; the card -> popover step
+    //    keeps the full 1.06 floor in dark (no regression) and a strictly
+    //    greater level in light, where the menu is additionally separated by
+    //    its border and shadow (DESIGN_SPEC §2, audit popover floor 1).
+    expect(y('background'), `${name}: bg < card`).toBeLessThan(y('card'));
+    expect(y('card'), `${name}: card < popover`).toBeLessThan(y('popover'));
+    expect(
+      contrast(tokens.background ?? '', tokens.card ?? ''),
+      `${name}: background/card step`,
+    ).toBeGreaterThanOrEqual(1.06);
+    if (mode === 'dark') {
+      expect(
+        contrast(tokens.card ?? '', tokens.popover ?? ''),
+        `${name}: card/popover step`,
+      ).toBeGreaterThanOrEqual(1.06);
+    } else {
+      expect(
+        contrast(tokens.card ?? '', tokens.popover ?? ''),
+        `${name}: popover strictly above card`,
+      ).toBeGreaterThan(1);
+    }
+
+    // 2. WCAG AA body + muted text on BOTH the canvas and the card.
+    for (const ink of ['foreground', 'muted-foreground'] as const) {
+      for (const surface of ['background', 'card'] as const) {
+        expect(
+          contrast(tokens[ink] ?? '', tokens[surface] ?? ''),
+          `${name}: ${ink} on ${surface}`,
+        ).toBeGreaterThanOrEqual(4.5);
+      }
+    }
+
+    // 3. --border visibly separates card from canvas (light: 3:1 control floor).
+    if (mode === 'light') {
+      expect(
+        contrast(tokens.border ?? '', tokens.card ?? ''),
+        `${name}: border/card`,
+      ).toBeGreaterThanOrEqual(3);
+    }
+
+    // 4. D-2 split survives and the fill's label is always the white pair, so a
+    //    switch thumb on a filled track can never be a black dot (P2-3).
+    expect(tokens['primary-foreground'], `${name}: white fill label`).toBe('#ffffff');
+    expect(
+      contrast(tokens['primary-foreground'] ?? '', tokens.primary ?? ''),
+      `${name}: primary-foreground/primary`,
+    ).toBeGreaterThanOrEqual(4.5);
+    expect(
+      contrast(tokens['primary-text'] ?? '', tokens.background ?? ''),
+      `${name}: primary-text on background`,
+    ).toBeGreaterThanOrEqual(4.5);
+    expect(
+      contrast(tokens['primary-text'] ?? '', tokens.card ?? ''),
+      `${name}: primary-text on card`,
+    ).toBeGreaterThanOrEqual(4.5);
+
+    // 5. Semantic hue floor + audit-harness contract keys.
+    for (const role of ['success', 'info', 'warning', 'destructive'] as const) {
+      expect(report.hueDistance[role], `${name}: ${role} hue distance`).toBeGreaterThanOrEqual(40);
+    }
+    expect(report.accentHue, `${name}: accentHue reported`).not.toBeNull();
+    for (const key of [
+      'foreground/background',
+      'foreground/card',
+      'muted-foreground/background',
+      'muted-foreground/card',
+      'primary-text/background',
+      'primary-text/card',
+      'primary-foreground/primary',
+      'input/background',
+      'input/card',
+      'input/popover',
+      'destructive-foreground/destructive',
+      'background/card',
+      'card/popover',
+    ]) {
+      expect(report.contrast[key], `${name}: report.contrast.${key}`).toBeGreaterThan(0);
+    }
+    expectFloors(theme);
+  }
+
+  it.each(PALETTES)('keeps every surface invariant for %s', (name: string, input: TelegramThemeInput) => {
+    surfaceInvariants(name, input);
+  });
+
+  it('covers six distinct palette families', () => {
+    expect(PALETTES.length).toBeGreaterThanOrEqual(5);
+  });
+
+  it('is deterministic for every palette in the matrix', () => {
+    for (const [, input] of PALETTES) {
+      expect(resolveTheme(input)).toEqual(resolveTheme(input));
+    }
   });
 });
 

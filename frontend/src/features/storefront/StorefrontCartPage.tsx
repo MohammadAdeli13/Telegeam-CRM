@@ -774,11 +774,29 @@ export function StorefrontCartPage() {
                 </div>
 
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="inline-flex h-11 items-center rounded-control border border-border">
+                  <div className="inline-flex h-11 flex-row items-center rounded-control border border-border">
                     <Button
                       type="button"
                       variant="ghost"
                       size="icon"
+                      className="shrink-0"
+                      aria-label={t('storefront.increaseQty')}
+                      disabled={availableStock > 0 && item.quantity >= availableStock}
+                      onClick={() => {
+                        triggerHaptic('light');
+                        setQuantity(item.productId, item.quantity + 1);
+                      }}
+                    >
+                      <Plus className="size-4" aria-hidden="true" />
+                    </Button>
+                    <span className="tabular-nums min-w-8 text-center text-body font-bold text-foreground">
+                      {formatNumber(item.quantity, lang)}
+                    </span>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon"
+                      className={cn('shrink-0', item.quantity === 1 && 'text-destructive')}
                       aria-label={
                         item.quantity === 1
                           ? t('storefront.removeItem')
@@ -788,29 +806,12 @@ export function StorefrontCartPage() {
                         triggerHaptic('light');
                         setQuantity(item.productId, item.quantity - 1);
                       }}
-                      className={item.quantity === 1 ? 'text-destructive' : undefined}
                     >
                       {item.quantity === 1 ? (
                         <Trash2 className="size-4" aria-hidden="true" />
                       ) : (
                         <Minus className="size-4" aria-hidden="true" />
                       )}
-                    </Button>
-                    <span className="tabular-nums min-w-8 text-center text-body font-bold text-foreground">
-                      {formatNumber(item.quantity, lang)}
-                    </span>
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="icon"
-                      aria-label={t('storefront.increaseQty')}
-                      disabled={availableStock > 0 && item.quantity >= availableStock}
-                      onClick={() => {
-                        triggerHaptic('light');
-                        setQuantity(item.productId, item.quantity + 1);
-                      }}
-                    >
-                      <Plus className="size-4" aria-hidden="true" />
                     </Button>
                   </div>
 

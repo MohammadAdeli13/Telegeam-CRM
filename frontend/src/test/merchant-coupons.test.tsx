@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -25,6 +25,10 @@ import { copyTextToClipboard } from '@/shared/lib/telegram';
  * optimistic toggle, the confirmed delete that never touches order history,
  * one-tap copy with «Copied» feedback, the client validation copy, and the
  * problem-code → `t('errors.…')` mapping with the raw detail kept out of text.
+ *
+ * v0.3.0-b5 §2.1 adds: verbatim (case-sensitive) codes with the whitespace
+ * guard, native-currency labels, the sheet description copy, the date
+ * affordance + hint, and the explicit limit/used ordering of the usage counter.
  */
 vi.mock('@/shared/api/client', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/shared/api/client')>();
@@ -141,6 +145,14 @@ async function openCouponsTab(user: ReturnType<typeof userEvent.setup>) {
   await screen.findByTestId('coupon-list');
 }
 
+async function openCreateSheet(user: ReturnType<typeof userEvent.setup>) {
+  renderPage();
+  await openCouponsTab(user);
+  await user.click(screen.getByTestId('coupon-create'));
+  const dialog = await screen.findByRole('dialog', { name: 'New coupon code' });
+  return dialog;
+}
+
 function firstBody(mock: { mock: { calls: unknown[][] } }): Record<string, unknown> {
   const call = mock.mock.calls[0];
   const init = call?.[1] as { body?: Record<string, unknown> } | undefined;
@@ -235,7 +247,10 @@ describe('MerchantCouponsTab (v0.3.0-b4 W3)', () => {
     const row = screen.getByTestId('coupon-list');
     expect(row).toHaveTextContent('NOWRUZ25');
     expect(screen.getByText('25%')).toBeInTheDocument();
-    expect(screen.getByText('3 / 50')).toBeInTheDocument();
+    // §2.1 — run order is locale-dependent inside one LTR isolate: en reads USED / LIMIT
+    // ('3 / 50' = "3 of 50 used"); fa paints limit-first so an RTL reader reads «۳ از ۵۰».
+    expect(screen.getByTestId(`coupon-usage-${COUPON_ID}`)).toHaveTextContent('3 / 50');
+    expect(screen.getByTestId(`coupon-usage-${COUPON_ID}`).querySelectorAll('bdi')[0]).toHaveTextContent('3');
     expect(screen.getByText('Active')).toBeInTheDocument();
     expect(
       screen.getByText(`Expires: ${formatDate(coupon.expiresAt as string, 'en')}`),
@@ -258,9 +273,10 @@ describe('MerchantCouponsTab (v0.3.0-b4 W3)', () => {
 
     await waitFor(() => expect(postMock).toHaveBeenCalledTimes(1));
     expect(postMock.mock.calls[0]?.[0]).toBe('/api/v1/merchant/coupons');
-    // Optional fields the merchant left empty are absent; the code is normalised.
+    // Optional fields the merchant left empty are absent; the code travels
+    // VERBATIM (§2.1 — no trim, no case folding).
     expect(firstBody(postMock)).toEqual({
-      code: 'NOWRUZ1404',
+      code: 'nowruz1404',
       type: 'percent',
       value: 25,
       minOrderAmount: 500_000,
@@ -448,5 +464,149 @@ describe('MerchantCouponsTab (v0.3.0-b4 W3)', () => {
     // the panel must carry an explicit `data-[state=inactive]:hidden` rule instead.
     expect(panel).toHaveAttribute('data-state', 'inactive');
     expect(panel?.className).toContain('data-[state=inactive]:hidden');
+  });
+});
+
+describe('Coupon code field — §2.1 case sensitivity and whitespace guard', () => {
+  it('keeps the code field verbatim: no auto-capitals, no spellcheck, LTR text', async () => {
+    const user = userEvent.setup();
+    await openCreateSheet(user);
+
+    const codeInput = screen.getByTestId('coupon-code-input');
+    expect(codeInput).toHaveAttribute('dir', 'ltr');
+    expect(codeInput).toHaveAttribute('autocapitalize', 'none');
+    expect(codeInput).toHaveAttribute('autocorrect', 'off');
+    expect(codeInput).toHaveAttribute('spellcheck', 'false');
+    expect(codeInput.className).toContain('text-start');
+    expect(codeInput.className).not.toContain('uppercase');
+    expect(codeInput).toHaveValue('');
+  });
+
+  it('sends a mixed-case code verbatim on edit (no uppercase transform)', async () => {
+    const user = userEvent.setup();
+    renderPage();
+
+    await openCouponsTab(user);
+    await user.click(screen.getByRole('button', { name: 'Edit code NOWRUZ25' }));
+    const codeInput = await screen.findByTestId('coupon-code-input');
+    await user.clear(codeInput);
+    await user.type(codeInput, 'save10');
+    await user.click(screen.getByTestId('coupon-save'));
+
+    await waitFor(() => expect(patchMock).toHaveBeenCalledTimes(1));
+    const init = patchMock.mock.calls[0]?.[1] as unknown as { body: { code: string } };
+    expect(init.body.code).toBe('save10');
+  });
+
+  it('shows the whitespace error inline the moment it is typed and disables the submit', async () => {
+    const user = userEvent.setup();
+    await openCreateSheet(user);
+
+    await user.type(screen.getByTestId('coupon-code-input'), 'SAVE 10');
+
+    // Inline, immediately — before any submit attempt.
+    expect(screen.getByTestId('coupon-code-whitespace')).toHaveTextContent(
+      'A discount code cannot contain spaces.',
+    );
+    expect(screen.getByTestId('coupon-code-input')).toHaveAttribute('aria-invalid', 'true');
+    expect(screen.getByTestId('coupon-code-input')).toHaveAttribute(
+      'aria-describedby',
+      'coupon-code-whitespace-error',
+    );
+    expect(screen.getByTestId('coupon-save')).toBeDisabled();
+
+    // And the server is never asked.
+    await user.click(screen.getByTestId('coupon-save'));
+    expect(postMock).not.toHaveBeenCalled();
+
+    // Clearing the space re-enables the submit and drops the alert.
+    const codeInput = screen.getByTestId('coupon-code-input');
+    await user.clear(codeInput);
+    await user.type(codeInput, 'SAVE10');
+    expect(screen.queryByTestId('coupon-code-whitespace')).not.toBeInTheDocument();
+    expect(screen.getByTestId('coupon-save')).toBeEnabled();
+  });
+});
+
+describe('Coupon form sheet — §2.1 currency labels, description and date affordance', () => {
+  it('labels every amount with the native currency name, never the wire code', async () => {
+    const user = userEvent.setup();
+    const dialog = await openCreateSheet(user);
+
+    // Percent mode first: the optional cap label is a percent-only field.
+    expect(within(dialog).getByText(/Discount cap \(Toman\)/)).toBeInTheDocument();
+
+    await user.click(within(dialog).getByRole('radio', { name: 'Fixed amount' }));
+
+    // IRT is pronounced «تومان» / "Toman" — the code itself never surfaces.
+    expect(within(dialog).getByLabelText('Discount amount (Toman)')).toBeInTheDocument();
+    expect(within(dialog).getByLabelText('Minimum order amount (Toman)')).toBeInTheDocument();
+    expect(within(dialog).queryByText(/IRT/)).not.toBeInTheDocument();
+
+    // Amount inputs match the percent/usage fields: LTR + start alignment.
+    for (const testid of ['coupon-value-input', 'coupon-min-order-input']) {
+      const input = within(dialog).getByTestId(testid);
+      expect(input).toHaveAttribute('dir', 'ltr');
+      expect(input.className).toContain('text-start');
+    }
+  });
+
+  it('describes the sheet with the buyer/cart flow copy (§2.1)', async () => {
+    const user = userEvent.setup();
+    await openCreateSheet(user);
+
+    expect(screen.getByRole('dialog', { name: 'New coupon code' })).toHaveAccessibleDescription(
+      'The buyer enters this code in the cart and the discount is applied to the invoice automatically.',
+    );
+  });
+
+  it('gives the date fields a calendar affordance and a shared hint (§2.1)', async () => {
+    const user = userEvent.setup();
+    await openCreateSheet(user);
+
+    expect(screen.getByText('Optional; pick the date from the calendar.')).toHaveAttribute(
+      'id',
+      'coupon-dates-hint',
+    );
+    for (const testid of ['coupon-starts-at-input', 'coupon-expires-at-input']) {
+      const input = screen.getByTestId(testid);
+      expect(input).toHaveAttribute('type', 'date');
+      expect(input.className).toContain('tabular-nums');
+      // The visual calendar affordance sits inside the field's wrapper.
+      const wrapper = input.parentElement as HTMLElement;
+      expect(wrapper.querySelector('svg[aria-hidden="true"]')).not.toBeNull();
+    }
+  });
+});
+
+describe('Coupon usage counter — §2.1 explicit limit/used ordering', () => {
+  it('keeps the limit visually LEFT of the used count in an RTL page (BiDi geometry)', async () => {
+    setAppLanguage('fa', { explicit: false });
+    const user = userEvent.setup();
+    renderPage();
+
+    await user.click(screen.getByRole('tab', { name: 'کدهای تخفیف' }));
+    const usage = await screen.findByTestId(`coupon-usage-${COUPON_ID}`);
+
+    // The isolate mechanism itself must be present: an LTR island on the RTL page.
+    expect(usage).toHaveAttribute('dir', 'ltr');
+    expect(document.documentElement.getAttribute('dir')).toBe('rtl');
+
+    const runs = usage.querySelectorAll('bdi');
+    expect(runs).toHaveLength(2);
+    const [limit, used] = runs;
+    expect(limit).toHaveTextContent('۵۰');
+    expect(used).toHaveTextContent('۳');
+    expect(usage.textContent).not.toContain('۳ / ۵۰');
+
+    // jsdom has no layout engine: a modelled `getBoundingClientRect` would only echo the
+    // direction we just asserted, so it cannot catch a CSS/layout regression. The real
+    // left/right relation is measured in Chromium by the full-stack E2E
+    // (`v030b5` step E, fa and en), which reads both <bdi> boxes and asserts
+    // limit.left < used.left in fa and used.left < limit.left in en. Here we pin the DOM
+    // contract those measurements depend on.
+    expect(usage.firstElementChild).toBe(limit);
+    expect(usage.lastElementChild).toBe(used);
+    expect(usage.className).toContain('[unicode-bidi:isolate]');
   });
 });

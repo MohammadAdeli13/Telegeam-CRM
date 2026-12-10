@@ -209,6 +209,8 @@ const PROBLEM_CODE_KEYS = {
   coupon_usage_limit_reached: 'errors.coupon_usage_limit_reached',
   coupon_min_order_not_met: 'errors.coupon_min_order_not_met',
   coupon_code_taken: 'errors.coupon_code_taken',
+  // v0.3.0-b5 §1.2 — whitespace in a coupon code is a structured 422 problem.
+  coupon_code_whitespace: 'errors.coupon_code_whitespace',
   coupon_invalid_value: 'errors.coupon_invalid_value',
   coupon_invalid_window: 'errors.coupon_invalid_window',
   coupon_usage_limit_invalid: 'errors.coupon_usage_limit_invalid',

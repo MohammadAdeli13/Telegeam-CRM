@@ -326,7 +326,7 @@
     }
   ],
   "expect": {
-    "selector": "main ul > li > div.rounded-control h2",
+    "selector": "main ul > li button[aria-haspopup=\"dialog\"]",
     "min": 4,
     "url": null,
     "forbid": [
@@ -341,7 +341,7 @@
         "fa": "دسته‌بندی‌ها",
         "en": "Categories"
       },
-      "waitFor": "main ul > li > div.rounded-control h2"
+      "waitFor": "main ul > li button[aria-haspopup=\"dialog\"]"
     }
   ]
 }

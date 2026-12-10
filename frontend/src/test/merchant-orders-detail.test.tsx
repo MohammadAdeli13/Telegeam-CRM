@@ -606,6 +606,44 @@ describe('MerchantOrdersPage detail region (chunk-4 wave C4-B)', () => {
     expect(screen.getByRole('button', { name: 'تغییر به «تأیید شده»' })).toBeInTheDocument();
   });
 
+  it('groups status actions: next step row(s) above a visually separated destructive cancel row (P1-7)', async () => {
+    const user = userEvent.setup();
+    mockApi();
+    renderPage();
+    await openDetail(user);
+
+    const change = screen.getByRole('button', { name: 'تغییر به «تأیید شده»' });
+    const cancel = screen.getByRole('button', { name: 'لغو سفارش' });
+
+    // Every transition keeps its 44px floor and never shrinks in a flex row.
+    expect(change).toHaveClass('min-h-11', 'shrink-0');
+    expect(cancel).toHaveClass('min-h-11', 'shrink-0');
+
+    // Predictable grouping: primary next-step action first, then the destructive
+    // cancel in its own bordered row below it (never interleaved, never a grid
+    // pair where the destructive tap sits beside the next-step tap).
+    expect(change.compareDocumentPosition(cancel) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    const group = change.parentElement as HTMLElement;
+    expect(cancel.parentElement?.parentElement).toBe(group);
+
+    // Destructive separation: the cancel row carries the divider styling and the
+    // destructive ink; the next-step action stays a primary fill.
+    const cancelRow = cancel.parentElement as HTMLElement;
+    expect(cancelRow).toHaveClass('border-t', 'border-border', 'pt-2');
+    expect(cancel).toHaveClass('text-destructive-soft-foreground');
+    expect(change.className).not.toContain('destructive');
+
+    // The cancel still opens its inline confirm block (rollback state preserved).
+    expect(screen.queryByRole('button', { name: 'تأیید' })).toBeNull();
+    await user.click(cancel);
+    const confirm = await screen.findByRole('button', { name: 'تأیید' });
+    expect(confirm).toHaveClass('min-h-11');
+    expect(screen.getByRole('button', { name: 'انصراف' })).toHaveClass('min-h-11');
+    expect(screen.getByText('با لغو سفارش، موجودی همه اقلام خودکار به انبار برمی‌گردد.')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'انصراف' }));
+    expect(screen.queryByRole('button', { name: 'تأیید' })).toBeNull();
+  });
+
   it('renders no transition actions for a terminal status', async () => {
     const user = userEvent.setup();
     getMock.mockImplementation(async (path) => {

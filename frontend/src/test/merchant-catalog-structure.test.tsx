@@ -272,21 +272,29 @@ describe('category parent select (§1.5)', () => {
 });
 
 describe('categories tab tree (§1.5)', () => {
-  it('indents children one step and keeps an orphan at the root', async () => {
+  it('marks children with a full-width connector card and keeps an orphan at the root', async () => {
     const user = userEvent.setup();
     renderPage();
     await openCategoriesTab(user);
 
+    // §2.3 — no ragged indent: the child card keeps the full width and carries the
+    // hierarchy inside it (start-side connector + «زیردسته» badge), readable in both
+    // directions because both classes are logical.
     const sneakersRow = (await screen.findByText('Sneakers')).closest('li') as HTMLElement;
     const nestedList = sneakersRow.closest('ul') as HTMLElement;
-    expect(nestedList.className).toContain('ps-3');
+    expect(nestedList.className).not.toContain('ps-3');
+    const sneakersCard = sneakersRow.firstElementChild as HTMLElement;
+    expect(sneakersCard.className).toContain('border-s-2');
+    expect(within(sneakersCard).getByText('Subcategory')).toBeInTheDocument();
 
     const clothingLi = (await screen.findByText('Clothing')).closest('li') as HTMLElement;
+    // The root list is the outer one; the child list nests inside Clothing's <li>.
     const rootList = clothingLi.closest('ul') as HTMLElement;
-    expect(rootList.className).not.toContain('ps-3');
+    expect(rootList).not.toBe(nestedList);
+    const clothingCard = clothingLi.firstElementChild as HTMLElement;
+    expect(clothingCard.className).not.toContain('border-s-2');
 
     // Every existing row keeps its badge and its two affordances.
-    const clothingCard = clothingLi.firstElementChild as HTMLElement;
     expect(within(clothingCard).getByRole('button', { name: 'Edit' })).toBeInTheDocument();
     expect(within(clothingCard).getByRole('button', { name: 'Delete' })).toBeInTheDocument();
 

@@ -163,14 +163,26 @@ describe('merchant product native share/copy links (ADR-0003 §3.2)', () => {
     renderRoute(<MerchantProductsPage />);
 
     const card = (await screen.findByText(PRODUCT_NAME)).closest('li') as HTMLElement;
-    // F4 — «مدیریت تصاویر» replaced the share button on the row.
-    expect(within(card).getByRole('button', { name: 'Manage images' })).toBeInTheDocument();
+    const images = within(card).getByRole('button', { name: 'Images' });
+    expect(images).toBeInTheDocument();
     expect(within(card).queryByRole('button', { name: 'Share product' })).toBeNull();
 
     await user.click(within(card).getByRole('button', { name: `More: ${PRODUCT_NAME}` }));
     const sheet = await screen.findByRole('dialog');
-    // The ⋯ sheet keeps copy-link and adds no native share.
+    // Exactly four secondary actions remain: copy link, product QR, prepared post, delete.
+    // The drag handle and close icon are dismissal controls, not product actions.
+    const closeControls = within(sheet).getAllByRole('button', { name: 'Close' });
+    expect(closeControls).toHaveLength(2);
+    const secondaryActions = within(sheet).getAllByRole('button').filter(
+      (button) => !closeControls.includes(button),
+    );
+    expect(secondaryActions).toHaveLength(4);
     expect(within(sheet).getByRole('button', { name: 'Copy product link' })).toBeInTheDocument();
+    expect(within(sheet).getByRole('button', { name: 'Product QR code' })).toBeInTheDocument();
+    expect(within(sheet).getByRole('button', { name: 'Prepared product post' })).toBeInTheDocument();
+    expect(within(sheet).getByRole('button', { name: 'Delete product' })).toBeInTheDocument();
+    expect(within(sheet).queryByRole('button', { name: 'Images' })).toBeNull();
+    expect(within(sheet).queryByRole('button', { name: 'Manage images' })).toBeNull();
     expect(within(sheet).queryByRole('button', { name: /share/i })).toBeNull();
   });
 

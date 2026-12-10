@@ -537,6 +537,7 @@ describe('MerchantCustomersPage (chunk-4 wave C4-C)', () => {
       expect(within(chipGroup).getByRole('button', { name: '#VIP' })).not.toBeDisabled();
     });
     await user.click(within(chipGroup).getByRole('button', { name: '#VIP' }));
+    await user.click(await screen.findByRole('button', { name: 'تأیید' }));
     await waitFor(() => {
       expect(deleteMock).toHaveBeenCalledWith(
         '/api/v1/merchant/customers/{id}/tags/{tagId}',
@@ -545,7 +546,7 @@ describe('MerchantCustomersPage (chunk-4 wave C4-C)', () => {
     });
   });
 
-  it('creates and deletes tags in the tag manager', async () => {
+  it('creates tags in the tag manager and deletes one through the shared ConfirmDialog (P1-13)', async () => {
     const user = userEvent.setup();
     mockApi();
     renderPage();
@@ -561,10 +562,57 @@ describe('MerchantCustomersPage (chunk-4 wave C4-C)', () => {
     });
 
     await user.click(screen.getByRole('button', { name: 'حذف برچسب VIP' }));
+
+    // The delete goes through the shared confirm dialog: opening it alone mutates nothing.
+    const dialog = await screen.findByRole('dialog', { name: 'حذف برچسب VIP' });
+    expect(dialog).toHaveAttribute('aria-modal', 'true');
+    expect(within(dialog).getByText('این برچسب و پیوندهای آن به مشتریان حذف خواهد شد. ادامه می‌دهید؟')).toBeInTheDocument();
+    expect(deleteMock).not.toHaveBeenCalled();
+
+    // Cancel keeps the tag: no DELETE call, dialog closes, tag row stays.
+    await user.click(within(dialog).getByRole('button', { name: 'انصراف' }));
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog', { name: 'حذف برچسب VIP' })).toBeNull();
+    });
+    expect(deleteMock).not.toHaveBeenCalled();
+    expect(screen.getByRole('button', { name: 'حذف برچسب VIP' })).toBeInTheDocument();
+
+    // Confirm fires the exact same endpoint the old direct delete used.
+    await user.click(screen.getByRole('button', { name: 'حذف برچسب VIP' }));
+    await user.click(await screen.findByRole('button', { name: 'تأیید' }));
     await waitFor(() => {
       expect(deleteMock).toHaveBeenCalledWith('/api/v1/merchant/tags/{id}', {
         params: { path: { id: 'tag-vip' } },
       });
+    });
+  });
+
+  it('routes the per-customer tag removal through the shared ConfirmDialog too (P1-13)', async () => {
+    const user = userEvent.setup();
+    mockApi();
+    renderPage();
+    await expandCustomer(0);
+
+    const chipGroup = await screen.findByRole('group', { name: 'برچسب‌های مشتری' });
+    await user.click(within(chipGroup).getByRole('button', { name: '#VIP' }));
+
+    const dialog = await screen.findByRole('dialog', { name: 'حذف برچسب VIP' });
+    expect(within(dialog).getByText('این برچسب از این مشتری برداشته می‌شود. ادامه می‌دهید؟')).toBeInTheDocument();
+    expect(deleteMock).not.toHaveBeenCalled();
+
+    await user.click(within(dialog).getByRole('button', { name: 'انصراف' }));
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog')).toBeNull();
+    });
+    expect(deleteMock).not.toHaveBeenCalled();
+
+    await user.click(within(chipGroup).getByRole('button', { name: '#VIP' }));
+    await user.click(within(await screen.findByRole('dialog', { name: 'حذف برچسب VIP' })).getByRole('button', { name: 'تأیید' }));
+    await waitFor(() => {
+      expect(deleteMock).toHaveBeenCalledWith(
+        '/api/v1/merchant/customers/{id}/tags/{tagId}',
+        { params: { path: { id: CUSTOMER_ID, tagId: 'tag-vip' } } },
+      );
     });
   });
 

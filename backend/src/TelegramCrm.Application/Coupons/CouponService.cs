@@ -32,8 +32,7 @@ public sealed class CouponService
         }
         if (!string.IsNullOrWhiteSpace(q))
         {
-            var code = CouponPricing.NormalizeCode(q);
-            query = query.Where(c => c.Code.Contains(code));
+            query = query.Where(c => c.Code.Contains(q));
         }
         var total = await query.CountAsync(cancellationToken).ConfigureAwait(false);
         var items = await query.OrderByDescending(c => c.CreatedAt).ThenByDescending(c => c.Id)
@@ -53,10 +52,11 @@ public sealed class CouponService
     public async Task<CouponDto> CreateAsync(CreateCouponRequest request, CancellationToken cancellationToken = default)
     {
         var now = _clock.UtcNow;
+        CouponRequestRules.EnsureCodeHasNoWhitespace(request.Code);
         var coupon = new Coupon
         {
             TenantId = RequireTenantId(),
-            Code = CouponPricing.NormalizeCode(request.Code),
+            Code = request.Code,
             Type = ParseType(request.Type),
             Value = request.Value,
             MinOrderAmount = request.MinOrderAmount,
@@ -80,7 +80,8 @@ public sealed class CouponService
         var coupon = await _db.Coupons.FirstOrDefaultAsync(c => c.Id == id, cancellationToken).ConfigureAwait(false) ?? throw NotFound(id);
         if (request.Code is not null)
         {
-            coupon.Code = CouponPricing.NormalizeCode(request.Code);
+            CouponRequestRules.EnsureCodeHasNoWhitespace(request.Code);
+            coupon.Code = request.Code;
         }
 
         if (request.Type is not null)

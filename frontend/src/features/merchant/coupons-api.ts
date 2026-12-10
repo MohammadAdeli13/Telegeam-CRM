@@ -11,7 +11,11 @@ export type UpdateCouponRequest = components['schemas']['UpdateCouponRequest'];
 /** Matches the other merchant lists (`pageSize=20`, «بارگذاری بیشتر» paging). */
 export const COUPONS_PAGE_SIZE = 20;
 
-/** Server rule: codes are trimmed, invariant-uppercase, max 32 chars. */
+/**
+ * Server rule (v0.3.0-b5 §1.1): codes are CASE-SENSITIVE and stored verbatim —
+ * no trim, no case folding — so the UI must send the exact string the merchant
+ * typed. Max 32 chars.
+ */
 export const COUPON_CODE_MAX_LENGTH = 32;
 export const COUPON_USAGE_LIMIT_MAX = 1_000_000;
 
@@ -174,7 +178,8 @@ function optionalInt(raw: string): number | undefined {
 /** The POST payload: optional fields travel only when the merchant set them. */
 export function buildCreateCouponPayload(form: CouponFormState): CreateCouponRequest {
   return {
-    code: form.code.trim().toUpperCase(),
+    // §1.1 — verbatim, never case-folded: `Save10` and `save10` are distinct.
+    code: form.code,
     type: form.type,
     value: Number(toLatinDigits(form.value).trim()),
     minOrderAmount: optionalAmount(form.minOrderAmount),
@@ -194,7 +199,8 @@ export function buildCreateCouponPayload(form: CouponFormState): CreateCouponReq
  */
 export function buildUpdateCouponPayload(form: CouponFormState): UpdateCouponRequest {
   return {
-    code: form.code.trim().toUpperCase(),
+    // §1.1 — verbatim, never case-folded.
+    code: form.code,
     type: form.type,
     value: Number(toLatinDigits(form.value).trim()),
     minOrderAmount: optionalAmount(form.minOrderAmount),

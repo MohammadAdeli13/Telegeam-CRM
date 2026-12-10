@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react';
+import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { ReactElement } from 'react';
 import { MemoryRouter } from 'react-router';
@@ -172,6 +172,74 @@ describe('ProductQrDialog download copy (F2)', () => {
     expect(screen.queryByText(SUCCESS_COPY)).toBeNull();
     expect(screen.queryByText(CANCELLED_COPY)).toBeNull();
     expect(screen.queryByRole('status')).toBeNull();
+  });
+});
+
+describe('ProductQrDialog outcome reset (P1-29)', () => {
+  it('resets a previous download outcome when the dialog closes and reopens', async () => {
+    installWebApp('refused');
+    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+    const user = userEvent.setup();
+    const view = renderWithProviders(
+      <ProductQrDialog product={product} shopSlug="noor-gallery" onClose={() => {}} />,
+    );
+
+    await user.click(screen.getByRole('button', { name: 'Download image' }));
+    expect(await screen.findByRole('status')).toHaveTextContent(CANCELLED_COPY);
+
+    // Close (product -> null): the stale outcome must not survive the dialog.
+    view.rerender(
+      <AppProviders telegram={TELEGRAM_ENV}>
+        <MemoryRouter>
+          <ProductQrDialog product={null} shopSlug="noor-gallery" onClose={() => {}} />
+        </MemoryRouter>
+      </AppProviders>,
+    );
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog')).toBeNull();
+    });
+    expect(screen.queryByText(CANCELLED_COPY)).toBeNull();
+
+    // Reopen the same product: no message from the previous session is printed.
+    view.rerender(
+      <AppProviders telegram={TELEGRAM_ENV}>
+        <MemoryRouter>
+          <ProductQrDialog product={product} shopSlug="noor-gallery" onClose={() => {}} />
+        </MemoryRouter>
+      </AppProviders>,
+    );
+    expect(screen.queryByRole('status')).toBeNull();
+    expect(screen.queryByText(CANCELLED_COPY)).toBeNull();
+    expect(screen.queryByText(SUCCESS_COPY)).toBeNull();
+  });
+
+  it('resets the outcome when the dialog opens for a different product', async () => {
+    installWebApp('refused');
+    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+    const user = userEvent.setup();
+    const nextProduct = {
+      ...product,
+      id: '55555555-5555-4555-8555-555555555502',
+      shortId: 'ZzYyXwVuTsRqPoNmLkJiHg',
+    } as unknown as ProductDto;
+    const view = renderWithProviders(
+      <ProductQrDialog product={product} shopSlug="noor-gallery" onClose={() => {}} />,
+    );
+
+    await user.click(screen.getByRole('button', { name: 'Download image' }));
+    expect(await screen.findByRole('status')).toHaveTextContent(CANCELLED_COPY);
+
+    view.rerender(
+      <AppProviders telegram={TELEGRAM_ENV}>
+        <MemoryRouter>
+          <ProductQrDialog product={nextProduct} shopSlug="noor-gallery" onClose={() => {}} />
+        </MemoryRouter>
+      </AppProviders>,
+    );
+
+    // A different product starts with a clean slate: no carried-over outcome.
+    expect(screen.queryByRole('status')).toBeNull();
+    expect(screen.queryByText(CANCELLED_COPY)).toBeNull();
   });
 });
 

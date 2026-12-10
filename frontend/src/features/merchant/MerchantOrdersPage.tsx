@@ -871,37 +871,36 @@ function OrderDetailRegion({ tenantKey, orderId }: { tenantKey: string; orderId:
           <>
             {/* FR-4: transitions (including «لغو سفارش») sit above the carrier/reason fields. */}
             {confirmCancel ? null : (
-              <div
-                className={cn(
-                  'grid gap-2',
-                  nextStatuses.length > 1 ? 'grid-cols-2' : 'grid-cols-1',
-                )}
-              >
-                {nextStatuses.map((target) => {
-                  const isCancel = target === 'Cancelled';
-                  return (
+              <div className="space-y-2">
+                {nextStatuses.filter((target) => target !== 'Cancelled').map((target) => (
+                  <Button
+                    key={target}
+                    type="button"
+                    size="sm"
+                    className="min-h-11 w-full shrink-0"
+                    disabled={transitionMutation.isPending}
+                    onClick={() => transitionMutation.mutate(target)}
+                  >
+                    {t('orders.moveTo', { status: t(`orders.statuses.${target}`) })}
+                  </Button>
+                ))}
+                {nextStatuses.includes('Cancelled') ? (
+                  <div className="border-t border-border pt-2">
                     <Button
-                      key={target}
                       type="button"
                       size="sm"
-                      className="min-h-11 w-full"
-                      variant={isCancel ? 'destructive' : 'default'}
+                      className="min-h-11 w-full shrink-0 text-destructive-soft-foreground"
+                      variant="outline"
                       disabled={transitionMutation.isPending}
                       onClick={() => {
-                        if (isCancel) {
-                          triggerHaptic('warning');
-                          setConfirmCancel(true);
-                        } else {
-                          transitionMutation.mutate(target);
-                        }
+                        triggerHaptic('warning');
+                        setConfirmCancel(true);
                       }}
                     >
-                      {isCancel
-                        ? t('storefront.cancelOrderButton')
-                        : t('orders.moveTo', { status: t(`orders.statuses.${target}`) })}
+                      {t('storefront.cancelOrderButton')}
                     </Button>
-                  );
-                })}
+                  </div>
+                ) : null}
               </div>
             )}
 

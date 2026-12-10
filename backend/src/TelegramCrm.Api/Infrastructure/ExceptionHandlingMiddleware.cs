@@ -144,7 +144,7 @@ public sealed partial class ExceptionHandlingMiddleware
         // ADR-0011 §status mapping: coupon business validation failures are 422; only duplicate codes conflict.
         "coupon_not_found" or "coupon_inactive" or "coupon_not_started" or "coupon_expired"
             or "coupon_usage_limit_reached" or "coupon_min_order_not_met" or "coupon_invalid_value"
-            or "coupon_invalid_window" or "coupon_usage_limit_invalid"
+            or "coupon_invalid_window" or "coupon_usage_limit_invalid" or "coupon_code_whitespace"
             => StatusCodes.Status422UnprocessableEntity,
 
         "unsupported_media_type" => StatusCodes.Status415UnsupportedMediaType,

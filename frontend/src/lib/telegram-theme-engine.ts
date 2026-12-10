@@ -11,7 +11,15 @@
  *    shadows and the page image stay in `tokens.css`);
  *  - `--primary` is a fill and `--primary-text` is ink (the D-2 split), so the
  *    fill can never double as a text colour;
- *  - the three surface levels are always strictly ordered and separated;
+ *  - the three surface levels are always strictly ordered and separated, and
+ *    the ramp always CLIMBS in luminance (`background < card < popover`) in
+ *    both modes: a light palette can never inherit a section colour that sits
+ *    on the wrong side of its canvas (P1-2);
+ *  - in light mode `--border` visibly separates the card from the canvas
+ *    (control floor 3:1 against the card);
+ *  - the primary FILL always pairs with the white label — a light accent is
+ *    darkened (lightness only) until white clears the text floor, so a switch
+ *    thumb on a filled track can never render as a black dot (P2-3);
  *  - a semantic role never sits closer than 40 degrees of hue to the accent;
  *  - every text pair clears 4.5:1 and every control boundary clears 3:1, and a
  *    failing pair is repaired by moving lightness only.
@@ -58,6 +66,11 @@ const ROLES: ThemeRole[] = ['success', 'info', 'warning', 'destructive'];
 const TEXT_FLOOR = 4.5;
 const CONTROL_FLOOR = 3;
 const SURFACE_FLOOR = 1.06;
+/**
+ * P1-2 — the light canvas is capped under the card level so TWO lighter levels
+ * (card and popover) always fit above it. Same value as the neutral light base.
+ */
+const LIGHT_CANVAS_MAX_L = 0.93;
 const HUE_FLOOR = 40;
 const ROTATION = 45;
 /** Two status roles closer than this on the wheel are indistinguishable. */
@@ -203,7 +216,10 @@ function fit(colour: Hsl, surfaces: Rgb[], floor: number): Hsl {
 
 /** Walks lightness away from `reference` until the separation floor is met. */
 function stepAway(base: Hsl, reference: Rgb, direction: number, floor: number): Hsl {
-  const target = floor + 0.01;
+  // Same quantisation margin as `fit`: near the light extremes one 0.005 HSL
+  // step moves less than the 8-bit rounding of the emitted hex, so a 0.01
+  // margin could be eaten and emit a pair that no longer clears the floor.
+  const target = floor + 0.03;
   let current = base;
   for (let step = 0; step < 200; step += 1) {
     current = { ...base, l: clamp(current.l + direction * 0.005, 0, 1) };
@@ -366,7 +382,13 @@ export function applyTheme(theme: ResolvedTheme, root?: HTMLElement): void {
 function normalizeCanvas(hsl: Hsl, mode: AppMode): Hsl {
   const y = luminance(hslToRgb(hsl));
   if (mode === 'dark' && y > 0.09) return { ...hsl, l: Math.min(hsl.l, 0.075) };
-  if (mode === 'light' && y < 0.55) return { ...hsl, l: Math.max(hsl.l, 0.94) };
+  if (mode === 'light') {
+    // P1-2 — a white/cream/green/grey light canvas is capped below the card
+    // level (hue and chroma intact) so the ascending ramp always has headroom;
+    // a canvas too dark to carry a light page is pulled up to the same band.
+    if (y < 0.55) return { ...hsl, l: LIGHT_CANVAS_MAX_L };
+    return { ...hsl, l: Math.min(hsl.l, LIGHT_CANVAS_MAX_L) };
+  }
   return hsl;
 }
 
@@ -384,7 +406,12 @@ export function resolveTheme(input: TelegramThemeInput, opts?: { mode?: AppMode 
   const neutral = manual ? neutralBase(mode) : null;
   const bgHsl = neutral ?? normalizeCanvas(rgbToHsl(inheritedBg), mode);
   const bgRgb = hslToRgb(bgHsl);
-  const direction = luminance(bgRgb) >= 0.5 ? -1 : 1;
+  // P1-2 — surfaces always climb (background < card < popover in BOTH modes),
+  // so a light client's section colour is only kept when it genuinely sits
+  // ABOVE its canvas. Text-adjacent derivations still follow the mode's ink
+  // side: darker than the card in light, lighter in dark.
+  const direction = 1;
+  const inkDirection = mode === 'dark' ? 1 : -1;
 
   const secondary = parseColor(params.secondary_bg_color);
   const section = parseColor(params.section_bg_color);
@@ -421,8 +448,8 @@ export function resolveTheme(input: TelegramThemeInput, opts?: { mode?: AppMode 
       : null;
   const popoverCandidate = popoverInherited ? rgbToHsl(popoverInherited) : null;
   // QA M1 — the ramp must *continue past the card*. Deriving it from the canvas
-  // let a light client place the popover between the canvas and the card
-  // (#ffffff page / #fefefe menu), so the sort menu was invisible against the page.
+  // let a light client place the popover between the canvas and the card (a
+  // white page with a near-white menu), so the sort menu was invisible.
   const popoverHsl = neutral
     ? stepAway(cardHsl, cardRgb, direction, SURFACE_FLOOR)
     : buildSurface(cardHsl, popoverCandidate, cardRgb, direction, SURFACE_FLOOR);
@@ -451,12 +478,22 @@ export function resolveTheme(input: TelegramThemeInput, opts?: { mode?: AppMode 
   const mutedRgb = hslToRgb(mutedForeground);
   const inputRgb = hslToRgb(fit({ ...mutedForeground, s: Math.min(mutedForeground.s, 0.4) }, surfaceList, CONTROL_FLOOR));
 
-  const mutedHsl: Hsl = { h: cardHsl.h, s: cardHsl.s, l: clamp(cardHsl.l + direction * 0.05, 0, 1) };
-  const borderHsl: Hsl = { h: cardHsl.h, s: cardHsl.s, l: clamp(cardHsl.l + direction * 0.06, 0, 1) };
+  const mutedHsl: Hsl = { h: cardHsl.h, s: cardHsl.s, l: clamp(cardHsl.l + inkDirection * 0.05, 0, 1) };
+  // P1-2 — in light mode the border must visibly separate the card from the
+  // canvas, so it walks DOWN to the 3:1 control floor against the card; dark
+  // mode keeps its faint one-step separator (hierarchy must not regress).
+  const borderHsl: Hsl =
+    mode === 'dark'
+      ? { h: cardHsl.h, s: cardHsl.s, l: clamp(cardHsl.l + inkDirection * 0.06, 0, 1) }
+      : stepAway(cardHsl, cardRgb, -1, CONTROL_FLOOR);
 
   const accent = readAccent(params);
   const fillSeed: Hsl = mode === 'dark' ? { ...accent, l: Math.min(accent.l, 0.38) } : { ...accent };
-  const label = pickLabel(hslToRgb(fillSeed));
+  // P2-3 — the fill always pairs with the WHITE label (DESIGN_SPEC §2 keeps
+  // `--primary-foreground` white in both modes): a light accent is darkened
+  // (lightness only) until white clears the text floor instead of flipping the
+  // label to ink, so a switch thumb on a filled track is never a black dot.
+  const label = WHITE;
   const primary = fitFill(fillSeed, label);
   const primaryRgb = hslToRgb(primary);
   const primaryText = fit(
@@ -550,6 +587,8 @@ export function resolveTheme(input: TelegramThemeInput, opts?: { mode?: AppMode 
   }
   record('background/card', bgRgb, cardRgb);
   record('card/popover', cardRgb, popoverRgb);
+  record('border/card', hslToRgb(borderHsl), cardRgb);
+  record('border/background', hslToRgb(borderHsl), bgRgb);
 
   const hueDistance = {
     success: round(hueGap(roleInk.success.h, accentHue), 1),

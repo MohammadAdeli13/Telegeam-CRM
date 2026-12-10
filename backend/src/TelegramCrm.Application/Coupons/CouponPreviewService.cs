@@ -24,6 +24,8 @@ public sealed class CouponPreviewService
 
     public async Task<CouponPreviewDto> ValidateAsync(CouponPreviewRequest request, CancellationToken cancellationToken = default)
     {
+        // Whitespace input is refused before any lookup so the buyer never sees coupon_not_found.
+        CouponRequestRules.EnsureCodeHasNoWhitespace(request.Code);
         var cart = await _storefront.ValidateCartAsync(new ValidateCartRequest(request.Items, request.ShippingMethodId), cancellationToken)
             .ConfigureAwait(false);
         if (!cart.IsValid)
@@ -34,7 +36,8 @@ public sealed class CouponPreviewService
 
         var tenantId = _tenantContext.TenantId is { } id && id != Guid.Empty
             ? id : throw new InvalidOperationException("CouponPreviewService ran without a resolved tenant.");
-        var code = CouponPricing.NormalizeCode(request.Code);
+        // Codes are case-sensitive: exact, ordinal equality against the stored value.
+        var code = request.Code;
         var coupon = await _db.Coupons.AsNoTracking()
             .FirstOrDefaultAsync(c => c.TenantId == tenantId && c.Code == code, cancellationToken)
             .ConfigureAwait(false);

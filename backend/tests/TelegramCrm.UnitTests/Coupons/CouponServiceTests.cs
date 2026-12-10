@@ -9,7 +9,7 @@ namespace TelegramCrm.UnitTests.Coupons;
 public sealed class CouponServiceTests
 {
     [Fact]
-    public async Task CreateAndPatch_MapNormalizedFieldsAndKeepNullPatchFieldsUnchanged()
+    public async Task CreateAndPatch_PreserveExactCodeCaseAndSearchIsOrdinal()
     {
         var tenantId = Guid.NewGuid();
         var tenantContext = new TenantContext();
@@ -21,9 +21,10 @@ public sealed class CouponServiceTests
         await using var db = new CrmDbContext(options, tenantContext);
         var service = new CouponService(db, tenantContext, new SystemClock());
 
+        // Codes are stored exactly as submitted: no trim, no case folding.
         var created = await service.CreateAsync(new CreateCouponRequest(
-            " spring25 ", "fixed", 25m, MinOrderAmount: 50m, UsageLimit: 5));
-        Assert.Equal("SPRING25", created.Code);
+            "Spring25", "fixed", 25m, MinOrderAmount: 50m, UsageLimit: 5));
+        Assert.Equal("Spring25", created.Code);
         Assert.Equal("fixed", created.Type);
         Assert.Equal(25m, created.Value);
         Assert.Equal(50m, created.MinOrderAmount);
@@ -32,17 +33,29 @@ public sealed class CouponServiceTests
         Assert.Equal(0, created.UsedCount);
         Assert.True(created.IsActive);
 
-        var patched = await service.UpdateAsync(created.Id, new UpdateCouponRequest(Code: " winter ", Type: "percent", Value: 10m, MaxDiscountAmount: 100m));
-        Assert.Equal("WINTER", patched.Code);
+        // Any whitespace in the code is rejected with the structured 422 code.
+        Assert.Equal("coupon_code_whitespace", (await Assert.ThrowsAsync<DomainException>(
+            () => service.CreateAsync(new CreateCouponRequest(" Spring25 ", "fixed", 1m)))).Code);
+        Assert.Equal("coupon_code_whitespace", (await Assert.ThrowsAsync<DomainException>(
+            () => service.CreateAsync(new CreateCouponRequest("Sp ring25", "fixed", 1m)))).Code);
+
+        var patched = await service.UpdateAsync(created.Id, new UpdateCouponRequest(Code: "Winter25", Type: "percent", Value: 10m, MaxDiscountAmount: 100m));
+        Assert.Equal("Winter25", patched.Code);
         Assert.Equal("percent", patched.Type);
         Assert.Equal(10m, patched.Value);
         Assert.Equal(50m, patched.MinOrderAmount);
         Assert.Equal(100m, patched.MaxDiscountAmount);
         Assert.Equal(5, patched.UsageLimit);
+        Assert.Equal("coupon_code_whitespace", (await Assert.ThrowsAsync<DomainException>(
+            () => service.UpdateAsync(created.Id, new UpdateCouponRequest(Code: "Winter25 ")))).Code);
+
         var unchanged = await service.UpdateAsync(created.Id, new UpdateCouponRequest());
         Assert.Equal(patched, unchanged with { UpdatedAt = patched.UpdatedAt });
         Assert.Equal(unchanged, await service.GetAsync(created.Id));
-        Assert.Equal(unchanged, Assert.Single((await service.ListAsync(1, 10, true, "winter")).Items));
+
+        // Search is ordinal and case-sensitive: only the exact case matches.
+        Assert.Equal(unchanged, Assert.Single((await service.ListAsync(1, 10, true, "Winter")).Items));
+        Assert.Empty((await service.ListAsync(1, 10, true, "winter")).Items);
     }
 
     [Fact]

@@ -345,6 +345,12 @@ describe('cart checkout steps (ADR §3.1 / §9.4)', () => {
     const increase = screen.getByRole('button', { name: 'افزایش تعداد' });
     expect(increase.className).toContain('size-11');
     expect(increase.parentElement?.className).toContain('h-11');
+    const stepper = increase.parentElement as HTMLElement;
+    const decrease = screen.getByRole('button', { name: 'کاهش تعداد' });
+    expect(within(stepper).getAllByRole('button')).toEqual([increase, decrease]);
+    expect(stepper).toHaveClass('flex-row');
+    expect(increase).toHaveClass('shrink-0');
+    expect(decrease).toHaveClass('shrink-0');
   });
 
   it('wires the invalid phone to its error through id + aria-describedby', async () => {

@@ -43,6 +43,9 @@ export interface CartCouponState {
  * server refuses the code (min order, expiry, usage limit, …) the inline error
  * shows the localized copy and the code is cleared — the buyer never checks out
  * with a code the server has already declined.
+ *
+ * v0.3.0-b5 — codes are case-sensitive: the draft travels exactly as typed
+ * (only Persian/Arabic digits become Latin). No trim, no case fold.
  */
 export function useCartCoupon({
   shopSlug,
@@ -155,7 +158,7 @@ export function useCartCoupon({
     isRefreshing: previewQuery.isFetching,
     errorMessage: error?.message ?? null,
     errorDetail: error?.detail ?? null,
-    apply: (rawCode: string) => applyMutation.mutate(toLatinDigits(rawCode).trim().toUpperCase()),
+    apply: (rawCode: string) => applyMutation.mutate(toLatinDigits(rawCode)),
     remove,
   };
 }

@@ -1,4 +1,5 @@
 using FluentValidation;
+using TelegramCrm.Application.Coupons;
 using TelegramCrm.Domain.Enums;
 
 namespace TelegramCrm.Application.Storefront;
@@ -50,6 +51,13 @@ public sealed class PlaceOrderRequestValidator : AbstractValidator<PlaceOrderReq
             .Must(v => Enum.TryParse<PaymentMethod>(v, ignoreCase: true, out _))
             .WithMessage("PaymentMethod must be None, PayOnDelivery, or CardToCard.")
             .When(x => !string.IsNullOrWhiteSpace(x.PaymentMethod));
+
+        // A submitted coupon code containing any whitespace is a 422 coupon_code_whitespace
+        // (v0.3.0-b5 §1.2); an omitted code simply means no coupon.
+        RuleFor(x => x.CouponCode)
+            .Must(code => !CouponRequestRules.ContainsWhitespace(code))
+            .WithErrorCode(CouponRequestRules.CodeWhitespaceErrorCode)
+            .When(x => x.CouponCode is not null);
     }
 }
 

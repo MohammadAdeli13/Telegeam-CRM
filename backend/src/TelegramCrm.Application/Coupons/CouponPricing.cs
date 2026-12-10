@@ -63,7 +63,4 @@ public static class CouponPricing
 
         return Math.Clamp(rawDiscount, 0m, subtotal);
     }
-
-    /// <summary>Trims and uppercases a coupon code using invariant casing.</summary>
-    public static string NormalizeCode(string code) => code.Trim().ToUpperInvariant();
 }

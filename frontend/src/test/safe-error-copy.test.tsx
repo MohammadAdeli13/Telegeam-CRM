@@ -211,6 +211,8 @@ const ALLOWED: Array<[string, string, string]> = [
   ['coupon_usage_limit_reached', 'This discount code has reached its usage limit.', 'ظرفیت استفاده از این کد تخفیف تکمیل شده است.'],
   ['coupon_min_order_not_met', 'The order total is below the minimum required for this discount code.', 'مبلغ سفارش کمتر از حداقل لازم برای این کد تخفیف است.'],
   ['coupon_code_taken', 'This discount code is already in use.', 'این کد تخفیف قبلاً استفاده شده است.'],
+  // v0.3.0-b5 — §1.2: whitespace is rejected at the application gate with a 422.
+  ['coupon_code_whitespace', 'A discount code cannot contain spaces.', 'کد تخفیف نمی‌تواند فاصله داشته باشد.'],
   ['coupon_invalid_value', 'The discount value is not valid.', 'مقدار کد تخفیف نامعتبر است.'],
   ['coupon_invalid_window', 'The discount code time window is not valid.', 'بازهٔ زمانی کد تخفیف نامعتبر است.'],
   ['coupon_usage_limit_invalid', 'The usage limit for this discount code is not valid.', 'سقف استفادهٔ کد تخفیف نامعتبر است.'],

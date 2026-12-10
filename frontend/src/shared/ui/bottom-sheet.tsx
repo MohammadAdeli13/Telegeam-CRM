@@ -62,7 +62,7 @@ export function BottomSheet({
 
   return (
     <div
-      className="fixed inset-0 z-40 flex items-end justify-center bg-foreground/40"
+      className="fixed inset-0 z-40 flex items-end justify-center bg-black/55" /* design-tokens-allow: sheet scrim matches the modal scrim (55% black over any page); DESIGN_SPEC §2 defines no scrim token and §2 is frozen (P1-3) */
       onClick={(event) => {
         // Backdrop only: clicks inside the sheet have a different target.
         if (!dismissible || event.target !== event.currentTarget) {
@@ -119,10 +119,13 @@ export function BottomSheet({
           <X className="size-4" aria-hidden="true" />
         </Button>
 
-        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 pb-1">{children}</div>
+        {/* P0-3 — the scroll region keeps safe bottom room so the LAST field is
+            scrollable into view, and the footer is a bordered SIBLING (never a
+            child) of this scroller, so content can never sit behind it. */}
+        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 pb-4">{children}</div>
 
         {footer ? (
-          <div className="mt-1 shrink-0 border-t border-border px-4 pt-3">{footer}</div>
+          <div className="mt-1 shrink-0 border-t border-border px-4 pb-[max(env(safe-area-inset-bottom),0.75rem)] pt-3">{footer}</div>
         ) : null}
       </div>
     </div>

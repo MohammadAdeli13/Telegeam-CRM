@@ -123,12 +123,8 @@ function imageFile(name: string, type = 'image/png'): File {
   return new File(['pixels'], name, { type, lastModified: 1733000000000 });
 }
 
-async function openRowMenu(user: ReturnType<typeof userEvent.setup>) {
-  // W6-7 — the row's secondary actions live behind one labelled «⋯» sheet. The row's own
-  // «Manage images» action (F4) shares the label, so scope the sheet copy to the dialog.
-  await user.click(await screen.findByRole('button', { name: /^More:/ }));
-  const sheet = await screen.findByRole('dialog');
-  await user.click(within(sheet).getByRole('button', { name: 'Manage images' }));
+async function openRowImages(user: ReturnType<typeof userEvent.setup>) {
+  await user.click(await screen.findByRole('button', { name: 'Images' }));
 }
 
 async function openImagesPanel() {
@@ -141,7 +137,7 @@ async function openImagesPanel() {
     </AppProviders>,
   );
 
-  await openRowMenu(user);
+  await openRowImages(user);
   await screen.findByRole('dialog');
   const input = document.getElementById('image-file') as HTMLInputElement;
   return { user, input };
@@ -243,7 +239,7 @@ describe('merchant image upload queue', () => {
         </MemoryRouter>
       </AppProviders>,
     );
-    await openRowMenu(user);
+    await openRowImages(user);
     await screen.findByRole('dialog');
     const input = document.getElementById('image-file') as HTMLInputElement;
 
@@ -290,7 +286,7 @@ describe('merchant image upload queue', () => {
       </AppProviders>,
     );
 
-    await openRowMenu(user);
+    await openRowImages(user);
     const input = document.getElementById('image-file') as HTMLInputElement;
     await user.upload(input, imageFile('mug-side.png'));
     await screen.findByText('mug-side.png');
