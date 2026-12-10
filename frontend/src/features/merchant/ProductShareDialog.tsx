@@ -1,4 +1,4 @@
-import { Check, Copy, Send } from '@/shared/ui/icons';
+import { Check, Copy, Send, Share2 } from '@/shared/ui/icons';
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { apiClient, extractProblemCode } from '@/shared/api/client';
@@ -82,7 +82,7 @@ export function ProductShareDialog({ product, onClose }: { product: ProductDto |
       </article> : null}
       {feedback ? <p role="status" className="rounded-control border border-border bg-muted px-3 py-2 text-caption text-foreground">{feedback}</p> : null}
       {post ? <div className="grid gap-2 sm:grid-cols-3">
-        <Button type="button" className="w-full" onClick={sendToTelegram}><Send className="size-4" aria-hidden="true"/><span>{t('merchant.share.sendToTelegram')}</span></Button>
+        <Button type="button" className="w-full" onClick={sendToTelegram}><Share2 className="size-4" aria-hidden="true"/><span>{t('merchant.share.sendToTelegram')}</span></Button>
         <Button type="button" variant="outline" className="w-full" onClick={() => void copyText()}>{copied ? <Check className="size-4" aria-hidden="true"/> : <Copy className="size-4" aria-hidden="true"/>}<span>{refinementMessage('shareCopyText', language)}</span></Button>
         <Button type="button" variant="outline" className="w-full" disabled={sending} onClick={() => void sendToChannel()}><Send className="size-4" aria-hidden="true"/><span>{sending ? t('common.saving') : refinementMessage('shareSendChannel', language)}</span></Button>
       </div> : null}

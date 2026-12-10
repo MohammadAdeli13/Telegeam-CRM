@@ -11,6 +11,12 @@ import { formatMoney } from '@/shared/lib/format';
 import '@/shared/lib/i18n';
 import { setAppLanguage } from '@/shared/lib/i18n';
 
+const pushBackMock = vi.hoisted(() => vi.fn((_handler: () => void) => () => undefined));
+vi.mock('@/shared/lib/telegram', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/shared/lib/telegram')>();
+  return { ...actual, pushTelegramBackButton: pushBackMock };
+});
+
 /**
  * W4 — the merchant bulk-discount page.
  *
@@ -167,6 +173,7 @@ beforeEach(() => {
   setAppLanguage('en', { explicit: false });
   getMock.mockReset();
   postMock.mockReset();
+  pushBackMock.mockClear();
   mockApi();
   postMock.mockResolvedValue({
     data: { currency: 'IRT', updatedCount: 1, skippedCount: 0, items: [] },
@@ -507,5 +514,57 @@ describe('MerchantDiscountsPage (W4)', () => {
 
     expect(await screen.findByRole('alert')).toHaveTextContent(/out of range/i);
     expect(screen.queryByRole('heading', { name: 'Result' })).not.toBeInTheDocument();
+  });
+});
+
+describe('MerchantDiscountsPage — §2.1 surface', () => {
+  it('keeps the page subtitle in step with the active tab (§2.1)', async () => {
+    const user = userEvent.setup();
+    renderPage();
+
+    await screen.findByLabelText('Choose a category');
+    expect(screen.getByTestId('discounts-subtitle')).toHaveTextContent(
+      'Apply a percent or fixed discount to a category or selected products.',
+    );
+
+    await user.click(screen.getByRole('tab', { name: 'Coupon codes' }));
+    expect(screen.getByTestId('discounts-subtitle')).toHaveTextContent(
+      'Create and manage discount codes for the shopping cart.',
+    );
+
+    await user.click(screen.getByRole('tab', { name: 'Product discounts' }));
+    expect(screen.getByTestId('discounts-subtitle')).toHaveTextContent(
+      'Apply a percent or fixed discount to a category or selected products.',
+    );
+  });
+
+  it('registers the native Telegram back button on mount and releases it on unmount (§2.1)', async () => {
+    const unsubscribe = vi.fn();
+    pushBackMock.mockReturnValueOnce(unsubscribe);
+
+    const { unmount } = renderPage();
+    await screen.findByLabelText('Choose a category');
+
+    expect(pushBackMock).toHaveBeenCalledTimes(1);
+    const handler = pushBackMock.mock.calls[0]?.[0];
+    expect(typeof handler).toBe('function');
+
+    unmount();
+    expect(unsubscribe).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps the fixed-amount field LTR and start-aligned (§2.1)', async () => {
+    const user = userEvent.setup();
+    renderPage();
+
+    await user.selectOptions(await screen.findByLabelText('Choose a category'), CATEGORY_ID);
+    await user.click(screen.getByRole('radio', { name: 'Fixed amount' }));
+
+    const value = screen.getByLabelText('Value');
+    expect(value).toHaveAttribute('dir', 'ltr');
+    expect(value.className).toContain('text-start');
+    expect(value.className).not.toContain('text-end');
+    expect(value.className).not.toContain('text-right');
+    expect(value.className).not.toContain('uppercase');
   });
 });

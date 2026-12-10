@@ -705,6 +705,38 @@ describe('MerchantDashboardPage (v0.2.5 Wave 3B)', () => {
     expect(within(dialog).queryByRole('button', { name: 'تأیید پرداخت' })).toBeNull();
   });
 
+  it('never shows the payment pill on a cancelled order row (P1-4)', async () => {
+    // The rows derive from the same cached Pending page: a row can flip to
+    // Cancelled optimistically and still be rendered by the dashboard until
+    // the list refetches, so the guard must live at render time.
+    const cancelledAwaitingReceipt = makeOrder({
+      id: '99999999-9999-9999-9999-999999999999',
+      orderNumber: 1070,
+      status: 'Cancelled',
+      paymentStatus: 'AwaitingReceipt',
+    });
+    const control = makeOrder({
+      id: 'aaaaaaa0-0000-0000-0000-00000000000a',
+      orderNumber: 1071,
+      paymentStatus: 'AwaitingReceipt',
+    });
+    mockApi({
+      pendingTotal: 2,
+      pendingItems: [cancelledAwaitingReceipt, control],
+      ordersTotal: 2,
+      orderItems: [cancelledAwaitingReceipt, control],
+    });
+    renderDashboard();
+
+    // Both rows render (code + name + amount) in the urgent + recent lists ...
+    await screen.findAllByText(`#${formatNumber(1070, 'fa', { useGrouping: false })}`);
+    expect(screen.getAllByText(`#${formatNumber(1071, 'fa', { useGrouping: false })}`).length).toBe(2);
+    // ... but only the two control-row pills exist («در انتظار فیش», one per
+    // list): the cancelled order must not advertise a payment stage it can no
+    // longer reach — with the guard removed this count would be 4.
+    expect(await screen.findAllByText('در انتظار فیش')).toHaveLength(2);
+  });
+
   it('keeps a nine-digit urgent amount fully readable instead of clipping it (W7-11)', async () => {
     const bigTotal = makeOrder({
       id: '88888888-8888-8888-8888-888888888888',

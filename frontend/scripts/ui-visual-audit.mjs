@@ -21,7 +21,16 @@ import os from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { evaluateTouchTarget, TOUCH_TARGET_MIN } from './lib/audit-touch-target.mjs';
-import { evaluateThemeTokens, THEME_TOKEN_NAMES } from './lib/theme-invariants.mjs';
+import {
+  CANVAS_HUE_TOLERANCE,
+  CANVAS_SATURATION_TOLERANCE,
+  evaluateThemeTokens,
+  hueOf,
+  parseColor,
+  relativeLuminance,
+  saturationOf,
+  THEME_TOKEN_NAMES,
+} from './lib/theme-invariants.mjs';
 
 const USAGE = `Usage:
   node scripts/ui-visual-audit.mjs --base-url <origin> --route <path> [--out-dir <dir>] [--mock-tma]
@@ -39,7 +48,7 @@ Flags:
   --expect <selector>   Optional. Override the fixture's readback selector.
   --expect-min <n>      Optional. Override the fixture's minimum match count (default 1).
   --tg-theme <profile>  Optional. Seeds a real Telegram client palette (green-amoled | white-blue |
-                        hostile) into window.Telegram.WebApp.themeParams, forces the profile's
+                        light-green | hostile) into window.Telegram.WebApp.themeParams, forces the profile's
                         colorScheme, leaves the app in automatic (inherited) mode, and fails the mode
                         unless the resolved tokens clear the WCAG/hue/surface invariants.
   --hostile-tg-theme    Deprecated alias of --tg-theme hostile.
@@ -98,7 +107,7 @@ const THEME_PROFILES = {
   'green-amoled': {
     name: 'green-amoled',
     scheme: 'dark',
-    expectInheritedCanvas: true,
+    canvasPolicy: 'inherit',
     themeParams: {
       bg_color: '#000000',
       secondary_bg_color: '#000000',
@@ -116,7 +125,9 @@ const THEME_PROFILES = {
   'white-blue': {
     name: 'white-blue',
     scheme: 'light',
-    expectInheritedCanvas: true,
+    // A pure-white canvas cannot host a LIGHTER card, so the engine caps the
+    // canvas just below the card level (P1-2). Same light side, same hue.
+    canvasPolicy: 'adjust',
     themeParams: {
       bg_color: '#FFFFFF',
       secondary_bg_color: '#F1F5F9',
@@ -131,12 +142,34 @@ const THEME_PROFILES = {
       destructive_text_color: '#E53935',
     },
   },
+  'light-green': {
+    name: 'light-green',
+    scheme: 'light',
+    // The owner's reported client palette: a tinted green light theme whose
+    // section colour sits on the wrong side of its canvas. Its canvas is inside
+    // the light band, so it is inherited verbatim; the ascending card delta and
+    // the contrast ladder are what the audit must prove here.
+    canvasPolicy: 'inherit',
+    themeParams: {
+      bg_color: '#E4F2E5',
+      secondary_bg_color: '#D6EBD8',
+      section_bg_color: '#D6EBD8',
+      text_color: '#132015',
+      hint_color: '#5A6B5C',
+      subtitle_text_color: '#5A6B5C',
+      link_color: '#2E7D32',
+      button_color: '#43A047',
+      button_text_color: '#FFFFFF',
+      accent_text_color: '#2E7D32',
+      destructive_text_color: '#C62828',
+    },
+  },
   hostile: {
     name: 'hostile',
     scheme: 'dark',
     // Every surface is mid-grey: no 4.5:1 pair exists, so the engine repairs the
     // canvas instead of inheriting it. The check expects the repair, not equality.
-    expectInheritedCanvas: false,
+    canvasPolicy: 'repair',
     themeParams: {
       bg_color: '#777777',
       secondary_bg_color: '#7A7A7A',
@@ -1065,14 +1098,58 @@ async function checkTelegramTheme(page, profile) {
     return hex;
   };
 
-  // Proof the client palette actually reached the page and was inherited: the
-  // resolved canvas is the profile's bg_color, not the stylesheet's fallback.
+  // Proof the client palette actually reached the page and the engine applied the
+  // documented canvas policy:
+  //  - `inherit`: the resolved canvas IS the client's bg_color (an untinted or
+  //    AMOLED black canvas can host an ascending ramp unchanged);
+  //  - `adjust`: the client canvas sat at/above pure white or below the light
+  //    band, so the engine moved its lightness only (P1-2) — the resolved canvas
+  //    must differ from BOTH the seed and be on the same light/dark side;
+  //  - `repair`: the seed cannot carry readable text at all, so a different,
+  //    usable canvas is expected.
   const seededBg = normalize(profile.themeParams.bg_color);
   const resolvedBg = normalize(measured.tokens['--background']);
-  if (profile.expectInheritedCanvas) {
+  const seededRgb = parseColor(seededBg);
+  const resolvedRgb = parseColor(resolvedBg);
+  const policy = profile.canvasPolicy ?? 'inherit';
+  if (policy === 'inherit') {
     if (resolvedBg !== seededBg) {
       pass = false;
       parts.push(`--background ${resolvedBg || '(unresolved)'} != seeded ${seededBg}`);
+    }
+  } else if (policy === 'adjust') {
+    const sameSide =
+      seededRgb !== null &&
+      resolvedRgb !== null &&
+      relativeLuminance(seededRgb) > 0.5 === relativeLuminance(resolvedRgb) > 0.5;
+    // The engine may only MOVE lightness: a hue shift means it invented a colour instead of
+    // keeping the merchant's client theme, and a saturation shift means the palette drifted.
+    const seedHue = hueOf(seededBg);
+    const resolvedHue = hueOf(resolvedBg);
+    const seedSaturation = saturationOf(seededBg);
+    const resolvedSaturation = saturationOf(resolvedBg);
+    const hueDrift =
+      seedHue === null || resolvedHue === null
+        ? null
+        : Math.min(Math.abs(seedHue - resolvedHue), 360 - Math.abs(seedHue - resolvedHue));
+    const saturationDrift =
+      seedSaturation === null || resolvedSaturation === null
+        ? null
+        : Math.abs(seedSaturation - resolvedSaturation);
+    if (resolvedBg === seededBg) {
+      pass = false;
+      parts.push(`--background kept ${seededBg} although it cannot host an ascending ramp`);
+    } else if (!sameSide) {
+      pass = false;
+      parts.push(`--background ${resolvedBg} flipped the light/dark side of the seed ${seededBg}`);
+    } else if (hueDrift !== null && hueDrift > CANVAS_HUE_TOLERANCE) {
+      pass = false;
+      parts.push(`--background ${resolvedBg} moved the hue ${hueDrift.toFixed(1)}° away from ${seededBg}`);
+    } else if (saturationDrift !== null && saturationDrift > CANVAS_SATURATION_TOLERANCE) {
+      pass = false;
+      parts.push(
+        `--background ${resolvedBg} changed saturation by ${saturationDrift.toFixed(2)} from ${seededBg}`,
+      );
     }
   } else if (resolvedBg === seededBg) {
     pass = false;

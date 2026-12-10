@@ -657,13 +657,14 @@ public sealed class StorefrontService
 
             Coupon? appliedCoupon = null;
             var couponDiscountAmount = 0m;
-            var normalizedCouponCode = string.IsNullOrWhiteSpace(request.CouponCode)
-                ? null
-                : CouponPricing.NormalizeCode(request.CouponCode);
-            if (normalizedCouponCode is not null)
+            // Whitespace in a submitted code is refused outright; an empty value simply means "no coupon".
+            // Codes are case-sensitive, so the lookup is exact ordinal equality against the stored value.
+            CouponRequestRules.EnsureCodeHasNoWhitespace(request.CouponCode);
+            var couponCode = string.IsNullOrEmpty(request.CouponCode) ? null : request.CouponCode;
+            if (couponCode is not null)
             {
                 appliedCoupon = await _db.Coupons
-                    .FirstOrDefaultAsync(c => c.TenantId == tenantId && c.Code == normalizedCouponCode, cancellationToken)
+                    .FirstOrDefaultAsync(c => c.TenantId == tenantId && c.Code == couponCode, cancellationToken)
                     .ConfigureAwait(false);
                 CouponPricing.EnsureEligible(appliedCoupon, subtotalAmount, now);
                 couponDiscountAmount = CouponPricing.CalculateDiscount(appliedCoupon!, subtotalAmount);
@@ -793,7 +794,7 @@ public sealed class StorefrontService
                 ShippingAmount = shippingAmount,
                 TotalAmount = totalAmount,
                 CouponId = appliedCoupon?.Id,
-                CouponCode = normalizedCouponCode,
+                CouponCode = couponCode,
                 CouponDiscountAmount = couponDiscountAmount,
                 Currency = tenant.Currency,
                 ShippingMethodId = shippingMethod?.Id,

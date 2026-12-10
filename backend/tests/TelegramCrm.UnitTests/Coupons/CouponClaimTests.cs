@@ -42,13 +42,25 @@ public sealed class CouponClaimTests
         var orders = new OrderService(db, tenantContext, user, clock, null!);
         var service = new StorefrontService(db, tenantContext, user, clock, null!, orders,
             new MiniAppLinkBuilder("test_bot", "SHOP", NullLogger<MiniAppLinkBuilder>.Instance));
-        var request = new PlaceOrderRequest([new CartLineRequest(product.Id, 1)], AddressId: address.Id, PaymentMethod: "payOnDelivery", CouponCode: " once ");
+        var request = new PlaceOrderRequest([new CartLineRequest(product.Id, 1)], AddressId: address.Id, PaymentMethod: "payOnDelivery", CouponCode: "ONCE");
 
         var placed = await service.PlaceOrderAsync(request, "first");
         Assert.True(placed.Created);
         Assert.Equal(1, coupon.UsedCount);
         Assert.Equal(0, otherCoupon.UsedCount);
         Assert.Equal(9, product.Stock);
+
+        // Codes are case-sensitive and whitespace-free: " once " is a 422 input failure,
+        // "once" (wrong case) simply does not match the stored "ONCE".
+        var whitespace = await Assert.ThrowsAsync<DomainException>(
+            () => service.PlaceOrderAsync(request with { CouponCode = " ONCE " }, "whitespace"));
+        Assert.Equal("coupon_code_whitespace", whitespace.Code);
+        var wrongCase = await Assert.ThrowsAsync<DomainException>(
+            () => service.PlaceOrderAsync(request with { CouponCode = "once" }, "wrong-case"));
+        Assert.Equal("coupon_not_found", wrongCase.Code);
+        Assert.Equal(1, coupon.UsedCount);
+        Assert.Equal(9, product.Stock);
+
         var rejected = await Assert.ThrowsAsync<DomainException>(() => service.PlaceOrderAsync(request, "exhausted"));
         Assert.Equal("coupon_usage_limit_reached", rejected.Code);
         Assert.Equal(9, product.Stock);

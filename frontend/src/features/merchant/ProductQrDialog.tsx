@@ -1,5 +1,5 @@
 import { Download } from '@/shared/ui/icons';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { absoluteImageUrl, downloadImage, type DownloadOutcome } from '@/shared/lib/image-download';
 import { Button } from '@/shared/ui/button';
@@ -12,6 +12,10 @@ type ProductDto = components['schemas']['ProductDto'];
 export function ProductQrDialog({ product, shopSlug, onClose }: { product: ProductDto | null; shopSlug: string; onClose: () => void }) {
   const { i18n } = useTranslation();
   const [outcome, setOutcome] = useState<DownloadOutcome | null>(null);
+  const productId = product?.id ?? null;
+  useEffect(() => {
+    setOutcome(null);
+  }, [productId]);
   const shortId = product?.shortId;
   const url = shortId && shopSlug ? absoluteImageUrl(`/api/v1/public/shops/${encodeURIComponent(shopSlug)}/products/${encodeURIComponent(shortId)}/qr.png`) : '';
   const label = refinementMessage('qrProductLabel', i18n.language);

@@ -1,4 +1,5 @@
 using TelegramCrm.Application.Coupons;
+using TelegramCrm.Application.Storefront;
 using TelegramCrm.Domain.Entities;
 using TelegramCrm.Domain.Enums;
 using TelegramCrm.Domain.Exceptions;
@@ -24,10 +25,6 @@ public sealed class CouponPricingTests
         { CouponType.Fixed, 1200m, null, 1000m, 1000m },
         { CouponType.Fixed, 1200m, null, 0m, 0m },
     };
-
-    [Fact]
-    public void CodeNormalizationTrimsAndUsesInvariantUppercase() =>
-        Assert.Equal("SPRING25", CouponPricing.NormalizeCode("  spring25  "));
 
     [Fact]
     public void MinimumOrderBoundaryIsInclusive()
@@ -79,7 +76,7 @@ public sealed class CouponPricingTests
     public void CreateValidatorCoversCouponBoundariesAndCodeLength()
     {
         var validator = new CreateCouponRequestValidator();
-        Assert.True(validator.Validate(new CreateCouponRequest("  " + new string('a', 28) + "  ", "percent", 100m)).IsValid);
+        Assert.True(validator.Validate(new CreateCouponRequest(new string('a', 32), "percent", 100m)).IsValid);
         Assert.False(validator.Validate(new CreateCouponRequest(new string('a', 33), "fixed", 1m)).IsValid);
         Assert.False(validator.Validate(new CreateCouponRequest("x", "percent", 0m)).IsValid);
         Assert.False(validator.Validate(new CreateCouponRequest("x", "percent", 101m)).IsValid);
@@ -91,13 +88,47 @@ public sealed class CouponPricingTests
         Assert.True(validator.Validate(new CreateCouponRequest("x", "fixed", 10m, StartsAt: _now, ExpiresAt: _now.AddTicks(1))).IsValid);
     }
 
-    [Fact]
-    public void CodeNormalizationTrimsUppercasesAndEnforcesLengthAtRequestBoundary()
+    [Theory]
+    [InlineData(" Save10")]
+    [InlineData("Save10 ")]
+    [InlineData("Sa ve10")]
+    [InlineData("\tSave10")]
+    [InlineData("Save10\n")]
+    [InlineData(" ")]
+    public void CouponCodeValidatorsRejectAnyUnicodeWhitespaceOnCreateUpdateAndPreview(string code)
     {
-        var valid = new CreateCouponRequestValidator().Validate(new CreateCouponRequest("  spring25  ", "fixed", 1m));
-        Assert.True(valid.IsValid);
-        Assert.Equal("SPRING25", CouponPricing.NormalizeCode("  spring25  "));
+        var create = new CreateCouponRequestValidator().Validate(new CreateCouponRequest(code, "fixed", 1m));
+        Assert.False(create.IsValid);
+        Assert.Equal(CouponRequestRules.CodeWhitespaceErrorCode, Assert.Single(create.Errors).ErrorCode);
+
+        var update = new UpdateCouponRequestValidator().Validate(new UpdateCouponRequest(Code: code));
+        Assert.False(update.IsValid);
+        Assert.Equal(CouponRequestRules.CodeWhitespaceErrorCode, Assert.Single(update.Errors).ErrorCode);
+
+        var preview = new CouponPreviewRequestValidator()
+            .Validate(new CouponPreviewRequest(code, [new CartLineRequest(Guid.NewGuid(), 1)]));
+        Assert.False(preview.IsValid);
+        Assert.Equal(CouponRequestRules.CodeWhitespaceErrorCode, Assert.Single(preview.Errors).ErrorCode);
     }
+
+    [Fact]
+    public void CouponCodeValidatorsKeepNotEmptyAndPreserveCaseExactly()
+    {
+        Assert.False(new CreateCouponRequestValidator().Validate(new CreateCouponRequest("", "fixed", 1m)).IsValid);
+        Assert.False(new UpdateCouponRequestValidator().Validate(new UpdateCouponRequest(Code: "")).IsValid);
+        Assert.False(new CouponPreviewRequestValidator()
+            .Validate(new CouponPreviewRequest("", [new CartLineRequest(Guid.NewGuid(), 1)])).IsValid);
+
+        // Case is preserved verbatim: "Save10" and "save10" are both accepted as distinct codes.
+        Assert.True(new CreateCouponRequestValidator().Validate(new CreateCouponRequest("Save10", "fixed", 1m)).IsValid);
+        Assert.True(new CreateCouponRequestValidator().Validate(new CreateCouponRequest("save10", "fixed", 1m)).IsValid);
+    }
+
+    [Fact]
+    public void CouponServiceCreateGuardRejectsWhitespaceAsDomainError() =>
+        Assert.Equal(
+            CouponRequestRules.CodeWhitespaceErrorCode,
+            Assert.Throws<DomainException>(() => CouponRequestRules.EnsureCodeHasNoWhitespace(" a ")).Code);
 
     [Theory]
     [InlineData(0, false)]

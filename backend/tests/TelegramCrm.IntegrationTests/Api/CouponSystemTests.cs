@@ -22,7 +22,7 @@ public sealed class CouponSystemTests(CrmApiFactory factory) : IClassFixture<Crm
         var productId = await CreateProductAsync(client);
         using var create = await client.PostAsJsonAsync("/api/v1/merchant/coupons", new
         {
-            code = "  save25 ",
+            code = "Save25",
             type = "percent",
             value = 25m,
             maxDiscountAmount = 200m,
@@ -31,11 +31,22 @@ public sealed class CouponSystemTests(CrmApiFactory factory) : IClassFixture<Crm
         Assert.Equal(HttpStatusCode.Created, create.StatusCode);
         var coupon = await create.Content.ReadFromJsonAsync<JsonElement>(_json);
         var couponId = coupon.GetProperty("id").GetGuid();
-        Assert.Equal("SAVE25", coupon.GetProperty("code").GetString());
+        Assert.Equal("Save25", coupon.GetProperty("code").GetString());
 
-        using var duplicate = await client.PostAsJsonAsync("/api/v1/merchant/coupons", new { code = "save25", type = "fixed", value = 1m });
+        using var duplicate = await client.PostAsJsonAsync("/api/v1/merchant/coupons", new { code = "Save25", type = "fixed", value = 1m });
         Assert.Equal(HttpStatusCode.Conflict, duplicate.StatusCode);
         Assert.Equal("coupon_code_taken", (await ReadJsonAsync(duplicate)).GetProperty("code").GetString());
+
+        // Whitespace in the submitted code is rejected before uniqueness is even considered.
+        using var whitespace = await client.PostAsJsonAsync("/api/v1/merchant/coupons", new { code = " Save25 ", type = "fixed", value = 1m });
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, whitespace.StatusCode);
+        Assert.Equal("coupon_code_whitespace", (await ReadJsonAsync(whitespace)).GetProperty("code").GetString());
+
+        // An unrelated invalid field must not downgrade the whitespace rejection to 400:
+        // the domain code wins over validation_failed (Validation.CheckAsync).
+        using var mixed = await client.PostAsJsonAsync("/api/v1/merchant/coupons", new { code = "MIX ED", type = "percent", value = 150m });
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, mixed.StatusCode);
+        Assert.Equal("coupon_code_whitespace", (await ReadJsonAsync(mixed)).GetProperty("code").GetString());
 
         var otherMerchant = await MerchantTestClient.CreateAsync(factory, 87654322);
         using var isolated = await otherMerchant.Client.GetAsync($"/api/v1/merchant/coupons/{couponId}");
@@ -43,9 +54,28 @@ public sealed class CouponSystemTests(CrmApiFactory factory) : IClassFixture<Crm
 
         var buyer = await LoginAsync(merchant.Client, 87654321);
         var addressId = await CustomerAddressTestData.CreateAsync(buyer, merchant.Slug);
+
+        // Buyer input with whitespace is a 422 domain failure, never a lookup miss.
+        using var whitespacePreview = await buyer.PostAsJsonAsync($"/api/v1/storefront/{merchant.Slug}/coupons/validate", new
+        {
+            code = " Save25 ",
+            items = new[] { new { productId, quantity = 2 } },
+        });
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, whitespacePreview.StatusCode);
+        Assert.Equal("coupon_code_whitespace", (await ReadJsonAsync(whitespacePreview)).GetProperty("code").GetString());
+
+        // Wrong case does not match the stored "Save25".
+        using var wrongCasePreview = await buyer.PostAsJsonAsync($"/api/v1/storefront/{merchant.Slug}/coupons/validate", new
+        {
+            code = "save25",
+            items = new[] { new { productId, quantity = 2 } },
+        });
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, wrongCasePreview.StatusCode);
+        Assert.Equal("coupon_not_found", (await ReadJsonAsync(wrongCasePreview)).GetProperty("code").GetString());
+
         using var preview = await buyer.PostAsJsonAsync($"/api/v1/storefront/{merchant.Slug}/coupons/validate", new
         {
-            code = " save25 ",
+            code = "Save25",
             items = new[] { new { productId, quantity = 2 } },
         });
         Assert.Equal(HttpStatusCode.OK, preview.StatusCode);
@@ -55,15 +85,15 @@ public sealed class CouponSystemTests(CrmApiFactory factory) : IClassFixture<Crm
         Assert.Equal(150m, previewJson.GetProperty("totalAmount").GetDecimal());
 
         var key = $"coupon-replay-{Guid.NewGuid():N}";
-        using var placed = await PlaceOrderAsync(buyer, merchant.Slug, productId, addressId, key, "save25");
+        using var placed = await PlaceOrderAsync(buyer, merchant.Slug, productId, addressId, key, "Save25");
         Assert.Equal(HttpStatusCode.Created, placed.StatusCode);
         var order = await ReadJsonAsync(placed);
         var orderId = order.GetProperty("id").GetGuid();
-        Assert.Equal("SAVE25", order.GetProperty("couponCode").GetString());
+        Assert.Equal("Save25", order.GetProperty("couponCode").GetString());
         Assert.Equal(50m, order.GetProperty("couponDiscountAmount").GetDecimal());
         Assert.Equal(150m, order.GetProperty("totalAmount").GetDecimal());
 
-        using var replay = await PlaceOrderAsync(buyer, merchant.Slug, productId, addressId, key, "save25");
+        using var replay = await PlaceOrderAsync(buyer, merchant.Slug, productId, addressId, key, "Save25");
         Assert.Equal(HttpStatusCode.OK, replay.StatusCode);
         Assert.Equal(orderId, (await ReadJsonAsync(replay)).GetProperty("id").GetGuid());
         var afterReplay = await client.GetFromJsonAsync<JsonElement>($"/api/v1/merchant/coupons/{couponId}", _json);
@@ -73,7 +103,7 @@ public sealed class CouponSystemTests(CrmApiFactory factory) : IClassFixture<Crm
         Assert.Equal(HttpStatusCode.NoContent, deleted.StatusCode);
         using var detail = await buyer.GetAsync($"/api/v1/storefront/{merchant.Slug}/orders/{orderId}");
         var retained = await ReadJsonAsync(detail);
-        Assert.Equal("SAVE25", retained.GetProperty("couponCode").GetString());
+        Assert.Equal("Save25", retained.GetProperty("couponCode").GetString());
         Assert.Equal(50m, retained.GetProperty("couponDiscountAmount").GetDecimal());
         buyer.Dispose();
         otherMerchant.Client.Dispose();
@@ -167,7 +197,7 @@ public sealed class CouponSystemTests(CrmApiFactory factory) : IClassFixture<Crm
         });
         Assert.Equal(HttpStatusCode.OK, patchedResponse.StatusCode);
         var patched = await ReadJsonAsync(patchedResponse);
-        Assert.Equal("LIFE-UPDATED", patched.GetProperty("code").GetString());
+        Assert.Equal("life-updated", patched.GetProperty("code").GetString());
         Assert.Equal("percent", patched.GetProperty("type").GetString());
         Assert.Equal(15m, patched.GetProperty("value").GetDecimal());
         Assert.Equal(25m, patched.GetProperty("minOrderAmount").GetDecimal());
@@ -179,7 +209,7 @@ public sealed class CouponSystemTests(CrmApiFactory factory) : IClassFixture<Crm
         using var unchangedResponse = await merchant.Client.PatchAsJsonAsync($"/api/v1/merchant/coupons/{couponId}", new { isActive = false });
         Assert.Equal(HttpStatusCode.OK, unchangedResponse.StatusCode);
         var inactive = await ReadJsonAsync(unchangedResponse);
-        Assert.Equal("LIFE-UPDATED", inactive.GetProperty("code").GetString());
+        Assert.Equal("life-updated", inactive.GetProperty("code").GetString());
         Assert.Equal(15m, inactive.GetProperty("value").GetDecimal());
         Assert.Equal(40m, inactive.GetProperty("maxDiscountAmount").GetDecimal());
         Assert.False(inactive.GetProperty("isActive").GetBoolean());
@@ -188,12 +218,12 @@ public sealed class CouponSystemTests(CrmApiFactory factory) : IClassFixture<Crm
         var addressId = await CustomerAddressTestData.CreateAsync(buyer, merchant.Slug);
         using var preview = await buyer.PostAsJsonAsync($"/api/v1/storefront/{merchant.Slug}/coupons/validate", new
         {
-            code = "LIFE-UPDATED",
+            code = "life-updated",
             items = new[] { new { productId, quantity = 1 } },
         });
         Assert.Equal(HttpStatusCode.UnprocessableEntity, preview.StatusCode);
         Assert.Equal("coupon_inactive", (await ReadJsonAsync(preview)).GetProperty("code").GetString());
-        using var placement = await PlaceOrderAsync(buyer, merchant.Slug, productId, addressId, Guid.NewGuid().ToString("N"), "LIFE-UPDATED");
+        using var placement = await PlaceOrderAsync(buyer, merchant.Slug, productId, addressId, Guid.NewGuid().ToString("N"), "life-updated");
         Assert.Equal(HttpStatusCode.UnprocessableEntity, placement.StatusCode);
         Assert.Equal("coupon_inactive", (await ReadJsonAsync(placement)).GetProperty("code").GetString());
 
@@ -442,6 +472,128 @@ public sealed class CouponSystemTests(CrmApiFactory factory) : IClassFixture<Crm
         var patched = await ReadJsonAsync(valid);
         Assert.Equal(30m, patched.GetProperty("value").GetDecimal());
         Assert.Equal(9, patched.GetProperty("usageLimit").GetInt32());
+    }
+
+    [PostgresFact]
+    public async Task CaseSensitiveCodes_CoexistInOneTenant_AndOnlyExactCaseMatches()
+    {
+        await factory.ResetAsync();
+        var merchant = await MerchantTestClient.CreateAsync(factory, 87654351);
+        var client = merchant.Client;
+        var productId = await CreateProductAsync(client);
+
+        using var upper = await client.PostAsJsonAsync("/api/v1/merchant/coupons", new { code = "Save10", type = "fixed", value = 10m });
+        Assert.Equal(HttpStatusCode.Created, upper.StatusCode);
+        var upperCoupon = await ReadJsonAsync(upper);
+        Assert.Equal("Save10", upperCoupon.GetProperty("code").GetString());
+
+        // PostgreSQL's default collation is case-sensitive, so the lowercase twin persists too.
+        using var lower = await client.PostAsJsonAsync("/api/v1/merchant/coupons", new { code = "save10", type = "fixed", value = 20m });
+        Assert.Equal(HttpStatusCode.Created, lower.StatusCode);
+        var lowerCoupon = await ReadJsonAsync(lower);
+        Assert.Equal("save10", lowerCoupon.GetProperty("code").GetString());
+        Assert.NotEqual(upperCoupon.GetProperty("id").GetGuid(), lowerCoupon.GetProperty("id").GetGuid());
+
+        using var duplicate = await client.PostAsJsonAsync("/api/v1/merchant/coupons", new { code = "Save10", type = "fixed", value = 5m });
+        Assert.Equal(HttpStatusCode.Conflict, duplicate.StatusCode);
+        Assert.Equal("coupon_code_taken", (await ReadJsonAsync(duplicate)).GetProperty("code").GetString());
+
+        var list = await client.GetFromJsonAsync<JsonElement>("/api/v1/merchant/coupons?pageSize=50", _json);
+        Assert.Equal(2, list.GetProperty("total").GetInt32());
+        var codes = list.GetProperty("items").EnumerateArray()
+            .Select(item => item.GetProperty("code").GetString())
+            .ToHashSet(StringComparer.Ordinal);
+        Assert.Contains("Save10", codes);
+        Assert.Contains("save10", codes);
+
+        // Preview and checkout resolve the exact case only: "save10" claims the 20-value row.
+        var buyer = await LoginAsync(merchant.Client, 87654352);
+        using var preview = await ValidateCouponAsync(buyer, merchant.Slug, productId, "save10");
+        Assert.Equal(HttpStatusCode.OK, preview.StatusCode);
+        Assert.Equal(20m, (await ReadJsonAsync(preview)).GetProperty("discountAmount").GetDecimal());
+
+        using var wrongCase = await ValidateCouponAsync(buyer, merchant.Slug, productId, "SAVE10");
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, wrongCase.StatusCode);
+        Assert.Equal("coupon_not_found", (await ReadJsonAsync(wrongCase)).GetProperty("code").GetString());
+
+        var addressId = await CustomerAddressTestData.CreateAsync(buyer, merchant.Slug);
+        using var placed = await PlaceOrderAsync(buyer, merchant.Slug, productId, addressId, Guid.NewGuid().ToString("N"), "save10");
+        Assert.Equal(HttpStatusCode.Created, placed.StatusCode);
+        var order = await ReadJsonAsync(placed);
+        Assert.Equal("save10", order.GetProperty("couponCode").GetString());
+        Assert.Equal(20m, order.GetProperty("couponDiscountAmount").GetDecimal());
+
+        Assert.Equal(1, (await client.GetFromJsonAsync<JsonElement>($"/api/v1/merchant/coupons/{lowerCoupon.GetProperty("id").GetGuid()}", _json)).GetProperty("usedCount").GetInt32());
+        Assert.Equal(0, (await client.GetFromJsonAsync<JsonElement>($"/api/v1/merchant/coupons/{upperCoupon.GetProperty("id").GetGuid()}", _json)).GetProperty("usedCount").GetInt32());
+        buyer.Dispose();
+    }
+
+    [PostgresFact]
+    public async Task WhitespaceCodes_AreRejectedAtEveryBoundary_AndLegacyWhitespaceRowSurvives()
+    {
+        await factory.ResetAsync();
+        var merchant = await MerchantTestClient.CreateAsync(factory, 87654361);
+        var client = merchant.Client;
+        var productId = await CreateProductAsync(client);
+        var coupon = await CreateCouponAsync(client, "CLEAN10", type: "fixed", value: 10m);
+        var couponId = coupon.GetProperty("id").GetGuid();
+
+        foreach (var badCode in new[] { " CLEAN10", "CLEAN10 ", "CLE AN10", "\tCLEAN10" })
+        {
+            using var create = await client.PostAsJsonAsync("/api/v1/merchant/coupons", new { code = badCode, type = "fixed", value = 1m });
+            Assert.Equal(HttpStatusCode.UnprocessableEntity, create.StatusCode);
+            Assert.Equal("coupon_code_whitespace", (await ReadJsonAsync(create)).GetProperty("code").GetString());
+        }
+
+        using var patch = await client.PatchAsJsonAsync($"/api/v1/merchant/coupons/{couponId}", new { code = " CLEAN10 " });
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, patch.StatusCode);
+        Assert.Equal("coupon_code_whitespace", (await ReadJsonAsync(patch)).GetProperty("code").GetString());
+
+        var buyer = await LoginAsync(merchant.Client, 87654362);
+        await AssertPreviewCodeAsync(buyer, merchant.Slug, productId, " CLEAN10 ", "coupon_code_whitespace");
+        await AssertPreviewCodeAsync(buyer, merchant.Slug, productId, "CLE AN10", "coupon_code_whitespace");
+
+        var addressId = await CustomerAddressTestData.CreateAsync(buyer, merchant.Slug);
+        using var checkout = await PlaceOrderAsync(buyer, merchant.Slug, productId, addressId, Guid.NewGuid().ToString("N"), " CLEAN10 ");
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, checkout.StatusCode);
+        Assert.Equal("coupon_code_whitespace", (await ReadJsonAsync(checkout)).GetProperty("code").GetString());
+
+        // A legacy row with interior whitespace, inserted straight into PostgreSQL the way
+        // production data can exist, must not be rejected, repaired or deleted by the schema.
+        Assert.True(factory.UsesPostgres);
+        var connectionString = new NpgsqlConnectionStringBuilder(factory.PostgresConnectionStringForTests);
+        await using var connection = new NpgsqlConnection(connectionString.ConnectionString);
+        await connection.OpenAsync();
+        await using (var insert = connection.CreateCommand())
+        {
+            insert.CommandText = """
+                INSERT INTO "Coupons" ("Id", "TenantId", "Code", "Type", "Value", "UsedCount", "IsActive", "CreatedAt", "UpdatedAt")
+                VALUES (@id, @tenantId, 'T 66 T', 'Fixed', 5, 0, true, now(), now())
+                """;
+            insert.Parameters.AddWithValue("id", Guid.NewGuid());
+            insert.Parameters.AddWithValue("tenantId", merchant.TenantId);
+            Assert.Equal(1, await insert.ExecuteNonQueryAsync());
+        }
+
+        // The merchant list still returns the legacy row verbatim, including through search.
+        var legacyList = await client.GetFromJsonAsync<JsonElement>(
+            $"/api/v1/merchant/coupons?q={Uri.EscapeDataString("T 66 T")}&pageSize=50", _json);
+        Assert.Equal(1, legacyList.GetProperty("total").GetInt32());
+        Assert.Equal("T 66 T", legacyList.GetProperty("items")[0].GetProperty("code").GetString());
+
+        // Buyer input for it is refused as a domain failure, and the row itself stays untouched.
+        await AssertPreviewCodeAsync(buyer, merchant.Slug, productId, "T 66 T", "coupon_code_whitespace");
+        await using (var verify = connection.CreateCommand())
+        {
+            verify.CommandText = """
+                SELECT count(*)::int FROM "Coupons"
+                WHERE "TenantId" = @tenantId AND "Code" = 'T 66 T' AND "UsedCount" = 0
+                """;
+            verify.Parameters.AddWithValue("tenantId", merchant.TenantId);
+            Assert.Equal(1, await verify.ExecuteScalarAsync());
+        }
+
+        buyer.Dispose();
     }
 
     private static async Task AssertMergedPatchRejectedAsync(HttpClient client, Guid couponId, object patch, string expectedCode)

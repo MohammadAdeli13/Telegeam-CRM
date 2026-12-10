@@ -237,6 +237,69 @@ beforeEach(() => {
 });
 
 describe('cart coupon box (v0.3.0-b4 W3)', () => {
+  it('keeps the code input LTR, uncapitalized and unspellchecked (§2.1)', () => {
+    signIn();
+    seedCart();
+    renderCart();
+
+    const input = screen.getByTestId('cart-coupon-input');
+    expect(input).toHaveAttribute('dir', 'ltr');
+    expect(input).toHaveAttribute('autocapitalize', 'none');
+    expect(input).toHaveAttribute('autocorrect', 'off');
+    expect(input).toHaveAttribute('spellcheck', 'false');
+    expect(input).toHaveClass('text-start');
+  });
+
+  it('submits a lowercase code byte-identical without auto-casing or trimming', async () => {
+    const user = userEvent.setup();
+    signIn();
+    seedCart();
+    couponResponse = { data: { ...couponPreview, code: 'save10' } };
+    renderCart();
+
+    await user.type(await screen.findByTestId('cart-coupon-input'), 'save10');
+    await user.click(screen.getByTestId('cart-coupon-apply'));
+
+    await waitFor(() => {
+      expect(postMock).toHaveBeenCalledWith(
+        '/api/v1/storefront/{shopSlug}/coupons/validate',
+        expect.objectContaining({ body: expect.objectContaining({ code: 'save10' }) }),
+      );
+    });
+  });
+
+  it('blocks whitespace immediately with inline copy and no validate request', async () => {
+    const user = userEvent.setup();
+    signIn();
+    seedCart();
+    renderCart();
+
+    const input = await screen.findByTestId('cart-coupon-input');
+    await user.type(input, 'save 10');
+
+    expect(screen.getByTestId('cart-coupon-error')).toHaveTextContent(
+      'کد تخفیف نمی‌تواند فاصله داشته باشد.',
+    );
+    expect(input).toHaveAttribute('aria-describedby', expect.any(String));
+    expect(screen.getByTestId('cart-coupon-apply')).toBeDisabled();
+    expect(postMock.mock.calls.filter((call) => call[0] === '/api/v1/storefront/{shopSlug}/coupons/validate')).toHaveLength(0);
+  });
+
+  it('maps the server coupon_code_whitespace 422 to the same inline copy', async () => {
+    const user = userEvent.setup();
+    signIn();
+    seedCart();
+    couponResponse = { error: { code: 'coupon_code_whitespace', detail: 'raw whitespace detail' } };
+    renderCart();
+
+    await user.type(await screen.findByTestId('cart-coupon-input'), 'save10');
+    await user.click(screen.getByTestId('cart-coupon-apply'));
+
+    const alert = await screen.findByTestId('cart-coupon-error');
+    expect(alert).toHaveTextContent('کد تخفیف نمی‌تواند فاصله داشته باشد.');
+    expect(alert).toHaveAttribute('data-error-detail', 'raw whitespace detail');
+  });
+
   it('hides the coupon box from an anonymous shopper', async () => {
     seedCart();
     renderCart();
@@ -262,7 +325,7 @@ describe('cart coupon box (v0.3.0-b4 W3)', () => {
         expect.objectContaining({
           params: { path: { shopSlug: 'demo-shop' } },
           body: {
-            code: 'NOWRUZ25',
+            code: 'nowruz25',
             items: [{ productId: cartLine.productId, quantity: 2 }],
             shippingMethodId: 'ship-1',
           },

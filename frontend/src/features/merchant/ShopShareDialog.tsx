@@ -1,4 +1,4 @@
-import { Download } from '@/shared/ui/icons';
+import { Download, QrCode } from '@/shared/ui/icons';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useAuth } from '@/features/auth/auth-context';
@@ -28,6 +28,7 @@ export function ShopShareDialog({ open, onClose }: { open: boolean; onClose: () 
       <div className="space-y-3">
         {url ? <img src={url} alt={label} className="mx-auto size-48 rounded-control border border-border bg-card" /> : <p role="alert" className="text-caption text-destructive-soft-foreground">{refinementMessage('qrFailed', language)}</p>}
         {url ? <Button type="button" variant="outline" className="w-full" onClick={() => downloadImage(url, 'shop-qr.png', setOutcome)}>
+          <QrCode className="size-4 shrink-0" strokeWidth={1.75} aria-hidden="true" />
           <Download className="size-4 shrink-0" aria-hidden="true" />
           <span>{refinementMessage('downloadImageLabel', language)}</span>
         </Button> : null}

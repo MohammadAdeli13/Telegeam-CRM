@@ -224,7 +224,7 @@ describe('MerchantProductsPage — W6-7 products list', () => {
     const edit = within(card).getByRole('button', { name: 'Edit product' });
     const stock = within(card).getByRole('button', { name: 'Stock' });
     // F4 — the third action manages images; the share button is gone from the row.
-    const images = within(card).getByRole('button', { name: 'Manage images' });
+    const images = within(card).getByRole('button', { name: 'Images' });
     const more = within(card).getByRole('button', { name: 'More: Handmade mug' });
 
     // Visible short labels, 44 px tall, flexing inside the row.
@@ -255,8 +255,13 @@ describe('MerchantProductsPage — W6-7 products list', () => {
 
     await user.click(await screen.findByRole('button', { name: 'More: Handmade mug' }));
     const sheet = await screen.findByRole('dialog', { name: 'Handmade mug' });
-
-    const manage = within(sheet).getByRole('button', { name: 'Manage images' });
+    const card = screen.getByRole('list').querySelector('li') as HTMLElement;
+    // §2.3 — the duplicate «مدیریت تصاویر» entry is gone: the sheet carries no images
+    // entry at all, and the page (the row) has exactly one «تصاویر» button.
+    expect(within(sheet).queryByRole('button', { name: 'Images' })).toBeNull();
+    expect(within(sheet).queryByRole('button', { name: 'Manage images' })).toBeNull();
+    // The row keeps its single «تصاویر» button.
+    expect(within(card).getAllByRole('button', { name: 'Images' })).toHaveLength(1);
     const copy = within(sheet).getByRole('button', { name: 'Copy product link' });
     const remove = within(sheet).getByRole('button', { name: 'Delete product' });
 
@@ -264,7 +269,6 @@ describe('MerchantProductsPage — W6-7 products list', () => {
     const separator = remove.closest('.border-t');
     expect(separator).not.toBe(sheet);
     expect(separator?.className).toContain('pt-2');
-    expect(manage.closest('.pt-2')).toBeNull();
 
     await user.click(copy);
     await waitFor(async () => {
@@ -272,7 +276,7 @@ describe('MerchantProductsPage — W6-7 products list', () => {
     });
     expect(within(sheet).getByRole('button', { name: 'Copied' })).toBeInTheDocument();
 
-    await user.click(within(sheet).getByRole('button', { name: 'Manage images' }));
+    await user.click(within(card).getByRole('button', { name: 'Images' }));
     expect(await screen.findByRole('dialog', { name: 'Product images' })).toBeInTheDocument();
   });
 
@@ -304,7 +308,7 @@ describe('MerchantProductsPage — W6-7 products list', () => {
     expect(within(edit).getByText('ویرایش')).toBeInTheDocument();
     expect(within(card).getByRole('button', { name: 'موجودی' })).toBeInTheDocument();
     // F4 — the row's third action is «مدیریت تصاویر», not a share button.
-    const images = within(card).getByRole('button', { name: 'مدیریت تصاویر' });
+    const images = within(card).getByRole('button', { name: 'تصاویر' });
     expect(within(images).getByText('تصاویر')).toBeInTheDocument();
     expect(
       within(card).getByRole('button', { name: 'بیشتر: Handmade mug' }),

@@ -24,8 +24,29 @@ public sealed record CouponPreviewDto(string Code, string Type, decimal Value, d
 /// <summary>Coupon request validation helpers.</summary>
 public static class CouponRequestRules
 {
+    /// <summary>Structured code for a coupon code that contains whitespace (HTTP 422).</summary>
+    public const string CodeWhitespaceErrorCode = "coupon_code_whitespace";
+
+    /// <summary>English fallback message; the Mini App localises the code per locale.</summary>
+    public const string CodeWhitespaceMessage = "A discount code cannot contain spaces.";
+
     public static bool TryParseType(string? value, out CouponType type) =>
         Enum.TryParse(value, ignoreCase: true, out type) && (type == CouponType.Percent || type == CouponType.Fixed);
+
+    /// <summary>True when the code contains any Unicode whitespace (leading, trailing or interior).</summary>
+    public static bool ContainsWhitespace(string? code) => code is not null && code.Any(char.IsWhiteSpace);
+
+    /// <summary>
+    /// Rejects whitespace in coupon codes at the application boundary only — never via a DB rule,
+    /// because production may already hold legacy rows such as "T 66 T" that must stay readable.
+    /// </summary>
+    public static void EnsureCodeHasNoWhitespace(string? code)
+    {
+        if (ContainsWhitespace(code))
+        {
+            throw new DomainException(CodeWhitespaceErrorCode, CodeWhitespaceMessage);
+        }
+    }
 
     /// <summary>
     /// Validates the coupon as it will be persisted, not just the PATCH fragments. A partial update
@@ -75,7 +96,13 @@ public sealed class CreateCouponRequestValidator : AbstractValidator<CreateCoupo
 {
     public CreateCouponRequestValidator()
     {
-        RuleFor(x => x.Code).NotEmpty().MaximumLength(32);
+        // Whitespace stops first so a whitespace-only code yields exactly coupon_code_whitespace,
+        // while the empty code keeps its NotEmpty failure.
+        RuleFor(x => x.Code).Cascade(CascadeMode.Stop)
+            .Must(code => !CouponRequestRules.ContainsWhitespace(code))
+            .WithErrorCode(CouponRequestRules.CodeWhitespaceErrorCode)
+            .NotEmpty()
+            .MaximumLength(32);
         RuleFor(x => x.Type).Must(value => CouponRequestRules.TryParseType(value, out _));
         RuleFor(x => x.Value).GreaterThan(0m);
         RuleFor(x => x).Must(x => !CouponRequestRules.TryParseType(x.Type, out var type) || type != CouponType.Percent || (x.Value <= 100m && decimal.Truncate(x.Value) == x.Value)).WithErrorCode("coupon_invalid_value");
@@ -91,7 +118,12 @@ public sealed class UpdateCouponRequestValidator : AbstractValidator<UpdateCoupo
 {
     public UpdateCouponRequestValidator()
     {
-        RuleFor(x => x.Code).NotEmpty().MaximumLength(32).When(x => x.Code is not null);
+        RuleFor(x => x.Code).Cascade(CascadeMode.Stop)
+            .Must(code => !CouponRequestRules.ContainsWhitespace(code))
+            .WithErrorCode(CouponRequestRules.CodeWhitespaceErrorCode)
+            .NotEmpty()
+            .MaximumLength(32)
+            .When(x => x.Code is not null);
         RuleFor(x => x.Type).Must(value => value is null || CouponRequestRules.TryParseType(value, out _));
         RuleFor(x => x.Value).GreaterThan(0m).When(x => x.Value.HasValue);
         RuleFor(x => x).Must(x => x.Type is null || !CouponRequestRules.TryParseType(x.Type, out var type) || type != CouponType.Percent || !x.Value.HasValue || (x.Value <= 100m && decimal.Truncate(x.Value.Value) == x.Value.Value)).WithErrorCode("coupon_invalid_value");
@@ -107,7 +139,11 @@ public sealed class CouponPreviewRequestValidator : AbstractValidator<CouponPrev
 {
     public CouponPreviewRequestValidator()
     {
-        RuleFor(x => x.Code).NotEmpty().MaximumLength(32);
+        RuleFor(x => x.Code).Cascade(CascadeMode.Stop)
+            .Must(code => !CouponRequestRules.ContainsWhitespace(code))
+            .WithErrorCode(CouponRequestRules.CodeWhitespaceErrorCode)
+            .NotEmpty()
+            .MaximumLength(32);
         RuleFor(x => x.Items).NotNull().NotEmpty().Must(items => items.Count <= 50);
         RuleForEach(x => x.Items).ChildRules(line =>
         {

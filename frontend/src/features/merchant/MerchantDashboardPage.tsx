@@ -5,6 +5,7 @@ import {
   Clock,
   Copy,
   Package,
+  QrCode,
   Send,
   ShoppingBag,
   Store,
@@ -331,7 +332,7 @@ export function MerchantDashboardPage() {
             >
               #{formatOrderCode(order.id, order.orderNumber, lang)}
             </bdi>
-            <PaymentPill status={order.paymentStatus} />
+            {order.status !== 'Cancelled' ? <PaymentPill status={order.paymentStatus} /> : null}
           </span>
           {/* Row 2 owns its own full width for the name, the date and the city. */}
           <span className="block truncate text-caption tabular-nums text-muted-foreground [unicode-bidi:isolate]">
@@ -550,6 +551,7 @@ export function MerchantDashboardPage() {
               setQrOpen(true);
             }}
           >
+            <QrCode className="size-4 shrink-0" aria-hidden="true" />
             <span className="min-w-0 truncate whitespace-nowrap">{t('merchant.share.qrShop')}</span>
           </Button>
 

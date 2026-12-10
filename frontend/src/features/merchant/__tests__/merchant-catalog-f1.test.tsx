@@ -110,7 +110,7 @@ describe('category specification template editor (§2.3)', () => {
   });
   it('omits the template on an untouched edit and sends [] once it is cleared', async () => {
     const user = userEvent.setup(); renderPage(); await openCategoriesTab(user);
-    const row = (await screen.findByRole('heading', { name: 'Mugs' })).closest('li') as HTMLElement;
+    const row = (await screen.findByRole('button', { name: 'Products in Mugs' })).closest('li') as HTMLElement;
     await user.click(within(row).getByRole('button', { name: 'Edit' }));
     const dialog = await screen.findByRole('dialog', { name: 'Edit category' });
     expect(within(dialog).getByLabelText('Template key 1')).toHaveValue('Material');
@@ -119,7 +119,7 @@ describe('category specification template editor (§2.3)', () => {
     await waitFor(() => expect(patchMock).toHaveBeenCalledTimes(1));
     expect(bodyOf(patchMock.mock.calls[0])).not.toHaveProperty('specificationTemplate');
     patchMock.mockClear();
-    const again = (await screen.findByRole('heading', { name: 'Mugs' })).closest('li') as HTMLElement;
+    const again = (await screen.findByRole('button', { name: 'Products in Mugs' })).closest('li') as HTMLElement;
     await user.click(within(again).getByRole('button', { name: 'Edit' }));
     const reopened = await screen.findByRole('dialog', { name: 'Edit category' });
     await user.click(within(reopened).getByRole('button', { name: 'Remove key 1' }));
@@ -133,7 +133,7 @@ describe('category specification template editor (§2.3)', () => {
 describe('category deactivation notice (§1.2)', () => {
   it('cancels without mutating and confirms with a single PATCH', async () => {
     const user = userEvent.setup(); renderPage(); await openCategoriesTab(user);
-    const row = (await screen.findByRole('heading', { name: 'Mugs' })).closest('li') as HTMLElement;
+    const row = (await screen.findByRole('button', { name: 'Products in Mugs' })).closest('li') as HTMLElement;
     await user.click(within(row).getByRole('button', { name: 'Edit' }));
     const dialog = await screen.findByRole('dialog', { name: 'Edit category' });
     await user.click(within(dialog).getByRole('switch', { name: /Visible/i }));
@@ -153,7 +153,7 @@ describe('category deactivation notice (§1.2)', () => {
     const archived = { ...mugs, id: 'cat-archived', name: 'Archived', nameEn: 'Archived', slug: 'archived', isActive: false, specificationTemplate: [], effectiveSpecificationTemplate: [] };
     mockRoutes['/api/v1/merchant/categories'] = { items: [archived], page: 1, pageSize: 100, total: 1 };
     const user = userEvent.setup(); renderPage(); await openCategoriesTab(user);
-    const row = (await screen.findByRole('heading', { name: 'Archived' })).closest('li') as HTMLElement;
+    const row = (await screen.findByRole('button', { name: 'Products in Archived' })).closest('li') as HTMLElement;
     await user.click(within(row).getByRole('button', { name: 'Edit' }));
     const dialog = await screen.findByRole('dialog', { name: 'Edit category' });
     const note = within(dialog).getByRole('note');

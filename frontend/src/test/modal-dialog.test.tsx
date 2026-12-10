@@ -102,6 +102,22 @@ describe('ModalDialog header (W8-10a)', () => {
   });
 });
 
+describe('ModalDialog scroll safety (P0-3)', () => {
+  it('scrolls as one surface with safe bottom room and dvh sizing', () => {
+    renderDialog();
+
+    // The sheet itself is the scroll region (content + submit row travel
+    // together, so a field can never hide behind a fixed submit button) and it
+    // keeps real bottom padding plus the dvh cap.
+    const sheet = sheetOf(screen.getByRole('dialog', { name: LONG_TITLE }));
+    expect(sheet.className).toContain('overflow-y-auto');
+    expect(sheet.className).toContain('overscroll-contain');
+    expect(sheet.className).toContain('pb-6');
+    expect(sheet.className).toContain('max-h-[90dvh]');
+    expect(sheet.className).not.toContain('100vh');
+  });
+});
+
 describe('ModalDialog swipe-down dismissal (W8-10b)', () => {
   function renderWithClose() {
     const onClose = vi.fn();

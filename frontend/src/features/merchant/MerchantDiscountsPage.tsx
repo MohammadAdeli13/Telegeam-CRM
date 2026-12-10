@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ArrowLeft, ArrowRight, Tag } from '@/shared/ui/icons';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router';
 import { useAuth } from '@/features/auth/auth-context';
@@ -8,7 +8,7 @@ import { apiClient, problemMessage } from '@/shared/api/client';
 import { flattenCategories } from '@/shared/lib/category-tree';
 import { formatMoney, formatNumber, toLatinDigits, toNumber } from '@/shared/lib/format';
 import { getDirection, normalizeLanguage } from '@/shared/lib/i18n';
-import { triggerHaptic } from '@/shared/lib/telegram';
+import { pushTelegramBackButton, triggerHaptic } from '@/shared/lib/telegram';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Button } from '@/shared/ui/button';
 import { Card } from '@/shared/ui/card';
@@ -30,6 +30,8 @@ type ProductDto = components['schemas']['ProductDto'];
 
 type DiscountTarget = 'category' | 'products';
 type DiscountMode = 'percent' | 'fixed' | 'clear';
+/** §2.1 — the page hosts two tabs and the subtitle follows the active one. */
+type DiscountTab = 'products' | 'coupons';
 
 /** Rows per picker page — the same contract `GET /merchant/products` already serves. */
 const PICKER_PAGE_SIZE = 50;
@@ -73,6 +75,13 @@ export function MerchantDiscountsPage() {
   const tenantKey = shop?.id ?? 'none';
   const currency = shop?.currency ?? 'IRT';
 
+  /**
+   * §2.1 — the route owns the native Telegram BackButton for its lifetime; the
+   * ref-counted bridge restores the previous handler on unmount automatically.
+   */
+  useEffect(() => pushTelegramBackButton(() => navigate(-1)), [navigate]);
+
+  const [activeTab, setActiveTab] = useState<DiscountTab>('products');
   const [target, setTarget] = useState<DiscountTarget>('category');
   const [categoryId, setCategoryId] = useState('');
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
@@ -200,10 +209,15 @@ export function MerchantDiscountsPage() {
             <span>{t('common.back')}</span>
           </Button>
         </div>
-        <p className="text-caption text-muted-foreground">{t('merchant.discounts.subtitle')}</p>
+        {/* §2.1 — the subtitle describes the ACTIVE tab, never a merged claim. */}
+        <p data-testid="discounts-subtitle" className="text-caption text-muted-foreground">
+          {activeTab === 'coupons'
+            ? t('merchant.discounts.subtitleCoupons')
+            : t('merchant.discounts.subtitleProducts')}
+        </p>
       </header>
 
-      <Tabs defaultValue="products">
+      <Tabs value={activeTab} onValueChange={(next) => setActiveTab(next as DiscountTab)}>
         <TabsList aria-label={t('merchant.discounts.title')}>
           <TabsTrigger value="products">{t('merchant.discounts.tabProducts')}</TabsTrigger>
           <TabsTrigger value="coupons">{t('merchant.discounts.tabCoupons')}</TabsTrigger>
@@ -334,6 +348,7 @@ export function MerchantDiscountsPage() {
                 <Label htmlFor="discount-value">{t('merchant.discounts.valueLabel')}</Label>
                 {mode === 'fixed' ? (
                   // F8 — a fixed discount is money: grouped while typing, raw on the wire.
+                  // §2.1 — an amount field is LTR and start-aligned under `dir="ltr"`.
                   <MoneyInput
                     id="discount-value"
                     currency={currency}
@@ -344,6 +359,7 @@ export function MerchantDiscountsPage() {
                     }}
                     aria-invalid={guardError === 'discount_value_invalid' || undefined}
                     aria-describedby="discount-value-hint"
+                    className="text-start"
                   />
                 ) : (
                   <Input

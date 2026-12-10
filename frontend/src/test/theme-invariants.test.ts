@@ -152,4 +152,36 @@ describe('evaluateThemeTokens', () => {
     const result = evaluateThemeTokens(faint);
     expect(result.failures).toContain('control:--input/--card');
   });
+  // P1-2 regression (qasec H1): a symmetric contrast ratio alone cannot catch the owner's bug,
+  // where the light card was DARKER than the page canvas. The ladder is now an explicit order.
+  it('fails a light palette whose card is darker than the background', () => {
+    const darkCard = { ...LIGHT, '--card': '#E7EFEA', '--card-foreground': '#01161E' };
+    const result = evaluateThemeTokens(darkCard, { mode: 'light' });
+    expect(result.failures).toContain('elevation:background<card');
+  });
+
+  it('fails a flat palette where card equals the background', () => {
+    const flat = { ...LIGHT, '--card': '#F4F7F5', '--card-foreground': '#01161E' };
+    const result = evaluateThemeTokens(flat, { mode: 'light' });
+    expect(result.failures).toContain('elevation:background<card');
+  });
+
+  it('fails a popover that sinks below the card', () => {
+    const sunken = { ...LIGHT, '--popover': '#E7EFEA', '--popover-foreground': '#01161E' };
+    const result = evaluateThemeTokens(sunken, { mode: 'light' });
+    expect(result.failures).toContain('elevation:card<=popover');
+  });
+
+  it('fails an invisible card border', () => {
+    const invisible = { ...LIGHT, '--border': '#FFFFFF' };
+    const result = evaluateThemeTokens(invisible, { mode: 'light' });
+    expect(result.failures).toContain('border:--border/--card');
+  });
+
+  it('passes the declared light palette on every ladder check', () => {
+    const result = evaluateThemeTokens(LIGHT, { mode: 'light' });
+    expect(result.failures).not.toContain('elevation:background<card');
+    expect(result.failures).not.toContain('elevation:card<=popover');
+    expect(result.failures).not.toContain('border:--border/--card');
+  });
 });

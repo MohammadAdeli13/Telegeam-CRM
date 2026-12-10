@@ -1,5 +1,6 @@
 import { useId, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { couponCodeHasWhitespace } from '@/shared/lib/coupon-code';
 import { formatMoney, toNumber } from '@/shared/lib/format';
 import { normalizeLanguage } from '@/shared/lib/i18n';
 import { Button } from '@/shared/ui/button';
@@ -12,8 +13,7 @@ import type { CartCouponState } from './cart-coupon';
 /**
  * v0.3.0-b4 W3 — the buyer coupon box above the cart totals (request §5.7).
  *
- * The input inherits the page direction with `text-start` (no `dir` flip — the
- * code is Latin but the surrounding copy is Persian). Enter applies (native
+ * The case-sensitive code input is isolated LTR. Enter applies (native
  * form submit), «اعمال» applies, «حذف» removes and restores the server totals.
  * Errors are the mapped `errors.coupon_*` copy with the raw detail only in
  * `data-error-detail`.
@@ -23,6 +23,8 @@ export function CartCouponBox({ coupon, currency }: { coupon: CartCouponState; c
   const lang = normalizeLanguage(i18n.language);
   const inputId = useId();
   const [draft, setDraft] = useState('');
+
+  const whitespaceError = couponCodeHasWhitespace(draft) ? t('errors.coupon_code_whitespace') : null;
 
   const applied = coupon.couponCode;
   const appliedPreview = coupon.preview;
@@ -68,7 +70,7 @@ export function CartCouponBox({ coupon, currency }: { coupon: CartCouponState; c
           className="space-y-2"
           onSubmit={(event) => {
             event.preventDefault();
-            if (draft.trim() !== '') {
+            if (draft !== '' && !whitespaceError) {
               coupon.apply(draft);
             }
           }}
@@ -78,17 +80,22 @@ export function CartCouponBox({ coupon, currency }: { coupon: CartCouponState; c
             <Input
               id={inputId}
               className="min-w-0 flex-1 text-start"
+              dir="ltr"
+              autoCapitalize="none"
+              autoCorrect="off"
+              spellCheck={false}
               autoComplete="off"
               value={draft}
               onChange={(event) => setDraft(event.target.value)}
               placeholder={t('storefront.coupon.placeholder')}
-              aria-invalid={coupon.errorMessage ? true : undefined}
+              aria-describedby={whitespaceError || coupon.errorMessage ? `${inputId}-error` : undefined}
+              aria-invalid={Boolean(whitespaceError || coupon.errorMessage)}
               data-testid="cart-coupon-input"
             />
             <Button
               type="submit"
               className="shrink-0"
-              disabled={draft.trim() === '' || coupon.isApplying}
+              disabled={draft === '' || Boolean(whitespaceError) || coupon.isApplying}
               data-testid="cart-coupon-apply"
             >
               {coupon.isApplying
@@ -99,14 +106,15 @@ export function CartCouponBox({ coupon, currency }: { coupon: CartCouponState; c
         </form>
       )}
 
-      {coupon.errorMessage ? (
+      {whitespaceError || coupon.errorMessage ? (
         <p
+          id={`${inputId}-error`}
           role="alert"
           data-testid="cart-coupon-error"
           data-error-detail={coupon.errorDetail}
           className="rounded-control border border-destructive-soft bg-destructive-soft px-3 py-2 text-caption text-destructive-soft-foreground"
         >
-          {coupon.errorMessage}
+          {whitespaceError || coupon.errorMessage}
         </p>
       ) : null}
     </Card>

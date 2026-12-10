@@ -692,16 +692,17 @@ export function StorefrontProductDetailPage() {
             </p>
 
             {outOfStock ? null : (
-              <div className="flex shrink-0 items-center rounded-full bg-muted">
+              <div className="flex shrink-0 flex-row items-center rounded-full bg-muted">
                 <Button
                   type="button"
                   variant="ghost"
                   size="icon"
-                  aria-label={t('storefront.decreaseQty')}
-                  disabled={quantity <= 1}
-                  onClick={() => handleStep(-1)}
+                  className="shrink-0"
+                  aria-label={t('storefront.increaseQty')}
+                  disabled={atLineCap || quantity >= Math.min(stock, MAX_PER_LINE)}
+                  onClick={() => handleStep(1)}
                 >
-                  <Minus className="size-4" aria-hidden="true" />
+                  <Plus className="size-4" aria-hidden="true" />
                 </Button>
                 <output
                   aria-live="polite"
@@ -713,11 +714,12 @@ export function StorefrontProductDetailPage() {
                   type="button"
                   variant="ghost"
                   size="icon"
-                  aria-label={t('storefront.increaseQty')}
-                  disabled={atLineCap || quantity >= Math.min(stock, MAX_PER_LINE)}
-                  onClick={() => handleStep(1)}
+                  className="shrink-0"
+                  aria-label={t('storefront.decreaseQty')}
+                  disabled={quantity <= 1}
+                  onClick={() => handleStep(-1)}
                 >
-                  <Plus className="size-4" aria-hidden="true" />
+                  <Minus className="size-4" aria-hidden="true" />
                 </Button>
               </div>
             )}

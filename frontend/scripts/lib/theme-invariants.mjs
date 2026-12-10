@@ -20,6 +20,13 @@ export const CONTROL_FLOOR = 3;
 export const SURFACE_FLOOR = 1.06;
 export const POPOVER_FLOOR = 1.04;
 export const HUE_FLOOR = 40;
+/** P1-2 — an elevation level must climb: card lighter than the page canvas, popover never below card. */
+export const ELEVATION_STEP = 0.002;
+/** P1-2 — a light `--border` is decorative (DESIGN_SPEC D-1) but must still be visible on the card. */
+export const BORDER_FLOOR = 1.15;
+/** Canvas `adjust` policy — the engine may move lightness, never hue/saturation. */
+export const CANVAS_HUE_TOLERANCE = 12;
+export const CANVAS_SATURATION_TOLERANCE = 0.15;
 
 const HEX_LENGTHS = { 3: 1, 4: 1, 6: 2, 8: 2 };
 
@@ -95,6 +102,17 @@ export function contrastRatio(first, second) {
 }
 
 /** HSL hue in degrees (0..360), or null when the colour is unparseable. */
+/** HSL saturation, 0..1 — used by the canvas `adjust` policy. */
+export function saturationOf(color) {
+  const rgb = typeof color === 'string' ? parseColor(color) : color;
+  if (!rgb) return null;
+  const max = Math.max(rgb.r, rgb.g, rgb.b) / 255;
+  const min = Math.min(rgb.r, rgb.g, rgb.b) / 255;
+  const lightness = (max + min) / 2;
+  if (max === min) return 0;
+  return lightness > 0.5 ? (max - min) / (2 - max - min) : (max - min) / (max + min);
+}
+
 export function hueOf(color) {
   const parsed = typeof color === 'string' ? parseColor(color) : color;
   if (!parsed) return null;
@@ -195,6 +213,56 @@ export function evaluateThemeTokens(tokens, opts = {}) {
   for (const [fg, bg] of SEMANTIC_PAIRS) {
     checks.push(pairCheck(`semantic:${fg}/${bg}`, fg, bg, TEXT_FLOOR, tokens));
   }
+
+  // P1-2 — the ladder is an ORDER, not just a ratio: a light theme whose card is darker than
+  // the page (the owner's bug) still passes a symmetric `contrast >= 1` check, so assert the
+  // direction explicitly on relative luminance, and never let the popover sink below the card.
+  const luminanceOf = (name) => {
+    const parsed = parseColor(tokens[name]);
+    return parsed ? relativeLuminance(parsed) : null;
+  };
+  const backgroundLuminance = luminanceOf('--background');
+  const cardLuminance = luminanceOf('--card');
+  const popoverLuminance = luminanceOf('--popover');
+  checks.push({
+    name: 'elevation:background<card',
+    actual:
+      backgroundLuminance === null || cardLuminance === null
+        ? null
+        : Number((cardLuminance - backgroundLuminance).toFixed(4)),
+    floor: ELEVATION_STEP,
+    pass:
+      backgroundLuminance !== null &&
+      cardLuminance !== null &&
+      cardLuminance - backgroundLuminance >= ELEVATION_STEP,
+    detail: 'the card must be lighter than the page canvas in every mode',
+  });
+  checks.push({
+    name: 'elevation:card<=popover',
+    actual:
+      cardLuminance === null || popoverLuminance === null
+        ? null
+        : Number((popoverLuminance - cardLuminance).toFixed(4)),
+    floor: 0,
+    pass:
+      cardLuminance !== null && popoverLuminance !== null && popoverLuminance >= cardLuminance - 1e-6,
+    detail: 'the popover must never sit below the card',
+  });
+  // D-1 — `--border` is a decorative separator (WCAG 1.4.11-exempt); `--input` carries the 3:1
+  // control floor above. It must still be perceivable against the card it outlines.
+  checks.push({
+    name: 'border:--border/--card',
+    actual: (() => {
+      const ratio = contrastRatio(tokens['--border'], tokens['--card']);
+      return ratio === null ? null : Number(ratio.toFixed(2));
+    })(),
+    floor: BORDER_FLOOR,
+    pass: (() => {
+      const ratio = contrastRatio(tokens['--border'], tokens['--card']);
+      return ratio !== null && ratio >= BORDER_FLOOR;
+    })(),
+    detail: 'card borders must be visible on the card surface (decorative floor)',
+  });
 
   const levels = ['--background', '--card', '--popover'];
   for (let index = 0; index < levels.length - 1; index += 1) {

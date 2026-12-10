@@ -98,10 +98,17 @@ describe('ProductCardV2', () => {
       </MemoryRouter>,
     );
 
-    expect(
-      screen.getByRole('button', { name: `${INCREASE_LABEL} ${baseProduct.name}` }),
-    ).toBeInTheDocument();
+    // DOM order is the visual order contract in RTL: plus right, minus/trash left.
+    const increase = screen.getByRole('button', { name: `${INCREASE_LABEL} ${baseProduct.name}` });
+    const stepper = increase.closest('div.flex');
+    expect(stepper).not.toBeNull();
+    const decrease = screen.getByRole('button', { name: `${REMOVE_LABEL} ${baseProduct.name}` });
+    expect(Array.from(stepper!.querySelectorAll('button'))).toEqual([increase, decrease]);
+    expect(stepper).toHaveClass('flex-row');
+    expect(increase).toHaveClass('shrink-0');
+    expect(decrease).toHaveClass('shrink-0');
     expect(screen.getByText('۱')).toHaveAttribute('aria-live', 'polite');
+
     // The price stays visible in the same row.
     expect(screen.getByText(formatMoney(baseProduct.price, 'IRT', 'fa'))).toBeInTheDocument();
   });

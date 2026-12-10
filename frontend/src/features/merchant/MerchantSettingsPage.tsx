@@ -726,7 +726,8 @@ function FormActions({
 }) {
   const { t } = useTranslation();
   return (
-    <StickyFormFooter>
+    // P0-2 — page-level form: the footer must clear the fixed bottom navigation.
+    <StickyFormFooter raised>
       <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
         <Button
           type="button"

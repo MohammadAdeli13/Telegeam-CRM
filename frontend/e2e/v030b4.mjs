@@ -229,7 +229,9 @@ export async function runV030b4({ browser, baseUrl, botToken, stubTelegramBootst
     await merchant.goto(`${baseUrl}/merchant/discounts`, { waitUntil: 'networkidle' });
     await merchant.getByRole('tab', { name: 'کدهای تخفیف', exact: true }).click();
     const couponRow = merchant.getByTestId('coupon-list').getByRole('listitem').filter({ hasText: code });
-    await visible(couponRow.getByText('۱ / ۲', { exact: true }));
+    // §2.1 (v0.3.0-b5) — the counter is a dir="ltr" isolate with a per-locale run order: fa paints
+    // limit-then-used, so limit 2 / used 1 reads «۲ / ۱» and an RTL reader still says «۱ از ۲».
+    await visible(couponRow.getByTestId(/^coupon-usage-/).getByText('۲ / ۱', { exact: true }));
     const couponList = await checked(baseUrl, '/api/v1/merchant/coupons', token, 'GET', undefined, 200);
     assert.equal(couponList.items.find((item) => item.id === coupon.id).usedCount, 1);
     await merchant.getByTestId(`coupon-delete-${code}`).click();

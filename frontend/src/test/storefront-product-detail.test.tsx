@@ -486,6 +486,14 @@ describe('StorefrontProductDetailPage (v0.2.5 Wave 2B)', () => {
       screen.getByRole('link', { name: /مشاهده سبد خرید/ }).textContent,
     ).toContain('۱');
 
+    const increase = screen.getByRole('button', { name: 'افزایش تعداد' });
+    const decrease = screen.getByRole('button', { name: 'کاهش تعداد' });
+    const stepper = increase.parentElement as HTMLElement;
+    expect(within(stepper).getAllByRole('button')).toEqual([increase, decrease]);
+    expect(stepper).toHaveClass('flex-row');
+    expect(increase).toHaveClass('shrink-0');
+    expect(decrease).toHaveClass('shrink-0');
+
     // The last unit is never removed from the detail page — that stays a cart action.
     expect(screen.getByRole('button', { name: 'کاهش تعداد' })).toBeDisabled();
   });

@@ -2,9 +2,13 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { apiClient, extractProblemMessage, problemMessage } from '@/shared/api/client';
+import { couponCodeHasWhitespace } from '@/shared/lib/coupon-code';
+import { getCurrencyUnit } from '@/shared/lib/format';
+import { normalizeLanguage } from '@/shared/lib/i18n';
 import { triggerHaptic } from '@/shared/lib/telegram';
 import { BottomSheet } from '@/shared/ui/bottom-sheet';
 import { Button } from '@/shared/ui/button';
+import { Calendar } from '@/shared/ui/icons';
 import { FilterChips } from '@/shared/ui/filter-chips';
 import { Input } from '@/shared/ui/input';
 import { Label } from '@/shared/ui/label';
@@ -46,7 +50,10 @@ export function CouponFormSheet({
   tenantKey: string;
   onClose: () => void;
 }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
+  const lang = normalizeLanguage(i18n.language);
+  /** Labels always carry the native currency name, never the wire code (§2.1). */
+  const currencyUnit = getCurrencyUnit(currency, lang);
   const queryClient = useQueryClient();
   const [form, setForm] = useState<CouponFormState>(() =>
     editing ? couponToForm(editing) : emptyCouponForm(),
@@ -122,6 +129,13 @@ export function CouponFormSheet({
   });
 
   const isSaving = createMutation.isPending || updateMutation.isPending;
+  /**
+   * §2.1 — codes are case-sensitive on the wire, so ANY whitespace (leading,
+   * trailing or interior) is refused inline the moment it is typed and the
+   * submit stays disabled; the server's 422 `coupon_code_whitespace` is the
+   * backstop, not the first line of defence.
+   */
+  const codeHasWhitespace = couponCodeHasWhitespace(form.code);
 
   const patch = (next: Partial<CouponFormState>) => {
     setForm((current) => ({ ...current, ...next }));
@@ -160,7 +174,7 @@ export function CouponFormSheet({
         <Button
           type="button"
           className="w-full"
-          disabled={isSaving}
+          disabled={isSaving || codeHasWhitespace}
           onClick={handleSave}
           data-testid="coupon-save"
         >
@@ -176,17 +190,32 @@ export function CouponFormSheet({
             dir="ltr"
             className="text-start"
             autoComplete="off"
+            autoCapitalize="none"
+            autoCorrect="off"
+            spellCheck={false}
             maxLength={COUPON_CODE_MAX_LENGTH}
             value={form.code}
             onChange={(event) => patch({ code: event.target.value })}
             placeholder={t('merchant.coupons.codePlaceholder')}
             aria-invalid={
+              codeHasWhitespace ||
               validationKey === 'merchant.coupons.validation.codeRequired' ||
               validationKey === 'merchant.coupons.validation.codeLength' ||
               undefined
             }
+            aria-describedby={codeHasWhitespace ? 'coupon-code-whitespace-error' : undefined}
             data-testid="coupon-code-input"
           />
+          {codeHasWhitespace ? (
+            <p
+              id="coupon-code-whitespace-error"
+              role="alert"
+              data-testid="coupon-code-whitespace"
+              className="text-caption text-destructive-soft-foreground"
+            >
+              {t('errors.coupon_code_whitespace')}
+            </p>
+          ) : null}
         </div>
 
         <div className="space-y-1.5">
@@ -221,7 +250,7 @@ export function CouponFormSheet({
         ) : (
           <div className="space-y-1.5">
             <Label htmlFor="coupon-value">
-              {t('merchant.coupons.valueFixedLabel', { currency })}
+              {t('merchant.coupons.valueFixedLabel', { currency: currencyUnit })}
             </Label>
             <MoneyInput
               id="coupon-value"
@@ -232,13 +261,15 @@ export function CouponFormSheet({
                 validationKey === 'merchant.coupons.validation.fixedPositive' || undefined
               }
               data-testid="coupon-value-input"
+              /* §2.1 — amount fields match the percent/usage fields: LTR + start. */
+              className="text-start"
             />
           </div>
         )}
 
         <div className="space-y-1.5">
           <Label htmlFor="coupon-min-order">
-            {t('merchant.coupons.minOrderLabel', { currency })}
+            {t('merchant.coupons.minOrderLabel', { currency: currencyUnit })}
           </Label>
           <MoneyInput
             id="coupon-min-order"
@@ -249,6 +280,7 @@ export function CouponFormSheet({
               validationKey === 'merchant.coupons.validation.minOrderInvalid' || undefined
             }
             data-testid="coupon-min-order-input"
+            className="text-start"
           />
           <p className="text-caption text-muted-foreground">{t('merchant.coupons.minOrderHint')}</p>
         </div>
@@ -256,7 +288,7 @@ export function CouponFormSheet({
         {form.type === 'percent' ? (
           <div className="space-y-1.5">
             <Label htmlFor="coupon-max-discount">
-              {t('merchant.coupons.maxDiscountLabel', { currency })}
+              {t('merchant.coupons.maxDiscountLabel', { currency: currencyUnit })}
             </Label>
             <MoneyInput
               id="coupon-max-discount"
@@ -267,6 +299,7 @@ export function CouponFormSheet({
                 validationKey === 'merchant.coupons.validation.maxDiscountInvalid' || undefined
               }
               data-testid="coupon-max-discount-input"
+              className="text-start"
             />
             <p className="text-caption text-muted-foreground">
               {t('merchant.coupons.maxDiscountHint')}
@@ -295,33 +328,57 @@ export function CouponFormSheet({
           </p>
         </div>
 
+        {/* §2.1 — the date fields carry a calendar affordance + hint and live in the
+            sheet's scroll region, so they are always reachable above the sticky
+            «ساخت کد» footer (P0-3 keeps them out from behind the submit). */}
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <div className="space-y-1.5">
             <Label htmlFor="coupon-starts-at">{t('merchant.coupons.startsAtLabel')}</Label>
-            <Input
-              id="coupon-starts-at"
-              type="date"
-              className="tabular-nums"
-              value={form.startsAt}
-              onChange={(event) => patch({ startsAt: event.target.value })}
-              data-testid="coupon-starts-at-input"
-            />
+            <div className="relative">
+              <Input
+                id="coupon-starts-at"
+                type="date"
+                className="tabular-nums pe-9"
+                value={form.startsAt}
+                onChange={(event) => patch({ startsAt: event.target.value })}
+                aria-describedby="coupon-dates-hint"
+                data-testid="coupon-starts-at-input"
+              />
+              <Calendar
+                className="pointer-events-none absolute end-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground"
+                aria-hidden="true"
+              />
+            </div>
           </div>
           <div className="space-y-1.5">
             <Label htmlFor="coupon-expires-at">{t('merchant.coupons.expiresAtLabel')}</Label>
-            <Input
-              id="coupon-expires-at"
-              type="date"
-              className="tabular-nums"
-              value={form.expiresAt}
-              onChange={(event) => patch({ expiresAt: event.target.value })}
-              aria-invalid={
-                validationKey === 'merchant.coupons.validation.windowInvalid' || undefined
-              }
-              data-testid="coupon-expires-at-input"
-            />
+            <div className="relative">
+              <Input
+                id="coupon-expires-at"
+                type="date"
+                className="tabular-nums pe-9"
+                value={form.expiresAt}
+                onChange={(event) => patch({ expiresAt: event.target.value })}
+                aria-invalid={
+                  validationKey === 'merchant.coupons.validation.windowInvalid' || undefined
+                }
+                aria-describedby={
+                  validationKey === 'merchant.coupons.validation.windowInvalid'
+                    ? undefined
+                    : 'coupon-dates-hint'
+                }
+                data-testid="coupon-expires-at-input"
+              />
+              <Calendar
+                className="pointer-events-none absolute end-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground"
+                aria-hidden="true"
+              />
+            </div>
           </div>
         </div>
+        <p id="coupon-dates-hint" className="text-caption text-muted-foreground">
+          {t('merchant.coupons.dateHint')}
+        </p>
 
         <div className="flex items-center justify-between gap-3">
           <Label htmlFor="coupon-active" className="shrink-0">

@@ -3,6 +3,7 @@ import crypto from 'node:crypto';
 import { chromium } from 'playwright';
 import { runB2Refinements } from './b2-refinements.mjs';
 import { runV030b4 } from './v030b4.mjs';
+import { runV030b5 } from './v030b5.mjs';
 
 const BASE_URL = (process.env.E2E_BASE_URL || 'http://localhost:8080').replace(/\/$/, '');
 const BOT_TOKEN = process.env.TELEGRAM_BOT_TOKEN;
@@ -829,6 +830,14 @@ async function run() {
       attachErrorListeners,
       sameOriginConsoleErrors,
       scratchDir: process.env.HERMES_AGENT_WORKSPACE || process.env.TMPDIR || process.cwd(),
+    });
+    await runV030b5({
+      browser,
+      baseUrl: BASE_URL,
+      botToken: BOT_TOKEN,
+      stubTelegramBootstrap,
+      attachErrorListeners,
+      sameOriginConsoleErrors,
     });
   } finally {
     await browser.close();

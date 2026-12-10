@@ -141,11 +141,8 @@ async function openCategoriesTab(user: ReturnType<typeof userEvent.setup>) {
 }
 
 async function openImagesPanel(user: ReturnType<typeof userEvent.setup>) {
-  // W6-7 — manage-images moved behind the row's «⋯» sheet. The row also carries its own
-  // «Manage images» action (F4), so the sheet's copy is scoped to the open dialog.
-  await user.click(await screen.findByRole('button', { name: /^More:/ }));
-  const sheet = await screen.findByRole('dialog');
-  await user.click(within(sheet).getByRole('button', { name: 'Manage images' }));
+  // Images are managed directly from the product row.
+  await user.click(await screen.findByRole('button', { name: 'Images' }));
 }
 
 function capturedBody(call: unknown): Record<string, unknown> {
@@ -247,8 +244,8 @@ describe('category dialog without a visible slug (UX-02)', () => {
     renderProducts();
     await openCategoriesTab(user);
 
-    // The list card no longer prints the slug anywhere.
-    expect(await screen.findByRole('heading', { name: category.name })).toBeInTheDocument();
+    const categoryCard = (await screen.findByRole('button', { name: 'Products in لیوان' })).closest('li') as HTMLElement;
+    expect(within(categoryCard).getByRole('button', { name: 'Products in لیوان' })).toBeInTheDocument();
     expect(document.body.textContent ?? '').not.toContain(category.slug);
 
     await user.click(screen.getByRole('button', { name: 'Edit' }));
@@ -473,9 +470,11 @@ describe('product dialogs (C5-6/C5-7)', () => {
 
     await user.click(await screen.findByRole('button', { name: 'Stock' }));
 
-    const delta = screen.getByLabelText(/^Delta/);
+    // Quantity is always positive; the explicit direction toggle determines the sign.
+    await user.click(screen.getByRole('button', { name: 'Decrease (−)' }));
+    const delta = screen.getByLabelText('Quantity (direction set above)');
     await user.clear(delta);
-    await user.type(delta, '-3');
+    await user.type(delta, '3');
     await user.type(screen.getByLabelText('Reason (optional)'), 'damaged');
     await user.click(screen.getByRole('button', { name: 'Apply adjustment' }));
 
@@ -665,6 +664,6 @@ describe('product/category editors open as modals without raising the keyboard (
     expect(dialog.contains(nameInput)).toBe(true);
     expect(document.querySelector('li #cat-name-fa')).toBeNull();
     expect(document.activeElement).not.toBe(nameInput);
-    expect(screen.getByRole('heading', { name: category.name })).toBeInTheDocument();
+        expect(await screen.findByRole('button', { name: 'Products in لیوان' })).toBeInTheDocument();
   });
 });

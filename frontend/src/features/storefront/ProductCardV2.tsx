@@ -237,7 +237,7 @@ export function ProductCardV2({
               <span>{t('storefront.addToCart')}</span>
             </Button>
           ) : (
-            <div className="flex h-11 w-full items-center justify-between rounded-control bg-muted">
+            <div className="flex h-11 w-full flex-row items-center justify-between rounded-control bg-muted">
               <Button
                 type="button"
                 variant="ghost"

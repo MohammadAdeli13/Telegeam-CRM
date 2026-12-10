@@ -113,6 +113,36 @@ describe('StorefrontLayout brand header (Chunk 2)', () => {
     expect(chromeText).not.toContain('noor-gallery');
   });
 
+  // The seeded-cart badge case. The storage key is the slug's `cartStorageKey`.
+  function seedBadgeCart(quantity: number) {
+    window.sessionStorage.setItem(
+      'telegram-crm:cart:noor-gallery',
+      JSON.stringify({
+        items: [{ productId: 'p1', name: 'Product', unitPrice: 10, stock: 1000, quantity }],
+        idempotencyKey: 'test',
+      }),
+    );
+  }
+
+  it.each([1, 99, 100])(
+    'keeps the cart badge %i inside an unclipped icon wrapper',
+    async (quantity) => {
+      seedBadgeCart(quantity);
+      renderLayout();
+      await screen.findByText('catalog-stub');
+      const bottomNav = screen.getByRole('navigation', { name: 'منوی فروشگاه' });
+      const badge = bottomNav.querySelector('span[aria-hidden="true"].absolute');
+      expect(badge).not.toBeNull();
+      const iconWrapper = badge?.parentElement as HTMLElement;
+      expect(iconWrapper).toHaveClass('h-6');
+      let ancestor: HTMLElement | null = iconWrapper;
+      while (ancestor && ancestor !== bottomNav) {
+        expect(ancestor.className).not.toMatch(/(?:^|\s)overflow-hidden(?:\s|$)/);
+        ancestor = ancestor.parentElement;
+      }
+    },
+  );
+
   it('replaces the search and cart icons with the language and theme controls', async () => {
     const user = userEvent.setup();
     renderLayout();
