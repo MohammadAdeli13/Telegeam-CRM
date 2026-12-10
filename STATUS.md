@@ -4311,7 +4311,8 @@ merge, no deploy); CI run on GitHub is the final public gate for the `e2e` job.
 - Visual audit: 12 affected routes × fa/en × light/dark = **48/48 PASS**; real palettes `light-green` / `white-blue`
   / `hostile` = **14/14 PASS** with the new elevation-order, border-floor and canvas-hue checks. Plant proof:
   injected `--card:#000` fails the audit with `elevation:background<card actual=-0.8566` (reverted).
-- E2E (docker compose, `PROXY_HTTP_PORT=8090`, images rebuilt from this tree): 7/7 base scenarios + B2 + B4 +
+- E2E (docker compose, `PROXY_HTTP_PORT=8090`, images rebuilt from this tree; the wave scenario is committed to
+  `frontend/e2e/` so CI keeps it): 7/7 base scenarios + B2 + B4 +
   **B5 A–E** (case-sensitive coupons, 409 duplicate, 422 whitespace incl. mixed-invalid, inline whitespace block
   with verbatim case, buyer `coupon_not_found`, category sheet → edit, badge geometry 1/9/99/99+, usage-counter
   geometry measured in Chromium per locale), zero console errors.
