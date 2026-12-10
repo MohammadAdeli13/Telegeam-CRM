@@ -160,7 +160,7 @@ function StorefrontShell({ shopSlug }: { shopSlug: string }) {
       {/* §5 sticky chrome. One row: brand · language/theme · cart (desktop) · menu.
           Search lives on the catalog page itself, so the header carries no search
           control and no cart icon on the phone (the bottom tab bar owns that). */}
-      <header className="safe-top sticky top-0 z-30 border-b border-border bg-card">
+      <header className="sticky top-0 z-30 border-b border-border bg-card pt-[var(--app-safe-top)]">
         <div className="mx-auto flex h-14 w-full max-w-md items-center justify-between gap-2 px-4 lg:max-w-3xl">
           {/* Brand: initial tile + single-line name; the initial is decorative. */}
           <Link

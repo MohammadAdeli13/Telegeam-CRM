@@ -1157,12 +1157,12 @@ export function StorefrontCartPage() {
                           </span>
                         </div>
 
-                        <p
+                        <bdi
                           dir="ltr"
-                          className="tabular-nums text-start text-base font-bold tracking-wider"
+                          className="block tabular-nums text-start text-base font-bold tracking-wider"
                         >
                           {formatCardNumberDisplay(shop.cardNumber)}
-                        </p>
+                        </bdi>
 
                         {shop.cardHolderName ? (
                           <p className="truncate text-caption">{shop.cardHolderName}</p>
@@ -1186,6 +1186,22 @@ export function StorefrontCartPage() {
                           </span>
                         </Button>
                       </div>
+
+                      <section aria-labelledby={`${receiptFieldId}-steps-title`} className="rounded-card border border-border bg-card p-3">
+                        <h3 id={`${receiptFieldId}-steps-title`} className="text-label font-semibold text-foreground">
+                          {t('storefront.checkout.cardStepsTitle')}
+                        </h3>
+                        <div className="mt-2 space-y-2">
+                          {(['cardStep1', 'cardStep2', 'cardStep3'] as const).map((key, index) => (
+                            <div key={key} className="flex min-w-0 items-start gap-2 text-caption text-muted-foreground">
+                              <span aria-hidden="true" className="grid size-6 shrink-0 place-items-center rounded-full bg-muted font-semibold tabular-nums text-foreground">
+                                {formatNumber(index + 1, lang)}
+                              </span>
+                              <span className="min-w-0 break-words">{t(`storefront.checkout.${key}`)}</span>
+                            </div>
+                          ))}
+                        </div>
+                      </section>
 
                       {/* The verified total is exactly what must be transferred. */}
                       <div className="flex items-center justify-between gap-2 rounded-control border border-border bg-card px-3 py-2">
@@ -1326,7 +1342,7 @@ export function StorefrontCartPage() {
           </ol>
 
           {/* Advanced — the order note stays collapsed and is never blocked. */}
-          <div className="rounded-control border border-border bg-card">
+          <div className="rounded-card border border-border bg-card">
             <button
               type="button"
               id={noteToggleId}
@@ -1478,7 +1494,7 @@ export function StorefrontCartPage() {
         <StickyActionBar
           hidden={overlayCount > 0}
           label={t('storefront.checkoutTitle')}
-          className="bottom-[calc(3.5rem+env(safe-area-inset-bottom))] lg:bottom-0"
+          className="bottom-[calc(3.5rem+var(--app-safe-bottom))] lg:bottom-0"
           summary={
             <div>
               <p className="text-caption text-muted-foreground">{t('orders.total')}</p>

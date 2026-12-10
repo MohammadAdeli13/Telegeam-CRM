@@ -51,7 +51,7 @@ export function ModalDialog({
       <div
         {...drag}
         className={cn(
-          'safe-bottom max-h-[90dvh] w-full touch-pan-y overflow-y-auto overscroll-contain rounded-t-card border border-border bg-card p-4 pb-6 text-foreground shadow-xl sm:max-w-lg sm:rounded-card sm:p-5',
+          'max-h-[90dvh] w-full touch-pan-y overflow-y-auto overscroll-contain rounded-t-card border border-border bg-card p-4 pt-[max(1rem,var(--app-safe-top))] pb-[max(1.5rem,var(--app-safe-bottom))] text-foreground shadow-xl sm:max-w-lg sm:rounded-card sm:p-5 sm:pt-[max(1.25rem,var(--app-safe-top))] sm:pb-[max(1.25rem,var(--app-safe-bottom))]',
           // P0-3 — a focused field scrolled into view must clear the in-dialog sticky
           // form footer instead of landing behind it; the footer itself is the last
           // flow child, so at max scroll it never overlays a field.

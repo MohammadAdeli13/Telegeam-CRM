@@ -298,6 +298,22 @@ describe('StorefrontCatalogPage chrome (Wave 9 §3.1)', () => {
     expect(screen.getByText('۲ فیلتر فعال')).toBeInTheDocument();
   });
 
+  it('uses an LTR mobile price field and formats the value after editing', async () => {
+    const user = userEvent.setup();
+    renderCatalogue();
+    await screen.findByText('قهوه اسپرسو');
+    const dialog = await openSheet(user);
+    const min = within(dialog).getByLabelText('کمترین قیمت');
+    expect(min).toHaveAttribute('type', 'text');
+    expect(min).toHaveAttribute('inputmode', 'numeric');
+    expect(min).toHaveAttribute('dir', 'ltr');
+    await user.type(min, '100000');
+    await user.tab();
+    expect(min).toHaveValue('۱۰۰,۰۰۰');
+    await user.click(within(dialog).getByRole('button', { name: 'اعمال فیلتر' }));
+    await waitFor(() => expect(productQueries().at(-1)?.minPrice).toBe(100000));
+  });
+
   it('refuses an inverted price range with the shared copy and a disabled apply', async () => {
     const user = userEvent.setup();
     renderCatalogue();

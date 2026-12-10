@@ -1,6 +1,6 @@
 import { useDirection } from '@radix-ui/react-direction';
 import { ChevronLeft, ChevronRight, Download, ImageOff, X } from '@/shared/ui/icons';
-import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react';
+import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { cn } from '@/shared/lib/cn';
 import { formatNumber } from '@/shared/lib/format';
@@ -60,6 +60,8 @@ export interface LightboxImageProps {
    * stays the only viewer; the caller owns URL/naming/fallback policy.
    */
   onDownload?: (image: LightboxImageSource, index: number) => void;
+  /** Optional compact content between the safe top bar and image. */
+  topBanner?: ReactNode;
 }
 
 function clampIndex(index: number, total: number): number {
@@ -77,6 +79,7 @@ export function LightboxImage({
   title,
   showThumbnails = false,
   onDownload,
+  topBanner,
 }: LightboxImageProps) {
   const { t, i18n } = useTranslation();
   const lang = normalizeLanguage(i18n.language);
@@ -180,7 +183,7 @@ export function LightboxImage({
       }}
       className="safe-bottom fixed inset-0 z-50 flex flex-col bg-background/95 backdrop-blur-sm focus-visible:outline-none"
     >
-      <div className="flex shrink-0 items-center justify-between gap-3 px-2 py-1">
+      <div className="flex shrink-0 items-center justify-between gap-3 px-2 py-1 pt-[max(0.25rem,var(--app-safe-top))]">
         <p className="min-w-0 truncate text-caption text-muted-foreground">{title}</p>
         <div className="flex shrink-0 items-center gap-1">
           {onDownload && current ? (
@@ -207,6 +210,8 @@ export function LightboxImage({
           </Button>
         </div>
       </div>
+
+      {topBanner ? <div className="shrink-0 px-3 pb-2">{topBanner}</div> : null}
 
       <div className="relative flex min-h-0 flex-1 items-center justify-center px-2">
         {hasMultiple ? (

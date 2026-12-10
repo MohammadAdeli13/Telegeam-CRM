@@ -305,7 +305,7 @@ describe('StorefrontOrderDetailPage (v0.2.5 Wave 2B)', () => {
         .map((step) => step.getAttribute('data-stage')),
     ).toEqual(['shipped']);
     expect(timeline.textContent).toContain('ارسال');
-    expect(timeline.textContent).toContain('مرحله جاری');
+    expect(timeline.textContent).toContain('مرحله فعلی');
     // No raw English status anywhere in the tracker.
     expect(timeline.textContent).not.toContain('Shipped');
   });

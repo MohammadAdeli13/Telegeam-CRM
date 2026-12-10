@@ -10,17 +10,21 @@
  *                                        Raised in v0.3.0-b4 for the coupon module: the
  *                                        measured entry is 127,623 B, so the cap keeps a
  *                                        2,377 B reserve (ADR-0011 §budget policy).
- *   TOTAL_JS_MAX 346,000 B   (337.89 kB) — every emitted .js, entry included. Raised from
- *                                        329,000 B in v0.3.0-b4, owner-scoped:
- *                                        v0.3.0-b4's measured total on the final tree is
- *                                        342,920 B, so the ceiling is that measurement plus a
- *                                        3,080 B reserve (the ADR-0009 §2.10 method), not a
- *                                        round number that would silently hide growth. Earlier
- *                                        raises: 291,840 B (285 kB) in Wave 7 and 307,200 B
- *                                        (300 kB) in v0.3.0-a1. See
- *                                        docs/decisions/ADR-0006-total-js-ceiling-300kib.md
- *                                        and
- *                                        docs/decisions/ADR-0007-v0.3.x-bundle-budget-and-lazy-loading.md
+ *   TOTAL_JS_MAX 349,000 B   (340.82 kB) — every emitted .js, entry included. Raised from
+ *                                        346,000 B in v0.3.0-b6: the wave's measured total on
+ *                                        the final tree is 346,956 B (entry 128,508 B, CSS
+ *                                        9,305 B), so the ceiling is that measurement plus a
+ *                                        2,044 B reserve (the ADR-0009 §2.10 method). The wave
+ *                                        ships the Full Screen safe-area layer, the audit
+ *                                        wave-2 fixes and five quick wins across both panels,
+ *                                        and the b4 reserve was 638 B — too little to absorb
+ *                                        any of it. Entry and CSS keep their ceilings because
+ *                                        both still pass with headroom (1,492 B / 423 B).
+ *                                        See docs/decisions/ADR-0012-b6-fullscreen-safe-area-and-budget.md.
+ *                                        Earlier: 329,000 → 346,000 B in v0.3.0-b4 (measured
+ *                                        342,920 B + 3,080 B reserve, ADR-0011), 291,840 B
+ *                                        (285 kB) in Wave 7 and 307,200 B (300 kB) in
+ *                                        v0.3.0-a1 (ADR-0006 / ADR-0007).
  *   CSS_MAX        9,728 B     (9.5 kB)  — v0.3.0-a1 raise (+768 B), owner-approved: the four
  *                                        catalog surfaces (nested-category tree, spec sheet,
  *                                        primary-image affordance, low-stock badge) measure
@@ -44,7 +48,7 @@ import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
 export const ENTRY_MAX = 130000;
-export const TOTAL_JS_MAX = 346000;
+export const TOTAL_JS_MAX = 349000;
 /** DESIGN_SPEC §7 9.5 kB CSS ceiling. v0.3.0-a1 raised 8,960 → 9,728 B (+768 B) for the four
  *  catalog surfaces; the Wave 9 raise that produced 8,960 is recorded in ADR-0007 §5 and must
  *  not be rewritten here. */

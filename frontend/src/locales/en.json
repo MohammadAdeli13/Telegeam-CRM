@@ -622,7 +622,7 @@
       "downloadQr": "Download QR code",
       "qrFailed": "Could not create the QR code.",
       "channelPost": "Product post preview",
-      "copied": "Copied",
+      "copied": "Post text copied",
       "sendToTelegram": "Send to Telegram",
       "postUnavailable": "Direct sharing is unavailable right now. Copy the text and paste it into your channel."
     },
@@ -815,6 +815,10 @@
       "freeUnlocked": "Free shipping unlocked!",
       "paymentSectionTitle": "Payment method",
       "cardToCardDesc": "Pay by bank transfer, then attach the receipt image here so it is submitted with your order.",
+      "cardStepsTitle": "Three steps to pay card-to-card",
+      "cardStep1": "Copy the card number and transfer the exact amount",
+      "cardStep2": "Attach the transfer receipt image",
+      "cardStep3": "Submit the order",
       "payOnDeliveryDesc": "Pay when your package arrives.",
       "cardDetailsTitle": "Bank card transfer details",
       "cardNumberLabel": "Card number",
@@ -1000,6 +1004,7 @@
     "copyAmount": "Copy amount",
     "amountCopied": "Amount copied",
     "receiptSummaryTitle": "Receipt summary",
+    "chatInTelegram": "Message in Telegram",
     "coupon": "Coupon code"
   }
 }

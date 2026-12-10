@@ -429,9 +429,9 @@ export function StorefrontOrderDetailPage() {
             >
               {orderNumberLabel}{' '}
               {/* Hash + digits are one isolated LTR run — the Orders-list pattern. */}
-              <span dir="ltr" className="inline-block [unicode-bidi:isolate]">
+              <bdi dir="ltr" className="inline-block tabular-nums [unicode-bidi:isolate]">
                 {t('orders.orderCode', { code: orderCode })}
-              </span>
+              </bdi>
             </h1>
             <p className="tabular-nums text-caption text-muted-foreground">
               {formatDateTime(order.placedAt, lang)}
@@ -621,12 +621,12 @@ export function StorefrontOrderDetailPage() {
                   <p className="text-caption text-muted-foreground">
                     {t('storefront.checkout.cardNumberLabel')}
                   </p>
-                  <p
+                  <bdi
                     className="tabular-nums text-base font-bold tracking-wider text-foreground"
                     dir="ltr"
                   >
                     {formatCardNumberDisplay(shop.cardNumber)}
-                  </p>
+                  </bdi>
                 </div>
                 <Button
                   type="button"
@@ -776,12 +776,12 @@ export function StorefrontOrderDetailPage() {
             ) : null}
             {order.trackingCode ? (
               <div className="flex flex-wrap items-center justify-between gap-2 rounded-control border border-border bg-background px-3 py-2">
-                <span
+                <bdi
                   className="tabular-nums font-bold text-foreground [unicode-bidi:isolate]"
                   dir="ltr"
                 >
                   {order.trackingCode}
-                </span>
+                </bdi>
                 <Button
                   type="button"
                   variant="outline"
@@ -831,14 +831,14 @@ export function StorefrontOrderDetailPage() {
                 <span className="text-muted-foreground">{t('orders.recipientLabel')}: </span>
                 <span>{order.recipientName}</span>
                 {order.recipientPhone ? (
-                  <span className="tabular-nums ms-2 [unicode-bidi:isolate]" dir="ltr">
+                  <bdi className="tabular-nums ms-2 [unicode-bidi:isolate]" dir="ltr">
                     {order.recipientPhone}
-                  </span>
+                  </bdi>
                 ) : null}
               </p>
             ) : null}
             {order.shippingAddressSnapshot ? (
-              <p className="text-foreground">
+              <p className="min-w-0 break-words text-foreground">
                 <span className="text-muted-foreground">{t('orders.addressLabel')}: </span>
                 <span>{order.shippingAddressSnapshot}</span>
               </p>
@@ -846,9 +846,9 @@ export function StorefrontOrderDetailPage() {
             {order.shippingPostalCode ? (
               <p className="tabular-nums text-muted-foreground">
                 {t('orders.postalCodeLabel')}:{' '}
-                <span dir="ltr" className="[unicode-bidi:isolate]">
+                <bdi dir="ltr" className="tabular-nums [unicode-bidi:isolate]">
                   {order.shippingPostalCode}
-                </span>
+                </bdi>
               </p>
             ) : null}
           </div>

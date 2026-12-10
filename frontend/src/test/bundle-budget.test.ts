@@ -34,7 +34,7 @@ describe('DESIGN_SPEC §7 bundle budget constants', () => {
     expect(constant('ENTRY_MAX')).toBe(130000);
   });
 
-  it('pins the total-JS ceiling to 346,000 B (measured + reserve)', () => {
+  it('pins the total-JS ceiling to 349,000 B (measured + reserve)', () => {
     // Wave 7 raised 285 kB → 300 kB (291,840 → 307,200 B) with the owner's explicit
     // approval, because the lazy-chunk sum was exhausted (768 B) while entry had
     // 15 kB free. v0.3.0-a1 raised 300 kB → 312.5 kB (307,200 → 320,000 B) for the four
@@ -45,10 +45,14 @@ describe('DESIGN_SPEC §7 bundle budget constants', () => {
     // v0.3.0-b4 (2026-12-09) raised 329,000 → 346,000 B for the coupon system: the
     // final tree measures 342,920 B gzip -9 (+15.8 kB over the b3 tree), so the cap
     // is the measurement rounded up plus a 3,080 B reserve (ADR-0011 §budget).
-    // Every raise is its own reviewed diff: ADR-0006 / ADR-0007 +
+    // v0.3.0-b6 (2026-12-10) raised 346,000 → 349,000 B: the final tree measures
+    // 346,956 B gzip -9 total JS (entry 128,508 B, CSS 9,305 B), so the cap is that
+    // measurement plus a 2,044 B reserve (ADR-0012). The b4 reserve was 638 B, so the
+    // Full Screen safe-area layer plus the wave-2 audit and quick wins could not fit.
+    // Every raise is its own reviewed diff: ADR-0006 / ADR-0007 / ADR-0011 / ADR-0012 +
     // docs/requests/{wave7-merchant-panel-support,v0.3.0-a1-structured-catalog,
-    // v0.3.0-b2-refinements}.md.
-    expect(constant('TOTAL_JS_MAX')).toBe(346000);
+    // v0.3.0-b2-refinements,v0.3.0-b6-fullscreen-and-audit-wave2}.md.
+    expect(constant('TOTAL_JS_MAX')).toBe(349000);
     // The wave must not silently widen CSS: it still passes on this tree
     // (CSS 9,085 / 9,728 B) and keeps its v0.3.0-a1 ceiling.
     expect(constant('CSS_MAX')).toBe(9728);
@@ -81,7 +85,7 @@ describe('DESIGN_SPEC §7 bundle budget constants', () => {
     // measured 127,623 B): the coupon module grew the eagerly-loaded route shell.
     // Both constants move in the same reviewed diff, or neither moves.
     expect(constant('ENTRY_MAX')).toBe(130000);
-    expect(constant('TOTAL_JS_MAX')).toBe(346000);
+    expect(constant('TOTAL_JS_MAX')).toBe(349000);
   });
 
   it('is wired to the `bundle:check` package script', () => {

@@ -40,6 +40,24 @@ describe('LightboxImage', () => {
     expect(counterNode).toHaveClass('tabular-nums');
   });
 
+  it('renders an optional compact top banner inside the lightbox safe area', () => {
+    render(
+      <LightboxImage
+        open
+        onClose={vi.fn()}
+        images={[images[0] as LightboxImageSource]}
+        title="فیش واریزی"
+        topBanner={<dl><dt>شماره سفارش</dt><dd><bdi dir="ltr">۱۰۴۲</bdi></dd><dt>مبلغ واریز</dt><dd className="tabular-nums">۹۰۰٬۰۰۰</dd></dl>}
+      />,
+    );
+
+    const dialog = screen.getByRole('dialog', { name: 'فیش واریزی' });
+    expect(dialog).toHaveTextContent('شماره سفارش');
+    expect(dialog).toHaveTextContent('مبلغ واریز');
+    expect(dialog.querySelector('bdi[dir="ltr"]')).toHaveTextContent('۱۰۴۲');
+    expect(dialog.querySelector('dd.tabular-nums')).toHaveTextContent('۹۰۰٬۰۰۰');
+  });
+
   it('falls back to the current image alt when no title is given', () => {
     render(<LightboxImage open onClose={vi.fn()} images={images} />);
     expect(screen.getByRole('dialog', { name: 'فیش واریزی اول' })).toBeInTheDocument();

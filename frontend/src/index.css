@@ -64,11 +64,19 @@
 }
 
 .safe-top {
-  padding-top: env(safe-area-inset-top);
+  padding-top: var(--app-safe-top);
 }
 
 .safe-bottom {
-  padding-bottom: max(0.5rem, env(safe-area-inset-bottom));
+  padding-bottom: max(0.5rem, var(--app-safe-bottom));
+}
+
+/* Physical edges: the Telegram inset names are physical (left/right), so the
+   helpers must map them physically too. `padding-inline-*` would silently
+   swap them under RTL. */
+.safe-x {
+  padding-left: var(--app-safe-left);
+  padding-right: var(--app-safe-right);
 }
 
 .no-scrollbar {

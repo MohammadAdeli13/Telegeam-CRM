@@ -288,7 +288,7 @@ describe('StorefrontAboutPage contact channels (W6-8)', () => {
     // Working hours and the shop address are labelled rows, not links.
     const contactCard = screen.getByRole('heading', { level: 2, name: 'راه‌های ارتباطی' })
       .parentElement as HTMLElement;
-    expect(within(contactCard).getByText('ساعات پاسخگویی')).toBeInTheDocument();
+    expect(within(contactCard).getByText('ساعات پاسخ‌گویی')).toBeInTheDocument();
     expect(within(contactCard).getByText('شنبه تا پنجشنبه، ۹ تا ۱۸')).toBeInTheDocument();
     expect(within(contactCard).getByText('آدرس فروشگاه')).toBeInTheDocument();
     expect(within(contactCard).getByText('تهران، خیابان انقلاب، پلاک ۴۵')).toBeInTheDocument();
@@ -468,7 +468,10 @@ describe('StorefrontAboutPage alignment (W8-8)', () => {
     expect(row.lastElementChild).toBe(handle);
     expect(handle).toHaveAttribute('dir', 'ltr');
     expect(handle.className).toContain('[unicode-bidi:isolate]');
-    expect(handle.className).toContain('shrink-0');
+    // v0.3.0-b6 (P1-27): a long @handle must wrap instead of pushing the row,
+    // so the callback trades `shrink-0` for `min-w-0` + `break-words`.
+    expect(handle.className).toContain('min-w-0');
+    expect(handle.className).toContain('break-words');
   });
 
   it('left-aligns every contact value inside a full-width LTR row', () => {
@@ -540,7 +543,7 @@ describe('StorefrontAboutPage field typography (Wave 9 §3.6)', () => {
       .parentElement as HTMLElement;
 
     // Field title: text-label (600) + foreground; value: text-body + muted.
-    const hours = within(contactCard).getByText('ساعات پاسخگویی');
+    const hours = within(contactCard).getByText('ساعات پاسخ‌گویی');
     expect(hours.tagName).toBe('DT');
     expect(hours).toHaveClass('text-label');
     expect(hours).toHaveClass('text-foreground');

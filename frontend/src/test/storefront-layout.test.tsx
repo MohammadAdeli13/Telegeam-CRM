@@ -104,7 +104,7 @@ describe('StorefrontLayout brand header (Chunk 2)', () => {
     expect(brand.querySelector('.text-card-title')).not.toBeNull();
 
     const header = screen.getByRole('banner');
-    expect(header.className).toContain('safe-top');
+    expect(header.className).toContain('pt-[var(--app-safe-top)]');
     expect(header.className).toContain('sticky');
     expect(header.className).toContain('z-30');
 

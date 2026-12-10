@@ -51,6 +51,10 @@
 @custom-variant dark (&:where(.dark, .dark *));
 
 :root {
+  --app-safe-top: calc(var(--tg-safe-top, env(safe-area-inset-top, 0px)) + var(--tg-content-safe-top, 0px));
+  --app-safe-bottom: calc(var(--tg-safe-bottom, env(safe-area-inset-bottom, 0px)) + var(--tg-content-safe-bottom, 0px));
+  --app-safe-left: calc(var(--tg-safe-left, env(safe-area-inset-left, 0px)) + var(--tg-content-safe-left, 0px));
+  --app-safe-right: calc(var(--tg-safe-right, env(safe-area-inset-right, 0px)) + var(--tg-content-safe-right, 0px));
   /* §2 — light palette. Literal DESIGN_SPEC values only (hex plus the one
      translucent tint pair): the WebView may not repaint the shell, so a manual
      theme switch is the one source of truth. */

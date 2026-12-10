@@ -112,7 +112,7 @@ describe('ModalDialog scroll safety (P0-3)', () => {
     const sheet = sheetOf(screen.getByRole('dialog', { name: LONG_TITLE }));
     expect(sheet.className).toContain('overflow-y-auto');
     expect(sheet.className).toContain('overscroll-contain');
-    expect(sheet.className).toContain('pb-6');
+    expect(sheet.className).toContain('pb-[max(1.5rem,var(--app-safe-bottom))]');
     expect(sheet.className).toContain('max-h-[90dvh]');
     expect(sheet.className).not.toContain('100vh');
   });

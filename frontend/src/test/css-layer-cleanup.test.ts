@@ -73,10 +73,13 @@ describe('index.css keeps the shell it still owns', () => {
   it('keeps the three global helpers and the reduced-motion reset', () => {
     // `tabular-nums` is Tailwind's core utility now (C5-8b): the hand-written copy
     // here was the last local declaration and is asserted gone above.
+    // v0.3.0-b6: the helpers delegate to the `--app-safe-*` tokens; the physical
+    // `env()` fallbacks now live once, in `tokens.css` (`telegram-safe-area.test.ts`).
     expect(INDEX_CSS).toContain('.safe-top');
-    expect(INDEX_CSS).toContain('env(safe-area-inset-top)');
+    expect(INDEX_CSS).toContain('padding-top: var(--app-safe-top);');
     expect(INDEX_CSS).toContain('.safe-bottom');
-    expect(INDEX_CSS).toContain('env(safe-area-inset-bottom)');
+    expect(INDEX_CSS).toContain('padding-bottom: max(0.5rem, var(--app-safe-bottom));');
+    expect(INDEX_CSS).toContain('.safe-x');
     expect(INDEX_CSS).toContain('.no-scrollbar');
     expect(INDEX_CSS).toContain('prefers-reduced-motion: reduce');
   });

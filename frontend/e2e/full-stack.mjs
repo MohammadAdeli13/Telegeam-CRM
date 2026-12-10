@@ -676,7 +676,7 @@ async function run() {
     await merchantPage.getByRole('button', { name: 'جزئیات' }).first().waitFor({ timeout: 10000 });
     await merchantPage.getByRole('button', { name: 'جزئیات' }).first().click();
 
-    await merchantPage.getByText('تأیید شده').first().waitFor({ timeout: 10000 });
+    await merchantPage.getByText('تأییدشده').first().waitFor({ timeout: 10000 });
     await merchantPage.getByRole('button', { name: 'تغییر به «در حال آماده‌سازی»' }).waitFor({ timeout: 10000 });
     await merchantPage.getByRole('button', { name: 'تغییر به «در حال آماده‌سازی»' }).click();
     await merchantPage.getByText('در حال آماده‌سازی').first().waitFor({ timeout: 10000 });

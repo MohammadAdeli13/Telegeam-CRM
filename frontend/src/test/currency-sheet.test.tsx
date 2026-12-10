@@ -169,7 +169,7 @@ describe('currency change as a BottomSheet (UX-01)', () => {
 
     // Sheet geometry: tall variant + safe-area padding come from the shared primitive.
     expect(dialog.className).toContain('max-h-[85dvh]');
-    expect(dialog).toHaveClass('safe-bottom');
+    expect(dialog.className).toMatch(/pb-\[max\((0\.5rem|0\.75rem),var\(--app-safe-bottom\)\)\]/);
 
     // The wizard is inside the sheet and nowhere else.
     expect(dialog).toContainElement(screen.getByLabelText('New currency'));

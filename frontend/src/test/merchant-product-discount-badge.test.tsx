@@ -13,7 +13,7 @@ import { formatMoney } from '@/shared/lib/format';
 /**
  * W4 — the row-level bulk-discount affordance on the merchant product list.
  *
- * Pinned here: ONLY a row carrying `discountBasePrice` shows the «تخفیف فعال»
+ * Pinned here: ONLY a row carrying `discountBasePrice` shows the «تخفیف گروهی فعال است»
  * badge and the clear control (a product with no bulk discount must offer
  * neither), the clear control POSTs exactly one id in `clear` mode, and the
  * `['merchant', tenantKey, 'products']` invalidation actually re-reads the list
@@ -227,11 +227,11 @@ describe('MerchantProductsPage — row bulk-discount badge (W4)', () => {
     const discountedRow = (await screen.findByText('Handmade mug')).closest('li') as HTMLElement;
     const plainRow = (await screen.findByText('Wooden coaster')).closest('li') as HTMLElement;
 
-    expect(screen.getAllByText('تخفیف فعال')).toHaveLength(1);
-    expect(within(discountedRow).getByText('تخفیف فعال')).toBeInTheDocument();
+    expect(screen.getAllByText('تخفیف گروهی فعال است')).toHaveLength(1);
+    expect(within(discountedRow).getByText('تخفیف گروهی فعال است')).toBeInTheDocument();
     expect(within(discountedRow).getByRole('button', { name: 'حذف تخفیف' })).toBeInTheDocument();
 
-    expect(within(plainRow).queryByText('تخفیف فعال')).toBeNull();
+    expect(within(plainRow).queryByText('تخفیف گروهی فعال است')).toBeNull();
     expect(within(plainRow).queryByRole('button', { name: 'حذف تخفیف' })).toBeNull();
   });
 
