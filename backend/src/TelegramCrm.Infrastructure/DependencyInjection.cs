@@ -81,6 +81,7 @@ public static class DependencyInjection
         services.AddScoped<MerchantShareService>();
         services.AddScoped<MerchantShopShareService>();
         services.AddScoped<SharePageService>();
+        services.AddScoped<IPublicMediaUrlBuilder, PublicMediaUrlBuilder>();
         services.AddScoped<CustomerService>();
         services.AddScoped<ShopSettingService>();
 

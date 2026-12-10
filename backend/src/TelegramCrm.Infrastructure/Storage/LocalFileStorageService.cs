@@ -96,7 +96,18 @@ public sealed class LocalFileStorageService : IFileStorageService
         }
     }
 
-    public string GetPublicUrl(string storagePath) => $"{_publicBaseUrl}/{storagePath}";
+    /// <summary>
+    /// Public URL of a stored key, normalized to a single slash join (hotfix 2026-12): the persisted value
+    /// may carry backslashes or a leading/trailing slash. An empty key yields the base URL itself.
+    /// </summary>
+    public string GetPublicUrl(string storagePath)
+    {
+        var key = string.Join(
+            '/',
+            storagePath.Replace('\\', '/').Split('/', StringSplitOptions.RemoveEmptyEntries));
+
+        return key.Length == 0 ? _publicBaseUrl : $"{_publicBaseUrl}/{key}";
+    }
 
     private static string BuildRelativePath(Guid tenantId, string entity, Guid entityId, string fileName) =>
         $"{tenantId}/{entity}/{entityId}/{fileName}";
