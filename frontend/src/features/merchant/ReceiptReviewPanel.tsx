@@ -11,6 +11,7 @@ import {
   formatDateTime,
   formatMoney,
   formatOrderCode,
+  formatOrderMoney,
   toNumber,
 } from '@/shared/lib/format';
 import { normalizeLanguage } from '@/shared/lib/i18n';
@@ -355,6 +356,24 @@ export function ReceiptReviewPanel({
         onClose={() => setReceiptOpen(false)}
         images={receiptImages}
         title={t('orders.receiptImageAlt')}
+        topBanner={
+          <dl className="grid grid-cols-2 gap-2 rounded-control border border-border bg-card px-3 py-2 text-caption text-foreground">
+            <div className="min-w-0 space-y-0.5">
+              <dt>{t('orders.bankVerificationOrderRefLabel')}</dt>
+              <dd className="font-semibold tabular-nums">
+                <bdi dir="ltr" className="[unicode-bidi:isolate]">
+                  #{formatOrderCode(order.id, order.orderNumber, lang)}
+                </bdi>
+              </dd>
+            </div>
+            <div className="min-w-0 space-y-0.5">
+              <dt>{t('orders.bankVerificationAmountLabel')}</dt>
+              <dd className="font-semibold tabular-nums">
+                {formatOrderMoney(order.totalAmount, order.currency, order.currency, lang)}
+              </dd>
+            </div>
+          </dl>
+        }
       />
     </div>
   );

@@ -403,7 +403,7 @@ describe('MerchantOrdersPage detail region (chunk-4 wave C4-B)', () => {
 
     // The anti-fraud warning and both balanced decision buttons survive.
     expect(screen.getByRole('status')).toHaveTextContent(
-      'قبل از تأیید، حتماً واریز مبلغ را در پیامک بانک یا همراه بانک خودتان چک کنید.',
+      'پیش از تأیید، حتماً واریز مبلغ را در پیامک بانک یا همراه‌بانک خود بررسی کنید.',
     );
     expect(screen.getByRole('button', { name: 'تأیید پرداخت' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'رد فیش' })).toBeInTheDocument();
@@ -424,6 +424,82 @@ describe('MerchantOrdersPage detail region (chunk-4 wave C4-B)', () => {
         body: { approve: false, reason: 'مبلغ ناقص است' },
       });
     });
+  });
+
+  it('shows a human reason verbatim but never leaks an enum or system boilerplate (B10)', async () => {
+    const user = userEvent.setup();
+
+    const history = [
+      {
+        id: '00000000-0000-0000-0000-0000000000d1',
+        fromStatus: null,
+        toStatus: 'Pending',
+        actorUserId: null,
+        actorRole: 'Customer',
+        reason: null,
+        occurredAt: '2026-11-29T09:30:00Z',
+      },
+      {
+        id: '00000000-0000-0000-0000-0000000000d2',
+        fromStatus: 'Pending',
+        toStatus: 'Confirmed',
+        actorUserId: null,
+        actorRole: 'MerchantOwner',
+        reason: 'auto_confirmed',
+        occurredAt: '2026-11-29T09:31:00Z',
+      },
+      {
+        id: '00000000-0000-0000-0000-0000000000d3',
+        fromStatus: 'Confirmed',
+        toStatus: 'Preparing',
+        actorUserId: null,
+        actorRole: 'MerchantOwner',
+        reason: 'Order placed.',
+        occurredAt: '2026-11-29T09:32:00Z',
+      },
+      {
+        id: '00000000-0000-0000-0000-0000000000d4',
+        fromStatus: 'Preparing',
+        toStatus: 'Shipped',
+        actorUserId: null,
+        actorRole: 'MerchantOwner',
+        reason: 'Posted with Tipax, tracking 123456',
+        occurredAt: '2026-11-29T09:33:00Z',
+      },
+      {
+        id: '00000000-0000-0000-0000-0000000000d5',
+        fromStatus: 'Shipped',
+        toStatus: 'Delivered',
+        actorUserId: null,
+        actorRole: 'MerchantOwner',
+        reason: 'تحویل به مشتری در محل کار',
+        occurredAt: '2026-11-29T09:34:00Z',
+      },
+    ];
+
+    getMock.mockImplementation(async (path) => {
+      if (path === '/api/v1/merchant/orders') {
+        return { data: page([{ ...orderSummary, status: 'Delivered' }], 1), response: new Response() } as never;
+      }
+      if (path === '/api/v1/merchant/orders/{id}') {
+        return { data: { ...orderDetail, status: 'Delivered' }, response: new Response() } as never;
+      }
+      if (path === '/api/v1/merchant/orders/{id}/history') {
+        return { data: history, response: new Response() } as never;
+      }
+      return { data: null, response: new Response() } as never;
+    });
+
+    renderPage();
+    await openDetail(user);
+
+    // A note a human typed is content, not noise — keeping it is the contract.
+    expect(await screen.findByText('Posted with Tipax, tracking 123456')).toBeInTheDocument();
+    expect(await screen.findByText('تحویل به مشتری در محل کار')).toBeInTheDocument();
+
+    // Machine reasons never reach the timeline.
+    expect(screen.queryByText('auto_confirmed')).not.toBeInTheDocument();
+    expect(screen.queryByText('Order placed.')).not.toBeInTheDocument();
   });
 
   it('labels the creation row "order placed" when the history entry omits fromStatus', async () => {
@@ -491,7 +567,7 @@ describe('MerchantOrdersPage detail region (chunk-4 wave C4-B)', () => {
     renderPage();
     await openDetail(user);
 
-    const change = screen.getByRole('button', { name: 'تغییر به «تأیید شده»' });
+    const change = screen.getByRole('button', { name: 'تغییر به «تأییدشده»' });
     expect(change).toHaveClass('min-h-11', 'w-full');
     // FR-4: the destructive cancel action is its own explicit label.
     const cancel = screen.getByRole('button', { name: 'لغو سفارش' });
@@ -501,7 +577,7 @@ describe('MerchantOrdersPage detail region (chunk-4 wave C4-B)', () => {
     expect(change.compareDocumentPosition(reason as Node) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(cancel.compareDocumentPosition(reason as Node) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
 
-    await user.click(screen.getByRole('button', { name: 'تغییر به «تأیید شده»' }));
+    await user.click(screen.getByRole('button', { name: 'تغییر به «تأییدشده»' }));
 
     await waitFor(() => {
       expect(patchMock).toHaveBeenCalledWith('/api/v1/merchant/orders/{id}/status', {
@@ -545,20 +621,20 @@ describe('MerchantOrdersPage detail region (chunk-4 wave C4-B)', () => {
       return text;
     };
 
-    await user.click(screen.getByRole('button', { name: 'تغییر به «تأیید شده»' }));
+    await user.click(screen.getByRole('button', { name: 'تغییر به «تأییدشده»' }));
 
     // Optimistic state (ADR §6.4): the row badge flips, the action buttons move
     // to the next legal transitions, and the affected per-status counts shift —
     // all before the request resolves.
     await waitFor(() => {
-      expect(within(row).getAllByText('تأیید شده').length).toBeGreaterThanOrEqual(1);
+      expect(within(row).getAllByText('تأییدشده').length).toBeGreaterThanOrEqual(1);
     });
     expect(
       screen.getByRole('button', { name: 'تغییر به «در حال آماده‌سازی»' }),
     ).toBeInTheDocument();
     await new Promise((resolve) => setTimeout(resolve, 50));
     const optimisticCounts = await readCounts();
-    expect(optimisticCounts).toMatch(/تأیید شده\s*۶/);
+    expect(optimisticCounts).toMatch(/تأییدشده\s*۶/);
     expect(optimisticCounts).toMatch(/در انتظار تأیید\s*۲/);
     expect(hapticMock).not.toHaveBeenCalledWith('error');
 
@@ -577,11 +653,11 @@ describe('MerchantOrdersPage detail region (chunk-4 wave C4-B)', () => {
       // The timeline badge keeps the old status text too, hence getAllByText.
       expect(within(row).getAllByText('در انتظار تأیید').length).toBeGreaterThanOrEqual(1);
     });
-    expect(screen.getByRole('button', { name: 'تغییر به «تأیید شده»' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'تغییر به «تأییدشده»' })).toBeInTheDocument();
     await new Promise((resolve) => setTimeout(resolve, 50));
     const rolledBackCounts = await readCounts();
     expect(rolledBackCounts).toMatch(/در انتظار تأیید\s*۳/);
-    expect(rolledBackCounts).toMatch(/تأیید شده\s*۵/);
+    expect(rolledBackCounts).toMatch(/تأییدشده\s*۵/);
   });
 
   it('rolls back a 409 concurrency conflict with the existing message and refetches', async () => {
@@ -593,7 +669,7 @@ describe('MerchantOrdersPage detail region (chunk-4 wave C4-B)', () => {
     await user.click(await screen.findByRole('button', { name: 'جزئیات' }));
     const callsBefore = getMock.mock.calls.length;
 
-    await user.click(screen.getByRole('button', { name: 'تغییر به «تأیید شده»' }));
+    await user.click(screen.getByRole('button', { name: 'تغییر به «تأییدشده»' }));
 
     const message = await screen.findByText(
       'این سفارش همین حالا تغییر کرده است. صفحه را به‌روزرسانی کنید و دوباره تلاش کنید.',
@@ -603,7 +679,7 @@ describe('MerchantOrdersPage detail region (chunk-4 wave C4-B)', () => {
     await waitFor(() => {
       expect(getMock.mock.calls.length).toBeGreaterThan(callsBefore);
     });
-    expect(screen.getByRole('button', { name: 'تغییر به «تأیید شده»' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'تغییر به «تأییدشده»' })).toBeInTheDocument();
   });
 
   it('groups status actions: next step row(s) above a visually separated destructive cancel row (P1-7)', async () => {
@@ -612,7 +688,7 @@ describe('MerchantOrdersPage detail region (chunk-4 wave C4-B)', () => {
     renderPage();
     await openDetail(user);
 
-    const change = screen.getByRole('button', { name: 'تغییر به «تأیید شده»' });
+    const change = screen.getByRole('button', { name: 'تغییر به «تأییدشده»' });
     const cancel = screen.getByRole('button', { name: 'لغو سفارش' });
 
     // Every transition keeps its 44px floor and never shrinks in a flex row.

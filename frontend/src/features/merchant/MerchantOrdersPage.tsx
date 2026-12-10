@@ -13,19 +13,24 @@ import {
   X,
 } from '@/shared/ui/icons';
 import { useEffect, useState } from 'react';
+import { useSearchParams } from 'react-router';
 import { useTranslation } from 'react-i18next';
 import { useAuth } from '@/features/auth/auth-context';
 import { apiClient, extractProblemCode, problemMessage } from '@/shared/api/client';
 import { cn } from '@/shared/lib/cn';
 import {
+  buildTelegramChatUrl,
   formatDate,
+  formatDateTime,
+  isValidOptionalTelegramUsername,
+  normalizeTelegramUsername,
   formatMoney,
   formatNumber,
   formatOrderCode,
   toNumber,
 } from '@/shared/lib/format';
 import { normalizeLanguage } from '@/shared/lib/i18n';
-import { copyTextToClipboard, triggerHaptic } from '@/shared/lib/telegram';
+import { copyTextToClipboard, openTelegramLink, triggerHaptic } from '@/shared/lib/telegram';
 import { Button } from '@/shared/ui/button';
 import { FilterChips } from '@/shared/ui/filter-chips';
 import { FilterSheet, FilterToolbar } from '@/shared/ui/filter-toolbar';
@@ -33,6 +38,7 @@ import { Input } from '@/shared/ui/input';
 import { Label } from '@/shared/ui/label';
 import { Pagination } from '@/shared/ui/pagination';
 import { PaymentStatusBadge } from '@/shared/ui/payment-badge';
+import { ModalDialog } from '@/shared/ui/dialog';
 import { SkeletonGroup } from '@/shared/ui/skeleton';
 import { EmptyState, ErrorState } from '@/shared/ui/state-views';
 import { OrderStatusBadge, type OrderStatusValue } from '@/shared/ui/status-badge';
@@ -144,6 +150,25 @@ function bumpCount(
   );
 }
 
+/** Machine reasons that must never reach the UI (known ones are mapped to i18n keys above). */
+const SYSTEM_REASON_CODE = /^[a-z0-9]+(?:_[a-z0-9]+)+$/i;
+const SYSTEM_REASON_PHRASES = new Set(['order placed.', 'order placed', 'payment verified.', 'auto confirmed.']);
+
+/**
+ * B10: an unknown `reason` reaches the timeline only when a human wrote it.
+ * Enumerated codes and the English system boilerplate the backend still emits
+ * (`auto_confirmed`, `Order placed.`) are dropped; a merchant note — Persian or
+ * English — is kept verbatim, because hiding what the merchant typed is a
+ * feature loss.
+ */
+function asMerchantProse(reason: string | null | undefined): string | null {
+  const text = reason?.trim();
+  if (!text) return null;
+  if (SYSTEM_REASON_CODE.test(text)) return null;
+  if (SYSTEM_REASON_PHRASES.has(text.toLowerCase())) return null;
+  return text;
+}
+
 /** One cached per-status total; `enabled` is decided by the caller (C4-A3). */
 function useOrderStatusCount(
   tenantKey: string,
@@ -167,6 +192,8 @@ export function MerchantOrdersPage() {
   const lang = normalizeLanguage(i18n.language);
   const activeShop = session?.activeTenant;
   const tenantKey = activeShop?.id ?? 'none';
+  const [searchParams, setSearchParams] = useSearchParams();
+  const [deepOrderId, setDeepOrderId] = useState<string | null>(null);
 
   const [statusFilter, setStatusFilter] = useState<OrderStatusValue | undefined>(undefined);
   const [paymentFilter, setPaymentFilter] = useState<PaymentFilterValue | undefined>(undefined);
@@ -177,6 +204,27 @@ export function MerchantOrdersPage() {
   const [copiedLink, setCopiedLink] = useState(false);
   /** `null` = the shared filter sheet is closed; otherwise its uncommitted draft. */
   const [filterDraft, setFilterDraft] = useState<OrdersFilterDraft | null>(null);
+
+  useEffect(() => {
+    const params = new URLSearchParams(searchParams);
+    const orderId = params.get('orderId');
+    const payment = params.get('payment');
+    const status = params.get('status');
+    if (orderId) setDeepOrderId(orderId);
+    if (payment && PAYMENT_FILTER_ORDER.includes(payment as PaymentFilterValue)) setPaymentFilter(payment as PaymentFilterValue);
+    if (status && ORDER_STATUS_LIST.includes(status as OrderStatusValue)) setStatusFilter(status as OrderStatusValue);
+    // B8: `orderId` stays in the URL while the detail dialog is open — only closing it
+    // (or using the × in the dialog) removes that one key, so a reload, a back
+    // navigation or a shared link reopens the same order. Filter keys are consumed
+    // independently and never take `orderId` with them.
+    if (payment && PAYMENT_FILTER_ORDER.includes(payment as PaymentFilterValue)) params.delete('payment');
+    if (status && ORDER_STATUS_LIST.includes(status as OrderStatusValue)) params.delete('status');
+    if (params.toString() !== new URLSearchParams(searchParams).toString()) {
+      setSearchParams(params, { replace: true });
+    }
+  // Apply incoming links once when the list mounts.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   // W6-6 — the input stays instant for typing; only the debounced term reaches
   // the query key, so a 5-character search costs one request, not five.
@@ -293,6 +341,14 @@ export function MerchantOrdersPage() {
         </Button>
       </div>
 
+      <div className="flex min-w-0 gap-2 overflow-x-auto overscroll-x-contain pb-1">
+        <Button type="button" variant="outline" size="sm" onClick={() => { setPaymentFilter('ReceiptSubmitted'); setStatusFilter(undefined); setPage(1); }}>
+          {t('merchant.dashboard.urgentReceiptGroup')} · {t('orders.paymentStatuses.ReceiptSubmitted')}
+        </Button>
+        <Button type="button" variant="outline" size="sm" onClick={() => { setStatusFilter('Pending'); setPaymentFilter(undefined); setPage(1); }}>
+          {t('merchant.dashboard.urgentNewOrderGroup')} · {t('orders.statuses.Pending')}
+        </Button>
+      </div>
       {/* W6-6 — server-backed search, clear button 44 px, `ps-9`/`pe-11` keep the
           glyph and the ✕ off the text.
           W8-9 — no `dir="auto"`: an empty `dir="auto"` input resolves to LTR, which
@@ -501,6 +557,12 @@ export function MerchantOrdersPage() {
           per-status totals as the option's trailing number; «اعمال فیلتر» commits the
           draft, «پاک‌سازی» commits the empty set at once so the list behind the scrim
           already matches the reset controls. */}
+      {deepOrderId ? <ModalDialog open title={t('orders.viewDetails')} onClose={() => {
+        setDeepOrderId(null);
+        const params = new URLSearchParams(searchParams);
+        params.delete('orderId');
+        setSearchParams(params, { replace: true });
+      }}><OrderDetailRegion tenantKey={tenantKey} orderId={deepOrderId} /></ModalDialog> : null}
       <FilterSheet
         open={filterDraft !== null}
         onClose={() => setFilterDraft(null)}
@@ -690,6 +752,21 @@ function OrderDetailRegion({ tenantKey, orderId }: { tenantKey: string; orderId:
   });
 
   const order = detailQuery.data;
+  const customerQuery = useQuery({
+    queryKey: ['merchant', tenantKey, 'customer-detail', order?.customerId],
+    enabled: Boolean(order?.customerId),
+    queryFn: async () => {
+      if (!order?.customerId) throw new Error('Customer id missing');
+      const { data, error } = await apiClient.GET('/api/v1/merchant/customers/{id}', {
+        params: { path: { id: order.customerId } },
+      });
+      if (error || !data) throw new Error('Failed to load customer');
+      return data;
+    },
+  });
+  const username = customerQuery.data?.telegramUsername ?? '';
+  const normalizedUsername = normalizeTelegramUsername(username);
+  const canMessageCustomer = Boolean(normalizedUsername) && isValidOptionalTelegramUsername(normalizedUsername);
 
   if (detailQuery.isLoading) {
     return <SkeletonGroup variant="row" count={3} />;
@@ -722,6 +799,12 @@ function OrderDetailRegion({ tenantKey, orderId }: { tenantKey: string; orderId:
           status, receipt lightbox, approve / reject) is the same component the
           dashboard «بررسی فیش» modal renders. */}
       <ReceiptReviewPanel tenantKey={tenantKey} orderId={orderId} order={order} />
+
+      {canMessageCustomer ? (
+        <Button type="button" variant="outline" onClick={() => openTelegramLink(buildTelegramChatUrl(normalizedUsername, order.customerId))}>
+          {t('orders.chatInTelegram')}
+        </Button>
+      ) : null}
 
       {order.note ? (
         <div className="rounded-control border border-border bg-background p-3">
@@ -999,9 +1082,7 @@ function OrderDetailRegion({ tenantKey, orderId }: { tenantKey: string; orderId:
                   ? t('orders.paymentVerifiedEvent')
                   : entry.reason === 'payment_expired'
                     ? t('orders.paymentExpiredEvent')
-                    : entry.reason && entry.reason !== 'Order placed.'
-                      ? entry.reason
-                      : null;
+                    : asMerchantProse(entry.reason);
 
             return (
               <li
@@ -1014,7 +1095,7 @@ function OrderDetailRegion({ tenantKey, orderId }: { tenantKey: string; orderId:
                     {roleLabel ? <span className="text-muted-foreground">({roleLabel})</span> : null}
                   </div>
                   <span className="tabular-nums text-muted-foreground">
-                    {formatDate(entry.occurredAt, lang)}
+                    {formatDateTime(entry.occurredAt, lang)}
                   </span>
                 </div>
                 {noteText ? <p className="mt-1 text-foreground">{noteText}</p> : null}

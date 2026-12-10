@@ -250,7 +250,7 @@ export function MerchantLayout() {
       {/* Main area */}
       <div className="flex min-w-0 flex-1 flex-col">
         {/* Match the storefront rhythm: `safe-top` on the bar, one h-14 row inside. */}
-        <header className="safe-top sticky top-0 z-20 border-b border-border bg-card/95 backdrop-blur-sm">
+        <header className="safe-top sticky top-0 z-30 border-b border-border bg-card/95 backdrop-blur-sm">
           <div className="flex h-14 w-full items-center justify-between gap-2 px-4">
             {/* Shop switcher: logo + name over slug on every breakpoint. The header
                 never carries the current page/section name. */}

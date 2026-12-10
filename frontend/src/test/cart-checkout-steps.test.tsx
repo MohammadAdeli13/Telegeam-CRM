@@ -529,6 +529,10 @@ describe('cart checkout steps (ADR §3.1 / §9.4)', () => {
     renderCart();
 
     await findSteps();
+    expect(screen.getByText('سه مرحله پرداخت کارت‌به‌کارت')).toBeVisible();
+    expect(screen.getByText('شماره کارت را کپی کنید و مبلغ دقیق را واریز کنید')).toBeVisible();
+    expect(screen.getByText('تصویر فیش واریزی را پیوست کنید')).toBeVisible();
+    expect(screen.getByText('سفارش را ثبت نهایی کنید')).toBeVisible();
     const submit = await screen.findByRole('button', { name: 'ثبت نهایی سفارش' });
     await waitFor(() => expect(submit).toBeEnabled());
     await user.click(submit);

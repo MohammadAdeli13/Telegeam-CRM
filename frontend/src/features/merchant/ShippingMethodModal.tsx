@@ -173,7 +173,7 @@ export function ShippingMethodModal({
       size="tall"
       title={editing ? t('merchant.shipping.editTitle') : t('merchant.shipping.addNew')}
       footer={
-        <div className="flex flex-col-reverse gap-2 pb-[max(env(safe-area-inset-bottom),0.75rem)] sm:flex-row sm:justify-end">
+        <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
           <Button type="button" variant="outline" className="min-h-11" onClick={onClose} disabled={mutation.isPending}>
             {t('common.discard')}
           </Button>

@@ -24,7 +24,11 @@ const TOKENS_CSS = fs.readFileSync(path.join(SRC, 'styles', 'tokens.css'), 'utf8
 /** Token names declared by `tokens.css` (the ledger the engine must reproduce). */
 function declaredTokenNames(): string[] {
   const block = /:root\s*\{([\s\S]*?)\n\}/.exec(TOKENS_CSS)?.[1] ?? '';
-  return [...block.matchAll(/--([a-z0-9-]+)\s*:/g)].map((match) => match[1] ?? '');
+  // `--app-safe-*` are §4 safe-area plumbing (calc over the Telegram/browser
+  // insets), not colour tokens: the engine never resolves them.
+  return [...block.matchAll(/--([a-z0-9-]+)\s*:/g)]
+    .map((match) => match[1] ?? '')
+    .filter((name) => !name.startsWith('app-safe-'));
 }
 
 interface Rgb {

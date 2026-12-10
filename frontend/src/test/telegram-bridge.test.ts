@@ -214,9 +214,10 @@ const WAVE4_CONTACT_EXPORTS = ['normalizeSharedPhone'] as const;
 
 /** W8-1 — image download goes through the WebView's own downloader when it exists. */
 const WAVE8_DOWNLOAD_EXPORTS = ['downloadFileViaBridge'] as const;
+const WAVEA_SAFE_AREA_EXPORTS = ['syncTelegramSafeArea'] as const;
 
 describe('frozen export surface (R2)', () => {
-  it('keeps all 16 wave-1 exports and adds only the documented share/contact/download helpers', async () => {
+  it('keeps all 16 wave-1 exports and adds only the documented share/contact/download/safe-area helpers', async () => {
     const module = await import('@/shared/lib/telegram');
     const exported = Object.keys(module).sort();
 
@@ -227,6 +228,7 @@ describe('frozen export surface (R2)', () => {
         ...WAVE2_SHARE_EXPORTS,
         ...WAVE4_CONTACT_EXPORTS,
         ...WAVE8_DOWNLOAD_EXPORTS,
+        ...WAVEA_SAFE_AREA_EXPORTS,
       ].sort(),
     );
 

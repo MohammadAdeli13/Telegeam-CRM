@@ -24,7 +24,7 @@ const sheetVariants = cva(
         start: 'inset-y-0 start-0 w-[min(400px,90vw)] border-e border-border',
         top: 'inset-x-0 top-0 border-b border-border',
         bottom:
-          'inset-x-0 bottom-0 rounded-t-card border-t border-border pb-[max(0.75rem,env(safe-area-inset-bottom))]',
+          'inset-x-0 bottom-0 rounded-t-card border-t border-border pt-[var(--app-safe-top)] pb-[max(0.75rem,var(--app-safe-bottom))]',
       },
     },
     defaultVariants: {
@@ -113,7 +113,7 @@ export function SheetCloseButton({ className, ...props }: ComponentProps<typeof 
       type="button"
       aria-label="بستن"
       className={cn(
-        'absolute end-3 top-3 inline-flex size-11 min-h-11 min-w-11 cursor-pointer items-center justify-center rounded-badge',
+        'absolute end-3 top-[calc(0.75rem+var(--app-safe-top))] inline-flex size-11 min-h-11 min-w-11 cursor-pointer items-center justify-center rounded-badge',
         'text-muted-foreground transition-transform duration-150 active:scale-[0.98] hover:bg-muted motion-reduce:transition-none',
         FOCUS_RING,
         className,

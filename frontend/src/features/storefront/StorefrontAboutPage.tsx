@@ -271,7 +271,7 @@ export function StorefrontAboutPage() {
                       </span>
                       <bdi
                         dir="ltr"
-                        className="shrink-0 text-caption text-muted-foreground [unicode-bidi:isolate]"
+                        className="min-w-0 break-words tabular-nums text-caption text-muted-foreground [unicode-bidi:isolate]"
                       >
                         @{handle}
                       </bdi>
@@ -345,7 +345,7 @@ export function StorefrontAboutPage() {
               {infoRows.map((row) => (
                 <div key={row.label} className="space-y-0.5 text-start">
                   <dt className="text-label text-foreground">{row.label}</dt>
-                  <dd className="break-words text-body text-muted-foreground">
+                  <dd className="min-w-0 break-words text-body text-muted-foreground">
                     <span dir="auto" className="[unicode-bidi:isolate]">
                       {row.value}
                     </span>
@@ -379,9 +379,9 @@ export function StorefrontAboutPage() {
                 <dt className="text-label text-foreground">{field.key}</dt>
                 <dd className="break-words text-start text-body text-muted-foreground">
                   {isIdentifierValue(field.value) ? (
-                    <span dir="ltr" className="[unicode-bidi:isolate]">
+                    <bdi dir="ltr" className="tabular-nums [unicode-bidi:isolate]">
                       {field.value}
-                    </span>
+                    </bdi>
                   ) : (
                     field.value
                   )}

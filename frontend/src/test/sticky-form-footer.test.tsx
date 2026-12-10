@@ -36,7 +36,7 @@ afterEach(() => { clearSession(); vi.restoreAllMocks(); });
 describe('StickyFormFooter', () => {
   it('keeps submit controls at least 44px and retains safe-area padding', () => {
     render(<StickyFormFooter><button type="submit">Save</button></StickyFormFooter>);
-    expect(screen.getByRole('contentinfo')).toHaveClass('pb-[max(env(safe-area-inset-bottom),0.5rem)]');
+    expect(screen.getByRole('contentinfo')).toHaveClass('pb-[max(0.5rem,var(--app-safe-bottom))]');
     expect(screen.getByRole('contentinfo')).toHaveClass('[&_button]:min-h-11');
   });
 
@@ -67,7 +67,7 @@ describe('StickyFormFooter', () => {
     // P0-2 — the save bar must clear the fixed 56 px bottom nav (plus the safe area),
     // not sit at the scroll container's edge where the nav would cover it.
     expect(footer).toHaveAttribute('data-raised', 'true');
-    expect(footer).toHaveClass('bottom-[calc(3.5rem+env(safe-area-inset-bottom))]');
+    expect(footer).toHaveClass('bottom-[calc(3.5rem+var(--app-safe-bottom))]');
     expect(footer).not.toHaveClass('bottom-0');
     expect(footer).toHaveClass('z-30');
   });
@@ -77,11 +77,11 @@ describe('StickyFormFooter', () => {
     const footer = screen.getByRole('contentinfo');
     expect(footer).not.toHaveAttribute('data-raised');
     expect(footer).toHaveClass('bottom-0');
-    expect(footer).not.toHaveClass('bottom-[calc(3.5rem+env(safe-area-inset-bottom))]');
+    expect(footer).not.toHaveClass('bottom-[calc(3.5rem+var(--app-safe-bottom))]');
 
     rerender(<StickyFormFooter raised><button type="submit">Save</button></StickyFormFooter>);
     expect(footer).toHaveAttribute('data-raised', 'true');
-    expect(footer).toHaveClass('bottom-[calc(3.5rem+env(safe-area-inset-bottom))]');
+    expect(footer).toHaveClass('bottom-[calc(3.5rem+var(--app-safe-bottom))]');
   });
 
 });

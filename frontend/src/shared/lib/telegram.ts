@@ -79,7 +79,18 @@ interface TelegramBackButtonBridge {
   offClick?: (handler: () => void) => void;
 }
 
+export interface TelegramInsets {
+  top?: number;
+  bottom?: number;
+  left?: number;
+  right?: number;
+}
+
 interface TelegramWebAppBridge {
+  isFullscreen?: boolean;
+  isExpanded?: boolean;
+  safeAreaInset?: TelegramInsets;
+  contentSafeAreaInset?: TelegramInsets;
   initData?: string;
   initDataUnsafe?: {
     start_param?: string;
@@ -137,6 +148,52 @@ export interface TelegramEnvironment {
 }
 
 let initialized = false;
+const SAFE_AREA_EVENTS = ['safeAreaChanged', 'contentSafeAreaChanged', 'fullscreenChanged', 'viewportChanged'] as const;
+const safeAreaEvents = new Set<string>();
+
+function normalizeInset(value: unknown): number | null {
+  return typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : null;
+}
+
+function applySafeAreaInsets(): void {
+  if (typeof document === 'undefined') return;
+  const root = document.documentElement;
+  const webApp = getWebApp();
+  const publish = (insets: TelegramInsets | undefined, prefix: string) => {
+    for (const edge of ['top', 'bottom', 'left', 'right'] as const) {
+      const property = `${prefix}${edge}`;
+      const value = webApp?.isFullscreen === true ? normalizeInset(insets?.[edge]) : null;
+      if (value === null) {
+        if (root.style.getPropertyValue(property)) root.style.removeProperty(property);
+      } else if (root.style.getPropertyValue(property) !== `${value}px`) {
+        root.style.setProperty(property, `${value}px`);
+      }
+    }
+  };
+  publish(webApp?.safeAreaInset, '--tg-safe-');
+  publish(webApp?.contentSafeAreaInset, '--tg-content-safe-');
+}
+
+function registerSafeAreaListeners(): void {
+  const webApp = getWebApp();
+  if (!webApp?.onEvent) return;
+  const handler = () => syncTelegramSafeArea();
+  for (const event of SAFE_AREA_EVENTS) {
+    if (safeAreaEvents.has(event)) continue;
+    try {
+      webApp.onEvent(event, handler);
+      safeAreaEvents.add(event);
+    } catch {
+      // Retry this event on the next init invocation.
+    }
+  }
+}
+
+export function syncTelegramSafeArea(): void {
+  if (!readRawInitData()) return;
+  applySafeAreaInsets();
+  registerSafeAreaListeners();
+}
 
 interface BackStackEntry {
   id: number;
@@ -245,6 +302,7 @@ export function initTelegramEnvironment(): TelegramEnvironment {
 
   const initDataRaw = readRawInitData();
   const inTelegram = initDataRaw !== null;
+  syncTelegramSafeArea();
 
   const bgColor = webApp?.themeParams?.bg_color;
   if (typeof bgColor === 'string' && bgColor.trim().length > 0) {

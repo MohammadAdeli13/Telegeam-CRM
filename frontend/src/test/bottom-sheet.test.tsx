@@ -134,7 +134,8 @@ describe('BottomSheet — scrim (P1-3) and scroll safety (P0-3)', () => {
     expect(scroller.className).toMatch(/pb-\d/);
     // The footer keeps a visible boundary and the safe-area inset.
     expect(footer.className).toContain('border-t');
-    expect(footer.className).toContain('safe-area-inset-bottom');
+    expect(footer.className).toContain('max(0.75rem,var(--app-safe-bottom))');
+    expect(dialog).toHaveClass('pb-2');
 
     // dvh sizing is preserved.
     expect(dialog.className).toContain('max-h-[70dvh]');
@@ -146,5 +147,31 @@ describe('BottomSheet — scrim (P1-3) and scroll safety (P0-3)', () => {
     expect(screen.getByRole('dialog').className).toContain('max-h-[85dvh]');
     const footer = screen.getByRole('button', { name: 'ذخیره' }).parentElement as HTMLElement;
     expect(footer.previousElementSibling).toHaveClass('overflow-y-auto');
+  });
+});
+
+/** Safe-area plumbing: the sheet — never its caller — owns the bottom floor. */
+describe('BottomSheet safe area (v0.3.0-b6)', () => {
+  beforeEach(() => {
+    setAppLanguage('fa');
+  });
+
+  it('pads the body from the safe-area token when there is no footer', () => {
+    renderSheet();
+    const dialog = screen.getByRole('dialog');
+    expect(dialog.className).toContain('pb-[max(0.5rem,var(--app-safe-bottom))]');
+    expect(dialog.className).not.toContain('pb-2');
+  });
+
+  it('gives the footer exactly one bottom floor and no second copy on the body', () => {
+    renderSheet({ footer: <button type="button">تأیید</button> });
+    const dialog = screen.getByRole('dialog');
+    expect(dialog.className).toContain('pb-2');
+    expect(dialog.className).not.toContain('var(--app-safe-bottom)');
+
+    const footer = screen.getByRole('button', { name: 'تأیید' }).parentElement!;
+    expect(footer.className).toContain('pb-[max(0.75rem,var(--app-safe-bottom))]');
+    // The caller must not add a second inset of its own.
+    expect(footer.className.match(/app-safe-bottom/g) ?? []).toHaveLength(1);
   });
 });

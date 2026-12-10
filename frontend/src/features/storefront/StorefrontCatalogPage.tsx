@@ -6,7 +6,7 @@ import { Link, useNavigate, useOutletContext, useParams, useSearchParams } from 
 import { ProductCardV2 } from '@/features/storefront/ProductCardV2';
 import { apiClient } from '@/shared/api/client';
 import { buildCategoryTree, flattenCategoryTree } from '@/shared/lib/category-tree';
-import { formatNumber, toNumber } from '@/shared/lib/format';
+import { formatNumber, toLatinDigits, toNumber } from '@/shared/lib/format';
 import { normalizeLanguage } from '@/shared/lib/i18n';
 import { Button } from '@/shared/ui/button';
 import { FilterChips } from '@/shared/ui/filter-chips';
@@ -76,7 +76,7 @@ const EMPTY_FILTERS: CatalogueFilters = {
 
 /** A price bound is only meaningful as a finite, non-negative number. */
 function parsePriceBound(raw: string): number | undefined {
-  const trimmed = raw.trim();
+  const trimmed = toLatinDigits(raw).replace(/[,٬]/g, '').trim();
   if (trimmed === '') {
     return undefined;
   }
@@ -263,6 +263,11 @@ export function StorefrontCatalogPage() {
   /** «پاکسازی» resets the draft only — nothing reaches the query until apply. */
   const clearDraftFilters = () => {
     setDraft({ ...EMPTY_FILTERS });
+  };
+
+  const formatPriceDraft = (value: string) => {
+    const parsed = parsePriceBound(value);
+    return parsed === undefined ? value : formatNumber(parsed, lang);
   };
 
   /** «اعمال فیلتر» is the only writer of the applied filter state. */
@@ -457,13 +462,15 @@ export function StorefrontCatalogPage() {
               <Label htmlFor="catalog-filter-price-min">{t('filters.priceMin')}</Label>
               <Input
                 id="catalog-filter-price-min"
-                type="number"
-                min={0}
+                type="text"
                 inputMode="numeric"
+                dir="ltr"
+                className="text-base tabular-nums"
                 value={draft.minPrice}
                 onChange={(event) => {
-                  setDraft((current) => ({ ...current, minPrice: event.target.value }));
+                  setDraft((current) => ({ ...current, minPrice: event.target.value.replace(/[^\d۰-۹٠-٩,]/g, '') }));
                 }}
+                onBlur={() => setDraft((current) => ({ ...current, minPrice: formatPriceDraft(current.minPrice) }))}
                 aria-invalid={priceRangeInvalid || undefined}
               />
             </div>
@@ -471,13 +478,15 @@ export function StorefrontCatalogPage() {
               <Label htmlFor="catalog-filter-price-max">{t('filters.priceMax')}</Label>
               <Input
                 id="catalog-filter-price-max"
-                type="number"
-                min={0}
+                type="text"
                 inputMode="numeric"
+                dir="ltr"
+                className="text-base tabular-nums"
                 value={draft.maxPrice}
                 onChange={(event) => {
-                  setDraft((current) => ({ ...current, maxPrice: event.target.value }));
+                  setDraft((current) => ({ ...current, maxPrice: event.target.value.replace(/[^\d۰-۹٠-٩,]/g, '') }));
                 }}
+                onBlur={() => setDraft((current) => ({ ...current, maxPrice: formatPriceDraft(current.maxPrice) }))}
                 aria-invalid={priceRangeInvalid || undefined}
               />
             </div>

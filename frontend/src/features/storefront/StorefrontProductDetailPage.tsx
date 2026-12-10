@@ -606,7 +606,7 @@ export function StorefrontProductDetailPage() {
             </Badge>
           ) : null}
           {inCartQty > 0 ? (
-            <Badge variant="default">
+            <Badge variant="default" className="whitespace-nowrap">
               {t('storefront.inCart', { count: formatNumber(inCartQty, lang) })}
             </Badge>
           ) : null}
@@ -683,7 +683,7 @@ export function StorefrontProductDetailPage() {
 
       <StickyActionBar
         hidden={overlayCount > 0}
-        className="bottom-[calc(3.5rem+env(safe-area-inset-bottom))] lg:bottom-0"
+        className="bottom-[calc(3.5rem+var(--app-safe-bottom))] lg:bottom-0"
       >
         <div className="flex w-full flex-col gap-2">
           <div className="flex items-center justify-between gap-3">

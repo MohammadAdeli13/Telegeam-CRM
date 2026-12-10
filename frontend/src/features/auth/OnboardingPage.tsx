@@ -183,7 +183,7 @@ export function OnboardingPage() {
 
   return (
     <div className="mx-auto flex min-h-dvh w-full max-w-lg flex-col">
-      <header className="sticky top-0 z-30 flex h-14 items-center justify-between gap-2 border-b border-border bg-card px-4">
+      <header className="safe-top sticky top-0 z-30 flex h-[calc(3.5rem+var(--app-safe-top))] shrink-0 items-center justify-between gap-2 border-b border-border bg-card px-4">
         <div className="flex min-w-0 items-center gap-2">
           {canGoBack ? (
             <Button

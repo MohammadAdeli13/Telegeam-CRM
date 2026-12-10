@@ -37,8 +37,20 @@ function blockAfter(selector: string): string {
   return match[1];
 }
 
-const LIGHT = declarations(blockAfter(':root'));
-const DARK = declarations(blockAfter('.dark'));
+/**
+ * DESIGN_SPEC §4 "Fixed Bars & Safe Area": the four `--app-safe-*` properties live
+ * on `:root` next to the palette but they are not §2 colour rows — they carry a
+ * `calc()` over the Telegram/browser insets, declared once and inherited by both
+ * modes. They are excluded from the "exactly the §2 table" assertion below and
+ * covered by `telegram-safe-area.test.ts` + `fullscreen-safe-area-probe.mjs`.
+ */
+const SAFE_AREA_TOKENS = ['app-safe-top', 'app-safe-bottom', 'app-safe-left', 'app-safe-right'] as const;
+
+const stripSafeArea = (block: Map<string, string>) =>
+  new Map([...block].filter(([name]) => !(SAFE_AREA_TOKENS as readonly string[]).includes(name)));
+
+const LIGHT = stripSafeArea(declarations(blockAfter(':root')));
+const DARK = stripSafeArea(declarations(blockAfter('.dark')));
 
 interface TokenRow {
   token: string;

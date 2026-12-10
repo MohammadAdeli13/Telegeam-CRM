@@ -459,7 +459,7 @@ describe('MerchantDiscountsPage (W4)', () => {
     const user = userEvent.setup();
     renderPage();
     await user.selectOptions(await screen.findByLabelText(language === 'fa' ? 'انتخاب دسته‌بندی' : 'Choose a category'), CATEGORY_ID);
-    await user.type(screen.getByLabelText(language === 'fa' ? 'مقدار' : 'Value'), '10');
+    await user.type(screen.getByLabelText(language === 'fa' ? 'مقدار تخفیف' : 'Value'), '10');
     await user.click(screen.getByRole('button', { name: language === 'fa' ? /اعمال تخفیف/ : /Apply discount/ }));
     const row = (await screen.findByText('Mug')).closest('li');
     const runs = row?.querySelectorAll('bdi');
@@ -481,8 +481,8 @@ describe('MerchantDiscountsPage (W4)', () => {
     const user = userEvent.setup();
     renderPage();
     await user.selectOptions(await screen.findByLabelText('انتخاب دسته‌بندی'), CATEGORY_ID);
-    await user.click(screen.getByRole('radio', { name: 'مبلغی' }));
-    await user.type(screen.getByLabelText('مقدار'), '200000');
+    await user.click(screen.getByRole('radio', { name: 'مبلغ ثابت' }));
+    await user.type(screen.getByLabelText('مقدار تخفیف'), '200000');
     await user.click(screen.getByRole('button', { name: /اعمال تخفیف/ }));
     expect(await screen.findByText('مبلغ تخفیف بیش از قیمت محصول است')).toHaveClass('text-destructive-soft-foreground');
   });

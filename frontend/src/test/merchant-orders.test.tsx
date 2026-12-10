@@ -1,6 +1,6 @@
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { MemoryRouter } from 'react-router';
+import { MemoryRouter, useLocation } from 'react-router';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { AppProviders } from '@/app/providers';
 import { MerchantOrdersPage } from '@/features/merchant/MerchantOrdersPage';
@@ -237,7 +237,7 @@ describe('MerchantOrdersPage (chunk-4 wave C4-B)', () => {
       'aria-checked',
       'false',
     );
-    for (const name of ['تأیید شده ۵', 'در حال آماده‌سازی ۲', 'ارسال شده ۴', 'تحویل شده ۸', 'لغو شده ۱']) {
+    for (const name of ['تأییدشده ۵', 'در حال آماده‌سازی ۲', 'ارسال‌شده ۴', 'تحویل‌شده ۸', 'لغوشده ۱']) {
       expect(within(group).getByRole('radio', { name })).toBeInTheDocument();
     }
   });
@@ -559,7 +559,7 @@ describe('MerchantOrdersPage (chunk-4 wave C4-B)', () => {
     await screen.findByText('#۱۰۴۲');
 
     const { sheet, apply } = await openFilters(user);
-    await user.click(within(sheet).getByRole('radio', { name: 'تحویل شده ۰' }));
+    await user.click(within(sheet).getByRole('radio', { name: 'تحویل‌شده ۰' }));
     await apply();
 
     expect(await screen.findByText('چیزی پیدا نشد')).toBeInTheDocument();
@@ -592,5 +592,55 @@ describe('MerchantOrdersPage (chunk-4 wave C4-B)', () => {
 
     const status = screen.getByRole('status', { name: 'در حال بارگذاری...' });
     expect(status).toHaveAttribute('aria-busy', 'true');
+  });
+});
+
+/** B8 — the deep link must survive while the dialog is open, and close cleans only its key. */
+describe('MerchantOrdersPage deep link (?orderId) — B8', () => {
+  beforeEach(() => {
+    setAppLanguage('fa');
+    clearSession();
+    setSession(session);
+    getMock.mockReset();
+    hapticMock.mockReset();
+    clipboardMock.mockReset();
+    clipboardMock.mockResolvedValue(true);
+    mockApiWithCounts();
+  });
+
+  function LocationProbe() {
+    const location = useLocation();
+    return <output data-testid="location-search">{location.search}</output>;
+  }
+
+  const renderAt = (entry: string) =>
+    render(
+      <AppProviders telegram={browserTelegramEnv}>
+        <MemoryRouter initialEntries={[entry]}>
+          <MerchantOrdersPage />
+          <LocationProbe />
+        </MemoryRouter>
+      </AppProviders>,
+    );
+
+  it('keeps orderId in the URL while the detail dialog is open and drops only that key on close', async () => {
+    const user = userEvent.setup();
+    renderAt('/merchant/orders?orderId=11111111-1111-4111-8111-111111111111&payment=AwaitingReceipt');
+
+    const dialog = await screen.findByRole('dialog');
+    expect(dialog).toBeInTheDocument();
+
+    // The filter key is consumed independently; `orderId` stays so a reload/back reopens it.
+    await waitFor(() => {
+      const search = screen.getByTestId('location-search').textContent ?? '';
+      expect(search).toContain('orderId=11111111-1111-4111-8111-111111111111');
+      expect(search).not.toContain('payment=');
+    });
+
+    await user.click(within(dialog).getByRole('button', { name: 'بستن' }));
+    await waitFor(() => {
+      const search = screen.getByTestId('location-search').textContent ?? '';
+      expect(search).not.toContain('orderId=');
+    });
   });
 });
