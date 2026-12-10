@@ -1,7 +1,6 @@
 using System.Net;
 using System.Text;
 using Microsoft.EntityFrameworkCore;
-using TelegramCrm.Application.Abstractions;
 using TelegramCrm.Application.Common;
 using TelegramCrm.Application.Telegram;
 
@@ -26,13 +25,13 @@ public sealed class SharePageService
 
     private readonly IAppDbContext _db;
     private readonly MiniAppLinkBuilder _links;
-    private readonly IFileStorageService _storage;
+    private readonly IPublicMediaUrlBuilder _mediaUrls;
 
-    public SharePageService(IAppDbContext db, MiniAppLinkBuilder links, IFileStorageService storage)
+    public SharePageService(IAppDbContext db, MiniAppLinkBuilder links, IPublicMediaUrlBuilder mediaUrls)
     {
         _db = db;
         _links = links;
-        _storage = storage;
+        _mediaUrls = mediaUrls;
     }
 
     /// <summary>
@@ -78,9 +77,13 @@ public sealed class SharePageService
         var origin = publicBaseUrl.TrimEnd('/');
         var shareUrl = $"{origin}/share/s/{shop.Slug}";
         var iconUrl = $"{origin}{DefaultIconPath}";
-        var imageUrl = string.IsNullOrWhiteSpace(shop.LogoStoragePath)
-            ? iconUrl
-            : Absolute(_storage.GetPublicUrl(shop.LogoStoragePath!), origin) ?? iconUrl;
+
+        // One source of truth for the logo URL; a blank/unusable/stale key falls back to the built-in icon
+        // exactly as before, so the crawler never receives a URL that 404s.
+        var imageUrl = await _mediaUrls
+            .BuildAbsoluteAsync(shop.Id, shop.LogoStoragePath, publicBaseUrl, cancellationToken)
+            .ConfigureAwait(false)
+            ?? iconUrl;
 
         var language = string.Equals(shop.DefaultLanguage, "en", StringComparison.OrdinalIgnoreCase) ? "en" : "fa";
         var html = Render(shop.Name, description, imageUrl, shareUrl, deepLink, language, isCrawler);
@@ -131,19 +134,6 @@ public sealed class SharePageService
         }
 
         return value;
-    }
-
-    private static string? Absolute(string? url, string origin)
-    {
-        if (string.IsNullOrWhiteSpace(url))
-        {
-            return null;
-        }
-
-        return url.StartsWith("http://", StringComparison.OrdinalIgnoreCase) ||
-               url.StartsWith("https://", StringComparison.OrdinalIgnoreCase)
-            ? url
-            : $"{origin}/{url.TrimStart('/')}";
     }
 
     private static string Render(

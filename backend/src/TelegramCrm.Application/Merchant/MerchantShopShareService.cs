@@ -28,7 +28,7 @@ public sealed partial class MerchantShopShareService : MerchantServiceBase
     private const string _buttonTextFa = "ورود به فروشگاه";
     private const string _buttonTextEn = "Open the shop";
 
-    private readonly IFileStorageService _storage;
+    private readonly IPublicMediaUrlBuilder _mediaUrls;
     private readonly MiniAppLinkBuilder _miniAppLinks;
     private readonly ITelegramPreparedMessageSender _sender;
     private readonly ICurrentUser _currentUser;
@@ -38,14 +38,14 @@ public sealed partial class MerchantShopShareService : MerchantServiceBase
         IAppDbContext db,
         ITenantContext tenantContext,
         IClock clock,
-        IFileStorageService storage,
+        IPublicMediaUrlBuilder mediaUrls,
         MiniAppLinkBuilder miniAppLinks,
         ITelegramPreparedMessageSender sender,
         ICurrentUser currentUser,
         ILogger<MerchantShopShareService> logger)
         : base(db, tenantContext, clock)
     {
-        _storage = storage;
+        _mediaUrls = mediaUrls;
         _miniAppLinks = miniAppLinks;
         _sender = sender;
         _currentUser = currentUser;
@@ -86,9 +86,11 @@ public sealed partial class MerchantShopShareService : MerchantServiceBase
         var language = string.Equals(shop.DefaultLanguage, "en", StringComparison.OrdinalIgnoreCase) ? "en" : "fa";
         var buttonText = language == "en" ? _buttonTextEn : _buttonTextFa;
         var description = SummarizeBio(bio, language);
-        var logoUrl = string.IsNullOrWhiteSpace(shop.LogoStoragePath)
-            ? null
-            : Absolute(_storage.GetPublicUrl(shop.LogoStoragePath!), origin);
+
+        // A null logo (blank, stale-key, or missing file) keeps the article-without-photo card.
+        var logoUrl = await _mediaUrls
+            .BuildAbsoluteAsync(tenantId, shop.LogoStoragePath, publicBaseUrl, cancellationToken)
+            .ConfigureAwait(false);
 
         var text = description is null
             ? $"<b>{WebUtility.HtmlEncode(shop.Name)}</b>"
@@ -156,19 +158,6 @@ public sealed partial class MerchantShopShareService : MerchantServiceBase
         }
 
         return collapsed.Length <= MaxBioLength ? collapsed : collapsed[..MaxBioLength].TrimEnd() + "…";
-    }
-
-    private static string? Absolute(string? url, string origin)
-    {
-        if (string.IsNullOrWhiteSpace(url))
-        {
-            return null;
-        }
-
-        return url.StartsWith("http://", StringComparison.OrdinalIgnoreCase) ||
-               url.StartsWith("https://", StringComparison.OrdinalIgnoreCase)
-            ? url
-            : $"{origin}/{url.TrimStart('/')}";
     }
 
     [LoggerMessage(
