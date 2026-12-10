@@ -4,6 +4,7 @@ import { chromium } from 'playwright';
 import { runB2Refinements } from './b2-refinements.mjs';
 import { runV030b4 } from './v030b4.mjs';
 import { runV030b5 } from './v030b5.mjs';
+import { runV030b7 } from './v030b7.mjs';
 
 const BASE_URL = (process.env.E2E_BASE_URL || 'http://localhost:8080').replace(/\/$/, '');
 const BOT_TOKEN = process.env.TELEGRAM_BOT_TOKEN;
@@ -790,9 +791,13 @@ async function run() {
       const telegramLink = blockedPage.locator('a[href^="https://t.me/"]').first();
       await telegramLink.waitFor({ timeout: 15000 });
       const href = await telegramLink.getAttribute('href');
+      // §1.1: the fallback is built from runtime configuration, so the expectation comes from the
+      // same endpoint the app reads instead of a second hardcoded literal.
+      const publicConfig = await (await fetch(`${BASE_URL}/api/v1/public/config`)).json();
+      assert.ok(publicConfig.miniAppBaseLink, 'public config must expose the Mini App base link');
       assert.equal(
         href,
-        `https://t.me/Tlgrm_CRM_bot/SHOP?startapp=shop_${shopSlug}`,
+        `${publicConfig.miniAppBaseLink}?startapp=shop_${shopSlug}`,
         `Unexpected Telegram fallback href: ${href}`,
       );
       assert.equal(
@@ -832,6 +837,14 @@ async function run() {
       scratchDir: process.env.HERMES_AGENT_WORKSPACE || process.env.TMPDIR || process.cwd(),
     });
     await runV030b5({
+      browser,
+      baseUrl: BASE_URL,
+      botToken: BOT_TOKEN,
+      stubTelegramBootstrap,
+      attachErrorListeners,
+      sameOriginConsoleErrors,
+    });
+    await runV030b7({
       browser,
       baseUrl: BASE_URL,
       botToken: BOT_TOKEN,

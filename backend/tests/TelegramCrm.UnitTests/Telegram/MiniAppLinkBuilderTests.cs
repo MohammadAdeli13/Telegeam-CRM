@@ -17,9 +17,9 @@ namespace TelegramCrm.UnitTests.Telegram;
 /// </remarks>
 public sealed partial class MiniAppLinkBuilderTests
 {
-    private const string _baseUrl = "https://t.me/Tlgrm_CRM_bot/SHOP";
+    private const string _baseUrl = "https://t.me/jarasapp_bot/shop";
 
-    private static MiniAppLinkBuilder Builder(string? bot = "Tlgrm_CRM_bot", string? shortName = "SHOP") =>
+    private static MiniAppLinkBuilder Builder(string? bot = "jarasapp_bot", string? shortName = "shop") =>
         new(bot, shortName, NullLogger<MiniAppLinkBuilder>.Instance);
 
     [Fact]
@@ -204,15 +204,15 @@ public sealed partial class MiniAppLinkBuilderTests
     }
 
     [Theory]
-    [InlineData(null, "SHOP")]
-    [InlineData("", "SHOP")]
-    [InlineData("   ", "SHOP")]
-    [InlineData("1lgrm_CRM_bot", "SHOP")] // must start with a letter
-    [InlineData("bad-bot-name", "SHOP")] // hyphen is not allowed in a bot username
-    [InlineData("Tlgrm_CRM_bot", null)]
-    [InlineData("Tlgrm_CRM_bot", "")]
-    [InlineData("Tlgrm_CRM_bot", "bad short name")]
-    [InlineData("Tlgrm_CRM_bot", "SHOP/evil")]
+    [InlineData(null, "shop")]
+    [InlineData("", "shop")]
+    [InlineData("   ", "shop")]
+    [InlineData("1lgrm_CRM_bot", "shop")] // must start with a letter
+    [InlineData("bad-bot-name", "shop")] // hyphen is not allowed in a bot username
+    [InlineData("jarasapp_bot", null)]
+    [InlineData("jarasapp_bot", "")]
+    [InlineData("jarasapp_bot", "bad short name")]
+    [InlineData("jarasapp_bot", "SHOP/evil")]
     public void UnusableBotConfiguration_YieldsNoLink(string? bot, string? shortName)
     {
         var builder = Builder(bot, shortName);
@@ -231,7 +231,7 @@ public sealed partial class MiniAppLinkBuilderTests
     {
         var bot = "b" + new string('x', length - 1);
 
-        var link = Builder(bot, "SHOP").BuildShopLink("noor-gallery");
+        var link = Builder(bot, "shop").BuildShopLink("noor-gallery");
 
         Assert.Equal(valid, link is not null);
     }
@@ -244,7 +244,7 @@ public sealed partial class MiniAppLinkBuilderTests
     {
         var shortName = new string('s', length);
 
-        var link = Builder("Tlgrm_CRM_bot", shortName).BuildShopLink("noor-gallery");
+        var link = Builder("jarasapp_bot", shortName).BuildShopLink("noor-gallery");
 
         Assert.Equal(valid, link is not null);
     }

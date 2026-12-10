@@ -2,8 +2,10 @@ using System.Data.Common;
 using Microsoft.EntityFrameworkCore;
 using TelegramCrm.Application.Abstractions;
 using TelegramCrm.Application.Common;
+using TelegramCrm.Application.Inventory;
 using TelegramCrm.Application.Telegram;
 using TelegramCrm.Domain.Entities;
+using TelegramCrm.Domain.Enums;
 using TelegramCrm.Domain.Exceptions;
 
 namespace TelegramCrm.Application.Merchant;
@@ -321,41 +323,148 @@ public sealed class ProductService : MerchantServiceBase
     {
         var tenantId = TenantId;
         var delta = request.Delta;
+        var isInMemory = Db.Database.ProviderName?.Contains("InMemory", StringComparison.Ordinal) == true;
+        var transaction = isInMemory
+            ? null
+            : await Db.Database.BeginTransactionAsync(cancellationToken).ConfigureAwait(false);
 
-        var affected = await Db.Products
-            .Where(p => p.Id == id && p.TenantId == tenantId && p.Stock + delta >= 0)
-            .ExecuteUpdateAsync(
-                setters => setters
-                    .SetProperty(p => p.Stock, p => p.Stock + delta)
-                    .SetProperty(p => p.UpdatedAt, Clock.UtcNow),
-                cancellationToken)
-            .ConfigureAwait(false);
-
-        if (affected == 0)
+        try
         {
-            // Distinguish "not yours / not there" (404) from "would go negative" (409).
-            var exists = await Db.Products
-                .AnyAsync(p => p.Id == id, cancellationToken)
+            var affected = await Db.Products
+                .Where(p => p.Id == id && p.TenantId == tenantId && p.Stock + delta >= 0)
+                .ExecuteUpdateAsync(
+                    setters => setters
+                        .SetProperty(p => p.Stock, p => p.Stock + delta)
+                        .SetProperty(p => p.UpdatedAt, Clock.UtcNow),
+                    cancellationToken)
                 .ConfigureAwait(false);
 
-            if (!exists)
+            if (affected == 0)
             {
-                throw NotFound(id);
+                // Distinguish "not yours / not there" (404) from "would go negative" (409).
+                var exists = await Db.Products
+                    .AnyAsync(p => p.Id == id, cancellationToken)
+                    .ConfigureAwait(false);
+
+                if (!exists)
+                {
+                    throw NotFound(id);
+                }
+
+                throw new DomainException(
+                    "insufficient_stock",
+                    $"Adjusting the stock by {delta} would make it negative.");
             }
 
-            throw new DomainException(
-                "insufficient_stock",
-                $"Adjusting the stock by {delta} would make it negative.");
+            var stock = await Db.Products
+                .AsNoTracking()
+                .Where(p => p.Id == id)
+                .Select(p => p.Stock)
+                .FirstAsync(cancellationToken)
+                .ConfigureAwait(false);
+
+            // Same transaction as the update: the ledger can never disagree with Products.Stock.
+            StockLedger.Add(Db, StockLedger.Record(
+                tenantId,
+                id,
+                delta,
+                stock,
+                StockMovementSource.ManualAdjustment,
+                Clock.UtcNow,
+                request.Reason));
+
+            await Db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+
+            if (transaction is not null)
+            {
+                await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
+            }
+
+            return new StockAdjustResult(id, stock, delta);
+        }
+        catch
+        {
+            if (transaction is not null)
+            {
+                await transaction.RollbackAsync(cancellationToken).ConfigureAwait(false);
+            }
+
+            throw;
+        }
+        finally
+        {
+            if (transaction is not null)
+            {
+                await transaction.DisposeAsync().ConfigureAwait(false);
+            }
+        }
+    }
+
+    /// <summary>
+    /// Paged stock ledger of one product (v0.3.0-b7 §1.4), newest first.
+    /// </summary>
+    /// <param name="id">Product id, scoped to the caller's tenant.</param>
+    /// <param name="page">1-based page number.</param>
+    /// <param name="pageSize">Page size; clamped by <see cref="Paging"/>.</param>
+    /// <param name="filter"><c>all</c> (default), <c>manual</c> or <c>orders</c>.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <exception cref="NotFoundException">The product is missing or belongs to another tenant.</exception>
+    /// <exception cref="DomainException"><c>400 invalid_stock_filter</c> for an unknown filter value.</exception>
+    public async Task<StockHistoryDto> GetStockHistoryAsync(
+        Guid id,
+        int? page,
+        int? pageSize,
+        string? filter,
+        CancellationToken cancellationToken = default)
+    {
+        var normalizedFilter = filter?.Trim().ToLowerInvariant();
+        var applyFilter = normalizedFilter switch
+        {
+            null or "" or "all" => (Func<IQueryable<StockMovement>, IQueryable<StockMovement>>)(q => q),
+            "manual" => q => q.Where(m => m.Source == StockMovementSource.ManualAdjustment),
+            "orders" => q => q.Where(m =>
+                m.Source == StockMovementSource.OrderPlaced ||
+                m.Source == StockMovementSource.OrderCancelled ||
+                m.Source == StockMovementSource.OrderExpired),
+            _ => throw new DomainException(
+                "invalid_stock_filter",
+                $"Unknown stock history filter '{filter}'; expected all, manual or orders."),
+        };
+
+        var tenantId = TenantId;
+        var exists = await Db.Products
+            .AnyAsync(p => p.Id == id && p.TenantId == tenantId, cancellationToken)
+            .ConfigureAwait(false);
+        if (!exists)
+        {
+            throw NotFound(id);
         }
 
-        var stock = await Db.Products
+        var (normalizedPage, normalizedSize) = Paging.Normalize(page, pageSize);
+        var query = applyFilter(Db.StockMovements
             .AsNoTracking()
-            .Where(p => p.Id == id)
-            .Select(p => p.Stock)
-            .FirstAsync(cancellationToken)
+            .Where(m => m.TenantId == tenantId && m.ProductId == id));
+
+        var total = await query.CountAsync(cancellationToken).ConfigureAwait(false);
+        var items = await query
+            .OrderByDescending(m => m.CreatedAtUtc)
+            .ThenByDescending(m => m.Id)
+            .Skip((normalizedPage - 1) * normalizedSize)
+            .Take(normalizedSize)
+            .Select(m => new StockMovementDto(
+                m.Id,
+                m.CreatedAtUtc,
+                m.Delta,
+                m.StockBefore,
+                m.StockAfter,
+                m.Source.ToString(),
+                m.Reason,
+                m.OrderId,
+                m.OrderNumber))
+            .ToListAsync(cancellationToken)
             .ConfigureAwait(false);
 
-        return new StockAdjustResult(id, stock, delta);
+        return new StockHistoryDto(items, total, normalizedPage, normalizedSize);
     }
 
     /// <summary>

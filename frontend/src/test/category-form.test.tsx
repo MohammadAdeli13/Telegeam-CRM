@@ -386,7 +386,7 @@ describe('product dialogs (C5-6/C5-7)', () => {
     expect(document.querySelector('label[for="product-name"]')).not.toBeNull();
 
     await user.type(screen.getByLabelText('Name (Persian)'), 'Copper pot');
-    await user.type(screen.getByLabelText('Sale price'), '120000');
+    await user.type(screen.getByLabelText(/^Sale price/), '120000');
     const stockInput = screen.getByLabelText('Stock', { selector: 'input' });
     await user.clear(stockInput);
     await user.type(stockInput, '9');
@@ -443,7 +443,7 @@ describe('product dialogs (C5-6/C5-7)', () => {
     expect(screen.getByLabelText('Description')).not.toBeVisible();
 
     await user.type(screen.getByLabelText('Name (Persian)'), 'Copper pot');
-    await user.type(screen.getByLabelText('Sale price'), '120000');
+    await user.type(screen.getByLabelText(/^Sale price/), '120000');
 
     await user.click(toggle);
     expect(toggle).toHaveAttribute('aria-expanded', 'true');

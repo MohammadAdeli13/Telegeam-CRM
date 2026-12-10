@@ -57,7 +57,7 @@ vi.mock('@/shared/lib/telegram', async (importOriginal) => {
   };
 });
 
-const SHOP_LINK = 'https://t.me/Tlgrm_CRM_bot/SHOP?startapp=shop_noor-gallery';
+const SHOP_LINK = 'https://t.me/example_bot/shop?startapp=shop_noor-gallery';
 
 const browserTelegramEnv = {
   inTelegram: false,

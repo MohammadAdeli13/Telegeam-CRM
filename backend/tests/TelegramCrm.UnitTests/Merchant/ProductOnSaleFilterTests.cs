@@ -59,7 +59,7 @@ public sealed class ProductOnSaleFilterTests
             tenantContext,
             new SystemClock(),
             new StubFileStorage(),
-            new MiniAppLinkBuilder("Tlgrm_CRM_bot", "SHOP", NullLogger<MiniAppLinkBuilder>.Instance));
+            new MiniAppLinkBuilder("jarasapp_bot", "shop", NullLogger<MiniAppLinkBuilder>.Instance));
 
         var result = await service.ListAsync(
             page: null,

@@ -4,7 +4,7 @@ import type { ReactElement } from 'react';
 import { MemoryRouter } from 'react-router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AppProviders } from '@/app/providers';
-import { buildProductMiniAppLink, TMA_BOT_SHOP_URL } from '@/app/tma-entry';
+import { buildProductMiniAppLink, setMiniAppBaseLink } from '@/app/tma-entry';
 import { OnboardingPage } from '@/features/auth/OnboardingPage';
 import { MerchantProductsPage } from '@/features/merchant/MerchantProductsPage';
 import { clearSession, setSession } from '@/shared/api/session';
@@ -42,6 +42,7 @@ const browserTelegramEnv = {
 const SHOP_SLUG = 'noor-gallery';
 const PRODUCT_SHORT_ID = 'AbCdEfGhIjKlMnOpQrStUv';
 const PRODUCT_NAME = 'Handmade mug';
+const SHOP_BASE = 'https://t.me/example_bot/shop';
 
 const product = {
   id: '00000000-0000-0000-0000-000000000020',
@@ -56,7 +57,7 @@ const product = {
   createdAt: '2026-11-01T00:00:00Z',
   updatedAt: '2026-11-01T00:00:00Z',
   shortId: PRODUCT_SHORT_ID,
-  miniAppProductUrl: `${TMA_BOT_SHOP_URL}?startapp=shop_${SHOP_SLUG}__p_${PRODUCT_SHORT_ID}`,
+  miniAppProductUrl: `${SHOP_BASE}?startapp=shop_${SHOP_SLUG}__p_${PRODUCT_SHORT_ID}`,
 };
 
 const category = {
@@ -68,7 +69,7 @@ const category = {
   isActive: true,
 };
 
-const expectedProductUrl = `${TMA_BOT_SHOP_URL}?startapp=shop_${SHOP_SLUG}__p_${PRODUCT_SHORT_ID}`;
+const expectedProductUrl = `${SHOP_BASE}?startapp=shop_${SHOP_SLUG}__p_${PRODUCT_SHORT_ID}`;
 
 function seedMerchantSession() {
   setSession({
@@ -92,7 +93,7 @@ function seedMerchantSession() {
         currency: 'IRT',
         logoUrl: null,
         defaultProductImageUrl: null,
-        miniAppUrl: `${TMA_BOT_SHOP_URL}?startapp=shop_${SHOP_SLUG}`,
+        miniAppUrl: `${SHOP_BASE}?startapp=shop_${SHOP_SLUG}`,
       },
     ],
     activeTenant: {
@@ -104,7 +105,7 @@ function seedMerchantSession() {
       currency: 'IRT',
       logoUrl: null,
       defaultProductImageUrl: null,
-      miniAppUrl: `${TMA_BOT_SHOP_URL}?startapp=shop_${SHOP_SLUG}`,
+      miniAppUrl: `${SHOP_BASE}?startapp=shop_${SHOP_SLUG}`,
     },
   });
 }
@@ -128,17 +129,22 @@ describe('merchant product native share/copy links (ADR-0003 §3.2)', () => {
       total: 1,
     };
     window.Telegram = { WebApp: { initData: 'query_id=AAH&hash=deadbeef' } };
+    setMiniAppBaseLink(SHOP_BASE);
     seedMerchantSession();
   });
 
   afterEach(() => {
     delete window.Telegram;
+    setMiniAppBaseLink(null);
     clearSession();
   });
 
-  it('builds the deep link only from the frozen bot base and API fields', () => {
+  it('derives the deep link from setMiniAppBaseLink and the API fields', () => {
     expect(buildProductMiniAppLink(SHOP_SLUG, PRODUCT_SHORT_ID)).toBe(expectedProductUrl);
-    expect(expectedProductUrl.startsWith(`${TMA_BOT_SHOP_URL}?startapp=`)).toBe(true);
+    expect(expectedProductUrl.startsWith(`${SHOP_BASE}?startapp=`)).toBe(true);
+
+    setMiniAppBaseLink(null);
+    expect(buildProductMiniAppLink(SHOP_SLUG, PRODUCT_SHORT_ID)).toBeNull();
   });
 
   it('copies the native Mini App product link from the product row', async () => {
@@ -169,14 +175,14 @@ describe('merchant product native share/copy links (ADR-0003 §3.2)', () => {
 
     await user.click(within(card).getByRole('button', { name: `More: ${PRODUCT_NAME}` }));
     const sheet = await screen.findByRole('dialog');
-    // Exactly four secondary actions remain: copy link, product QR, prepared post, delete.
-    // The drag handle and close icon are dismissal controls, not product actions.
+    // Exactly five secondary actions remain: stock history, copy link, product QR,
+    // prepared post, delete. The drag handle and close icon are dismissal controls.
     const closeControls = within(sheet).getAllByRole('button', { name: 'Close' });
     expect(closeControls).toHaveLength(2);
     const secondaryActions = within(sheet).getAllByRole('button').filter(
       (button) => !closeControls.includes(button),
     );
-    expect(secondaryActions).toHaveLength(4);
+    expect(secondaryActions).toHaveLength(5);
     expect(within(sheet).getByRole('button', { name: 'Copy product link' })).toBeInTheDocument();
     expect(within(sheet).getByRole('button', { name: 'Product QR code' })).toBeInTheDocument();
     expect(within(sheet).getByRole('button', { name: 'Prepared product post' })).toBeInTheDocument();
@@ -206,7 +212,7 @@ describe('merchant product native share/copy links (ADR-0003 §3.2)', () => {
     // merchant dashboard's shop-link card is now the single place a shop address
     // is offered. This test pins that removal so the block is not restored.
     expect(
-      screen.queryByText(`${TMA_BOT_SHOP_URL}?startapp=shop_${SHOP_SLUG}`),
+      screen.queryByText(`${SHOP_BASE}?startapp=shop_${SHOP_SLUG}`),
     ).toBeNull();
     expect(
       screen.queryByText(/This link opens your shop inside Telegram/),

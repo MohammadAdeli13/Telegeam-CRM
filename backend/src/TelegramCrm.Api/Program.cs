@@ -152,6 +152,7 @@ app.MapTelegramWebhookEndpoints();
 
 // Authenticated prepared-share (Bearer JWT, rate-limited per Telegram user).
 app.MapPreparedShareEndpoints();
+app.MapSharePageEndpoints();
 
 // Unauthenticated public surface (Mini App redirect resolution).
 app.MapPublicEndpoints();

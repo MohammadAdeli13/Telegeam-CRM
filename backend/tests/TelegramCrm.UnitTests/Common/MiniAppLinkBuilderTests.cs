@@ -10,13 +10,13 @@ namespace TelegramCrm.UnitTests.Common;
 /// </summary>
 public sealed class MiniAppLinkBuilderTests
 {
-    private static MiniAppLinkBuilder CreateBuilder(string? bot = "Tlgrm_CRM_bot", string? shortName = "SHOP") =>
+    private static MiniAppLinkBuilder CreateBuilder(string? bot = "jarasapp_bot", string? shortName = "shop") =>
         new(bot, shortName, NullLogger<MiniAppLinkBuilder>.Instance);
 
     [Fact]
     public void BaseLink_UsesBotAndShortName()
     {
-        Assert.Equal("https://t.me/Tlgrm_CRM_bot/SHOP", CreateBuilder().BaseLink);
+        Assert.Equal("https://t.me/jarasapp_bot/shop", CreateBuilder().BaseLink);
     }
 
     [Fact]
@@ -29,7 +29,7 @@ public sealed class MiniAppLinkBuilderTests
             var link = builder.BuildShopLink(slug);
 
             Assert.NotNull(link);
-            Assert.Equal($"https://t.me/Tlgrm_CRM_bot/SHOP?startapp=shop_{slug}", link);
+            Assert.Equal($"https://t.me/jarasapp_bot/shop?startapp=shop_{slug}", link);
             Assert.True(StartAppLength(link) <= MiniAppLinkBuilder.MaxStartAppLength);
         }
     }
@@ -48,7 +48,7 @@ public sealed class MiniAppLinkBuilderTests
         var link = builder.BuildProductLink(slug, productId);
 
         Assert.NotNull(link);
-        Assert.Equal($"https://t.me/Tlgrm_CRM_bot/SHOP?startapp=shop_{slug}__p_{ProductShortId.Encode(productId)}", link);
+        Assert.Equal($"https://t.me/jarasapp_bot/shop?startapp=shop_{slug}__p_{ProductShortId.Encode(productId)}", link);
         Assert.Equal(31 + slugLength, StartAppLength(link));
         Assert.True(StartAppLength(link) <= MiniAppLinkBuilder.MaxStartAppLength);
     }
@@ -89,7 +89,7 @@ public sealed class MiniAppLinkBuilderTests
         Assert.NotNull(link);
         Assert.Equal(41, StartAppLength(link));
         Assert.Equal(
-            $"https://t.me/Tlgrm_CRM_bot/SHOP?startapp=shop_dsadasadca__p_{ProductShortId.Encode(productId)}",
+            $"https://t.me/jarasapp_bot/shop?startapp=shop_dsadasadca__p_{ProductShortId.Encode(productId)}",
             link);
     }
 
@@ -118,11 +118,11 @@ public sealed class MiniAppLinkBuilderTests
     }
 
     [Theory]
-    [InlineData(null, "SHOP")]
-    [InlineData("", "SHOP")]
-    [InlineData("1nvalid", "SHOP")]
-    [InlineData("Tlgrm_CRM_bot", null)]
-    [InlineData("Tlgrm_CRM_bot", "bad short name")]
+    [InlineData(null, "shop")]
+    [InlineData("", "shop")]
+    [InlineData("1nvalid", "shop")]
+    [InlineData("jarasapp_bot", null)]
+    [InlineData("jarasapp_bot", "bad short name")]
     public void MissingOrInvalidConfiguration_YieldsNoLink(string? bot, string? shortName)
     {
         var builder = CreateBuilder(bot, shortName);

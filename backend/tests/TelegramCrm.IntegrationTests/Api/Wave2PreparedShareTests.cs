@@ -40,7 +40,7 @@ public sealed class PreparedShareTmaApiFactory : CrmApiFactory
 /// </summary>
 public sealed class Wave2PreparedShareTests : IClassFixture<CrmApiFactory>
 {
-    private const string _botBaseLink = "https://t.me/Tlgrm_CRM_bot/SHOP";
+    private const string _botBaseLink = "https://t.me/jarasapp_bot/shop";
 
     private static readonly JsonSerializerOptions _json = new(JsonSerializerDefaults.Web);
 
@@ -97,8 +97,8 @@ public sealed class Wave2PreparedShareTests : IClassFixture<CrmApiFactory>
 
         // The href is verbatim what MiniAppLinkBuilder returns — never composed by the caller.
         var expectedUrl = new MiniAppLinkBuilder(
-                "Tlgrm_CRM_bot",
-                "SHOP",
+                "jarasapp_bot",
+                "shop",
                 NullLogger<MiniAppLinkBuilder>.Instance)
             .BuildProductLink(merchant.Slug, productId);
 
@@ -302,8 +302,8 @@ public sealed class Wave2PreparedShareTests : IClassFixture<CrmApiFactory>
         Assert.Equal(factory.PreparedMessageSender.PreparedMessageId, dto!.PreparedMessageId);
 
         var expectedUrl = new MiniAppLinkBuilder(
-                "Tlgrm_CRM_bot",
-                "SHOP",
+                "jarasapp_bot",
+                "shop",
                 NullLogger<MiniAppLinkBuilder>.Instance)
             .BuildProductLink(merchant.Slug, productId);
 

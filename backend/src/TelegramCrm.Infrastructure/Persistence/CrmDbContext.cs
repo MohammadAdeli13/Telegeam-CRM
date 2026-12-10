@@ -53,6 +53,8 @@ public class CrmDbContext : DbContext, IAppDbContext
 
     public DbSet<ShopSetting> ShopSettings => Set<ShopSetting>();
 
+    public DbSet<StockMovement> StockMovements => Set<StockMovement>();
+
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         base.OnModelCreating(modelBuilder);

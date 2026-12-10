@@ -341,6 +341,62 @@
         ]
       }
     },
+    "/api/v1/merchant/shop/prepared-share": {
+      "post": {
+        "tags": [
+          "Merchant.Shop"
+        ],
+        "summary": "Build a Telegram share card (logo + name + «ورود به فروشگاه») and return the public share URL.",
+        "operationId": "Merchant_Shop_PreparedShare",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ShopPreparedShareDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too Many Requests",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "Bearer": [ ]
+          }
+        ]
+      }
+    },
     "/api/v1/merchant/shop/currency-change-preview": {
       "post": {
         "tags": [
@@ -1595,6 +1651,94 @@
           },
           "409": {
             "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "Bearer": [ ]
+          }
+        ]
+      }
+    },
+    "/api/v1/merchant/products/{id}/stock-history": {
+      "get": {
+        "tags": [
+          "Merchant.Products"
+        ],
+        "summary": "Paged stock ledger of one product; filter=all|manual|orders.",
+        "operationId": "Merchant_Products_StockHistory",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "schema": {
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": [
+                "integer",
+                "string"
+              ],
+              "format": "int32"
+            }
+          },
+          {
+            "name": "pageSize",
+            "in": "query",
+            "schema": {
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": [
+                "integer",
+                "string"
+              ],
+              "format": "int32"
+            }
+          },
+          {
+            "name": "filter",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StockHistoryDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -4768,6 +4912,50 @@
         ]
       }
     },
+    "/share/s/{slug}": {
+      "get": {
+        "tags": [
+          "Share"
+        ],
+        "summary": "Open Graph landing page for a shared shop link.",
+        "operationId": "Share_ShopPage",
+        "parameters": [
+          {
+            "name": "slug",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "404": {
+            "description": "Not Found"
+          }
+        }
+      }
+    },
+    "/share/assets/jaras-default.png": {
+      "get": {
+        "tags": [
+          "Share"
+        ],
+        "summary": "Built-in JARAS icon used when a shop has no logo.",
+        "operationId": "Share_DefaultIcon",
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "404": {
+            "description": "Not Found"
+          }
+        }
+      }
+    },
     "/api/v1/public/tma-redirect": {
       "get": {
         "tags": [
@@ -4801,6 +4989,27 @@
               "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/public/config": {
+      "get": {
+        "tags": [
+          "Public"
+        ],
+        "summary": "Bot identity and public origin the Mini App needs before a tenant is resolved.",
+        "operationId": "Public_Config",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PublicConfigDto"
                 }
               }
             }
@@ -8097,6 +8306,39 @@
         },
         "description": "One row of a product's specification sheet, in the merchant's order."
       },
+      "PublicConfigDto": {
+        "required": [
+          "botUsername",
+          "miniAppShortName",
+          "miniAppBaseLink",
+          "publicBaseUrl"
+        ],
+        "type": "object",
+        "properties": {
+          "botUsername": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "miniAppShortName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "miniAppBaseLink": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "publicBaseUrl": {
+            "type": "string"
+          }
+        },
+        "description": "Anonymous runtime configuration the Mini App web client needs before it has a tenant:\nthe hosting bot identity and the absolute public origin used for share links."
+      },
       "ShippingMethodDto": {
         "required": [
           "id",
@@ -8178,6 +8420,35 @@
         },
         "description": "A delivery method configured by the merchant."
       },
+      "ShopPreparedShareDto": {
+        "required": [
+          "preparedMessageId",
+          "shareUrl"
+        ],
+        "type": "object",
+        "properties": {
+          "preparedMessageId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "Single-use Telegram id for `WebApp.shareMessage`, or `null` when the Bot API is unavailable —\nthe client then shares ShareUrl instead, so the button never dies."
+          },
+          "shareUrl": {
+            "type": "string",
+            "description": "Absolute public Open Graph page of the shop; always present."
+          },
+          "expiresAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "Informational expiry of the prepared id, when Telegram returned one.",
+            "format": "date-time"
+          }
+        },
+        "description": "Response body of `POST /api/v1/merchant/shop/prepared-share` (v0.3.0-b7 §1.3)."
+      },
       "ShopSettingDto": {
         "required": [
           "key",
@@ -8248,6 +8519,131 @@
           }
         },
         "description": "Result of a stock adjustment."
+      },
+      "StockHistoryDto": {
+        "required": [
+          "items",
+          "total",
+          "page",
+          "pageSize"
+        ],
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/StockMovementDto"
+            }
+          },
+          "total": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "page": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "pageSize": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          }
+        },
+        "description": "Paged stock ledger of one product."
+      },
+      "StockMovementDto": {
+        "required": [
+          "id",
+          "createdAtUtc",
+          "delta",
+          "stockBefore",
+          "stockAfter",
+          "source",
+          "reason",
+          "orderId",
+          "orderNumber"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Row id.",
+            "format": "uuid"
+          },
+          "createdAtUtc": {
+            "type": "string",
+            "description": "Event time, the ordering key.",
+            "format": "date-time"
+          },
+          "delta": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "description": "Signed change; `StockAfter - StockBefore`.",
+            "format": "int32"
+          },
+          "stockBefore": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "description": "Stock right before the change.",
+            "format": "int32"
+          },
+          "stockAfter": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "description": "Stock right after the change.",
+            "format": "int32"
+          },
+          "source": {
+            "type": "string",
+            "description": "`ManualAdjustment`|`OrderPlaced`|`OrderCancelled`|`OrderExpired`."
+          },
+          "reason": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "Merchant-entered reason, when one was given."
+          },
+          "orderId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "Order that caused the change, when any.",
+            "format": "uuid"
+          },
+          "orderNumber": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "description": "Present for order-driven movements, in the shop's own numbering.",
+            "format": "int32"
+          }
+        },
+        "description": "One row of `GET /merchant/products/{id}/stock-history` (v0.3.0-b7 §1.4)."
       },
       "StorefrontCategoryDto": {
         "required": [
@@ -9831,6 +10227,9 @@
     },
     {
       "name": "Storefront"
+    },
+    {
+      "name": "Share"
     },
     {
       "name": "Public"

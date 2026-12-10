@@ -124,6 +124,23 @@ export interface paths {
         patch: operations["Merchant_Shop_Update"];
         trace?: never;
     };
+    "/api/v1/merchant/shop/prepared-share": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Build a Telegram share card (logo + name + «ورود به فروشگاه») and return the public share URL. */
+        post: operations["Merchant_Shop_PreparedShare"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/merchant/shop/currency-change-preview": {
         parameters: {
             query?: never;
@@ -333,6 +350,23 @@ export interface paths {
         put?: never;
         /** Atomically adjust stock; 409 insufficient_stock if it would go negative. */
         post: operations["Merchant_Products_AdjustStock"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/merchant/products/{id}/stock-history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Paged stock ledger of one product; filter=all|manual|orders. */
+        get: operations["Merchant_Products_StockHistory"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -998,6 +1032,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/share/s/{slug}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Open Graph landing page for a shared shop link. */
+        get: operations["Share_ShopPage"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/share/assets/jaras-default.png": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Built-in JARAS icon used when a shop has no logo. */
+        get: operations["Share_DefaultIcon"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/public/tma-redirect": {
         parameters: {
             query?: never;
@@ -1007,6 +1075,23 @@ export interface paths {
         };
         /** Resolve a shop slug into a Telegram Mini App deep link. */
         get: operations["Public_TmaRedirect"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/public/config": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Bot identity and public origin the Mini App needs before a tenant is resolved. */
+        get: operations["Public_Config"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1926,6 +2011,16 @@ export interface components {
             value: string;
             values?: null | string[];
         };
+        /**
+         * @description Anonymous runtime configuration the Mini App web client needs before it has a tenant:
+         *     the hosting bot identity and the absolute public origin used for share links.
+         */
+        PublicConfigDto: {
+            botUsername: null | string;
+            miniAppShortName: null | string;
+            miniAppBaseLink: null | string;
+            publicBaseUrl: string;
+        };
         /** @description A delivery method configured by the merchant. */
         ShippingMethodDto: {
             /** Format: uuid */
@@ -1947,6 +2042,21 @@ export interface components {
             /** Format: date-time */
             updatedAt: string;
         };
+        /** @description Response body of `POST /api/v1/merchant/shop/prepared-share` (v0.3.0-b7 §1.3). */
+        ShopPreparedShareDto: {
+            /**
+             * @description Single-use Telegram id for `WebApp.shareMessage`, or `null` when the Bot API is unavailable —
+             *     the client then shares ShareUrl instead, so the button never dies.
+             */
+            preparedMessageId: null | string;
+            /** @description Absolute public Open Graph page of the shop; always present. */
+            shareUrl: string;
+            /**
+             * Format: date-time
+             * @description Informational expiry of the prepared id, when Telegram returned one.
+             */
+            expiresAt?: null | string;
+        };
         /** @description One shop setting. string ShopSettingDto.Value is an arbitrary JSON document. */
         ShopSettingDto: {
             key: string;
@@ -1966,6 +2076,58 @@ export interface components {
             stock: number | string;
             /** Format: int32 */
             delta: number | string;
+        };
+        /** @description Paged stock ledger of one product. */
+        StockHistoryDto: {
+            items: components["schemas"]["StockMovementDto"][];
+            /** Format: int32 */
+            total: number | string;
+            /** Format: int32 */
+            page: number | string;
+            /** Format: int32 */
+            pageSize: number | string;
+        };
+        /** @description One row of `GET /merchant/products/{id}/stock-history` (v0.3.0-b7 §1.4). */
+        StockMovementDto: {
+            /**
+             * Format: uuid
+             * @description Row id.
+             */
+            id: string;
+            /**
+             * Format: date-time
+             * @description Event time, the ordering key.
+             */
+            createdAtUtc: string;
+            /**
+             * Format: int32
+             * @description Signed change; `StockAfter - StockBefore`.
+             */
+            delta: number | string;
+            /**
+             * Format: int32
+             * @description Stock right before the change.
+             */
+            stockBefore: number | string;
+            /**
+             * Format: int32
+             * @description Stock right after the change.
+             */
+            stockAfter: number | string;
+            /** @description `ManualAdjustment`|`OrderPlaced`|`OrderCancelled`|`OrderExpired`. */
+            source: string;
+            /** @description Merchant-entered reason, when one was given. */
+            reason: null | string;
+            /**
+             * Format: uuid
+             * @description Order that caused the change, when any.
+             */
+            orderId: null | string;
+            /**
+             * Format: int32
+             * @description Present for order-driven movements, in the shop's own numbering.
+             */
+            orderNumber: null | number | string;
         };
         /** @description Active category shown in the storefront. */
         StorefrontCategoryDto: {
@@ -2573,6 +2735,53 @@ export interface operations {
             };
             /** @description Not Found */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    Merchant_Shop_PreparedShare: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ShopPreparedShareDto"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -3429,6 +3638,50 @@ export interface operations {
             };
             /** @description Conflict */
             409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    Merchant_Products_StockHistory: {
+        parameters: {
+            query?: {
+                page?: number | string;
+                pageSize?: number | string;
+                filter?: string;
+            };
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StockHistoryDto"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Not Found */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -5438,6 +5691,58 @@ export interface operations {
             };
         };
     };
+    Share_ShopPage: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                slug: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    Share_DefaultIcon: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     Public_TmaRedirect: {
         parameters: {
             query?: {
@@ -5465,6 +5770,26 @@ export interface operations {
                 };
                 content: {
                     "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    Public_Config: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PublicConfigDto"];
                 };
             };
         };

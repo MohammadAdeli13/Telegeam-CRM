@@ -58,10 +58,10 @@ services:
       # configuration[...]. Both are set from one source so the value cannot
       # silently fall back to a default when the Phase 3 binding lands, and so an
       # operator following docs/operations.md can set only the flat names.
-      Telegram__BotUsername: ${TELEGRAM_BOT_USERNAME:-Tlgrm_CRM_bot}
-      TELEGRAM_BOT_USERNAME: ${TELEGRAM_BOT_USERNAME:-Tlgrm_CRM_bot}
-      Telegram__MiniAppShortName: ${TELEGRAM_MINIAPP_SHORT_NAME:-SHOP}
-      TELEGRAM_MINIAPP_SHORT_NAME: ${TELEGRAM_MINIAPP_SHORT_NAME:-SHOP}
+      Telegram__BotUsername: ${TELEGRAM_BOT_USERNAME:-jarasapp_bot}
+      TELEGRAM_BOT_USERNAME: ${TELEGRAM_BOT_USERNAME:-jarasapp_bot}
+      Telegram__MiniAppShortName: ${TELEGRAM_MINIAPP_SHORT_NAME:-shop}
+      TELEGRAM_MINIAPP_SHORT_NAME: ${TELEGRAM_MINIAPP_SHORT_NAME:-shop}
       # Default is `true` in containers: a compose stack must never accidentally
       # serve the public storefront. Local `.env` sets it to false explicitly.
       # ADR-0003 §3.1 binds `AppAccess:EnforceTelegramMiniAppOnly`; `APP_ENFORCE_TMA_ONLY`
@@ -72,6 +72,10 @@ services:
       Jwt__Issuer: ${JWT_ISSUER:-telegram-crm}
       Jwt__Audience: ${JWT_AUDIENCE:-telegram-crm-web}
       Auth__JwtLifetimeMinutes: ${JWT_ACCESS_TOKEN_MINUTES:-60}
+      # b7 §1.3/§1.2: canonical origin for share links and Open Graph tags. When empty the API
+      # falls back to the nginx-forwarded host (PublicBaseUrlResolver), which keeps one-line local
+      # runs working while production sets the real domain here.
+      App__PublicBaseUrl: ${PUBLIC_APP_BASE_URL:-}
       FileStorage__RootPath: /app/storage
       FileStorage__PublicBaseUrl: /files
     volumes:

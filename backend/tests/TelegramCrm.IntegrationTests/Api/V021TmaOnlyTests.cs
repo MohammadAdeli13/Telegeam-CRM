@@ -66,7 +66,7 @@ public sealed class V021TmaOnlyTests : IClassFixture<TmaEnforcedApiFactory>
 
         Assert.Equal(merchant.Slug, shop!.Slug);
         Assert.NotNull(shop.MiniAppUrl);
-        Assert.Equal($"https://t.me/Tlgrm_CRM_bot/SHOP?startapp=shop_{merchant.Slug}", shop.MiniAppUrl);
+        Assert.Equal($"https://t.me/jarasapp_bot/shop?startapp=shop_{merchant.Slug}", shop.MiniAppUrl);
     }
 
     [PostgresFact]
@@ -125,7 +125,7 @@ public sealed class V021TmaOnlyTests : IClassFixture<TmaEnforcedApiFactory>
         Assert.True(root.GetProperty("found").GetBoolean());
         Assert.Equal(merchant.Slug, root.GetProperty("shopSlug").GetString());
         Assert.Equal(
-            $"https://t.me/Tlgrm_CRM_bot/SHOP?startapp=shop_{merchant.Slug}",
+            $"https://t.me/jarasapp_bot/shop?startapp=shop_{merchant.Slug}",
             root.GetProperty("miniAppUrl").GetString());
     }
 

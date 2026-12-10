@@ -10,7 +10,7 @@ namespace TelegramCrm.UnitTests.Telegram;
 /// </summary>
 public sealed class QrCodeSvgTests
 {
-    private const string _payload = "https://t.me/Tlgrm_CRM_bot/SHOP?startapp=shop_demo__p_ABC234";
+    private const string _payload = "https://t.me/jarasapp_bot/shop?startapp=shop_demo__p_ABC234";
 
     [Fact]
     public void BuildSvg_ProducesWellFormedSvg_WithTheRequestedPixelSize()

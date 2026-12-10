@@ -45,6 +45,8 @@ public interface IAppDbContext
 
     DbSet<ShopSetting> ShopSettings { get; }
 
+    DbSet<StockMovement> StockMovements { get; }
+
     /// <summary>
     /// Relational database facade, used for explicit transactions and set-based atomic
     /// updates (stock decrement / restore, contract v1.2 §3.3–§3.4).

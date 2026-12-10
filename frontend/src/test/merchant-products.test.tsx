@@ -1,0 +1,442 @@
+import { render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { MemoryRouter } from 'react-router';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { AppProviders } from '@/app/providers';
+import { MerchantProductsPage } from '@/features/merchant/MerchantProductsPage';
+import { apiClient } from '@/shared/api/client';
+import { clearSession, setSession } from '@/shared/api/session';
+import '@/shared/lib/i18n';
+import { setAppLanguage } from '@/shared/lib/i18n';
+
+/**
+ * b7 §2.3/§2.5/§2.6 — the merchant catalogue polish:
+ *  - the stock sheet offers exactly 1/5/10/50/100 (no negative presets); the
+ *    direction toggle owns the sign and the live «new stock» preview follows it;
+ *  - the stock-history sheet filters through the API (`all|manual|orders`), renders
+ *    the signed delta / before→after / source / order / reason runs, and has a clean
+ *    empty state;
+ *  - the specifications editor is a header-less two-column table (no Key/Value words);
+ *  - the category tree nests children behind an indented rail, a child counter and a
+ *    named expand/collapse control.
+ */
+const { mockRoutes, historyPages } = vi.hoisted(() => ({
+  mockRoutes: {} as Record<string, unknown>,
+  historyPages: {} as Record<string, unknown>,
+}));
+
+const HISTORY_PATH = '/api/v1/merchant/products/{id}/stock-history';
+
+vi.mock('@/shared/api/client', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/shared/api/client')>();
+  return {
+    ...actual,
+    apiClient: {
+      GET: vi.fn(
+        async (
+          path: string,
+          init?: { params?: { query?: Record<string, unknown> } },
+        ) => {
+          if (path === '/api/v1/merchant/products/{id}/stock-history') {
+            const filter = String(init?.params?.query?.filter ?? 'all');
+            return { data: historyPages[filter] ?? historyPages.all ?? null, response: new Response() };
+          }
+          return { data: mockRoutes[path] ?? null, response: new Response() };
+        },
+      ),
+      POST: vi.fn(async () => ({ data: null, response: new Response() })),
+      PATCH: vi.fn(async () => ({ data: null, response: new Response() })),
+      PUT: vi.fn(async () => ({ data: null, response: new Response() })),
+      DELETE: vi.fn(async () => ({ data: null, response: new Response() })),
+    },
+  };
+});
+
+const browserTelegramEnv = {
+  inTelegram: false,
+  initDataRaw: null,
+  startParam: null,
+  colorScheme: 'dark' as const,
+  userLanguageCode: null,
+};
+
+const tenant = {
+  id: '00000000-0000-0000-0000-000000000002',
+  slug: 'noor-gallery',
+  name: 'Noor Gallery',
+  role: 'MerchantOwner',
+  defaultLanguage: 'en',
+  currency: 'IRT',
+  logoUrl: null,
+  defaultProductImageUrl: null,
+  miniAppUrl: null,
+};
+
+const stamp = '2026-11-01T00:00:00Z';
+
+const clothing = {
+  id: 'cat-clothing',
+  name: 'Clothing',
+  nameEn: null,
+  slug: 'clothing',
+  sortOrder: 0,
+  isActive: true,
+  parentCategoryId: null,
+  createdAt: stamp,
+  updatedAt: stamp,
+};
+
+const shoes = {
+  id: 'cat-shoes',
+  name: 'Shoes',
+  nameEn: null,
+  slug: 'shoes',
+  sortOrder: 0,
+  isActive: true,
+  parentCategoryId: clothing.id,
+  createdAt: stamp,
+  updatedAt: stamp,
+};
+
+const sneakers = {
+  id: 'cat-sneakers',
+  name: 'Sneakers',
+  nameEn: null,
+  slug: 'sneakers',
+  sortOrder: 0,
+  isActive: true,
+  parentCategoryId: shoes.id,
+  createdAt: stamp,
+  updatedAt: stamp,
+};
+
+const home = {
+  id: 'cat-home',
+  name: 'Home',
+  nameEn: null,
+  slug: 'home',
+  sortOrder: 1,
+  isActive: true,
+  parentCategoryId: null,
+  createdAt: stamp,
+  updatedAt: stamp,
+};
+
+const mug = {
+  id: '00000000-0000-0000-0000-000000000101',
+  categoryId: clothing.id,
+  name: 'Handmade mug',
+  nameEn: null,
+  description: null,
+  price: 250000,
+  compareAtPrice: null,
+  stock: 120,
+  isActive: true,
+  primaryImageUrl: null,
+  createdAt: stamp,
+  updatedAt: stamp,
+  shortId: 'AbCdEfGhIjKlMnOpQrStUv',
+  miniAppProductUrl: null,
+  sku: null,
+  costPrice: null,
+  specifications: [],
+};
+
+function seedMerchantSession() {
+  setSession({
+    accessToken: 'test-token',
+    expiresAt: '2099-01-01T00:00:00Z',
+    user: {
+      id: '00000000-0000-0000-0000-000000000001',
+      telegramUserId: 1001,
+      username: 'noor',
+      firstName: 'Noor',
+      lastName: null,
+      languageCode: 'en',
+    },
+    tenants: [tenant],
+    activeTenant: tenant,
+  });
+}
+
+function renderPage() {
+  return render(
+    <AppProviders telegram={browserTelegramEnv}>
+      <MemoryRouter>
+        <MerchantProductsPage />
+      </MemoryRouter>
+    </AppProviders>,
+  );
+}
+
+const postMock = vi.mocked(apiClient.POST);
+const getMock = vi.mocked(apiClient.GET);
+
+/** The generated client is mocked at runtime, so read its calls through one cast. */
+function historyFilterCalls(): (string | undefined)[] {
+  const calls = (
+    apiClient.GET as unknown as {
+      mock: { calls: Array<[string, { params?: { query?: { filter?: string } } }?]> };
+    }
+  ).mock.calls;
+  return calls
+    .filter(([path]) => path === HISTORY_PATH)
+    .map(([, init]) => init?.params?.query?.filter);
+}
+
+beforeEach(() => {
+  setAppLanguage('en');
+  mockRoutes['/api/v1/merchant/categories'] = {
+    items: [clothing, shoes, sneakers, home],
+    page: 1,
+    pageSize: 100,
+    total: 4,
+  };
+  mockRoutes['/api/v1/merchant/products'] = {
+    items: [mug],
+    page: 1,
+    pageSize: 20,
+    total: 1,
+  };
+  mockRoutes['/api/v1/merchant/products/{productId}/images'] = [];
+  historyPages.all = {
+    items: [
+      {
+        id: 'mv-1',
+        createdAtUtc: '2026-12-01T10:30:00Z',
+        delta: 5,
+        stockBefore: 10,
+        stockAfter: 15,
+        source: 'OrderPlaced',
+        reason: null,
+        orderId: 'order-1',
+        orderNumber: 1001,
+      },
+      {
+        id: 'mv-2',
+        createdAtUtc: '2026-11-30T08:00:00Z',
+        delta: -2,
+        stockBefore: 12,
+        stockAfter: 10,
+        source: 'ManualAdjustment',
+        reason: 'Cycle count',
+        orderId: null,
+        orderNumber: null,
+      },
+    ],
+    total: 2,
+    page: 1,
+    pageSize: 20,
+  };
+  historyPages.manual = {
+    items: [(historyPages.all as { items: unknown[] }).items[1]],
+    total: 1,
+    page: 1,
+    pageSize: 20,
+  };
+  historyPages.orders = {
+    items: [(historyPages.all as { items: unknown[] }).items[0]],
+    total: 1,
+    page: 1,
+    pageSize: 20,
+  };
+  seedMerchantSession();
+  postMock.mockClear();
+  getMock.mockClear();
+});
+
+afterEach(() => {
+  clearSession();
+  vi.restoreAllMocks();
+});
+
+async function productCard(): Promise<HTMLElement> {
+  return (await screen.findByText('Handmade mug')).closest('li') as HTMLElement;
+}
+
+describe('stock adjustment presets (§2.5)', () => {
+  it('offers exactly 1/5/10/50/100 — no negative presets — and the toggle owns the sign', async () => {
+    const user = userEvent.setup();
+    renderPage();
+
+    await user.click(within(await productCard()).getByRole('button', { name: 'Stock' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Adjust inventory stock' });
+
+    for (const amount of ['1', '5', '10', '50', '100']) {
+      expect(within(dialog).getByRole('button', { name: amount })).toBeInTheDocument();
+    }
+    expect(within(dialog).queryByRole('button', { name: '-5' })).toBeNull();
+    expect(within(dialog).queryByRole('button', { name: '-1' })).toBeNull();
+    expect(within(dialog).queryByRole('button', { name: '+5' })).toBeNull();
+
+    // Adding 5 to 120 previews 125 without touching the direction toggle.
+    await user.click(within(dialog).getByRole('button', { name: '5' }));
+    expect(within(dialog).getByText('New stock: 125')).toBeInTheDocument();
+
+    // With «کاهش» selected, the very same preset means −50.
+    await user.click(within(dialog).getByRole('button', { name: 'Decrease (−)' }));
+    expect(within(dialog).getByText('New stock: 115')).toBeInTheDocument();
+    await user.click(within(dialog).getByRole('button', { name: '50' }));
+    expect(within(dialog).getByText('New stock: 70')).toBeInTheDocument();
+
+    await user.type(within(dialog).getByLabelText('Reason (optional)'), 'Shrinkage');
+    await user.click(within(dialog).getByRole('button', { name: 'Apply adjustment' }));
+
+    await waitFor(() => expect(postMock).toHaveBeenCalledTimes(1));
+    const body = (postMock.mock.calls[0]?.[1] as unknown as { body: Record<string, unknown> }).body;
+    expect(body.delta).toBe(-50);
+    expect(body.reason).toBe('Shrinkage');
+  });
+
+  it('renders the presets with Persian digits in fa', async () => {
+    setAppLanguage('fa');
+    const user = userEvent.setup();
+    renderPage();
+
+    await user.click(within(await productCard()).getByRole('button', { name: 'موجودی' }));
+    const dialog = await screen.findByRole('dialog');
+
+    for (const amount of ['۱', '۵', '۱۰', '۵۰', '۱۰۰']) {
+      expect(within(dialog).getByRole('button', { name: amount })).toBeInTheDocument();
+    }
+  });
+});
+
+describe('stock history sheet (§2.5)', () => {
+  it('opens from the card ⋯ menu and renders date, signed delta, before→after, source, order and reason', async () => {
+    const user = userEvent.setup();
+    renderPage();
+
+    await user.click(within(await productCard()).getByRole('button', { name: 'More: Handmade mug' }));
+    await user.click(await screen.findByRole('button', { name: 'Stock history' }));
+
+    const sheet = await screen.findByRole('dialog', { name: 'Stock movement history' });
+    await within(sheet).findByText('+5');
+
+    const expectedTime = new Intl.DateTimeFormat('en-US', {
+      dateStyle: 'short',
+      timeStyle: 'short',
+    }).format(new Date('2026-12-01T10:30:00Z'));
+
+    const rows = within(sheet).getAllByRole('listitem');
+    expect(rows).toHaveLength(2);
+
+    const placed = rows[0] as HTMLElement;
+    expect(within(placed).getByText(expectedTime)).toBeInTheDocument();
+    expect(placed).toHaveTextContent('+5');
+    expect(placed).toHaveTextContent('Order placed');
+    expect(within(placed).getByText('#1001')).toBeInTheDocument();
+    expect(within(placed).getByText('#1001')).toHaveAttribute('dir', 'ltr');
+
+    const manual = rows[1] as HTMLElement;
+    expect(manual).toHaveTextContent('−2');
+    expect(manual).toHaveTextContent('Manual');
+    expect(within(manual).getByText('Reason: Cycle count')).toBeInTheDocument();
+  });
+
+  it('filters through the API with filter=manual|orders and shows the clean empty state', async () => {
+    const user = userEvent.setup();
+    renderPage();
+
+    await user.click(within(await productCard()).getByRole('button', { name: 'More: Handmade mug' }));
+    await user.click(await screen.findByRole('button', { name: 'Stock history' }));
+    const sheet = await screen.findByRole('dialog', { name: 'Stock movement history' });
+    await within(sheet).findByText('+5');
+
+    await user.click(within(sheet).getByRole('radio', { name: 'Manual' }));
+    await waitFor(() => expect(historyFilterCalls()).toContain('manual'));
+    await waitFor(() => expect(within(sheet).getAllByRole('listitem')).toHaveLength(1));
+    expect(within(sheet).getByText('Reason: Cycle count')).toBeInTheDocument();
+
+    historyPages.orders = { items: [], total: 0, page: 1, pageSize: 20 };
+    await user.click(within(sheet).getByRole('radio', { name: 'Orders' }));
+    expect(await within(sheet).findByText('No stock movements yet.')).toBeInTheDocument();
+    expect(historyFilterCalls()).toContain('orders');
+  });
+
+  it('offers a quick-access button inside the stock sheet', async () => {
+    const user = userEvent.setup();
+    renderPage();
+
+    await user.click(within(await productCard()).getByRole('button', { name: 'Stock' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Adjust inventory stock' });
+    await user.click(within(dialog).getByRole('button', { name: 'Stock history' }));
+
+    expect(
+      await screen.findByRole('dialog', { name: 'Stock movement history' }),
+    ).toBeInTheDocument();
+  });
+});
+
+describe('specifications table (§2.6)', () => {
+  it('is a header-less two-column table with no Key/Value wording', async () => {
+    const user = userEvent.setup();
+    renderPage();
+
+    await user.click(await screen.findByRole('button', { name: 'New product' }));
+    const dialog = await screen.findByRole('dialog', { name: 'New product' });
+    await user.click(within(dialog).getByRole('button', { name: 'Add row' }));
+
+    const table = within(dialog).getByTestId('specification-table');
+    expect(table.querySelector('thead')).toBeNull();
+    expect(table.querySelector('th')).toBeNull();
+    expect(within(dialog).getByText('Specifications table')).toBeInTheDocument();
+
+    expect(within(dialog).queryByText('Key')).toBeNull();
+    expect(within(dialog).queryByText('Value')).toBeNull();
+
+    expect(
+      within(table).getByPlaceholderText('e.g. Dimensions, weight, material'),
+    ).toBeInTheDocument();
+    expect(within(table).getByPlaceholderText('e.g. 150 g, cotton')).toBeInTheDocument();
+
+    // The first (start-side) column is the narrow one.
+    const firstCol = table.querySelector('col');
+    expect(firstCol?.className).toContain('w-[38%]');
+  });
+});
+
+describe('category tree (§2.3)', () => {
+  async function openCategories() {
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole('button', { name: /^Categories/ }));
+    return user;
+  }
+
+  it('shows the child counter and collapses/expands the indented group with a named control', async () => {
+    renderPage();
+    const user = await openCategories();
+
+    const toggle = await screen.findByRole('button', { name: 'Collapse Clothing' });
+    expect(toggle).toHaveAttribute('aria-expanded', 'true');
+    expect(screen.getAllByText('1 subcategories')).toHaveLength(2);
+
+    const shoesRow = (await screen.findByText('Shoes')).closest('li') as HTMLElement;
+    const group = shoesRow.closest('ul') as HTMLElement;
+    expect(group.className).toContain('border-s-2');
+    expect(group.className).toContain('ps-4');
+    expect(screen.getByText('Sneakers')).toBeInTheDocument();
+
+    await user.click(toggle);
+    const collapsed = await screen.findByRole('button', { name: 'Expand Clothing' });
+    expect(collapsed).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.queryByText('Shoes')).toBeNull();
+    expect(screen.queryByText('Sneakers')).toBeNull();
+
+    await user.click(collapsed);
+    expect(await screen.findByText('Sneakers')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Collapse Clothing' })).toHaveAttribute(
+      'aria-expanded',
+      'true',
+    );
+  });
+
+  it('keeps the row body and the edit affordance independent', async () => {
+    renderPage();
+    const user = await openCategories();
+
+    const card = (await screen.findByText('Clothing')).closest('li')?.firstElementChild as HTMLElement;
+    await user.click(within(card).getByRole('button', { name: 'Edit' }));
+    expect(await screen.findByRole('dialog', { name: 'Edit category' })).toBeInTheDocument();
+  });
+});

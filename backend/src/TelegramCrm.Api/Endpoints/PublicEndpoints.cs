@@ -1,6 +1,7 @@
 using System.Text;
 using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.AspNetCore.Mvc;
+using TelegramCrm.Api.Infrastructure;
 using TelegramCrm.Application.Storefront;
 using TelegramCrm.Application.Telegram;
 
@@ -23,6 +24,11 @@ public static class PublicEndpoints
             .WithSummary("Resolve a shop slug into a Telegram Mini App deep link.")
             .Produces<TmaRedirectDto>(StatusCodes.Status200OK)
             .ProducesProblem(StatusCodes.Status400BadRequest);
+
+        group.MapGet("/config", GetPublicConfig)
+            .WithName("Public_Config")
+            .WithSummary("Bot identity and public origin the Mini App needs before a tenant is resolved.")
+            .Produces<PublicConfigDto>(StatusCodes.Status200OK);
 
         foreach (var format in new[] { "svg", "png" })
         {
@@ -59,6 +65,20 @@ public static class PublicEndpoints
         return format == "png"
             ? TypedResults.Bytes(QrCodePng.BuildPng(qr.Payload), "image/png")
             : TypedResults.Bytes(Encoding.UTF8.GetBytes(QrCodeSvg.BuildSvg(qr.Payload)), "image/svg+xml");
+    }
+
+    private static Ok<PublicConfigDto> GetPublicConfig(
+        MiniAppLinkBuilder links,
+        HttpContext httpContext,
+        IConfiguration configuration)
+    {
+        // The bot identity is deployment configuration, not a cache key.
+        httpContext.Response.Headers["Cache-Control"] = "no-store";
+        return TypedResults.Ok(new PublicConfigDto(
+            links.BotUsername,
+            links.MiniAppShortName,
+            links.BaseLink,
+            PublicBaseUrlResolver.Resolve(httpContext, configuration)));
     }
 
     private static async Task<Ok<TmaRedirectDto>> GetTmaRedirectAsync(

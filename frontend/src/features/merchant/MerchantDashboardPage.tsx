@@ -14,7 +14,6 @@ import {
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router';
-import { buildOpenInTelegramUrl } from '@/app/tma-entry';
 import { useAuth } from '@/features/auth/auth-context';
 import { apiClient } from '@/shared/api/client';
 import { cn } from '@/shared/lib/cn';
@@ -187,7 +186,7 @@ export function MerchantDashboardPage() {
     },
   });
 
-  const shopLink = activeShop ? buildOpenInTelegramUrl(activeShop.slug) : '';
+  const shopLink = activeShop?.miniAppUrl ?? '';
   const previewPath = activeShop ? `/s/${activeShop.slug}` : '';
   const shopCurrency = activeShop?.currency ?? 'IRT';
 

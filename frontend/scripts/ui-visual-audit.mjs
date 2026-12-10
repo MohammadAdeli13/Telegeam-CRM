@@ -420,6 +420,23 @@ function loadFixture(fixturePath) {
       usageError(`--fixtures api[${index}] must have a \`path\` starting with /api/`);
     }
   }
+  // v0.3.0-b7 §1.1 — every app boot reads the runtime bot identity before anything else, so a
+  // scenario written before that endpoint existed would otherwise fail the api-fixtures check for
+  // an unrelated reason. The stub is injected only when the fixture does not define one.
+  const api = (fixture.api ??= []);
+  if (!api.some((stub) => stub.path === '/api/v1/public/config')) {
+    api.push({
+      method: 'GET',
+      path: '/api/v1/public/config',
+      status: 200,
+      json: {
+        botUsername: 'jarasapp_bot',
+        miniAppShortName: 'shop',
+        miniAppBaseLink: 'https://t.me/jarasapp_bot/shop',
+        publicBaseUrl: 'https://shop.example.test',
+      },
+    });
+  }
   if (fixture.expect !== undefined && (!fixture.expect || typeof fixture.expect !== 'object' || Array.isArray(fixture.expect))) {
     usageError('--fixtures `expect` must be an object');
   }

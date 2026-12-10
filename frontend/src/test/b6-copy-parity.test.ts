@@ -16,14 +16,14 @@ function interpolationSlots(value: string): string[] {
   return [...value.matchAll(/{{\s*([^{}]+?)\s*}}/g)].map((match) => match[1] ?? '').sort();
 }
 
-describe('v0.3.0-b6 locale copy contract', () => {
+describe('v0.3.0-b7 locale copy contract', () => {
   const english = new Map(leaves(en));
   const persian = new Map(leaves(fa));
 
   it('keeps every recursive leaf key in both locales', () => {
     expect([...persian.keys()].sort()).toEqual([...english.keys()].sort());
-    expect(english.size).toBe(938);
-    expect(persian.size).toBe(938);
+    expect(english.size).toBe(962);
+    expect(persian.size).toBe(962);
   });
 
   it('preserves interpolation names and occurrence counts for every key', () => {

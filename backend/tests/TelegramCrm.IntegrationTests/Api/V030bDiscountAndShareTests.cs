@@ -410,7 +410,7 @@ public sealed class V030bDiscountAndShareTests : IClassFixture<CrmApiFactory>
     public async Task ShopQr_ReturnsTheShopDeepLinkAsAnInlineSvg()
     {
         var merchant = await MerchantTestClient.CreateAsync(_factory, 96311);
-        var payload = $"https://t.me/Tlgrm_CRM_bot/SHOP?startapp=shop_{merchant.Slug}";
+        var payload = $"https://t.me/jarasapp_bot/shop?startapp=shop_{merchant.Slug}";
 
         using var response = await merchant.Client.GetAsync(
             new Uri("/api/v1/merchant/qr/shop.svg", UriKind.Relative));
@@ -446,7 +446,7 @@ public sealed class V030bDiscountAndShareTests : IClassFixture<CrmApiFactory>
         var product = await CreateProductAsync(owner.Client, category.Id, "Qr product", 1_000m);
 
         var payload =
-            $"https://t.me/Tlgrm_CRM_bot/SHOP?startapp=shop_{owner.Slug}__p_{MiniAppLinkBuilder.EncodeProductId(product.Id)}";
+            $"https://t.me/jarasapp_bot/shop?startapp=shop_{owner.Slug}__p_{MiniAppLinkBuilder.EncodeProductId(product.Id)}";
 
         using (var response = await owner.Client.GetAsync(
                    new Uri($"/api/v1/merchant/products/{product.Id}/qr.svg", UriKind.Relative)))
@@ -499,7 +499,7 @@ public sealed class V030bDiscountAndShareTests : IClassFixture<CrmApiFactory>
         var post = await response.Content.ReadFromJsonAsync<ChannelPostDto>(_json);
 
         var deepLink =
-            $"https://t.me/Tlgrm_CRM_bot/SHOP?startapp=shop_{merchant.Slug}__p_{MiniAppLinkBuilder.EncodeProductId(product.Id)}";
+            $"https://t.me/jarasapp_bot/shop?startapp=shop_{merchant.Slug}__p_{MiniAppLinkBuilder.EncodeProductId(product.Id)}";
         var priceLabel = "1,000 ریال";
         var escapedName = WebUtility.HtmlEncode(rawName);
 
@@ -644,7 +644,7 @@ public sealed class V030bDiscountAndShareTests : IClassFixture<CrmApiFactory>
             var post = (await response.Content.ReadFromJsonAsync<ChannelPostDto>(_json))!;
 
             var deepLink =
-                $"https://t.me/Tlgrm_CRM_bot/SHOP?startapp=shop_{english.Slug}__p_{MiniAppLinkBuilder.EncodeProductId(enProduct.Id)}";
+                $"https://t.me/jarasapp_bot/shop?startapp=shop_{english.Slug}__p_{MiniAppLinkBuilder.EncodeProductId(enProduct.Id)}";
             var priceLabel = "1,000 Rial";
 
             Assert.Equal(rawName, post.Title);

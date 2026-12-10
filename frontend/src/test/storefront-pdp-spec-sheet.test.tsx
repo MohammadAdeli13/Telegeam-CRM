@@ -9,13 +9,12 @@ import '@/shared/lib/i18n';
 import { setAppLanguage } from '@/shared/lib/i18n';
 
 /**
- * v0.3.0-a1 item 2 — the PDP spec sheet.
+ * v0.3.0-b7 §2.2 — the PDP spec sheet.
  *
- * The server never returns `costPrice` or `sku` on the storefront, and this page
- * adds nothing that would leak them. What it does render is a real `<dl>` built
- * from `specifications`, only when there is at least one row, in the merchant's
- * display order, with every value as a text node inside `<bdi>` — markup a
- * merchant typed must never become HTML.
+ * Digikala-style two-column table: no header row, no «کلید/مقدار» wording, the
+ * merchant's display order preserved, boolean values rendered as icons with an
+ * `sr-only` label, and every value a text node inside `<bdi>` so markup a
+ * merchant typed can never become HTML.
  */
 vi.mock('@/shared/api/client', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/shared/api/client')>();
@@ -106,24 +105,30 @@ function mockSpecifications(specifications: Array<{ key: string; value: string }
   );
 }
 
+function specRows() {
+  const sheet = screen.getByTestId('pdp-spec-sheet');
+  const table = within(sheet).getByRole('table');
+  return { sheet, table };
+}
+
 beforeEach(() => {
   setAppLanguage('fa', { explicit: false });
   getMock.mockReset();
 });
 
-describe('StorefrontProductDetailPage spec sheet (v0.3.0-a1 item 2)', () => {
-  it('renders no <dl> and no spec section when the list is empty', async () => {
+describe('StorefrontProductDetailPage spec sheet (v0.3.0-b7 §2.2)', () => {
+  it('renders no table and no spec section when the list is empty', async () => {
     mockSpecifications([]);
     renderDetail();
 
     await screen.findByRole('heading', { level: 1, name: 'قهوه اسپرسو' });
 
     expect(screen.queryByTestId('pdp-spec-sheet')).toBeNull();
-    expect(document.querySelectorAll('dl')).toHaveLength(0);
-    expect(screen.queryByText('مشخصات محصول')).toBeNull();
+    expect(document.querySelectorAll('table')).toHaveLength(0);
+    expect(screen.queryByText('جدول مشخصات')).toBeNull();
   });
 
-  it('renders a real <dl> with the title only when rows exist', async () => {
+  it('renders a header-less two-column table titled جدول مشخصات', async () => {
     mockSpecifications([
       { key: 'جنس', value: 'چرم طبیعی' },
       { key: 'سایز', value: '۴۲' },
@@ -132,12 +137,13 @@ describe('StorefrontProductDetailPage spec sheet (v0.3.0-a1 item 2)', () => {
 
     await screen.findByRole('heading', { level: 1, name: 'قهوه اسپرسو' });
 
-    const sheet = screen.getByTestId('pdp-spec-sheet');
-    expect(within(sheet).getByRole('heading', { level: 2, name: 'مشخصات محصول' })).toBeInTheDocument();
-    const list = sheet.querySelector('dl');
-    expect(list).not.toBeNull();
-    expect(within(list as HTMLElement).getAllByRole('term')).toHaveLength(2);
-    expect(within(list as HTMLElement).getAllByRole('definition')).toHaveLength(2);
+    const { sheet, table } = specRows();
+    expect(within(sheet).getByRole('heading', { level: 2, name: 'جدول مشخصات' })).toBeInTheDocument();
+    expect(table.querySelector('thead')).toBeNull();
+    expect(within(table).getAllByRole('rowheader')).toHaveLength(2);
+    expect(within(table).getAllByRole('cell')).toHaveLength(2);
+    // The table must never reintroduce the old «کلید/مقدار» vocabulary.
+    expect(sheet.textContent).not.toMatch(/کلید|مقدار|Key|Value/);
   });
 
   it('uses the localized specification title in English', async () => {
@@ -146,7 +152,7 @@ describe('StorefrontProductDetailPage spec sheet (v0.3.0-a1 item 2)', () => {
     renderDetail();
 
     await screen.findByRole('heading', { level: 1, name: 'Espresso' });
-    expect(screen.getByRole('heading', { level: 2, name: 'Product specifications' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 2, name: 'Specifications table' })).toBeInTheDocument();
   });
 
   it('preserves the merchant display order of keys and values', async () => {
@@ -159,19 +165,25 @@ describe('StorefrontProductDetailPage spec sheet (v0.3.0-a1 item 2)', () => {
 
     await screen.findByRole('heading', { level: 1, name: 'قهوه اسپرسو' });
 
-    const keys = screen.getAllByRole('term').map((term) => term.textContent);
-    const values = screen.getAllByRole('definition').map((value) => value.textContent);
+    const { table } = specRows();
+    const keys = within(table).getAllByRole('rowheader').map((cell) => cell.textContent);
+    const values = within(table).getAllByRole('cell').map((cell) => cell.textContent);
     expect(keys).toEqual(['جنس', 'رنگ', 'سایز']);
     expect(values).toEqual(['چرم طبیعی', 'مشکی', '۴۲']);
 
-    // Key/value typography stays on the token scale.
-    expect(screen.getByText('جنس')).toHaveClass('text-label');
-    expect(screen.getByText('چرم طبیعی').closest('dd')).toHaveClass('text-body');
+    // Key/value typography stays on the token scale, and the key column is the narrower one.
+    const firstKey = within(table).getAllByRole('rowheader')[0] as HTMLElement;
+    expect(firstKey.tagName).toBe('TH');
+    expect(firstKey).toHaveAttribute('scope', 'row');
+    expect(firstKey).toHaveClass('w-[38%]');
+    expect(firstKey).toHaveClass('bg-muted/50');
+    expect(firstKey).toHaveClass('text-sm');
+    expect(within(table).getAllByRole('cell')[0]).toHaveClass('text-sm');
     // Every value is isolated for mixed-direction content.
     expect(screen.getByText('چرم طبیعی').tagName).toBe('BDI');
   });
 
-  it('renders markup inside a value as text, never as HTML', async () => {
+  it('renders in-cell markup as text, never as HTML', async () => {
     const hostile = '<b>ضدآب</b><script>alert(1)</script>';
     mockSpecifications([{ key: 'ویژگی', value: hostile }]);
     renderDetail();
@@ -180,12 +192,27 @@ describe('StorefrontProductDetailPage spec sheet (v0.3.0-a1 item 2)', () => {
 
     const value = screen.getByText(hostile);
     expect(value.tagName).toBe('BDI');
-    // No element was created from the merchant string.
     expect(value.querySelector('b')).toBeNull();
     expect(value.querySelector('script')).toBeNull();
-    expect(document.querySelector('dd b')).toBeNull();
-    expect(document.querySelector('dd script')).toBeNull();
+    expect(document.querySelector('td b')).toBeNull();
+    expect(document.querySelector('td script')).toBeNull();
     expect(value.textContent).toBe(hostile);
+  });
+
+  it('renders boolean specs as icons with a screen-reader label, never as raw ✅/❌', async () => {
+    mockSpecifications([
+      { key: 'ضدآب', value: 'بله' },
+      { key: 'گارانتی', value: 'خیر' },
+    ]);
+    renderDetail();
+
+    await screen.findByRole('heading', { level: 1, name: 'قهوه اسپرسو' });
+
+    const { sheet } = specRows();
+    expect(sheet.textContent).not.toMatch(/✅|❌/);
+    expect(within(sheet).getByText('دارد', { selector: '.sr-only' })).toBeInTheDocument();
+    expect(within(sheet).getByText('ندارد', { selector: '.sr-only' })).toBeInTheDocument();
+    expect(sheet.querySelectorAll('svg')).not.toHaveLength(0);
   });
 
   it('renders the sheet below the description disclosure', async () => {
@@ -196,8 +223,6 @@ describe('StorefrontProductDetailPage spec sheet (v0.3.0-a1 item 2)', () => {
 
     const description = screen.getByText('توضیحات محصول').closest('details') as HTMLElement;
     const sheet = screen.getByTestId('pdp-spec-sheet');
-    expect(
-      description.compareDocumentPosition(sheet) & Node.DOCUMENT_POSITION_FOLLOWING,
-    ).toBeTruthy();
+    expect(description.compareDocumentPosition(sheet) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 });

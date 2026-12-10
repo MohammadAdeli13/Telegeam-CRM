@@ -2,6 +2,7 @@ using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using TelegramCrm.Application.Abstractions;
 using TelegramCrm.Application.Common;
+using TelegramCrm.Application.Inventory;
 using TelegramCrm.Application.Telegram;
 using TelegramCrm.Domain.Entities;
 using TelegramCrm.Domain.Enums;
@@ -507,7 +508,15 @@ public sealed class OrderService
                 }
             }
 
-            await RestoreStockAsync(tenantId, order.Items, now, isInMemory, cancellationToken)
+            await RestoreStockAsync(
+                    tenantId,
+                    order.Id,
+                    order.OrderNumber,
+                    order.Items,
+                    now,
+                    isInMemory,
+                    StockMovementSource.OrderExpired,
+                    cancellationToken)
                 .ConfigureAwait(false);
 
             var tenant = await _db.Tenants
@@ -716,7 +725,15 @@ public sealed class OrderService
             // Restore stock idempotently on EVERY transition into Cancelled (contract v1.2 §3.4).
             if (Order.RestoresStock(target))
             {
-                await RestoreStockAsync(tenantId, order.Items, now, isInMemory, cancellationToken)
+                await RestoreStockAsync(
+                        tenantId,
+                        order.Id,
+                        order.OrderNumber,
+                        order.Items,
+                        now,
+                        isInMemory,
+                        StockMovementSource.OrderCancelled,
+                        cancellationToken)
                     .ConfigureAwait(false);
             }
 
@@ -783,13 +800,17 @@ public sealed class OrderService
 
     private async Task RestoreStockAsync(
         Guid tenantId,
+        Guid orderId,
+        int orderNumber,
         ICollection<OrderItem> items,
         DateTimeOffset now,
         bool isInMemory,
+        StockMovementSource source,
         CancellationToken cancellationToken)
     {
         foreach (var item in items.OrderBy(i => i.ProductId))
         {
+            var stockAfter = 0;
             if (isInMemory)
             {
                 var product = await _db.Products
@@ -799,6 +820,7 @@ public sealed class OrderService
                 {
                     product.Stock += item.Quantity;
                     product.UpdatedAt = now;
+                    stockAfter = product.Stock;
                 }
             }
             else
@@ -811,7 +833,25 @@ public sealed class OrderService
                             .SetProperty(p => p.UpdatedAt, now),
                         cancellationToken)
                     .ConfigureAwait(false);
+
+                stockAfter = await _db.Products
+                    .AsNoTracking()
+                    .Where(p => p.Id == item.ProductId && p.TenantId == tenantId)
+                    .Select(p => p.Stock)
+                    .FirstOrDefaultAsync(cancellationToken)
+                    .ConfigureAwait(false);
             }
+
+            // Same transaction as the restore: the ledger records why the units came back.
+            StockLedger.Add(_db, StockLedger.Record(
+                tenantId,
+                item.ProductId,
+                item.Quantity,
+                stockAfter,
+                source,
+                now,
+                orderId: orderId,
+                orderNumber: orderNumber));
         }
     }
 

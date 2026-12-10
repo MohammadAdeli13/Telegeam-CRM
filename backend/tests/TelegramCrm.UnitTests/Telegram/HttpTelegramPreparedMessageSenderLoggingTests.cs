@@ -37,7 +37,7 @@ public sealed class HttpTelegramPreparedMessageSenderLoggingTests
         123456789,
         "ps_shop_0123456789abcdef0123456789abcdef_20261203",
         "Shop shop-noor",
-        "<a href=\"https://t.me/Tlgrm_CRM_bot/SHOP?startapp=shop_shop-noor\">Shop shop-noor</a>");
+        "<a href=\"https://t.me/jarasapp_bot/shop?startapp=shop_shop-noor\">Shop shop-noor</a>");
 
     [Fact]
     public async Task PreparedShareThroughTheProductionTypedClient_WritesTheBotTokenOrUriToNoLogger()

@@ -26,7 +26,7 @@ const activeTenant = {
   currency: 'IRT',
   logoUrl: null,
   defaultProductImageUrl: null,
-  miniAppUrl: 'https://t.me/Tlgrm_CRM_bot/SHOP?startapp=shop_noor-gallery',
+  miniAppUrl: 'https://t.me/example_bot/shop?startapp=shop_noor-gallery',
 };
 
 const shellSession = {
@@ -75,14 +75,14 @@ describe('App Shell i18n, RTL/LTR and Theme controls', () => {
 
     expect(document.documentElement.dir).toBe('rtl');
     expect(document.documentElement.lang).toBe('fa');
-    expect(screen.getByText('تلگرام CRM')).toBeInTheDocument();
+    expect(screen.getByText('جرس')).toBeInTheDocument();
 
     const langButton = screen.getByRole('button', { name: 'تغییر زبان' });
     await user.click(langButton);
 
     expect(document.documentElement.dir).toBe('ltr');
     expect(document.documentElement.lang).toBe('en');
-    expect(screen.getByText('Telegram CRM')).toBeInTheDocument();
+    expect(screen.getByText('JARAS')).toBeInTheDocument();
   });
 });
 

@@ -82,7 +82,7 @@ export function BottomSheet({
           'relative flex w-full max-w-lg flex-col rounded-t-card border-t border-border bg-card pt-[var(--app-safe-top)] text-foreground shadow-xl transition-[transform,opacity] duration-200 ease-out',
           entered ? 'translate-y-0 opacity-100' : 'translate-y-full opacity-0',
           size === 'tall' ? 'max-h-[85dvh]' : 'max-h-[70dvh]',
-          footer ? 'pb-2' : 'pb-[max(0.5rem,var(--app-safe-bottom))]',
+          footer ? 'pb-0' : 'pb-[max(0.5rem,var(--app-safe-bottom))]',
           className,
         )}
       >
@@ -126,7 +126,7 @@ export function BottomSheet({
         <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 pb-4">{children}</div>
 
         {footer ? (
-          <div className="mt-1 shrink-0 border-t border-border px-4 pb-[max(0.75rem,var(--app-safe-bottom))] pt-3">{footer}</div>
+          <div className="shrink-0 border-t border-border px-4 pb-[max(0.75rem,var(--app-safe-bottom))] pt-3">{footer}</div>
         ) : null}
       </div>
     </div>

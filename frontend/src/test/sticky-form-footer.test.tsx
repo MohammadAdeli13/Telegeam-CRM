@@ -36,7 +36,7 @@ afterEach(() => { clearSession(); vi.restoreAllMocks(); });
 describe('StickyFormFooter', () => {
   it('keeps submit controls at least 44px and retains safe-area padding', () => {
     render(<StickyFormFooter><button type="submit">Save</button></StickyFormFooter>);
-    expect(screen.getByRole('contentinfo')).toHaveClass('pb-[max(0.5rem,var(--app-safe-bottom))]');
+    expect(screen.getByRole('contentinfo')).toHaveClass('pb-[calc(0.75rem+var(--app-safe-bottom))]');
     expect(screen.getByRole('contentinfo')).toHaveClass('[&_button]:min-h-11');
   });
 

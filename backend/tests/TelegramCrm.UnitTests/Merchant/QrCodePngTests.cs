@@ -18,7 +18,7 @@ public sealed class QrCodePngTests
     [Fact]
     public void BuildPng_WritesASquareEightBitGreyscaleImage()
     {
-        var png = QrCodePng.BuildPng("https://t.me/Tlgrm_CRM_bot/SHOP?startapp=shop_demo");
+        var png = QrCodePng.BuildPng("https://t.me/jarasapp_bot/shop?startapp=shop_demo");
 
         Assert.True(png.AsSpan(0, 8).SequenceEqual(_signature), "PNG signature");
         Assert.Equal("IHDR", Encoding.ASCII.GetString(png, 12, 4));

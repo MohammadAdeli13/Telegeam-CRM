@@ -2,6 +2,7 @@ import { useQuery } from '@tanstack/react-query';
 import {
   ArrowLeft,
   ArrowRight,
+  Check,
   ChevronDown,
   Download,
   Minus,
@@ -10,12 +11,14 @@ import {
   Plus,
   Share2,
   ShoppingCart,
+  X,
 } from '@/shared/ui/icons';
 import { useEffect, useRef, useState, type KeyboardEvent, type MouseEvent, type PointerEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, useOutletContext, useParams } from 'react-router';
 import { buildProductMiniAppLink } from '@/app/tma-entry';
 import { apiClient } from '@/shared/api/client';
+import { cn } from '@/shared/lib/cn';
 import { formatMoney, formatNumber, toNumber } from '@/shared/lib/format';
 import { getDirection, normalizeLanguage } from '@/shared/lib/i18n';
 import { downloadImage, imageDownloadName } from '@/shared/lib/image-download';
@@ -44,6 +47,25 @@ type StorefrontShop = components['schemas']['StorefrontShopDto'];
 
 const MAX_PER_LINE = 1000;
 
+/**
+ * Boolean-ish spec values are stored as text by the merchant, so «yes» can arrive
+ * as `true`, `yes`, `بله` … The comparison is case-insensitive and trimmed; any
+ * other value stays plain text (never reinterpreted).
+ */
+const SPEC_TRUE_VALUES = new Set(['true', 'yes', 'y', '1', 'بله', 'دارد']);
+const SPEC_FALSE_VALUES = new Set(['false', 'no', 'n', '0', 'خیر', 'ندارد']);
+
+function specBoolean(value: string): boolean | null {
+  const normalized = value.trim().toLowerCase();
+  if (SPEC_TRUE_VALUES.has(normalized)) {
+    return true;
+  }
+  if (SPEC_FALSE_VALUES.has(normalized)) {
+    return false;
+  }
+  return null;
+}
+
 /** Runs a prefetch off the critical path; returns the canceller. */
 function scheduleIdle(callback: () => void): () => void {
   if (typeof window.requestIdleCallback === 'function') {
@@ -70,7 +92,11 @@ interface GallerySlide {
  * Behaviour is unchanged from v0.2.1: the query, the cart context contract and
  * the stock clamp rules are the same; only the presentation moved onto the token
  * layer. The bar renders `null` while an overlay is open (ADR-0004 §3.4 O-9), and
- * the page keeps `pb-24` so the fixed bar never covers the last accordion row.
+ * the page keeps `pb-[calc(9.5rem+var(--app-safe-bottom))]` (bottom nav 3.5rem +
+ * buy bar ≈ 4.5rem + safe area + 1.5rem breathing room) so the last spec row
+ * always clears both fixed bars. `StickyActionBar` takes no `data-*` props, so the
+ * `product-buy-bar` marker sits on the bar's full-width content box — strictly
+ * inside the fixed bar, which makes a Playwright overlap proof conservative.
  *
  * The share control is a real `<a>` whose `href` *is* the product Mini App link,
  * so a user without JS still lands on the product. Inside Telegram the tap opens
@@ -162,6 +188,22 @@ export function StorefrontProductDetailPage() {
     document.addEventListener('visibilitychange', onVisibilityChange);
     return () => document.removeEventListener('visibilitychange', onVisibilityChange);
   }, [shopSlug, shareProductId]);
+
+  // The buy bar's height follows the copy (price row, quantity stepper, CTA, the out-of-stock
+  // note) and the locale, so the spec sheet's clearance is measured instead of hand-tuned: one
+  // fixed `pb-*` value cannot clear a two-line bar on a narrow phone.
+  const buyBarRef = useRef<HTMLDivElement | null>(null);
+  const [buyBarHeight, setBuyBarHeight] = useState(96);
+  useEffect(() => {
+    const node = buyBarRef.current;
+    if (!node || typeof ResizeObserver === 'undefined') return undefined;
+    const observer = new ResizeObserver(() => {
+      const height = Math.ceil(node.getBoundingClientRect().height);
+      setBuyBarHeight((previous) => (previous === height ? previous : height));
+    });
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, []);
 
   if (productQuery.isLoading) {
     return <SkeletonGroup variant="detail" label={t('app.loading')} />;
@@ -328,7 +370,15 @@ export function StorefrontProductDetailPage() {
     window.setTimeout(() => setJustAdded(false), 1800);
   };
 
-  const shareLink = buildProductMiniAppLink(shopSlug, product.shortId);
+  /**
+   * Share target: the API owns the deep link (`miniAppProductUrl`, built from the
+   * configured bot identity). Only a legacy payload that predates the field falls
+   * back to the client-composed link, so a missing field never yields a dead share.
+   */
+  const shareLink =
+    product.miniAppProductUrl?.trim() ||
+    buildProductMiniAppLink(shopSlug, product.shortId) ||
+    '';
 
   /** Native sheet → clipboard, outside Telegram. Both outcomes stay silent on failure. */
   const shareOutsideTelegram = async () => {
@@ -361,6 +411,10 @@ export function StorefrontProductDetailPage() {
    * silent — no toast, no `role="alert"`.
    */
   const handleShare = (event: MouseEvent<HTMLAnchorElement>) => {
+    if (!shareLink) {
+      event.preventDefault();
+      return;
+    }
     triggerHaptic('light');
     setShareStatus('idle');
 
@@ -385,8 +439,13 @@ export function StorefrontProductDetailPage() {
     void shareOutsideTelegram();
   };
 
+
   return (
-    <div className="space-y-4 pb-24">
+    <div
+      data-testid="pdp-scroll-content"
+      className="space-y-4"
+      style={{ paddingBottom: `calc(${buyBarHeight}px + 3.5rem + var(--app-safe-bottom))` }}
+    >
       <div className="flex items-center justify-between gap-2">
         <Button asChild variant="ghost" size="sm" className="px-2">
           <Link to={`/s/${shopSlug}`}>
@@ -653,30 +712,76 @@ export function StorefrontProductDetailPage() {
           </div>
         ) : null}
 
-        {/* Item 2 (v0.3.0-a1) — merchant-authored spec sheet, BELOW the
-            description and only when there is at least one row. A semantic
-            `<dl>` keeps the label/value pairing real; each value is a text node
-            inside `<bdi>` (never `dangerouslySetInnerHTML`), so markup a merchant
-            typed cannot become HTML and mixed Persian/Latin values stay stable
-            inside RTL. */}
+        {/* Item 2 (v0.3.0-a1) + b7 §2.6 — merchant-authored spec sheet, BELOW the
+            description and only when there is at least one row. Digikala-style
+            header-less table: the key sits on the RTL start column over a tinted
+            band, the value wraps on the card surface, one hairline per row. There
+            is no «کلید/مقدار» header anywhere. Each value is a text node inside
+            `<bdi>` (never `dangerouslySetInnerHTML`), and boolean-ish values render
+            a `Check` / `X` icon with an `sr-only` label instead of raw ✅/❌. */}
         {specifications.length > 0 ? (
           <section
             data-testid="pdp-spec-sheet"
-            className="space-y-2 rounded-card border border-border bg-card px-4 py-3"
+            className="overflow-hidden rounded-card border border-border bg-card pt-3"
           >
-            <h2 className="text-card-title text-foreground">
+            <h2 className="px-4 pb-2 text-card-title text-foreground">
               {t('storefront.specificationsTitle')}
             </h2>
-            <dl className="space-y-2">
-              {specifications.map((specification, index) => (
-                <div key={`${specification.key}-${index}`} className="space-y-0.5">
-                  <dt className="text-label text-foreground">{specification.key}</dt>
-                  <dd className="text-body text-muted-foreground">
-                    <bdi>{specification.values?.length ? specification.values.join('، ') : specification.value}</bdi>
-                  </dd>
-                </div>
-              ))}
-            </dl>
+            <table className="w-full table-fixed border-collapse text-start">
+              <tbody>
+                {specifications.map((specification, index) => {
+                  const isLast = index === specifications.length - 1;
+                  const value = specification.values?.length
+                    ? specification.values.join('، ')
+                    : specification.value;
+                  const booleanValue = specBoolean(value);
+                  return (
+                    <tr key={`${specification.key}-${index}`} className="align-top">
+                      <th
+                        scope="row"
+                        className={cn(
+                          'w-[38%] bg-muted/50 ps-3 pe-2 py-2.5 text-start align-top text-sm font-normal text-foreground',
+                          !isLast && 'border-b border-border',
+                        )}
+                      >
+                        <bdi>{specification.key}</bdi>
+                      </th>
+                      <td
+                        className={cn(
+                          'w-[62%] py-2.5 pe-3 align-top text-sm whitespace-normal break-words text-muted-foreground',
+                          !isLast && 'border-b border-border',
+                        )}
+                      >
+                        {booleanValue === null ? (
+                          <bdi>{value}</bdi>
+                        ) : (
+                          <span className="inline-flex items-center">
+                            {booleanValue ? (
+                              <Check
+                                className="size-4 shrink-0 text-success-foreground"
+                                strokeWidth={1.75}
+                                aria-hidden="true"
+                              />
+                            ) : (
+                              <X
+                                className="size-4 shrink-0 text-muted-foreground"
+                                strokeWidth={1.75}
+                                aria-hidden="true"
+                              />
+                            )}
+                            <span className="sr-only">
+                              {booleanValue
+                                ? t('merchant.catalog.specYes')
+                                : t('merchant.catalog.specNo')}
+                            </span>
+                          </span>
+                        )}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
           </section>
         ) : null}
       </div>
@@ -685,7 +790,7 @@ export function StorefrontProductDetailPage() {
         hidden={overlayCount > 0}
         className="bottom-[calc(3.5rem+var(--app-safe-bottom))] lg:bottom-0"
       >
-        <div className="flex w-full flex-col gap-2">
+        <div ref={buyBarRef} data-testid="product-buy-bar" className="flex w-full flex-col gap-2">
           <div className="flex items-center justify-between gap-3">
             <p className="min-w-0 truncate text-caption tabular-nums text-muted-foreground">
               {formatMoney(price, shop.currency, lang)}

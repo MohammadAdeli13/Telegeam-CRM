@@ -284,7 +284,10 @@ describe('categories tab tree (§1.5)', () => {
     const nestedList = sneakersRow.closest('ul') as HTMLElement;
     expect(nestedList.className).not.toContain('ps-3');
     const sneakersCard = sneakersRow.firstElementChild as HTMLElement;
-    expect(sneakersCard.className).toContain('border-s-2');
+    // b7 §2.3 — the rail belongs to the indented group, not to each child card.
+    expect(nestedList.className).toContain('border-s-2');
+    expect(nestedList.className).toContain('ps-4');
+    expect(sneakersCard.className).not.toContain('border-s-2');
     expect(within(sneakersCard).getByText('Subcategory')).toBeInTheDocument();
 
     const clothingLi = (await screen.findByText('Clothing')).closest('li') as HTMLElement;
@@ -334,7 +337,7 @@ describe('spec sheet editor (§2.9)', () => {
     await user.click(await screen.findByRole('button', { name: 'New product' }));
     const dialog = await screen.findByRole('dialog', { name: 'New product' });
     await user.type(within(dialog).getByLabelText('Name (Persian)'), 'Mug');
-    await user.type(within(dialog).getByLabelText('Sale price'), '1000');
+    await user.type(within(dialog).getByLabelText(/^Sale price/), '1000');
     await user.type(within(dialog).getByLabelText('Stock'), '3');
     expect(within(dialog).queryByLabelText(/compare.?at|original price/i)).toBeNull();
 
@@ -342,8 +345,8 @@ describe('spec sheet editor (§2.9)', () => {
     await user.click(addRow);
     await user.click(addRow);
 
-    const keys = within(dialog).getAllByRole('textbox', { name: /^Key:/ });
-    const values = within(dialog).getAllByRole('textbox', { name: /^Value:/ });
+    const keys = within(dialog).getAllByRole('textbox', { name: /^e\.g\. Dimensions/ });
+    const values = within(dialog).getAllByRole('textbox', { name: /^e\.g\. 150 g/ });
     expect(keys).toHaveLength(2);
     await user.type(keys[0] as HTMLElement, 'Weight');
     await user.type(values[0] as HTMLElement, '300g');
@@ -372,7 +375,7 @@ describe('spec sheet editor (§2.9)', () => {
     await user.click(await screen.findByRole('button', { name: 'New product' }));
     const dialog = await screen.findByRole('dialog', { name: 'New product' });
     await user.type(within(dialog).getByLabelText('Name (Persian)'), 'Mug');
-    await user.type(within(dialog).getByLabelText('Sale price'), '1000');
+    await user.type(within(dialog).getByLabelText(/^Sale price/), '1000');
     await user.type(within(dialog).getByLabelText('Stock'), '3');
     const options = within(dialog).getByRole('group', { name: 'Options for row 1' });
     await user.click(within(options).getByRole('button', { name: 'Red' }));
@@ -408,8 +411,8 @@ describe('spec sheet editor (§2.9)', () => {
     await user.click(within(card).getByRole('button', { name: 'Edit product' }));
     const dialog = await screen.findByRole('dialog', { name: 'Edit product' });
 
-    expect(within(dialog).getAllByRole('textbox', { name: /^Key:/ })).toHaveLength(1);
-    expect((within(dialog).getByRole('textbox', { name: /^Key:/ }) as HTMLInputElement).value).toBe('Material');
+    expect(within(dialog).getAllByRole('textbox', { name: /^e\.g\. Dimensions/ })).toHaveLength(1);
+    expect((within(dialog).getByRole('textbox', { name: /^e\.g\. Dimensions/ }) as HTMLInputElement).value).toBe('Material');
 
     await user.click(within(dialog).getByRole('button', { name: 'Remove row' }));
 
@@ -437,7 +440,7 @@ describe('spec sheet editor (§2.9)', () => {
     await user.click(await screen.findByRole('button', { name: 'New product' }));
     const dialog = await screen.findByRole('dialog', { name: 'New product' });
     await user.type(within(dialog).getByLabelText('Name (Persian)'), 'Mug');
-    await user.type(within(dialog).getByLabelText('Sale price'), '1000');
+    await user.type(within(dialog).getByLabelText(/^Sale price/), '1000');
     await user.type(within(dialog).getByLabelText('Stock'), '3');
     await user.type(within(dialog).getByLabelText('SKU'), 'NOOR-1042');
     await user.click(within(dialog).getByRole('button', { name: 'Save' }));
@@ -487,7 +490,7 @@ describe('inherited specification rows (§F6) + choice guidance (§F7)', () => {
     expect(rows).toHaveLength(2);
     rows.forEach((row) => expect(row).toHaveAttribute('data-inherited', 'true'));
 
-    const keys = within(dialog).getAllByRole('textbox', { name: /^Key:/ }) as HTMLTextAreaElement[];
+    const keys = within(dialog).getAllByRole('textbox', { name: /^e\.g\. Dimensions/ }) as HTMLTextAreaElement[];
     expect(keys.map((input) => input.value)).toEqual(['Color', 'Material']);
     keys.forEach((input) => expect(input).toBeDisabled());
 
@@ -496,7 +499,7 @@ describe('inherited specification rows (§F6) + choice guidance (§F7)', () => {
     expect(dialog.querySelector('[data-reorder-row]')).toBeNull();
 
     // …but the inherited row's value is still the merchant's to fill in.
-    const value = within(dialog).getAllByRole('textbox', { name: /^Value:/ })[0]!;
+    const value = within(dialog).getAllByRole('textbox', { name: /^e\.g\. 150 g/ })[0]!;
     expect(value).not.toBeDisabled();
     await user.clear(value);
     await user.type(value, 'Porcelain');
@@ -517,10 +520,10 @@ describe('inherited specification rows (§F6) + choice guidance (§F7)', () => {
     const seller = rows[2] as HTMLElement;
     expect(seller).not.toHaveAttribute('data-inherited');
 
-    const sellerKey = within(seller).getByRole('textbox', { name: /^Key:/ });
+    const sellerKey = within(seller).getByRole('textbox', { name: /^e\.g\. Dimensions/ });
     expect(sellerKey).not.toBeDisabled();
     await user.type(sellerKey, 'Weight');
-    await user.type(within(seller).getByRole('textbox', { name: /^Value:/ }), '300g');
+    await user.type(within(seller).getByRole('textbox', { name: /^e\.g\. 150 g/ }), '300g');
 
     // Only the seller's own row can be removed — inherited rows have no remove button.
     expect(within(dialog).getAllByRole('button', { name: 'Remove row' })).toHaveLength(1);
@@ -579,18 +582,18 @@ describe('inherited specification rows (§F6) + choice guidance (§F7)', () => {
     expect(reorderWrapper).toBe(firstTemplateRow);
     const keyLine = firstTemplateRow.querySelector('.flex.min-w-0.items-center.gap-2');
     const controlsLine = firstTemplateRow.querySelector('.flex.min-w-0.flex-wrap.items-center.gap-2');
-    expect(keyLine).toContainElement(within(firstTemplateRow).getByRole('textbox', { name: /^Template key/ }));
+    expect(keyLine).toContainElement(within(firstTemplateRow).getByRole('textbox', { name: /^Template specification/ }));
     expect(keyLine).toContainElement(within(firstTemplateRow).getByRole('button', { name: 'Reorder row 1' }));
     expect(keyLine).not.toContainElement(within(firstTemplateRow).getByLabelText('Type'));
     expect(controlsLine).toContainElement(within(firstTemplateRow).getByLabelText('Type'));
     const draftRow = within(dialog).getByTestId('template-draft-row');
-    const draftInput = within(draftRow).getByRole('textbox', { name: 'New specification key' });
+    const draftInput = within(draftRow).getByRole('textbox', { name: 'New specification name' });
     const draftType = within(draftRow).getByLabelText('Type');
     const draftTypeLine = draftType.closest('.flex.min-w-0.flex-wrap.items-center.gap-2');
     expect(draftInput).toHaveClass('w-full');
     expect(draftInput.parentElement).not.toContainElement(draftType);
     expect(draftTypeLine).toContainElement(draftType);
-    expect(draftTypeLine).toContainElement(within(draftRow).getByRole('button', { name: 'Add key' }));
+    expect(draftTypeLine).toContainElement(within(draftRow).getByRole('button', { name: 'Add specification' }));
     expect(within(dialog).getByRole('button', { name: 'Remove option Red' })).toHaveClass('size-11');
     expect(within(dialog).getByRole('button', { name: 'Remove option Red' }).closest('li')).toHaveClass('min-h-11');
     expect(within(dialog).getByRole('button', { name: 'Move template row 2 up' })).toBeInTheDocument();
@@ -603,7 +606,7 @@ describe('inherited specification rows (§F6) + choice guidance (§F7)', () => {
 
     // Zero-Feature-Loss (review M5): the category order controls still reorder for real.
     const templateKeys = () =>
-      (within(dialog).getAllByLabelText(/^Template key/) as HTMLInputElement[]).map((input) => input.value);
+      (within(dialog).getAllByLabelText(/^Template specification/) as HTMLInputElement[]).map((input) => input.value);
     const before = templateKeys();
     expect(before.length).toBeGreaterThan(1);
     await user.click(within(dialog).getByRole('button', { name: 'Move template row 2 up' }));
