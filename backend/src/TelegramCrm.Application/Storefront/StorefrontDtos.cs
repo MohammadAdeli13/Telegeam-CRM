@@ -37,7 +37,8 @@ public sealed record StorefrontShopDto(
     string? WorkingHours,
     string? ShopAddress,
     string? ShippingNote,
-    IReadOnlyList<StorefrontCustomFieldDto> CustomFields);
+    IReadOnlyList<StorefrontCustomFieldDto> CustomFields,
+    bool AllowPublicWebCatalog);
 
 /// <summary>
 /// One support Telegram account of the shop (W6-8): a validated, normalised bare handle plus the merchant's

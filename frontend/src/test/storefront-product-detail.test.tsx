@@ -108,7 +108,10 @@ function swipe(element: Element, from: { x: number; y: number }, to: { x: number
 
 function renderProductDetail(
   path = `/s/demo-shop/products/${product.id}`,
-  shopOverrides: Partial<typeof shop> = {},
+  shopOverrides: Partial<typeof shop> & {
+    webMode?: boolean;
+    orderInTelegramHref?: string | null;
+  } = {},
 ) {
   const payload = { ...shop, ...shopOverrides };
   function Layout() {
@@ -757,5 +760,36 @@ describe('StorefrontProductDetailPage low-stock badge (v0.3.0-a1 item 4)', () =>
     expect(screen.queryByTestId('pdp-low-stock-badge')).toBeNull();
     expect(screen.queryByText('فقط ۰ عدد')).toBeNull();
     expect(screen.getAllByText('ناموجود').length).toBeGreaterThan(0);
+  });
+
+  it('turns the buy bar into the Telegram order deep link in web mode (ADR-0015 §4)', async () => {
+    mockStock(5);
+    setMiniAppBaseLink('https://t.me/example_bot/shop');
+    renderProductDetail(undefined, { webMode: true });
+
+    await screen.findByRole('heading', { level: 1, name: 'قهوه اسپرسو' });
+    const cta = await screen.findByTestId('product-order-telegram');
+    // The link comes from `buildProductMiniAppLink`, never from a `t.me` literal here.
+    expect(cta).toHaveAttribute(
+      'href',
+      'https://t.me/example_bot/shop?startapp=shop_demo-shop__p_short1',
+    );
+    expect(cta).toHaveAttribute('rel', 'noopener noreferrer');
+    expect(cta).toHaveTextContent('ثبت سفارش در تلگرام');
+
+    // No cart control survives: the visitor can never reach a 401 checkout.
+    expect(screen.queryByRole('button', { name: /افزودن به سبد/ })).toBeNull();
+    expect(screen.queryByRole('link', { name: /سبد خرید/ })).toBeNull();
+    expect(apiClient.POST).not.toHaveBeenCalled();
+  });
+
+  it('renders the web-mode CTA inert when the deep link cannot be resolved yet', async () => {
+    mockStock(5);
+    setMiniAppBaseLink(null);
+    renderProductDetail(undefined, { webMode: true });
+
+    const cta = await screen.findByRole('button', { name: /ثبت سفارش در تلگرام/ });
+    expect(cta).toBeDisabled();
+    expect(screen.queryByTestId('product-order-telegram')).toBeNull();
   });
 });

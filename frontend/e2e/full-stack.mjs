@@ -373,11 +373,22 @@ async function run() {
   const pageErrors = [];
   const sameOriginConsoleErrors = [];
 
-  const attachErrorListeners = (page) => {
+  const attachErrorListeners = (page, { allowGate401 = false } = {}) => {
     page.on('pageerror', (err) => pageErrors.push(err.message));
     page.on('console', (msg) => {
       if (msg.type() === 'error') {
         const text = msg.text();
+        // A plain browser's storefront probe is refused by design (ADR-0015 §4): the browser logs
+        // that 401 as a console error even though the app handles it and renders the fallback. The
+        // blocked-variant block asserts every such attempt individually, so they are not "errors"
+        // here; every other 401 (i.e. a logged-in flow) still fails the run.
+        if (
+          allowGate401 &&
+          text.includes('status of 401') &&
+          (msg.location()?.url ?? '').includes('/api/v1/storefront')
+        ) {
+          return;
+        }
         if (!text.includes('fonts.googleapis.com') && !text.includes('fonts.gstatic.com') && !text.includes('cloudflareinsights.com')) {
           sameOriginConsoleErrors.push(text);
         }
@@ -775,13 +786,17 @@ async function run() {
       });
       await stubTelegramBootstrap(blockedContext);
       const blockedPage = await blockedContext.newPage();
-      attachErrorListeners(blockedPage);
+      attachErrorListeners(blockedPage, { allowGate401: true });
 
-      const businessRequests = [];
-      blockedPage.on('request', (request) => {
-        const { pathname } = new URL(request.url());
+      // ADR-0015 §4 (SPA row): `/s/**` now mounts and lets the storefront decide, so a plain browser
+      // legitimately PROBES the shop endpoint before falling back. The contract is that every such
+      // attempt is refused with 401 `telegram_auth_required` and no catalogue data renders — not that
+      // no request is attempted (that was the pre-v0.3.5-a gate, which blocked the mount itself).
+      const businessAttempts = [];
+      blockedPage.on('response', (response) => {
+        const { pathname } = new URL(response.url());
         if (pathname.startsWith('/api/v1/storefront') || pathname.startsWith('/api/v1/merchant')) {
-          businessRequests.push(pathname);
+          businessAttempts.push({ pathname, status: response.status(), response });
         }
       });
 
@@ -805,14 +820,34 @@ async function run() {
         0,
         'The catalogue rendered outside Telegram',
       );
-      assert.deepEqual(
-        businessRequests,
-        [],
-        `Business requests fired outside Telegram: ${businessRequests.join('; ')}`,
+      assert.ok(
+        businessAttempts.length > 0,
+        'The storefront must probe the shop endpoint before falling back to the Telegram link',
       );
+      for (const attempt of businessAttempts) {
+        assert.equal(
+          attempt.status,
+          401,
+          `A business request outside Telegram was not refused: ${attempt.pathname} -> HTTP ${attempt.status}`,
+        );
+        const raw = await attempt.response.text().catch(() => '');
+        let body = null;
+        try {
+          body = raw ? JSON.parse(raw) : null;
+        } catch {
+          body = raw;
+        }
+        assert.equal(
+          body?.code,
+          'telegram_auth_required',
+          `A refused business request must carry the documented code: ${attempt.pathname} -> ${raw.slice(0, 200)}`,
+        );
+      }
 
       await blockedContext.close();
-      console.log('[E2E] 6/7 TMA-blocked browser variant: fallback only, zero business requests.');
+      console.log(
+        `[E2E] 6/7 TMA-blocked browser variant: fallback only, all ${businessAttempts.length} business attempts refused with 401.`,
+      );
     } else {
       console.log('[E2E] 6/7 TMA-blocked variant skipped (E2E_EXPECT_TMA_GATE=0).');
     }

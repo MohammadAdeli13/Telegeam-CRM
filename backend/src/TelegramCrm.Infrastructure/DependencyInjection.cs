@@ -104,6 +104,7 @@ public static class DependencyInjection
         services.AddScoped<OrderService>();
         services.AddScoped<OrderBulkStatusService>();
         services.AddScoped<OrderPrintDataService>();
+        services.AddScoped<OrderPrintDocumentService>();
         services.AddScoped<CustomerAddressService>();
         services.AddScoped<StorefrontService>();
         services.AddScoped<CouponService>();
@@ -175,6 +176,7 @@ public static class DependencyInjection
         services.AddHostedService<OrderExpiryWorker>();
 
         services.AddScoped<IFileStorageService, LocalFileStorageService>();
+        services.AddSingleton<IPrintDocumentStore, PrintDocumentStore>();
 
         return services;
     }

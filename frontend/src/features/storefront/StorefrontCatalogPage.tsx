@@ -4,6 +4,7 @@ import { useEffect, useState, type FormEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, useNavigate, useOutletContext, useParams, useSearchParams } from 'react-router';
 import { ProductCardV2 } from '@/features/storefront/ProductCardV2';
+import { buildProductMiniAppLink } from '@/app/tma-entry';
 import { apiClient } from '@/shared/api/client';
 import { buildCategoryTree, flattenCategoryTree } from '@/shared/lib/category-tree';
 import { formatNumber, toLatinDigits, toNumber } from '@/shared/lib/format';
@@ -18,6 +19,7 @@ import { SkeletonGroup } from '@/shared/ui/skeleton';
 import { ErrorState } from '@/shared/ui/state-views';
 import { Switch } from '@/shared/ui/switch';
 import type { components } from '@/types/api';
+import type { StorefrontWebContext } from './StorefrontLayout';
 import { useStorefrontCart } from './cart-context';
 
 type StorefrontShop = components['schemas']['StorefrontShopDto'];
@@ -87,7 +89,7 @@ function parsePriceBound(raw: string): number | undefined {
 export function StorefrontCatalogPage() {
   const { t, i18n } = useTranslation();
   const { shopSlug = '' } = useParams();
-  const shop = useOutletContext<StorefrontShop>();
+  const shop = useOutletContext<StorefrontShop & StorefrontWebContext>();
   const { addItem, setQuantity, getQuantity } = useStorefrontCart();
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
@@ -535,6 +537,13 @@ export function StorefrontCatalogPage() {
                   : toNumber(product.compareAtPrice);
               const quantity = getQuantity(product.id);
               const imageUrl = product.primaryImageUrl ?? shop.defaultProductImageUrl ?? null;
+              // ADR-0015 §4: in web mode the card's action leaves the browser,
+              // so it never depends on the local cart that cannot check out.
+              const orderHref = shop.webMode
+                ? (buildProductMiniAppLink(shopSlug, product.shortId) ??
+                  shop.orderInTelegramHref ??
+                  null)
+                : undefined;
 
               return (
                 <ProductCardV2
@@ -553,6 +562,7 @@ export function StorefrontCatalogPage() {
                   quantityInCart={quantity}
                   showStockCount={shop.showStockCount}
                   lowStockThreshold={toNumber(shop.lowStockThreshold, 0)}
+                  orderHref={orderHref}
                   onAdd={() => {
                     addItem({
                       productId: product.id,

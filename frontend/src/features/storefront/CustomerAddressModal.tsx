@@ -1,18 +1,23 @@
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { ChevronDown } from '@/shared/ui/icons';
-import { useId, useState, type ReactNode } from 'react';
+import { useId, useMemo, useState, type ReactNode } from 'react';
 import { Controller, useForm } from 'react-hook-form';
 import { useTranslation } from 'react-i18next';
 import { z } from 'zod';
 import { apiClient, problemMessage } from '@/shared/api/client';
+import { useIranLocations } from '@/shared/data/iran-locations';
 import { cn } from '@/shared/lib/cn';
 import { toLatinDigits } from '@/shared/lib/format';
 import { triggerHaptic } from '@/shared/lib/telegram';
+// v0.3.5-a copy (province/city picker strings) rides the lazy `i18n-v035a` bundle so the
+// entry chunk does not grow (ADR-0015 §5). This sheet is only reachable from the lazy cart route.
+import '@/shared/lib/i18n-v035a';
 import { BottomSheet } from '@/shared/ui/bottom-sheet';
 import { Button } from '@/shared/ui/button';
 import { Input } from '@/shared/ui/input';
 import { Label } from '@/shared/ui/label';
+import { SearchableCombobox, type SearchableComboboxOption } from '@/shared/ui/searchable-combobox';
 import { Switch } from '@/shared/ui/switch';
 import { Textarea } from '@/shared/ui/textarea';
 import type { components } from '@/types/api';
@@ -101,6 +106,9 @@ export function CustomerAddressModal({
     register,
     control,
     handleSubmit,
+    getValues,
+    setValue,
+    watch,
     formState: { errors },
   } = useForm<AddressFormValues>({
     resolver: zodResolver(addressFormSchema),
@@ -116,6 +124,65 @@ export function CustomerAddressModal({
       isDefault: editing ? editing.isDefault : true,
     },
   });
+
+  // F1-4 — the province/city table is a lazily imported ~10 KB chunk (never in the entry).
+  const { status: locationsStatus, locations } = useIranLocations();
+  const provinceValue = watch('province');
+  const cityValue = watch('city');
+
+  const provinceOptions = useMemo<SearchableComboboxOption[]>(() => {
+    if (!locations) {
+      return [];
+    }
+    const rows = [...locations.provinces]
+      .sort((a, b) => a.name.localeCompare(b.name, 'fa'))
+      .map((province) => ({ value: province.name, label: province.name }));
+    // An address saved before the dataset existed (or typed elsewhere) must stay visible and
+    // selected while editing: it is shown as a synthetic option and only replaced on an
+    // explicit choice. The submitted body keeps plain strings either way.
+    if (provinceValue && !locations.findProvince(provinceValue)) {
+      rows.unshift({ value: provinceValue, label: provinceValue });
+    }
+    return rows;
+  }, [locations, provinceValue]);
+
+  const cityOptions = useMemo<SearchableComboboxOption[]>(() => {
+    if (!locations || !provinceValue) {
+      return [];
+    }
+    const province = locations.findProvince(provinceValue);
+    // A province outside the dataset cannot filter the city list, so every county stays
+    // reachable rather than trapping the user on a city they can no longer confirm.
+    const counties = province ? locations.countiesOf(province.id) : locations.counties;
+    const rows = counties.map((county) => ({ value: county.name, label: county.name }));
+    if (cityValue && !rows.some((row) => row.value === cityValue)) {
+      rows.unshift({ value: cityValue, label: cityValue });
+    }
+    return rows;
+  }, [cityValue, locations, provinceValue]);
+
+  /**
+   * F1-4 — a city is only valid inside the selected province, so a province change (or a
+   * clear) drops a city that no longer belongs to it. A province the dataset does not know
+   * (legacy value) leaves the stored city untouched; clearing the province always clears it.
+   */
+  const syncCityToProvince = (nextProvince: string | null) => {
+    const currentCity = getValues('city');
+    if (!currentCity) {
+      return;
+    }
+    if (!nextProvince) {
+      setValue('city', '', { shouldDirty: true });
+      return;
+    }
+    const province = locations?.findProvince(nextProvince);
+    if (!province) {
+      return;
+    }
+    if (!locations?.findCounty(currentCity, province.id)) {
+      setValue('city', '', { shouldDirty: true });
+    }
+  };
 
   const mutation = useMutation({
     mutationFn: async (values: AddressFormValues) => {
@@ -216,35 +283,54 @@ export function CustomerAddressModal({
           />
         </Field>
 
-        <div className="grid grid-cols-2 gap-3">
-          <Field
-            htmlFor="addr-province"
-            label={t('storefront.addresses.provinceLabel')}
-            error={errors.province ? required : undefined}
-          >
-            <Input
+        <Controller
+          control={control}
+          name="province"
+          render={({ field }) => (
+            <SearchableCombobox
               id="addr-province"
-              placeholder={t('storefront.addresses.provincePlaceholder')}
-              aria-invalid={Boolean(errors.province)}
-              aria-describedby={errors.province ? 'addr-province-error' : undefined}
-              {...register('province')}
+              label={t('storefront.addresses.provinceLabel')}
+              placeholder={t('filters.provincePicker.placeholder')}
+              searchPlaceholder={t('filters.provincePicker.searchPlaceholder')}
+              showAllLabel={t('filters.provincePicker.showAll')}
+              clearLabel={t('filters.provincePicker.clear')}
+              noResultsLabel={t('filters.provincePicker.noResults')}
+              options={provinceOptions}
+              value={field.value || null}
+              loading={locationsStatus === 'loading'}
+              invalid={Boolean(errors.province)}
+              error={errors.province ? required : undefined}
+              onChange={(next) => {
+                field.onChange(next ?? '');
+                syncCityToProvince(next);
+              }}
             />
-          </Field>
+          )}
+        />
 
-          <Field
-            htmlFor="addr-city"
-            label={t('storefront.addresses.cityLabel')}
-            error={errors.city ? required : undefined}
-          >
-            <Input
+        <Controller
+          control={control}
+          name="city"
+          render={({ field }) => (
+            <SearchableCombobox
               id="addr-city"
-              placeholder={t('storefront.addresses.cityPlaceholder')}
-              aria-invalid={Boolean(errors.city)}
-              aria-describedby={errors.city ? 'addr-city-error' : undefined}
-              {...register('city')}
+              label={t('storefront.addresses.cityLabel')}
+              placeholder={t('filters.cityPicker.placeholder')}
+              searchPlaceholder={t('filters.cityPicker.searchPlaceholder')}
+              showAllLabel={t('filters.cityPicker.showAll')}
+              clearLabel={t('filters.cityPicker.clear')}
+              noResultsLabel={t('filters.cityPicker.noResults')}
+              options={cityOptions}
+              value={field.value || null}
+              loading={locationsStatus === 'loading'}
+              invalid={Boolean(errors.city)}
+              error={errors.city ? required : undefined}
+              hint={provinceValue ? undefined : t('filters.cityPicker.selectProvinceFirst')}
+              disabled={!provinceValue}
+              onChange={(next) => field.onChange(next ?? '')}
             />
-          </Field>
-        </div>
+          )}
+        />
 
         <Field
           htmlFor="addr-line"

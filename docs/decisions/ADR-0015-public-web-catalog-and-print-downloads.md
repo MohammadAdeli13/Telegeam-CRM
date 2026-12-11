@@ -20,7 +20,7 @@
 | The SPA storefront routes are static-host routes, not API routes | `infrastructure/docker/web-nginx.conf:42` `try_files $uri $uri/ /index.html`; only `location /share/` proxies to the API (`infrastructure/docker/nginx.conf:68`) |
 | JWT lives in `sessionStorage` | `frontend/src/shared/api/session.ts:42,68` — so any script that executes on the app origin can read it |
 | `/share/s/{slug}` is a server-rendered OG page | `backend/src/TelegramCrm.Api/Endpoints/SharePageEndpoints.cs:17-53`, crawler branch `IsTelegramCrawler` |
-| Live ceilings | `frontend/scripts/check-bundle-budget.mjs:41-45` → `ENTRY_MAX 130000`, `TOTAL_JS_MAX 372000`, `CSS_MAX 10496` |
+| Live ceilings | `frontend/scripts/check-bundle-budget.mjs:41-49` → `ENTRY_MAX 130000`, `TOTAL_JS_MAX 378000` (raised 2026-12-11 by **ADR-0016**; it was 372000 when this ADR was written), `CSS_MAX 10496` |
 
 Two root causes drive this ADR:
 
@@ -203,7 +203,7 @@ It is safe for the entry chunk because `frontend/src/shared/ui/` has **no barrel
 
 ## 6. Consequences
 
-**Positive.** Downloads work in every Telegram client without an auth header; the capability is unguessable, tenant-noted, size-capped and expires in 5 minutes with no cleanup job. Public catalog mode is opt-in, per-shop, read-only, and its blast radius is four GET endpoints plus three static routes. No bundle ceiling changes are needed.
+**Positive.** Downloads work in every Telegram client without an auth header; the capability is unguessable, tenant-noted, size-capped and expires in 5 minutes with no cleanup job. Public catalog mode is opt-in, per-shop, read-only, and its blast radius is four GET endpoints plus three static routes. **The design needs no ceiling change; the wave's *measured* tree did:** total JS landed 3,734 B over the 372,000 B cap and `ADR-0016` raised **only** that ceiling to 378,000 B. Entry stayed at 130,000 B — its 268 B overshoot was copy and was fixed by moving eight error leaves into the lazy `i18n-v035a` bundle.
 
 **Negative / accepted debt.**
 1. **Preview and downloaded file remain the same HTML bytes** (single renderer, same `buildPrintDocument` output) — but the *transport* is now: render → POST → GET. If the POST fails the merchant still has preview + `window.print()`, so the surface degrades rather than breaks.

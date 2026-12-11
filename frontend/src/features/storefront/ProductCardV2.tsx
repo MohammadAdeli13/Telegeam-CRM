@@ -1,4 +1,4 @@
-import { Minus, Package, Plus, Trash2 } from '@/shared/ui/icons';
+import { Minus, Package, Plus, Send, Trash2 } from '@/shared/ui/icons';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router';
 import { cn } from '@/shared/lib/cn';
@@ -6,6 +6,8 @@ import { formatMoney, formatNumber, toNumber } from '@/shared/lib/format';
 import { triggerHaptic } from '@/shared/lib/telegram';
 import { Badge } from '@/shared/ui/badge';
 import { Button } from '@/shared/ui/button';
+// The `storefront.webMode.*` copy lives in the v0.3.5-a bundle, not the shell.
+import '@/shared/lib/i18n-v035a';
 
 /**
  * Storefront product card — DESIGN_SPEC §6.8 (Saleor minimalism), the visual
@@ -74,6 +76,14 @@ export interface ProductCardV2Props {
   onIncrement: () => void;
   onDecrement: () => void;
   disabled?: boolean;
+  /**
+   * ADR-0015 §4 (web mode): when defined, the action slot stops being a cart
+   * control and becomes the shop's Telegram deep link built by
+   * `app/tma-entry.ts`. `undefined` = inside Telegram → today's quick-add;
+   * `null` = web mode whose `/public/config` has not answered yet → the same
+   * label rendered inert, so the visitor still learns where the buy action lives.
+   */
+  orderHref?: string | null;
 }
 
 export function ProductCardV2({
@@ -87,6 +97,7 @@ export function ProductCardV2({
   onIncrement,
   onDecrement,
   disabled = false,
+  orderHref,
 }: ProductCardV2Props) {
   const { t } = useTranslation();
 
@@ -214,7 +225,32 @@ export function ProductCardV2({
             qty >= 2 ends in `−`; a sold-out card keeps the same height so a row of
             cards stays aligned. */}
         <div className="relative z-20 flex h-11 min-w-11 items-center">
-          {outOfStock ? (
+          {orderHref !== undefined ? (
+            // ADR-0015 §4 — web mode: the buy action leaves the browser.
+            orderHref ? (
+              <Button asChild className="w-full shrink-0">
+                <a
+                  href={orderHref}
+                  rel="noopener noreferrer"
+                  aria-label={`${t('storefront.webMode.orderInTelegram')} ${product.name}`}
+                >
+                  <Send className="size-4 shrink-0" aria-hidden="true" />
+                  <span>{t('storefront.webMode.orderInTelegram')}</span>
+                </a>
+              </Button>
+            ) : (
+              <Button
+                type="button"
+                variant="secondary"
+                className="w-full shrink-0"
+                disabled
+                aria-label={`${t('storefront.webMode.orderInTelegram')} ${product.name}`}
+              >
+                <Send className="size-4 shrink-0" aria-hidden="true" />
+                <span>{t('storefront.webMode.orderInTelegram')}</span>
+              </Button>
+            )
+          ) : outOfStock ? (
             <Button
               type="button"
               variant="secondary"

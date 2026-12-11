@@ -13,10 +13,19 @@ namespace TelegramCrm.Api.Infrastructure;
 /// <remarks>
 /// Deny-by-default (rather than a list of protected paths) means an endpoint added later is
 /// protected automatically — forgetting to register it is the realistic failure mode.
+/// <para>
+/// ADR-0015 §3.3 adds exactly one non-exempt escape hatch: the four public storefront GETs of a shop
+/// that opted into the web catalog. It is not an entry in the allow-list — it is a per-request question
+/// answered by <see cref="PublicCatalogGate"/>, so a shop that flips the flag off is closed again after at
+/// most one cache lifetime. Writes and everything under <c>/api/v1/merchant/**</c> are untouched.
+/// </para>
 /// </remarks>
 public sealed class TmaOnlyEnforcementMiddleware
 {
     private const string _requiredAuthMethod = "tma";
+
+    /// <summary>Longest slug worth asking the gate about; anything longer cannot be a real shop.</summary>
+    private const int _maxSlugLength = 120;
 
     /// <summary>
     /// Paths that must stay reachable without a Telegram token. <c>/api/v1/health</c> is included
@@ -45,14 +54,21 @@ public sealed class TmaOnlyEnforcementMiddleware
         _enforce = options.Value.EnforceTelegramMiniAppOnly;
     }
 
-    public Task InvokeAsync(HttpContext context)
+    public async Task InvokeAsync(HttpContext context)
     {
         if (!_enforce || IsExempt(context.Request.Path) || IsTelegramMiniAppPrincipal(context.User))
         {
-            return _next(context);
+            await _next(context).ConfigureAwait(false);
+            return;
         }
 
-        return WriteTelegramAuthRequiredAsync(context);
+        if (await IsAllowedPublicCatalogReadAsync(context).ConfigureAwait(false))
+        {
+            await _next(context).ConfigureAwait(false);
+            return;
+        }
+
+        await WriteTelegramAuthRequiredAsync(context).ConfigureAwait(false);
     }
 
     private static bool IsExempt(PathString path)
@@ -72,6 +88,72 @@ public sealed class TmaOnlyEnforcementMiddleware
     private static bool IsTelegramMiniAppPrincipal(ClaimsPrincipal user) =>
         user.Identity?.IsAuthenticated == true &&
         user.HasClaim(JwtTokenService.AuthMethodClaim, _requiredAuthMethod);
+
+    /// <summary>
+    /// Grants a plain-browser GET only when it is one of the four public storefront reads <em>and</em> the
+    /// gate says that slug is an active, opted-in shop. Every other verb, path or failure stays denied.
+    /// </summary>
+    private static async Task<bool> IsAllowedPublicCatalogReadAsync(HttpContext context)
+    {
+        var slug = MatchPublicStorefrontGet(context.Request);
+        if (slug is null)
+        {
+            return false;
+        }
+
+        var gate = context.RequestServices.GetRequiredService<PublicCatalogGate>();
+
+        try
+        {
+            return await gate.IsPublicAsync(slug, context.RequestAborted).ConfigureAwait(false);
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException)
+        {
+            // Fail closed: a gate that cannot answer denies, it never guesses.
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// Matches exactly <c>GET /api/v1/storefront/{slug}[, /categories, /products, /products/{id}]</c> and
+    /// returns the slug. No regex: the segment walk is allocation-light and cannot backtrack.
+    /// </summary>
+    private static string? MatchPublicStorefrontGet(HttpRequest request)
+    {
+        if (!HttpMethods.IsGet(request.Method))
+        {
+            return null;
+        }
+
+        var segments = request.Path.Value?.Split('/', StringSplitOptions.RemoveEmptyEntries);
+        if (segments is null || segments.Length is < 4 or > 6)
+        {
+            return null;
+        }
+
+        if (!segments[0].Equals("api", StringComparison.OrdinalIgnoreCase) ||
+            !segments[1].Equals("v1", StringComparison.OrdinalIgnoreCase) ||
+            !segments[2].Equals("storefront", StringComparison.OrdinalIgnoreCase))
+        {
+            return null;
+        }
+
+        var slug = segments[3];
+        if (slug.Length is 0 or > _maxSlugLength)
+        {
+            return null;
+        }
+
+        return segments.Length switch
+        {
+            4 => slug,
+            5 => segments[4].ToLowerInvariant() is "categories" or "products" ? slug : null,
+            6 => segments[4].Equals("products", StringComparison.OrdinalIgnoreCase) && segments[5].Length > 0
+                ? slug
+                : null,
+            _ => null,
+        };
+    }
 
     private static async Task WriteTelegramAuthRequiredAsync(HttpContext context)
     {

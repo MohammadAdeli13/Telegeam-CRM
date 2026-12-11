@@ -1,13 +1,18 @@
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import fs from 'node:fs';
+import path from 'node:path';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { AppProviders } from '@/app/providers';
 import { ShippingMethodModal } from '@/features/merchant/ShippingMethodModal';
 import { PROBLEM_CODE_KEYS, problemMessage } from '@/shared/api/client';
 import en from '@/locales/en.json';
 import fa from '@/locales/fa.json';
-// No lazy copy is imported on purpose: every code in `PROBLEM_CODE_KEYS` must resolve from the
-// base bundle, which is exactly the failure mode this file exists to catch.
+// The wave's split copy is imported exactly where a surface would import it: this file
+// renders the *merged* tree. Which bundle each code must live in is asserted below (base
+// for every pre-existing code, the lazy v0.3.5-a bundle for the eight print-document
+// codes, whose only renderer — the lazy `OrderPrintDialog` — imports it for side effect).
+import '@/shared/lib/i18n-v035a';
 import i18n, { setAppLanguage } from '@/shared/lib/i18n';
 
 /**
@@ -43,6 +48,34 @@ const browserTelegramEnv = {
 };
 
 const t = (key: string) => i18n.t(key);
+
+/**
+ * The wave's only lazy-loaded error copy. These eight codes are rendered by one lazy
+ * surface (`OrderPrintDialog`), which is why `locales/v035a.*.json` owns them and the
+ * base bundles do not — the entry ceiling is a hard 130,000 B.
+ */
+const LAZY_PRINT_CODES: readonly string[] = [
+  'print_document_orders_required',
+  'print_document_too_many_orders',
+  'print_document_doc_type_invalid',
+  'print_document_paper_size_invalid',
+  'print_document_lang_invalid',
+  'print_document_too_large',
+  'print_document_nothing_to_render',
+  'print_download_not_found',
+];
+
+/**
+ * Which bundle owns a code is a property of the shipped files, so it is read from disk.
+ * `addResourceBundle(..., deep=true)` deep-extends the *live* base resource object in
+ * place, which is the very object this file imports — by the time the test body runs the
+ * import already contains the lazy leaves, so it cannot prove ownership any more.
+ */
+function shippedErrorCodes(file: 'en.json' | 'fa.json' | 'v035a.en.json' | 'v035a.fa.json'): string[] {
+  const raw = fs.readFileSync(path.resolve(__dirname, '..', 'locales', file), 'utf8');
+  const errors = (JSON.parse(raw) as { errors?: Record<string, string> }).errors ?? {};
+  return Object.keys(errors).sort();
+}
 
 /** Every allow-listed code, with the exact locale copy the UI must show. */
 const ALLOWED: Array<[string, string, string]> = [
@@ -257,6 +290,47 @@ const ALLOWED: Array<[string, string, string]> = [
     'The QR code could not be created for this link.',
     'ساخت کد QR برای این لینک ممکن نشد.',
   ],
+  // v0.3.5-a F1-6 — print document/download ladder (copy already in both base bundles).
+  [
+    'print_document_orders_required',
+    'Select at least one order to build a print file.',
+    'برای ساخت فایل چاپی، حداقل یک سفارش انتخاب کنید.',
+  ],
+  [
+    'print_document_too_many_orders',
+    'You can print up to 50 orders at a time. Fewer orders are selected.',
+    'در هر بار حداکثر ۵۰ سفارش را می‌توانید چاپ کنید؛ تعداد انتخاب‌شده بیشتر است.',
+  ],
+  [
+    'print_document_doc_type_invalid',
+    'Choose invoice, shipping label, or both.',
+    'نوع سند انتخابی معتبر نیست؛ فاکتور، برچسب پستی یا هر دو را انتخاب کنید.',
+  ],
+  [
+    'print_document_paper_size_invalid',
+    'Choose A4 or thermal paper.',
+    'قالب کاغذ انتخابی معتبر نیست؛ A4 یا حرارتی را انتخاب کنید.',
+  ],
+  [
+    'print_document_lang_invalid',
+    'The selected document language is not supported.',
+    'زبان انتخاب‌شده برای سند پشتیبانی نمی‌شود.',
+  ],
+  [
+    'print_document_too_large',
+    'The print file is too large. Select fewer orders.',
+    'حجم سند چاپی بیش از حد مجاز است؛ سفارش‌های کمتری انتخاب کنید.',
+  ],
+  [
+    'print_document_nothing_to_render',
+    'The selected document has nothing to print.',
+    'برای نوع سند انتخابی، محتوایی برای چاپ وجود ندارد.',
+  ],
+  [
+    'print_download_not_found',
+    'That print file was not found or has expired. Build it again.',
+    'این فایل چاپی پیدا نشد یا منقضی شده است؛ آن را دوباره بسازید.',
+  ],
 ];
 
 describe('problemMessage — allow-listed codes only', () => {
@@ -278,10 +352,18 @@ describe('problemMessage — allow-listed codes only', () => {
       expect(key).toBe(`errors.${code}`);
     }
     const expectedErrors = Object.keys(domainCodes).sort();
-    // Every domain error code resolves from the base bundle alone: no error copy is allowed to
-    // depend on a lazy chunk, or a surface that never loads that chunk prints a raw key path.
-    expect(Object.keys(en.errors).sort()).toEqual(expectedErrors);
-    expect(Object.keys(fa.errors).sort()).toEqual(expectedErrors);
+    // Every code except the eight print-document ones resolves from the base bundle alone:
+    // no pre-existing error copy is allowed to depend on a lazy chunk, or a surface that
+    // never loads that chunk prints a raw key path.
+    const baseOnly = expectedErrors.filter((code) => !LAZY_PRINT_CODES.includes(code));
+    expect(shippedErrorCodes('en.json')).toEqual(baseOnly);
+    expect(shippedErrorCodes('fa.json')).toEqual(baseOnly);
+    // The eight print-document codes are the wave's one deliberate exception: their only
+    // renderer is the lazy `OrderPrintDialog`, so they ship in `locales/v035a.*.json`
+    // (the entry-ceiling fix) and resolve the moment that dialog loads.
+    expect(LAZY_PRINT_CODES.slice().sort()).toEqual(expectedErrors.filter((code) => !baseOnly.includes(code)));
+    expect(shippedErrorCodes('v035a.en.json')).toEqual(LAZY_PRINT_CODES.slice().sort());
+    expect(shippedErrorCodes('v035a.fa.json')).toEqual(LAZY_PRINT_CODES.slice().sort());
   });
 
   it.each(ALLOWED)('%s renders its localized copy in both locales', async (code, enCopy, faCopy) => {

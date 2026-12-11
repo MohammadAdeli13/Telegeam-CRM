@@ -720,6 +720,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/merchant/orders/print-document": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Render an invoice / shipping-label document and return a short-lived download URL. */
+        post: operations["Merchant_Orders_PrintDocument"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/merchant/orders/{id}": {
         parameters: {
             query?: never;
@@ -1143,6 +1160,23 @@ export interface paths {
         };
         /** Bot identity and public origin the Mini App needs before a tenant is resolved. */
         get: operations["Public_Config"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/public/print-downloads/{token}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Download a server-rendered invoice / shipping label by its short-lived token. */
+        get: operations["Public_PrintDownload"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1806,6 +1840,8 @@ export interface components {
             updatedAt: string;
             miniAppUrl: null | string;
             telegramChannel?: null | string;
+            /** @default false */
+            allowPublicWebCatalog: boolean;
         };
         /** @description Full order detail including snapshotted items, shipping, payment, and timeline. */
         OrderDetailDto: {
@@ -2061,6 +2097,29 @@ export interface components {
              */
             productId?: null | string;
         };
+        /** @description Request body of `POST /api/v1/merchant/orders/print-document` (ADR-0015 §2.1, appendix A.1). */
+        PrintDocumentRequest: {
+            /** @description 1..50 order ids; duplicates are printed once, in first-seen order. */
+            orderIds?: null | string[];
+            /** @description One of string PrintDocumentOptions.DocTypeInvoice, string PrintDocumentOptions.DocTypeLabel, string PrintDocumentOptions.DocTypeBoth. */
+            docType?: null | string;
+            /** @description One of string PrintDocumentOptions.PaperA4, string PrintDocumentOptions.PaperThermal. */
+            paperSize?: null | string;
+            /** @description One of string PrintDocumentOptions.LangFa, string PrintDocumentOptions.LangEn. */
+            lang?: null | string;
+        };
+        /** @description Response body of `POST /api/v1/merchant/orders/print-document` (`201 Created`). */
+        PrintDocumentResult: {
+            /** @description Absolute capability URL, built server-side; unguessable and short-lived. */
+            downloadUrl: string;
+            /** @description Server-generated file name, ASCII only, 1..120 chars. */
+            fileName: string;
+            /**
+             * Format: date-time
+             * @description Absolute expiry of DownloadUrl (five minutes after creation).
+             */
+            expiresAt: string;
+        };
         /** @description Everything the invoice / shipping-label document needs for one order (v0.3.0-c §2.4). */
         PrintOrderDto: {
             /** Format: uuid */
@@ -2214,6 +2273,11 @@ export interface components {
              * @description Informational expiry of the prepared id, when Telegram returned one.
              */
             expiresAt?: null | string;
+            /**
+             * @description Absolute public web-catalog URL of the shop, or `null` when the shop has not opted into
+             *     public web mode (ADR-0015 §3.5) — the dialog then renders exactly today's single-link layout.
+             */
+            webCatalogUrl?: null | string;
         };
         /** @description One shop setting. string ShopSettingDto.Value is an arbitrary JSON document. */
         ShopSettingDto: {
@@ -2407,6 +2471,7 @@ export interface components {
             shopAddress: null | string;
             shippingNote: null | string;
             customFields: components["schemas"]["StorefrontCustomFieldDto"][];
+            allowPublicWebCatalog: boolean;
         };
         /**
          * @description One support Telegram account of the shop (W6-8): a validated, normalised bare handle plus the merchant's
@@ -2557,6 +2622,7 @@ export interface components {
             bankName?: null | string;
             /** Format: int32 */
             lowStockThreshold?: null | number | string;
+            allowPublicWebCatalog?: null | boolean;
             telegramChannel?: null | string;
         };
         /** @description Request body of `PATCH /merchant/orders/{id}/status`. */
@@ -4827,6 +4893,48 @@ export interface operations {
             };
         };
     };
+    Merchant_Orders_PrintDocument: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PrintDocumentRequest"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PrintDocumentResult"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
     Merchant_Orders_Get: {
         parameters: {
             query?: never;
@@ -6064,6 +6172,35 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PublicConfigDto"];
+                };
+            };
+        };
+    };
+    Public_PrintDownload: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                token: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
                 };
             };
         };

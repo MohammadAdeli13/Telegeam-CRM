@@ -112,6 +112,13 @@ public sealed class MerchantShopService : MerchantServiceBase
             changed = true;
         }
 
+        // Opt-in public web catalog (ADR-0015 §3.2): a pure toggle, no side effects on existing links.
+        if (request.AllowPublicWebCatalog.HasValue)
+        {
+            tenant.AllowPublicWebCatalog = request.AllowPublicWebCatalog.Value;
+            changed = true;
+        }
+
         if (request.CardNumber is not null)
         {
             var cleaned = request.CardNumber.Trim();
@@ -291,5 +298,6 @@ public sealed class MerchantShopService : MerchantServiceBase
             t.CreatedAt,
             t.UpdatedAt,
             _miniAppLinks.BuildShopLink(t.Slug),
-            t.TelegramChannel);
+            t.TelegramChannel,
+            t.AllowPublicWebCatalog);
 }

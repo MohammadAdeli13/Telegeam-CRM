@@ -56,6 +56,44 @@ public sealed class V021TmaOnlyTests : IClassFixture<TmaEnforcedApiFactory>
         Assert.Equal(HttpStatusCode.Unauthorized, merchantShop.StatusCode);
     }
 
+    /// <summary>
+    /// v0.3.5-a §B5: the storefront-GET branch is per-shop and per-verb. Flipping the flag opens the shop
+    /// read; it must not open writes, the merchant surface, or any other shop.
+    /// </summary>
+    [PostgresFact]
+    public async Task OptedInShop_OpensOnlyItsOwnStorefrontReads()
+    {
+        var optedIn = await MerchantTestClient.CreateAsync(_factory, telegramUserId: 9_300_001);
+        var optedOut = await MerchantTestClient.CreateAsync(_factory, telegramUserId: 9_300_002);
+
+        var enabled = await optedIn.Client.PatchAsJsonAsync(
+            new Uri("/api/v1/merchant/shop", UriKind.Relative),
+            new { allowPublicWebCatalog = true },
+            new JsonSerializerOptions(JsonSerializerDefaults.Web));
+        Assert.Equal(HttpStatusCode.OK, enabled.StatusCode);
+
+        using var anonymous = _factory.CreateClient();
+
+        var read = await anonymous.GetAsync(
+            new Uri($"/api/v1/storefront/{optedIn.Slug}/products", UriKind.Relative));
+        Assert.Equal(HttpStatusCode.OK, read.StatusCode);
+
+        var stillClosed = await anonymous.GetAsync(
+            new Uri($"/api/v1/storefront/{optedOut.Slug}/products", UriKind.Relative));
+        Assert.Equal(HttpStatusCode.Unauthorized, stillClosed.StatusCode);
+        Assert.Equal("telegram_auth_required", (await ReadProblemAsync(stillClosed)).Code);
+
+        var write = await anonymous.PostAsJsonAsync(
+            new Uri($"/api/v1/storefront/{optedIn.Slug}/orders", UriKind.Relative),
+            new { });
+        Assert.Equal(HttpStatusCode.Unauthorized, write.StatusCode);
+        Assert.Equal("telegram_auth_required", (await ReadProblemAsync(write)).Code);
+
+        var merchantRead = await anonymous.GetAsync(new Uri("/api/v1/merchant/orders", UriKind.Relative));
+        Assert.Equal(HttpStatusCode.Unauthorized, merchantRead.StatusCode);
+        Assert.Equal("telegram_auth_required", (await ReadProblemAsync(merchantRead)).Code);
+    }
+
     [PostgresFact]
     public async Task TelegramIssuedToken_IsAccepted()
     {

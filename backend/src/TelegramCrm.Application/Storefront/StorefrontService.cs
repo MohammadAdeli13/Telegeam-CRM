@@ -118,7 +118,8 @@ public sealed class StorefrontService
             about.WorkingHours,
             about.ShopAddress,
             about.ShippingNote,
-            about.CustomFields);
+            about.CustomFields,
+            tenant.AllowPublicWebCatalog);
     }
 
     public async Task<IReadOnlyList<StorefrontShippingMethodDto>> ListShippingMethodsAsync(

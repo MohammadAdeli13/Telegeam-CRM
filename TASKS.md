@@ -789,7 +789,7 @@ wave.
 - Design: `docs/decisions/ADR-0015-public-web-catalog-and-print-downloads.md`, `docs/requests/v0.3.5-a-plan.md`
 - Intake (verbatim): `docs/requests/v0.3.5-a-public-catalog-and-c-fixes.md`
 - Branch: `feat/v0.3.5-a-public-catalog-and-c-fixes` off `06eb2a7`. No merge, no tag, no deploy. `AGENTS.md` untouched.
-- Ceilings are **unchanged** this wave (entry 130,000 / total 372,000 / CSS 10,496). Measured headroom: 356 / 8,186 / 704 B.
+- Ceilings: entry **130,000 B** and CSS **10,496 B** unchanged; **total JS raised 372,000 → 378,000 B** by `docs/decisions/ADR-0016-total-js-budget-v035a.md` (the wave's tree measured 375,734 B; final tree 375,867 B → 2,133 B headroom). Branch-point headroom was 356 / 8,186 / 704 B; final headroom is **161 / 2,133 / 648 B**. The 268 B entry overshoot was copy and was fixed, not budgeted.
 
 | ID | Owner | Target files | Verifiable acceptance criterion |
 |---|---|---|---|

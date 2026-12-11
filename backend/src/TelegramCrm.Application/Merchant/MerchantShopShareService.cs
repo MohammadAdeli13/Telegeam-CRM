@@ -60,7 +60,7 @@ public sealed partial class MerchantShopShareService : MerchantServiceBase
         var shop = await Db.Tenants
             .AsNoTracking()
             .Where(t => t.Id == tenantId && t.IsActive)
-            .Select(t => new { t.Id, t.Slug, t.Name, t.DefaultLanguage, t.LogoStoragePath })
+            .Select(t => new { t.Id, t.Slug, t.Name, t.DefaultLanguage, t.LogoStoragePath, t.AllowPublicWebCatalog })
             .FirstOrDefaultAsync(cancellationToken)
             .ConfigureAwait(false)
             ?? throw new NotFoundException("shop_not_found", "Shop was not found.");
@@ -68,12 +68,16 @@ public sealed partial class MerchantShopShareService : MerchantServiceBase
         var origin = publicBaseUrl.TrimEnd('/');
         var shareUrl = $"{origin}/share/s/{shop.Slug}";
 
+        // ADR-0015 §3.5: only an opted-in shop gets a second link; otherwise the dialog keeps today's
+        // single-link layout and the field is null.
+        var webCatalogUrl = shop.AllowPublicWebCatalog ? $"{origin}/s/{shop.Slug}" : null;
+
         var deepLink = _miniAppLinks.BuildShopLink(shop.Slug);
         if (deepLink is null)
         {
             // Without a Mini App link the card would lead nowhere; the share URL still previews correctly.
             LogPreparedUnavailable("miniapp_link_unconfigured");
-            return new ShopPreparedShareDto(null, shareUrl);
+            return new ShopPreparedShareDto(null, shareUrl, WebCatalogUrl: webCatalogUrl);
         }
 
         var bio = await Db.ShopSettings
@@ -104,7 +108,7 @@ public sealed partial class MerchantShopShareService : MerchantServiceBase
         if (telegramUserId is not { } userId)
         {
             LogPreparedUnavailable("no_telegram_identity");
-            return new ShopPreparedShareDto(null, shareUrl);
+            return new ShopPreparedShareDto(null, shareUrl, WebCatalogUrl: webCatalogUrl);
         }
 
         try
@@ -121,13 +125,13 @@ public sealed partial class MerchantShopShareService : MerchantServiceBase
                     cancellationToken)
                 .ConfigureAwait(false);
 
-            return new ShopPreparedShareDto(prepared.PreparedMessageId, shareUrl, prepared.ExpiresAt);
+            return new ShopPreparedShareDto(prepared.PreparedMessageId, shareUrl, prepared.ExpiresAt, webCatalogUrl);
         }
         catch (DomainException ex) when (ex.Code == PreparedShareService.ShareUnavailableCode)
         {
             // Best-effort by contract: the merchant still gets a working share URL.
             LogPreparedUnavailable("bot_api_unavailable");
-            return new ShopPreparedShareDto(null, shareUrl);
+            return new ShopPreparedShareDto(null, shareUrl, WebCatalogUrl: webCatalogUrl);
         }
     }
 

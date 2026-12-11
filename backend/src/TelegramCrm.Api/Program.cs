@@ -24,6 +24,11 @@ builder.Services.AddApiAuthentication(builder.Configuration, builder.Environment
 
 builder.Services.AddProblemDetails();
 
+// Capability-URL documents and the public-catalog slug gate both live in this cache. The limit is
+// expressed in bytes, so every entry must call SetSize or the write throws (ADR-0015 §2.2, plan R5).
+builder.Services.AddMemoryCache(options => options.SizeLimit = 64L * 1024 * 1024);
+builder.Services.AddScoped<PublicCatalogGate>();
+
 builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddCrmOpenApi();
 
