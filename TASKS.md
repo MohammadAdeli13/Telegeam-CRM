@@ -746,3 +746,38 @@ wave.
 | Phase | Owner | Gate result | total JS / entry / CSS gzip | Date (UTC) | Note |
 |---|---|---|---|---|---|
 | B3-1 icons | `frontend` | typecheck, lint, tokens, 95 files / 1,441 tests, build + budget: PASS; zero lucide refs | 325,894 / 125,367 / 9,052 (ceiling 329,000 / 128,000 / 9,728) | 2026-12-08 | 65 glyphs, no mapping deviations; manual chunk entry re-pointed at the local barrel; two Lucide-class test assertions replaced with path-based checks |
+
+---
+
+# v0.3.0-c — order completion, bulk print and advanced coupons — appended 2026-12-10
+
+- **Design input:** `docs/requests/v030c-orders-bulk-print-and-coupons.md` (§6 Gate 1 corrections are
+  binding), `docs/decisions/ADR-0014-v030c-bundle-budget.md`.
+- **Branch:** `feat/v0.3.0-c-orders-bulk-print-and-coupons`, cut from `main` @ `7e6cf58` (PR #49
+  merge). No merge, no deploy, no commit to `main`.
+- **Shape:** one backend pair and one frontend pair of non-overlapping lanes, gated once by `default`
+  + `qasec`.
+
+## v0.3.0-c lane index
+
+| # | Phase | Owner | Primary output | Gate |
+|---|---|---|---|---|
+| C-B1 | Backend lane — orders (filters, bulk status, print data) | `backend` | Finish and harden the seeded surface: move both date bounds from `CreatedAt` to `PlacedAt` (§6 C-1), delete the duplicate `invalid_date_range` throw so the boundary 400 is the only status (§6 C-2), rename `createdAtUtc` → `placedAtUtc` (§6 C-6), then the tests — filter matrix, mixed bulk outcome, print-data 404 on one unknown id, cross-tenant 404s. Already seeded: `OrderDtos` additions, `ApplyAdvancedFiltersAsync`, `GetMerchantOrderFilterOptionsAsync`, `OrderBulkStatusService`, `OrderPrintDataService`, the three routes and both validators. | `verify-local.sh backend` green on real PostgreSQL 16; every new filter, a mixed bulk outcome (applied / rejected / not_found) and cross-tenant 404s covered; `contracts/openapi.json` regeneration idempotent |
+| C-B2 | Backend lane — coupons + print media | `backend` | `Coupon.ApplicableTagId` / `AllowOnDiscountedProducts` with FK `ON DELETE SET NULL`; `CouponConfiguration` index; hand-written migration + snapshot; `CouponService`/validators/DTOs; tag gate in `CouponPreviewService` (§6 C-7); discounted-cart gate on `(DiscountBasePrice ?? CompareAtPrice)` (§6 C-8/C-9); §2.7 media follow-up — wire the four non-share consumers to `IPublicMediaUrlBuilder` and add `ArgumentException` to its probe catch filter (the print-logo path is already wired, §6 C-5); tests | migration up/down applied twice on PG16; `23505` → `coupon_code_taken` still proven; `ON DELETE SET NULL` proven; both new coupon rejections covered; `ValidatedCartLineDto` unchanged |
+| C-F1 | Frontend lane — orders + print | `frontend` | `orders-api` query params and `useOrders` filter state; `OrderFilterSheet`; `OrderBulkBar` + `OrderBulkStatusDialog`; `OrderPrintDialog` + `src/features/orders/print/*` (document builder, invoice/label layout, preview, blob download, `print.css`); lazy wiring in `src/app/router.tsx`; targeted tests | typecheck/lint/test green on the surface; every new surface lazy; per-surface Δ inside the ADR-0014 caps (3,600 / 2,600 / 4,200 B) |
+| C-F2 | Frontend lane — coupons | `frontend` | `coupons-api` params; `CouponFormSheet` tag select, "allow on discounted products" switch, eligibility badges; `MerchantCouponsTab` column; storefront cart copy for the two new codes | same chained gate; badges and both error copies rendered through `t()`; Δ inside the 1,300 B coupon cap |
+| C-G | Authoritative gate + audit + E2E | `default` + `qasec` | single chained frontend gate; backend gate on PostgreSQL 16; 4-mode audit of the five surfaces; full-stack E2E on `:8090`; the ADR-0014 stop-line measurement; diff review | every command observed green with numbers pasted; 0 BLOCKING / 0 MEDIUM; mid-wave check run at the 9,060 B threshold; no ceiling raised inside the wave |
+
+- **Ownership boundaries:** `architect` writes `docs/` only. Request §6 C-2 is a **deletion**, not a new
+  arm: C-B1 removes the duplicate `invalid_date_range` throw and C-B2 throws `NotFoundException` for
+  `coupon_tag_not_found`, so `Api/Infrastructure/ExceptionHandlingMiddleware.cs` — owned by no lane — is
+  not edited at all. The three ceiling instruments
+  (`frontend/scripts/check-bundle-budget.mjs`, `frontend/src/test/bundle-budget.test.ts`,
+  `docs/ui-reference/DESIGN_SPEC.md` §7) belong to the orchestrator and must land in one reviewed
+  change **before** C-F1 starts.
+
+- **Copy ownership (amendment to C-G):** the waves copy lives in `frontend/src/locales/v030c.*.json` and is
+  merged by `shared/lib/i18n-v030c.ts`; the entry cap could not absorb 80 leaves in the eager bundle
+  (131,240 B measured). Any module that resolves one of those keys must import the merge module for its
+  side effect, or it will render raw key paths. The orchestrator owns the two locale files and their
+  parity tests; lanes must not add keys there.

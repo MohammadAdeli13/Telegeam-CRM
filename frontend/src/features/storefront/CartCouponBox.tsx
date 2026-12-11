@@ -1,3 +1,4 @@
+import '@/shared/lib/i18n-v030c';
 import { useId, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { couponCodeHasWhitespace } from '@/shared/lib/coupon-code';

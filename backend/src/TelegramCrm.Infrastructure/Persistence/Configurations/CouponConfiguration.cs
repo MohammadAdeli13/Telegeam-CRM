@@ -19,6 +19,19 @@ public sealed class CouponConfiguration : IEntityTypeConfiguration<Coupon>
         builder.Property(e => e.UsageLimit);
         builder.Property(e => e.UsedCount).IsRequired().HasDefaultValue(0);
         builder.Property(e => e.IsActive).IsRequired().HasDefaultValue(true);
+        builder.Property(e => e.AllowOnDiscountedProducts).IsRequired().HasDefaultValue(true);
+        builder.Property(e => e.ApplicableTagId);
+
+        // A deleted tag must not delete or invalidate historical coupons: the restriction simply
+        // disappears (ON DELETE SET NULL), matching the column's nullable "every customer" meaning.
+        builder.HasOne<Tag>()
+            .WithMany()
+            .HasForeignKey(e => e.ApplicableTagId)
+            .HasConstraintName("FK_Coupons_Tags_ApplicableTagId")
+            .OnDelete(DeleteBehavior.SetNull);
+
+        builder.HasIndex(e => new { e.TenantId, e.ApplicableTagId })
+            .HasDatabaseName("IX_Coupons_TenantId_ApplicableTagId");
 
         builder.HasIndex(e => new { e.TenantId, e.Code })
             .IsUnique()

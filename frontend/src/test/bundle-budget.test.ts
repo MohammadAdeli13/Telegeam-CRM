@@ -34,7 +34,7 @@ describe('DESIGN_SPEC §7 bundle budget constants', () => {
     expect(constant('ENTRY_MAX')).toBe(130000);
   });
 
-  it('pins the total-JS ceiling to 352,000 B (measured + reserve)', () => {
+  it('pins the total-JS ceiling to 372,000 B (measured + reserve)', () => {
     // Wave 7 raised 285 kB → 300 kB (291,840 → 307,200 B) with the owner's explicit
     // approval, because the lazy-chunk sum was exhausted (768 B) while entry had
     // 15 kB free. v0.3.0-a1 raised 300 kB → 312.5 kB (307,200 → 320,000 B) for the four
@@ -49,6 +49,9 @@ describe('DESIGN_SPEC §7 bundle budget constants', () => {
     // 346,956 B gzip -9 total JS (entry 128,508 B, CSS 9,305 B), so the cap is that
     // measurement plus a 2,044 B reserve (ADR-0012). The b4 reserve was 638 B, so the
     // Full Screen safe-area layer plus the wave-2 audit and quick wins could not fit.
+    // v0.3.0-c (2026-12-10) raised 352,000 → 372,000 B for five surfaces (order filters, bulk
+    // actions, invoice/label print, coupon UI, shared), each with its own byte cap; branch point
+    // measured 350,159 B, allocation 15,100 B, reserve 6,741 B (ADR-0014).
     // v0.3.0-b7 (2026-12-10) raised 349,000 → 352,000 B: the final tree measures
     // 350,159 B gzip -9 total JS (entry 129,297 B, CSS 9,510 B), so the cap is that
     // measurement plus a 1,841 B reserve (ADR-0013). Entry and CSS ceilings do not move.
@@ -56,14 +59,13 @@ describe('DESIGN_SPEC §7 bundle budget constants', () => {
     // ADR-0013 +
     // docs/requests/{wave7-merchant-panel-support,v0.3.0-a1-structured-catalog,
     // v0.3.0-b2-refinements,v0.3.0-b6-fullscreen-and-audit-wave2}.md.
-    expect(constant('TOTAL_JS_MAX')).toBe(352000);
-    // The wave must not silently widen CSS: it still passes on this tree
-    // (CSS 9,085 / 9,728 B) and keeps its v0.3.0-a1 ceiling.
-    expect(constant('CSS_MAX')).toBe(9728);
-    expect(constant('CSS_MAX')).toBe(9728);
+    expect(constant('TOTAL_JS_MAX')).toBe(372000);
+    // The wave widened CSS only inside its ADR-0014 allocation (+768 B for the filter sheet,
+    // bulk bar/dialog and the print stylesheet); entry keeps its 130,000 B ceiling untouched.
+    expect(constant('CSS_MAX')).toBe(10496);
   });
 
-  it('holds CSS at the v0.3.0-a1 ceiling of 9.5 kB', () => {
+  it('holds CSS at the v0.3.0-c ceiling of 10.25 kB', () => {
     // §7: the 9.5 kB ceiling existed only because the legacy v0.2.5 stylesheet still
     // shipped; Chunk 5 (C5-10) dropped it to 8.5 kB (8,704 B). Wave 9 raised it by
     // the minimum amount (8,704 → 8,960 B, +256 B) because the shared filter
@@ -72,9 +74,9 @@ describe('DESIGN_SPEC §7 bundle budget constants', () => {
     // (8,960 → 9,728 B) for the nested-category tree, the spec sheet, the
     // primary-image affordance and the low-stock badge; entry and total JS ceilings
     // moved in the same change (total only).
-    expect(Math.round(9.5 * KIB)).toBe(9728);
-    expect(constant('CSS_MAX')).toBe(9.5 * KIB);
-    expect(constant('CSS_MAX')).toBe(9728);
+    expect(Math.round(10.25 * KIB)).toBe(10496);
+    expect(constant('CSS_MAX')).toBe(10.25 * KIB);
+    expect(constant('CSS_MAX')).toBe(10496);
     // ADR-0007 §5 records the Wave 9 history; both strings must survive in the script
     // comment, so neither raise can be silently rewritten.
     expect(SOURCE).toContain('ADR-0007');
@@ -89,7 +91,7 @@ describe('DESIGN_SPEC §7 bundle budget constants', () => {
     // measured 127,623 B): the coupon module grew the eagerly-loaded route shell.
     // Both constants move in the same reviewed diff, or neither moves.
     expect(constant('ENTRY_MAX')).toBe(130000);
-    expect(constant('TOTAL_JS_MAX')).toBe(352000);
+    expect(constant('TOTAL_JS_MAX')).toBe(372000);
   });
 
   it('is wired to the `bundle:check` package script', () => {

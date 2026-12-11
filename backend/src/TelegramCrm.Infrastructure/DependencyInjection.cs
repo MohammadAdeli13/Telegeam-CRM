@@ -102,6 +102,8 @@ public static class DependencyInjection
 
         // Orders, Storefront & Telegram Bot.
         services.AddScoped<OrderService>();
+        services.AddScoped<OrderBulkStatusService>();
+        services.AddScoped<OrderPrintDataService>();
         services.AddScoped<CustomerAddressService>();
         services.AddScoped<StorefrontService>();
         services.AddScoped<CouponService>();
@@ -124,6 +126,8 @@ public static class DependencyInjection
         services.AddScoped<UpdateOrderStatusRequestValidator>();
         services.AddScoped<PaymentDecisionRequestValidator>();
         services.AddScoped<CancelOrderRequestValidator>();
+        services.AddScoped<BulkOrderStatusRequestValidator>();
+        services.AddScoped<OrderPrintDataRequestValidator>();
         services.AddScoped<ValidateCartRequestValidator>();
         services.AddScoped<PlaceOrderRequestValidator>();
         services.AddScoped<CreateCouponRequestValidator>();

@@ -1,0 +1,589 @@
+import { render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { MemoryRouter } from 'react-router';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { AppProviders } from '@/app/providers';
+import { MerchantOrdersPage } from '@/features/merchant/MerchantOrdersPage';
+import { OrderPrintDialog } from '@/features/merchant/OrderPrintDialog';
+import {
+  buildPrintDocument,
+  escapeHtml,
+  printFileName,
+  type PrintDocumentInput,
+  type PrintLabels,
+  type PrintOrder,
+  type PrintPalette,
+  type PrintShop,
+} from '@/features/merchant/print/print-document';
+import { downloadPrintFile } from '@/features/merchant/print/print-client';
+import { clearSession, setSession, type StoredSession } from '@/shared/api/session';
+import '@/shared/lib/i18n';
+import { setAppLanguage } from '@/shared/lib/i18n';
+
+/**
+ * v0.3.0-c §3.3 — invoice / shipping-label printing.
+ *
+ * Three layers, each asserted where it belongs:
+ *  1. the builder is a pure function of data + labels, so the document content is
+ *     asserted on its own HTML instead of through a rendered dialog;
+ *  2. the client owns the two irreversible browser actions (print frame, Blob
+ *     download) and is the only place a test may stub them;
+ *  3. the page must send exactly the ids the merchant selected to `/print-data`.
+ */
+
+const harness = vi.hoisted(() => ({
+  posts: [] as Array<{ path: string; body: { orderIds?: string[] } }>,
+  printData: null as unknown,
+  printHtml: vi.fn<(html: string) => Promise<boolean>>(),
+}));
+
+vi.mock('@/shared/api/client', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/shared/api/client')>();
+  return {
+    ...actual,
+    apiClient: {
+      GET: vi.fn(async (path: string, options?: { params?: { query?: Record<string, unknown> } }) => {
+        const query = options?.params?.query ?? {};
+        const ok = (data: unknown) => ({ data, response: new Response() });
+        if (path === '/api/v1/merchant/orders') {
+          if (query.pageSize === 1 && typeof query.status === 'string') {
+            return ok({ items: [], total: query.status === 'Pending' ? 2 : 0, page: 1, pageSize: 1 });
+          }
+          return ok({ items: [firstOrderSummary, secondOrderSummary], total: 2, page: 1, pageSize: 20 });
+        }
+        if (path === '/api/v1/merchant/orders/filter-options') {
+          return ok({ provinces: [], cities: [] });
+        }
+        if (path === '/api/v1/merchant/categories') {
+          return ok({ items: [], total: 0, page: 1, pageSize: 100 });
+        }
+        if (path === '/api/v1/merchant/products') {
+          return ok({ items: [], total: 0, page: 1, pageSize: 20 });
+        }
+        return ok(null);
+      }),
+      POST: vi.fn(async (path: string, options?: { body?: { orderIds?: string[] } }) => {
+        harness.posts.push({ path, body: options?.body ?? {} });
+        if (path === '/api/v1/merchant/orders/print-data') {
+          const requested = options?.body?.orderIds ?? [];
+          const data = harness.printData as { shop: PrintShop; orders: PrintOrder[] };
+          return {
+            data: {
+              shop: data.shop,
+              orders: data.orders.filter((order) => requested.includes(order.orderId)),
+            },
+            response: new Response(),
+          };
+        }
+        return { data: null, response: new Response() };
+      }),
+      PATCH: vi.fn(async () => ({ data: null, response: new Response() })),
+      PUT: vi.fn(async () => ({ data: null, response: new Response() })),
+      DELETE: vi.fn(async () => ({ data: null, response: new Response() })),
+    },
+  };
+});
+
+// The print frame is never opened in jsdom; the download helper stays real so the
+// object-URL lifecycle can be asserted. The wrapper delegates on every call, so a
+// test can swap `harness.printHtml` per case.
+vi.mock('@/features/merchant/print/print-client', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/features/merchant/print/print-client')>();
+  return {
+    ...actual,
+    printHtmlDocument: (html: string) => harness.printHtml(html),
+  };
+});
+
+const FIRST_ID = '11111111-1111-1111-1111-111111111111';
+const SECOND_ID = '22222222-2222-2222-2222-222222222222';
+
+const shop: PrintShop = {
+  name: 'Noor Gallery',
+  logoUrl: null,
+  phone: '02188776655',
+  address: 'Vali-Asr 12, Tehran',
+};
+
+const labels: PrintLabels = {
+  invoice: 'INVOICE',
+  label: 'LABEL',
+  sender: 'SENDER',
+  recipient: 'RECIPIENT',
+  buyer: 'BUYER',
+  address: 'ADDRESS',
+  phone: 'PHONE',
+  postalCode: 'POSTAL',
+  orderNumber: 'ORDER NO',
+  orderDate: 'ORDER DATE',
+  items: 'ITEMS',
+  itemCount: 'ITEM COUNT',
+  shippingMethod: 'SHIPPING METHOD',
+  trackingCode: 'TRACKING',
+  subtotal: 'SUBTOTAL',
+  discount: 'DISCOUNT',
+  couponCode: 'COUPON',
+  shipping: 'SHIPPING',
+  total: 'TOTAL',
+  customerNote: 'NOTE',
+  quantity: 'QTY',
+  unitPrice: 'UNIT',
+  lineTotal: 'LINE',
+  product: 'ITEM',
+  empty: 'EMPTY',
+};
+
+const palette: PrintPalette = {
+  paper: '#FFFFFF',
+  ink: '#01161E',
+  muted: '#41626E',
+  border: '#D4E0DC',
+};
+
+const printOrder: PrintOrder = {
+  orderId: FIRST_ID,
+  orderNumber: 1042,
+  placedAtUtc: '2026-11-29T09:30:00Z',
+  status: 'Pending',
+  paymentMethod: 'CardToCard',
+  paymentStatus: 'ReceiptSubmitted',
+  customerName: 'Sara Ahmadi',
+  recipientName: 'Reza Karimi',
+  recipientPhone: '09121234567',
+  shippingProvince: 'Tehran',
+  shippingCity: 'Tehran',
+  shippingAddress: 'Vali-Asr 12',
+  shippingPostalCode: '1234567890',
+  shippingMethodName: 'Post',
+  carrierName: 'Tipax',
+  trackingCode: 'TRK-99-88-77',
+  subtotalAmount: 500_000,
+  discountAmount: 20_000,
+  couponCode: 'WELCOME10',
+  shippingAmount: 50_000,
+  totalAmount: 530_000,
+  currency: 'IRT',
+  customerNote: 'Leave at the door',
+  items: [
+    { productTitle: 'Wool shawl', quantity: 2, unitPrice: 100_000, lineTotal: 200_000 },
+    { productTitle: 'Silk scarf', quantity: 1, unitPrice: 300_000, lineTotal: 300_000 },
+  ],
+};
+
+const secondPrintOrder: PrintOrder = {
+  ...printOrder,
+  orderId: SECOND_ID,
+  orderNumber: 1043,
+  customerName: 'Maryam Sadeghi',
+  recipientName: 'Maryam Sadeghi',
+  items: [{ productTitle: 'Cotton shirt', quantity: 1, unitPrice: 480_000, lineTotal: 480_000 }],
+};
+
+function buildInput(overrides: Partial<PrintDocumentInput> = {}): PrintDocumentInput {
+  return {
+    shop,
+    orders: [printOrder],
+    docType: 'invoice',
+    paper: 'a4',
+    language: 'en',
+    shopCurrency: 'IRT',
+    labels,
+    ...overrides,
+  };
+}
+
+function parseDocument(html: string): Document {
+  return new DOMParser().parseFromString(html, 'text/html');
+}
+
+/** The live preview is an iframe with `srcDoc`; jsdom does not render it, so the
+ *  document is re-parsed from the attribute. */
+function previewHtml(dialog: HTMLElement): string {
+  const frame = within(dialog).getByTitle('Print preview');
+  return frame.getAttribute('srcDoc') ?? '';
+}
+
+function activeTenantFixture() {
+  return {
+    id: '00000000-0000-0000-0000-000000000002',
+    slug: 'noor-gallery',
+    name: 'Noor Gallery',
+    role: 'MerchantOwner',
+    defaultLanguage: 'fa',
+    currency: 'IRT',
+    logoUrl: null,
+    defaultProductImageUrl: null,
+    miniAppUrl: 'https://t.me/test_bot/app?startapp=shop_noor-gallery',
+  };
+}
+
+const activeTenant = activeTenantFixture();
+
+const session = {
+  accessToken: 'header.payload.signature-for-tests',
+  expiresAt: '2099-01-01T00:00:00Z',
+  user: {
+    id: '00000000-0000-0000-0000-000000000001',
+    telegramUserId: 1001,
+    username: 'noor',
+    firstName: 'Noor',
+    lastName: null,
+    languageCode: 'en',
+  },
+  tenants: [activeTenant],
+  activeTenant,
+} as unknown as StoredSession;
+
+const firstOrderSummary = {
+  id: FIRST_ID,
+  orderNumber: 1042,
+  customerId: '00000000-0000-0000-0000-0000000000aa',
+  customerDisplayName: 'Sara Ahmadi',
+  status: 'Pending',
+  subtotalAmount: 850_000,
+  shippingAmount: 50_000,
+  totalAmount: 900_000,
+  currency: 'IRT',
+  paymentMethod: 'CardToCard',
+  paymentStatus: 'ReceiptSubmitted',
+  shippingCity: 'Tehran',
+  carrierName: null,
+  trackingCode: null,
+  note: null,
+  placedAt: '2026-11-29T09:30:00Z',
+  rowVersion: '1',
+};
+
+const secondOrderSummary = {
+  ...firstOrderSummary,
+  id: SECOND_ID,
+  orderNumber: 1043,
+  customerDisplayName: 'Maryam Sadeghi',
+  totalAmount: 480_000,
+};
+
+const browserTelegramEnv = {
+  inTelegram: false,
+  initDataRaw: null,
+  startParam: null,
+  colorScheme: 'dark' as const,
+  userLanguageCode: null,
+};
+
+beforeEach(() => {
+  setAppLanguage('en');
+  harness.posts = [];
+  harness.printHtml = vi.fn<(html: string) => Promise<boolean>>(async () => true);
+  harness.printData = { shop, orders: [printOrder, secondPrintOrder] };
+  clearSession();
+  setSession(session);
+});
+
+describe('print document builder', () => {
+  it('lays out the invoice: shop block, buyer block, item table and totals', () => {
+    const doc = parseDocument(buildPrintDocument(buildInput(), palette));
+
+    const invoice = doc.querySelector('section.doc');
+    expect(invoice).not.toBeNull();
+    expect(invoice?.getAttribute('aria-label')).toBe('INVOICE');
+
+    // Shop block.
+    expect(doc.querySelector('.shop-name')?.textContent).toBe('Noor Gallery');
+    expect(doc.querySelector('.shop-line')?.textContent).toContain('02188776655');
+    expect(doc.body.textContent).toContain('Vali-Asr 12, Tehran');
+
+    // Buyer block.
+    const party = doc.querySelector('section.party');
+    expect(party?.getAttribute('aria-label')).toBe('BUYER');
+    expect(party?.querySelector('.party-name')?.textContent).toBe('Sara Ahmadi');
+    expect(party?.textContent).toContain('09121234567');
+    expect(party?.textContent).toContain('Tehran · Tehran · Vali-Asr 12');
+    expect(party?.textContent).toContain('1234567890');
+
+    // Items.
+    const rows = Array.from(doc.querySelectorAll('.items tbody tr')).map((row) =>
+      row.querySelector('.col-title')?.textContent,
+    );
+    expect(rows).toEqual(['Wool shawl', 'Silk scarf']);
+    expect(doc.querySelector('.items thead')?.textContent).toContain('QTY');
+    expect(doc.querySelector('.items thead')?.textContent).toContain('LINE');
+
+    // Totals, including the coupon that produced the discount.
+    const totals = doc.querySelector('.totals');
+    expect(totals?.textContent).toContain('SUBTOTAL');
+    expect(totals?.textContent).toContain('DISCOUNT');
+    expect(totals?.textContent).toContain('COUPON');
+    expect(totals?.textContent).toContain('WELCOME10');
+    expect(totals?.textContent).toContain('SHIPPING');
+    expect(totals?.textContent).toContain('TOTAL');
+
+    expect(doc.body.textContent).toContain('Leave at the door');
+  });
+
+  it('lays out the shipping label: sender, recipient, postal code and tracking code', () => {
+    const doc = parseDocument(buildPrintDocument(buildInput({ docType: 'label' }), palette));
+
+    const label = doc.querySelector('section.doc-label');
+    expect(label).not.toBeNull();
+    expect(label?.getAttribute('aria-label')).toBe('LABEL');
+
+    expect(label?.textContent).toContain('SENDER');
+    expect(label?.textContent).toContain('Noor Gallery');
+    expect(label?.textContent).toContain('RECIPIENT');
+    expect(label?.textContent).toContain('Reza Karimi');
+    expect(label?.textContent).toContain('09121234567');
+    expect(label?.textContent).toContain('1234567890');
+    expect(label?.textContent).toContain('SHIPPING METHOD');
+    expect(label?.textContent).toContain('Post');
+    expect(label?.textContent).toContain('TRACKING');
+    expect(label?.textContent).toContain('TRK-99-88-77');
+    expect(label?.textContent).toContain('ITEM COUNT');
+
+    // The label is not an invoice: no item table, no totals.
+    expect(doc.querySelector('.items')).toBeNull();
+    expect(doc.querySelector('.totals')).toBeNull();
+  });
+
+  it('emits both document sets for «Both», one pair per order', () => {
+    const single = parseDocument(buildPrintDocument(buildInput({ docType: 'both' }), palette));
+    // `.doc` is the shared frame class, so both the invoice and the label carry it.
+    expect(single.querySelectorAll('section.doc')).toHaveLength(2);
+    expect(single.querySelectorAll('section.doc-label')).toHaveLength(1);
+
+    const batch = parseDocument(
+      buildPrintDocument(buildInput({ docType: 'both', orders: [printOrder, secondPrintOrder] }), palette),
+    );
+    expect(batch.querySelectorAll('section.doc')).toHaveLength(4);
+    expect(batch.querySelectorAll('section.doc-label')).toHaveLength(2);
+    expect(batch.body.textContent).toContain('#1042');
+    expect(batch.body.textContent).toContain('#1043');
+  });
+
+  it('declares a thermal roll for 80 mm paper and an A4 sheet otherwise', () => {
+    const thermal = buildPrintDocument(buildInput({ docType: 'label', paper: 'thermal' }), palette);
+    expect(thermal).toContain('@page{size:80mm auto;margin:3mm}');
+    expect(thermal).not.toContain('@page{size:A4');
+
+    const a4 = buildPrintDocument(buildInput({ paper: 'a4' }), palette);
+    expect(a4).toContain('@page{size:A4;margin:10mm}');
+    expect(a4).not.toContain('size:80mm auto');
+
+    // The palette is injected as custom properties, never as a class name.
+    expect(a4).toContain('--paper:#FFFFFF');
+    expect(a4).toContain('--ink:#01161E');
+  });
+
+  it('isolates every LTR run — order number, phones, postal and tracking — inside bdi[dir=ltr]', () => {
+    const doc = parseDocument(
+      buildPrintDocument(buildInput({ docType: 'both', orders: [printOrder, secondPrintOrder] }), palette),
+    );
+
+    const ltrValues = Array.from(doc.querySelectorAll('bdi[dir="ltr"]')).map(
+      (node) => node.textContent ?? '',
+    );
+    for (const value of ['#1042', '#1043', '09121234567', '1234567890', 'TRK-99-88-77', 'WELCOME10']) {
+      expect(ltrValues).toContain(value);
+    }
+
+    // Nothing of the sort leaks outside an isolation run.
+    const clone = doc.cloneNode(true) as Document;
+    for (const node of Array.from(clone.querySelectorAll('bdi[dir="ltr"]'))) {
+      node.remove();
+    }
+    const outside = clone.body.textContent ?? '';
+    for (const value of ['#1042', '09121234567', '1234567890', 'TRK-99-88-77', 'WELCOME10']) {
+      expect(outside).not.toContain(value);
+    }
+  });
+
+  it('escapes merchant text instead of letting it become markup', () => {
+    const hostile = {
+      ...printOrder,
+      items: [{ productTitle: '<b>bold</b>', quantity: 1, unitPrice: 1, lineTotal: 1 }],
+      customerNote: '<script>alert(1)</script>',
+    };
+    const html = buildPrintDocument(buildInput({ orders: [hostile] }), palette);
+    const doc = parseDocument(html);
+
+    expect(doc.querySelector('b')).toBeNull();
+    expect(doc.querySelector('script')).toBeNull();
+    expect(doc.body.textContent).toContain('<b>bold</b>');
+    expect(escapeHtml('<b>bold</b>')).toBe('&lt;b&gt;bold&lt;/b&gt;');
+  });
+});
+
+describe('print client', () => {
+  it('downloads through a blob object URL and revokes it afterwards', async () => {
+    const createObjectURL = vi.fn<(blob: Blob) => string>(() => 'blob:noor-print-1');
+    const revokeObjectURL = vi.fn<(url: string) => void>();
+    Object.defineProperty(URL, 'createObjectURL', { value: createObjectURL, configurable: true });
+    Object.defineProperty(URL, 'revokeObjectURL', { value: revokeObjectURL, configurable: true });
+
+    const clickSpy = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+
+    expect(downloadPrintFile('<html>invoice</html>', 'invoice-print-2026-12-10-en.html')).toBe(true);
+
+    expect(createObjectURL).toHaveBeenCalledTimes(1);
+    const blob = createObjectURL.mock.calls[0]?.[0] as Blob | undefined;
+    expect(blob?.type).toBe('text/html;charset=utf-8');
+    const text = blob ? await readBlobText(blob) : '';
+    expect(text).toBe('<html>invoice</html>');
+    expect(clickSpy).toHaveBeenCalledTimes(1);
+    expect(downloadPrintFileName()).toBe('invoice-print-2026-12-10-en.html');
+
+    await waitFor(() => expect(revokeObjectURL).toHaveBeenCalledWith('blob:noor-print-1'), {
+      timeout: 3000,
+    });
+
+    clickSpy.mockRestore();
+  });
+});
+
+function downloadPrintFileName(): string {
+  return printFileName('invoice', 'en', new Date('2026-12-10T00:00:00Z'));
+}
+
+/** jsdom's Blob has no `text()`; FileReader is the portable way to read it here. */
+function readBlobText(blob: Blob): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result));
+    reader.onerror = () => reject(reader.error);
+    reader.readAsText(blob);
+  });
+}
+
+describe('print dialog', () => {
+  it('asks /print-data for exactly the ids it was opened with and renders the live preview', async () => {
+    render(
+      <AppProviders telegram={browserTelegramEnv}>
+        <MemoryRouter>
+          <OrderPrintDialog
+            open
+            tenantKey="noor-gallery"
+            orderIds={[FIRST_ID, SECOND_ID]}
+            shopCurrency="IRT"
+            onClose={() => {}}
+          />
+        </MemoryRouter>
+      </AppProviders>,
+    );
+
+    const dialog = await screen.findByRole('dialog', { name: 'Print preview' });
+    await within(dialog).findByTitle('Print preview');
+
+    await waitFor(() => expect(harness.posts).toHaveLength(1));
+    expect(harness.posts[0]).toEqual({
+      path: '/api/v1/merchant/orders/print-data',
+      body: { orderIds: [FIRST_ID, SECOND_ID] },
+    });
+
+    const preview = parseDocument(previewHtml(dialog));
+    expect(preview.body.textContent).toContain('Noor Gallery');
+    // Default document set is the invoice, one per requested order.
+    expect(preview.querySelectorAll('section.doc')).toHaveLength(2);
+    expect(preview.querySelectorAll('section.doc-label')).toHaveLength(0);
+    expect(preview.querySelector('.doc-head')).not.toBeNull();
+  });
+
+  it('switches the document set and hands the same HTML to the print frame', async () => {
+    const user = userEvent.setup();
+    render(
+      <AppProviders telegram={browserTelegramEnv}>
+        <MemoryRouter>
+          <OrderPrintDialog
+            open
+            tenantKey="noor-gallery"
+            orderIds={[FIRST_ID]}
+            shopCurrency="IRT"
+            onClose={() => {}}
+          />
+        </MemoryRouter>
+      </AppProviders>,
+    );
+
+    const dialog = await screen.findByRole('dialog', { name: 'Print preview' });
+    await within(dialog).findByTitle('Print preview');
+
+    await user.click(within(dialog).getByRole('radio', { name: 'Both' }));
+    await waitFor(() => {
+      const preview = parseDocument(previewHtml(dialog));
+      expect(preview.querySelectorAll('section.doc-label')).toHaveLength(1);
+      expect(preview.querySelector('.doc-head')).not.toBeNull();
+    });
+
+    await user.click(within(dialog).getByRole('radio', { name: 'Shipping label' }));
+    await waitFor(() => {
+      const preview = parseDocument(previewHtml(dialog));
+      expect(preview.querySelector('.doc-head')).toBeNull();
+      expect(preview.querySelector('.doc-label')).not.toBeNull();
+    });
+
+    await user.click(within(dialog).getByRole('radio', { name: 'Sales invoice' }));
+    await waitFor(() =>
+      expect(parseDocument(previewHtml(dialog)).querySelector('.doc-head')).not.toBeNull(),
+    );
+
+    await user.click(within(dialog).getByRole('button', { name: 'Print' }));
+
+    await waitFor(() => expect(harness.printHtml).toHaveBeenCalledTimes(1));
+    const call = harness.printHtml.mock.calls[0];
+    const html = call ? call[0] : '';
+    expect(parseDocument(html).querySelector('.doc-head')).not.toBeNull();
+    expect(html).toContain('Noor Gallery');
+  });
+
+  it('surfaces orders.print.printFailed when the print frame refuses to open', async () => {
+    harness.printHtml = vi.fn<(html: string) => Promise<boolean>>(async () => false);
+    const user = userEvent.setup();
+    render(
+      <AppProviders telegram={browserTelegramEnv}>
+        <MemoryRouter>
+          <OrderPrintDialog
+            open
+            tenantKey="noor-gallery"
+            orderIds={[FIRST_ID]}
+            shopCurrency="IRT"
+            onClose={() => {}}
+          />
+        </MemoryRouter>
+      </AppProviders>,
+    );
+
+    const dialog = await screen.findByRole('dialog', { name: 'Print preview' });
+    await within(dialog).findByTitle('Print preview');
+    await user.click(within(dialog).getByRole('button', { name: 'Print' }));
+
+    expect(
+      await within(dialog).findByText(
+        'The print dialog could not open; use “Download print file”.',
+      ),
+    ).toBeInTheDocument();
+  });
+});
+
+describe('merchant orders page — print wiring', () => {
+  it('prints the bulk selection with exactly the selected ids', async () => {
+    const user = userEvent.setup();
+    render(
+      <AppProviders telegram={browserTelegramEnv}>
+        <MemoryRouter initialEntries={['/merchant/orders']}>
+          <MerchantOrdersPage />
+        </MemoryRouter>
+      </AppProviders>,
+    );
+
+    await screen.findByText('#1042');
+    await screen.findByText('#1043');
+    await user.click(screen.getByRole('button', { name: 'Select multiple' }));
+    await waitFor(() => expect(screen.getAllByRole('checkbox')).toHaveLength(2));
+
+    await user.click(screen.getByRole('checkbox', { name: 'Select order #1043' }));
+    await user.click(screen.getByRole('checkbox', { name: 'Select order #1042' }));
+    await user.click(await screen.findByRole('button', { name: 'Print in bulk' }));
+
+    await screen.findByRole('dialog', { name: 'Print preview' });
+    await waitFor(() => expect(harness.posts).toHaveLength(1));
+    expect(harness.posts[0]?.body).toEqual({ orderIds: [SECOND_ID, FIRST_ID] });
+  });
+});

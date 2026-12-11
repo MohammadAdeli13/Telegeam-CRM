@@ -47,6 +47,12 @@ public sealed class OrderService
         Guid? customerId,
         string? q = null,
         string? paymentStatus = null,
+        string? province = null,
+        string? city = null,
+        Guid? categoryId = null,
+        Guid? productId = null,
+        DateTimeOffset? fromDate = null,
+        DateTimeOffset? toDate = null,
         CancellationToken cancellationToken = default)
     {
         _ = RequireTenantId();
@@ -86,6 +92,19 @@ public sealed class OrderService
             query = ApplyTextSearch(query, q);
         }
 
+        // v0.3.0-c §2.1 advanced filters. All of them compose with the filters above inside the same
+        // tenant-filtered query, so no new code path can widen tenant isolation.
+        query = await ApplyAdvancedFiltersAsync(
+                query,
+                province,
+                city,
+                categoryId,
+                productId,
+                fromDate,
+                toDate,
+                cancellationToken)
+            .ConfigureAwait(false);
+
         var total = await query.CountAsync(cancellationToken).ConfigureAwait(false);
         var items = await query
             .OrderByDescending(o => o.PlacedAt)
@@ -113,6 +132,52 @@ public sealed class OrderService
             .ConfigureAwait(false);
 
         return new PagedResult<OrderSummaryDto>(items, total, normalizedPage, normalizedSize);
+    }
+
+    /// <summary>
+    /// Facet values for the order filter drawer (v0.3.0-c §2.2): the distinct non-empty provinces and
+    /// province/city pairs the shop's own orders actually carry, sorted ordinally.
+    /// </summary>
+    /// <remarks>
+    /// Only <c>Orders</c> is read, through the tenant query filter, so a second tenant's orders can never
+    /// contribute a value. Blank values are dropped after trimming, which also collapses « Tehran » and
+    /// «Tehran» into the single value the merchant can then filter by.
+    /// </remarks>
+    public async Task<OrderFilterOptionsDto> GetMerchantOrderFilterOptionsAsync(
+        CancellationToken cancellationToken = default)
+    {
+        _ = RequireTenantId();
+
+        var rows = await _db.Orders
+            .AsNoTracking()
+            .Where(o => o.ShippingProvince != null || o.ShippingCity != null)
+            // Trimmed and de-duplicated by the database: the drawer asks for this on every open, so a shop
+            // with a hundred thousand orders must not ship a hundred thousand pairs to the app server.
+            .Select(o => new
+            {
+                Province = o.ShippingProvince != null ? o.ShippingProvince.Trim() : null,
+                City = o.ShippingCity != null ? o.ShippingCity.Trim() : null,
+            })
+            .Distinct()
+            .ToListAsync(cancellationToken)
+            .ConfigureAwait(false);
+
+        var provinces = rows
+            .Select(r => r.Province ?? string.Empty)
+            .Where(p => p.Length > 0)
+            .Distinct(StringComparer.Ordinal)
+            .OrderBy(p => p, StringComparer.Ordinal)
+            .ToList();
+
+        var cities = rows
+            .Select(r => new OrderFilterCityDto(r.Province ?? string.Empty, r.City ?? string.Empty))
+            .Where(c => c.Province.Length > 0 && c.City.Length > 0)
+            .Distinct()
+            .OrderBy(c => c.Province, StringComparer.Ordinal)
+            .ThenBy(c => c.City, StringComparer.Ordinal)
+            .ToList();
+
+        return new OrderFilterOptionsDto(provinces, cities);
     }
 
     public async Task<OrderDetailDto> GetMerchantOrderAsync(
@@ -912,6 +977,93 @@ public sealed class OrderService
                 .ToList(),
             order.CouponCode,
             order.CouponDiscountAmount);
+
+    /// <summary>
+    /// Applies the v0.3.0-c §2.1 filter set to the caller's already tenant-scoped order query. Every branch is
+    /// additive and a blank value means "no filter", exactly like the existing <c>q</c>/<c>status</c> parameters.
+    /// </summary>
+    private async Task<IQueryable<Order>> ApplyAdvancedFiltersAsync(
+        IQueryable<Order> query,
+        string? province,
+        string? city,
+        Guid? categoryId,
+        Guid? productId,
+        DateTimeOffset? fromDate,
+        DateTimeOffset? toDate,
+        CancellationToken cancellationToken)
+    {
+        if (!string.IsNullOrWhiteSpace(province))
+        {
+            // Case-insensitive exact match, following the W6-6 search convention: Application has no Npgsql
+            // reference (ILike is a provider extension), so both sides are lowered instead. The column is
+            // trimmed too, so the value the facet list offers («Tehran») still selects a snapshot stored as
+            // «tehran ». No wildcard is added and the input's LIKE metacharacters are escaped, so a merchant
+            // typing «%» cannot turn the filter into a match-all.
+            var pattern = EscapeLikeValue(province.Trim().ToLowerInvariant());
+
+#pragma warning disable CA1304, CA1311
+            // Same rationale as ApplyTextSearch: this ToLower() is not executed on the client — EF translates
+            // it to SQL lower(), which is culture-independent, and the compared value was already lowered
+            // invariantly above.
+            query = query.Where(o =>
+                o.ShippingProvince != null &&
+                EF.Functions.Like(o.ShippingProvince.Trim().ToLower(), pattern, SearchPattern.EscapeChar));
+#pragma warning restore CA1304, CA1311
+        }
+
+        if (!string.IsNullOrWhiteSpace(city))
+        {
+            // Exact equality by contract: it rides the existing (TenantId, ShippingCity) index.
+            var trimmedCity = city.Trim();
+            query = query.Where(o => o.ShippingCity == trimmedCity);
+        }
+
+        if (categoryId.HasValue)
+        {
+            // The closure is tenant-scoped by construction (CollectSubtreeIdsAsync walks only the caller's
+            // category set), so a foreign id resolves to itself and matches no product of this shop — the
+            // response is empty instead of confirming that the category exists somewhere else.
+            var subtreeIds = await CategoryHierarchy
+                .CollectSubtreeIdsAsync(_db.Categories, categoryId.Value, cancellationToken)
+                .ConfigureAwait(false);
+
+            var productIdsInSubtree = _db.Products
+                .Where(p => subtreeIds.Contains(p.CategoryId))
+                .Select(p => p.Id);
+
+            query = query.Where(o => o.Items.Any(i => productIdsInSubtree.Contains(i.ProductId)));
+        }
+
+        if (productId.HasValue)
+        {
+            var id = productId.Value;
+            query = query.Where(o => o.Items.Any(i => i.ProductId == id));
+        }
+
+        // Inclusive on both ends, on PlacedAt: it is the column the list sorts by and publishes, and
+        // (TenantId, Status, PlacedAt) already indexes it, so the range filter stays on that index
+        // (ADR/contract C-1) instead of the unindexed CreatedAt audit column.
+        if (fromDate.HasValue)
+        {
+            var lowerBound = fromDate.Value;
+            query = query.Where(o => o.PlacedAt >= lowerBound);
+        }
+
+        if (toDate.HasValue)
+        {
+            var upperBound = toDate.Value;
+            query = query.Where(o => o.PlacedAt <= upperBound);
+        }
+
+        return query;
+    }
+
+    /// <summary>Escapes the LIKE/ILIKE metacharacters of a literal value; adds no wildcards of its own.</summary>
+    private static string EscapeLikeValue(string value) =>
+        value
+            .Replace("\\", "\\\\", StringComparison.Ordinal)
+            .Replace("%", "\\%", StringComparison.Ordinal)
+            .Replace("_", "\\_", StringComparison.Ordinal);
 
     /// <summary>
     /// W6-6 free-text search over the caller's orders: order number (with or without a leading «#», Persian/

@@ -214,6 +214,12 @@ const PROBLEM_CODE_KEYS = {
   coupon_invalid_value: 'errors.coupon_invalid_value',
   coupon_invalid_window: 'errors.coupon_invalid_window',
   coupon_usage_limit_invalid: 'errors.coupon_usage_limit_invalid',
+  // v0.3.0-c — advanced coupon conditions, bulk order status and order filters.
+  coupon_tag_not_found: 'errors.coupon_tag_not_found',
+  coupon_customer_tag_required: 'errors.coupon_customer_tag_required',
+  coupon_not_allowed_on_discounted: 'errors.coupon_not_allowed_on_discounted',
+  order_not_found: 'errors.order_not_found',
+  invalid_date_range: 'errors.invalid_date_range',
   qr_unavailable: 'errors.qr_unavailable',
 } as const satisfies Record<string, string>;
 

@@ -35,3 +35,48 @@ public sealed class CancelOrderRequestValidator : AbstractValidator<CancelOrderR
         RuleFor(x => x.Reason).MaximumLength(500);
     }
 }
+
+/// <summary>Validates <c>POST /merchant/orders/bulk-status</c> (v0.3.0-c §2.3).</summary>
+/// <remarks>
+/// Only the shape is checked here (1..50 distinct ids, bounded note). The target status is deliberately not
+/// validated as a field: an unknown status is answered as <c>400 invalid_status</c> by the service, matching
+/// what the single-order endpoint already returns for the same mistake.
+/// </remarks>
+public sealed class BulkOrderStatusRequestValidator : AbstractValidator<BulkOrderStatusRequest>
+{
+    public BulkOrderStatusRequestValidator()
+    {
+        RuleFor(x => x.OrderIds)
+            .NotEmpty()
+            .WithMessage("At least one order id is required.");
+
+        RuleFor(x => x)
+            .Must(r => r.OrderIds.Distinct().Count() <= OrderBulkStatusService.MaxOrderIds)
+            .WithName(nameof(BulkOrderStatusRequest.OrderIds))
+            .WithMessage($"At most {OrderBulkStatusService.MaxOrderIds} order ids are allowed per request.")
+            .When(r => r.OrderIds is not null);
+
+        RuleFor(x => x.TargetStatus)
+            .NotEmpty()
+            .WithMessage("A target status is required.");
+
+        RuleFor(x => x.Note).MaximumLength(500);
+    }
+}
+
+/// <summary>Validates <c>POST /merchant/orders/print-data</c> (v0.3.0-c §2.4).</summary>
+public sealed class OrderPrintDataRequestValidator : AbstractValidator<OrderPrintDataRequest>
+{
+    public OrderPrintDataRequestValidator()
+    {
+        RuleFor(x => x.OrderIds)
+            .NotEmpty()
+            .WithMessage("At least one order id is required.");
+
+        RuleFor(x => x)
+            .Must(r => r.OrderIds.Distinct().Count() <= OrderPrintDataService.MaxOrderIds)
+            .WithName(nameof(OrderPrintDataRequest.OrderIds))
+            .WithMessage($"At most {OrderPrintDataService.MaxOrderIds} order ids are allowed per request.")
+            .When(r => r.OrderIds is not null);
+    }
+}

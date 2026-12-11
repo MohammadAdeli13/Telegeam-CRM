@@ -516,6 +516,28 @@ public sealed class StorefrontService
     }
 
     /// <summary>
+    /// True when at least one line of the server-priced cart carries a product the storefront renders as
+    /// discounted (<c>(DiscountBasePrice ?? CompareAtPrice) &gt; Price</c>). Evaluated against the
+    /// <see cref="Product"/> rows directly: the priced cart line intentionally exposes no price flags.
+    /// </summary>
+    public async Task<bool> CartContainsDiscountedProductAsync(
+        IReadOnlyList<CartLineRequest> items,
+        CancellationToken cancellationToken = default)
+    {
+        var productIds = MergeLines(items).Select(line => line.ProductId).Distinct().ToList();
+        if (productIds.Count == 0)
+        {
+            return false;
+        }
+
+        var query = IsInMemory() ? _db.Products : _db.Products.AsNoTracking();
+        return await query
+            .Where(p => productIds.Contains(p.Id) && (p.DiscountBasePrice ?? p.CompareAtPrice) > p.Price)
+            .AnyAsync(cancellationToken)
+            .ConfigureAwait(false);
+    }
+
+    /// <summary>
     /// Places an order atomically with a mandatory <c>Idempotency-Key</c>. Resolves optional
     /// saved address snapshot, shipping method &amp; fee, payment method &amp; expiry, sequential
     /// <c>OrderNumber</c>, and automatic confirmation according to <c>Tenant.RequireOrderApproval</c>.
@@ -668,6 +690,10 @@ public sealed class StorefrontService
                     .FirstOrDefaultAsync(c => c.TenantId == tenantId && c.Code == couponCode, cancellationToken)
                     .ConfigureAwait(false);
                 CouponPricing.EnsureEligible(appliedCoupon, subtotalAmount, now);
+                // Buyer conditions run before the usage claim and before any stock write: a rejected
+                // coupon must not consume its usage limit or decrement stock.
+                await CouponEligibility.EnsureCustomerHasTagAsync(_db, appliedCoupon!, customer.Id, cancellationToken).ConfigureAwait(false);
+                CouponEligibility.EnsureDiscountedProductsAllowed(appliedCoupon!, products.Values.Any(CouponEligibility.IsDiscounted));
                 couponDiscountAmount = CouponPricing.CalculateDiscount(appliedCoupon!, subtotalAmount);
 
                 if (isInMemory)

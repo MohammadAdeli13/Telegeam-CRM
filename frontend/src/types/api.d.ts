@@ -669,6 +669,57 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/merchant/orders/filter-options": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Distinct province/city facet values present in the shop's own orders. */
+        get: operations["Merchant_Orders_FilterOptions"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/merchant/orders/bulk-status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Apply one target status to up to 50 orders, reporting each order's outcome. */
+        post: operations["Merchant_Orders_BulkUpdateStatus"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/merchant/orders/print-data": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Invoice / shipping-label payload for up to 50 orders. */
+        post: operations["Merchant_Orders_PrintData"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/merchant/orders/{id}": {
         parameters: {
             query?: never;
@@ -1238,6 +1289,34 @@ export interface components {
             skippedCount: number | string;
             items: components["schemas"]["BulkDiscountItemDto"][];
         };
+        /** @description One per-order report row of `POST /merchant/orders/bulk-status`. */
+        BulkOrderStatusItemResultDto: {
+            /** Format: uuid */
+            orderId: string;
+            /** Format: int32 */
+            orderNumber: null | number | string;
+            succeeded: boolean;
+            errorCode: null | string;
+        };
+        /** @description Request body of `POST /merchant/orders/bulk-status` (v0.3.0-c §2.3). */
+        BulkOrderStatusRequest: {
+            /** @description 1..50 ids before de-duplication; duplicates are applied once, in first-seen order. */
+            orderIds: string[];
+            /** @description One of the OrderStatus names. */
+            targetStatus: string;
+            /** @description Optional reason recorded on every applied transition. */
+            note?: null | string;
+        };
+        /** @description Response of `POST /merchant/orders/bulk-status` (v0.3.0-c §2.3). */
+        BulkOrderStatusResultDto: {
+            /** Format: int32 */
+            totalRequested: number | string;
+            /** Format: int32 */
+            succeededCount: number | string;
+            /** Format: int32 */
+            failedCount: number | string;
+            results: components["schemas"]["BulkOrderStatusItemResultDto"][];
+        };
         /** @description Optional request body of `POST /storefront/{shopSlug}/orders/{id}/cancel`. */
         CancelOrderRequest: {
             reason: null | string;
@@ -1361,6 +1440,11 @@ export interface components {
             createdAt: string;
             /** Format: date-time */
             updatedAt: string;
+            /** Format: uuid */
+            applicableTagId?: null | string;
+            applicableTagName?: null | string;
+            /** @default true */
+            allowOnDiscountedProducts: boolean;
         };
         /** @description Coupon discount preview with server-computed cart totals. */
         CouponPreviewDto: {
@@ -1415,6 +1499,10 @@ export interface components {
             expiresAt?: null | string;
             /** @default true */
             isActive: boolean;
+            /** Format: uuid */
+            applicableTagId?: null | string;
+            /** @default true */
+            allowOnDiscountedProducts: boolean;
         };
         /** @description Request body of `POST /storefront/{shopSlug}/addresses`. */
         CreateCustomerAddressRequest: {
@@ -1769,6 +1857,16 @@ export interface components {
             /** Format: double */
             couponDiscountAmount: number | string;
         };
+        /** @description One province/city pair offered by the order filter drawer (v0.3.0-c §2.2). */
+        OrderFilterCityDto: {
+            province: string;
+            city: string;
+        };
+        /** @description Response of `GET /merchant/orders/filter-options` (v0.3.0-c §2.2). */
+        OrderFilterOptionsDto: {
+            provinces: string[];
+            cities: components["schemas"]["OrderFilterCityDto"][];
+        };
         /** @description One snapshotted line item of an order. */
         OrderItemDto: {
             /** Format: uuid */
@@ -1782,6 +1880,15 @@ export interface components {
             quantity: number | string;
             /** Format: double */
             lineTotal: number | string;
+        };
+        /** @description Response of `POST /merchant/orders/print-data` (v0.3.0-c §2.4). */
+        OrderPrintDataDto: {
+            shop: components["schemas"]["PrintShopDto"];
+            orders: components["schemas"]["PrintOrderDto"][];
+        };
+        /** @description Request body of `POST /merchant/orders/print-data` (v0.3.0-c §2.4). */
+        OrderPrintDataRequest: {
+            orderIds: string[];
         };
         /** @description One append-only audit row of an order's status timeline. */
         OrderStatusHistoryDto: {
@@ -1953,6 +2060,57 @@ export interface components {
              * @description Required for `kind = product`; the short-id form is deliberately not accepted.
              */
             productId?: null | string;
+        };
+        /** @description Everything the invoice / shipping-label document needs for one order (v0.3.0-c §2.4). */
+        PrintOrderDto: {
+            /** Format: uuid */
+            orderId: string;
+            /** Format: int32 */
+            orderNumber: number | string;
+            /** Format: date-time */
+            placedAtUtc: string;
+            status: string;
+            paymentMethod: string;
+            paymentStatus: string;
+            customerName: null | string;
+            recipientName: null | string;
+            recipientPhone: null | string;
+            shippingProvince: null | string;
+            shippingCity: null | string;
+            shippingAddress: null | string;
+            shippingPostalCode: null | string;
+            shippingMethodName: null | string;
+            carrierName: null | string;
+            trackingCode: null | string;
+            /** Format: double */
+            subtotalAmount: number | string;
+            /** Format: double */
+            discountAmount: number | string;
+            couponCode: null | string;
+            /** Format: double */
+            shippingAmount: number | string;
+            /** Format: double */
+            totalAmount: number | string;
+            currency: string;
+            customerNote: null | string;
+            items: components["schemas"]["PrintOrderItemDto"][];
+        };
+        /** @description One printed line of an order (snapshotted title and price, v0.3.0-c §2.4). */
+        PrintOrderItemDto: {
+            productTitle: string;
+            /** Format: int32 */
+            quantity: number | string;
+            /** Format: double */
+            unitPrice: number | string;
+            /** Format: double */
+            lineTotal: number | string;
+        };
+        /** @description The seller block printed on every invoice and shipping label (v0.3.0-c §2.4). */
+        PrintShopDto: {
+            name: string;
+            logoUrl: null | string;
+            phone: null | string;
+            address: null | string;
         };
         ProblemDetails: {
             type?: null | string;
@@ -2339,7 +2497,10 @@ export interface components {
             clearParentCategory?: null | boolean;
             specificationTemplate?: null | components["schemas"]["CategorySpecificationDefinitionDto"][];
         };
-        /** @description Partially updates a coupon; null fields are left unchanged. */
+        /**
+         * @description Partially updates a coupon; null fields are left unchanged. Guid? UpdateCouponRequest.ApplicableTagId follows the
+         *     same rule, with Guid Guid.Empty as the explicit "clear the tag restriction" value.
+         */
         UpdateCouponRequest: {
             code?: null | string;
             type?: null | string;
@@ -2356,6 +2517,9 @@ export interface components {
             /** Format: date-time */
             expiresAt?: null | string;
             isActive?: null | boolean;
+            /** Format: uuid */
+            applicableTagId?: null | string;
+            allowOnDiscountedProducts?: null | boolean;
         };
         /** @description Request body of `PATCH /storefront/{shopSlug}/addresses/{id}`. */
         UpdateCustomerAddressRequest: {
@@ -4535,6 +4699,12 @@ export interface operations {
                 customerId?: string;
                 q?: string;
                 paymentStatus?: string;
+                province?: string;
+                city?: string;
+                categoryId?: string;
+                productId?: string;
+                fromDate?: string;
+                toDate?: string;
             };
             header?: never;
             path?: never;
@@ -4549,6 +4719,110 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PagedResultOfOrderSummaryDto"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    Merchant_Orders_FilterOptions: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrderFilterOptionsDto"];
+                };
+            };
+        };
+    };
+    Merchant_Orders_BulkUpdateStatus: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BulkOrderStatusRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BulkOrderStatusResultDto"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    Merchant_Orders_PrintData: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OrderPrintDataRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrderPrintDataDto"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["HttpValidationProblemDetails"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
                 };
             };
         };

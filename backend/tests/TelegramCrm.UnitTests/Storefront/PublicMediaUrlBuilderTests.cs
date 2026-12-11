@@ -178,6 +178,20 @@ public sealed class PublicMediaUrlBuilderTests
         Assert.Contains(logger.Events, e => e.Id == 2121);
     }
 
+    [Fact]
+    public async Task BuildAbsoluteAsync_WhenStorageRejectsTheKey_ReturnsNullInsteadOfThrowing()
+    {
+        // PR #49 follow-up: an unusable key must degrade to null on a share path — an exception escaping
+        // the probe would 500 the crawler route and kill the Telegram preview just like a 404 does.
+        var storage = new FakeFileStorageService { ThrowOnRead = true };
+        var logger = new CapturingLogger();
+        var builder = new PublicMediaUrlBuilder(storage, logger);
+
+        Assert.Null(await builder.BuildAbsoluteAsync(_tenantId, _key, _origin));
+
+        Assert.Contains(logger.Events, e => e.Id == 2121);
+    }
+
     [Theory]
     [InlineData("{0}/branding/../../etc/logo.png")]
     [InlineData("{0}/branding/./logo.png")]
@@ -228,6 +242,9 @@ public sealed class PublicMediaUrlBuilderTests
 
         public List<string> Reads { get; } = [];
 
+        /// <summary>When set, <see cref="OpenReadAsync"/> throws the way a storage provider does for an illegal key.</summary>
+        public bool ThrowOnRead { get; set; }
+
         /// <summary>When set, <see cref="GetPublicUrl"/> answers with this absolute URL.</summary>
         public string? AbsolutePublicUrl { get; set; }
 
@@ -249,6 +266,11 @@ public sealed class PublicMediaUrlBuilderTests
             CancellationToken cancellationToken = default)
         {
             Reads.Add(storagePath);
+            if (ThrowOnRead)
+            {
+                throw new ArgumentException("Illegal characters in path.", nameof(storagePath));
+            }
+
             return Task.FromResult<Stream?>(Readable.Contains(storagePath) ? new MemoryStream([1, 2, 3]) : null);
         }
 

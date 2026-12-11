@@ -37,22 +37,39 @@ public sealed class CouponService
         var total = await query.CountAsync(cancellationToken).ConfigureAwait(false);
         var items = await query.OrderByDescending(c => c.CreatedAt).ThenByDescending(c => c.Id)
             .Skip((currentPage - 1) * size).Take(size)
-            .Select(c => new CouponDto(c.Id, c.Code, c.Type == CouponType.Percent ? "percent" : "fixed", c.Value, c.MinOrderAmount, c.MaxDiscountAmount, c.UsageLimit, c.UsedCount, c.StartsAt, c.ExpiresAt, c.IsActive, c.CreatedAt, c.UpdatedAt))
+            .Select(c => new CouponDto(
+                c.Id, c.Code, c.Type == CouponType.Percent ? "percent" : "fixed", c.Value, c.MinOrderAmount,
+                c.MaxDiscountAmount, c.UsageLimit, c.UsedCount, c.StartsAt, c.ExpiresAt, c.IsActive, c.CreatedAt,
+                c.UpdatedAt, c.ApplicableTagId,
+                c.ApplicableTagId == null
+                    ? null
+                    : _db.Tags.Where(t => t.Id == c.ApplicableTagId).Select(t => t.Name).FirstOrDefault(),
+                c.AllowOnDiscountedProducts))
             .ToListAsync(cancellationToken).ConfigureAwait(false);
         return new PagedResult<CouponDto>(items, total, currentPage, size);
     }
 
     public async Task<CouponDto> GetAsync(Guid id, CancellationToken cancellationToken = default)
     {
-        var coupon = await _db.Coupons.AsNoTracking().FirstOrDefaultAsync(c => c.Id == id, cancellationToken).ConfigureAwait(false)
+        var row = await _db.Coupons.AsNoTracking()
+            .Where(c => c.Id == id)
+            .Select(c => new
+            {
+                Coupon = c,
+                TagName = c.ApplicableTagId == null
+                    ? null
+                    : _db.Tags.Where(t => t.Id == c.ApplicableTagId).Select(t => t.Name).FirstOrDefault(),
+            })
+            .FirstOrDefaultAsync(cancellationToken).ConfigureAwait(false)
             ?? throw NotFound(id);
-        return Map(coupon);
+        return Map(row.Coupon, row.TagName);
     }
 
     public async Task<CouponDto> CreateAsync(CreateCouponRequest request, CancellationToken cancellationToken = default)
     {
         var now = _clock.UtcNow;
         CouponRequestRules.EnsureCodeHasNoWhitespace(request.Code);
+        var tagName = await ResolveTagNameOrThrowAsync(request.ApplicableTagId, cancellationToken).ConfigureAwait(false);
         var coupon = new Coupon
         {
             TenantId = RequireTenantId(),
@@ -65,6 +82,8 @@ public sealed class CouponService
             StartsAt = request.StartsAt,
             ExpiresAt = request.ExpiresAt,
             IsActive = request.IsActive,
+            ApplicableTagId = request.ApplicableTagId is { } tagId && tagId != Guid.Empty ? tagId : null,
+            AllowOnDiscountedProducts = request.AllowOnDiscountedProducts,
             UsedCount = 0,
             CreatedAt = now,
             UpdatedAt = now,
@@ -72,7 +91,7 @@ public sealed class CouponService
         _db.Coupons.Add(coupon);
         try { await _db.SaveChangesAsync(cancellationToken).ConfigureAwait(false); }
         catch (DbUpdateException exception) when (IsCodeConflict(exception)) { throw CodeTaken(); }
-        return Map(coupon);
+        return Map(coupon, tagName);
     }
 
     public async Task<CouponDto> UpdateAsync(Guid id, UpdateCouponRequest request, CancellationToken cancellationToken = default)
@@ -124,11 +143,32 @@ public sealed class CouponService
             coupon.IsActive = request.IsActive.Value;
         }
 
+        string? tagName = null;
+        if (request.ApplicableTagId.HasValue)
+        {
+            // null = unchanged; Guid.Empty = clear the restriction; a real id must belong to this tenant.
+            if (request.ApplicableTagId.Value == Guid.Empty)
+            {
+                coupon.ApplicableTagId = null;
+            }
+            else
+            {
+                tagName = await ResolveTagNameOrThrowAsync(request.ApplicableTagId, cancellationToken).ConfigureAwait(false);
+                coupon.ApplicableTagId = request.ApplicableTagId.Value;
+            }
+        }
+
+        if (request.AllowOnDiscountedProducts.HasValue)
+        {
+            coupon.AllowOnDiscountedProducts = request.AllowOnDiscountedProducts.Value;
+        }
+
         coupon.UpdatedAt = _clock.UtcNow;
         CouponRequestRules.EnsureMergedStateIsValid(coupon);
         try { await _db.SaveChangesAsync(cancellationToken).ConfigureAwait(false); }
         catch (DbUpdateException exception) when (IsCodeConflict(exception)) { throw CodeTaken(); }
-        return Map(coupon);
+        tagName ??= await ResolveTagNameOrThrowAsync(coupon.ApplicableTagId, cancellationToken).ConfigureAwait(false);
+        return Map(coupon, tagName);
     }
 
     public async Task DeleteAsync(Guid id, CancellationToken cancellationToken = default)
@@ -145,7 +185,30 @@ public sealed class CouponService
     private Guid RequireTenantId() => _tenantContext.TenantId is { } tenantId && tenantId != Guid.Empty
         ? tenantId : throw new InvalidOperationException("CouponService ran without a resolved tenant.");
 
-    private static CouponDto Map(Coupon c) => new(c.Id, c.Code, c.Type == CouponType.Percent ? "percent" : "fixed", c.Value, c.MinOrderAmount, c.MaxDiscountAmount, c.UsageLimit, c.UsedCount, c.StartsAt, c.ExpiresAt, c.IsActive, c.CreatedAt, c.UpdatedAt);
+    /// <summary>
+    /// Resolves the display name of a tag restriction, failing closed with 404 <c>coupon_tag_not_found</c>
+    /// when the id is not a tag of the current tenant. A foreign tenant's tag is indistinguishable from a
+    /// missing one, so the response is never an existence oracle.
+    /// </summary>
+    private async Task<string?> ResolveTagNameOrThrowAsync(Guid? tagId, CancellationToken cancellationToken)
+    {
+        if (tagId is not { } id || id == Guid.Empty)
+        {
+            return null;
+        }
+
+        var tenantId = RequireTenantId();
+        var name = await _db.Tags
+            .AsNoTracking()
+            .Where(t => t.Id == id && t.TenantId == tenantId)
+            .Select(t => t.Name)
+            .FirstOrDefaultAsync(cancellationToken)
+            .ConfigureAwait(false);
+
+        return name ?? throw new NotFoundException("coupon_tag_not_found", "Customer tag was not found.");
+    }
+
+    private static CouponDto Map(Coupon c, string? applicableTagName = null) => new(c.Id, c.Code, c.Type == CouponType.Percent ? "percent" : "fixed", c.Value, c.MinOrderAmount, c.MaxDiscountAmount, c.UsageLimit, c.UsedCount, c.StartsAt, c.ExpiresAt, c.IsActive, c.CreatedAt, c.UpdatedAt, c.ApplicableTagId, applicableTagName, c.AllowOnDiscountedProducts);
     private static NotFoundException NotFound(Guid id) => new("coupon_not_found", $"Coupon '{id}' was not found.");
     private static DomainException CodeTaken() => new("coupon_code_taken", "A coupon with this code already exists.");
     private static bool IsCodeConflict(DbUpdateException exception) =>

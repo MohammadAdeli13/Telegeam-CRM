@@ -87,7 +87,7 @@ public sealed partial class PublicMediaUrlBuilder : IPublicMediaUrlBuilder
             // existence, not content, is what the caller needs.
             probe = await _storage.OpenReadAsync(tenantId, key, ct).ConfigureAwait(false);
         }
-        catch (Exception ex) when (ex is UnauthorizedAccessException or IOException or NotSupportedException)
+        catch (Exception ex) when (ex is UnauthorizedAccessException or IOException or NotSupportedException or ArgumentException)
         {
             probe = null;
         }

@@ -102,7 +102,12 @@
     "channel_send_failed": "ارسال پست به کانال انجام نشد؛ دوباره تلاش کنید.",
     "invalid_specification_definition": "تعریف مشخصات را بررسی کنید و دوباره تلاش کنید.",
     "spec_option_invalid": "فقط گزینه‌های تعریف‌شده برای این مشخصه را انتخاب کنید.",
-    "coupon_code_whitespace": "کد تخفیف نمی‌تواند فاصله داشته باشد."
+    "coupon_code_whitespace": "کد تخفیف نمی‌تواند فاصله داشته باشد.",
+    "order_not_found": "این سفارش پیدا نشد.",
+    "invalid_date_range": "تاریخ شروع باید پیش از تاریخ پایان باشد.",
+    "coupon_tag_not_found": "برچسب مشتری انتخاب‌شده پیدا نشد.",
+    "coupon_customer_tag_required": "این کد تخفیف فقط برای مشتریان دارای برچسب مشخصی قابل استفاده است.",
+    "coupon_not_allowed_on_discounted": "این کد تخفیف روی سبدی که کالای تخفیف‌دار دارد قابل استفاده نیست."
   },
   "currencies": {
     "IRT": "تومان",

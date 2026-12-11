@@ -6,6 +6,8 @@ import { ShippingMethodModal } from '@/features/merchant/ShippingMethodModal';
 import { PROBLEM_CODE_KEYS, problemMessage } from '@/shared/api/client';
 import en from '@/locales/en.json';
 import fa from '@/locales/fa.json';
+// No lazy copy is imported on purpose: every code in `PROBLEM_CODE_KEYS` must resolve from the
+// base bundle, which is exactly the failure mode this file exists to catch.
 import i18n, { setAppLanguage } from '@/shared/lib/i18n';
 
 /**
@@ -216,6 +218,12 @@ const ALLOWED: Array<[string, string, string]> = [
   ['coupon_invalid_value', 'The discount value is not valid.', 'مقدار کد تخفیف نامعتبر است.'],
   ['coupon_invalid_window', 'The discount code time window is not valid.', 'بازهٔ زمانی کد تخفیف نامعتبر است.'],
   ['coupon_usage_limit_invalid', 'The usage limit for this discount code is not valid.', 'سقف استفادهٔ کد تخفیف نامعتبر است.'],
+  // v0.3.0-c — advanced coupon conditions, bulk status and order filters.
+  ['coupon_tag_not_found', 'The selected customer tag was not found.', 'برچسب مشتری انتخاب‌شده پیدا نشد.'],
+  ['coupon_customer_tag_required', 'This discount code is limited to customers with a specific tag.', 'این کد تخفیف فقط برای مشتریان دارای برچسب مشخصی قابل استفاده است.'],
+  ['coupon_not_allowed_on_discounted', 'This discount code cannot be used on a cart that contains discounted products.', 'این کد تخفیف روی سبدی که کالای تخفیف‌دار دارد قابل استفاده نیست.'],
+  ['order_not_found', 'This order was not found.', 'این سفارش پیدا نشد.'],
+  ['invalid_date_range', 'The start date must be before the end date.', 'تاریخ شروع باید پیش از تاریخ پایان باشد.'],
   [
     'currency_change_failed',
     'The currency change could not be saved. Review the preview and try again.',
@@ -270,6 +278,8 @@ describe('problemMessage — allow-listed codes only', () => {
       expect(key).toBe(`errors.${code}`);
     }
     const expectedErrors = Object.keys(domainCodes).sort();
+    // Every domain error code resolves from the base bundle alone: no error copy is allowed to
+    // depend on a lazy chunk, or a surface that never loads that chunk prints a raw key path.
     expect(Object.keys(en.errors).sort()).toEqual(expectedErrors);
     expect(Object.keys(fa.errors).sort()).toEqual(expectedErrors);
   });
