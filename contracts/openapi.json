@@ -3146,6 +3146,34 @@
               "type": "string",
               "format": "date-time"
             }
+          },
+          {
+            "name": "statuses",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "paymentMethods",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "hasTracking",
+            "in": "query",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "carrier",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -3233,6 +3261,232 @@
           },
           "400": {
             "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "Bearer": [ ]
+          }
+        ]
+      }
+    },
+    "/api/v1/merchant/orders/bulk-status/preview": {
+      "post": {
+        "tags": [
+          "Merchant.Orders"
+        ],
+        "summary": "Report the per-order outcome a bulk status change would produce, without writing.",
+        "operationId": "Merchant_Orders_BulkUpdateStatusPreview",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BulkOrderStatusPreviewRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BulkOrderStatusPreviewDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "Bearer": [ ]
+          }
+        ]
+      }
+    },
+    "/api/v1/merchant/orders/tracking-import/preview": {
+      "post": {
+        "tags": [
+          "Merchant.Orders"
+        ],
+        "summary": "Parse a CSV/XLSX tracking file and report every row's outcome, without writing.",
+        "operationId": "Merchant_Orders_TrackingImportPreview",
+        "parameters": [
+          {
+            "name": "mode",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "file": {
+                    "$ref": "#/components/schemas/IFormFile"
+                  }
+                }
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TrackingImportPreviewDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "Bearer": [ ]
+          }
+        ]
+      }
+    },
+    "/api/v1/merchant/orders/tracking-import": {
+      "post": {
+        "tags": [
+          "Merchant.Orders"
+        ],
+        "summary": "Apply a CSV/XLSX tracking file, per row or all-or-nothing. Requires Idempotency-Key.",
+        "operationId": "Merchant_Orders_TrackingImport",
+        "parameters": [
+          {
+            "name": "mode",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "file": {
+                    "$ref": "#/components/schemas/IFormFile"
+                  }
+                }
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TrackingImportResultDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -3485,6 +3739,103 @@
         ]
       }
     },
+    "/api/v1/merchant/orders/{id}/tracking": {
+      "patch": {
+        "tags": [
+          "Merchant.Orders"
+        ],
+        "summary": "Set an order's carrier and/or tracking code without changing its status.",
+        "operationId": "Merchant_Orders_UpdateTracking",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateOrderTrackingRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrderDetailDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HttpValidationProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Entity",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "Bearer": [ ]
+          }
+        ]
+      }
+    },
     "/api/v1/merchant/orders/{id}/payment-decision": {
       "post": {
         "tags": [
@@ -3596,6 +3947,86 @@
           },
           "404": {
             "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "Bearer": [ ]
+          }
+        ]
+      }
+    },
+    "/api/v1/merchant/features": {
+      "get": {
+        "tags": [
+          "Merchant.Features"
+        ],
+        "summary": "The shop's effective feature flags (every known key present).",
+        "operationId": "Merchant_Features_Get",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FeatureFlagsDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "Bearer": [ ]
+          }
+        ]
+      },
+      "put": {
+        "tags": [
+          "Merchant.Features"
+        ],
+        "summary": "Partially update the shop's feature flags; owner only.",
+        "operationId": "Merchant_Features_Update",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateFeatureFlagsRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FeatureFlagsDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -5684,6 +6115,69 @@
         },
         "description": "One per-order report row of `POST /merchant/orders/bulk-status`."
       },
+      "BulkOrderStatusPreviewDto": {
+        "required": [
+          "mode",
+          "items",
+          "invalidCount",
+          "totalCount"
+        ],
+        "type": "object",
+        "properties": {
+          "mode": {
+            "type": "string"
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/BulkStatusPreviewItemDto"
+            }
+          },
+          "invalidCount": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "totalCount": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          }
+        },
+        "description": "Response of `POST /merchant/orders/bulk-status/preview` (v0.4.0 §2.4)."
+      },
+      "BulkOrderStatusPreviewRequest": {
+        "required": [
+          "orderIds",
+          "targetStatus"
+        ],
+        "type": "object",
+        "properties": {
+          "orderIds": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          "targetStatus": {
+            "type": "string"
+          },
+          "mode": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "description": "Request body of `POST /merchant/orders/bulk-status/preview` (v0.4.0 §2.4)."
+      },
       "BulkOrderStatusRequest": {
         "required": [
           "orderIds",
@@ -5709,9 +6203,31 @@
               "string"
             ],
             "description": "Optional reason recorded on every applied transition."
+          },
+          "mode": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "`atomic` or `partial`. Omitted means the historical behaviour: `partial` unless the\n        `orders.bulkAtomic` flag is on, in which case `atomic` is the default."
+          },
+          "expectedRowVersions": {
+            "type": [
+              "null",
+              "object"
+            ],
+            "additionalProperties": {
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": [
+                "integer",
+                "string"
+              ],
+              "format": "uint32"
+            },
+            "description": "Optional per-order concurrency tokens; a mismatch rejects that item."
           }
         },
-        "description": "Request body of `POST /merchant/orders/bulk-status` (v0.3.0-c §2.3)."
+        "description": "Request body of `POST /merchant/orders/bulk-status` (v0.3.0-c §2.3, v0.4.0 §2.4)."
       },
       "BulkOrderStatusResultDto": {
         "required": [
@@ -5751,9 +6267,112 @@
             "items": {
               "$ref": "#/components/schemas/BulkOrderStatusItemResultDto"
             }
+          },
+          "mode": {
+            "type": "string",
+            "default": "partial"
+          },
+          "applied": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32",
+            "default": 0
+          },
+          "rejected": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32",
+            "default": 0
           }
         },
-        "description": "Response of `POST /merchant/orders/bulk-status` (v0.3.0-c §2.3)."
+        "description": "Response of `POST /merchant/orders/bulk-status` (v0.3.0-c §2.3, v0.4.0 §2.4)."
+      },
+      "BulkStatusPreviewItemDto": {
+        "required": [
+          "orderId",
+          "orderNumber",
+          "currentStatus",
+          "targetStatus",
+          "valid",
+          "errorCode",
+          "stockEffect"
+        ],
+        "type": "object",
+        "properties": {
+          "orderId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "orderNumber": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "currentStatus": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "targetStatus": {
+            "type": "string"
+          },
+          "valid": {
+            "type": "boolean"
+          },
+          "errorCode": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "stockEffect": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/BulkStatusStockEffectDto"
+            }
+          }
+        },
+        "description": "One per-order row of the bulk-status preview: what would happen, without writing anything."
+      },
+      "BulkStatusStockEffectDto": {
+        "required": [
+          "productId",
+          "productName",
+          "delta"
+        ],
+        "type": "object",
+        "properties": {
+          "productId": {
+            "type": "string",
+            "description": "Product id.",
+            "format": "uuid"
+          },
+          "productName": {
+            "type": "string",
+            "description": "Snapshotted product title, for the confirmation sheet."
+          },
+          "delta": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "description": "Signed quantity change applied to `Product.Stock` when the transition runs.",
+            "format": "int32"
+          }
+        },
+        "description": "Stock that a previewed transition would move, per product."
       },
       "CancelOrderRequest": {
         "required": [
@@ -7341,6 +7960,22 @@
           }
         },
         "description": "Response body of `POST /merchant/customers/{id}/refresh-telegram` (W6-3): the handle the shop holds now,\nplus whether a live Bot API `getChat` read succeeded during this call. `telegramUsername` is always\nthe database value; `synced` is false on cooldown, timeout, chat-not-found and an unconfigured token."
+      },
+      "FeatureFlagsDto": {
+        "required": [
+          "flags"
+        ],
+        "type": "object",
+        "properties": {
+          "flags": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "boolean"
+            },
+            "description": "Every known flag key with its effective value for the current shop."
+          }
+        },
+        "description": "Response of `GET /api/v1/merchant/features` (v0.4.0-contract §2.1)."
       },
       "HealthResponse": {
         "required": [
@@ -10276,6 +10911,202 @@
         },
         "description": "Answer of `GET /api/v1/public/tma-redirect?shopSlug=` (ADR-0003 §3.4). Deliberately tiny:\na slug, a display name, the Mini App link, and a boolean. Never any catalogue, price, order, or\ncount data."
       },
+      "TrackingImportCountsDto": {
+        "required": [
+          "total",
+          "matched",
+          "notFound",
+          "invalid",
+          "duplicate"
+        ],
+        "type": "object",
+        "properties": {
+          "total": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "description": "Data rows in the file.",
+            "format": "int32"
+          },
+          "matched": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "description": "Rows that resolved to one of the caller's orders, whatever their validity.",
+            "format": "int32"
+          },
+          "notFound": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "description": "Rows whose order number does not exist for this tenant.",
+            "format": "int32"
+          },
+          "invalid": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "description": "Rows rejected for any other reason (bad row, bad code, wrong status, duplicate …).",
+            "format": "int32"
+          },
+          "duplicate": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "description": "Rows repeating an order number already seen earlier in the same file.",
+            "format": "int32"
+          }
+        },
+        "description": "Aggregate counters of a tracking-import file."
+      },
+      "TrackingImportPreviewDto": {
+        "required": [
+          "rows",
+          "counts",
+          "mode"
+        ],
+        "type": "object",
+        "properties": {
+          "rows": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TrackingImportRowDto"
+            }
+          },
+          "counts": {
+            "$ref": "#/components/schemas/TrackingImportCountsDto"
+          },
+          "mode": {
+            "type": "string"
+          }
+        },
+        "description": "Response of `POST /merchant/orders/tracking-import/preview` (v0.4.0-contract §2.5)."
+      },
+      "TrackingImportResultDto": {
+        "required": [
+          "rows",
+          "counts",
+          "mode",
+          "applied",
+          "rejected"
+        ],
+        "type": "object",
+        "properties": {
+          "rows": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TrackingImportRowDto"
+            }
+          },
+          "counts": {
+            "$ref": "#/components/schemas/TrackingImportCountsDto"
+          },
+          "mode": {
+            "type": "string"
+          },
+          "applied": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "rejected": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          }
+        },
+        "description": "Response of `POST /merchant/orders/tracking-import` (v0.4.0-contract §2.5)."
+      },
+      "TrackingImportRowDto": {
+        "required": [
+          "line",
+          "orderNumber",
+          "trackingCode",
+          "carrier",
+          "orderId",
+          "currentStatus",
+          "match",
+          "errorCode",
+          "errorMessage"
+        ],
+        "type": "object",
+        "properties": {
+          "line": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "orderNumber": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "trackingCode": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "carrier": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "orderId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "currentStatus": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "match": {
+            "type": "boolean"
+          },
+          "errorCode": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "errorMessage": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "description": "One per-file row of the tracking-import report (preview and apply share this shape)."
+      },
       "UpdateCategoryRequest": {
         "required": [
           "name",
@@ -10532,6 +11363,22 @@
         },
         "description": "Request body of `PATCH /merchant/customers/{id}` — every field optional."
       },
+      "UpdateFeatureFlagsRequest": {
+        "type": "object",
+        "properties": {
+          "flags": {
+            "type": [
+              "null",
+              "object"
+            ],
+            "additionalProperties": {
+              "type": "boolean"
+            },
+            "description": "Flag key to desired value."
+          }
+        },
+        "description": "Request body of `PUT /api/v1/merchant/features` (v0.4.0-contract §2.1)."
+      },
       "UpdateMerchantShopRequest": {
         "type": "object",
         "properties": {
@@ -10666,6 +11513,36 @@
           }
         },
         "description": "Request body of `PATCH /merchant/orders/{id}/status`."
+      },
+      "UpdateOrderTrackingRequest": {
+        "type": "object",
+        "properties": {
+          "carrierName": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "New carrier; `null` leaves it untouched."
+          },
+          "trackingCode": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "New tracking code; `null` leaves it untouched."
+          },
+          "rowVersion": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "description": "The `rowVersion` the caller read; a stale value is a 409.",
+            "format": "uint32"
+          }
+        },
+        "description": "Request body of `PATCH /merchant/orders/{id}/tracking` (v0.4.0 §2.6)."
       },
       "UpdateProductImageRequest": {
         "required": [
@@ -11039,6 +11916,9 @@
     },
     {
       "name": "Merchant.Orders"
+    },
+    {
+      "name": "Merchant.Features"
     },
     {
       "name": "Merchant.Coupons"

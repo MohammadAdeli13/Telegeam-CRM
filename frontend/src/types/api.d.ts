@@ -703,6 +703,57 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/merchant/orders/bulk-status/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Report the per-order outcome a bulk status change would produce, without writing. */
+        post: operations["Merchant_Orders_BulkUpdateStatusPreview"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/merchant/orders/tracking-import/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Parse a CSV/XLSX tracking file and report every row's outcome, without writing. */
+        post: operations["Merchant_Orders_TrackingImportPreview"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/merchant/orders/tracking-import": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Apply a CSV/XLSX tracking file, per row or all-or-nothing. Requires Idempotency-Key. */
+        post: operations["Merchant_Orders_TrackingImport"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/merchant/orders/print-data": {
         parameters: {
             query?: never;
@@ -771,6 +822,23 @@ export interface paths {
         patch: operations["Merchant_Orders_UpdateStatus"];
         trace?: never;
     };
+    "/api/v1/merchant/orders/{id}/tracking": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Set an order's carrier and/or tracking code without changing its status. */
+        patch: operations["Merchant_Orders_UpdateTracking"];
+        trace?: never;
+    };
     "/api/v1/merchant/orders/{id}/payment-decision": {
         parameters: {
             query?: never;
@@ -798,6 +866,24 @@ export interface paths {
         /** Get an order's append-only status timeline. */
         get: operations["Merchant_Orders_GetHistory"];
         put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/merchant/features": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The shop's effective feature flags (every known key present). */
+        get: operations["Merchant_Features_Get"];
+        /** Partially update the shop's feature flags; owner only. */
+        put: operations["Merchant_Features_Update"];
         post?: never;
         delete?: never;
         options?: never;
@@ -1332,7 +1418,22 @@ export interface components {
             succeeded: boolean;
             errorCode: null | string;
         };
-        /** @description Request body of `POST /merchant/orders/bulk-status` (v0.3.0-c §2.3). */
+        /** @description Response of `POST /merchant/orders/bulk-status/preview` (v0.4.0 §2.4). */
+        BulkOrderStatusPreviewDto: {
+            mode: string;
+            items: components["schemas"]["BulkStatusPreviewItemDto"][];
+            /** Format: int32 */
+            invalidCount: number | string;
+            /** Format: int32 */
+            totalCount: number | string;
+        };
+        /** @description Request body of `POST /merchant/orders/bulk-status/preview` (v0.4.0 §2.4). */
+        BulkOrderStatusPreviewRequest: {
+            orderIds: string[];
+            targetStatus: string;
+            mode?: null | string;
+        };
+        /** @description Request body of `POST /merchant/orders/bulk-status` (v0.3.0-c §2.3, v0.4.0 §2.4). */
         BulkOrderStatusRequest: {
             /** @description 1..50 ids before de-duplication; duplicates are applied once, in first-seen order. */
             orderIds: string[];
@@ -1340,8 +1441,17 @@ export interface components {
             targetStatus: string;
             /** @description Optional reason recorded on every applied transition. */
             note?: null | string;
+            /**
+             * @description `atomic` or `partial`. Omitted means the historical behaviour: `partial` unless the
+             *             `orders.bulkAtomic` flag is on, in which case `atomic` is the default.
+             */
+            mode?: null | string;
+            /** @description Optional per-order concurrency tokens; a mismatch rejects that item. */
+            expectedRowVersions?: null | {
+                [key: string]: number | string;
+            };
         };
-        /** @description Response of `POST /merchant/orders/bulk-status` (v0.3.0-c §2.3). */
+        /** @description Response of `POST /merchant/orders/bulk-status` (v0.3.0-c §2.3, v0.4.0 §2.4). */
         BulkOrderStatusResultDto: {
             /** Format: int32 */
             totalRequested: number | string;
@@ -1350,6 +1460,45 @@ export interface components {
             /** Format: int32 */
             failedCount: number | string;
             results: components["schemas"]["BulkOrderStatusItemResultDto"][];
+            /** @default partial */
+            mode: string;
+            /**
+             * Format: int32
+             * @default 0
+             */
+            applied: number | string;
+            /**
+             * Format: int32
+             * @default 0
+             */
+            rejected: number | string;
+        };
+        /** @description One per-order row of the bulk-status preview: what would happen, without writing anything. */
+        BulkStatusPreviewItemDto: {
+            /** Format: uuid */
+            orderId: string;
+            /** Format: int32 */
+            orderNumber: null | number | string;
+            currentStatus: null | string;
+            targetStatus: string;
+            valid: boolean;
+            errorCode: null | string;
+            stockEffect: components["schemas"]["BulkStatusStockEffectDto"][];
+        };
+        /** @description Stock that a previewed transition would move, per product. */
+        BulkStatusStockEffectDto: {
+            /**
+             * Format: uuid
+             * @description Product id.
+             */
+            productId: string;
+            /** @description Snapshotted product title, for the confirmation sheet. */
+            productName: string;
+            /**
+             * Format: int32
+             * @description Signed quantity change applied to `Product.Stock` when the transition runs.
+             */
+            delta: number | string;
         };
         /** @description Optional request body of `POST /storefront/{shopSlug}/orders/{id}/cancel`. */
         CancelOrderRequest: {
@@ -1777,6 +1926,13 @@ export interface components {
         CustomerTelegramRefreshDto: {
             telegramUsername: null | string;
             synced: boolean;
+        };
+        /** @description Response of `GET /api/v1/merchant/features` (v0.4.0-contract §2.1). */
+        FeatureFlagsDto: {
+            /** @description Every known flag key with its effective value for the current shop. */
+            flags: {
+                [key: string]: boolean;
+            };
         };
         /** @description Health payload. */
         HealthResponse: {
@@ -2549,6 +2705,65 @@ export interface components {
             miniAppUrl: null | string;
             found: boolean;
         };
+        /** @description Aggregate counters of a tracking-import file. */
+        TrackingImportCountsDto: {
+            /**
+             * Format: int32
+             * @description Data rows in the file.
+             */
+            total: number | string;
+            /**
+             * Format: int32
+             * @description Rows that resolved to one of the caller's orders, whatever their validity.
+             */
+            matched: number | string;
+            /**
+             * Format: int32
+             * @description Rows whose order number does not exist for this tenant.
+             */
+            notFound: number | string;
+            /**
+             * Format: int32
+             * @description Rows rejected for any other reason (bad row, bad code, wrong status, duplicate …).
+             */
+            invalid: number | string;
+            /**
+             * Format: int32
+             * @description Rows repeating an order number already seen earlier in the same file.
+             */
+            duplicate: number | string;
+        };
+        /** @description Response of `POST /merchant/orders/tracking-import/preview` (v0.4.0-contract §2.5). */
+        TrackingImportPreviewDto: {
+            rows: components["schemas"]["TrackingImportRowDto"][];
+            counts: components["schemas"]["TrackingImportCountsDto"];
+            mode: string;
+        };
+        /** @description Response of `POST /merchant/orders/tracking-import` (v0.4.0-contract §2.5). */
+        TrackingImportResultDto: {
+            rows: components["schemas"]["TrackingImportRowDto"][];
+            counts: components["schemas"]["TrackingImportCountsDto"];
+            mode: string;
+            /** Format: int32 */
+            applied: number | string;
+            /** Format: int32 */
+            rejected: number | string;
+        };
+        /** @description One per-file row of the tracking-import report (preview and apply share this shape). */
+        TrackingImportRowDto: {
+            /** Format: int32 */
+            line: number | string;
+            /** Format: int32 */
+            orderNumber: null | number | string;
+            trackingCode: null | string;
+            carrier: null | string;
+            /** Format: uuid */
+            orderId: null | string;
+            currentStatus: null | string;
+            match: boolean;
+            errorCode: null | string;
+            errorMessage: null | string;
+        };
         /** @description Request body of `PATCH /merchant/categories/{id}` — every field optional. */
         UpdateCategoryRequest: {
             name: null | string;
@@ -2606,6 +2821,13 @@ export interface components {
             notes: null | string;
             telegramUsername?: null | string;
         };
+        /** @description Request body of `PUT /api/v1/merchant/features` (v0.4.0-contract §2.1). */
+        UpdateFeatureFlagsRequest: {
+            /** @description Flag key to desired value. */
+            flags?: null | {
+                [key: string]: boolean;
+            };
+        };
         /** @description Request body of `PATCH /merchant/shop` — every field optional. */
         UpdateMerchantShopRequest: {
             name?: null | string;
@@ -2633,6 +2855,18 @@ export interface components {
             rowVersion?: null | number | string;
             carrierName?: null | string;
             trackingCode?: null | string;
+        };
+        /** @description Request body of `PATCH /merchant/orders/{id}/tracking` (v0.4.0 §2.6). */
+        UpdateOrderTrackingRequest: {
+            /** @description New carrier; `null` leaves it untouched. */
+            carrierName?: null | string;
+            /** @description New tracking code; `null` leaves it untouched. */
+            trackingCode?: null | string;
+            /**
+             * Format: uint32
+             * @description The `rowVersion` the caller read; a stale value is a 409.
+             */
+            rowVersion?: null | number | string;
         };
         /** @description Request body of `PATCH /merchant/products/{id}/images/{imageId}`. */
         UpdateProductImageRequest: {
@@ -4771,6 +5005,10 @@ export interface operations {
                 productId?: string;
                 fromDate?: string;
                 toDate?: string;
+                statuses?: string;
+                paymentMethods?: string;
+                hasTracking?: boolean;
+                carrier?: string;
             };
             header?: never;
             path?: never;
@@ -4842,6 +5080,167 @@ export interface operations {
             };
             /** @description Bad Request */
             400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    Merchant_Orders_BulkUpdateStatusPreview: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BulkOrderStatusPreviewRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BulkOrderStatusPreviewDto"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    Merchant_Orders_TrackingImportPreview: {
+        parameters: {
+            query?: {
+                mode?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": {
+                    file?: components["schemas"]["IFormFile"];
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TrackingImportPreviewDto"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    Merchant_Orders_TrackingImport: {
+        parameters: {
+            query?: {
+                mode?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": {
+                    file?: components["schemas"]["IFormFile"];
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TrackingImportResultDto"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Conflict */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -5019,6 +5418,77 @@ export interface operations {
             };
         };
     };
+    Merchant_Orders_UpdateTracking: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateOrderTrackingRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrderDetailDto"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["HttpValidationProblemDetails"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
     Merchant_Orders_ReviewPayment: {
         parameters: {
             query?: never;
@@ -5094,6 +5564,68 @@ export interface operations {
             };
             /** @description Not Found */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    Merchant_Features_Get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FeatureFlagsDto"];
+                };
+            };
+        };
+    };
+    Merchant_Features_Update: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateFeatureFlagsRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FeatureFlagsDto"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
                 headers: {
                     [name: string]: unknown;
                 };
