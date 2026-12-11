@@ -1,0 +1,686 @@
+[
+  {
+    "code": "tax_1611",
+    "title_fa": "لنگه",
+    "symbol": "لنگه",
+    "tax_official_code": "1611"
+  },
+  {
+    "code": "tax_1612",
+    "title_fa": "عدل",
+    "symbol": "عدل",
+    "tax_official_code": "1612"
+  },
+  {
+    "code": "box",
+    "title_fa": "جعبه",
+    "symbol": "جعبه",
+    "tax_official_code": "1613"
+  },
+  {
+    "code": "roll_bolt",
+    "title_fa": "توپ",
+    "symbol": "توپ",
+    "tax_official_code": "1618"
+  },
+  {
+    "code": "set",
+    "title_fa": "ست",
+    "symbol": "ست",
+    "tax_official_code": "1619"
+  },
+  {
+    "code": "dast",
+    "title_fa": "دست",
+    "symbol": "دست",
+    "tax_official_code": "1620"
+  },
+  {
+    "code": "carton",
+    "title_fa": "کارتن",
+    "symbol": "کارتن",
+    "tax_official_code": "1624"
+  },
+  {
+    "code": "pcs",
+    "title_fa": "عدد",
+    "symbol": "عدد",
+    "tax_official_code": "1627"
+  },
+  {
+    "code": "pack",
+    "title_fa": "بسته",
+    "symbol": "بسته",
+    "tax_official_code": "1628"
+  },
+  {
+    "code": "packet",
+    "title_fa": "پاکت",
+    "symbol": "پاکت",
+    "tax_official_code": "1629"
+  },
+  {
+    "code": "device",
+    "title_fa": "دستگاه",
+    "symbol": "دستگاه",
+    "tax_official_code": "1631"
+  },
+  {
+    "code": "board",
+    "title_fa": "تخته",
+    "symbol": "تخته",
+    "tax_official_code": "1640"
+  },
+  {
+    "code": "roll",
+    "title_fa": "رول",
+    "symbol": "رول",
+    "tax_official_code": "1641"
+  },
+  {
+    "code": "taqeh",
+    "title_fa": "طاقه",
+    "symbol": "طاقه",
+    "tax_official_code": "1642"
+  },
+  {
+    "code": "pair",
+    "title_fa": "جفت",
+    "symbol": "جفت",
+    "tax_official_code": "1643"
+  },
+  {
+    "code": "m2",
+    "title_fa": "متر مربع",
+    "symbol": "m²",
+    "tax_official_code": "1645"
+  },
+  {
+    "code": "pallet",
+    "title_fa": "پالت",
+    "symbol": "پالت",
+    "tax_official_code": "1649"
+  },
+  {
+    "code": "dozen",
+    "title_fa": "دوجین",
+    "symbol": "دوجین",
+    "tax_official_code": "1661"
+  },
+  {
+    "code": "ring",
+    "title_fa": "حلقه (رینگ)",
+    "symbol": "حلقه",
+    "tax_official_code": "1668"
+  },
+  {
+    "code": "qeras",
+    "title_fa": "قراص",
+    "symbol": "قراص",
+    "tax_official_code": "1673"
+  },
+  {
+    "code": "bundle",
+    "title_fa": "قراصه (باندل)",
+    "symbol": "باندل",
+    "tax_official_code": "1694"
+  },
+  {
+    "code": "L",
+    "title_fa": "لیتر",
+    "symbol": "لیتر",
+    "tax_official_code": "1637"
+  },
+  {
+    "code": "sachet",
+    "title_fa": "ساشه",
+    "symbol": "ساشه",
+    "tax_official_code": "1650"
+  },
+  {
+    "code": "capsule",
+    "title_fa": "کپسول",
+    "symbol": "کپسول",
+    "tax_official_code": "1683"
+  },
+  {
+    "code": "bandil",
+    "title_fa": "بندیل",
+    "symbol": "بندیل",
+    "tax_official_code": "1656"
+  },
+  {
+    "code": "ring_roll",
+    "title_fa": "حلقه (رول)",
+    "symbol": "حلقه",
+    "tax_official_code": "1630"
+  },
+  {
+    "code": "bar",
+    "title_fa": "قالب",
+    "symbol": "قالب",
+    "tax_official_code": "163"
+  },
+  {
+    "code": "tray",
+    "title_fa": "شانه",
+    "symbol": "شانه",
+    "tax_official_code": "1660"
+  },
+  {
+    "code": "m3",
+    "title_fa": "متر مکعب",
+    "symbol": "m³",
+    "tax_official_code": "1647"
+  },
+  {
+    "code": "thobe",
+    "title_fa": "ثوب",
+    "symbol": "ثوب",
+    "tax_official_code": "1689"
+  },
+  {
+    "code": "half_dozen",
+    "title_fa": "نیم‌دوجین",
+    "symbol": "نیم‌دوجین",
+    "tax_official_code": "1690"
+  },
+  {
+    "code": "spool",
+    "title_fa": "قرقره",
+    "symbol": "قرقره",
+    "tax_official_code": "1635"
+  },
+  {
+    "code": "kg",
+    "title_fa": "کیلوگرم",
+    "symbol": "kg",
+    "tax_official_code": "164"
+  },
+  {
+    "code": "bottle",
+    "title_fa": "بطری",
+    "symbol": "بطری",
+    "tax_official_code": "1638"
+  },
+  {
+    "code": "leaf",
+    "title_fa": "برگ",
+    "symbol": "برگ",
+    "tax_official_code": "161"
+  },
+  {
+    "code": "bucket",
+    "title_fa": "سطل",
+    "symbol": "سطل",
+    "tax_official_code": "1625"
+  },
+  {
+    "code": "sheet_metal",
+    "title_fa": "ورق",
+    "symbol": "ورق",
+    "tax_official_code": "1654"
+  },
+  {
+    "code": "branch",
+    "title_fa": "شاخه",
+    "symbol": "شاخه",
+    "tax_official_code": "1646"
+  },
+  {
+    "code": "can",
+    "title_fa": "قوطی",
+    "symbol": "قوطی",
+    "tax_official_code": "1644"
+  },
+  {
+    "code": "volume_book",
+    "title_fa": "جلد",
+    "symbol": "جلد",
+    "tax_official_code": "1617"
+  },
+  {
+    "code": "tube",
+    "title_fa": "تیوب",
+    "symbol": "تیوب",
+    "tax_official_code": "162"
+  },
+  {
+    "code": "m",
+    "title_fa": "متر",
+    "symbol": "m",
+    "tax_official_code": "165"
+  },
+  {
+    "code": "coil",
+    "title_fa": "کلاف",
+    "symbol": "کلاف",
+    "tax_official_code": "1610"
+  },
+  {
+    "code": "bag",
+    "title_fa": "کیسه",
+    "symbol": "کیسه",
+    "tax_official_code": "1615"
+  },
+  {
+    "code": "toghra",
+    "title_fa": "طغرا",
+    "symbol": "طغرا",
+    "tax_official_code": "1680"
+  },
+  {
+    "code": "barrel",
+    "title_fa": "بشکه",
+    "symbol": "بشکه",
+    "tax_official_code": "1639"
+  },
+  {
+    "code": "gallon",
+    "title_fa": "گالن",
+    "symbol": "گالن",
+    "tax_official_code": "1614"
+  },
+  {
+    "code": "unpacked",
+    "title_fa": "فاقد بسته‌بندی",
+    "symbol": "فاقد بسته‌بندی",
+    "tax_official_code": "1687"
+  },
+  {
+    "code": "master_case",
+    "title_fa": "کارتن مادر",
+    "symbol": "کارتن",
+    "tax_official_code": "1693"
+  },
+  {
+    "code": "page",
+    "title_fa": "صفحه",
+    "symbol": "صفحه",
+    "tax_official_code": "166"
+  },
+  {
+    "code": "tank",
+    "title_fa": "مخزن",
+    "symbol": "مخزن",
+    "tax_official_code": "1666"
+  },
+  {
+    "code": "tanker",
+    "title_fa": "تانکر",
+    "symbol": "تانکر",
+    "tax_official_code": "1626"
+  },
+  {
+    "code": "jerrycan",
+    "title_fa": "دبه",
+    "symbol": "دبه",
+    "tax_official_code": "1648"
+  },
+  {
+    "code": "basket",
+    "title_fa": "سبد",
+    "symbol": "سبد",
+    "tax_official_code": "1684"
+  },
+  {
+    "code": "ton",
+    "title_fa": "تن",
+    "symbol": "تن",
+    "tax_official_code": "169"
+  },
+  {
+    "code": "jar",
+    "title_fa": "بانکه",
+    "symbol": "بانکه",
+    "tax_official_code": "1651"
+  },
+  {
+    "code": "cylinder",
+    "title_fa": "سیلندر",
+    "symbol": "سیلندر",
+    "tax_official_code": "1633"
+  },
+  {
+    "code": "ft2",
+    "title_fa": "فوت مربع",
+    "symbol": "ft²",
+    "tax_official_code": "1679"
+  },
+  {
+    "code": "tin",
+    "title_fa": "حلب",
+    "symbol": "حلب",
+    "tax_official_code": "168"
+  },
+  {
+    "code": "sheet",
+    "title_fa": "شیت",
+    "symbol": "شیت",
+    "tax_official_code": "1665"
+  },
+  {
+    "code": "drum_plastic",
+    "title_fa": "چلیک",
+    "symbol": "چلیک",
+    "tax_official_code": "1659"
+  },
+  {
+    "code": "pane",
+    "title_fa": "جام",
+    "symbol": "جام",
+    "tax_official_code": "1636"
+  },
+  {
+    "code": "g",
+    "title_fa": "گرم",
+    "symbol": "g",
+    "tax_official_code": "1622"
+  },
+  {
+    "code": "stick",
+    "title_fa": "نخ",
+    "symbol": "نخ",
+    "tax_official_code": "1616"
+  },
+  {
+    "code": "burner",
+    "title_fa": "شعله",
+    "symbol": "شعله",
+    "tax_official_code": "1652"
+  },
+  {
+    "code": "carat",
+    "title_fa": "قیراط",
+    "symbol": "قیراط",
+    "tax_official_code": "1678"
+  },
+  {
+    "code": "ml",
+    "title_fa": "میلی‌لیتر",
+    "symbol": "ml",
+    "tax_official_code": "16100"
+  },
+  {
+    "code": "mm",
+    "title_fa": "میلی‌متر",
+    "symbol": "mm",
+    "tax_official_code": "16101"
+  },
+  {
+    "code": "mg",
+    "title_fa": "میلی‌گرم",
+    "symbol": "mg",
+    "tax_official_code": "16102"
+  },
+  {
+    "code": "hour",
+    "title_fa": "ساعت",
+    "symbol": "ساعت",
+    "tax_official_code": "16103"
+  },
+  {
+    "code": "day",
+    "title_fa": "روز",
+    "symbol": "روز",
+    "tax_official_code": "16104"
+  },
+  {
+    "code": "ton_km",
+    "title_fa": "تن‌کیلومتر",
+    "symbol": "تن‌کیلومتر",
+    "tax_official_code": "16105"
+  },
+  {
+    "code": "kwh",
+    "title_fa": "کیلووات‌ساعت",
+    "symbol": "kWh",
+    "tax_official_code": "1669"
+  },
+  {
+    "code": "person",
+    "title_fa": "نفر",
+    "symbol": "نفر",
+    "tax_official_code": "1676"
+  },
+  {
+    "code": "sec",
+    "title_fa": "ثانیه",
+    "symbol": "ثانیه",
+    "tax_official_code": "16110"
+  },
+  {
+    "code": "min",
+    "title_fa": "دقیقه",
+    "symbol": "دقیقه",
+    "tax_official_code": "16111"
+  },
+  {
+    "code": "month",
+    "title_fa": "ماه",
+    "symbol": "ماه",
+    "tax_official_code": "16112"
+  },
+  {
+    "code": "year",
+    "title_fa": "سال",
+    "symbol": "سال",
+    "tax_official_code": "16113"
+  },
+  {
+    "code": "piece",
+    "title_fa": "قطعه",
+    "symbol": "قطعه",
+    "tax_official_code": "16114"
+  },
+  {
+    "code": "cm",
+    "title_fa": "سانتی‌متر",
+    "symbol": "cm",
+    "tax_official_code": "16115"
+  },
+  {
+    "code": "cm2",
+    "title_fa": "سانتی‌متر مربع",
+    "symbol": "cm²",
+    "tax_official_code": "16116"
+  },
+  {
+    "code": "vessel",
+    "title_fa": "فروند",
+    "symbol": "فروند",
+    "tax_official_code": "1632"
+  },
+  {
+    "code": "unit",
+    "title_fa": "واحد",
+    "symbol": "واحد",
+    "tax_official_code": "1653"
+  },
+  {
+    "code": "glass",
+    "title_fa": "لیوان",
+    "symbol": "لیوان",
+    "tax_official_code": "16108"
+  },
+  {
+    "code": "turn",
+    "title_fa": "نوبت",
+    "symbol": "نوبت",
+    "tax_official_code": "16117"
+  },
+  {
+    "code": "mwh",
+    "title_fa": "مگاوات‌ساعت",
+    "symbol": "MWh",
+    "tax_official_code": "16118"
+  },
+  {
+    "code": "gbps",
+    "title_fa": "گیگابایت بر ثانیه",
+    "symbol": "GB/s",
+    "tax_official_code": "16119"
+  },
+  {
+    "code": "vial",
+    "title_fa": "ویال",
+    "symbol": "ویال",
+    "tax_official_code": "1681"
+  },
+  {
+    "code": "disc",
+    "title_fa": "حلقه (دیسک)",
+    "symbol": "دیسک",
+    "tax_official_code": "1667"
+  },
+  {
+    "code": "copy",
+    "title_fa": "نسخه (جلد)",
+    "symbol": "نسخه",
+    "tax_official_code": "16120"
+  },
+  {
+    "code": "man_hour",
+    "title_fa": "نفر-ساعت",
+    "symbol": "نفر-ساعت",
+    "tax_official_code": "16121"
+  },
+  {
+    "code": "km",
+    "title_fa": "کیلومتر",
+    "symbol": "km",
+    "tax_official_code": "16122"
+  },
+  {
+    "code": "A",
+    "title_fa": "آمپر",
+    "symbol": "A",
+    "tax_official_code": "16125"
+  },
+  {
+    "code": "mA",
+    "title_fa": "میلی‌آمپر",
+    "symbol": "mA",
+    "tax_official_code": "16126"
+  },
+  {
+    "code": "mesqal",
+    "title_fa": "مثقال",
+    "symbol": "مثقال",
+    "tax_official_code": "16127"
+  },
+  {
+    "code": "sir",
+    "title_fa": "سیر",
+    "symbol": "سیر",
+    "tax_official_code": "16128"
+  },
+  {
+    "code": "time",
+    "title_fa": "دفعه",
+    "symbol": "دفعه",
+    "tax_official_code": "16129"
+  },
+  {
+    "code": "mega_unit",
+    "title_fa": "مگایونیت",
+    "symbol": "مگایونیت",
+    "tax_official_code": "16130"
+  },
+  {
+    "code": "frame",
+    "title_fa": "کادر",
+    "symbol": "کادر",
+    "tax_official_code": "16131"
+  },
+  {
+    "code": "serving",
+    "title_fa": "پرس",
+    "symbol": "پرس",
+    "tax_official_code": "16132"
+  },
+  {
+    "code": "block",
+    "title_fa": "بلوک",
+    "symbol": "بلوک",
+    "tax_official_code": "16133"
+  },
+  {
+    "code": "man_month",
+    "title_fa": "نفر-ماه",
+    "symbol": "نفر-ماه",
+    "tax_official_code": "16134"
+  },
+  {
+    "code": "MB",
+    "title_fa": "مگابایت",
+    "symbol": "MB",
+    "tax_official_code": null
+  },
+  {
+    "code": "GB",
+    "title_fa": "گیگابایت",
+    "symbol": "GB",
+    "tax_official_code": null
+  },
+  {
+    "code": "TB",
+    "title_fa": "ترابایت",
+    "symbol": "TB",
+    "tax_official_code": null
+  },
+  {
+    "code": "mAh",
+    "title_fa": "میلی‌آمپرساعت",
+    "symbol": "mAh",
+    "tax_official_code": null
+  },
+  {
+    "code": "MP",
+    "title_fa": "مگاپیکسل",
+    "symbol": "MP",
+    "tax_official_code": null
+  },
+  {
+    "code": "inch",
+    "title_fa": "اینچ",
+    "symbol": "اینچ",
+    "tax_official_code": null
+  },
+  {
+    "code": "Hz",
+    "title_fa": "هرتز",
+    "symbol": "Hz",
+    "tax_official_code": null
+  },
+  {
+    "code": "W",
+    "title_fa": "وات",
+    "symbol": "W",
+    "tax_official_code": null
+  },
+  {
+    "code": "V",
+    "title_fa": "ولت",
+    "symbol": "V",
+    "tax_official_code": null
+  },
+  {
+    "code": "RPM",
+    "title_fa": "دور در دقیقه",
+    "symbol": "RPM",
+    "tax_official_code": null
+  },
+  {
+    "code": "dB",
+    "title_fa": "دسی‌بل",
+    "symbol": "dB",
+    "tax_official_code": null
+  },
+  {
+    "code": "percent",
+    "title_fa": "درصد",
+    "symbol": "%",
+    "tax_official_code": null
+  }
+]
