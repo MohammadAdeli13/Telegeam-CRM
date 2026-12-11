@@ -1,0 +1,119 @@
+{
+  "filters": {
+    "statusesMulti": {
+      "label": "Multiple statuses (up to 6)",
+      "max": "You can choose up to {{count}} statuses.",
+      "clearsSingle": "Choosing these clears the single-status filter.",
+      "chip": "{{count}} statuses"
+    },
+    "paymentMethodsMulti": {
+      "label": "Payment methods (up to 4)",
+      "max": "You can choose up to {{count}} payment methods.",
+      "chip": "{{count}} payment methods"
+    },
+    "hasTracking": {
+      "label": "Shipment tracking",
+      "any": "Any",
+      "with": "Has tracking",
+      "without": "No tracking"
+    },
+    "carrier": {
+      "label": "Carrier",
+      "placeholder": "e.g. Post Pishtaz",
+      "chip": "Carrier: {{name}}"
+    }
+  },
+  "orders": {
+    "bulk": {
+      "mode": {
+        "label": "How to apply",
+        "atomic": "All or nothing",
+        "atomicHint": "If one order cannot change, nothing is written.",
+        "partial": "Order by order",
+        "partialHint": "Valid orders change; rejected ones stay untouched."
+      },
+      "preview": {
+        "title": "Preview",
+        "action": "Preview changes",
+        "apply": "Apply changes",
+        "back": "Edit selection",
+        "summary": "{{total}} orders · {{invalid}} cannot change",
+        "rowsTitle": "Per-order outcome",
+        "stockTitle": "Stock effect",
+        "stockLine": "{{name}}: {{delta}}",
+        "noStock": "No stock change",
+        "blocked": "All-or-nothing is blocked while any order cannot change.",
+        "failed": "The preview could not be loaded."
+      },
+      "replay": "Played back from the earlier request; nothing was applied twice.",
+      "reportTitle": "Per-order result"
+    },
+    "quick": {
+      "toggle": "Table view",
+      "toggleList": "List view",
+      "table": "Orders table",
+      "colOrder": "Order",
+      "colCustomer": "Customer",
+      "colDate": "Date",
+      "colStatus": "Status",
+      "colPayment": "Payment",
+      "colTotal": "Total",
+      "colTracking": "Tracking",
+      "editTracking": "Edit tracking for order {{number}}",
+      "carrier": "Carrier",
+      "code": "Tracking code",
+      "save": "Save",
+      "saved": "Saved.",
+      "conflict": "This order changed meanwhile; the row was refreshed.",
+      "trackingNotEditable": "Tracking can be edited only while preparing or shipped.",
+      "invalidCode": "The tracking code must be 2–64 letters, digits, dots, dashes or underscores."
+    },
+    "import": {
+      "action": "Import tracking",
+      "title": "Import tracking codes",
+      "file": "CSV or XLSX file",
+      "hint": "Columns: order number, tracking code, optional carrier.",
+      "choose": "Choose a file",
+      "preview": "Preview file",
+      "parsing": "Reading the file…",
+      "tooLarge": "The file must be 1 MiB or smaller.",
+      "badType": "Only CSV and XLSX files can be imported.",
+      "mode": "How to apply",
+      "counts": "{{total}} rows · {{matched}} matched · {{notFound}} not found · {{invalid}} invalid · {{duplicate}} duplicates",
+      "applied": "{{applied}} applied · {{rejected}} rejected",
+      "rowsTitle": "Rows",
+      "reportTitle": "Import result",
+      "failed": "The file could not be imported.",
+      "empty": "The file has no data rows.",
+      "colLine": "Line",
+      "colOrder": "Order",
+      "colCode": "Tracking code",
+      "colCarrier": "Carrier",
+      "colMatch": "Match",
+      "colError": "Problem",
+      "classMatched": "Matched",
+      "classNotFound": "Order not found",
+      "classAmbiguous": "More than one order",
+      "classInvalid": "Invalid",
+      "classDuplicate": "Duplicate in file"
+    }
+  },
+  "errors": {
+    "feature_disabled": "This feature is not enabled for your shop.",
+    "feature_dependency_unmet": "Turn on the related feature first.",
+    "idempotency_key_required": "This action needs a request key; reload the page and try again.",
+    "idempotency_key_reused": "This request key was already used with different data.",
+    "idempotency_key_invalid": "The request key is not valid; reload the page and try again.",
+    "bulk_atomic_rejected": "Nothing was written: at least one order cannot change.",
+    "tracking_import_rejected": "Nothing was written: at least one row is invalid.",
+    "import_too_large": "The file has too many rows (limit 1000).",
+    "import_invalid_file": "The file could not be read. Use CSV or XLSX.",
+    "tracking_invalid": "The tracking code is not valid.",
+    "tracking_not_editable": "Tracking can be edited only while preparing or shipped.",
+    "order_not_shipped": "This order is not shipped yet.",
+    "duplicate_in_file": "This order appears more than once in the file.",
+    "ambiguous_order": "More than one order matches this number.",
+    "invalid_row": "This row is missing data.",
+    "invalid_filter": "This filter combination is not valid."
+  }
+}

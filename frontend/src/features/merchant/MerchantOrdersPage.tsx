@@ -1,4 +1,8 @@
 import '@/shared/lib/i18n-v030c';
+// v0.4.0 §2.7 — the copy for the flag-gated order-ops surfaces. It lives in its own
+// lazy bundle (never in eager `en.json`/`fa.json`): the entry chunk has 161 B of
+// headroom, and this page chunk is loaded only when the orders route is visited.
+import '@/shared/lib/i18n-v040';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { QueryClient } from '@tanstack/react-query';
 import {
@@ -11,6 +15,7 @@ import {
   Search,
   ShoppingBag,
   Truck,
+  Upload,
   X,
 } from '@/shared/ui/icons';
 import { lazy, Suspense, useEffect, useMemo, useState } from 'react';
@@ -39,14 +44,22 @@ import { Label } from '@/shared/ui/label';
 import { Pagination } from '@/shared/ui/pagination';
 import { PaymentStatusBadge } from '@/shared/ui/payment-badge';
 import { ModalDialog } from '@/shared/ui/dialog';
+import { SegmentedControl } from '@/shared/ui/segmented-control';
 import { SkeletonGroup } from '@/shared/ui/skeleton';
 import { EmptyState, ErrorState } from '@/shared/ui/state-views';
 import { OrderStatusBadge, type OrderStatusValue } from '@/shared/ui/status-badge';
 import type { components, operations } from '@/types/api';
-import { getNextOrderStatuses, invalidateOrderCaches, ORDER_STATUS_LIST } from './merchant-state';
+import {
+  getNextOrderStatuses,
+  invalidateOrderCaches,
+  MAX_CARRIER_LENGTH,
+  ORDER_STATUS_LIST,
+} from './merchant-state';
 import { ReceiptReviewPanel } from './ReceiptReviewPanel';
 import type { AdvancedFilters, OrderFilterStatusOption } from './OrderFilterSheet';
 import { OrderBulkBar } from './OrderBulkBar';
+import '@/shared/lib/i18n-v040';
+import { MERCHANT_FEATURE, useMerchantFeatures } from './useMerchantFeatures';
 
 /*
  * v0.3.0-c — the three heavy surfaces stay out of this page's chunk: the filter
@@ -62,6 +75,15 @@ const OrderBulkStatusDialog = lazy(() =>
 );
 const OrderPrintDialog = lazy(() =>
   import('./OrderPrintDialog').then((module) => ({ default: module.OrderPrintDialog })),
+);
+// v0.4.0 §2.5/§2.6 — the two new flag-gated surfaces are separate chunks, so a shop
+// with the flags off pays nothing for them beyond the two `lazy(() => import())`
+// wrappers this page already carries.
+const QuickOrderTable = lazy(() =>
+  import('./QuickOrderTable').then((module) => ({ default: module.QuickOrderTable })),
+);
+const TrackingImportDialog = lazy(() =>
+  import('./TrackingImportDialog').then((module) => ({ default: module.TrackingImportDialog })),
 );
 
 type OrderDetail = components['schemas']['OrderDetailDto'];
@@ -102,6 +124,8 @@ type PaymentFilterValue = (typeof PAYMENT_FILTER_ORDER)[number];
 
 /** `~300 ms` is the repo-wide debounce for server-backed search boxes. */
 const SEARCH_DEBOUNCE_MS = 300;
+/** v0.4.0 §2.5 — the quick table shows one page of at most this many rows. */
+const QUICK_TABLE_PAGE_SIZE = 100;
 
 type OrdersFilters = {
   status?: OrderStatusValue;
@@ -123,7 +147,7 @@ const EMPTY_ORDER_FILTERS: OrdersFilterDraft = {
   advanced: {},
 };
 
-/** Compact, stable cache-key fragment for the six advanced axes. */
+/** Compact, stable cache-key fragment for the advanced axes (incl. v0.4.0's four). */
 function advancedScopeKey(advanced: AdvancedFilters): string {
   return [
     advanced.province,
@@ -132,6 +156,10 @@ function advancedScopeKey(advanced: AdvancedFilters): string {
     advanced.productId,
     advanced.fromDate,
     advanced.toDate,
+    advanced.statuses?.join(','),
+    advanced.paymentMethods?.join(','),
+    advanced.hasTracking,
+    advanced.carrier?.trim(),
   ]
     .map((value) => value ?? '')
     .join('|');
@@ -190,6 +218,24 @@ function buildOrdersQuery(
     if (toDate) {
       query.toDate = `${toDate}T23:59:59.999Z`;
     }
+  }
+  // v0.4.0 §2.3 — the four multi-value axes. Comma-joined strings, exactly as the
+  // endpoint parses them; an empty array is omitted so the unfiltered request keeps
+  // its pre-v0.4.0 shape. A carrier is a trimmed contains-match, capped at 64 chars
+  // (the server's own limit) rather than truncated silently mid-word.
+  const { statuses, paymentMethods, hasTracking, carrier } = filters.advanced;
+  if (statuses && statuses.length > 0) {
+    query.statuses = statuses.join(',');
+  }
+  if (paymentMethods && paymentMethods.length > 0) {
+    query.paymentMethods = paymentMethods.join(',');
+  }
+  if (hasTracking) {
+    query.hasTracking = hasTracking === 'with';
+  }
+  const carrierTerm = carrier?.trim().slice(0, MAX_CARRIER_LENGTH);
+  if (carrierTerm) {
+    query.carrier = carrierTerm;
   }
   return query;
 }
@@ -293,6 +339,14 @@ export function MerchantOrdersPage() {
   const [bulkStatusOpen, setBulkStatusOpen] = useState(false);
   /** `null` = the print preview is closed; otherwise the ids it was opened for. */
   const [printOrderIds, setPrintOrderIds] = useState<string[] | null>(null);
+  /** v0.4.0 §2.5 — list ⇄ table view; a session preference, deliberately not persisted. */
+  const [view, setView] = useState<'list' | 'table'>('list');
+  const [importOpen, setImportOpen] = useState(false);
+  /** v0.4.0 §2.4 — flags are per shop; a 403/404 degrades to "everything off". */
+  const features = useMerchantFeatures(tenantKey);
+  const quickTableEnabled = features.has(MERCHANT_FEATURE.quickTable);
+  const bulkAtomicEnabled = features.has(MERCHANT_FEATURE.bulkAtomic);
+  const importEnabled = features.has(MERCHANT_FEATURE.trackingImport);
 
   useEffect(() => {
     const params = new URLSearchParams(searchParams);
@@ -350,6 +404,17 @@ export function MerchantOrdersPage() {
     queryFn: () => fetchOrdersPage(page, 20, activeFilters),
   });
 
+  // v0.4.0 §2.5 — the compact grid reads the *same* scope through the *same* list
+  // endpoint, one page of at most 100 rows. It is built here (not inside the table)
+  // so the query it sends and the key it caches under both derive from the committed
+  // filters, exactly like the paged list above.
+  const quickTableQuery = useMemo(
+    () => buildOrdersQuery(1, QUICK_TABLE_PAGE_SIZE, activeFilters),
+    // `activeFilters` is rebuilt each render; the four inputs are what it depends on.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [statusFilter, paymentFilter, searchTerm, advancedFilters],
+  );
+
   // Six real per-status totals (request §6.2): ordinary `useQuery` calls, in
   // ORDER_STATUS_LIST order. `pageSize=1` keeps each call cheap and a failed
   // one never blocks the list or the other tabs. They carry the same `q` /
@@ -393,6 +458,11 @@ export function MerchantOrdersPage() {
     advancedFilters.categoryId,
     advancedFilters.productId,
     advancedFilters.fromDate || advancedFilters.toDate ? 'range' : undefined,
+    // v0.4.0 §2.3 — one count per group, matching the one chip per group below.
+    advancedFilters.statuses?.length ? 'statuses' : undefined,
+    advancedFilters.paymentMethods?.length ? 'paymentMethods' : undefined,
+    advancedFilters.hasTracking,
+    advancedFilters.carrier?.trim() ? 'carrier' : undefined,
   ].filter(Boolean).length;
   const activeFilterCount =
     [statusFilter !== undefined, paymentFilter !== undefined].filter(Boolean).length +
@@ -411,7 +481,16 @@ export function MerchantOrdersPage() {
    * and id in step. Each removal re-reads from page 1, like every other filter.
    */
   const removeAdvancedFilter = (
-    axis: 'province' | 'city' | 'category' | 'product' | 'range',
+    axis:
+      | 'province'
+      | 'city'
+      | 'category'
+      | 'product'
+      | 'range'
+      | 'statuses'
+      | 'paymentMethods'
+      | 'hasTracking'
+      | 'carrier',
   ) => {
     setAdvancedFilters((current) => {
       const next: AdvancedFilters = { ...current };
@@ -433,6 +512,18 @@ export function MerchantOrdersPage() {
       if (axis === 'range') {
         delete next.fromDate;
         delete next.toDate;
+      }
+      if (axis === 'statuses') {
+        delete next.statuses;
+      }
+      if (axis === 'paymentMethods') {
+        delete next.paymentMethods;
+      }
+      if (axis === 'hasTracking') {
+        delete next.hasTracking;
+      }
+      if (axis === 'carrier') {
+        delete next.carrier;
       }
       return next;
     });
@@ -478,6 +569,40 @@ export function MerchantOrdersPage() {
       remove: () => removeAdvancedFilter('range'),
     });
   }
+  // v0.4.0 §2.3 — one chip per new axis group: the count is the group's cardinality,
+  // so the row stays readable at 360 px where six status chips would wrap to nothing.
+  if (advancedFilters.statuses?.length) {
+    advancedChips.push({
+      key: 'statuses',
+      label: t('filters.statusesMulti.chip', { count: advancedFilters.statuses.length }),
+      remove: () => removeAdvancedFilter('statuses'),
+    });
+  }
+  if (advancedFilters.paymentMethods?.length) {
+    advancedChips.push({
+      key: 'paymentMethods',
+      label: t('filters.paymentMethodsMulti.chip', { count: advancedFilters.paymentMethods.length }),
+      remove: () => removeAdvancedFilter('paymentMethods'),
+    });
+  }
+  if (advancedFilters.hasTracking) {
+    advancedChips.push({
+      key: 'hasTracking',
+      label: t(
+        advancedFilters.hasTracking === 'with'
+          ? 'filters.hasTracking.with'
+          : 'filters.hasTracking.without',
+      ),
+      remove: () => removeAdvancedFilter('hasTracking'),
+    });
+  }
+  if (advancedFilters.carrier?.trim()) {
+    advancedChips.push({
+      key: 'carrier',
+      label: t('filters.carrier.chip', { name: advancedFilters.carrier.trim() }),
+      remove: () => removeAdvancedFilter('carrier'),
+    });
+  }
 
   // The orders endpoint has no `sortBy`: newest-first is the only ordering it
   // serves, so the menu states that single server ordering instead of inventing an
@@ -498,6 +623,18 @@ export function MerchantOrdersPage() {
   };
 
   const items = ordersQuery.data?.items ?? [];
+
+  // v0.4.0 §2.4 — the concurrency tokens of the rows the merchant can actually see.
+  // The bulk apply echoes them back as `expectedRowVersions`, so an order that changed
+  // in another tab rejects the batch instead of being overwritten; ids without a token
+  // (never loaded) are simply omitted.
+  const rowVersions = useMemo(() => {
+    const map: Record<string, number | string> = {};
+    for (const order of ordersQuery.data?.items ?? []) {
+      map[order.id] = order.rowVersion;
+    }
+    return map;
+  }, [ordersQuery.data]);
 
   // v0.3.0-c §3.2 — selection lives on this page and nowhere else: ids are pruned
   // whenever the committed scope changes, so «انتخاب همهٔ این صفحه» can never send
@@ -622,6 +759,37 @@ export function MerchantOrdersPage() {
         }
       />
 
+      {/* v0.4.0 §2.5/§2.6 — the two flag-gated entries. With the flags off this row is
+          not rendered at all, so a shop on the old build sees the unchanged page. */}
+      {quickTableEnabled || importEnabled ? (
+        <div className="flex flex-wrap items-center gap-2">
+          {quickTableEnabled ? (
+            <SegmentedControl<'list' | 'table'>
+              ariaLabel={t('orders.quick.toggle')}
+              size="sm"
+              value={view}
+              onChange={setView}
+              options={[
+                { value: 'list', label: t('orders.quick.toggleList') },
+                { value: 'table', label: t('orders.quick.toggle') },
+              ]}
+            />
+          ) : null}
+          {importEnabled ? (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              className="min-h-11 shrink-0"
+              onClick={() => setImportOpen(true)}
+            >
+              <Upload className="size-4" aria-hidden="true" />
+              <span>{t('orders.import.action')}</span>
+            </Button>
+          ) : null}
+        </div>
+      ) : null}
+
       {advancedChips.length > 0 ? (
         <ul className="flex flex-wrap items-center gap-2" aria-label={t('orders.filters.title')}>
           {advancedChips.map((chip) => (
@@ -645,7 +813,15 @@ export function MerchantOrdersPage() {
       ) : null}
 
       <div className="space-y-3">
-        {ordersQuery.isLoading ? (
+        {view === 'table' && quickTableEnabled ? (
+          <Suspense fallback={<SkeletonGroup variant="row" count={4} />}>
+            <QuickOrderTable
+              tenantKey={tenantKey}
+              query={quickTableQuery}
+              onOpenOrder={(orderId) => setExpandedId(orderId)}
+            />
+          </Suspense>
+        ) : ordersQuery.isLoading ? (
           <SkeletonGroup variant="row" count={4} />
         ) : ordersQuery.isError ? (
           <ErrorState onRetry={() => void ordersQuery.refetch()} />
@@ -892,6 +1068,7 @@ export function MerchantOrdersPage() {
             status={filterDraft.status}
             payment={filterDraft.payment}
             advanced={filterDraft.advanced}
+            opsEnabled={bulkAtomicEnabled}
             statusOptions={statusOptions}
             paymentOptions={paymentOptions}
             onStatusChange={(next) => {
@@ -921,6 +1098,8 @@ export function MerchantOrdersPage() {
             open
             tenantKey={tenantKey}
             orderIds={selectedIds}
+            atomicEnabled={bulkAtomicEnabled}
+            rowVersions={rowVersions}
             onClose={() => setBulkStatusOpen(false)}
             onApplied={(result) => {
               // Keep only the rows the server rejected: a retry is one tap away and
@@ -940,6 +1119,14 @@ export function MerchantOrdersPage() {
             orderIds={printOrderIds}
             shopCurrency={activeShop?.currency ?? 'IRT'}
             onClose={() => setPrintOrderIds(null)}
+          />
+        ) : null}
+
+        {importOpen && importEnabled ? (
+          <TrackingImportDialog
+            open
+            tenantKey={tenantKey}
+            onClose={() => setImportOpen(false)}
           />
         ) : null}
       </Suspense>

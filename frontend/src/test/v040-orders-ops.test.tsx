@@ -1,0 +1,443 @@
+import { DirectionProvider } from '@radix-ui/react-direction';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import type { ReactElement } from 'react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { OrderBulkStatusDialog } from '@/features/merchant/OrderBulkStatusDialog';
+import { QuickOrderTable } from '@/features/merchant/QuickOrderTable';
+import { TrackingImportDialog } from '@/features/merchant/TrackingImportDialog';
+import { MERCHANT_FEATURE, useMerchantFeatures } from '@/features/merchant/useMerchantFeatures';
+import { apiClient } from '@/shared/api/client';
+import '@/shared/lib/i18n';
+import { setAppLanguage } from '@/shared/lib/i18n';
+import type { operations } from '@/types/api';
+
+/**
+ * v0.4.0 §2.9 (F1.7) — the order-operations surfaces against a mocked typed client.
+ *
+ * Everything here is user-facing behaviour, not implementation detail: what the
+ * merchant sees, what the request carries, and what a rejected write does to the
+ * screen. The write paths are asserted on their *contract* — `rowVersion` on both
+ * inline edits, `mode` + `Idempotency-Key` on the atomic write, a multipart body on
+ * the import — because that is what makes a retry safe.
+ */
+
+vi.mock('@/shared/api/client', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/shared/api/client')>();
+  return {
+    ...actual,
+    apiClient: {
+      GET: vi.fn(),
+      POST: vi.fn(),
+      PUT: vi.fn(),
+      PATCH: vi.fn(),
+      DELETE: vi.fn(),
+    },
+  };
+});
+
+const get = vi.mocked(apiClient.GET);
+const post = vi.mocked(apiClient.POST);
+const patch = vi.mocked(apiClient.PATCH);
+
+function renderWithQuery(ui: ReactElement) {
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+  });
+  return render(
+    <DirectionProvider dir="ltr">
+      <QueryClientProvider client={client}>{ui}</QueryClientProvider>
+    </DirectionProvider>,
+  );
+}
+
+const ORDER = {
+  id: 'o1',
+  orderNumber: 101,
+  customerDisplayName: 'Sara',
+  placedAt: '2026-11-04T09:30:00Z',
+  status: 'Preparing',
+  paymentMethod: 'CardToCard',
+  paymentStatus: 'Verified',
+  totalAmount: 250000,
+  currency: 'IRT',
+  carrierName: null as string | null,
+  trackingCode: null as string | null,
+  rowVersion: 3,
+};
+
+const QUICK_QUERY = { page: 1, pageSize: 100 } as NonNullable<
+  operations['Merchant_Orders_List']['parameters']['query']
+>;
+
+beforeEach(() => {
+  get.mockReset();
+  post.mockReset();
+  patch.mockReset();
+  setAppLanguage('en');
+});
+
+afterEach(() => {
+  cleanup();
+});
+
+describe('merchant feature flags', () => {
+  function FlagProbe() {
+    const { has } = useMerchantFeatures('tenant-1');
+    return <p>{has(MERCHANT_FEATURE.quickTable) ? 'table-on' : 'table-off'}</p>;
+  }
+
+  it('degrades to “all flags off” on 403 instead of failing the surface', async () => {
+    get.mockResolvedValueOnce({
+      data: undefined,
+      error: { code: 'feature_disabled' },
+      response: { status: 403 },
+    } as never);
+
+    renderWithQuery(<FlagProbe />);
+    expect(await screen.findByText('table-off')).toBeInTheDocument();
+  });
+
+  it('reads the flags the API reports', async () => {
+    get.mockResolvedValueOnce({
+      data: { flags: { [MERCHANT_FEATURE.quickTable]: true } },
+      error: undefined,
+      response: { status: 200 },
+    } as never);
+
+    renderWithQuery(<FlagProbe />);
+    expect(await screen.findByText('table-on')).toBeInTheDocument();
+  });
+});
+
+describe('quick order table', () => {
+  it('sends the row version with an inline status change', async () => {
+    get.mockResolvedValueOnce({
+      data: { items: [ORDER], total: 1 },
+      error: undefined,
+      response: { status: 200 },
+    } as never);
+    patch.mockResolvedValueOnce({ data: ORDER, error: undefined, response: { status: 200 } } as never);
+
+    renderWithQuery(<QuickOrderTable tenantKey="tenant-1" query={QUICK_QUERY} />);
+    const select = (await screen.findByRole('combobox')) as HTMLSelectElement;
+
+    // The status the row already holds is never offered as a "next" status; pick one
+    // that the transition graph allows ('Preparing' fails or moves forward).
+    const option = [...select.options].find((candidate) => candidate.value !== 'Preparing');
+    expect(option).toBeDefined();
+    await userEvent.selectOptions(select, option!.value);
+
+    await waitFor(() =>
+      expect(patch).toHaveBeenCalledWith(
+        '/api/v1/merchant/orders/{id}/status',
+        expect.objectContaining({
+          params: { path: { id: 'o1' } },
+          body: expect.objectContaining({ status: option!.value, rowVersion: 3 }),
+        }),
+      ),
+    );
+  });
+
+  it('refreshes on a concurrency conflict instead of pretending it saved', async () => {
+    get.mockResolvedValue({
+      data: { items: [ORDER], total: 1 },
+      error: undefined,
+      response: { status: 200 },
+    } as never);
+    patch.mockResolvedValueOnce({
+      data: undefined,
+      error: { code: 'concurrency_conflict' },
+      response: { status: 409 },
+    } as never);
+
+    renderWithQuery(<QuickOrderTable tenantKey="tenant-1" query={QUICK_QUERY} />);
+    const select = (await screen.findByRole('combobox')) as HTMLSelectElement;
+    const option = [...select.options].find((candidate) => candidate.value !== 'Preparing');
+    await userEvent.selectOptions(select, option!.value);
+
+    expect(
+      await screen.findByText('This order changed meanwhile; the row was refreshed.'),
+    ).toBeInTheDocument();
+    await waitFor(() => expect(get.mock.calls.length).toBeGreaterThan(1));
+  });
+
+  it('sends carrier, code and row version on an inline tracking edit, and Escape cancels', async () => {
+    get.mockResolvedValueOnce({
+      data: { items: [ORDER], total: 1 },
+      error: undefined,
+      response: { status: 200 },
+    } as never);
+    patch.mockResolvedValueOnce({
+      data: { ...ORDER, carrierName: 'Post', trackingCode: 'TRK-1' },
+      error: undefined,
+      response: { status: 200 },
+    } as never);
+
+    renderWithQuery(<QuickOrderTable tenantKey="tenant-1" query={QUICK_QUERY} />);
+    await userEvent.click(await screen.findByRole('button', { name: /Edit tracking for order/i }));
+
+    const carrier = screen.getByLabelText('Carrier');
+    const code = screen.getByLabelText('Tracking code');
+    await userEvent.type(carrier, 'Post');
+    await userEvent.type(code, 'TRK-1');
+
+    // Escape closes the editor without writing.
+    await userEvent.type(code, '{Escape}');
+    expect(screen.queryByLabelText('Tracking code')).not.toBeInTheDocument();
+    expect(patch).not.toHaveBeenCalled();
+
+    await userEvent.click(screen.getByRole('button', { name: /Edit tracking for order/i }));
+    await userEvent.type(screen.getByLabelText('Carrier'), 'Post');
+    await userEvent.type(screen.getByLabelText('Tracking code'), 'TRK-1');
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }));
+
+    await waitFor(() =>
+      expect(patch).toHaveBeenCalledWith(
+        '/api/v1/merchant/orders/{id}/tracking',
+        expect.objectContaining({
+          params: { path: { id: 'o1' } },
+          body: { carrierName: 'Post', trackingCode: 'TRK-1', rowVersion: 3 },
+        }),
+      ),
+    );
+  });
+});
+
+describe('tracking import dialog', () => {
+  const PREVIEW = {
+    mode: 'partial',
+    counts: { total: 5, matched: 1, notFound: 1, invalid: 2, duplicate: 1 },
+    rows: [
+      { line: 1, orderNumber: 101, trackingCode: 'TRK-1', carrier: 'Post', orderId: 'o1', currentStatus: 'Preparing', match: true, errorCode: null, errorMessage: null },
+      { line: 2, orderNumber: 999, trackingCode: 'TRK-2', carrier: null, orderId: null, currentStatus: null, match: false, errorCode: 'order_not_found', errorMessage: null },
+      { line: 3, orderNumber: 102, trackingCode: 'TRK-3', carrier: null, orderId: null, currentStatus: null, match: false, errorCode: 'ambiguous_order', errorMessage: null },
+      { line: 4, orderNumber: 103, trackingCode: '', carrier: null, orderId: 'o3', currentStatus: 'Shipped', match: true, errorCode: 'tracking_invalid', errorMessage: null },
+      { line: 5, orderNumber: 101, trackingCode: 'TRK-1', carrier: null, orderId: 'o1', currentStatus: 'Preparing', match: true, errorCode: 'duplicate_in_file', errorMessage: null },
+    ],
+  };
+
+  const RESULT = {
+    mode: 'partial',
+    counts: { total: 2, matched: 2, notFound: 0, invalid: 0, duplicate: 0 },
+    applied: 2,
+    rejected: 0,
+    rows: [
+      { line: 1, orderNumber: 101, trackingCode: 'TRK-1', carrier: 'Post', orderId: 'o1', currentStatus: 'Preparing', match: true, errorCode: null, errorMessage: null },
+      { line: 2, orderNumber: 102, trackingCode: 'TRK-2', carrier: null, orderId: 'o2', currentStatus: 'Preparing', match: true, errorCode: null, errorMessage: null },
+    ],
+  };
+
+  function pickFile() {
+    const input = document.querySelector('#tracking-import-file') as HTMLInputElement;
+    const file = new File(['order,code\n101,TRK-1\n'], 'tracking.csv', { type: 'text/csv' });
+    return userEvent.upload(input, file);
+  }
+
+  it('renders every match class in the preview and applies with a keyed multipart post', async () => {
+    post.mockResolvedValueOnce({
+      data: PREVIEW,
+      error: undefined,
+      response: { status: 200, headers: new Headers() },
+    } as never);
+    post.mockResolvedValueOnce({
+      data: RESULT,
+      error: undefined,
+      response: { status: 200, headers: new Headers() },
+    } as never);
+
+    renderWithQuery(<TrackingImportDialog open tenantKey="tenant-1" onClose={() => undefined} />);
+    await pickFile();
+    await userEvent.click(screen.getByRole('button', { name: 'Preview file' }));
+
+    await screen.findByText('Matched');
+    expect(screen.getByText('Order not found')).toBeInTheDocument();
+    expect(screen.getByText('More than one order')).toBeInTheDocument();
+    expect(screen.getByText('Invalid')).toBeInTheDocument();
+    expect(screen.getByText('Duplicate in file')).toBeInTheDocument();
+
+    // The import defaults to the safe per-order mode; select it explicitly so the
+    // two invalid rows in this file do not disable the apply button.
+    await userEvent.click(
+      within(screen.getByRole('radiogroup')).getByRole('radio', { name: 'Order by order' }),
+    );
+    await userEvent.click(screen.getByRole('button', { name: 'Apply changes' }));
+
+    const applyCall = post.mock.calls.find(
+      (call) => call[0] === '/api/v1/merchant/orders/tracking-import',
+    );
+    expect(applyCall).toBeDefined();
+    const applyOptions = (applyCall?.[1] ?? {}) as Record<string, unknown>;
+    expect(applyOptions.params).toEqual({ query: { mode: 'partial' } });
+    expect(applyOptions.body).toBeInstanceOf(FormData);
+    const importKey = (applyOptions.headers as Record<string, string> | undefined)?.['Idempotency-Key'] ?? '';
+    expect(importKey.length).toBeGreaterThan(0);
+
+    expect(await screen.findByText(/2 applied/)).toBeInTheDocument();
+  });
+
+  it('blocks an oversize file in the browser and never uploads it', async () => {
+    renderWithQuery(<TrackingImportDialog open tenantKey="tenant-1" onClose={() => undefined} />);
+    const input = document.querySelector('#tracking-import-file') as HTMLInputElement;
+    const big = new File([new Uint8Array(1024 * 1024 + 1)], 'big.csv', { type: 'text/csv' });
+    await userEvent.upload(input, big);
+
+    expect(await screen.findByText('The file must be 1 MiB or smaller.')).toBeInTheDocument();
+    expect(post).not.toHaveBeenCalled();
+  });
+});
+
+describe('atomic bulk status', () => {
+  const PREVIEW = {
+    mode: 'atomic',
+    totalCount: 2,
+    invalidCount: 1,
+    items: [
+      {
+        orderId: 'o1',
+        orderNumber: 101,
+        currentStatus: 'Preparing',
+        targetStatus: 'Shipped',
+        valid: true,
+        errorCode: null,
+        stockEffect: [{ productId: 'p1', productName: 'Kettle', delta: -1 }],
+      },
+      {
+        orderId: 'o2',
+        orderNumber: 102,
+        currentStatus: 'Pending',
+        targetStatus: 'Shipped',
+        valid: false,
+        errorCode: 'order_not_shipped',
+        stockEffect: [],
+      },
+    ],
+  };
+
+  async function openPreview() {
+    renderWithQuery(
+      <OrderBulkStatusDialog
+        open
+        tenantKey="tenant-1"
+        orderIds={['o1', 'o2']}
+        atomicEnabled
+        rowVersions={{ o1: 3, o2: 4 }}
+        onClose={() => undefined}
+      />,
+    );
+
+    const target = document.querySelector('#bulk-target-status') as HTMLSelectElement;
+    await userEvent.selectOptions(target, 'Shipped');
+    await userEvent.click(screen.getByRole('button', { name: 'Preview changes' }));
+    await screen.findByText('Per-order outcome');
+  }
+
+  it('blocks “apply” in atomic mode while a row cannot change', async () => {
+    post.mockResolvedValueOnce({ data: PREVIEW, error: undefined, response: { status: 200 } } as never);
+
+    await openPreview();
+
+    expect(screen.getByText('Kettle: -1')).toBeInTheDocument();
+    expect(
+      await screen.findByText('All-or-nothing is blocked while any order cannot change.'),
+    ).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Apply changes' })).toBeDisabled();
+
+    // The mode lives in the selection step; going back is how a merchant overrides it.
+    await userEvent.click(screen.getByRole('button', { name: 'Edit selection' }));
+    const modeGroup = screen.getByRole('radiogroup');
+    expect(within(modeGroup).getByRole('radio', { name: 'Order by order' })).toBeInTheDocument();
+  });
+
+  it('sends mode, target and expected row versions with an idempotency key', async () => {
+    // Selection → atomic preview (blocked) → back → per-order preview → apply.
+    post.mockResolvedValueOnce({ data: PREVIEW, error: undefined, response: { status: 200 } } as never);
+    post.mockResolvedValueOnce({
+      data: { ...PREVIEW, mode: 'partial' },
+      error: undefined,
+      response: { status: 200 },
+    } as never);
+    post.mockResolvedValueOnce({
+      data: {
+        mode: 'partial',
+        totalRequested: 2,
+        succeededCount: 1,
+        failedCount: 1,
+        applied: 1,
+        rejected: 1,
+        results: [
+          { orderId: 'o1', orderNumber: 101, succeeded: true, errorCode: null },
+          { orderId: 'o2', orderNumber: 102, succeeded: false, errorCode: 'order_not_shipped' },
+        ],
+      },
+      error: undefined,
+      response: { status: 200 },
+    } as never);
+
+    await openPreview();
+    await userEvent.click(screen.getByRole('button', { name: 'Edit selection' }));
+    await userEvent.click(
+      within(screen.getByRole('radiogroup')).getByRole('radio', { name: 'Order by order' }),
+    );
+    await userEvent.click(screen.getByRole('button', { name: 'Preview changes' }));
+    await screen.findByText('Per-order outcome');
+    await userEvent.click(screen.getByRole('button', { name: 'Apply changes' }));
+
+    await waitFor(() => expect(post).toHaveBeenCalledTimes(3));
+    const applyCall = post.mock.calls[2] as unknown as [string, Record<string, unknown>] | undefined;
+    expect(applyCall).toBeDefined();
+    const [endpoint, options] = applyCall!;
+    expect(endpoint).toBe('/api/v1/merchant/orders/bulk-status');
+    expect(options.body).toMatchObject({
+      orderIds: ['o1', 'o2'],
+      targetStatus: 'Shipped',
+      mode: 'partial',
+      expectedRowVersions: { o1: 3, o2: 4 },
+    });
+    expect(((options.headers as Record<string, string>)['Idempotency-Key'] ?? '').length).toBeGreaterThan(0);
+  });
+
+  it('renders the replay banner when the same payload is replayed', async () => {
+    post.mockResolvedValueOnce({
+      data: {
+        mode: 'atomic',
+        totalCount: 1,
+        invalidCount: 0,
+        items: [
+          {
+            orderId: 'o1',
+            orderNumber: 101,
+            currentStatus: 'Preparing',
+            targetStatus: 'Shipped',
+            valid: true,
+            errorCode: null,
+            stockEffect: [],
+          },
+        ],
+      },
+      error: undefined,
+      response: { status: 200 },
+    } as never);
+    post.mockResolvedValueOnce({
+      data: {
+        mode: 'atomic',
+        totalRequested: 1,
+        succeededCount: 1,
+        failedCount: 0,
+        applied: 1,
+        rejected: 0,
+        results: [{ orderId: 'o1', orderNumber: 101, succeeded: true, errorCode: null }],
+      },
+      error: undefined,
+      response: { status: 200, headers: new Headers({ 'Idempotent-Replay': 'true' }) },
+    } as never);
+
+    await openPreview();
+    await userEvent.click(screen.getByRole('button', { name: 'Apply changes' }));
+
+    expect(
+      await screen.findByText('Played back from the earlier request; nothing was applied twice.'),
+    ).toBeInTheDocument();
+  });
+});
