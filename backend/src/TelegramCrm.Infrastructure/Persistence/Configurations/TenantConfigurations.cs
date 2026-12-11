@@ -28,6 +28,11 @@ public sealed class TenantConfiguration : IEntityTypeConfiguration<Tenant>
         builder.Property(e => e.CardHolderName).HasMaxLength(120);
         builder.Property(e => e.BankName).HasMaxLength(80);
         builder.Property(e => e.TelegramChannel).HasMaxLength(255);
+
+        // v0.4.0-contract §2.1 — a JSON object of tenant-level feature flags. Stored as jsonb so an operator
+        // can inspect it in psql; the application always reads it through TenantFeatureFlags.FromJson, which
+        // degrades to «everything off» on malformed content instead of throwing.
+        builder.Property(e => e.FeatureFlags).IsRequired().HasColumnType("jsonb").HasDefaultValue("{}");
         builder.Property(e => e.AllowPublicWebCatalog).IsRequired().HasDefaultValue(false);
 
         builder.HasIndex(e => e.Slug).IsUnique();

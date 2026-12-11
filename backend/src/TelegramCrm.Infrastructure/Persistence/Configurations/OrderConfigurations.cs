@@ -67,6 +67,12 @@ public sealed class OrderConfiguration : IEntityTypeConfiguration<Order>
         builder.HasIndex(e => new { e.TenantId, e.Status, e.PlacedAt });
         builder.HasIndex(e => new { e.TenantId, e.ShippingCity });
 
+        // v0.4.0-contract §2.3 — the new merchant filters (hasTracking, carrier, paymentMethods) are all
+        // tenant-leading, so one composite index each keeps them index scans instead of per-tenant table scans.
+        builder.HasIndex(e => new { e.TenantId, e.TrackingCode });
+        builder.HasIndex(e => new { e.TenantId, e.CarrierName });
+        builder.HasIndex(e => new { e.TenantId, e.PaymentMethod });
+
         // Partial unique index guarantees sequential order numbers are unique per tenant while
         // remaining safe during online migrations over existing rows.
         builder.HasIndex(e => new { e.TenantId, e.OrderNumber })

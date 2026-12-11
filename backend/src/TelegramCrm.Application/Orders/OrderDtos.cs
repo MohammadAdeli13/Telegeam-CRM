@@ -102,14 +102,21 @@ public sealed record OrderFilterOptionsDto(
     IReadOnlyList<string> Provinces,
     IReadOnlyList<OrderFilterCityDto> Cities);
 
-/// <summary>Request body of <c>POST /merchant/orders/bulk-status</c> (v0.3.0-c §2.3).</summary>
+/// <summary>Request body of <c>POST /merchant/orders/bulk-status</c> (v0.3.0-c §2.3, v0.4.0 §2.4).</summary>
 /// <param name="OrderIds">1..50 ids before de-duplication; duplicates are applied once, in first-seen order.</param>
 /// <param name="TargetStatus">One of the <see cref="TelegramCrm.Domain.Enums.OrderStatus"/> names.</param>
 /// <param name="Note">Optional reason recorded on every applied transition.</param>
+/// <param name="Mode">
+/// <c>atomic</c> or <c>partial</c>. Omitted means the historical behaviour: <c>partial</c> unless the
+/// <c>orders.bulkAtomic</c> flag is on, in which case <c>atomic</c> is the default.
+/// </param>
+/// <param name="ExpectedRowVersions">Optional per-order concurrency tokens; a mismatch rejects that item.</param>
 public sealed record BulkOrderStatusRequest(
     IReadOnlyList<Guid> OrderIds,
     string TargetStatus,
-    string? Note = null);
+    string? Note = null,
+    string? Mode = null,
+    IReadOnlyDictionary<Guid, uint>? ExpectedRowVersions = null);
 
 /// <summary>One per-order report row of <c>POST /merchant/orders/bulk-status</c>.</summary>
 /// <remarks>
@@ -124,12 +131,68 @@ public sealed record BulkOrderStatusItemResultDto(
     bool Succeeded,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.Never)] string? ErrorCode);
 
-/// <summary>Response of <c>POST /merchant/orders/bulk-status</c> (v0.3.0-c §2.3).</summary>
+/// <summary>Response of <c>POST /merchant/orders/bulk-status</c> (v0.3.0-c §2.3, v0.4.0 §2.4).</summary>
+/// <remarks>
+/// The historical members keep their names and meaning for <c>partial</c> mode. <c>mode</c>, <c>applied</c> and
+/// <c>rejected</c> are additive: old clients deserialise the same shape and simply ignore them.
+/// </remarks>
 public sealed record BulkOrderStatusResultDto(
     int TotalRequested,
     int SucceededCount,
     int FailedCount,
-    IReadOnlyList<BulkOrderStatusItemResultDto> Results);
+    IReadOnlyList<BulkOrderStatusItemResultDto> Results,
+    string Mode = BulkStatusModes.Partial,
+    int Applied = 0,
+    int Rejected = 0);
+
+/// <summary>The two bulk-status execution modes.</summary>
+public static class BulkStatusModes
+{
+    /// <summary>Apply every valid row, report the invalid ones.</summary>
+    public const string Partial = "partial";
+
+    /// <summary>All-or-nothing: any invalid row rejects the whole batch (409 <c>bulk_atomic_rejected</c>).</summary>
+    public const string Atomic = "atomic";
+}
+
+/// <summary>Request body of <c>POST /merchant/orders/bulk-status/preview</c> (v0.4.0 §2.4).</summary>
+public sealed record BulkOrderStatusPreviewRequest(
+    IReadOnlyList<Guid> OrderIds,
+    string TargetStatus,
+    string? Mode = null);
+
+/// <summary>Stock that a previewed transition would move, per product.</summary>
+/// <param name="ProductId">Product id.</param>
+/// <param name="ProductName">Snapshotted product title, for the confirmation sheet.</param>
+/// <param name="Delta">Signed quantity change applied to <c>Product.Stock</c> when the transition runs.</param>
+public sealed record BulkStatusStockEffectDto(Guid ProductId, string ProductName, int Delta);
+
+/// <summary>One per-order row of the bulk-status preview: what would happen, without writing anything.</summary>
+public sealed record BulkStatusPreviewItemDto(
+    Guid OrderId,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.Never)] int? OrderNumber,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.Never)] string? CurrentStatus,
+    string TargetStatus,
+    bool Valid,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.Never)] string? ErrorCode,
+    IReadOnlyList<BulkStatusStockEffectDto> StockEffect);
+
+/// <summary>Response of <c>POST /merchant/orders/bulk-status/preview</c> (v0.4.0 §2.4).</summary>
+public sealed record BulkOrderStatusPreviewDto(
+    string Mode,
+    IReadOnlyList<BulkStatusPreviewItemDto> Items,
+    int InvalidCount,
+    int TotalCount);
+
+/// <summary>Request body of <c>PATCH /merchant/orders/{id}/tracking</c> (v0.4.0 §2.6).</summary>
+/// <param name="CarrierName">New carrier; <c>null</c> leaves it untouched.</param>
+/// <param name="TrackingCode">New tracking code; <c>null</c> leaves it untouched.</param>
+/// <param name="RowVersion">The <c>rowVersion</c> the caller read; a stale value is a 409.</param>
+public sealed record UpdateOrderTrackingRequest(
+    string? CarrierName = null,
+    string? TrackingCode = null,
+    uint? RowVersion = null);
+
 
 /// <summary>Request body of <c>POST /merchant/orders/print-data</c> (v0.3.0-c §2.4).</summary>
 public sealed record OrderPrintDataRequest(IReadOnlyList<Guid> OrderIds);

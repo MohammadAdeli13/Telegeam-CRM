@@ -321,6 +321,53 @@ namespace TelegramCrm.Infrastructure.Persistence.Migrations
                     b.ToTable("CustomerTags", (string)null);
                 });
 
+            modelBuilder.Entity("TelegramCrm.Domain.Entities.IdempotencyRecord", b =>
+                {
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Scope")
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)");
+
+                    b.Property<string>("Key")
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTimeOffset>("ExpiresAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("RequestHash")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<string>("ResponseJson")
+                        .IsRequired()
+                        .HasColumnType("jsonb");
+
+                    b.Property<int>("StatusCode")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.HasKey("TenantId", "Scope", "Key");
+
+                    b.HasIndex("ExpiresAt");
+
+                    b.HasIndex("Id")
+                        .IsUnique();
+
+                    b.ToTable("IdempotencyRecords", (string)null);
+                });
+
             modelBuilder.Entity("TelegramCrm.Domain.Entities.Order", b =>
                 {
                     b.Property<Guid>("Id")
@@ -489,12 +536,18 @@ namespace TelegramCrm.Infrastructure.Persistence.Migrations
 
                     b.HasIndex("TenantId");
 
+                    b.HasIndex("TenantId", "CarrierName");
+
                     b.HasIndex("TenantId", "OrderNumber")
                         .IsUnique()
                         .HasDatabaseName("UX_Orders_TenantId_OrderNumber")
                         .HasFilter("\"OrderNumber\" > 0");
 
+                    b.HasIndex("TenantId", "PaymentMethod");
+
                     b.HasIndex("TenantId", "ShippingCity");
+
+                    b.HasIndex("TenantId", "TrackingCode");
 
                     b.HasIndex("TenantId", "Status", "PlacedAt");
 
@@ -1036,6 +1089,12 @@ namespace TelegramCrm.Infrastructure.Persistence.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("boolean")
                         .HasDefaultValue(true);
+
+                    b.Property<string>("FeatureFlags")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("jsonb")
+                        .HasDefaultValue("{}");
 
                     b.Property<bool>("IsActive")
                         .HasColumnType("boolean");

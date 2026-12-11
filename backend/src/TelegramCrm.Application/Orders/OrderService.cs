@@ -53,12 +53,58 @@ public sealed class OrderService
         Guid? productId = null,
         DateTimeOffset? fromDate = null,
         DateTimeOffset? toDate = null,
+        string? statuses = null,
+        string? paymentMethods = null,
+        bool? hasTracking = null,
+        string? carrier = null,
         CancellationToken cancellationToken = default)
     {
         _ = RequireTenantId();
         var (normalizedPage, normalizedSize) = Paging.Normalize(page, pageSize);
 
-        var query = _db.Orders.AsNoTracking();
+        IQueryable<Order> query;
+        if (string.IsNullOrWhiteSpace(carrier))
+        {
+            query = _db.Orders.AsNoTracking();
+        }
+        else
+        {
+            // Case-insensitive exact match on the carrier name. Application has no Npgsql reference, and
+            // ToLower() may only be translated by the provider in its parameterless form (which the analyzer
+            // forbids), so the comparison runs in SQL via lower(btrim(...)) with a parameterised value.
+            // «xmin» is included explicitly because it is a PostgreSQL system column: «*» does not return it,
+            // and Orders.RowVersion is mapped to it.
+            var normalizedCarrier = carrier.Trim();
+            if (normalizedCarrier.Length > 64)
+            {
+                throw new DomainException("invalid_filter", "'carrier' must be at most 64 characters.");
+            }
+
+            var loweredCarrier = normalizedCarrier.ToLowerInvariant();
+            query = _db.Orders
+                .FromSql($"""
+                    SELECT o.*, xmin
+                    FROM "Orders" AS o
+                    WHERE o."CarrierName" IS NOT NULL
+                      AND lower(btrim(o."CarrierName")) = {loweredCarrier}
+                    """)
+                .AsNoTracking();
+        }
+
+        if (!string.IsNullOrWhiteSpace(statuses))
+        {
+            // Both forms are accepted for backwards compatibility, but never at the same time: silently
+            // intersecting them would hide a client bug behind an empty list.
+            if (!string.IsNullOrWhiteSpace(status))
+            {
+                throw new DomainException(
+                    "invalid_filter",
+                    "Use either 'status' or 'statuses', not both.");
+            }
+
+            var parsedStatuses = ParseEnumList<OrderStatus>(statuses, maxValues: 6, parameter: "statuses");
+            query = query.Where(o => parsedStatuses.Contains(o.Status));
+        }
 
         if (!string.IsNullOrWhiteSpace(status))
         {
@@ -80,6 +126,21 @@ public sealed class OrderService
             }
 
             query = query.Where(o => o.PaymentStatus == parsedPaymentStatus);
+        }
+
+        if (!string.IsNullOrWhiteSpace(paymentMethods))
+        {
+            // paymentMethods is the *chosen* method; paymentStatus is the order-level payment state. They are
+            // orthogonal and may be combined.
+            var parsedMethods = ParseEnumList<PaymentMethod>(paymentMethods, maxValues: 4, parameter: "paymentMethods");
+            query = query.Where(o => parsedMethods.Contains(o.PaymentMethod));
+        }
+
+        if (hasTracking.HasValue)
+        {
+            query = hasTracking.Value
+                ? query.Where(o => o.TrackingCode != null && o.TrackingCode != string.Empty)
+                : query.Where(o => o.TrackingCode == null || o.TrackingCode == string.Empty);
         }
 
         if (customerId.HasValue)
@@ -686,9 +747,14 @@ public sealed class OrderService
         CancellationToken cancellationToken)
     {
         var isInMemory = IsInMemory();
-        var transaction = isInMemory
-            ? null
-            : await _db.Database.BeginTransactionAsync(cancellationToken).ConfigureAwait(false);
+
+        // Joins a caller-owned transaction when there is one (atomic bulk status, idempotent imports): the
+        // state machine must then be part of that single unit of work, not a nested one. Only when we are the
+        // outermost caller do we own the commit.
+        var ownsTransaction = !isInMemory && _db.Database.CurrentTransaction is null;
+        var transaction = ownsTransaction
+            ? await _db.Database.BeginTransactionAsync(cancellationToken).ConfigureAwait(false)
+            : null;
 
         try
         {
@@ -1097,6 +1163,116 @@ public sealed class OrderService
 #pragma warning restore CA1304, CA1311, CA1305
     }
 
+    /// <summary>
+    /// Sets (or keeps) the carrier and tracking code of an order without touching its status
+    /// (v0.4.0-contract §2.5). Used by <c>PATCH /merchant/orders/{id}/tracking</c> and by the bulk import, so
+    /// both paths share one write, one tenant guard and one concurrency check.
+    /// </summary>
+    /// <remarks>
+    /// A tracking edit is not a status transition: it writes no <c>OrderStatusHistory</c> row, no
+    /// <c>StockMovement</c> and no outbox message. Only <c>UpdatedAt</c> changes (plus the edited columns).
+    /// </remarks>
+    /// <exception cref="NotFoundException"><c>404 order_not_found</c> for unknown and foreign ids alike.</exception>
+    /// <exception cref="DomainException"><c>concurrency_conflict</c> (409) or the supplied status-rejection code.</exception>
+    public async Task UpdateTrackingAsync(
+        Guid orderId,
+        string? carrierName,
+        string? trackingCode,
+        uint? expectedRowVersion,
+        IReadOnlyCollection<OrderStatus> editableStatuses,
+        string notEditableCode,
+        CancellationToken cancellationToken = default)
+    {
+        _ = RequireTenantId();
+
+        var order = await _db.Orders
+            .FirstOrDefaultAsync(o => o.Id == orderId, cancellationToken)
+            .ConfigureAwait(false)
+            ?? throw NotFound(orderId);
+
+        if (!editableStatuses.Contains(order.Status))
+        {
+            throw new DomainException(
+                notEditableCode,
+                $"An order with status '{order.Status}' does not accept carrier/tracking edits.",
+                new Dictionary<string, object?> { ["currentStatus"] = order.Status.ToString() });
+        }
+
+        if (expectedRowVersion.HasValue && order.RowVersion != expectedRowVersion.Value)
+        {
+            throw ConcurrencyConflict();
+        }
+
+        if (carrierName is not null)
+        {
+            order.CarrierName = carrierName;
+        }
+
+        if (trackingCode is not null)
+        {
+            order.TrackingCode = trackingCode;
+        }
+
+        order.UpdatedAt = _clock.UtcNow;
+
+        try
+        {
+            await _db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+        }
+        catch (DbUpdateConcurrencyException)
+        {
+            // xmin changed between the read and the write: another request edited the same row.
+            throw ConcurrencyConflict();
+        }
+    }
+
+    /// <summary>
+    /// Reads the caller's orders by id and takes a row lock on each, for the duration of the ambient
+    /// transaction (v0.4.0 §2.4 atomic bulk).
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// <c>FOR UPDATE</c> plus the tenant query filter is what makes «validate everything, then apply
+    /// everything» safe: no concurrent transition can commit between the two phases.
+    /// </para>
+    /// <para>
+    /// The SQL is raw because <c>FOR UPDATE</c> has no LINQ form, but it stays parameterised, and <c>xmin</c> is
+    /// projected explicitly because it is a system column that <c>*</c> does not return while
+    /// <c>Orders.RowVersion</c> is mapped to it.
+    /// </para>
+    /// </remarks>
+    public async Task<IReadOnlyList<Order>> LockOrdersForUpdateAsync(
+        IReadOnlyCollection<Guid> orderIds,
+        CancellationToken cancellationToken = default)
+    {
+        _ = RequireTenantId();
+
+        var ids = orderIds.Distinct().ToArray();
+
+        var isRelational = !string.Equals(
+            _db.Database.ProviderName,
+            "Microsoft.EntityFrameworkCore.InMemory",
+            StringComparison.Ordinal);
+
+        if (!isRelational)
+        {
+            return await _db.Orders
+                .Where(o => ids.Contains(o.Id))
+                .ToListAsync(cancellationToken)
+                .ConfigureAwait(false);
+        }
+
+        return await _db.Orders
+            .FromSql($"""
+                SELECT o.*, xmin
+                FROM "Orders" AS o
+                WHERE o."Id" = ANY({ids})
+                FOR UPDATE
+                """)
+            .ToListAsync(cancellationToken)
+            .ConfigureAwait(false);
+    }
+
     private Guid RequireTenantId() =>
         _tenantContext.TenantId is { } id && id != Guid.Empty
             ? id
@@ -1107,4 +1283,52 @@ public sealed class OrderService
 
     private static NotFoundException NotFound(Guid orderId) =>
         new("order_not_found", $"Order '{orderId}' was not found.");
+
+    private static DomainException ConcurrencyConflict() =>
+        new("concurrency_conflict", "The order was modified concurrently; reload and retry.");
+
+    /// <summary>
+    /// Parses a comma-separated enum filter (<c>statuses</c>, <c>paymentMethods</c>): every token must name a
+    /// defined member, duplicates collapse, and the bound is enforced before it reaches SQL.
+    /// </summary>
+    /// <exception cref="DomainException"><c>400 invalid_filter</c> for an unknown member, an empty list or too many values.</exception>
+    private static List<TEnum> ParseEnumList<TEnum>(string raw, int maxValues, string parameter)
+        where TEnum : struct, Enum
+    {
+        var values = new List<TEnum>();
+
+        foreach (var token in raw.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        {
+            if (!Enum.TryParse<TEnum>(token, ignoreCase: true, out var value) || !Enum.IsDefined(value))
+            {
+                throw new DomainException(
+                    "invalid_filter",
+                    $"Unknown value '{token}' for '{parameter}'.",
+                    new Dictionary<string, object?> { ["parameter"] = parameter });
+            }
+
+            if (!values.Contains(value))
+            {
+                values.Add(value);
+            }
+        }
+
+        if (values.Count == 0)
+        {
+            throw new DomainException(
+                "invalid_filter",
+                $"'{parameter}' must name at least one value.",
+                new Dictionary<string, object?> { ["parameter"] = parameter });
+        }
+
+        if (values.Count > maxValues)
+        {
+            throw new DomainException(
+                "invalid_filter",
+                $"'{parameter}' accepts at most {maxValues} values.",
+                new Dictionary<string, object?> { ["parameter"] = parameter });
+        }
+
+        return values;
+    }
 }

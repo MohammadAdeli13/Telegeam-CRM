@@ -47,6 +47,9 @@ public interface IAppDbContext
 
     DbSet<StockMovement> StockMovements { get; }
 
+    /// <summary>Persistent idempotency reservations (v0.4.0-contract §2.2).</summary>
+    DbSet<IdempotencyRecord> IdempotencyRecords { get; }
+
     /// <summary>
     /// Relational database facade, used for explicit transactions and set-based atomic
     /// updates (stock decrement / restore, contract v1.2 §3.3–§3.4).

@@ -55,6 +55,9 @@ public class CrmDbContext : DbContext, IAppDbContext
 
     public DbSet<StockMovement> StockMovements => Set<StockMovement>();
 
+    /// <summary>Persistent idempotency reservations (v0.4.0-contract §2.2).</summary>
+    public DbSet<IdempotencyRecord> IdempotencyRecords => Set<IdempotencyRecord>();
+
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         base.OnModelCreating(modelBuilder);
