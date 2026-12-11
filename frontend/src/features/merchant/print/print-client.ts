@@ -86,6 +86,10 @@ export function printHtmlDocument(html: string): Promise<boolean> {
  * click, and the object URL revoked once the download has been handed to the
  * browser. Returns `false` so the caller can surface `orders.print.printFailed`
  * rather than leave a silent button.
+ *
+ * v0.3.5-a F1-6 made this the last-resort path only: the server now renders the
+ * file and `saveRemotePrintFile` saves that URL, so no HTML has to round-trip
+ * through a Blob. This stays for a browser that refuses a cross-origin download.
  */
 export function downloadPrintFile(html: string, fileName: string): boolean {
   try {
@@ -101,6 +105,70 @@ export function downloadPrintFile(html: string, fileName: string): boolean {
     anchor.remove();
     // Revoking synchronously can cancel the download in an in-app WebView.
     window.setTimeout(() => URL.revokeObjectURL(url), 1_000);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** Body of `POST /api/v1/merchant/orders/print-document` (v0.3.5-a F1-6). */
+export interface PrintDocumentRequest {
+  readonly orderIds: readonly string[];
+  readonly docType: 'invoice' | 'label' | 'both';
+  readonly paperSize: 'a4' | 'thermal';
+  readonly lang: 'fa' | 'en';
+}
+
+/** The file the server rendered: a signed URL plus the name to save it under. */
+export interface PrintDocumentFile {
+  readonly downloadUrl: string;
+  readonly fileName: string;
+}
+
+/**
+ * Reads the `print-document` response.
+ *
+ * The endpoint is authored by the backend lane in the same wave and is not in
+ * `contracts/openapi.json` yet, so the response is validated here instead of being
+ * trusted: a missing signed URL fails loudly (`null`) rather than producing a
+ * download button that does nothing. Both casings are accepted so the dialog keeps
+ * working whichever casing the DTO lands with.
+ */
+export function readPrintDocumentFile(payload: unknown): PrintDocumentFile | null {
+  if (typeof payload !== 'object' || payload === null) {
+    return null;
+  }
+  const record = payload as Record<string, unknown>;
+  const downloadUrl = record.downloadUrl ?? record.download_url;
+  const rawName = record.fileName ?? record.file_name;
+  if (typeof downloadUrl !== 'string' || downloadUrl.length === 0) {
+    return null;
+  }
+  return {
+    downloadUrl,
+    fileName: typeof rawName === 'string' && rawName.length > 0 ? rawName : 'print-file',
+  };
+}
+
+/**
+ * Saves a server-provided file URL with a plain `<a download>`.
+ *
+ * This is the non-Telegram path (and the fallback when the Bot API 8.0 downloader
+ * refuses). It is deliberately synchronous so it can run inside the tap that
+ * started the flow; a refused click returns `false` and the dialog surfaces
+ * `orders.print.downloadFile.openFallback` instead of a dead button.
+ */
+export function saveRemotePrintFile(url: string, fileName: string): boolean {
+  try {
+    const anchor = document.createElement('a');
+    anchor.href = url;
+    anchor.download = fileName;
+    anchor.rel = 'noopener noreferrer';
+    anchor.target = '_blank';
+    anchor.style.display = 'none';
+    document.body.appendChild(anchor);
+    anchor.click();
+    anchor.remove();
     return true;
   } catch {
     return false;

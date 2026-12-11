@@ -52,7 +52,10 @@ export function SortMenu({ options, value, onChange, className }: SortMenuProps)
     };
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key !== 'Escape' || event.isComposing) return;
+      // The open menu is the innermost consumer: consume the keystroke so an overlay
+      // that hosts this toolbar (O-6 listens on `window`) does not close as well.
       event.preventDefault();
+      event.stopPropagation();
       setOpen(false);
       focusTrigger();
     };

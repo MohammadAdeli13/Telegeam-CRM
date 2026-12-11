@@ -40,6 +40,14 @@ public static class MerchantOrderEndpoints
             .ProducesValidationProblem()
             .ProducesProblem(StatusCodes.Status404NotFound);
 
+        // Server-rendered document + capability URL (v0.3.5-a A.1). Declared before «/{id:guid}».
+        group.MapPost("/print-document", CreatePrintDocumentAsync)
+            .WithName("Merchant_Orders_PrintDocument")
+            .WithSummary("Render an invoice / shipping-label document and return a short-lived download URL.")
+            .Produces<PrintDocumentResult>(StatusCodes.Status201Created)
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
+
         group.MapGet("/{id:guid}", GetAsync)
             .WithName("Merchant_Orders_Get")
             .WithSummary("Get full order detail including items, shipping, payment, and timeline.")
@@ -166,6 +174,24 @@ public static class MerchantOrderEndpoints
             .ConfigureAwait(false);
 
         return TypedResults.Ok(data);
+    }
+
+    private static async Task<Created<PrintDocumentResult>> CreatePrintDocumentAsync(
+        PrintDocumentRequest request,
+        OrderPrintDocumentService service,
+        HttpContext httpContext,
+        IConfiguration configuration,
+        CancellationToken cancellationToken)
+    {
+        // The origin is deployment configuration, never the client's Host header: a merchant must not be
+        // able to make the API mint a capability URL pointing at somebody else's domain.
+        var publicBaseUrl = Infrastructure.PublicBaseUrlResolver.Resolve(httpContext, configuration);
+
+        var result = await service
+            .CreateAsync(request, publicBaseUrl, cancellationToken)
+            .ConfigureAwait(false);
+
+        return TypedResults.Created(result.DownloadUrl, result);
     }
 
     private static async Task<Ok<OrderDetailDto>> GetAsync(

@@ -1,9 +1,13 @@
 import '@/shared/lib/i18n-v030c';
+// v0.3.5-a copy (the four pickers) rides the lazy `i18n-v035a` bundle so the entry chunk
+// keeps its budget (ADR-0015 §5). This sheet is already a `React.lazy` chunk.
+import '@/shared/lib/i18n-v035a';
 import { useQuery } from '@tanstack/react-query';
 import { useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { apiClient } from '@/shared/api/client';
-import { flattenCategories } from '@/shared/lib/category-tree';
+import { useIranLocations } from '@/shared/data/iran-locations';
+import { categorySubtreeIds, flattenCategories } from '@/shared/lib/category-tree';
 import { normalizeLanguage } from '@/shared/lib/i18n';
 import { BottomSheet } from '@/shared/ui/bottom-sheet';
 import { Button } from '@/shared/ui/button';
@@ -11,8 +15,7 @@ import { FilterChips } from '@/shared/ui/filter-chips';
 import { Calendar } from '@/shared/ui/icons';
 import { Input } from '@/shared/ui/input';
 import { Label } from '@/shared/ui/label';
-import { Select } from '@/shared/ui/select';
-import { SkeletonGroup } from '@/shared/ui/skeleton';
+import { SearchableCombobox, type SearchableComboboxOption } from '@/shared/ui/searchable-combobox';
 import type { components } from '@/types/api';
 
 type Category = components['schemas']['CategoryDto'];
@@ -173,22 +176,117 @@ export function OrderFilterSheet({
   const cities = facetsQuery.data?.cities ?? [];
   const hasFacets = provinces.length > 0 || cities.length > 0;
 
-  // City choices follow the chosen province; with no province every city is offered.
-  // The memo reads the query's own array (not the `?? []` local) so its dependency
-  // is stable — a fresh empty array every render would re-run it forever.
-  const cityOptions = useMemo(() => {
-    const rows = facetsQuery.data?.cities ?? [];
-    return advanced.province ? rows.filter((row) => row.province === advanced.province) : rows;
-  }, [facetsQuery.data?.cities, advanced.province]);
+  // F1-5 — provinces/cities come from the shared Iranian location table (lazily imported
+  // chunk) instead of the shop's order facets, so the merchant can filter by a province the
+  // shop has never shipped to yet. The facets query stays for the hint below.
+  const { status: locationsStatus, locations } = useIranLocations();
+
+  const provinceOptions = useMemo<SearchableComboboxOption[]>(() => {
+    if (!locations) {
+      return [];
+    }
+    const rows = [...locations.provinces]
+      .sort((a, b) => a.name.localeCompare(b.name, 'fa'))
+      .map((province) => ({ value: province.name, label: province.name }));
+    // A saved filter (URL/bookmark) may carry a province the table does not know; it stays
+    // visible and selected until the merchant picks something else.
+    if (advanced.province && !locations.findProvince(advanced.province)) {
+      rows.unshift({ value: advanced.province, label: advanced.province });
+    }
+    return rows;
+  }, [advanced.province, locations]);
+
+  const cityOptions = useMemo<SearchableComboboxOption[]>(() => {
+    if (!locations) {
+      return [];
+    }
+    const province = advanced.province ? locations.findProvince(advanced.province) : undefined;
+    // No province (or one outside the table) ⇒ every city is offered, which is the
+    // behaviour the old facet select had; a known province narrows to its counties.
+    const counties = province ? locations.countiesOf(province.id) : locations.counties;
+    const rows = counties.map((county) => ({
+      value: county.name,
+      label: county.name,
+      hint: province ? undefined : county.provinceName,
+    }));
+    if (advanced.city && !rows.some((row) => row.value === advanced.city)) {
+      rows.unshift({ value: advanced.city, label: advanced.city, hint: undefined });
+    }
+    return rows;
+  }, [advanced.city, advanced.province, locations]);
 
   const categoryRows = useMemo(
     () => flattenCategories(categoriesQuery.data ?? []),
     [categoriesQuery.data],
   );
 
+  const categoryOptions = useMemo<SearchableComboboxOption[]>(
+    () =>
+      categoryRows.map(({ category, depth }) => ({
+        value: category.id,
+        label: `${'— '.repeat(depth)}${categoryLabel(category, lang)}`,
+      })),
+    [categoryRows, lang],
+  );
+
+  // Products of the selected category's whole subtree — the tree helper owns the walk so the
+  // merchant panel and the storefront agree on what "inside this category" means.
+  const productOptions = useMemo<SearchableComboboxOption[]>(() => {
+    const page = productsQuery.data ?? [];
+    const subtree = advanced.categoryId
+      ? categorySubtreeIds(categoriesQuery.data ?? [], advanced.categoryId)
+      : null;
+    const rows = page
+      .filter((product) => !subtree || subtree.has(product.categoryId ?? ''))
+      .map((product) => ({ value: product.id, label: productLabel(product, lang) }));
+    // Keep an already-chosen product visible even when it is not on the current page.
+    if (advanced.productId && !rows.some((row) => row.value === advanced.productId)) {
+      rows.unshift({
+        value: advanced.productId,
+        label: advanced.productTitle ?? advanced.productId,
+      });
+    }
+    return rows;
+  }, [
+    advanced.categoryId,
+    advanced.productId,
+    advanced.productTitle,
+    categoriesQuery.data,
+    lang,
+    productsQuery.data,
+  ]);
+
   const invalidRange = isInvalidRange(advanced.fromDate, advanced.toDate);
 
   const patch = (next: Partial<AdvancedFilters>) => onAdvancedChange({ ...advanced, ...next });
+
+  /** A province change keeps a still-valid city and drops one from another province. */
+  const changeProvince = (next: string | null) => {
+    const province = next ? locations?.findProvince(next) : undefined;
+    const cityStillValid =
+      Boolean(next) &&
+      Boolean(advanced.city) &&
+      (province ? Boolean(locations?.findCounty(advanced.city, province.id)) : true);
+    patch({ province: next ?? undefined, city: cityStillValid ? advanced.city : undefined });
+  };
+
+  /** A category change drops a product that is no longer inside the new subtree. */
+  const changeCategory = (nextId: string | null) => {
+    const row = categoryRows.find((entry) => entry.category.id === nextId);
+    const next: Partial<AdvancedFilters> = {
+      categoryId: nextId ?? undefined,
+      categoryName: row ? categoryLabel(row.category, lang) : undefined,
+    };
+    if (advanced.productId && nextId) {
+      const subtree = categorySubtreeIds(categoriesQuery.data ?? [], nextId);
+      const product = (productsQuery.data ?? []).find((entry) => entry.id === advanced.productId);
+      if (!product || !subtree.has(product.categoryId ?? '')) {
+        next.productId = undefined;
+        next.productTitle = undefined;
+      }
+    }
+    patch(next);
+  };
 
   return (
     <BottomSheet
@@ -241,113 +339,77 @@ export function OrderFilterSheet({
         </div>
 
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-          <div className="space-y-1.5">
-            <Label htmlFor="orders-filter-province">{t('orders.filters.province')}</Label>
-            <Select
-              id="orders-filter-province"
-              value={advanced.province ?? ''}
-              disabled={facetsQuery.isLoading}
-              onChange={(event) =>
-                // A province change drops the city it no longer belongs to.
-                patch({ province: event.target.value || undefined, city: undefined })
-              }
-            >
-              <option value="">{t('orders.filters.allProvinces')}</option>
-              {provinces.map((province) => (
-                <option key={province} value={province}>
-                  {province}
-                </option>
-              ))}
-            </Select>
-          </div>
+          <SearchableCombobox
+            id="orders-filter-province"
+            label={t('filters.provincePicker.label')}
+            placeholder={t('filters.provincePicker.placeholder')}
+            searchPlaceholder={t('filters.provincePicker.searchPlaceholder')}
+            showAllLabel={t('filters.provincePicker.showAll')}
+            clearLabel={t('filters.provincePicker.clear')}
+            noResultsLabel={t('filters.provincePicker.noResults')}
+            options={provinceOptions}
+            value={advanced.province ?? null}
+            loading={locationsStatus === 'loading'}
+            onChange={changeProvince}
+          />
 
-          <div className="space-y-1.5">
-            <Label htmlFor="orders-filter-city">{t('orders.filters.city')}</Label>
-            <Select
-              id="orders-filter-city"
-              value={advanced.city ?? ''}
-              disabled={facetsQuery.isLoading || cityOptions.length === 0}
-              onChange={(event) => patch({ city: event.target.value || undefined })}
-            >
-              <option value="">{t('orders.filters.allCities')}</option>
-              {cityOptions.map((row) => (
-                <option key={`${row.province}·${row.city}`} value={row.city}>
-                  {row.city}
-                </option>
-              ))}
-            </Select>
-          </div>
+          <SearchableCombobox
+            id="orders-filter-city"
+            label={t('filters.cityPicker.label')}
+            placeholder={t('filters.cityPicker.placeholder')}
+            searchPlaceholder={t('filters.cityPicker.searchPlaceholder')}
+            showAllLabel={t('filters.cityPicker.showAll')}
+            clearLabel={t('filters.cityPicker.clear')}
+            noResultsLabel={t('filters.cityPicker.noResults')}
+            options={cityOptions}
+            value={advanced.city ?? null}
+            loading={locationsStatus === 'loading'}
+            onChange={(next) => patch({ city: next ?? undefined })}
+          />
         </div>
 
         {!facetsQuery.isLoading && !hasFacets ? (
           <p className="text-caption text-muted-foreground">{t('orders.filters.noFacets')}</p>
         ) : null}
 
-        <div className="space-y-1.5">
-          <Label htmlFor="orders-filter-category">{t('orders.filters.category')}</Label>
-          <Select
-            id="orders-filter-category"
-            value={advanced.categoryId ?? ''}
-            onChange={(event) => {
-              const nextId = event.target.value || undefined;
-              const row = categoryRows.find((entry) => entry.category.id === nextId);
-              patch({
-                categoryId: nextId,
-                categoryName: row ? categoryLabel(row.category, lang) : undefined,
-              });
-            }}
-          >
-            <option value="">{t('orders.filters.allCategories')}</option>
-            {categoryRows.map(({ category, depth }) => (
-              <option key={category.id} value={category.id}>
-                {`${'— '.repeat(depth)}${categoryLabel(category, lang)}`}
-              </option>
-            ))}
-          </Select>
-          {categoriesQuery.isError ? (
-            <p role="status" className="text-caption text-destructive">
-              {t('app.errorTitle')}
-            </p>
-          ) : null}
-        </div>
+        <SearchableCombobox
+          id="orders-filter-category"
+          label={t('filters.categoryPicker.label')}
+          placeholder={t('filters.categoryPicker.placeholder')}
+          searchPlaceholder={t('filters.categoryPicker.searchPlaceholder')}
+          showAllLabel={t('filters.categoryPicker.showAll')}
+          clearLabel={t('filters.categoryPicker.clear')}
+          noResultsLabel={t('filters.categoryPicker.noResults')}
+          options={categoryOptions}
+          value={advanced.categoryId ?? null}
+          loading={categoriesQuery.isLoading}
+          error={categoriesQuery.isError ? t('app.errorTitle') : undefined}
+          onChange={changeCategory}
+        />
 
-        <div className="space-y-1.5">
-          <Label htmlFor="orders-filter-product-search">{t('orders.filters.product')}</Label>
-          <Input
-            id="orders-filter-product-search"
-            type="search"
-            value={productSearch}
-            onChange={(event) => setProductSearch(event.target.value)}
-            placeholder={t('orders.filters.product')}
-            autoComplete="off"
-          />
-          <Select
-            id="orders-filter-product"
-            aria-label={t('orders.filters.product')}
-            value={advanced.productId ?? ''}
-            onChange={(event) => {
-              const nextId = event.target.value || undefined;
-              const product = (productsQuery.data ?? []).find((entry) => entry.id === nextId);
-              patch({
-                productId: nextId,
-                productTitle: product ? productLabel(product, lang) : undefined,
-              });
-            }}
-          >
-            <option value="">{t('orders.filters.allProducts')}</option>
-            {(productsQuery.data ?? []).map((product) => (
-              <option key={product.id} value={product.id}>
-                {productLabel(product, lang)}
-              </option>
-            ))}
-          </Select>
-          {productsQuery.isLoading ? <SkeletonGroup variant="row" count={1} /> : null}
-          {productsQuery.isError ? (
-            <p role="status" className="text-caption text-destructive">
-              {t('app.errorTitle')}
-            </p>
-          ) : null}
-        </div>
+        <SearchableCombobox
+          id="orders-filter-product"
+          label={t('filters.productPicker.label')}
+          placeholder={t('filters.productPicker.placeholder')}
+          searchPlaceholder={t('filters.productPicker.searchPlaceholder')}
+          showAllLabel={t('filters.productPicker.showAll')}
+          clearLabel={t('filters.productPicker.clear')}
+          noResultsLabel={t('filters.productPicker.noResults')}
+          options={productOptions}
+          value={advanced.productId ?? null}
+          loading={productsQuery.isLoading}
+          error={productsQuery.isError ? t('app.errorTitle') : undefined}
+          onSearchChange={setProductSearch}
+          onChange={(next) => {
+            const option = productOptions.find((row) => row.value === next);
+            patch({
+              productId: next ?? undefined,
+              // The chosen row already carries the localized title, so the chip never
+              // depends on a second lookup of a product that scrolled out of the page.
+              productTitle: option ? option.label : undefined,
+            });
+          }}
+        />
 
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <div className="space-y-1.5">

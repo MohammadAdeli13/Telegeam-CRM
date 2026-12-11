@@ -47,12 +47,21 @@ import { refinementMessage } from './refinement-messages';
 import { Switch } from '@/shared/ui/switch';
 import { Textarea } from '@/shared/ui/textarea';
 import type { components } from '@/types/api';
+// `merchant.allowPublicWebCatalog.*` (ADR-0015 §3.2) ships with the v0.3.5-a copy.
+import '@/shared/lib/i18n-v035a';
 import { parseSettingDisplayValue, serializeSettingValue } from './merchant-state';
 import { CurrencyChangeWizard } from './CurrencyChangeWizard';
 import { ShippingMethodModal } from './ShippingMethodModal';
 
 type MerchantShopDto = components['schemas']['MerchantShopDto'];
 type UpdateShopBody = components['schemas']['UpdateMerchantShopRequest'];
+/**
+ * ADR-0015 §3.2 as the generated contract states it: `MerchantShopDto` carries
+ * `allowPublicWebCatalog: boolean` (required, `@default false`) and
+ * `UpdateMerchantShopRequest` accepts it as `boolean | null`, so nothing is widened
+ * locally any more. The DTO has **no** `webCatalogUrl` — only the prepared-share
+ * payload does — so the web link is composed from the slug below.
+ */
 type ShopSettingDto = components['schemas']['ShopSettingDto'];
 type ShippingMethodDto = components['schemas']['ShippingMethodDto'];
 
@@ -80,7 +89,12 @@ interface ContactDraft extends Record<ContactListField, string[]> {
 
 /** Inline form feedback: one banner component for every section (DESIGN_SPEC §6.7). */
 type Msg = { ok: boolean; text: string };
-type ShopSection = 'profile' | 'checkout';
+/**
+ * `webCatalog` is the opt-in public-catalog switch (ADR-0015 §3.2). It rides the
+ * shop PATCH like the other two sections, but it commits on toggle instead of a
+ * form submit, so it keeps its own feedback slot.
+ */
+type ShopSection = 'profile' | 'checkout' | 'webCatalog';
 
 /** W7-2 — every collapsed section of this page, keyed by its `data-testid` suffix. */
 type SectionId =
@@ -620,12 +634,14 @@ function ToggleRow({
   hint,
   checked,
   onChange,
+  disabled = false,
 }: {
   id: string;
   label: string;
   hint?: string;
   checked: boolean;
   onChange: (next: boolean) => void;
+  disabled?: boolean;
 }) {
   return (
     <div className="flex items-start justify-between gap-2 rounded-control border border-border bg-background p-3">
@@ -633,7 +649,13 @@ function ToggleRow({
         <p className="text-label text-foreground">{label}</p>
         {hint ? <p className="mt-1 text-caption text-muted-foreground">{hint}</p> : null}
       </div>
-      <Switch id={id} checked={checked} onCheckedChange={onChange} ariaLabel={label} />
+      <Switch
+        id={id}
+        checked={checked}
+        onCheckedChange={onChange}
+        disabled={disabled}
+        ariaLabel={label}
+      />
     </div>
   );
 }
@@ -807,6 +829,16 @@ export function MerchantSettingsPage() {
   // Currency sheet + link feedback
   const [currencyWizardOpen, setCurrencyWizardOpen] = useState(false);
   const [linkCopied, setLinkCopied] = useState(false);
+
+  /**
+   * ADR-0015 §3.2 — public web catalog. The switch commits immediately, so its
+   * chosen value is held as an optimistic override on top of the cached shop
+   * (`null` = follow the server). Reverting to `null` on failure keeps the server
+   * as the single source of truth without copying the DTO into state.
+   */
+  const [webCatalogOverride, setWebCatalogOverride] = useState<boolean | null>(null);
+  const [webLinkCopied, setWebLinkCopied] = useState(false);
+  const [catalogMsg, setCatalogMsg] = useState<Msg | null>(null);
 
   /**
    * W7-2 — the `<details>` elements are uncontrolled, so a section is re-opened by
@@ -1001,8 +1033,24 @@ export function MerchantSettingsPage() {
         logoUrl: updated.logoUrl,
         defaultProductImageUrl: updated.defaultProductImageUrl,
       });
-      void queryClient.invalidateQueries({ queryKey: shopProfileQueryKey(tenantKey) });
+      /**
+       * The public-catalog switch commits on its own (no form submit), so it must
+       * not refetch this query: `applyShopDraft` reseeds the profile and checkout
+       * drafts from it, and a refetch would silently throw away half-typed edits.
+       * The switch reads its own optimistic value instead; the next natural refetch
+       * (focus/rebuild) reconciles the cache.
+       */
+      void queryClient.invalidateQueries(
+        vars.section === 'webCatalog'
+          ? { queryKey: shopProfileQueryKey(tenantKey), refetchType: 'none' }
+          : { queryKey: shopProfileQueryKey(tenantKey) },
+      );
       void queryClient.invalidateQueries({ queryKey: ['storefront-shop', updated.slug] });
+      if (vars.section === 'webCatalog') {
+        setCatalogMsg({ ok: true, text: t('merchant.allowPublicWebCatalog.saved') });
+        window.setTimeout(() => setCatalogMsg(null), 2500);
+        return;
+      }
       const done: Msg = {
         ok: true,
         text:
@@ -1023,6 +1071,16 @@ export function MerchantSettingsPage() {
     onError: (err, vars) => {
       triggerHaptic('error');
       // W7-2 — a rejected save must land on a visible error, so its section opens.
+      if (vars.section === 'webCatalog') {
+        // Revert the optimistic switch to the server truth and surface the copy.
+        setWebCatalogOverride(null);
+        openSection('link');
+        setCatalogMsg({
+          ok: false,
+          text: `${t('merchant.allowPublicWebCatalog.saveError')} ${problemMessage(err, t)}`,
+        });
+        return;
+      }
       openSection(vars.section);
       const failed: Msg = { ok: false, text: problemMessage(err, t) };
       if (vars.section === 'profile') {
@@ -1346,7 +1404,7 @@ export function MerchantSettingsPage() {
     saveSettingsMutation.mutate(payload);
   };
 
-  const shopProfile = shopQuery.data;
+  const shopProfile: MerchantShopDto | undefined = shopQuery.data;
   const shopCurrency = shopProfile?.currency ?? activeShop?.currency ?? 'IRT';
   const shopSlug = shopProfile?.slug ?? activeShop?.slug ?? null;
   // DTO first (the backend owns the absolute link); the helper only covers a
@@ -1357,6 +1415,40 @@ export function MerchantSettingsPage() {
   const shopLink =
     dtoShopLink || (/^https?:\/\//i.test(fallbackShopLink) ? fallbackShopLink : '');
   const hasShopLink = shopLink.length > 0;
+  /**
+   * ADR-0015 §3.2 — the public catalog. The generated `MerchantShopDto` carries
+   * `allowPublicWebCatalog` (required) but no `webCatalogUrl`, so the link is the SPA
+   * route the visitor actually opens: same origin + `/s/{slug}`.
+   */
+  const webCatalogEnabled =
+    webCatalogOverride ?? (shopProfile?.allowPublicWebCatalog === true);
+  const webCatalogUrl = shopSlug
+    ? `${typeof window === 'undefined' ? '' : window.location.origin}/s/${shopSlug}`
+    : '';
+  const hasWebCatalogUrl = webCatalogEnabled && webCatalogUrl.length > 0;
+
+  /**
+   * F2-1 — one PATCH per toggle flip. The switch shows the intent immediately;
+   * `shopMutation.isPending` disables it until the server answers, and a failure
+   * reverts it with the Gate-0 error copy inside the (auto-opened) link section.
+   */
+  const handleWebCatalogToggle = (next: boolean) => {
+    setCatalogMsg(null);
+    setWebCatalogOverride(next);
+    shopMutation.mutate({ body: { allowPublicWebCatalog: next }, section: 'webCatalog' });
+  };
+
+  const handleCopyWebLink = async () => {
+    if (!hasWebCatalogUrl) {
+      return;
+    }
+    const ok = await copyTextToClipboard(webCatalogUrl);
+    if (ok) {
+      triggerHaptic('success');
+      setWebLinkCopied(true);
+      window.setTimeout(() => setWebLinkCopied(false), 2000);
+    }
+  };
   const logoUrl = shopProfile?.logoUrl ?? activeShop?.logoUrl ?? null;
   const defaultProductImageUrl =
     shopProfile?.defaultProductImageUrl ?? activeShop?.defaultProductImageUrl ?? null;
@@ -1456,6 +1548,42 @@ export function MerchantSettingsPage() {
         register={registerSection}
       >
         <div className="space-y-3">
+          {/* ADR-0015 §3.2 — the opt-in switch. It commits on flip, so it is not
+              part of the profile form and has no dirty state / Save button. */}
+          <ToggleRow
+            id="chk-public-web-catalog"
+            label={t('merchant.allowPublicWebCatalog.title')}
+            hint={t('merchant.allowPublicWebCatalog.description')}
+            checked={webCatalogEnabled}
+            disabled={shopMutation.isPending}
+            onChange={handleWebCatalogToggle}
+          />
+          <p className="text-caption text-muted-foreground">
+            {t('merchant.allowPublicWebCatalog.propagationNote')}
+          </p>
+
+          {hasWebCatalogUrl ? (
+            <div className="space-y-2">
+              <p className="text-label text-foreground">
+                {t('merchant.allowPublicWebCatalog.webLinkTitle')}
+              </p>
+              <Input
+                dir="ltr"
+                readOnly
+                value={webCatalogUrl}
+                aria-label={t('merchant.allowPublicWebCatalog.webLinkTitle')}
+                className="cursor-default"
+              />
+              <Button type="button" variant="outline" size="sm" onClick={() => void handleCopyWebLink()}>
+                {webLinkCopied
+                  ? t('merchant.allowPublicWebCatalog.copied')
+                  : t('merchant.allowPublicWebCatalog.copy')}
+              </Button>
+            </div>
+          ) : null}
+
+          <Feedback msg={catalogMsg} />
+
           <Input
             dir="ltr"
             readOnly

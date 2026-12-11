@@ -3305,6 +3305,62 @@
         ]
       }
     },
+    "/api/v1/merchant/orders/print-document": {
+      "post": {
+        "tags": [
+          "Merchant.Orders"
+        ],
+        "summary": "Render an invoice / shipping-label document and return a short-lived download URL.",
+        "operationId": "Merchant_Orders_PrintDocument",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PrintDocumentRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PrintDocumentResult"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Entity",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "Bearer": [ ]
+          }
+        ]
+      }
+    },
     "/api/v1/merchant/orders/{id}": {
       "get": {
         "tags": [
@@ -5194,6 +5250,40 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/PublicConfigDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/public/print-downloads/{token}": {
+      "get": {
+        "tags": [
+          "Public"
+        ],
+        "summary": "Download a server-rendered invoice / shipping label by its short-lived token.",
+        "operationId": "Public_PrintDownload",
+        "parameters": [
+          {
+            "name": "token",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
                 }
               }
             }
@@ -7503,6 +7593,10 @@
               "null",
               "string"
             ]
+          },
+          "allowPublicWebCatalog": {
+            "type": "boolean",
+            "default": false
           }
         },
         "description": "Active shop profile, branding, and checkout settings returned by `/merchant/shop`."
@@ -8458,6 +8552,68 @@
         },
         "description": "Request body of `POST /api/v1/telegram/prepared-share` (ADR D-W2-3)."
       },
+      "PrintDocumentRequest": {
+        "type": "object",
+        "properties": {
+          "orderIds": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "1..50 order ids; duplicates are printed once, in first-seen order."
+          },
+          "docType": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "One of string PrintDocumentOptions.DocTypeInvoice, string PrintDocumentOptions.DocTypeLabel, string PrintDocumentOptions.DocTypeBoth."
+          },
+          "paperSize": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "One of string PrintDocumentOptions.PaperA4, string PrintDocumentOptions.PaperThermal."
+          },
+          "lang": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "One of string PrintDocumentOptions.LangFa, string PrintDocumentOptions.LangEn."
+          }
+        },
+        "description": "Request body of `POST /api/v1/merchant/orders/print-document` (ADR-0015 §2.1, appendix A.1)."
+      },
+      "PrintDocumentResult": {
+        "required": [
+          "downloadUrl",
+          "fileName",
+          "expiresAt"
+        ],
+        "type": "object",
+        "properties": {
+          "downloadUrl": {
+            "type": "string",
+            "description": "Absolute capability URL, built server-side; unguessable and short-lived."
+          },
+          "fileName": {
+            "type": "string",
+            "description": "Server-generated file name, ASCII only, 1..120 chars."
+          },
+          "expiresAt": {
+            "type": "string",
+            "description": "Absolute expiry of DownloadUrl (five minutes after creation).",
+            "format": "date-time"
+          }
+        },
+        "description": "Response body of `POST /api/v1/merchant/orders/print-document` (`201 Created`)."
+      },
       "PrintOrderDto": {
         "required": [
           "orderId",
@@ -9077,6 +9233,13 @@
             ],
             "description": "Informational expiry of the prepared id, when Telegram returned one.",
             "format": "date-time"
+          },
+          "webCatalogUrl": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "Absolute public web-catalog URL of the shop, or `null` when the shop has not opted into\npublic web mode (ADR-0015 §3.5) — the dialog then renders exactly today's single-link layout."
           }
         },
         "description": "Response body of `POST /api/v1/merchant/shop/prepared-share` (v0.3.0-b7 §1.3)."
@@ -9641,7 +9804,8 @@
           "workingHours",
           "shopAddress",
           "shippingNote",
-          "customFields"
+          "customFields",
+          "allowPublicWebCatalog"
         ],
         "type": "object",
         "properties": {
@@ -9826,6 +9990,9 @@
             "items": {
               "$ref": "#/components/schemas/StorefrontCustomFieldDto"
             }
+          },
+          "allowPublicWebCatalog": {
+            "type": "boolean"
           }
         },
         "description": "Public shop metadata returned by `GET /storefront/{shopSlug}`."
@@ -10445,6 +10612,12 @@
               "string"
             ],
             "format": "int32"
+          },
+          "allowPublicWebCatalog": {
+            "type": [
+              "null",
+              "boolean"
+            ]
           },
           "telegramChannel": {
             "type": [

@@ -48,7 +48,7 @@ public sealed class SharePageService
         var shop = await _db.Tenants
             .AsNoTracking()
             .Where(t => t.Slug == normalized && t.IsActive)
-            .Select(t => new { t.Id, t.Slug, t.Name, t.DefaultLanguage, t.LogoStoragePath })
+            .Select(t => new { t.Id, t.Slug, t.Name, t.DefaultLanguage, t.LogoStoragePath, t.AllowPublicWebCatalog })
             .FirstOrDefaultAsync(cancellationToken)
             .ConfigureAwait(false);
 
@@ -86,7 +86,12 @@ public sealed class SharePageService
             ?? iconUrl;
 
         var language = string.Equals(shop.DefaultLanguage, "en", StringComparison.OrdinalIgnoreCase) ? "en" : "fa";
-        var html = Render(shop.Name, description, imageUrl, shareUrl, deepLink, language, isCrawler);
+
+        // ADR-0015 §3.5: the browser branch gains one extra link for an opted-in shop. The crawler branch
+        // gets null by construction, so Telegram's preview stays byte-identical to today.
+        var webCatalogUrl = !isCrawler && shop.AllowPublicWebCatalog ? $"{origin}/s/{shop.Slug}" : null;
+
+        var html = Render(shop.Name, description, imageUrl, shareUrl, deepLink, language, isCrawler, webCatalogUrl);
 
         return new SharePageContent(html, shareUrl, shop.Name, imageUrl);
     }
@@ -143,7 +148,8 @@ public sealed class SharePageService
         string shareUrl,
         string deepLink,
         string language,
-        bool isCrawler)
+        bool isCrawler,
+        string? webCatalogUrl)
     {
         var html = new StringBuilder(2048);
         var title = WebUtility.HtmlEncode(name);
@@ -188,6 +194,16 @@ public sealed class SharePageService
         html.Append("<a href=\"").Append(link)
             .Append("\" style=\"display:inline-flex;min-height:44px;align-items:center;padding:0 20px;border-radius:12px;background:#d4af37;color:#1a1a1a;font-weight:600;text-decoration:none\">")
             .Append(WebUtility.HtmlEncode(cta)).Append("</a>");
+
+        if (webCatalogUrl is not null)
+        {
+            var web = WebUtility.HtmlEncode(webCatalogUrl);
+            var webCta = WebUtility.HtmlEncode(language == "en" ? "Browse without Telegram" : "مشاهده وب‌کاتالوگ");
+            html.Append("<a href=\"").Append(web)
+                .Append("\" style=\"display:inline-flex;min-height:44px;align-items:center;padding:0 20px;border-radius:12px;border:1px solid #d4af37;color:#d4af37;font-weight:600;text-decoration:none\">")
+                .Append(webCta).Append("</a>");
+        }
+
         html.Append("</main></body></html>");
 
         return html.ToString();

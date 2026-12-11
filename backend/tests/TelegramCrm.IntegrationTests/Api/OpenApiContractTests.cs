@@ -71,6 +71,9 @@ public sealed class OpenApiContractTests : IClassFixture<CrmApiFactory>
             "GET /share/s/{slug}",
             "GET /share/assets/jaras-default.png",
             "GET /api/v1/public/config",
+            // v0.3.5-a §B4 — the capability URL is the credential: the token is minted server-side and is
+            // the only way to reach the bytes, so the operation itself declares no bearer requirement.
+            "GET /api/v1/public/print-downloads/{token}",
         };
 
         var missing = new List<string>();

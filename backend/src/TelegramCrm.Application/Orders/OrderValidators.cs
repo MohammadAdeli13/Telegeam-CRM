@@ -1,5 +1,6 @@
 using FluentValidation;
 using TelegramCrm.Domain.Enums;
+using TelegramCrm.Domain.Exceptions;
 
 namespace TelegramCrm.Application.Orders;
 
@@ -63,6 +64,87 @@ public sealed class BulkOrderStatusRequestValidator : AbstractValidator<BulkOrde
         RuleFor(x => x.Note).MaximumLength(500);
     }
 }
+
+/// <summary>Validates <c>POST /merchant/orders/print-document</c> (v0.3.5-a appendix A.3).</summary>
+/// <remarks>
+/// This is not a FluentValidation validator on purpose: every rejection has its own deterministic 422
+/// <c>print_document_*</c> code, and <c>Validation.CheckAsync</c> would flatten the whole family into a
+/// single <c>400 validation_failed</c>. The table below is the contract, in the order the checks run.
+/// </remarks>
+public static class PrintDocumentValidator
+{
+    /// <summary>Checks shape and vocabulary, then returns the normalised request the renderer consumes.</summary>
+    /// <exception cref="DomainException">One of the <c>print_document_*</c> 422 codes.</exception>
+    public static NormalizedPrintDocumentRequest Validate(PrintDocumentRequest request)
+    {
+        if (request.OrderIds is null || request.OrderIds.Count == 0)
+        {
+            throw new DomainException(
+                "print_document_orders_required",
+                "At least one order id is required to build a print file.");
+        }
+
+        var orderIds = Deduplicate(request.OrderIds);
+        if (orderIds.Count > PrintDocumentOptions.MaxOrderIds)
+        {
+            throw new DomainException(
+                "print_document_too_many_orders",
+                $"At most {PrintDocumentOptions.MaxOrderIds} distinct order ids are allowed per print file.");
+        }
+
+        var docType = NormalizeAlias(request.DocType);
+        if (docType is not (PrintDocumentOptions.DocTypeInvoice or PrintDocumentOptions.DocTypeLabel or PrintDocumentOptions.DocTypeBoth))
+        {
+            throw new DomainException(
+                "print_document_doc_type_invalid",
+                "DocType must be 'invoice', 'label' or 'both'.");
+        }
+
+        var paperSize = NormalizeAlias(request.PaperSize);
+        if (paperSize is not (PrintDocumentOptions.PaperA4 or PrintDocumentOptions.PaperThermal))
+        {
+            throw new DomainException(
+                "print_document_paper_size_invalid",
+                "PaperSize must be 'a4' or 'thermal'.");
+        }
+
+        var lang = NormalizeAlias(request.Lang);
+        if (lang is not (PrintDocumentOptions.LangFa or PrintDocumentOptions.LangEn))
+        {
+            throw new DomainException(
+                "print_document_lang_invalid",
+                "Lang must be 'fa' or 'en'.");
+        }
+
+        return new NormalizedPrintDocumentRequest(orderIds, docType, paperSize, lang);
+    }
+
+    private static List<Guid> Deduplicate(IReadOnlyList<Guid> orderIds)
+    {
+        var seen = new HashSet<Guid>();
+        var unique = new List<Guid>(Math.Min(orderIds.Count, PrintDocumentOptions.MaxOrderIds + 1));
+
+        foreach (var id in orderIds)
+        {
+            if (seen.Add(id))
+            {
+                unique.Add(id);
+            }
+        }
+
+        return unique;
+    }
+
+    /// <summary>Trims and lowercases a wire enum; anything unusable is returned verbatim so the caller rejects it.</summary>
+    private static string NormalizeAlias(string? value) => value?.Trim().ToLowerInvariant() ?? string.Empty;
+}
+
+/// <summary>The validated, normalised shape of <see cref="PrintDocumentRequest"/>.</summary>
+public sealed record NormalizedPrintDocumentRequest(
+    IReadOnlyList<Guid> OrderIds,
+    string DocType,
+    string PaperSize,
+    string Lang);
 
 /// <summary>Validates <c>POST /merchant/orders/print-data</c> (v0.3.0-c §2.4).</summary>
 public sealed class OrderPrintDataRequestValidator : AbstractValidator<OrderPrintDataRequest>

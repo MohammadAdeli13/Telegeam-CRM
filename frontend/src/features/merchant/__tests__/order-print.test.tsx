@@ -32,9 +32,17 @@ import { setAppLanguage } from '@/shared/lib/i18n';
  */
 
 const harness = vi.hoisted(() => ({
-  posts: [] as Array<{ path: string; body: { orderIds?: string[] } }>,
+  posts: [] as Array<{ path: string; body: Record<string, unknown> }>,
   printData: null as unknown,
   printHtml: vi.fn<(html: string) => Promise<boolean>>(),
+  // F1-6 — the `print-document` response and the Telegram surface the dialog probes.
+  printDocument: { status: 200, data: { downloadUrl: '', fileName: '' } } as {
+    status: number;
+    data: { downloadUrl: string; fileName: string } | null;
+  },
+  inTelegram: false,
+  bridge: vi.fn<(url: string, fileName: string, onResult?: (accepted: boolean) => void) => boolean>(),
+  openTelegramLink: vi.fn<(url: string) => boolean>(),
 }));
 
 vi.mock('@/shared/api/client', async (importOriginal) => {
@@ -62,21 +70,34 @@ vi.mock('@/shared/api/client', async (importOriginal) => {
         }
         return ok(null);
       }),
-      POST: vi.fn(async (path: string, options?: { body?: { orderIds?: string[] } }) => {
-        harness.posts.push({ path, body: options?.body ?? {} });
-        if (path === '/api/v1/merchant/orders/print-data') {
-          const requested = options?.body?.orderIds ?? [];
-          const data = harness.printData as { shop: PrintShop; orders: PrintOrder[] };
-          return {
-            data: {
-              shop: data.shop,
-              orders: data.orders.filter((order) => requested.includes(order.orderId)),
-            },
-            response: new Response(),
-          };
-        }
-        return { data: null, response: new Response() };
-      }),
+      POST: vi.fn(
+        async (
+          path: string,
+          options?: { body?: { orderIds?: string[] } & Record<string, unknown> },
+        ) => {
+          harness.posts.push({ path, body: (options?.body ?? {}) as Record<string, unknown> });
+          if (path === '/api/v1/merchant/orders/print-data') {
+            const requested = options?.body?.orderIds ?? [];
+            const data = harness.printData as { shop: PrintShop; orders: PrintOrder[] };
+            return {
+              data: {
+                shop: data.shop,
+                orders: data.orders.filter((order) => requested.includes(order.orderId)),
+              },
+              response: new Response(),
+            };
+          }
+          if (path === '/api/v1/merchant/orders/print-document') {
+            const { status, data } = harness.printDocument;
+            return {
+              data: status < 400 ? data : null,
+              error: status < 400 ? undefined : { title: 'print-document failed' },
+              response: new Response(null, { status }),
+            };
+          }
+          return { data: null, response: new Response() };
+        },
+      ),
       PATCH: vi.fn(async () => ({ data: null, response: new Response() })),
       PUT: vi.fn(async () => ({ data: null, response: new Response() })),
       DELETE: vi.fn(async () => ({ data: null, response: new Response() })),
@@ -92,6 +113,19 @@ vi.mock('@/features/merchant/print/print-client', async (importOriginal) => {
   return {
     ...actual,
     printHtmlDocument: (html: string) => harness.printHtml(html),
+  };
+});
+
+// F1-6 — the download ladder is Telegram-version dependent, so the three primitives are
+// swapped for recorders while every other helper keeps its real implementation.
+vi.mock('@/shared/lib/telegram', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/shared/lib/telegram')>();
+  return {
+    ...actual,
+    isInsideTelegram: () => harness.inTelegram,
+    downloadFileViaBridge: (url: string, fileName: string, onResult?: (ok: boolean) => void) =>
+      harness.bridge(url, fileName, onResult),
+    openTelegramLink: (url: string) => harness.openTelegramLink(url),
   };
 });
 
@@ -275,6 +309,15 @@ beforeEach(() => {
   harness.posts = [];
   harness.printHtml = vi.fn<(html: string) => Promise<boolean>>(async () => true);
   harness.printData = { shop, orders: [printOrder, secondPrintOrder] };
+  harness.printDocument = {
+    status: 200,
+    data: { downloadUrl: 'https://files.test/print/invoice-1.pdf', fileName: 'invoice-1.pdf' },
+  };
+  harness.inTelegram = false;
+  harness.bridge = vi.fn<
+    (url: string, fileName: string, onResult?: (accepted: boolean) => void) => boolean
+  >(() => false);
+  harness.openTelegramLink = vi.fn<(url: string) => boolean>(() => true);
   clearSession();
   setSession(session);
 });
@@ -453,6 +496,27 @@ function readBlobText(blob: Blob): Promise<string> {
   });
 }
 
+/** Opens the print dialog at a fixed selection and waits for its live preview to settle. */
+async function openPrintDialog(orderIds: string[]) {
+  const user = userEvent.setup();
+  render(
+    <AppProviders telegram={browserTelegramEnv}>
+      <MemoryRouter>
+        <OrderPrintDialog
+          open
+          tenantKey="noor-gallery"
+          orderIds={orderIds}
+          shopCurrency="IRT"
+          onClose={() => {}}
+        />
+      </MemoryRouter>
+    </AppProviders>,
+  );
+  const dialog = await screen.findByRole('dialog', { name: 'Print preview' });
+  await within(dialog).findByTitle('Print preview');
+  return { user, dialog };
+}
+
 describe('print dialog', () => {
   it('asks /print-data for exactly the ids it was opened with and renders the live preview', async () => {
     render(
@@ -559,6 +623,135 @@ describe('print dialog', () => {
         'The print dialog could not open; use “Download print file”.',
       ),
     ).toBeInTheDocument();
+  });
+});
+
+/**
+ * F1-6 — the download no longer fabricates a Blob locally: one POST to
+ * `/print-document` per tap returns a signed URL, which is then saved through the best
+ * surface available (Bot API 8.0 downloader → in-app browser → plain anchor).
+ */
+describe('print download (F1-6)', () => {
+  it('POSTs print-document exactly once with the exact body and saves the signed URL', async () => {
+    const clickSpy = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+    const { user, dialog } = await openPrintDialog([FIRST_ID, SECOND_ID]);
+
+    await user.click(within(dialog).getByRole('button', { name: 'Download print file' }));
+
+    await within(dialog).findByText('Download started');
+
+    const calls = harness.posts.filter(
+      (post) => post.path === '/api/v1/merchant/orders/print-document',
+    );
+    expect(calls).toHaveLength(1);
+    expect(calls[0]?.body).toEqual({
+      orderIds: [FIRST_ID, SECOND_ID],
+      docType: 'invoice',
+      paperSize: 'a4',
+      lang: 'en',
+    });
+    // A browser has no Telegram downloader: the anchor saves the signed URL itself.
+    expect(clickSpy).toHaveBeenCalledTimes(1);
+    expect(harness.openTelegramLink).not.toHaveBeenCalled();
+    expect(harness.bridge).not.toHaveBeenCalled();
+
+    clickSpy.mockRestore();
+  });
+
+  it('honours the chosen document set and paper size in the request body', async () => {
+    const clickSpy = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+    const { user, dialog } = await openPrintDialog([FIRST_ID]);
+
+    await user.click(within(dialog).getByRole('radio', { name: 'Shipping label' }));
+    await user.click(within(dialog).getByRole('radio', { name: 'Thermal (80 mm)' }));
+    await user.click(within(dialog).getByRole('button', { name: 'Download print file' }));
+
+    await waitFor(() => {
+      const call = harness.posts.find(
+        (post) => post.path === '/api/v1/merchant/orders/print-document',
+      );
+      expect(call?.body).toMatchObject({ docType: 'label', paperSize: 'thermal' });
+    });
+
+    clickSpy.mockRestore();
+  });
+
+  it('lets the Telegram downloader save the file when the client supports it', async () => {
+    const clickSpy = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+    harness.inTelegram = true;
+    harness.bridge = vi.fn(
+      (_url: string, _fileName: string, onResult?: (ok: boolean) => void) => {
+        onResult?.(true);
+        return true;
+      },
+    );
+
+    const { user, dialog } = await openPrintDialog([FIRST_ID]);
+    await user.click(within(dialog).getByRole('button', { name: 'Download print file' }));
+
+    await within(dialog).findByText('Download started');
+    expect(harness.bridge).toHaveBeenCalledWith(
+      'https://files.test/print/invoice-1.pdf',
+      'invoice-1.pdf',
+      expect.any(Function),
+    );
+    // The bridge is the whole path: no anchor, no in-app browser.
+    expect(clickSpy).not.toHaveBeenCalled();
+    expect(harness.openTelegramLink).not.toHaveBeenCalled();
+
+    clickSpy.mockRestore();
+  });
+
+  it('falls back to the in-app browser on a client without the downloader', async () => {
+    harness.inTelegram = true;
+    harness.bridge = vi.fn(() => false);
+
+    const { user, dialog } = await openPrintDialog([FIRST_ID]);
+    await user.click(within(dialog).getByRole('button', { name: 'Download print file' }));
+
+    await within(dialog).findByText('Download started');
+    expect(harness.openTelegramLink).toHaveBeenCalledWith('https://files.test/print/invoice-1.pdf');
+  });
+
+  it('reports a cancelled download and offers the manual link', async () => {
+    harness.inTelegram = true;
+    harness.bridge = vi.fn(
+      (_url: string, _fileName: string, onResult?: (ok: boolean) => void) => {
+        onResult?.(false);
+        return true;
+      },
+    );
+
+    const { user, dialog } = await openPrintDialog([FIRST_ID]);
+    await user.click(within(dialog).getByRole('button', { name: 'Download print file' }));
+
+    await within(dialog).findByText('Download cancelled');
+    const fallback = within(dialog).getByRole('link', {
+      name: 'If the download did not start, open the file here',
+    });
+    expect(fallback).toHaveAttribute('href', 'https://files.test/print/invoice-1.pdf');
+    expect(fallback).toHaveAttribute('download', 'invoice-1.pdf');
+  });
+
+  it('reports an expired link as expired instead of a generic failure', async () => {
+    harness.printDocument = { status: 410, data: null };
+
+    const { user, dialog } = await openPrintDialog([FIRST_ID]);
+    await user.click(within(dialog).getByRole('button', { name: 'Download print file' }));
+
+    await within(dialog).findByText('This file has expired. Build it again.');
+  });
+
+  it('reports a failed request and keeps the inline preview untouched', async () => {
+    harness.printDocument = { status: 500, data: null };
+
+    const { user, dialog } = await openPrintDialog([FIRST_ID]);
+    await user.click(within(dialog).getByRole('button', { name: 'Download print file' }));
+
+    await within(
+      dialog,
+    ).findByText('The print file could not be prepared. Please try again.');
+    expect(parseDocument(previewHtml(dialog)).querySelector('.doc-head')).not.toBeNull();
   });
 });
 

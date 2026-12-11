@@ -2,6 +2,7 @@ using System.Text;
 using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.AspNetCore.Mvc;
 using TelegramCrm.Api.Infrastructure;
+using TelegramCrm.Application.Orders;
 using TelegramCrm.Application.Storefront;
 using TelegramCrm.Application.Telegram;
 
@@ -29,6 +30,14 @@ public static class PublicEndpoints
             .WithName("Public_Config")
             .WithSummary("Bot identity and public origin the Mini App needs before a tenant is resolved.")
             .Produces<PublicConfigDto>(StatusCodes.Status200OK);
+
+        // A capability URL, not an id: the token is the only credential, and it is validated for shape
+        // before the store is touched (ADR-0015 §2.2, appendix A.2).
+        group.MapGet("/print-downloads/{token}", GetPrintDownload)
+            .WithName("Public_PrintDownload")
+            .WithSummary("Download a server-rendered invoice / shipping label by its short-lived token.")
+            .Produces(StatusCodes.Status200OK, contentType: "text/html; charset=utf-8")
+            .ProducesProblem(StatusCodes.Status404NotFound);
 
         foreach (var format in new[] { "svg", "png" })
         {
@@ -66,6 +75,49 @@ public static class PublicEndpoints
             ? TypedResults.Bytes(QrCodePng.BuildPng(qr.Payload), "image/png")
             : TypedResults.Bytes(Encoding.UTF8.GetBytes(QrCodeSvg.BuildSvg(qr.Payload)), "image/svg+xml");
     }
+
+    /// <summary>
+    /// Serves a stored document as a download with a locked-down header set (appendix A.2). A malformed
+    /// token is answered before the store is consulted, so a wrong-length or non-base64url guess costs a
+    /// string comparison and never a cache lookup.
+    /// </summary>
+    private static IResult GetPrintDownload(
+        string token,
+        IPrintDocumentStore store,
+        HttpContext httpContext)
+    {
+        if (!PrintDocumentToken.IsWellFormed(token))
+        {
+            return PrintDownloadNotFound(httpContext);
+        }
+
+        var document = store.Find(token);
+        if (document is null)
+        {
+            return PrintDownloadNotFound(httpContext);
+        }
+
+        var headers = httpContext.Response.Headers;
+        var encodedName = Uri.EscapeDataString(document.FileName);
+        headers["Content-Disposition"] =
+            $"attachment; filename=\"{document.FileName}\"; filename*=UTF-8''{encodedName}";
+        headers["Content-Security-Policy"] =
+            "sandbox; default-src 'none'; img-src https: data:; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'";
+        headers["Cache-Control"] = "no-store, max-age=0";
+        headers["X-Content-Type-Options"] = "nosniff";
+        headers["Referrer-Policy"] = "no-referrer";
+
+        return TypedResults.Bytes(document.Content, "text/html; charset=utf-8");
+    }
+
+    private static ProblemHttpResult PrintDownloadNotFound(HttpContext httpContext) =>
+        TypedResults.Problem(
+            detail: "This download link has expired or never existed. Generate a new one from the orders page.",
+            instance: httpContext.Request.Path,
+            statusCode: StatusCodes.Status404NotFound,
+            title: "Print document not found.",
+            type: "https://tools.ietf.org/html/rfc9110#section-15.5.4",
+            extensions: new Dictionary<string, object?> { ["code"] = "print_download_not_found" });
 
     private static Ok<PublicConfigDto> GetPublicConfig(
         MiniAppLinkBuilder links,

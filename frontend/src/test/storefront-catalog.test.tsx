@@ -2,13 +2,14 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Outlet, Route, Routes } from 'react-router';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { StorefrontCatalogPage } from '@/features/storefront/StorefrontCatalogPage';
 import { StorefrontCartProvider } from '@/features/storefront/StorefrontCartProvider';
 import { apiClient } from '@/shared/api/client';
 import { formatMoney } from '@/shared/lib/format';
 import '@/shared/lib/i18n';
 import { setAppLanguage } from '@/shared/lib/i18n';
+import { setMiniAppBaseLink } from '@/app/tma-entry';
 
 /**
  * Wave 9 §3.1 — storefront catalogue chrome.
@@ -520,5 +521,78 @@ describe('StorefrontCatalogPage search field (W8-3/W8-9, Wave 9 §3.3)', () => {
     expect(screen.getByRole('searchbox', { name: 'جست‌وجوی محصول' })).toHaveValue('tea');
     expect(productQueries().at(-1)?.q).toBe('tea');
     expect(screen.getByText(/نتیجه برای/)).toBeInTheDocument();
+  });
+});
+
+/**
+ * ADR-0015 §4 — web mode. Outside Telegram with `allowPublicWebCatalog`, the grid
+ * stays a catalogue: every card's action is the product deep link, and no cart
+ * mutation can be triggered from the browser.
+ */
+describe('StorefrontCatalogPage web mode (v0.3.5-a F2-4)', () => {
+  beforeEach(() => {
+    setAppLanguage('fa');
+    setMiniAppBaseLink('https://t.me/example_bot/shop');
+    getMock.mockReset();
+    getMock.mockImplementation(async (path) => {
+      if (path === '/api/v1/storefront/{shopSlug}/categories') {
+        return { data: categories, response: new Response() } as never;
+      }
+      if (path === '/api/v1/storefront/{shopSlug}/products') {
+        return {
+          data: { items: products, total: products.length, page: 1, pageSize: 20 },
+          response: new Response(),
+        } as never;
+      }
+      return { data: null, response: new Response() } as never;
+    });
+  });
+
+  afterEach(() => {
+    setMiniAppBaseLink(null);
+  });
+
+  function renderWebCatalogue() {
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+    });
+    function WebLayoutStub() {
+      return <Outlet context={{ ...shop, webMode: true, orderInTelegramHref: null }} />;
+    }
+    return render(
+      <QueryClientProvider client={client}>
+        <MemoryRouter initialEntries={['/s/demo-shop']}>
+          <StorefrontCartProvider shopSlug="demo-shop">
+            <Routes>
+              <Route path="/s/:shopSlug" element={<WebLayoutStub />}>
+                <Route index element={<StorefrontCatalogPage />} />
+              </Route>
+            </Routes>
+          </StorefrontCartProvider>
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+  }
+
+  it('points every card at the product deep link and never adds to the cart', async () => {
+    renderWebCatalogue();
+
+    await screen.findByText('قهوه اسپرسو');
+
+    const [firstProduct] = products;
+    if (!firstProduct) {
+      throw new Error('the product fixture is empty');
+    }
+
+    const orderLinks = await screen.findAllByRole('link', { name: /ثبت سفارش در تلگرام/ });
+    expect(orderLinks).toHaveLength(products.length);
+    expect(orderLinks[0]).toHaveAttribute(
+      'href',
+      `https://t.me/example_bot/shop?startapp=shop_demo-shop__p_${firstProduct.shortId}`,
+    );
+    expect(orderLinks[0]).toHaveAttribute('rel', 'noopener noreferrer');
+
+    expect(screen.queryByRole('button', { name: /افزودن به سبد/ })).toBeNull();
+    expect(apiClient.POST).not.toHaveBeenCalled();
   });
 });

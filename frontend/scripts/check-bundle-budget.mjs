@@ -10,15 +10,23 @@
  *                                        Raised in v0.3.0-b4 for the coupon module: the
  *                                        measured entry is 127,623 B, so the cap keeps a
  *                                        2,377 B reserve (ADR-0011 §budget policy).
- *   TOTAL_JS_MAX 372,000 B   (363.28 kB) — every emitted .js, entry included. Raised from 352,000 B
- *                                        in v0.3.0-c: the branch point measured 350,159 B and the
- *                                        wave's five surfaces were allocated 15,100 B with per-surface
- *                                        caps (order filters 3,600 B, bulk actions 2,600 B, print 4,200
- *                                        B, coupon UI 1,300 B, shared 3,400 B), leaving a 6,741 B
- *                                        reserve at the stop line. Earlier: 346,000 → 349,000 B in
- *                                        v0.3.0-b6 (measured 346,956 B + 2,044 B reserve) and
- *                                        346,000 from 329,000 in v0.3.0-b4 (measured 342,920 B +
- *                                        3,080 B reserve). See docs/decisions/ADR-0014-v030c-bundle-budget.md.
+ *   TOTAL_JS_MAX 378,000 B   (369.14 kB) — every emitted .js, entry included. Raised from 372,000 B
+ *                                        in v0.3.5-a: the wave's tree measured 375,734 B (public web catalog,
+ *                                        searchable combobox, the 3,354 B lazy Iran locations dataset and the
+ *                                        print-document download ladder), i.e. 3,734 B over the 372,000 B cap
+ *                                        and 8,186 B over the branch point's headroom; the cap is the
+ *                                        measurement rounded up plus a 2,000 B review reserve, leaving 2,133 B
+ *                                        on the final 375,867 B tree. ENTRY_MAX did NOT move — the wave's
+ *                                        268 B entry overshoot was the eight print-document error leaves in the
+ *                                        eager bundles, and they were moved to `locales/v035a.*.json` instead
+ *                                        of raising the cap (entry now 129,839 B). See
+ *                                        docs/decisions/ADR-0016-total-js-budget-v035a.md.
+ *                                        Earlier: 372,000 from 352,000 B in v0.3.0-c for five surfaces
+ *                                        (order filters 3,600 B, bulk actions 2,600 B, print 4,200 B, coupon
+ *                                        UI 1,300 B, shared 3,400 B), leaving a 6,741 B reserve at the stop
+ *                                        line; 346,000 → 349,000 B in v0.3.0-b6 (measured 346,956 B + 2,044 B
+ *                                        reserve) and 346,000 from 329,000 in v0.3.0-b4 (measured 342,920 B +
+ *                                        3,080 B reserve). See ADR-0014 / ADR-0013.
  *   CSS_MAX        10,496 B    (10.25 kB) — v0.3.0-c raise (+768 B) for the filter sheet, bulk bar
  *                                        and dialog, and the invoice/label print stylesheet (ADR-0014);
  *                                        was 9,728 B from v0.3.0-a1 (ADR-0007 §5 history below).
@@ -39,7 +47,10 @@ import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
 export const ENTRY_MAX = 130000;
-export const TOTAL_JS_MAX = 372000;
+/** DESIGN_SPEC §7 total-JS ceiling. v0.3.5-a raised 372,000 → 378,000 B for the public web catalog,
+ *  the searchable combobox, the lazy Iran locations dataset and the print-document ladder; the final
+ *  tree measures 375,867 B (ADR-0016). Entry and CSS ceilings did not move. */
+export const TOTAL_JS_MAX = 378000;
 /** DESIGN_SPEC §7 10.25 kB CSS ceiling. v0.3.0-c raised 9,728 → 10,496 B (+768 B) for the order
  *  filter sheet, bulk bar/dialog and the invoice/label print stylesheet (ADR-0014). */
 export const CSS_MAX = 10496;

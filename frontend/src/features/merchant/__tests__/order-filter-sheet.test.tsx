@@ -9,13 +9,18 @@ import '@/shared/lib/i18n';
 import { setAppLanguage } from '@/shared/lib/i18n';
 
 /**
- * v0.3.0-c §3.1 — the advanced order filter drawer.
+ * v0.3.0-c §3.1 / v0.3.5-a F1-5 — the advanced order filter drawer.
  *
  * The drawer is one controlled surface: the page owns the draft, «اعمال فیلتر» is
  * the only writer, and every committed axis has to reach
  * `GET /api/v1/merchant/orders` as a real query parameter. The tests below drive it
  * through the page (never the component in isolation), because the contract that
  * matters is the request the merchant's tap produces.
+ *
+ * v0.3.5-a replaced the four native `select`s with the shared searchable picker.
+ * Province/city values now come from the Iranian location table (Persian names),
+ * while categories/products keep the shop's own localized names — which is why the
+ * two families of assertions use different scripts.
  */
 
 const harness = vi.hoisted(() => ({
@@ -73,6 +78,8 @@ const ORDER_ID = '11111111-1111-1111-1111-111111111111';
 const CATEGORY_ID = '22222222-2222-2222-2222-222222222222';
 const CHILD_CATEGORY_ID = '33333333-3333-3333-3333-333333333333';
 const PRODUCT_ID = '44444444-4444-4444-4444-444444444444';
+const HOME_CATEGORY_ID = '55555555-5555-5555-5555-555555555555';
+const HOME_PRODUCT_ID = '66666666-6666-6666-6666-666666666666';
 
 const activeTenant = {
   id: '00000000-0000-0000-0000-000000000002',
@@ -148,6 +155,19 @@ const categories = [
     specificationTemplate: [],
     effectiveSpecificationTemplate: [],
   },
+  {
+    id: HOME_CATEGORY_ID,
+    name: 'لوازم خانه',
+    nameEn: 'Homeware',
+    slug: 'homeware',
+    sortOrder: 3,
+    isActive: true,
+    createdAt: '2026-01-01T00:00:00Z',
+    updatedAt: '2026-01-01T00:00:00Z',
+    parentCategoryId: null,
+    specificationTemplate: [],
+    effectiveSpecificationTemplate: [],
+  },
 ];
 
 const products = [
@@ -160,6 +180,16 @@ const products = [
     stock: 4,
     isActive: true,
     shortId: 'wool-shawl',
+  },
+  {
+    id: HOME_PRODUCT_ID,
+    categoryId: HOME_CATEGORY_ID,
+    name: 'پارچ بلور',
+    nameEn: 'Crystal pitcher',
+    price: 450_000,
+    stock: 7,
+    isActive: true,
+    shortId: 'crystal-pitcher',
   },
 ];
 
@@ -193,22 +223,45 @@ function lastListQuery(): Record<string, unknown> {
   return queries[queries.length - 1] ?? {};
 }
 
-/**
- * Facets arrive asynchronously; «Tehran» is both a province and a city, so the wait
- * is scoped to the province select instead of the whole sheet.
- */
-async function waitForFacets(sheet: HTMLElement, option = 'Tehran') {
-  const provinceSelect = within(sheet).getByLabelText('Province');
-  await waitFor(() =>
-    expect(within(provinceSelect).getByRole('option', { name: option })).toBeInTheDocument(),
-  );
-}
-
 async function openSheet() {
   const user = userEvent.setup();
   await user.click(screen.getByRole('button', { name: /Filters/ }));
   const sheet = await screen.findByRole('dialog', { name: 'Filters' });
   return { user, sheet };
+}
+
+/**
+ * The v0.3.5-a picker is a combobox: the list only exists while it is open. Typing
+ * into it filters, so a choice is `click → type → click the row`, which is also the
+ * path a merchant takes. Rows are matched on their text (the label plus an optional
+ * hint line) instead of an exact accessible name, because a row may carry both.
+ */
+async function chooseOption(
+  user: ReturnType<typeof userEvent.setup>,
+  sheet: HTMLElement,
+  label: string,
+  text: string,
+): Promise<void> {
+  const input = within(sheet).getByLabelText(label);
+  await user.click(input);
+  await user.type(input, text);
+  const options = await within(sheet).findAllByRole('option');
+  const match = options.find((option) => option.textContent?.includes(text));
+  if (!match) {
+    throw new Error(`no "${label}" option matching "${text}"`);
+  }
+  await user.click(match);
+  // The list closes on commit; without that the next query would read two listboxes.
+  await waitFor(() => expect(within(sheet).queryByRole('listbox')).toBeNull());
+}
+
+async function openPicker(
+  user: ReturnType<typeof userEvent.setup>,
+  sheet: HTMLElement,
+  label: string,
+): Promise<HTMLElement> {
+  await user.click(within(sheet).getByLabelText(label));
+  return within(sheet).findByRole('listbox');
 }
 
 beforeEach(() => {
@@ -231,12 +284,12 @@ describe('OrderFilterSheet — advanced order filters', () => {
     await screen.findByText('#1042');
 
     const { user, sheet } = await openSheet();
-    await waitForFacets(sheet);
 
-    await user.selectOptions(within(sheet).getByLabelText('Province'), 'Tehran');
-    await user.selectOptions(within(sheet).getByLabelText('City'), 'Tehran');
-    await user.selectOptions(within(sheet).getByLabelText('Category'), CHILD_CATEGORY_ID);
-    await user.selectOptions(within(sheet).getByRole('combobox', { name: 'Product' }), PRODUCT_ID);
+    await chooseOption(user, sheet, 'Province', 'تهران');
+    await chooseOption(user, sheet, 'City', 'تهران');
+    await chooseOption(user, sheet, 'Category', 'Shawl');
+    await chooseOption(user, sheet, 'Product', 'Wool shawl');
+
     fireEvent.change(within(sheet).getByLabelText('From date'), {
       target: { value: '2026-11-01' },
     });
@@ -249,8 +302,8 @@ describe('OrderFilterSheet — advanced order filters', () => {
       expect(lastListQuery()).toMatchObject({
         page: 1,
         pageSize: 20,
-        province: 'Tehran',
-        city: 'Tehran',
+        province: 'تهران',
+        city: 'تهران',
         categoryId: CHILD_CATEGORY_ID,
         productId: PRODUCT_ID,
         fromDate: '2026-11-01T00:00:00.000Z',
@@ -260,24 +313,70 @@ describe('OrderFilterSheet — advanced order filters', () => {
     expect(screen.queryByRole('dialog', { name: 'Filters' })).toBeNull();
   });
 
-  it('narrows the city list to the chosen province and offers an all option for each axis', async () => {
+  it('narrows the city list to the chosen province and keeps the in-field "show all" affordance', async () => {
     renderPage();
     await screen.findByText('#1042');
 
     const { user, sheet } = await openSheet();
-    await screen.findByRole('option', { name: 'Shiraz' });
 
-    const city = within(sheet).getByLabelText('City');
-    expect(within(city).getByRole('option', { name: 'All cities' })).toBeInTheDocument();
-    expect(within(city).getByRole('option', { name: 'Tehran' })).toBeInTheDocument();
-    expect(within(city).getByRole('option', { name: 'Shiraz' })).toBeInTheDocument();
+    // No province ⇒ all 484 counties are offered. The picker windows anything past 200
+    // rows, so the DOM holds the first 40 (alphabetical: آبادان … البرز) and «شیراز»
+    // (index 299) is not mounted yet — the window is the component's documented
+    // behaviour, so the assertion is about the window, and the search proves the rest
+    // of the table is reachable.
+    const allCities = await openPicker(user, sheet, 'City');
+    const firstWindow = within(allCities).getAllByRole('option');
+    expect(firstWindow).toHaveLength(40);
+    expect(firstWindow[0]).toHaveTextContent('آبادان');
+    // Padding stands in for the rows that are scrolled out of the DOM.
+    expect(Number.parseFloat(allCities.style.paddingBottom)).toBeGreaterThan(0);
+    expect(within(allCities).queryByText('شیراز')).toBeNull();
 
-    await user.selectOptions(within(sheet).getByLabelText('Province'), 'Fars');
+    // Typing searches the whole table, not the mounted window.
+    await user.type(within(sheet).getByRole('combobox', { name: 'City' }), 'شیراز');
+    const searched = await within(sheet).findAllByRole('option');
+    expect(searched).toHaveLength(1);
+    expect(searched[0]).toHaveTextContent('شیراز');
 
-    expect(within(city).queryByRole('option', { name: 'Tehran' })).toBeNull();
-    expect(within(city).getByRole('option', { name: 'Shiraz' })).toBeInTheDocument();
-    expect(within(within(sheet).getByLabelText('Province')).getByRole('option', { name: 'All provinces' })).toBeInTheDocument();
+    // Escape dismisses the popup and leaves the sheet itself open (regression: the
+    // overlay's window-level Escape must not fire for a keystroke the picker consumed).
+    await user.keyboard('{Escape}');
+    await waitFor(() => expect(within(sheet).queryByRole('listbox')).toBeNull());
+    expect(screen.getByRole('dialog', { name: 'Filters' })).toBeInTheDocument();
+
+    await chooseOption(user, sheet, 'Province', 'فارس');
+
+    // A known province narrows to its 37 counties — under the window threshold, so all
+    // of them are mounted and the counties of other provinces are gone.
+    const cityList = await openPicker(user, sheet, 'City');
+    expect(within(cityList).getAllByRole('option')).toHaveLength(37);
+    expect(within(cityList).getByText('شیراز')).toBeInTheDocument();
+    expect(within(cityList).queryByText('تهران')).toBeNull();
+    expect(within(sheet).getByLabelText('Province')).toHaveValue('فارس');
   });
+
+  it('dismisses an open picker on Escape without closing the sheet', async () => {
+    renderPage();
+    await screen.findByText('#1042');
+
+    const { user, sheet } = await openSheet();
+    await chooseOption(user, sheet, 'Province', 'تهران');
+
+    const productList = await openPicker(user, sheet, 'Product');
+    expect(within(productList).getAllByRole('option').length).toBeGreaterThan(0);
+
+    await user.keyboard('{Escape}');
+
+    // The listbox goes, the sheet (and everything already chosen in it) stays.
+    await waitFor(() => expect(within(sheet).queryByRole('listbox')).toBeNull());
+    expect(screen.getByRole('dialog', { name: 'Filters' })).toBeInTheDocument();
+    expect(within(sheet).getByLabelText('Province')).toHaveValue('تهران');
+
+    // The committed draft is still applied as normal.
+    await user.click(within(sheet).getByRole('button', { name: 'Apply filters' }));
+    await waitFor(() => expect(lastListQuery()).toMatchObject({ province: 'تهران' }));
+  });
+
 
   it('blocks an inverted date range client-side and never sends the request', async () => {
     renderPage();
@@ -312,15 +411,16 @@ describe('OrderFilterSheet — advanced order filters', () => {
     await screen.findByText('#1042');
 
     const { user, sheet } = await openSheet();
-    await waitForFacets(sheet);
-    await user.selectOptions(within(sheet).getByLabelText('Province'), 'Tehran');
-    await user.selectOptions(within(sheet).getByLabelText('City'), 'Tehran');
+    await chooseOption(user, sheet, 'Province', 'تهران');
+    await chooseOption(user, sheet, 'City', 'تهران');
     await user.click(within(sheet).getByRole('button', { name: 'Apply filters' }));
 
-    await waitFor(() => expect(lastListQuery()).toMatchObject({ province: 'Tehran', city: 'Tehran' }));
+    await waitFor(() =>
+      expect(lastListQuery()).toMatchObject({ province: 'تهران', city: 'تهران' }),
+    );
 
-    // Two chips («Tehran» twice), each with an accessible remove name.
-    const removes = await screen.findAllByRole('button', { name: 'Remove Tehran filter' });
+    // Two chips («تهران» twice), each with an accessible remove name.
+    const removes = await screen.findAllByRole('button', { name: 'Remove تهران filter' });
     expect(removes).toHaveLength(2);
 
     const [provinceRemove] = removes;
@@ -331,7 +431,7 @@ describe('OrderFilterSheet — advanced order filters', () => {
 
     // Removing the province cascades to its dependent city chip.
     await waitFor(() =>
-      expect(screen.queryAllByRole('button', { name: 'Remove Tehran filter' })).toHaveLength(0),
+      expect(screen.queryAllByRole('button', { name: 'Remove تهران filter' })).toHaveLength(0),
     );
 
     // The unfiltered scope is still inside the 30 s stale window, so a fresh search
@@ -354,19 +454,18 @@ describe('OrderFilterSheet — advanced order filters', () => {
     await screen.findByText('#1042');
 
     const { user, sheet } = await openSheet();
-    await waitForFacets(sheet);
-    await user.selectOptions(within(sheet).getByLabelText('Province'), 'Tehran');
-    await user.selectOptions(within(sheet).getByLabelText('Category'), CHILD_CATEGORY_ID);
+    await chooseOption(user, sheet, 'Province', 'تهران');
+    await chooseOption(user, sheet, 'Category', 'Shawl');
     await user.click(within(sheet).getByRole('button', { name: 'Apply filters' }));
     await waitFor(() =>
-      expect(lastListQuery()).toMatchObject({ province: 'Tehran', categoryId: CHILD_CATEGORY_ID }),
+      expect(lastListQuery()).toMatchObject({ province: 'تهران', categoryId: CHILD_CATEGORY_ID }),
     );
 
     const reopened = await openSheet();
     await reopened.user.click(within(reopened.sheet).getByRole('button', { name: 'Clear' }));
 
     // Reset is a draft change: the request on the wire is still the filtered one.
-    expect(lastListQuery()).toMatchObject({ province: 'Tehran' });
+    expect(lastListQuery()).toMatchObject({ province: 'تهران' });
 
     await reopened.user.click(within(reopened.sheet).getByRole('button', { name: 'Apply filters' }));
     // A fresh search term forces an uncached request, proving the reset committed.
@@ -387,16 +486,50 @@ describe('OrderFilterSheet — advanced order filters', () => {
     );
   });
 
-  it('shows the frozen noFacets hint when the shop has no saved province or city', async () => {
+  it('offers products of the whole category subtree and drops one that leaves it', async () => {
+    renderPage();
+    await screen.findByText('#1042');
+
+    const { user, sheet } = await openSheet();
+
+    // The «Clothing» subtree owns «Shawl», so the shawl is offered and the homeware is not.
+    await chooseOption(user, sheet, 'Category', 'Clothing');
+    const productList = await openPicker(user, sheet, 'Product');
+    expect(within(productList).getByText('Wool shawl')).toBeInTheDocument();
+    expect(within(productList).queryByText('Crystal pitcher')).toBeNull();
+    await user.keyboard('{Escape}');
+    await waitFor(() => expect(within(sheet).queryByRole('listbox')).toBeNull());
+
+    await chooseOption(user, sheet, 'Product', 'Wool shawl');
+    expect(within(sheet).getByLabelText('Product')).toHaveValue('Wool shawl');
+
+    // Moving to «Homeware» leaves the shawl outside the subtree: it is cleared, not sent.
+    await chooseOption(user, sheet, 'Category', 'Homeware');
+    expect(within(sheet).getByLabelText('Product')).toHaveValue('');
+
+    await user.click(within(sheet).getByRole('button', { name: 'Apply filters' }));
+    await waitFor(() => {
+      const query = lastListQuery();
+      expect(query.categoryId).toBe(HOME_CATEGORY_ID);
+      expect(query.productId).toBeUndefined();
+    });
+  });
+
+  it('keeps the frozen noFacets hint but still offers the whole location table', async () => {
     harness.facets = { provinces: [], cities: [] };
     renderPage();
     await screen.findByText('#1042');
 
-    const { sheet } = await openSheet();
+    const { user, sheet } = await openSheet();
 
     expect(
       await within(sheet).findByText('No order has a saved province or city yet.'),
     ).toBeInTheDocument();
-    expect(within(sheet).getByLabelText('City')).toBeDisabled();
+
+    // F1-5 — the pickers no longer depend on the shop's order history, so a merchant
+    // can filter by a province nothing has been shipped to yet.
+    const provinces = await openPicker(user, sheet, 'Province');
+    expect(within(provinces).getAllByRole('option')).toHaveLength(31);
+    expect(within(sheet).getByLabelText('City')).toBeEnabled();
   });
 });

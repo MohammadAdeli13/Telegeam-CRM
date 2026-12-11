@@ -59,5 +59,11 @@ public class Tenant : Entity
     /// <summary>Public Telegram channel handle or invite link the shop posts products to (nullable).</summary>
     public string? TelegramChannel { get; set; }
 
+    /// <summary>
+    /// Opt-in public web catalog (ADR-0015 §3.1). When <c>false</c> (the default) the four public
+    /// storefront GETs stay behind the Mini App gate, i.e. today's behaviour.
+    /// </summary>
+    public bool AllowPublicWebCatalog { get; set; }
+
     public ICollection<TenantMember> Members { get; set; } = new List<TenantMember>();
 }

@@ -1,8 +1,24 @@
 import { useQuery } from '@tanstack/react-query';
-import { ArrowLeft, Info, Menu, PackageSearch, ShoppingBag, ShoppingCart, Store } from '@/shared/ui/icons';
+import {
+  ArrowLeft,
+  ExternalLink,
+  Info,
+  Menu,
+  PackageSearch,
+  Send,
+  ShoppingBag,
+  ShoppingCart,
+  Store,
+  type IconComponent,
+} from '@/shared/ui/icons';
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, NavLink, Outlet, useLocation, useNavigate, useParams } from 'react-router';
+import {
+  buildMiniAppLink,
+  getMiniAppBaseLink,
+  setMiniAppBaseLink,
+} from '@/app/tma-entry';
 import { useAuth } from '@/features/auth/auth-context';
 import { apiClient } from '@/shared/api/client';
 import { cn } from '@/shared/lib/cn';
@@ -12,13 +28,49 @@ import {
   normalizeLanguage,
   setAppLanguage,
 } from '@/shared/lib/i18n';
-import { syncTelegramBackButton } from '@/shared/lib/telegram';
+import { isInsideTelegram, syncTelegramBackButton } from '@/shared/lib/telegram';
 import { Button } from '@/shared/ui/button';
 import { ModalDialog } from '@/shared/ui/dialog';
 import { ErrorState, LoadingState } from '@/shared/ui/state-views';
 import { ToolbarControls } from '@/shared/ui/toolbar-controls';
 import { useStorefrontCart } from './cart-context';
+import { OpenInTelegramPage } from './OpenInTelegramPage';
 import { StorefrontCartProvider } from './StorefrontCartProvider';
+// The v0.3.5-a copy (`storefront.webMode.*`) ships with this chunk, not the shell.
+import '@/shared/lib/i18n-v035a';
+import type { components } from '@/types/api';
+
+type StorefrontShopDto = components['schemas']['StorefrontShopDto'];
+
+/**
+ * The shop DTO as the contract generates it. v0.3.5-a carries
+ * `allowPublicWebCatalog` on `GET /storefront/{shopSlug}` (required, `@default false`),
+ * so web mode reads the generated field directly — no local widening remains.
+ */
+export type StorefrontShop = StorefrontShopDto;
+
+/** The shop DTO a browser visitor is allowed to read (ADR-0015 §3.3). */
+export interface StorefrontWebContext {
+  /** `true` = browser visitor of an opted-in shop: read-only catalog (ADR-0015 §4). */
+  webMode: boolean;
+  /** Shop-level Telegram deep link, or `null` until `/public/config` answers. */
+  orderInTelegramHref: string | null;
+}
+
+/**
+ * ADR-0015 §3.2/§4: a browser visitor of a shop that has *not* opted into the web
+ * catalog answers `401 telegram_auth_required`. That is not a failure — it is the
+ * flag-off path, and the shell renders the exact lock screen the gate renders.
+ */
+class StorefrontAccessDeniedError extends Error {}
+
+/**
+ * `/api/v1/public/config` is not in the generated types yet (the file is owned by
+ * LANE-B), so the path is typed through the same client instance.
+ */
+const getPublicConfig = apiClient.GET as unknown as (
+  path: '/api/v1/public/config',
+) => Promise<{ data?: { miniAppBaseLink: string | null } | null }>;
 
 /**
  * The menu overlay's row grammar: one 44 px row per destination, active state
@@ -34,6 +86,11 @@ const menuRowClass = ({ isActive }: { isActive: boolean }) =>
     isActive ? 'bg-primary-soft text-primary-soft-foreground' : 'text-foreground hover:bg-muted',
   );
 
+/** One bottom-tab / menu row: an in-app route, or the Telegram app itself. */
+type NavEntry =
+  | { kind: 'route'; to: string; end: boolean; label: string; icon: IconComponent; badge: number }
+  | { kind: 'telegram'; href: string; label: string; icon: IconComponent };
+
 /**
  * Storefront chrome (DESIGN_SPEC §4 fixed bars, §5 sticky chrome = `z-30`).
  *
@@ -42,6 +99,13 @@ const menuRowClass = ({ isActive }: { isActive: boolean }) =>
  * second toolbar. Search is not part of the chrome any more — the catalog page
  * owns its own search field and the `?q=` URL state it writes; the desktop row
  * keeps a cart entry because the bottom tab bar is phone-only.
+ *
+ * v0.3.5-a adds the **web mode** branch (ADR-0015 §4). When the visitor is *not*
+ * inside Telegram and the shop's `allowPublicWebCatalog` is on, the chrome keeps
+ * the same two bars but the navigation changes: no cart, no orders, no badge —
+ * shop / about / open-in-Telegram instead, and one slim banner above `main`. Every
+ * buy action becomes a deep link built by `app/tma-entry.ts`. In Telegram the
+ * markup is byte-identical to v0.3.0-c.
  *
  * The menu overlay is `ModalDialog` — the repo's existing dialog built on the
  * single overlay arbiter (`useOverlayBehaviour`). It is deliberately not the
@@ -67,6 +131,11 @@ function StorefrontShell({ shopSlug }: { shopSlug: string }) {
   const lang = normalizeLanguage(i18n.language);
 
   const [menuOpen, setMenuOpen] = useState(false);
+  // Frozen for the session: the WebView identity cannot change after mount.
+  const [insideTelegram] = useState(() => isInsideTelegram());
+  const [telegramBaseLink, setTelegramBaseLinkState] = useState<string | null>(() =>
+    getMiniAppBaseLink(),
+  );
 
   // Navigating always dismisses the menu overlay.
   useEffect(() => {
@@ -80,6 +149,9 @@ function StorefrontShell({ shopSlug }: { shopSlug: string }) {
       const { data, error, response } = await apiClient.GET('/api/v1/storefront/{shopSlug}', {
         params: { path: { shopSlug } },
       });
+      if (response.status === 401) {
+        throw new StorefrontAccessDeniedError('telegram_auth_required');
+      }
       if (response.status === 404) {
         return null;
       }
@@ -123,23 +195,36 @@ function StorefrontShell({ shopSlug }: { shopSlug: string }) {
     });
   }, [isOrderDetail, navigate, shopSlug, showBack]);
 
-  const navItems = [
-    { to: `/s/${shopSlug}`, end: true, key: 'storefront.nav.shop', icon: Store, badge: 0 },
-    {
-      to: `/s/${shopSlug}/cart`,
-      end: false,
-      key: 'storefront.nav.cart',
-      icon: ShoppingCart,
-      badge: totalCount,
+  /** ADR-0015 §4 — the browser branch exists only for an opted-in shop. */
+  const webMode = !insideTelegram && shopQuery.data?.allowPublicWebCatalog === true;
+
+  /**
+   * Deep links are deployment configuration, never a literal: `/public/config` is
+   * the only source of the base link, and `app/tma-entry.ts` is the only builder.
+   * The query is inert in Telegram, so the Mini App makes exactly zero extra calls.
+   */
+  const configQuery = useQuery({
+    queryKey: ['public-config'],
+    enabled: webMode,
+    staleTime: 5 * 60_000,
+    retry: false,
+    queryFn: async () => {
+      const { data } = await getPublicConfig('/api/v1/public/config');
+      return data ?? null;
     },
-    {
-      to: `/s/${shopSlug}/orders`,
-      end: false,
-      key: 'storefront.nav.orders',
-      icon: ShoppingBag,
-      badge: 0,
-    },
-  ] as const;
+  });
+
+  useEffect(() => {
+    if (!webMode || !configQuery.data) {
+      return;
+    }
+    setMiniAppBaseLink(configQuery.data.miniAppBaseLink);
+    setTelegramBaseLinkState(getMiniAppBaseLink());
+  }, [webMode, configQuery.data]);
+
+  const orderInTelegramHref: string | null = webMode
+    ? (telegramBaseLink ? buildMiniAppLink(shopSlug) : null)
+    : null;
 
   const shop = shopQuery.data;
   const cartLabel =
@@ -147,6 +232,64 @@ function StorefrontShell({ shopSlug }: { shopSlug: string }) {
       ? t('storefront.cartAriaLabel', { count: totalCount })
       : t('storefront.nav.cart');
   const formatBadge = (count: number) => (count > 99 ? '99+' : formatNumber(count, lang));
+
+  const routeEntry = (
+    to: string,
+    end: boolean,
+    label: string,
+    icon: IconComponent,
+    badge = 0,
+  ): NavEntry => ({ kind: 'route', to, end, label, icon, badge });
+
+  /**
+   * One navigation source of truth for the tab bar and the menu sheet. Web mode
+   * drops cart/orders entirely (they need `initData`) and collapses the buy action
+   * into the Telegram link, so a browser visitor can never reach a 401 screen.
+   */
+  const navItems: NavEntry[] = webMode
+    ? [
+        routeEntry(`/s/${shopSlug}`, true, t('storefront.nav.shop'), Store),
+        routeEntry(`/s/${shopSlug}/about`, false, t('storefront.nav.about'), Info),
+        ...(orderInTelegramHref
+          ? [
+              {
+                kind: 'telegram' as const,
+                href: orderInTelegramHref,
+                label: t('storefront.webMode.openInTelegram'),
+                icon: Send,
+              },
+            ]
+          : []),
+      ]
+    : [
+        routeEntry(`/s/${shopSlug}`, true, t('storefront.nav.shop'), Store),
+        routeEntry(`/s/${shopSlug}/cart`, false, t('storefront.nav.cart'), ShoppingCart, totalCount),
+        routeEntry(`/s/${shopSlug}/orders`, false, t('storefront.nav.orders'), ShoppingBag),
+      ];
+
+  /**
+   * The sheet carries every destination, including About & Support (W3-5) — which
+   * stays out of the phone tab bar because a fourth tab crowds a 360 px viewport.
+   * In web mode About is already a tab, so the sheet mirrors the bar exactly.
+   */
+  const menuItems: NavEntry[] = webMode
+    ? navItems
+    : [
+        ...navItems,
+        routeEntry(`/s/${shopSlug}/about`, false, t('storefront.nav.about'), Info),
+      ];
+
+  if (shopQuery.error instanceof StorefrontAccessDeniedError) {
+    // Flag off: the exact lock screen the gate renders. No chrome, no data.
+    return (
+      <OpenInTelegramPage
+        pathname={location.pathname}
+        onRecheck={() => {
+          void shopQuery.refetch();
+        }}
+      />
+    );
+  }
 
   return (
     <div className="flex min-h-dvh flex-col bg-background text-foreground">
@@ -185,27 +328,44 @@ function StorefrontShell({ shopSlug }: { shopSlug: string }) {
           <div className="flex shrink-0 items-center gap-1">
             <ToolbarControls />
 
-            {/* The bottom tab bar is phone-only, so desktop keeps a cart entry here. */}
-            <Link
-              to={`/s/${shopSlug}/cart`}
-              aria-label={cartLabel}
-              className="relative hidden size-11 shrink-0 items-center justify-center rounded-control text-foreground transition-colors duration-150 hover:bg-muted motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-card lg:flex"
-            >
-              <ShoppingCart className="size-5" strokeWidth={1.75} aria-hidden="true" />
-              {totalCount > 0 ? (
-                <span
-                  aria-hidden="true"
-                  className="absolute -end-0.5 -top-0.5 grid min-w-5 place-items-center rounded-full bg-primary px-1 text-[10px] font-medium leading-none tabular-nums text-primary-foreground"
+            {/* The bottom tab bar is phone-only, so desktop keeps a cart entry here.
+                Web mode has no cart: the same slot opens the shop in Telegram. */}
+            {webMode ? (
+              orderInTelegramHref ? (
+                <a
+                  href={orderInTelegramHref}
+                  rel="noopener noreferrer"
+                  aria-label={t('storefront.webMode.openInTelegram')}
+                  data-testid="web-order-desktop"
+                  className="relative hidden size-11 shrink-0 items-center justify-center rounded-control text-foreground transition-colors duration-150 hover:bg-muted motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-card lg:flex"
                 >
-                  {formatBadge(totalCount)}
-                </span>
-              ) : null}
-            </Link>
+                  <Send className="size-5" strokeWidth={1.75} aria-hidden="true" />
+                </a>
+              ) : null
+            ) : (
+              <>
+                <Link
+                  to={`/s/${shopSlug}/cart`}
+                  aria-label={cartLabel}
+                  className="relative hidden size-11 shrink-0 items-center justify-center rounded-control text-foreground transition-colors duration-150 hover:bg-muted motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-card lg:flex"
+                >
+                  <ShoppingCart className="size-5" strokeWidth={1.75} aria-hidden="true" />
+                  {totalCount > 0 ? (
+                    <span
+                      aria-hidden="true"
+                      className="absolute -end-0.5 -top-0.5 grid min-w-5 place-items-center rounded-full bg-primary px-1 text-[10px] font-medium leading-none tabular-nums text-primary-foreground"
+                    >
+                      {formatBadge(totalCount)}
+                    </span>
+                  ) : null}
+                </Link>
 
-            {/* The badge itself is decorative; this is what announces a change. */}
-            <span className="sr-only" aria-live="polite">
-              {totalCount > 0 ? cartLabel : ''}
-            </span>
+                {/* The badge itself is decorative; this is what announces a change. */}
+                <span className="sr-only" aria-live="polite">
+                  {totalCount > 0 ? cartLabel : ''}
+                </span>
+              </>
+            )}
 
             <Button
               type="button"
@@ -223,6 +383,19 @@ function StorefrontShell({ shopSlug }: { shopSlug: string }) {
           </div>
         </div>
       </header>
+
+      {/* ADR-0015 §4 — the one web-mode affordance in the chrome: a slim, muted
+          strip (no brand blue) that says where the buy action lives. */}
+      {webMode ? (
+        <div
+          data-testid="storefront-web-banner"
+          className="border-b border-border bg-muted"
+        >
+          <p className="mx-auto w-full max-w-md px-4 py-2 text-caption text-muted-foreground lg:max-w-3xl">
+            {t('storefront.webMode.banner')}
+          </p>
+        </div>
+      ) : null}
 
       {canReturnToShopPanel ? (
         <div className="border-b border-border bg-muted" data-testid="storefront-panel-return">
@@ -265,7 +438,7 @@ function StorefrontShell({ shopSlug }: { shopSlug: string }) {
             </Button>
           </section>
         ) : shop ? (
-          <Outlet context={shop} />
+          <Outlet context={{ ...shop, webMode, orderInTelegramHref } satisfies StorefrontShop & StorefrontWebContext} />
         ) : null}
       </main>
 
@@ -276,31 +449,45 @@ function StorefrontShell({ shopSlug }: { shopSlug: string }) {
           className="safe-bottom fixed inset-x-0 bottom-0 z-30 border-t border-border bg-card lg:hidden"
         >
           <ul className="mx-auto grid max-w-md grid-cols-3">
-            {navItems.map(({ to, end, key, icon: Icon, badge }) => (
-              <li key={to}>
-                <NavLink
-                  to={to}
-                  end={end}
-                  className={({ isActive }) =>
-                    cn(
-                      'relative flex min-h-14 flex-col items-center justify-center gap-1 px-2 py-1.5 text-caption font-medium transition-colors duration-150 motion-reduce:transition-none',
-                      isActive ? 'text-primary-text' : 'text-muted-foreground hover:text-foreground',
-                    )
-                  }
-                >
-                  <span className="relative inline-flex h-6 items-center">
-                    <Icon className="size-5" strokeWidth={1.75} aria-hidden="true" />
-                    {badge > 0 ? (
-                      <span
-                        aria-hidden="true"
-                        className="absolute -end-2.5 top-0 flex min-w-5 items-center justify-center rounded-full bg-primary px-1 text-[10px] font-bold leading-none tabular-nums text-primary-foreground"
-                      >
-                        {formatBadge(badge)}
-                      </span>
-                    ) : null}
-                  </span>
-                  <span>{t(key)}</span>
-                </NavLink>
+            {navItems.map((entry) => (
+              <li key={entry.label}>
+                {entry.kind === 'route' ? (
+                  <NavLink
+                    to={entry.to}
+                    end={entry.end}
+                    className={({ isActive }) =>
+                      cn(
+                        'relative flex min-h-14 flex-col items-center justify-center gap-1 px-2 py-1.5 text-caption font-medium transition-colors duration-150 motion-reduce:transition-none',
+                        isActive ? 'text-primary-text' : 'text-muted-foreground hover:text-foreground',
+                      )
+                    }
+                  >
+                    <span className="relative inline-flex h-6 items-center">
+                      <entry.icon className="size-5" strokeWidth={1.75} aria-hidden="true" />
+                      {entry.badge > 0 ? (
+                        <span
+                          aria-hidden="true"
+                          className="absolute -end-2.5 top-0 flex min-w-5 items-center justify-center rounded-full bg-primary px-1 text-[10px] font-bold leading-none tabular-nums text-primary-foreground"
+                        >
+                          {formatBadge(entry.badge)}
+                        </span>
+                      ) : null}
+                    </span>
+                    <span>{entry.label}</span>
+                  </NavLink>
+                ) : (
+                  <a
+                    href={entry.href}
+                    rel="noopener noreferrer"
+                    data-testid="web-order-tab"
+                    className="relative flex min-h-14 flex-col items-center justify-center gap-1 px-2 py-1.5 text-caption font-medium text-muted-foreground transition-colors duration-150 hover:text-foreground motion-reduce:transition-none"
+                  >
+                    <span className="relative inline-flex h-6 items-center">
+                      <entry.icon className="size-5" strokeWidth={1.75} aria-hidden="true" />
+                    </span>
+                    <span>{entry.label}</span>
+                  </a>
+                )}
               </li>
             ))}
           </ul>
@@ -315,34 +502,41 @@ function StorefrontShell({ shopSlug }: { shopSlug: string }) {
         title={t('storefront.menuTitle')}
       >
         <nav aria-label={t('storefront.nav.label')} className="flex flex-col gap-1">
-          {navItems.map(({ to, end, key, icon: Icon, badge }) => (
-            <NavLink
-              key={to}
-              to={to}
-              end={end}
-              onClick={() => {
-                setMenuOpen(false);
-              }}
-              className={menuRowClass}
-            >
-              <Icon className="size-5" strokeWidth={1.75} aria-hidden="true" />
-              <span className="flex-1">{t(key)}</span>
-              {badge > 0 ? (
-                <span className="tabular-nums text-caption font-semibold">{formatBadge(badge)}</span>
-              ) : null}
-            </NavLink>
-          ))}
-
-          <NavLink
-            to={`/s/${shopSlug}/about`}
-            onClick={() => {
-              setMenuOpen(false);
-            }}
-            className={menuRowClass}
-          >
-            <Info className="size-5" strokeWidth={1.75} aria-hidden="true" />
-            <span className="flex-1">{t('storefront.nav.about')}</span>
-          </NavLink>
+          {menuItems.map((entry) =>
+            entry.kind === 'route' ? (
+              <NavLink
+                key={entry.label}
+                to={entry.to}
+                end={entry.end}
+                onClick={() => {
+                  setMenuOpen(false);
+                }}
+                className={menuRowClass}
+              >
+                <entry.icon className="size-5" strokeWidth={1.75} aria-hidden="true" />
+                <span className="flex-1">{entry.label}</span>
+                {entry.badge > 0 ? (
+                  <span className="tabular-nums text-caption font-semibold">
+                    {formatBadge(entry.badge)}
+                  </span>
+                ) : null}
+              </NavLink>
+            ) : (
+              <a
+                key={entry.label}
+                href={entry.href}
+                rel="noopener noreferrer"
+                onClick={() => {
+                  setMenuOpen(false);
+                }}
+                className="flex min-h-11 items-center gap-3 rounded-control px-3 text-body font-medium text-foreground transition-colors duration-150 hover:bg-muted motion-reduce:transition-none"
+              >
+                <entry.icon className="size-5" strokeWidth={1.75} aria-hidden="true" />
+                <span className="flex-1">{entry.label}</span>
+                <ExternalLink className="size-4 shrink-0 text-muted-foreground" strokeWidth={1.75} aria-hidden="true" />
+              </a>
+            ),
+          )}
         </nav>
       </ModalDialog>
     </div>

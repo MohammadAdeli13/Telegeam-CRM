@@ -1,0 +1,85 @@
+{
+  "filters": {
+    "provincePicker": {
+      "label": "Province",
+      "placeholder": "Select a province",
+      "searchPlaceholder": "Search provinces…",
+      "showAll": "All provinces",
+      "clear": "Clear province",
+      "noResults": "No province matches that name"
+    },
+    "cityPicker": {
+      "label": "City",
+      "placeholder": "Select a city",
+      "searchPlaceholder": "Search cities…",
+      "showAll": "All cities",
+      "clear": "Clear city",
+      "noResults": "No city matches that name",
+      "selectProvinceFirst": "Select a province first"
+    },
+    "categoryPicker": {
+      "label": "Category",
+      "placeholder": "Select a category",
+      "searchPlaceholder": "Search categories…",
+      "showAll": "All categories",
+      "clear": "Clear category",
+      "noResults": "No category matches that name"
+    },
+    "productPicker": {
+      "label": "Product",
+      "placeholder": "Select a product",
+      "searchPlaceholder": "Search products…",
+      "showAll": "All products",
+      "clear": "Clear product",
+      "noResults": "No product matches that name"
+    }
+  },
+  "errors": {
+    "print_document_orders_required": "Select at least one order to build a print file.",
+    "print_document_too_many_orders": "You can print up to 50 orders at a time. Fewer orders are selected.",
+    "print_document_doc_type_invalid": "Choose invoice, shipping label, or both.",
+    "print_document_paper_size_invalid": "Choose A4 or thermal paper.",
+    "print_document_lang_invalid": "The selected document language is not supported.",
+    "print_document_too_large": "The print file is too large. Select fewer orders.",
+    "print_document_nothing_to_render": "The selected document has nothing to print.",
+    "print_download_not_found": "That print file was not found or has expired. Build it again."
+  },
+  "orders": {
+    "print": {
+      "downloadFile": {
+        "button": "Download print file",
+        "preparing": "Preparing the file…",
+        "started": "Download started",
+        "cancelled": "Download cancelled",
+        "failed": "The print file could not be prepared. Please try again.",
+        "openFallback": "If the download did not start, open the file here",
+        "expired": "This file has expired. Build it again."
+      }
+    }
+  },
+  "merchant": {
+    "allowPublicWebCatalog": {
+      "title": "Show catalog on the web",
+      "description": "When this is on, customers can browse your shop's products in a browser without Telegram.",
+      "propagationNote": "Web visitors see the change within about a minute; links you already shared keep opening the same address.",
+      "saved": "Settings saved",
+      "saveError": "This setting could not be saved. Please try again.",
+      "webLinkTitle": "Shop web link",
+      "copy": "Copy link",
+      "copied": "Link copied"
+    }
+  },
+  "storefront": {
+    "webMode": {
+      "banner": "You are browsing this shop's web catalog. Open the app in Telegram to place an order.",
+      "orderInTelegram": "Order in Telegram",
+      "openInTelegram": "Open in Telegram",
+      "catalogOnlyHint": "The web version only shows products.",
+      "cartNeedsTelegram": "Open the app in Telegram to build a cart.",
+      "ordersNeedTelegram": "Open the app in Telegram to see your orders.",
+      "aboutShop": "About the shop",
+      "browseCatalog": "Browse catalog",
+      "deepLinkUnavailable": "Telegram could not be opened. Make sure it is installed on this device."
+    }
+  }
+}

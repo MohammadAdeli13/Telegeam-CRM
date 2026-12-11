@@ -1,0 +1,125 @@
+<!doctype html>
+<html lang="fa" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>فروشگاه نمونه &amp; Sons — فاکتور فروش #1001</title>
+<style>
+*, *::before, *::after { box-sizing: border-box; }
+
+html, body { margin: 0; padding: 0; }
+
+body {
+    font-family: Vazirmatn, 'Segoe UI', Tahoma, 'Noto Naskh Arabic', system-ui, sans-serif;
+    color: #111;
+    background: #f3f4f6;
+    font-size: 11pt;
+    line-height: 1.5;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+}
+
+.print-bar {
+    display: flex;
+    justify-content: center;
+    padding: 10px;
+    background: #fff;
+    border-bottom: 1px solid #d1d5db;
+}
+
+.print-bar button {
+    font: inherit;
+    font-weight: 600;
+    padding: 8px 22px;
+    border: 1px solid #111;
+    border-radius: 6px;
+    background: #111;
+    color: #fff;
+    cursor: pointer;
+}
+
+.doc { background: #fff; }
+
+.invoice, .label { border: 1px solid #d1d5db; }
+
+.inv-head { display: flex; justify-content: space-between; gap: 10mm; align-items: flex-start; }
+.brand { display: flex; gap: 4mm; align-items: center; }
+.logo { width: 18mm; height: 18mm; object-fit: contain; }
+.shop-name { font-size: 16pt; font-weight: 700; }
+.doc-kind { font-size: 12pt; font-weight: 600; }
+.meta div { margin-bottom: 1mm; }
+
+.parties { display: flex; gap: 6mm; margin: 6mm 0; flex-wrap: wrap; }
+.party { flex: 1 1 45%; border: 1px solid #e5e7eb; border-radius: 4px; padding: 3mm 4mm; }
+.party h3 { margin: 0 0 1.5mm; font-size: 11pt; }
+.p-name { font-weight: 600; }
+
+.items { width: 100%; border-collapse: collapse; margin: 3mm 0; }
+.items th { background: #f3f4f6; text-align: start; }
+.items th, .items td { border-bottom: 1px solid #e5e7eb; }
+.items .num { text-align: end; white-space: nowrap; }
+
+.totals { display: flex; flex-direction: column; gap: 1.5mm; align-items: flex-end; }
+.totals .row { display: flex; gap: 8mm; justify-content: space-between; min-width: 60mm; }
+.totals .grand { border-top: 1px solid #111; padding-top: 1.5mm; font-weight: 700; font-size: 12pt; }
+
+.note { margin-top: 4mm; border: 1px solid #e5e7eb; border-radius: 4px; padding: 2mm 3mm; }
+
+.lbl-head { display: flex; justify-content: space-between; font-weight: 700; border-bottom: 1px solid #111; padding-bottom: 2mm; }
+.lbl-name { margin-top: 1mm; }
+.lbl-addr { margin-top: 1mm; }
+
+.mono { font-family: ui-monospace, 'Courier New', monospace; direction: ltr; unicode-bidi: isolate; }
+bdi { unicode-bidi: isolate; }
+
+  .doc { width: 190mm; margin: 0 auto 10mm; }
+  .label { width: 100mm; min-height: 150mm; padding: 8mm; }
+  .invoice { padding: 8mm; }
+  .invoice .items th, .invoice .items td { padding: 2mm 2.5mm; font-size: 11pt; }
+  .lbl-name { font-size: 18pt; font-weight: 700; }
+  .lbl-block + .lbl-block { margin-top: 10mm; padding-top: 6mm; border-top: 1px dashed #000; }
+  @page { size: A4; margin: 0; }
+
+@media print {
+    body { background: #fff; }
+    .print-bar { display: none; }
+    .invoice, .label { border: 0; }
+    .doc { margin: 0; break-after: page; }
+    .doc:last-child { break-after: auto; }
+}</style>
+</head>
+<body>
+<div class="print-bar" dir="ltr"><button type="button" onclick="window.print()">چاپ</button></div>
+<section class="doc">
+<article class="invoice">
+<header class="inv-head">
+<div class="brand">
+<img class="logo" src="https://cdn.example.com/logo.png" alt="">
+<div><div class="shop-name">فروشگاه نمونه &amp; Sons</div>
+<div class="doc-kind">فاکتور فروش</div></div>
+</div>
+<div class="meta"><div><b>شماره سفارش:</b> <span class="mono">#۱٬۰۰۱</span></div><div><b>تاریخ سفارش:</b> ۲۰ آذر ۱۴۰۵</div><div><b>روش پرداخت:</b> CardToCard</div><div><b>وضعیت پرداخت:</b> Paid</div></div>
+</header>
+<div class="parties">
+<div class="party"><h3>فروشنده</h3><div class="p-name">فروشگاه نمونه &amp; Sons</div><div class="mono"><bdi>۰۲۱۱۲۳۴۵۶۷۸</bdi></div><div>تهران، خیابان ولیعصر، پلاک ۱۲</div></div>
+<div class="party"><h3>خریدار</h3><div class="p-name">سارا احمدی</div></div>
+<div class="party"><h3>گیرنده</h3><div class="p-name">سارا احمدی</div><div class="mono"><bdi>۰۹۱۲۳۴۵۶۷۸۹</bdi></div><div>تهران، تهران، خیابان انقلاب، پلاک ۵، واحد ۳</div><div>کد پستی 1234567890</div></div>
+</div>
+<table class="items">
+<thead><tr><th>#</th><th>کالا</th><th class="num">تعداد</th><th class="num">قیمت واحد</th><th class="num">جمع</th></tr></thead>
+<tbody>
+<tr><td>1</td><td>کتانی ورزشی &lt;b&gt;مدل ۲۰۲۶&lt;/b&gt;</td><td class="num">۲</td><td class="num">‏<bdi>۵۰۰٬۰۰۰ IRR</bdi></td><td class="num">‏<bdi>۱٬۰۰۰٬۰۰۰ IRR</bdi></td></tr>
+<tr><td>2</td><td>جوراب ورزشی</td><td class="num">۵</td><td class="num">‏<bdi>۵۰٬۰۰۰ IRR</bdi></td><td class="num">‏<bdi>۲۵۰٬۰۰۰ IRR</bdi></td></tr>
+</tbody>
+</table>
+<div class="totals">
+<div class="row"><span>جمع کل کالاها</span><span>‏<bdi>۱٬۲۵۰٬۰۰۰ IRR</bdi></span></div>
+<div class="row"><span>تخفیف (WELCOME10)</span><span>‏<bdi>۱۰۰٬۰۰۰ IRR</bdi></span></div>
+<div class="row"><span>هزینه ارسال</span><span>‏<bdi>۵۰٬۰۰۰ IRR</bdi></span></div>
+<div class="row grand"><span>مبلغ قابل پرداخت</span><span>‏<bdi>۱٬۲۰۰٬۰۰۰ IRR</bdi></span></div>
+</div>
+<p class="note"><b>یادداشت مشتری:</b> &lt;script&gt;alert(1)&lt;/script&gt;</p>
+</article>
+</section>
+</body>
+</html>

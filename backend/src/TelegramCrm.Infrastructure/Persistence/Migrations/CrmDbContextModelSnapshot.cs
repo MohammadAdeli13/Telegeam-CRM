@@ -993,6 +993,11 @@ namespace TelegramCrm.Infrastructure.Persistence.Migrations
                     b.Property<Guid>("Id")
                         .HasColumnType("uuid");
 
+                    b.Property<bool>("AllowPublicWebCatalog")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false);
+
                     b.Property<string>("BankName")
                         .HasMaxLength(80)
                         .HasColumnType("character varying(80)");

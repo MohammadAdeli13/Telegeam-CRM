@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider, useQuery } from '@tanstack/react-query';
-import { render, screen, waitFor } from '@testing-library/react';
+import { render, screen } from '@testing-library/react';
 import { MemoryRouter } from 'react-router';
 import { beforeEach, afterEach, describe, expect, it, vi } from 'vitest';
 import { TmaOnlyGate } from '@/app/TmaOnlyGate';
@@ -78,22 +78,49 @@ describe('TmaOnlyGate (ADR-0003 §3.8)', () => {
     vi.unstubAllEnvs();
   });
 
-  it('renders only OpenInTelegramPage outside Telegram and never calls the catalog query', async () => {
+  it('mounts the public catalog outside Telegram and issues no request itself', async () => {
     renderGate('/s/demo-shop');
 
-    expect(screen.queryByText('catalog-tree')).toBeNull();
-    expect(screen.getByText('برای ادامه، مینی‌اپ را در تلگرام باز کنید')).toBeInTheDocument();
+    // ADR-0015 §4: `/s/**` is public content — the storefront decides from the
+    // shop DTO whether the visitor sees the catalog or the Telegram lock.
+    expect(await screen.findByText('catalog-tree')).toBeInTheDocument();
+    expect(screen.queryByText('برای ادامه، مینی‌اپ را در تلگرام باز کنید')).toBeNull();
 
-    const link = await screen.findByRole('link', { name: /باز کردن در تلگرام/ });
-    expect(link).toHaveAttribute(
-      'href',
-      'https://t.me/example_bot/shop?startapp=shop_demo-shop',
-    );
-
-    // Let the optional tma-redirect enrichment settle, then prove no business read fired.
-    await waitFor(() => expect(getMock).toHaveBeenCalled());
     const requestedPaths = getMock.mock.calls.map((call) => String(call[0]));
-    expect(requestedPaths.some((path) => path.includes('/api/v1/storefront/'))).toBe(false);
+    // The gate fetches nothing: no merchant read, no redirect probe.
+    expect(requestedPaths.some((path) => path.startsWith('/api/v1/merchant'))).toBe(false);
+    expect(requestedPaths).not.toContain('/api/v1/public/tma-redirect');
+  });
+
+  it('mounts catalog content routes and locks cart/orders outside Telegram', async () => {
+    const { unmount } = renderGate('/s/demo-shop/products/abc-123');
+    expect(await screen.findByText('catalog-tree')).toBeInTheDocument();
+    unmount();
+
+    renderGate('/s/demo-shop/about');
+    expect(await screen.findByText('catalog-tree')).toBeInTheDocument();
+
+    // Cart and my-orders need a Telegram identity, so they keep the lock.
+    for (const path of ['/s/demo-shop/cart', '/s/demo-shop/orders', '/s/demo-shop/orders/xyz']) {
+      const view = renderGate(path);
+      expect(
+        screen.getByText('برای ادامه، مینی‌اپ را در تلگرام باز کنید'),
+      ).toBeInTheDocument();
+      view.unmount();
+    }
+  });
+
+  it('never locks inside Telegram, even for cart and orders', async () => {
+    window.Telegram = {
+      WebApp: { initData: 'query_id=AAH&hash=deadbeef' },
+    };
+
+    for (const path of ['/s/demo-shop/cart', '/s/demo-shop/orders']) {
+      const view = renderGate(path);
+      expect(await screen.findByText('catalog-tree')).toBeInTheDocument();
+      expect(screen.queryByText('برای ادامه، مینی‌اپ را در تلگرام باز کنید')).toBeNull();
+      view.unmount();
+    }
   });
 
   it('mounts the business tree when initData is present', async () => {

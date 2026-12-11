@@ -9,6 +9,7 @@ import {
   MoreHorizontal,
   Package,
   Plus,
+  Send,
   Share2,
   ShoppingCart,
   X,
@@ -22,6 +23,8 @@ import { cn } from '@/shared/lib/cn';
 import { formatMoney, formatNumber, toNumber } from '@/shared/lib/format';
 import { getDirection, normalizeLanguage } from '@/shared/lib/i18n';
 import { downloadImage, imageDownloadName } from '@/shared/lib/image-download';
+// `storefront.webMode.*` (ADR-0015 §4) ships with the v0.3.5-a copy bundle.
+import '@/shared/lib/i18n-v035a';
 import { swipeDirection } from '@/shared/lib/swipe';
 import {
   canShareMessage,
@@ -40,6 +43,7 @@ import { ErrorState } from '@/shared/ui/state-views';
 import { AvailabilityBadge } from '@/shared/ui/status-badge';
 import { StickyActionBar } from '@/shared/ui/sticky-action-bar';
 import type { components } from '@/types/api';
+import type { StorefrontWebContext } from './StorefrontLayout';
 import { useStorefrontCart } from './cart-context';
 import { consumePreparedShareId, warmPreparedShare } from './prepared-share-cache';
 
@@ -107,7 +111,7 @@ interface GallerySlide {
 export function StorefrontProductDetailPage() {
   const { t, i18n } = useTranslation();
   const { shopSlug = '', productId = '' } = useParams();
-  const shop = useOutletContext<StorefrontShop>();
+  const shop = useOutletContext<StorefrontShop & StorefrontWebContext>();
   const { addItem, setQuantity, getQuantity } = useStorefrontCart();
   const overlayCount = useOverlayCount();
 
@@ -235,6 +239,15 @@ export function StorefrontProductDetailPage() {
   }
 
   const title = lang === 'en' && product.nameEn ? product.nameEn : product.name;
+  /**
+   * ADR-0015 §4 — web mode: no cart, no quantity stepper, no «view cart». The
+   * single buy control is the product deep link built by `app/tma-entry.ts` from
+   * `/public/config`; `null` means the config has not answered yet.
+   */
+  const webMode = shop.webMode === true;
+  const orderInTelegramHref = webMode
+    ? (buildProductMiniAppLink(shopSlug, product.shortId) ?? shop.orderInTelegramHref ?? null)
+    : null;
   const stock = Math.max(0, Math.trunc(toNumber(product.stock)));
   const price = toNumber(product.price);
   const compareAtPrice =
@@ -796,7 +809,7 @@ export function StorefrontProductDetailPage() {
               {formatMoney(price, shop.currency, lang)}
             </p>
 
-            {outOfStock ? null : (
+            {outOfStock || webMode ? null : (
               <div className="flex shrink-0 flex-row items-center rounded-full bg-muted">
                 <Button
                   type="button"
@@ -834,6 +847,24 @@ export function StorefrontProductDetailPage() {
             <Button type="button" variant="secondary" disabled className="w-full">
               {t('storefront.outOfStockButton')}
             </Button>
+          ) : webMode ? (
+            orderInTelegramHref ? (
+              <Button asChild className="w-full">
+                <a
+                  href={orderInTelegramHref}
+                  rel="noopener noreferrer"
+                  data-testid="product-order-telegram"
+                >
+                  <Send className="size-4" aria-hidden="true" />
+                  <span>{t('storefront.webMode.orderInTelegram')}</span>
+                </a>
+              </Button>
+            ) : (
+              <Button type="button" variant="secondary" disabled className="w-full">
+                <Send className="size-4" aria-hidden="true" />
+                <span>{t('storefront.webMode.orderInTelegram')}</span>
+              </Button>
+            )
           ) : inCartQty > 0 ? (
             <Button asChild className="w-full">
               <Link to={`/s/${shopSlug}/cart`}>

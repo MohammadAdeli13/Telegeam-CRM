@@ -7,7 +7,12 @@ namespace TelegramCrm.Application.Merchant;
 /// </param>
 /// <param name="ShareUrl">Absolute public Open Graph page of the shop; always present.</param>
 /// <param name="ExpiresAt">Informational expiry of the prepared id, when Telegram returned one.</param>
+/// <param name="WebCatalogUrl">
+/// Absolute public web-catalog URL of the shop, or <c>null</c> when the shop has not opted into
+/// public web mode (ADR-0015 §3.5) — the dialog then renders exactly today's single-link layout.
+/// </param>
 public sealed record ShopPreparedShareDto(
     string? PreparedMessageId,
     string ShareUrl,
-    DateTimeOffset? ExpiresAt = null);
+    DateTimeOffset? ExpiresAt = null,
+    string? WebCatalogUrl = null);

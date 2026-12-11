@@ -198,6 +198,35 @@ async function pollUntil(predicate, label, timeoutMs = 10_000) {
 }
 
 const sorted = (values) => [...values].sort();
+
+/**
+ * v0.3.5-a: `orders-filter-province` / `-city` are `SearchableCombobox`es now, not native selects.
+ * The input is `#<id>` (readOnly until tapped, role="combobox"), the popup is `#<id>-listbox`, and
+ * each row is `li[role="option"]` whose label is the first `span` of the row's first `span`.
+ */
+async function openFilterPicker(page, id) {
+  await page.locator(`#${id}`).click();
+  await page.locator(`#${id}-listbox`).waitFor({ state: 'visible', timeout: 10_000 });
+  await pollUntil(
+    async () => (await page.locator(`#${id}`).getAttribute('readonly')) === null,
+    `#${id} must become editable on tap`,
+  );
+}
+
+async function filterPickerLabels(page, id) {
+  return page.locator(`#${id}-listbox li[role="option"]`).evaluateAll((nodes) =>
+    nodes.map((node) => (node.querySelector(':scope > span > span')?.textContent ?? '').trim()),
+  );
+}
+
+async function chooseFilterOption(page, id, label) {
+  const labels = await filterPickerLabels(page, id);
+  const index = labels.indexOf(label);
+  if (index < 0) {
+    throw new Error(`#${id}: option '${label}' not offered. Offered: ${JSON.stringify(labels)}`);
+  }
+  await page.locator(`#${id}-listbox li[role="option"]`).nth(index).click();
+}
 const itemIds = (response) => sorted(response.json.items.map((item) => item.id));
 
 function step(label) {
@@ -1178,30 +1207,36 @@ async function run() {
     const filterDialog = page.getByRole('dialog', { name: 'فیلترها', exact: true });
     ok(await filterDialog.isVisible(), 'The filter sheet must open as a titled dialog');
 
-    // The province select is fed by /filter-options (tenant-scoped): only A's provinces appear.
-    const provinceOptions = await page
-      .locator('#orders-filter-province option')
-      .evaluateAll((options) => options.map((option) => option.value).filter(Boolean));
-    eq(
-      sorted(provinceOptions),
-      sorted([PROVINCE_TEHRAN, PROVINCE_FARS]),
-      'The province select must offer exactly this tenant’s provinces',
+    // v0.3.5-a: the advanced filters are dataset-backed `SearchableCombobox`es now (intake §1.3), not
+    // native selects fed by this tenant's order facets. Tenant scoping is asserted against
+    // /filter-options in block 1 and must not be re-expressed here; what block 4 owns is the country
+    // dataset and the province → city cascade that replaces the old facet pair.
+    await openFilterPicker(page, 'orders-filter-province');
+    const provinceOptions = await filterPickerLabels(page, 'orders-filter-province');
+    eq(provinceOptions.length, 31, 'The province picker must offer the full 31-province dataset');
+    ok(
+      provinceOptions.includes(PROVINCE_FARS) && provinceOptions.includes(PROVINCE_TEHRAN),
+      'The province picker must include the provinces this tenant has orders in',
+      JSON.stringify(provinceOptions.slice(0, 6)),
     );
-
-    await page.locator('#orders-filter-province').selectOption(PROVINCE_TEHRAN);
+    await chooseFilterOption(page, 'orders-filter-province', PROVINCE_FARS);
     await pollUntil(
-      async () =>
-        (await page
-          .locator('#orders-filter-city option')
-          .evaluateAll((options) => options.map((option) => option.value).filter(Boolean))).length === 2,
-      'The city select must be narrowed to Tehran province',
+      async () => (await page.locator('#orders-filter-province').inputValue()) === PROVINCE_FARS,
+      'The province picker must show the chosen province',
     );
-    const cityOptions = await page
-      .locator('#orders-filter-city option')
-      .evaluateAll((options) => options.map((option) => option.value).filter(Boolean));
-    eq(sorted(cityOptions), sorted([CITY_TEHRAN, CITY_KARAJ]), 'The city select must offer Tehran province’s cities');
 
-    await page.locator('#orders-filter-city').selectOption(CITY_KARAJ);
+    await openFilterPicker(page, 'orders-filter-city');
+    const cityOptions = await filterPickerLabels(page, 'orders-filter-city');
+    ok(
+      cityOptions.includes(CITY_SHIRAZ),
+      'The city picker must offer the chosen province’s cities',
+      JSON.stringify(cityOptions.slice(0, 6)),
+    );
+    ok(
+      !cityOptions.includes(CITY_KARAJ),
+      'A province’s city list must never leak another province (کرج belongs to البرز)',
+    );
+    await chooseFilterOption(page, 'orders-filter-city', CITY_SHIRAZ);
     const filterRequests = [];
     page.on('request', (request) => {
       const url = request.url();
@@ -1210,24 +1245,22 @@ async function run() {
     await page.getByRole('button', { name: 'اعمال فیلتر', exact: true }).click();
     await pollUntil(async () => !(await filterDialog.isVisible()), 'The filter sheet must close on apply');
 
-    // Block 4 seeds `uiOrderOne` on the Karaj address (for the bulk selection below), so after
-    // applying `city = کرج` the list legitimately holds exactly those two Karaj orders — the
-    // assertion is data-driven rather than hard-coding 1.
-    const karajOrders = [orderKaraj.id, uiOrderOne.id];
+    // The seeded Shiraz order is the only Fars order, so the applied `province = فارس & city = شیراز`
+    // pair must narrow the list to exactly it and hide the two Tehran-province orders.
+    const farsOrders = [orderShiraz.id];
     await pollUntil(
       async () =>
-        (await page.locator('[id^="orders-row-"]').count()) === karajOrders.length &&
-        (await page.locator(rowSelector(orderTehran.id)).count()) === 0,
-      `The city filter must narrow the list to the ${karajOrders.length} Karaj orders`,
+        (await page.locator('[id^="orders-row-"]').count()) === farsOrders.length &&
+        (await page.locator(rowSelector(orderTehran.id)).count()) === 0 &&
+        (await page.locator(rowSelector(orderKaraj.id)).count()) === 0,
+      `The province+city filter must narrow the list to the ${farsOrders.length} Shiraz order`,
     ).catch(async (error) => {
       const rows = await page.locator('[id^="orders-row-"]').evaluateAll((nodes) => nodes.map((node) => node.id));
       throw new Error(
         `${error.message}\n  requests: ${JSON.stringify(filterRequests.slice(-4))}\n  rows: ${JSON.stringify(rows)}`,
       );
     });
-    for (const karajOrderId of karajOrders) {
-      ok((await page.locator(rowSelector(karajOrderId)).count()) === 1, `The Karaj order ${karajOrderId} must stay visible`);
-    }
+    ok((await page.locator(rowSelector(orderShiraz.id)).count()) === 1, 'The Shiraz order must stay visible');
     ok(
       (await page.locator(rowSelector(orderTehran.id)).count()) === 0,
       'The Tehran order must be filtered out',
@@ -1241,28 +1274,31 @@ async function run() {
       2,
       'Two active advanced filters must render exactly two chips',
     );
-    const cityChip = chipList.getByRole('listitem').filter({ hasText: CITY_KARAJ });
+    const cityChip = chipList.getByRole('listitem').filter({ hasText: CITY_SHIRAZ });
     ok((await cityChip.count()) === 1, 'The city filter must render its own chip');
     ok(
-      (await cityChip.textContent()).includes(CITY_KARAJ),
+      (await cityChip.textContent()).includes(CITY_SHIRAZ),
       'The city chip must carry the filter value as its label',
       `chip: ${await cityChip.textContent()}`,
     );
-    const removeCityChip = page.getByRole('button', { name: `حذف فیلتر ${CITY_KARAJ}`, exact: true });
+    const removeCityChip = page.getByRole('button', { name: `حذف فیلتر ${CITY_SHIRAZ}`, exact: true });
     ok(await removeCityChip.isVisible(), 'An active filter must render a removable chip');
 
-    // Dropping the city chip leaves the province axis applied: the Karaj-only narrowing is gone but
-    // the Shiraz order (Fars) must still be excluded, which is what proves the chip removed exactly
+    // Dropping the city chip leaves the province axis applied: the city narrowing is gone but both
+    // Tehran-province orders must still be excluded, which is what proves the chip removed exactly
     // one axis instead of clearing both.
     await removeCityChip.click();
     await pollUntil(
-      async () => (await page.locator(rowSelector(orderShiraz.id)).count()) === 0,
+      async () =>
+        (await page.locator(rowSelector(orderShiraz.id)).count()) === 1 &&
+        (await page.locator(rowSelector(orderTehran.id)).count()) === 0 &&
+        (await page.locator(rowSelector(orderKaraj.id)).count()) === 0,
       'Removing the city chip must keep the province axis applied',
     );
     const cityChipsLeft = await chipList.getByRole('listitem').count();
     eq(cityChipsLeft, 1, 'Removing the city chip must leave the province chip in place');
 
-    await page.getByRole('button', { name: `حذف فیلتر ${PROVINCE_TEHRAN}`, exact: true }).click();
+    await page.getByRole('button', { name: `حذف فیلتر ${PROVINCE_FARS}`, exact: true }).click();
     await pollUntil(
       async () => (await page.locator('[id^="orders-row-"]').count()) === visibleBefore,
       'Removing the last chip must restore the unfiltered list',
@@ -1373,14 +1409,16 @@ async function run() {
       'The thermal label must still render the recipient box',
     );
 
-    // The download file name is part of the contract (`${docType}-print-${date}-${locale}.html`).
+    // The download file name is part of the contract: `<docType>-yyyyMMdd-HHmmss-<8 hex>.html`
+    // (OrderPrintDocumentService; v0.3.5-a moved the date+nonce into the server-side name and dropped
+    // the locale suffix, so the same document keeps one stable, ASCII, collision-safe name).
     const downloadPromise = page.waitForEvent('download', { timeout: 20_000 });
     await printDialog.getByRole('button', { name: 'دانلود فایل چاپی' }).click();
     const download = await downloadPromise;
     const fileName = download.suggestedFilename();
     ok(
-      /^label-print-\d{4}-\d{2}-\d{2}-fa\.html$/.test(fileName),
-      'The downloaded file must be named for its document type, date and locale',
+      /^label-\d{8}-\d{6}-[0-9a-f]{8}\.html$/.test(fileName),
+      'The downloaded file must be named for its document type, date and nonce',
       `name: ${fileName}`,
     );
     await download.delete();

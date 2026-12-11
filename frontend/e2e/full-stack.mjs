@@ -373,11 +373,22 @@ async function run() {
   const pageErrors = [];
   const sameOriginConsoleErrors = [];
 
-  const attachErrorListeners = (page) => {
+  const attachErrorListeners = (page, { allowGate401 = false } = {}) => {
     page.on('pageerror', (err) => pageErrors.push(err.message));
     page.on('console', (msg) => {
       if (msg.type() === 'error') {
         const text = msg.text();
+        // A plain browser's storefront probe is refused by design (ADR-0015 §4): the browser logs
+        // that 401 as a console error even though the app handles it and renders the fallback. The
+        // blocked-variant block asserts every such attempt individually, so they are not "errors"
+        // here; every other 401 (i.e. a logged-in flow) still fails the run.
+        if (
+          allowGate401 &&
+          text.includes('status of 401') &&
+          (msg.location()?.url ?? '').includes('/api/v1/storefront')
+        ) {
+          return;
+        }
         if (!text.includes('fonts.googleapis.com') && !text.includes('fonts.gstatic.com') && !text.includes('cloudflareinsights.com')) {
           sameOriginConsoleErrors.push(text);
         }
@@ -768,51 +779,142 @@ async function run() {
     );
     console.log('[E2E] 5b/7 Card-to-card order + >1.5 MB receipt upload through Nginx passed.');
 
-    // 4c. TMA-blocked variant: a plain browser (no initData) must never reach the business surface.
+    // 4c. Plain-browser variant: a browser without initData must obey whichever gate the API under
+    // test actually runs with. `APP_ENFORCE_TMA_ONLY` is a deployment flag (ADR-0003 §3.1) and this
+    // suite runs against both settings (CI: gate off; v0.3.5-a gate suite: on), so the block *asks*
+    // the API instead of assuming an environment. `GET /api/v1/storefront/{slug}` anonymously is the
+    // discriminant (docs/requests/v0.3.5-a-plan.md §4 row 4): `401 telegram_auth_required` when
+    // enforcement is on, `200` + catalogue when it is off.
     if (EXPECT_TMA_GATE) {
+      const gateProbe = await fetch(`${BASE_URL}/api/v1/storefront/${shopSlug}`);
+      const gateProbeStatus = gateProbe.status;
+      const gateOpen = gateProbeStatus === 200;
+
+      assert.ok(
+        gateOpen || gateProbeStatus === 401,
+        `Anonymous GET /api/v1/storefront/${shopSlug} must answer 200 (gate off) or 401 (gate on), got HTTP ${gateProbeStatus}`,
+      );
+
+      let probedShop = null;
+      if (gateOpen) {
+        probedShop = await gateProbe.json();
+        assert.equal(
+          probedShop.slug,
+          shopSlug,
+          `The open-gate probe must serve the seeded shop, got ${JSON.stringify(probedShop).slice(0, 200)}`,
+        );
+      } else {
+        const refusal = await gateProbe.json();
+        assert.equal(
+          refusal?.code,
+          'telegram_auth_required',
+          `The enforced gate must answer the documented code, got ${JSON.stringify(refusal).slice(0, 200)}`,
+        );
+      }
+
+      console.log(
+        `[E2E] 4c branch selected: ${gateOpen ? 'OPEN gate (anonymous storefront probe -> 200)' : 'ENFORCED gate (anonymous storefront probe -> 401 telegram_auth_required)'}.`,
+      );
+
       const blockedContext = await browser.newContext({
         viewport: { width: 390, height: 844 },
       });
       await stubTelegramBootstrap(blockedContext);
       const blockedPage = await blockedContext.newPage();
-      attachErrorListeners(blockedPage);
+      attachErrorListeners(blockedPage, { allowGate401: !gateOpen });
 
-      const businessRequests = [];
-      blockedPage.on('request', (request) => {
-        const { pathname } = new URL(request.url());
+      // ADR-0015 §4 (SPA row): `/s/**` mounts and lets the storefront decide, so a plain browser
+      // always PROBES the shop endpoint. Which contract that probe satisfies is decided above.
+      const businessAttempts = [];
+      blockedPage.on('response', (response) => {
+        const { pathname } = new URL(response.url());
         if (pathname.startsWith('/api/v1/storefront') || pathname.startsWith('/api/v1/merchant')) {
-          businessRequests.push(pathname);
+          businessAttempts.push({ pathname, status: response.status(), response });
         }
       });
 
       await blockedPage.goto(`${BASE_URL}/s/${shopSlug}`, { waitUntil: 'networkidle' });
 
-      // The branded Telegram fallback is shown — not the catalogue, not the merchant shell.
-      const telegramLink = blockedPage.locator('a[href^="https://t.me/"]').first();
-      await telegramLink.waitFor({ timeout: 15000 });
-      const href = await telegramLink.getAttribute('href');
-      // §1.1: the fallback is built from runtime configuration, so the expectation comes from the
-      // same endpoint the app reads instead of a second hardcoded literal.
-      const publicConfig = await (await fetch(`${BASE_URL}/api/v1/public/config`)).json();
-      assert.ok(publicConfig.miniAppBaseLink, 'public config must expose the Mini App base link');
-      assert.equal(
-        href,
-        `${publicConfig.miniAppBaseLink}?startapp=shop_${shopSlug}`,
-        `Unexpected Telegram fallback href: ${href}`,
-      );
-      assert.equal(
-        await blockedPage.getByText('قهوه اسپرسو').count(),
-        0,
-        'The catalogue rendered outside Telegram',
-      );
-      assert.deepEqual(
-        businessRequests,
-        [],
-        `Business requests fired outside Telegram: ${businessRequests.join('; ')}`,
-      );
+      if (gateOpen) {
+        // Open gate: the SPA must mount the real catalogue (plan §4, "flag on" column) — not a lock
+        // screen, and no business read may be refused on the way there.
+        await blockedPage.getByText('قهوه اسپرسو').first().waitFor({ timeout: 15000 });
+        assert.equal(
+          await blockedPage.locator('#main-content').count(),
+          1,
+          'With the gate off the storefront shell must mount (no lock screen)',
+        );
+        assert.equal(
+          await blockedPage.getByText('تلگرام را باز کردم').count(),
+          0,
+          'The Telegram lock screen rendered although the storefront answered 200',
+        );
+        assert.ok(
+          businessAttempts.length > 0,
+          'The storefront must read the shop document before it can render the catalogue',
+        );
+        assert.ok(
+          businessAttempts.some((attempt) => attempt.status === 200),
+          'At least the shop document itself must be served',
+        );
+        for (const attempt of businessAttempts) {
+          assert.ok(
+            attempt.status === 200 || attempt.status === 204,
+            `An open gate must serve the business read: ${attempt.pathname} -> HTTP ${attempt.status}`,
+          );
+        }
+        console.log(
+          `[E2E] 6/7 plain-browser variant (OPEN gate branch): catalogue rendered, lock screen absent, all ${businessAttempts.length} business attempts 200/204.`,
+        );
+      } else {
+        // Enforced gate: the branded Telegram fallback is shown — not the catalogue, not the shell.
+        const telegramLink = blockedPage.locator('a[href^="https://t.me/"]').first();
+        await telegramLink.waitFor({ timeout: 15000 });
+        const href = await telegramLink.getAttribute('href');
+        // §1.1: the fallback is built from runtime configuration, so the expectation comes from the
+        // same endpoint the app reads instead of a second hardcoded literal.
+        const publicConfig = await (await fetch(`${BASE_URL}/api/v1/public/config`)).json();
+        assert.ok(publicConfig.miniAppBaseLink, 'public config must expose the Mini App base link');
+        assert.equal(
+          href,
+          `${publicConfig.miniAppBaseLink}?startapp=shop_${shopSlug}`,
+          `Unexpected Telegram fallback href: ${href}`,
+        );
+        assert.equal(
+          await blockedPage.getByText('قهوه اسپرسو').count(),
+          0,
+          'The catalogue rendered outside Telegram',
+        );
+        assert.ok(
+          businessAttempts.length > 0,
+          'The storefront must probe the shop endpoint before falling back to the Telegram link',
+        );
+        for (const attempt of businessAttempts) {
+          assert.equal(
+            attempt.status,
+            401,
+            `A business request outside Telegram was not refused: ${attempt.pathname} -> HTTP ${attempt.status}`,
+          );
+          const raw = await attempt.response.text().catch(() => '');
+          let body = null;
+          try {
+            body = raw ? JSON.parse(raw) : null;
+          } catch {
+            body = raw;
+          }
+          assert.equal(
+            body?.code,
+            'telegram_auth_required',
+            `A refused business request must carry the documented code: ${attempt.pathname} -> ${raw.slice(0, 200)}`,
+          );
+        }
+
+        console.log(
+          `[E2E] 6/7 plain-browser variant (ENFORCED gate branch): fallback only, all ${businessAttempts.length} business attempts refused with 401.`,
+        );
+      }
 
       await blockedContext.close();
-      console.log('[E2E] 6/7 TMA-blocked browser variant: fallback only, zero business requests.');
     } else {
       console.log('[E2E] 6/7 TMA-blocked variant skipped (E2E_EXPECT_TMA_GATE=0).');
     }

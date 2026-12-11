@@ -28,7 +28,8 @@ public sealed record MerchantShopDto(
     DateTimeOffset CreatedAt,
     DateTimeOffset UpdatedAt,
     string? MiniAppUrl,
-    string? TelegramChannel = null);
+    string? TelegramChannel = null,
+    bool AllowPublicWebCatalog = false);
 
 /// <summary>Request body of <c>PATCH /merchant/shop</c> — every field optional.</summary>
 public sealed record UpdateMerchantShopRequest(
@@ -43,7 +44,8 @@ public sealed record UpdateMerchantShopRequest(
     string? CardNumber = null,
     string? CardHolderName = null,
     string? BankName = null,
-    int? LowStockThreshold = null)
+    int? LowStockThreshold = null,
+    bool? AllowPublicWebCatalog = null)
 {
     private string? _telegramChannel;
 

@@ -4,7 +4,10 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { StorefrontAboutPage } from '@/features/storefront/StorefrontAboutPage';
 import '@/shared/lib/i18n';
 import { setAppLanguage } from '@/shared/lib/i18n';
-import type { components } from '@/types/api';
+import {
+  storefrontShopFixture,
+  type StorefrontShopDto as StorefrontShop,
+} from './helpers/storefront-fixtures';
 
 /**
  * W3-5 frontend — `/s/:slug/about`, extended for W6-8.
@@ -21,9 +24,7 @@ import type { components } from '@/types/api';
  * `https://`, and working hours/address as labelled rows inside the one
  * «راه‌های ارتباطی» card. Machine values are LTR + isolated.
  */
-type StorefrontShop = components['schemas']['StorefrontShopDto'];
-
-const baseShop: StorefrontShop = {
+const baseShop: StorefrontShop = storefrontShopFixture({
   id: '11111111-1111-1111-1111-111111111111',
   slug: 'noor-gallery',
   name: 'نور گالری',
@@ -61,7 +62,7 @@ const baseShop: StorefrontShop = {
     { key: 'address', value: 'تهران، خیابان ولیعصر، پلاک ۱۲۸' },
     { key: 'phone', value: '+982****5678' },
   ],
-};
+});
 
 /** Every structured field absent — the pre-W6-8 shop shape. */
 const NO_CONTACT = {

@@ -221,6 +221,18 @@ const PROBLEM_CODE_KEYS = {
   order_not_found: 'errors.order_not_found',
   invalid_date_range: 'errors.invalid_date_range',
   qr_unavailable: 'errors.qr_unavailable',
+  // v0.3.5-a F1-6 — the print-document endpoint answers with these structured codes;
+  // their copy already ships in both base bundles (`errors.*`), so allow-listing them
+  // turns a 422/410 on the download ladder into a sentence instead of the generic
+  // fallback. `print_download_not_found` is the expired/unknown signed link (410).
+  print_document_orders_required: 'errors.print_document_orders_required',
+  print_document_too_many_orders: 'errors.print_document_too_many_orders',
+  print_document_doc_type_invalid: 'errors.print_document_doc_type_invalid',
+  print_document_paper_size_invalid: 'errors.print_document_paper_size_invalid',
+  print_document_lang_invalid: 'errors.print_document_lang_invalid',
+  print_document_too_large: 'errors.print_document_too_large',
+  print_document_nothing_to_render: 'errors.print_document_nothing_to_render',
+  print_download_not_found: 'errors.print_download_not_found',
 } as const satisfies Record<string, string>;
 
 /** The sole allow-list; exported only so the all-code audit can iterate it. */

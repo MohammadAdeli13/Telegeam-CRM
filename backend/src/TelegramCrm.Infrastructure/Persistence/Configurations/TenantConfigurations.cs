@@ -28,6 +28,7 @@ public sealed class TenantConfiguration : IEntityTypeConfiguration<Tenant>
         builder.Property(e => e.CardHolderName).HasMaxLength(120);
         builder.Property(e => e.BankName).HasMaxLength(80);
         builder.Property(e => e.TelegramChannel).HasMaxLength(255);
+        builder.Property(e => e.AllowPublicWebCatalog).IsRequired().HasDefaultValue(false);
 
         builder.HasIndex(e => e.Slug).IsUnique();
         builder.ToTable(t =>
