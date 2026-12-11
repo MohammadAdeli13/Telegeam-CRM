@@ -102,7 +102,12 @@
     "channel_send_failed": "The post could not be sent to the channel. Try again.",
     "invalid_specification_definition": "Review the specification definitions and try again.",
     "spec_option_invalid": "Choose only options listed for this specification.",
-    "coupon_code_whitespace": "A discount code cannot contain spaces."
+    "coupon_code_whitespace": "A discount code cannot contain spaces.",
+    "order_not_found": "This order was not found.",
+    "invalid_date_range": "The start date must be before the end date.",
+    "coupon_tag_not_found": "The selected customer tag was not found.",
+    "coupon_customer_tag_required": "This discount code is limited to customers with a specific tag.",
+    "coupon_not_allowed_on_discounted": "This discount code cannot be used on a cart that contains discounted products."
   },
   "currencies": {
     "IRT": "Toman",

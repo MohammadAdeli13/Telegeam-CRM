@@ -3100,6 +3100,52 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "name": "province",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "city",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "categoryId",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "productId",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "fromDate",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            }
+          },
+          {
+            "name": "toDate",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            }
           }
         ],
         "responses": {
@@ -3109,6 +3155,144 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/PagedResultOfOrderSummaryDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "Bearer": [ ]
+          }
+        ]
+      }
+    },
+    "/api/v1/merchant/orders/filter-options": {
+      "get": {
+        "tags": [
+          "Merchant.Orders"
+        ],
+        "summary": "Distinct province/city facet values present in the shop's own orders.",
+        "operationId": "Merchant_Orders_FilterOptions",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrderFilterOptionsDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "Bearer": [ ]
+          }
+        ]
+      }
+    },
+    "/api/v1/merchant/orders/bulk-status": {
+      "post": {
+        "tags": [
+          "Merchant.Orders"
+        ],
+        "summary": "Apply one target status to up to 50 orders, reporting each order's outcome.",
+        "operationId": "Merchant_Orders_BulkUpdateStatus",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BulkOrderStatusRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BulkOrderStatusResultDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "Bearer": [ ]
+          }
+        ]
+      }
+    },
+    "/api/v1/merchant/orders/print-data": {
+      "post": {
+        "tags": [
+          "Merchant.Orders"
+        ],
+        "summary": "Invoice / shipping-label payload for up to 50 orders.",
+        "operationId": "Merchant_Orders_PrintData",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OrderPrintDataRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrderPrintDataDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HttpValidationProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
                 }
               }
             }
@@ -5376,6 +5560,111 @@
         },
         "description": "Response body of `POST /merchant/products/discount`."
       },
+      "BulkOrderStatusItemResultDto": {
+        "required": [
+          "orderId",
+          "orderNumber",
+          "succeeded",
+          "errorCode"
+        ],
+        "type": "object",
+        "properties": {
+          "orderId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "orderNumber": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "succeeded": {
+            "type": "boolean"
+          },
+          "errorCode": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "description": "One per-order report row of `POST /merchant/orders/bulk-status`."
+      },
+      "BulkOrderStatusRequest": {
+        "required": [
+          "orderIds",
+          "targetStatus"
+        ],
+        "type": "object",
+        "properties": {
+          "orderIds": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "1..50 ids before de-duplication; duplicates are applied once, in first-seen order."
+          },
+          "targetStatus": {
+            "type": "string",
+            "description": "One of the OrderStatus names."
+          },
+          "note": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "Optional reason recorded on every applied transition."
+          }
+        },
+        "description": "Request body of `POST /merchant/orders/bulk-status` (v0.3.0-c §2.3)."
+      },
+      "BulkOrderStatusResultDto": {
+        "required": [
+          "totalRequested",
+          "succeededCount",
+          "failedCount",
+          "results"
+        ],
+        "type": "object",
+        "properties": {
+          "totalRequested": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "succeededCount": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "failedCount": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "results": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/BulkOrderStatusItemResultDto"
+            }
+          }
+        },
+        "description": "Response of `POST /merchant/orders/bulk-status` (v0.3.0-c §2.3)."
+      },
       "CancelOrderRequest": {
         "required": [
           "reason"
@@ -5800,6 +6089,23 @@
           "updatedAt": {
             "type": "string",
             "format": "date-time"
+          },
+          "applicableTagId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "applicableTagName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "allowOnDiscountedProducts": {
+            "type": "boolean",
+            "default": true
           }
         },
         "description": "Merchant-facing coupon representation."
@@ -6015,6 +6321,17 @@
             "format": "date-time"
           },
           "isActive": {
+            "type": "boolean",
+            "default": true
+          },
+          "applicableTagId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "allowOnDiscountedProducts": {
             "type": "boolean",
             "default": true
           }
@@ -7431,6 +7748,44 @@
         },
         "description": "Full order detail including snapshotted items, shipping, payment, and timeline."
       },
+      "OrderFilterCityDto": {
+        "required": [
+          "province",
+          "city"
+        ],
+        "type": "object",
+        "properties": {
+          "province": {
+            "type": "string"
+          },
+          "city": {
+            "type": "string"
+          }
+        },
+        "description": "One province/city pair offered by the order filter drawer (v0.3.0-c §2.2)."
+      },
+      "OrderFilterOptionsDto": {
+        "required": [
+          "provinces",
+          "cities"
+        ],
+        "type": "object",
+        "properties": {
+          "provinces": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "cities": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OrderFilterCityDto"
+            }
+          }
+        },
+        "description": "Response of `GET /merchant/orders/filter-options` (v0.3.0-c §2.2)."
+      },
       "OrderItemDto": {
         "required": [
           "id",
@@ -7479,6 +7834,41 @@
           }
         },
         "description": "One snapshotted line item of an order."
+      },
+      "OrderPrintDataDto": {
+        "required": [
+          "shop",
+          "orders"
+        ],
+        "type": "object",
+        "properties": {
+          "shop": {
+            "$ref": "#/components/schemas/PrintShopDto"
+          },
+          "orders": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PrintOrderDto"
+            }
+          }
+        },
+        "description": "Response of `POST /merchant/orders/print-data` (v0.3.0-c §2.4)."
+      },
+      "OrderPrintDataRequest": {
+        "required": [
+          "orderIds"
+        ],
+        "type": "object",
+        "properties": {
+          "orderIds": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        },
+        "description": "Request body of `POST /merchant/orders/print-data` (v0.3.0-c §2.4)."
       },
       "OrderStatusHistoryDto": {
         "required": [
@@ -8067,6 +8457,248 @@
           }
         },
         "description": "Request body of `POST /api/v1/telegram/prepared-share` (ADR D-W2-3)."
+      },
+      "PrintOrderDto": {
+        "required": [
+          "orderId",
+          "orderNumber",
+          "placedAtUtc",
+          "status",
+          "paymentMethod",
+          "paymentStatus",
+          "customerName",
+          "recipientName",
+          "recipientPhone",
+          "shippingProvince",
+          "shippingCity",
+          "shippingAddress",
+          "shippingPostalCode",
+          "shippingMethodName",
+          "carrierName",
+          "trackingCode",
+          "subtotalAmount",
+          "discountAmount",
+          "couponCode",
+          "shippingAmount",
+          "totalAmount",
+          "currency",
+          "customerNote",
+          "items"
+        ],
+        "type": "object",
+        "properties": {
+          "orderId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "orderNumber": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "placedAtUtc": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "status": {
+            "type": "string"
+          },
+          "paymentMethod": {
+            "type": "string"
+          },
+          "paymentStatus": {
+            "type": "string"
+          },
+          "customerName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "recipientName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "recipientPhone": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "shippingProvince": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "shippingCity": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "shippingAddress": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "shippingPostalCode": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "shippingMethodName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "carrierName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "trackingCode": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "subtotalAmount": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "discountAmount": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "couponCode": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "shippingAmount": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "totalAmount": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "currency": {
+            "type": "string"
+          },
+          "customerNote": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PrintOrderItemDto"
+            }
+          }
+        },
+        "description": "Everything the invoice / shipping-label document needs for one order (v0.3.0-c §2.4)."
+      },
+      "PrintOrderItemDto": {
+        "required": [
+          "productTitle",
+          "quantity",
+          "unitPrice",
+          "lineTotal"
+        ],
+        "type": "object",
+        "properties": {
+          "productTitle": {
+            "type": "string"
+          },
+          "quantity": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "unitPrice": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "lineTotal": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "number",
+              "string"
+            ],
+            "format": "double"
+          }
+        },
+        "description": "One printed line of an order (snapshotted title and price, v0.3.0-c §2.4)."
+      },
+      "PrintShopDto": {
+        "required": [
+          "name",
+          "logoUrl",
+          "phone",
+          "address"
+        ],
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "logoUrl": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "phone": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "address": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "description": "The seller block printed on every invoice and shipping label (v0.3.0-c §2.4)."
       },
       "ProblemDetails": {
         "type": "object",
@@ -9615,9 +10247,22 @@
               "null",
               "boolean"
             ]
+          },
+          "applicableTagId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "allowOnDiscountedProducts": {
+            "type": [
+              "null",
+              "boolean"
+            ]
           }
         },
-        "description": "Partially updates a coupon; null fields are left unchanged."
+        "description": "Partially updates a coupon; null fields are left unchanged. Guid? UpdateCouponRequest.ApplicableTagId follows the\nsame rule, with Guid Guid.Empty as the explicit \"clear the tag restriction\" value."
       },
       "UpdateCustomerAddressRequest": {
         "type": "object",

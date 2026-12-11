@@ -7,13 +7,16 @@ using TelegramCrm.Domain.Exceptions;
 namespace TelegramCrm.Application.Coupons;
 
 /// <summary>Merchant-facing coupon representation.</summary>
-public sealed record CouponDto(Guid Id, string Code, string Type, decimal Value, decimal? MinOrderAmount, decimal? MaxDiscountAmount, int? UsageLimit, int UsedCount, DateTimeOffset? StartsAt, DateTimeOffset? ExpiresAt, bool IsActive, DateTimeOffset CreatedAt, DateTimeOffset UpdatedAt);
+public sealed record CouponDto(Guid Id, string Code, string Type, decimal Value, decimal? MinOrderAmount, decimal? MaxDiscountAmount, int? UsageLimit, int UsedCount, DateTimeOffset? StartsAt, DateTimeOffset? ExpiresAt, bool IsActive, DateTimeOffset CreatedAt, DateTimeOffset UpdatedAt, Guid? ApplicableTagId = null, string? ApplicableTagName = null, bool AllowOnDiscountedProducts = true);
 
 /// <summary>Creates a tenant-scoped coupon.</summary>
-public sealed record CreateCouponRequest(string Code, string Type, decimal Value, decimal? MinOrderAmount = null, decimal? MaxDiscountAmount = null, int? UsageLimit = null, DateTimeOffset? StartsAt = null, DateTimeOffset? ExpiresAt = null, bool IsActive = true);
+public sealed record CreateCouponRequest(string Code, string Type, decimal Value, decimal? MinOrderAmount = null, decimal? MaxDiscountAmount = null, int? UsageLimit = null, DateTimeOffset? StartsAt = null, DateTimeOffset? ExpiresAt = null, bool IsActive = true, Guid? ApplicableTagId = null, bool AllowOnDiscountedProducts = true);
 
-/// <summary>Partially updates a coupon; null fields are left unchanged.</summary>
-public sealed record UpdateCouponRequest(string? Code = null, string? Type = null, decimal? Value = null, decimal? MinOrderAmount = null, decimal? MaxDiscountAmount = null, int? UsageLimit = null, DateTimeOffset? StartsAt = null, DateTimeOffset? ExpiresAt = null, bool? IsActive = null);
+/// <summary>
+/// Partially updates a coupon; null fields are left unchanged. <see cref="ApplicableTagId"/> follows the
+/// same rule, with <see cref="Guid.Empty"/> as the explicit "clear the tag restriction" value.
+/// </summary>
+public sealed record UpdateCouponRequest(string? Code = null, string? Type = null, decimal? Value = null, decimal? MinOrderAmount = null, decimal? MaxDiscountAmount = null, int? UsageLimit = null, DateTimeOffset? StartsAt = null, DateTimeOffset? ExpiresAt = null, bool? IsActive = null, Guid? ApplicableTagId = null, bool? AllowOnDiscountedProducts = null);
 
 /// <summary>Buyer request to validate a coupon against a server-priced cart.</summary>
 public sealed record CouponPreviewRequest(string Code, IReadOnlyList<CartLineRequest> Items, Guid? ShippingMethodId = null);

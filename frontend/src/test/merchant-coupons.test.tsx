@@ -274,7 +274,9 @@ describe('MerchantCouponsTab (v0.3.0-b4 W3)', () => {
     await waitFor(() => expect(postMock).toHaveBeenCalledTimes(1));
     expect(postMock.mock.calls[0]?.[0]).toBe('/api/v1/merchant/coupons');
     // Optional fields the merchant left empty are absent; the code travels
-    // VERBATIM (§2.1 — no trim, no case folding).
+    // VERBATIM (§2.1 — no trim, no case folding). v0.3.0-c §2.5: «All customers»
+    // omits `applicableTagId` and the discounted-products switch defaults to ON,
+    // sent explicitly so the server never has to guess.
     expect(firstBody(postMock)).toEqual({
       code: 'nowruz1404',
       type: 'percent',
@@ -282,6 +284,8 @@ describe('MerchantCouponsTab (v0.3.0-b4 W3)', () => {
       minOrderAmount: 500_000,
       usageLimit: 50,
       isActive: true,
+      applicableTagId: undefined,
+      allowOnDiscountedProducts: true,
     });
   });
 
@@ -307,6 +311,8 @@ describe('MerchantCouponsTab (v0.3.0-b4 W3)', () => {
     expect(init.params.path.id).toBe(COUPON_ID);
     // Unchanged fields travel unchanged; cleared optional fields are omitted (the
     // contract leaves null fields untouched) and the date bounds round-trip.
+    // An untagged coupon sends no tag (null/absent = unchanged, C-10) and states
+    // the discounted-products switch explicitly.
     expect(init.body).toEqual({
       code: 'NOWRUZ25',
       type: 'percent',
@@ -316,6 +322,8 @@ describe('MerchantCouponsTab (v0.3.0-b4 W3)', () => {
       usageLimit: 50,
       expiresAt: couponEndOfDay('2027-03-20'),
       isActive: true,
+      applicableTagId: undefined,
+      allowOnDiscountedProducts: true,
     });
   });
 

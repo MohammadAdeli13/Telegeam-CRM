@@ -1,6 +1,25 @@
 import { describe, expect, it } from 'vitest';
 import en from '@/locales/en.json';
 import fa from '@/locales/fa.json';
+import v030cEn from '@/locales/v030c.en.json';
+import v030cFa from '@/locales/v030c.fa.json';
+
+/**
+ * v0.3.0-c splits its copy out of the entry chunk (`locales/v030c.*.json`, merged by
+ * `shared/lib/i18n-v030c`), so the copy contract is checked over the merged tree —
+ * exactly what i18next serves once the surface loads.
+ */
+function deepMerge(base: Record<string, unknown>, extra: Record<string, unknown>): Record<string, unknown> {
+  const out: Record<string, unknown> = { ...base };
+  for (const [key, value] of Object.entries(extra)) {
+    const current = out[key];
+    out[key] =
+      value && typeof value === 'object' && !Array.isArray(value) && current && typeof current === 'object' && !Array.isArray(current)
+        ? deepMerge(current as Record<string, unknown>, value as Record<string, unknown>)
+        : value;
+  }
+  return out;
+}
 
 function leaves(value: unknown, prefix = ''): Array<[string, string]> {
   if (typeof value === 'string') return [[prefix, value]];
@@ -17,13 +36,16 @@ function interpolationSlots(value: string): string[] {
 }
 
 describe('v0.3.0-b7 locale copy contract', () => {
-  const english = new Map(leaves(en));
-  const persian = new Map(leaves(fa));
+  const english = new Map(leaves(deepMerge(en, v030cEn)));
+  const persian = new Map(leaves(deepMerge(fa, v030cFa)));
 
   it('keeps every recursive leaf key in both locales', () => {
     expect([...persian.keys()].sort()).toEqual([...english.keys()].sort());
-    expect(english.size).toBe(962);
-    expect(persian.size).toBe(962);
+    // v0.3.0-c adds 80 leaves (order filters/bulk/print, coupon tag/discounted copy and
+    // five error codes) in the split bundle; the merged count is pinned so a one-sided
+    // edit in either file still fails here.
+    expect(english.size).toBe(1042);
+    expect(persian.size).toBe(1042);
   });
 
   it('preserves interpolation names and occurrence counts for every key', () => {

@@ -118,6 +118,24 @@
   --destructive-soft-foreground:  #F87171;
 }
 
+/*
+ * v0.3.0-c §3.3 — print-only semantic tokens.
+ *
+ * An invoice or a shipping label is always ink on paper: it has to read the same
+ * on a white sheet under both app themes, so these four rows are declared once on
+ * `html` and never inherited from the client palette. They sit outside the
+ * `:root` block on purpose — `tokens-v2.test.ts` pins `:root` to exactly the 26
+ * DESIGN_SPEC §2 rows, and these are surfaces of a printed sheet, not of the app
+ * shell. `features/merchant/print/print-client.ts` resolves them into the
+ * standalone print document; the in-app preview renders that same document.
+ */
+html {
+  --print-paper:                  #FFFFFF;
+  --print-ink:                    #01161E;
+  --print-muted:                  #41626E;
+  --print-border:                 #D4E0DC;
+}
+
 @theme inline {
   --color-background:                var(--background);
   --color-foreground:                var(--foreground);

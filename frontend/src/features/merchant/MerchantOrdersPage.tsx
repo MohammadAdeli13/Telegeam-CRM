@@ -1,3 +1,4 @@
+import '@/shared/lib/i18n-v030c';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { QueryClient } from '@tanstack/react-query';
 import {
@@ -12,7 +13,7 @@ import {
   Truck,
   X,
 } from '@/shared/ui/icons';
-import { useEffect, useState } from 'react';
+import { lazy, Suspense, useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router';
 import { useTranslation } from 'react-i18next';
 import { useAuth } from '@/features/auth/auth-context';
@@ -32,8 +33,7 @@ import {
 import { normalizeLanguage } from '@/shared/lib/i18n';
 import { copyTextToClipboard, openTelegramLink, triggerHaptic } from '@/shared/lib/telegram';
 import { Button } from '@/shared/ui/button';
-import { FilterChips } from '@/shared/ui/filter-chips';
-import { FilterSheet, FilterToolbar } from '@/shared/ui/filter-toolbar';
+import { FilterToolbar } from '@/shared/ui/filter-toolbar';
 import { Input } from '@/shared/ui/input';
 import { Label } from '@/shared/ui/label';
 import { Pagination } from '@/shared/ui/pagination';
@@ -45,6 +45,24 @@ import { OrderStatusBadge, type OrderStatusValue } from '@/shared/ui/status-badg
 import type { components, operations } from '@/types/api';
 import { getNextOrderStatuses, invalidateOrderCaches, ORDER_STATUS_LIST } from './merchant-state';
 import { ReceiptReviewPanel } from './ReceiptReviewPanel';
+import type { AdvancedFilters, OrderFilterStatusOption } from './OrderFilterSheet';
+import { OrderBulkBar } from './OrderBulkBar';
+
+/*
+ * v0.3.0-c — the three heavy surfaces stay out of this page's chunk: the filter
+ * drawer (three facet queries), the bulk-status dialog and the print preview
+ * (print-data + the generated document). Only their text-free shells are linked
+ * eagerly; `router.tsx` and `MerchantLayout.tsx` import nothing new at all.
+ */
+const OrderFilterSheet = lazy(() =>
+  import('./OrderFilterSheet').then((module) => ({ default: module.OrderFilterSheet })),
+);
+const OrderBulkStatusDialog = lazy(() =>
+  import('./OrderBulkStatusDialog').then((module) => ({ default: module.OrderBulkStatusDialog })),
+);
+const OrderPrintDialog = lazy(() =>
+  import('./OrderPrintDialog').then((module) => ({ default: module.OrderPrintDialog })),
+);
 
 type OrderDetail = components['schemas']['OrderDetailDto'];
 type OrdersPage = components['schemas']['PagedResultOfOrderSummaryDto'];
@@ -89,21 +107,52 @@ type OrdersFilters = {
   status?: OrderStatusValue;
   payment?: PaymentFilterValue;
   search: string;
+  advanced: AdvancedFilters;
 };
 
-/** Wave 9 §3.2 — the two axes the shared filter sheet edits before «اعمال فیلتر». */
+/** Wave 9 §3.2 + v0.3.0-c §3.1 — the axes the sheet edits before «اعمال فیلتر». */
 interface OrdersFilterDraft {
   status: OrderStatusValue | undefined;
   payment: PaymentFilterValue | undefined;
+  advanced: AdvancedFilters;
 }
 
-const EMPTY_ORDER_FILTERS: OrdersFilterDraft = { status: undefined, payment: undefined };
+const EMPTY_ORDER_FILTERS: OrdersFilterDraft = {
+  status: undefined,
+  payment: undefined,
+  advanced: {},
+};
+
+/** Compact, stable cache-key fragment for the six advanced axes. */
+function advancedScopeKey(advanced: AdvancedFilters): string {
+  return [
+    advanced.province,
+    advanced.city,
+    advanced.categoryId,
+    advanced.productId,
+    advanced.fromDate,
+    advanced.toDate,
+  ]
+    .map((value) => value ?? '')
+    .join('|');
+}
+
+/** `yyyy-mm-dd` sorts lexicographically, so this needs no Date parsing. */
+function isInvertedRange(advanced: AdvancedFilters): boolean {
+  return Boolean(advanced.fromDate && advanced.toDate && advanced.fromDate > advanced.toDate);
+}
 
 /**
  * One `GET /merchant/orders` query, filters composed exactly as the backend
  * expects. Empty axes are omitted (an empty `paymentStatus` string would parse
  * to nothing server-side and answer 400), so a plain unfiltered list is still
  * byte-for-byte the pre-W6-6 request.
+ *
+ * v0.3.0-c §3.1 — the six advanced axes ride along in the same object, and the
+ * two day bounds become the ISO instants the endpoint filters on. An inverted
+ * range (`fromDate > toDate`) is dropped here, at the transport edge: the sheet
+ * already blocks «اعمال فیلتر», and no caller can turn that into the server's
+ * `400 invalid_date_range`.
  */
 function buildOrdersQuery(
   page: number,
@@ -120,6 +169,27 @@ function buildOrdersQuery(
   const term = filters.search.trim();
   if (term) {
     query.q = term;
+  }
+  const { province, city, categoryId, productId, fromDate, toDate } = filters.advanced;
+  if (province) {
+    query.province = province;
+  }
+  if (city) {
+    query.city = city;
+  }
+  if (categoryId) {
+    query.categoryId = categoryId;
+  }
+  if (productId) {
+    query.productId = productId;
+  }
+  if (!isInvertedRange(filters.advanced)) {
+    if (fromDate) {
+      query.fromDate = `${fromDate}T00:00:00.000Z`;
+    }
+    if (toDate) {
+      query.toDate = `${toDate}T23:59:59.999Z`;
+    }
   }
   return query;
 }
@@ -176,11 +246,22 @@ function useOrderStatusCount(
   enabled: boolean,
   payment?: PaymentFilterValue,
   search = '',
+  advanced: AdvancedFilters = {},
 ) {
   const scope = search.trim();
+  const advancedKey = advancedScopeKey(advanced);
   return useQuery({
-    queryKey: ['merchant', tenantKey, 'order-count', status, payment ?? 'any', scope] as const,
-    queryFn: async () => toNumber((await fetchOrdersPage(1, 1, { status, payment, search: scope })).total),
+    queryKey: [
+      'merchant',
+      tenantKey,
+      'order-count',
+      status,
+      payment ?? 'any',
+      scope,
+      advancedKey,
+    ] as const,
+    queryFn: async () =>
+      toNumber((await fetchOrdersPage(1, 1, { status, payment, search: scope, advanced })).total),
     enabled,
     staleTime: 60_000,
   });
@@ -202,8 +283,16 @@ export function MerchantOrdersPage() {
   const [page, setPage] = useState(1);
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const [copiedLink, setCopiedLink] = useState(false);
-  /** `null` = the shared filter sheet is closed; otherwise its uncommitted draft. */
+  /** `null` = the filter sheet is closed; otherwise its uncommitted draft. */
   const [filterDraft, setFilterDraft] = useState<OrdersFilterDraft | null>(null);
+  /** v0.3.0-c §3.1 — the committed advanced axes (province/city/category/product/dates). */
+  const [advancedFilters, setAdvancedFilters] = useState<AdvancedFilters>({});
+  /** v0.3.0-c §3.2 — selection mode, the ids picked on this page, and the two bulk actions. */
+  const [selectionMode, setSelectionMode] = useState(false);
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [bulkStatusOpen, setBulkStatusOpen] = useState(false);
+  /** `null` = the print preview is closed; otherwise the ids it was opened for. */
+  const [printOrderIds, setPrintOrderIds] = useState<string[] | null>(null);
 
   useEffect(() => {
     const params = new URLSearchParams(searchParams);
@@ -242,6 +331,7 @@ export function MerchantOrdersPage() {
     status: statusFilter,
     payment: paymentFilter,
     search: searchTerm,
+    advanced: advancedFilters,
   };
 
   const ordersQuery = useQuery({
@@ -253,6 +343,9 @@ export function MerchantOrdersPage() {
       statusFilter ?? 'all',
       paymentFilter ?? 'any',
       searchTerm.trim(),
+      // The advanced axes are one fragment, so the key stays a flat tuple and the
+      // sheet's display names (categoryName/productTitle) never churn the cache.
+      advancedScopeKey(advancedFilters),
     ],
     queryFn: () => fetchOrdersPage(page, 20, activeFilters),
   });
@@ -263,12 +356,12 @@ export function MerchantOrdersPage() {
   // `paymentStatus` scope as the list, so a count never describes a different
   // result set than the rows under it.
   const countEnabled = Boolean(activeShop);
-  const countPending = useOrderStatusCount(tenantKey, 'Pending', countEnabled, paymentFilter, searchTerm);
-  const countConfirmed = useOrderStatusCount(tenantKey, 'Confirmed', countEnabled, paymentFilter, searchTerm);
-  const countPreparing = useOrderStatusCount(tenantKey, 'Preparing', countEnabled, paymentFilter, searchTerm);
-  const countShipped = useOrderStatusCount(tenantKey, 'Shipped', countEnabled, paymentFilter, searchTerm);
-  const countDelivered = useOrderStatusCount(tenantKey, 'Delivered', countEnabled, paymentFilter, searchTerm);
-  const countCancelled = useOrderStatusCount(tenantKey, 'Cancelled', countEnabled, paymentFilter, searchTerm);
+  const countPending = useOrderStatusCount(tenantKey, 'Pending', countEnabled, paymentFilter, searchTerm, advancedFilters);
+  const countConfirmed = useOrderStatusCount(tenantKey, 'Confirmed', countEnabled, paymentFilter, searchTerm, advancedFilters);
+  const countPreparing = useOrderStatusCount(tenantKey, 'Preparing', countEnabled, paymentFilter, searchTerm, advancedFilters);
+  const countShipped = useOrderStatusCount(tenantKey, 'Shipped', countEnabled, paymentFilter, searchTerm, advancedFilters);
+  const countDelivered = useOrderStatusCount(tenantKey, 'Delivered', countEnabled, paymentFilter, searchTerm, advancedFilters);
+  const countCancelled = useOrderStatusCount(tenantKey, 'Cancelled', countEnabled, paymentFilter, searchTerm, advancedFilters);
   const countQueries = [
     countPending,
     countConfirmed,
@@ -282,22 +375,109 @@ export function MerchantOrdersPage() {
   // sheet's option numbers, still from the same cached `pageSize=1` queries scoped
   // to the current `q`/`paymentStatus`, so a count never describes a different
   // result set than the rows under it.
-  const statusOptions = ORDER_STATUS_LIST.map((status, index) => ({
+  const statusOptions: OrderFilterStatusOption[] = ORDER_STATUS_LIST.map((status, index) => ({
     value: status,
     label: t(`orders.statuses.${status}`),
     count: countQueries[index]?.isError ? undefined : countQueries[index]?.data,
   }));
 
-  const committedFilters: OrdersFilterDraft = { status: statusFilter, payment: paymentFilter };
-  const activeFilterCount = [statusFilter !== undefined, paymentFilter !== undefined].filter(
-    Boolean,
-  ).length;
+  const committedFilters: OrdersFilterDraft = {
+    status: statusFilter,
+    payment: paymentFilter,
+    advanced: advancedFilters,
+  };
+  /** The advanced axes, counted the way the removable chip row renders them. */
+  const advancedFilterCount = [
+    advancedFilters.province,
+    advancedFilters.city,
+    advancedFilters.categoryId,
+    advancedFilters.productId,
+    advancedFilters.fromDate || advancedFilters.toDate ? 'range' : undefined,
+  ].filter(Boolean).length;
+  const activeFilterCount =
+    [statusFilter !== undefined, paymentFilter !== undefined].filter(Boolean).length +
+    advancedFilterCount;
 
   const commitFilters = (next: OrdersFilterDraft) => {
     setStatusFilter(next.status);
     setPaymentFilter(next.payment);
+    setAdvancedFilters(next.advanced);
     setPage(1);
   };
+
+  /**
+   * Removing one chip drops exactly the ids that belonged to it: a province takes
+   * its dependent city with it, and a category/product pair keeps its display name
+   * and id in step. Each removal re-reads from page 1, like every other filter.
+   */
+  const removeAdvancedFilter = (
+    axis: 'province' | 'city' | 'category' | 'product' | 'range',
+  ) => {
+    setAdvancedFilters((current) => {
+      const next: AdvancedFilters = { ...current };
+      if (axis === 'province') {
+        delete next.province;
+        delete next.city;
+      }
+      if (axis === 'city') {
+        delete next.city;
+      }
+      if (axis === 'category') {
+        delete next.categoryId;
+        delete next.categoryName;
+      }
+      if (axis === 'product') {
+        delete next.productId;
+        delete next.productTitle;
+      }
+      if (axis === 'range') {
+        delete next.fromDate;
+        delete next.toDate;
+      }
+      return next;
+    });
+    setPage(1);
+  };
+
+  const rangeLabel = [advancedFilters.fromDate, advancedFilters.toDate]
+    .filter((value): value is string => Boolean(value))
+    .join(' – ');
+  const advancedChips: { key: string; label: string; remove: () => void }[] = [];
+  if (advancedFilters.province) {
+    advancedChips.push({
+      key: 'province',
+      label: advancedFilters.province,
+      remove: () => removeAdvancedFilter('province'),
+    });
+  }
+  if (advancedFilters.city) {
+    advancedChips.push({
+      key: 'city',
+      label: advancedFilters.city,
+      remove: () => removeAdvancedFilter('city'),
+    });
+  }
+  if (advancedFilters.categoryId) {
+    advancedChips.push({
+      key: 'category',
+      label: advancedFilters.categoryName ?? t('orders.filters.category'),
+      remove: () => removeAdvancedFilter('category'),
+    });
+  }
+  if (advancedFilters.productId) {
+    advancedChips.push({
+      key: 'product',
+      label: advancedFilters.productTitle ?? t('orders.filters.product'),
+      remove: () => removeAdvancedFilter('product'),
+    });
+  }
+  if (rangeLabel) {
+    advancedChips.push({
+      key: 'range',
+      label: rangeLabel,
+      remove: () => removeAdvancedFilter('range'),
+    });
+  }
 
   // The orders endpoint has no `sortBy`: newest-first is the only ordering it
   // serves, so the menu states that single server ordering instead of inventing an
@@ -318,13 +498,51 @@ export function MerchantOrdersPage() {
   };
 
   const items = ordersQuery.data?.items ?? [];
+
+  // v0.3.0-c §3.2 — selection lives on this page and nowhere else: ids are pruned
+  // whenever the committed scope changes, so «انتخاب همهٔ این صفحه» can never send
+  // an order the merchant can no longer see.
+  const selectedSet = useMemo(() => new Set(selectedIds), [selectedIds]);
+  const allPageSelected = items.length > 0 && items.every((order) => selectedSet.has(order.id));
+
+  const listScope = [
+    page,
+    statusFilter ?? '',
+    paymentFilter ?? '',
+    searchTerm.trim(),
+    advancedScopeKey(advancedFilters),
+  ].join('|');
+
+  useEffect(() => {
+    setSelectedIds([]);
+  }, [listScope]);
+
+  const toggleSelected = (orderId: string) => {
+    setSelectedIds((current) =>
+      current.includes(orderId)
+        ? current.filter((id) => id !== orderId)
+        : [...current, orderId],
+    );
+  };
+
+  const toggleSelectionMode = () => {
+    setSelectionMode((current) => !current);
+    setSelectedIds([]);
+  };
+
+  const selectAllOnPage = () => {
+    setSelectedIds(allPageSelected ? [] : items.map((order) => order.id));
+  };
+
   // The payment axis is server-side now, so the chip set is the fixed enum in
   // its reading order — never "only the values visible on this page".
   const paymentOptions = PAYMENT_FILTER_ORDER.map((value) => ({
     value,
     label: t(`orders.paymentStatuses.${value}`),
   }));
-  const hasActiveFilter = Boolean(statusFilter || paymentFilter || searchTerm.trim());
+  const hasActiveFilter = Boolean(
+    statusFilter || paymentFilter || searchTerm.trim() || advancedFilterCount > 0,
+  );
 
   return (
     <div className="space-y-4">
@@ -404,6 +622,28 @@ export function MerchantOrdersPage() {
         }
       />
 
+      {advancedChips.length > 0 ? (
+        <ul className="flex flex-wrap items-center gap-2" aria-label={t('orders.filters.title')}>
+          {advancedChips.map((chip) => (
+            <li key={chip.key}>
+              <span className="inline-flex min-h-11 items-center gap-1 rounded-full border border-border bg-card ps-3 pe-1 text-caption text-foreground">
+                <span className="max-w-40 truncate tabular-nums">{chip.label}</span>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon"
+                  className="shrink-0"
+                  aria-label={t('orders.filters.removeFilter', { name: chip.label })}
+                  onClick={chip.remove}
+                >
+                  <X className="size-4" aria-hidden="true" />
+                </Button>
+              </span>
+            </li>
+          ))}
+        </ul>
+      ) : null}
+
       <div className="space-y-3">
         {ordersQuery.isLoading ? (
           <SkeletonGroup variant="row" count={4} />
@@ -434,7 +674,35 @@ export function MerchantOrdersPage() {
           />
         ) : (
           <>
-            <ol className="space-y-3">
+            {/* v0.3.0-c §3.2 — selection mode is opt-in per visit, and «انتخاب همهٔ
+                این صفحه» only ever touches the page the merchant is looking at. */}
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <Button
+                type="button"
+                variant={selectionMode ? 'secondary' : 'outline'}
+                size="sm"
+                className="shrink-0"
+                aria-pressed={selectionMode}
+                onClick={toggleSelectionMode}
+              >
+                {t('orders.bulk.select')}
+              </Button>
+              {selectionMode ? (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  className="shrink-0"
+                  aria-pressed={allPageSelected}
+                  onClick={selectAllOnPage}
+                >
+                  {t('orders.bulk.selectAllPage')}
+                </Button>
+              ) : null}
+            </div>
+            {/* The floating bar needs its own clearance on top of the list's usual
+                `pb-24`, or it would cover the last card while it is on screen. */}
+            <ol className={cn('space-y-3', selectionMode && 'pb-44')}>
               {items.map((order) => {
                 const isOpen = expandedId === order.id;
                 return (
@@ -442,6 +710,36 @@ export function MerchantOrdersPage() {
                     key={order.id}
                     className="space-y-2 rounded-control border border-border bg-card p-3"
                   >
+                    {/* v0.3.0-c §3.2 — selection mode adds one labelled 44 px row per
+                        card; the native checkbox keeps Space/Enter behaviour and the
+                        label text carries the order number for screen readers. */}
+                    {selectionMode ? (
+                      <label className="flex min-h-11 cursor-pointer items-center gap-2 text-caption text-muted-foreground">
+                        {/* v0.3.0-c audit fix — a bare 16 px input fails both the 44x44 touch
+                            target and the 16 px input-fonts rule. The native input now fills a
+                            44 px hit box (invisible, keeps Space/Enter + form semantics) and a
+                            sibling span draws the 20 px box, driven by `peer-checked`. */}
+                        <span className="relative grid size-11 shrink-0 place-items-center">
+                          <input
+                            type="checkbox"
+                            className="peer absolute inset-0 m-0 size-11 cursor-pointer appearance-none rounded-control text-base focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+                            checked={selectedSet.has(order.id)}
+                            onChange={() => toggleSelected(order.id)}
+                          />
+                          <span
+                            aria-hidden="true"
+                            className="pointer-events-none grid size-5 place-items-center rounded-[4px] border border-border bg-card text-primary-foreground peer-checked:border-primary peer-checked:bg-primary peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-ring [&>svg]:opacity-0 peer-checked:[&>svg]:opacity-100"
+                          >
+                            <Check className="size-3.5" />
+                          </span>
+                        </span>
+                        <span dir="auto">
+                          {t('orders.bulk.selectOrder', {
+                            number: `#${formatOrderCode(order.id, order.orderNumber, lang)}`,
+                          })}
+                        </span>
+                      </label>
+                    ) : null}
                     {/* W7-7 — three independent full-width rows. Row 1: the code at the
                         start edge (an LTR-isolated `<bdi>`, never a `dir`-flipped block)
                         and the total at the end, both nowrap — a nine-digit total can no
@@ -531,7 +829,11 @@ export function MerchantOrdersPage() {
                         aria-labelledby={`orders-row-${order.id}`}
                         className="space-y-3 border-t border-border pt-3"
                       >
-                        <OrderDetailRegion tenantKey={tenantKey} orderId={order.id} />
+                        <OrderDetailRegion
+                          tenantKey={tenantKey}
+                          orderId={order.id}
+                          onPrint={() => setPrintOrderIds([order.id])}
+                        />
                       </div>
                     ) : null}
                   </li>
@@ -553,68 +855,105 @@ export function MerchantOrdersPage() {
         )}
       </div>
 
-      {/* Wave 9 §3.2 — both axes in the one shared sheet. Order status keeps its real
-          per-status totals as the option's trailing number; «اعمال فیلتر» commits the
-          draft, «پاک‌سازی» commits the empty set at once so the list behind the scrim
-          already matches the reset controls. */}
-      {deepOrderId ? <ModalDialog open title={t('orders.viewDetails')} onClose={() => {
-        setDeepOrderId(null);
-        const params = new URLSearchParams(searchParams);
-        params.delete('orderId');
-        setSearchParams(params, { replace: true });
-      }}><OrderDetailRegion tenantKey={tenantKey} orderId={deepOrderId} /></ModalDialog> : null}
-      <FilterSheet
-        open={filterDraft !== null}
-        onClose={() => setFilterDraft(null)}
-        title={t('filters.button')}
-        // QA L3 — same contract as the catalogue: «پاک‌سازی» resets the draft only.
-        onClear={() => setFilterDraft(EMPTY_ORDER_FILTERS)}
-        onApply={() => {
-          if (filterDraft) {
-            commitFilters(filterDraft);
-          }
-          setFilterDraft(null);
-        }}
+      {/* v0.3.0-c §3.1–§3.3 — the advanced filter drawer, the bulk-status dialog and
+          the print preview are all code-split; this page's chunk carries only their
+          triggers. The draft is committed on «اعمال فیلتر», and an inverted date
+          range is refused before it can become the server's `400 invalid_date_range`.
+          The deep-linked detail dialog above is unchanged. */}
+      {deepOrderId ? (
+        <ModalDialog
+          open
+          title={t('orders.viewDetails')}
+          onClose={() => {
+            setDeepOrderId(null);
+            const params = new URLSearchParams(searchParams);
+            params.delete('orderId');
+            setSearchParams(params, { replace: true });
+          }}
+        >
+          <OrderDetailRegion
+            tenantKey={tenantKey}
+            orderId={deepOrderId}
+            onPrint={() => setPrintOrderIds([deepOrderId])}
+          />
+        </ModalDialog>
+      ) : null}
+      <Suspense
+        fallback={
+          <p role="status" className="sr-only">
+            {t('app.loading')}
+          </p>
+        }
       >
         {filterDraft ? (
-          <div className="space-y-4 pb-2">
-            <div className="space-y-2">
-              <h3 className="text-label text-foreground">{t('filters.orderStatus')}</h3>
-              <FilterChips<OrderStatusValue>
-                mode="single"
-                ariaLabel={t('filters.orderStatus')}
-                options={statusOptions}
-                selected={filterDraft.status ? [filterDraft.status] : []}
-                onClear={() => setFilterDraft({ ...filterDraft, status: undefined })}
-                onToggle={(status) =>
-                  setFilterDraft({
-                    ...filterDraft,
-                    // A single-choice strip: re-tapping the active chip keeps it.
-                    status: filterDraft.status === status ? undefined : status,
-                  })
-                }
-              />
-            </div>
-
-            <div className="space-y-2">
-              <h3 className="text-label text-foreground">{t('filters.receiptStatus')}</h3>
-              <FilterChips<PaymentFilterValue>
-                mode="single"
-                ariaLabel={t('filters.receiptStatus')}
-                options={paymentOptions}
-                selected={filterDraft.payment ? [filterDraft.payment] : []}
-                onClear={() => setFilterDraft({ ...filterDraft, payment: undefined })}
-                onToggle={(payment) =>
-                  setFilterDraft({
-                    ...filterDraft,
-                    payment: filterDraft.payment === payment ? undefined : payment,
-                  })
-                }
-              />
-            </div>
-          </div>
+          <OrderFilterSheet
+            open
+            tenantKey={tenantKey}
+            status={filterDraft.status}
+            payment={filterDraft.payment}
+            advanced={filterDraft.advanced}
+            statusOptions={statusOptions}
+            paymentOptions={paymentOptions}
+            onStatusChange={(next) => {
+              const status = ORDER_STATUS_LIST.find((option) => option === next);
+              setFilterDraft((current) => (current ? { ...current, status } : current));
+            }}
+            onPaymentChange={(next) => {
+              const payment = PAYMENT_FILTER_ORDER.find((option) => option === next);
+              setFilterDraft((current) => (current ? { ...current, payment } : current));
+            }}
+            onAdvancedChange={(next) =>
+              setFilterDraft((current) => (current ? { ...current, advanced: next } : current))
+            }
+            onClear={() => setFilterDraft(EMPTY_ORDER_FILTERS)}
+            onApply={() => {
+              if (filterDraft && !isInvertedRange(filterDraft.advanced)) {
+                commitFilters(filterDraft);
+              }
+              setFilterDraft(null);
+            }}
+            onClose={() => setFilterDraft(null)}
+          />
         ) : null}
-      </FilterSheet>
+
+        {bulkStatusOpen ? (
+          <OrderBulkStatusDialog
+            open
+            tenantKey={tenantKey}
+            orderIds={selectedIds}
+            onClose={() => setBulkStatusOpen(false)}
+            onApplied={(result) => {
+              // Keep only the rows the server rejected: a retry is one tap away and
+              // nothing that already moved stays selected.
+              const rejected = new Set(
+                result.results.filter((row) => !row.succeeded).map((row) => row.orderId),
+              );
+              setSelectedIds((current) => current.filter((id) => rejected.has(id)));
+            }}
+          />
+        ) : null}
+
+        {printOrderIds ? (
+          <OrderPrintDialog
+            open
+            tenantKey={tenantKey}
+            orderIds={printOrderIds}
+            shopCurrency={activeShop?.currency ?? 'IRT'}
+            onClose={() => setPrintOrderIds(null)}
+          />
+        ) : null}
+      </Suspense>
+
+      {/* §3.2 — the bar only exists while something is selected, and the list above
+          already reserves the room it needs. */}
+      {selectionMode && selectedIds.length > 0 ? (
+        <OrderBulkBar
+          selectedCount={selectedIds.length}
+          onClearSelection={() => setSelectedIds([])}
+          onChangeStatus={() => setBulkStatusOpen(true)}
+          onPrint={() => setPrintOrderIds([...selectedIds])}
+        />
+      ) : null}
     </div>
   );
 }
@@ -624,7 +963,16 @@ export function MerchantOrdersPage() {
  * header is the region's label, so the former detail header block is gone and
  * its subtotal/shipping rows live in the shipping block.
  */
-function OrderDetailRegion({ tenantKey, orderId }: { tenantKey: string; orderId: string }) {
+function OrderDetailRegion({
+  tenantKey,
+  orderId,
+  onPrint,
+}: {
+  tenantKey: string;
+  orderId: string;
+  /** v0.3.0-c §3.3 — opens the print preview for this one order. */
+  onPrint: () => void;
+}) {
   const { t, i18n } = useTranslation();
   const queryClient = useQueryClient();
   const lang = normalizeLanguage(i18n.language);
@@ -945,6 +1293,13 @@ function OrderDetailRegion({ tenantKey, orderId }: { tenantKey: string; orderId:
           ))}
         </div>
       </div>
+
+      {/* v0.3.0-c §3.3 — invoice / shipping-label for this order. It sits above the
+          transition panel so the document actions are reachable without scrolling
+          past the status form, and it works for any status. */}
+      <Button type="button" variant="outline" className="min-h-11 w-full" onClick={onPrint}>
+        {t('orders.print.action')}
+      </Button>
 
       <div className="space-y-3 rounded-control border border-border bg-background p-3">
         <h3 className="text-sm font-semibold text-foreground">{t('orders.transitionTitle')}</h3>

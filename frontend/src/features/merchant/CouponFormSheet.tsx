@@ -1,3 +1,4 @@
+import '@/shared/lib/i18n-v030c';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -13,6 +14,7 @@ import { FilterChips } from '@/shared/ui/filter-chips';
 import { Input } from '@/shared/ui/input';
 import { Label } from '@/shared/ui/label';
 import { MoneyInput } from '@/shared/ui/money-input';
+import { Select } from '@/shared/ui/select';
 import { Switch } from '@/shared/ui/switch';
 import {
   buildCreateCouponPayload,
@@ -22,6 +24,7 @@ import {
   couponToForm,
   couponsFamilyKey,
   emptyCouponForm,
+  useMerchantTagsQuery,
   type CouponDto,
   type CouponFormState,
   type CouponType,
@@ -55,6 +58,7 @@ export function CouponFormSheet({
   /** Labels always carry the native currency name, never the wire code (§2.1). */
   const currencyUnit = getCurrencyUnit(currency, lang);
   const queryClient = useQueryClient();
+  const tagsQuery = useMerchantTagsQuery(tenantKey);
   const [form, setForm] = useState<CouponFormState>(() =>
     editing ? couponToForm(editing) : emptyCouponForm(),
   );
@@ -162,6 +166,19 @@ export function CouponFormSheet({
     { value: 'percent', label: t('merchant.coupons.typePercent') },
     { value: 'fixed', label: t('merchant.coupons.typeFixed') },
   ];
+
+  /**
+   * §2.5 — the tag select is fed by the same `GET /merchant/tags` list the
+   * customers page uses. While that request is in flight (or if it failed) the
+   * row being edited still shows its own tag from `applicableTagName`, so the
+   * preselection never flashes blank.
+   */
+  const tags = tagsQuery.data ?? [];
+  const currentTagId = form.applicableTagId;
+  const pendingTagName =
+    currentTagId !== null && !tags.some((tag) => tag.id === currentTagId)
+      ? (editing?.applicableTagName ?? null)
+      : null;
 
   return (
     <BottomSheet
@@ -379,6 +396,61 @@ export function CouponFormSheet({
         <p id="coupon-dates-hint" className="text-caption text-muted-foreground">
           {t('merchant.coupons.dateHint')}
         </p>
+
+        {/* §2.5 — advanced conditions. Both controls are optional refinements:
+            the tag select defaults to «همهٔ مشتریان» and the discounted-products
+            switch defaults to ON, so an untouched sheet behaves like a classic
+            coupon. */}
+        <div className="space-y-1.5">
+          <Label htmlFor="coupon-applicable-tag">{t('merchant.coupons.applicableTagLabel')}</Label>
+          <Select
+            id="coupon-applicable-tag"
+            value={currentTagId ?? ''}
+            onChange={(event) => patch({ applicableTagId: event.target.value || null })}
+            data-testid="coupon-tag-select"
+          >
+            <option value="">{t('merchant.coupons.applicableTagAll')}</option>
+            {tags.map((tag) => (
+              <option key={tag.id} value={tag.id}>
+                {tag.name}
+              </option>
+            ))}
+            {pendingTagName && currentTagId ? (
+              <option key={currentTagId} value={currentTagId}>
+                {pendingTagName}
+              </option>
+            ) : null}
+          </Select>
+          <p className="text-caption text-muted-foreground">
+            {t('merchant.coupons.applicableTagHint')}
+          </p>
+          {tagsQuery.isError ? (
+            <p className="text-caption text-destructive-soft-foreground" data-testid="coupon-tag-error">
+              {t('app.errorGeneric')}
+            </p>
+          ) : null}
+        </div>
+
+        <div className="space-y-1.5">
+          <div className="flex items-center justify-between gap-3">
+            <Label htmlFor="coupon-allow-discounted" className="min-w-0">
+              {t('merchant.coupons.allowOnDiscountedLabel')}
+            </Label>
+            <span className="shrink-0">
+              <Switch
+                id="coupon-allow-discounted"
+                checked={form.allowOnDiscountedProducts}
+                onCheckedChange={(allowOnDiscountedProducts) =>
+                  patch({ allowOnDiscountedProducts })
+                }
+                ariaLabel={t('merchant.coupons.allowOnDiscountedLabel')}
+              />
+            </span>
+          </div>
+          <p className="text-caption text-muted-foreground">
+            {t('merchant.coupons.allowOnDiscountedHint')}
+          </p>
+        </div>
 
         <div className="flex items-center justify-between gap-3">
           <Label htmlFor="coupon-active" className="shrink-0">

@@ -7,6 +7,14 @@ export type CouponDto = components['schemas']['CouponDto'];
 export type CouponType = 'percent' | 'fixed';
 export type CreateCouponRequest = components['schemas']['CreateCouponRequest'];
 export type UpdateCouponRequest = components['schemas']['UpdateCouponRequest'];
+export type TagDto = components['schemas']['TagDto'];
+
+/**
+ * v0.3.0-c §2.5 C-10 — the backend's documented «clear the tag restriction»
+ * sentinel. PATCH treats an absent/null `applicableTagId` as *unchanged*, so
+ * `Guid.Empty` is the only way to move a coupon back to «همهٔ مشتریان».
+ */
+export const CLEAR_COUPON_TAG_ID = '00000000-0000-0000-0000-000000000000';
 
 /** Matches the other merchant lists (`pageSize=20`, «بارگذاری بیشتر» paging). */
 export const COUPONS_PAGE_SIZE = 20;
@@ -22,6 +30,29 @@ export const COUPON_USAGE_LIMIT_MAX = 1_000_000;
 /** Family key shared by the list page and every mutation invalidation. */
 export function couponsFamilyKey(tenantKey: string): readonly [string, string, string] {
   return ['merchant', tenantKey, 'coupons'] as const;
+}
+
+/**
+ * v0.3.0-c §2.5 — the shop's customer tags for the «محدود به برچسب مشتری»
+ * select. The key is byte-identical to the customers page's, so opening the
+ * coupon sheet there reuses the tag list already in the cache.
+ */
+export function merchantTagsKey(tenantKey: string): readonly [string, string, string] {
+  return ['merchant', tenantKey, 'tags'] as const;
+}
+
+export function useMerchantTagsQuery(tenantKey: string) {
+  return useQuery({
+    queryKey: merchantTagsKey(tenantKey),
+    enabled: tenantKey !== 'none',
+    queryFn: async () => {
+      const { data, error } = await apiClient.GET('/api/v1/merchant/tags');
+      if (error || !data) {
+        throw new Error('Failed to load tags');
+      }
+      return data;
+    },
+  });
 }
 
 export function useCouponsQuery({ tenantKey, page }: { tenantKey: string; page: number }) {
@@ -51,6 +82,20 @@ export interface CouponFormState {
   /** `type="date"` values (`yyyy-mm-dd`), '' = unset. */
   startsAt: string;
   expiresAt: string;
+  /**
+   * v0.3.0-c §2.5 — `null` = «همهٔ مشتریان» (no tag restriction), otherwise the
+   * tenant tag id stored on the coupon.
+   */
+  applicableTagId: string | null;
+  /**
+   * The tag the row carried when the sheet opened. PATCH reads an absent
+   * `applicableTagId` as "unchanged", so clearing the restriction needs the
+   * `CLEAR_COUPON_TAG_ID` sentinel — and only this baseline can tell
+   * "this coupon never had a tag" apart from "the merchant just cleared it".
+   */
+  initialApplicableTagId: string | null;
+  /** v0.3.0-c §2.5 — default ON; OFF refuses carts with a discounted line. */
+  allowOnDiscountedProducts: boolean;
   isActive: boolean;
 }
 
@@ -64,6 +109,9 @@ export function emptyCouponForm(): CouponFormState {
     usageLimit: '',
     startsAt: '',
     expiresAt: '',
+    applicableTagId: null,
+    initialApplicableTagId: null,
+    allowOnDiscountedProducts: true,
     isActive: true,
   };
 }
@@ -72,6 +120,7 @@ export function emptyCouponForm(): CouponFormState {
 export function couponToForm(coupon: CouponDto): CouponFormState {
   const amountToString = (raw: number | string | null | undefined): string =>
     raw === null || raw === undefined ? '' : String(toNumber(raw));
+  const applicableTagId = coupon.applicableTagId ?? null;
   return {
     code: coupon.code,
     type: coupon.type === 'fixed' ? 'fixed' : 'percent',
@@ -84,6 +133,11 @@ export function couponToForm(coupon: CouponDto): CouponFormState {
         : String(toNumber(coupon.usageLimit)),
     startsAt: coupon.startsAt ? coupon.startsAt.slice(0, 10) : '',
     expiresAt: coupon.expiresAt ? coupon.expiresAt.slice(0, 10) : '',
+    applicableTagId,
+    initialApplicableTagId: applicableTagId,
+    // The column is non-null with a `true` default; a payload that omits it is a
+    // pre-v0.3.0-c row and keeps the permissive server behaviour.
+    allowOnDiscountedProducts: coupon.allowOnDiscountedProducts !== false,
     isActive: coupon.isActive,
   };
 }
@@ -189,13 +243,19 @@ export function buildCreateCouponPayload(form: CouponFormState): CreateCouponReq
     startsAt: couponStartOfDay(form.startsAt),
     expiresAt: couponEndOfDay(form.expiresAt),
     isActive: form.isActive,
+    // §2.5 — no tag restriction on create is «همهٔ مشتریان»; omitted, not null.
+    applicableTagId: form.applicableTagId ?? undefined,
+    // Never dropped when true: the switch's value is always explicit on the wire.
+    allowOnDiscountedProducts: form.allowOnDiscountedProducts,
   };
 }
 
 /**
  * The PATCH payload. The contract says a null/absent field is left unchanged, so
  * a field the merchant cleared is omitted — clearing an optional field needs a
- * server-side «clear» flag and is out of this wave's contract.
+ * server-side «clear» flag and is out of this wave's contract. The one exception
+ * is `applicableTagId` (C-10): «همهٔ مشتریان» on a previously tagged coupon sends
+ * `Guid.Empty`, because omitting it would keep the restriction forever.
  */
 export function buildUpdateCouponPayload(form: CouponFormState): UpdateCouponRequest {
   return {
@@ -209,5 +269,10 @@ export function buildUpdateCouponPayload(form: CouponFormState): UpdateCouponReq
     startsAt: couponStartOfDay(form.startsAt),
     expiresAt: couponEndOfDay(form.expiresAt),
     isActive: form.isActive,
+    applicableTagId:
+      form.applicableTagId ??
+      (form.initialApplicableTagId !== null ? CLEAR_COUPON_TAG_ID : undefined),
+    // Sent explicitly even when true — the switch value is never silently dropped.
+    allowOnDiscountedProducts: form.allowOnDiscountedProducts,
   };
 }

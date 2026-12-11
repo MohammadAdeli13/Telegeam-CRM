@@ -1,3 +1,4 @@
+import '@/shared/lib/i18n-v030c';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -214,6 +215,24 @@ export function MerchantCouponsTab({
                       : t('merchant.coupons.badgeInactive')}
                   </Badge>
                 </div>
+
+                {/* v0.3.0-c §2.5 — the two advanced conditions as readable
+                    summary pills. The row wraps and each badge carries its full
+                    sentence, so no user-facing copy is ever truncated. */}
+                {coupon.applicableTagName || coupon.allowOnDiscountedProducts === false ? (
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {coupon.applicableTagName ? (
+                      <Badge variant="info" data-testid={`coupon-tag-badge-${coupon.id}`}>
+                        {t('merchant.coupons.tagBadge', { tag: coupon.applicableTagName })}
+                      </Badge>
+                    ) : null}
+                    {coupon.allowOnDiscountedProducts === false ? (
+                      <Badge variant="warning" data-testid={`coupon-no-discount-badge-${coupon.id}`}>
+                        {t('merchant.coupons.noDiscountedBadge')}
+                      </Badge>
+                    ) : null}
+                  </div>
+                ) : null}
 
                 <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-caption text-muted-foreground">
                   {/* The discount summary is one isolated money/percent run. */}

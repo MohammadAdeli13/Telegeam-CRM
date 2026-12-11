@@ -89,6 +89,14 @@ namespace TelegramCrm.Infrastructure.Persistence.Migrations
                     b.Property<Guid>("Id")
                         .HasColumnType("uuid");
 
+                    b.Property<bool>("AllowOnDiscountedProducts")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(true);
+
+                    b.Property<Guid?>("ApplicableTagId")
+                        .HasColumnType("uuid");
+
                     b.Property<string>("Code")
                         .IsRequired()
                         .HasMaxLength(32)
@@ -141,7 +149,12 @@ namespace TelegramCrm.Infrastructure.Persistence.Migrations
 
                     b.HasKey("Id");
 
+                    b.HasIndex("ApplicableTagId");
+
                     b.HasIndex("TenantId");
+
+                    b.HasIndex("TenantId", "ApplicableTagId")
+                        .HasDatabaseName("IX_Coupons_TenantId_ApplicableTagId");
 
                     b.HasIndex("TenantId", "Code")
                         .IsUnique()
@@ -1163,6 +1176,15 @@ namespace TelegramCrm.Infrastructure.Persistence.Migrations
                         .OnDelete(DeleteBehavior.Restrict);
 
                     b.Navigation("ParentCategory");
+                });
+
+            modelBuilder.Entity("TelegramCrm.Domain.Entities.Coupon", b =>
+                {
+                    b.HasOne("TelegramCrm.Domain.Entities.Tag", null)
+                        .WithMany()
+                        .HasForeignKey("ApplicableTagId")
+                        .OnDelete(DeleteBehavior.SetNull)
+                        .HasConstraintName("FK_Coupons_Tags_ApplicableTagId");
                 });
 
             modelBuilder.Entity("TelegramCrm.Domain.Entities.CustomerAddress", b =>
