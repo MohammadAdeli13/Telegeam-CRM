@@ -12,7 +12,7 @@ using TelegramCrm.Infrastructure.Persistence;
 namespace TelegramCrm.Infrastructure.Persistence.Migrations
 {
     [DbContext(typeof(CrmDbContext))]
-    [Migration("20261211221410_AddV040ChannelIngestion")]
+    [Migration("20261211221519_AddV040ChannelIngestion")]
     partial class AddV040ChannelIngestion
     {
         /// <inheritdoc />

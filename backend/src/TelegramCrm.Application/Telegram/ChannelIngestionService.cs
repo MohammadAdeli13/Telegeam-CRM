@@ -41,15 +41,18 @@ public sealed partial class ChannelIngestionService
 
     private readonly IAppDbContext _db;
     private readonly IClock _clock;
+    private readonly ISystemTenantSetter _systemTenant;
     private readonly ILogger<ChannelIngestionService> _logger;
 
     public ChannelIngestionService(
         IAppDbContext db,
         IClock clock,
+        ISystemTenantSetter systemTenant,
         ILogger<ChannelIngestionService> logger)
     {
         _db = db;
         _clock = clock;
+        _systemTenant = systemTenant;
         _logger = logger;
     }
 
@@ -264,6 +267,10 @@ public sealed partial class ChannelIngestionService
         DateTimeOffset now,
         CancellationToken cancellationToken)
     {
+        // The webhook has no tenant principal; the tenant is already established by the ChannelLink lookup,
+        // so declare it explicitly before the tenant guard runs.
+        _systemTenant.SetSystemTenant(tenantId);
+
         var session = await _db.IngestionSessions
             .IgnoreQueryFilters()
             .FirstOrDefaultAsync(

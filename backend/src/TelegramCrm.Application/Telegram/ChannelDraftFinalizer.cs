@@ -178,6 +178,14 @@ public sealed partial class ChannelDraftFinalizer
 
         foreach (var c in folded)
         {
+            // ZWNJ joins Persian words on screen but must behave like a space here, or
+            // "محصول‌آزمایشی" and "محصول آزمایشی" would never be seen as duplicates.
+            if (c == '\u200C')
+            {
+                pendingSpace = builder.Length > 0;
+                continue;
+            }
+
             if (IsInvisible(c))
             {
                 continue;
@@ -203,7 +211,7 @@ public sealed partial class ChannelDraftFinalizer
 
     private static bool IsInvisible(char c) => c switch
     {
-        '\u200B' or '\u200C' or '\u200D' or '\u200E' or '\u200F' => true,
+        '\u200B' or '\u200D' or '\u200E' or '\u200F' => true,
         >= '\u202A' and <= '\u202E' => true,
         '\u2066' or '\u2067' or '\u2068' or '\u2069' => true,
         '\uFEFF' => true,

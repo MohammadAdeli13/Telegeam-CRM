@@ -38,9 +38,10 @@ public static partial class ChannelCaptionParser
 
         try
         {
-            var normalized = FoldDigits(caption)
+            var normalized = caption
                 .Replace("\r\n", "\n", StringComparison.Ordinal)
                 .Replace('\r', '\n');
+            var priceText = FoldDigits(normalized);
 
             var lines = normalized.Split('\n');
 
@@ -64,18 +65,26 @@ public static partial class ChannelCaptionParser
             }
 
             decimal? price = null;
-            var match = PricePattern().Match(normalized);
+            var priceLineIndex = -1;
+            var match = PricePattern().Match(priceText);
             if (match.Success)
             {
                 price = ParseAmount(match.Groups["num"].Value);
+
+                if (price is not null)
+                {
+                    // Digit folding is length-preserving, so the match offset maps 1:1 onto the raw caption.
+                    priceLineIndex = priceText.AsSpan(0, match.Index).Count('\n');
+                }
             }
 
             string? description = null;
             if (titleIndex >= 0)
             {
                 var remaining = lines
-                    .Skip(titleIndex + 1)
-                    .Select(line => line.Trim())
+                    .Select((line, index) => (line, index))
+                    .Where(item => item.index > titleIndex && item.index != priceLineIndex)
+                    .Select(item => item.line.Trim())
                     .Where(line => line.Length > 0)
                     .ToList();
 
