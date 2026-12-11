@@ -291,6 +291,7 @@ jobs:
           export TELEGRAM_WEBHOOK_SECRET=ci-dummy-webhook-secret
           export JWT_SECRET=ci-dummy-secret-at-least-32-characters-long
           docker compose -f infrastructure/docker-compose.yml config --quiet
+          docker compose --profile e2e -f infrastructure/docker-compose.yml config --quiet
           echo "docker-compose.yml is valid."
 
       - name: Validate nginx configs (syntax)
@@ -317,7 +318,10 @@ jobs:
       TELEGRAM_WEBHOOK_SECRET: ci-e2e-webhook-secret-token
       JWT_SECRET: ci-e2e-jwt-signing-secret-at-least-32-bytes-long
       TELEGRAM_MINI_APP_BASE_URL: http://localhost:8080
-      TELEGRAM_ENABLE_OUTBOX_WORKER: "false"
+      # Route every Bot API call at the isolated `telegram-mock` service so the
+      # outbox worker can be exercised for real without contacting Telegram.
+      TELEGRAM_API_BASE_URL: http://telegram-mock:8080
+      TELEGRAM_ENABLE_OUTBOX_WORKER: "true"
       PROXY_HTTP_PORT: "8080"
       E2E_BASE_URL: http://localhost:8080
       # Browser Playwright has no Telegram JWT; keep the TMA-only gate off so the
@@ -333,7 +337,7 @@ jobs:
 
       - name: Build and start full Docker Compose stack
         run: |
-          docker compose -f infrastructure/docker-compose.yml up -d --build --wait --wait-timeout 180
+          docker compose --profile e2e -f infrastructure/docker-compose.yml up -d --build --wait --wait-timeout 180
 
       - name: Install Playwright Chromium
         run: |
@@ -354,7 +358,7 @@ jobs:
       - name: Tear down compose stack
         if: always()
         run: |
-          docker compose -f infrastructure/docker-compose.yml down -v --remove-orphans
+          docker compose --profile e2e -f infrastructure/docker-compose.yml down -v --remove-orphans
 
   ci-status:
     name: ci-status
