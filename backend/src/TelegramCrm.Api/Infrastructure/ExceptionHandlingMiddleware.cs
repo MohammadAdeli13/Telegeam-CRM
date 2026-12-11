@@ -124,6 +124,7 @@ public sealed partial class ExceptionHandlingMiddleware
             or "invalid_sort_by" or "invalid_shop_slug" or "delivery_address_required"
             or "invalid_compare_at_price" or "invalid_price_range" or "invalid_stock_filter"
             or "discount_target_required" or "discount_mode_invalid" or "discount_value_invalid"
+            or "channel_reference_required" or "merge_invalid"
             => StatusCodes.Status400BadRequest,
 
         "init_data_missing" or "init_data_malformed" or "init_data_hash_missing" or
@@ -143,6 +144,7 @@ public sealed partial class ExceptionHandlingMiddleware
             or "category_has_children" or "sku_taken" or "coupon_code_taken"
             or "idempotency_key_reused" or "idempotency_conflict"
             or "bulk_atomic_rejected" or "tracking_import_rejected"
+            or "channel_already_linked" or "draft_not_editable" or "session_not_open"
             => StatusCodes.Status409Conflict,
 
         // ADR-0011 §status mapping: coupon business validation failures are 422; only duplicate codes conflict.

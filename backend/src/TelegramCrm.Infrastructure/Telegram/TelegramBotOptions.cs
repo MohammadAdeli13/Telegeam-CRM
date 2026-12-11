@@ -10,6 +10,12 @@ public sealed class TelegramBotOptions
 
     public string WebhookSecret { get; set; } = string.Empty;
 
+    /// <summary>
+    /// Bot API origin every HTTP client must use. Defaults to the public API; the isolated E2E stack overrides
+    /// it with <c>TELEGRAM_API_BASE_URL</c> so its mock is reachable (v0.4.0-contract §4.3).
+    /// </summary>
+    public string ApiBaseUrl { get; set; } = "https://api.telegram.org";
+
     public string MiniAppBaseUrl { get; set; } = "https://localhost:8080";
 
     /// <summary>

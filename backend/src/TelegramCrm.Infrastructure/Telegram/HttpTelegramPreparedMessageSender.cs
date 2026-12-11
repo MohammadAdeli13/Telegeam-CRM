@@ -25,7 +25,7 @@ public sealed partial class HttpTelegramPreparedMessageSender : ITelegramPrepare
     /// <summary>Upper bound for one Bot API call; the endpoint is user-facing and must not hang.</summary>
     public static readonly TimeSpan RequestTimeout = TimeSpan.FromSeconds(5);
 
-    private const string _apiBaseUrl = "https://api.telegram.org";
+    private const string _defaultApiBaseUrl = "https://api.telegram.org";
 
     private static readonly JsonSerializerOptions _json = new()
     {
@@ -33,6 +33,7 @@ public sealed partial class HttpTelegramPreparedMessageSender : ITelegramPrepare
     };
 
     private readonly HttpClient _httpClient;
+    private readonly string _apiBaseUrl;
     private readonly string? _botToken;
     private readonly ILogger<HttpTelegramPreparedMessageSender> _logger;
 
@@ -43,6 +44,11 @@ public sealed partial class HttpTelegramPreparedMessageSender : ITelegramPrepare
         ILogger<HttpTelegramPreparedMessageSender> logger)
     {
         _httpClient = httpClient;
+        _apiBaseUrl = (options.Value.ApiBaseUrl ?? string.Empty).TrimEnd('/');
+        if (_apiBaseUrl.Length == 0)
+        {
+            _apiBaseUrl = _defaultApiBaseUrl;
+        }
 
         var token = configuration["TELEGRAM_BOT_TOKEN"];
         if (string.IsNullOrWhiteSpace(token))

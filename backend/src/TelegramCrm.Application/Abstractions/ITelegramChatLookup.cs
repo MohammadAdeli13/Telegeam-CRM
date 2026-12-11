@@ -19,4 +19,14 @@ public interface ITelegramChatLookup
     /// <param name="telegramUserId">The customer's numeric Telegram user id (the Bot API <c>chat_id</c>).</param>
     /// <param name="cancellationToken">Caller's cancellation token; cancellation is reported as <c>null</c>.</param>
     Task<string?> GetChatUsernameAsync(long telegramUserId, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Resolves a channel link target (<c>@handle</c> or numeric chat id) and returns it only when the bot is a
+    /// creator/administrator allowed to post; every other outcome — bad handle, missing rights, transport
+    /// failure — is <c>null</c> (v0.4.0-contract §4.4).
+    /// </summary>
+    Task<TelegramChannelInfo?> GetChannelInfoAsync(string chatReference, CancellationToken cancellationToken = default);
 }
+
+/// <summary>Resolved channel identity plus the bot's posting capability.</summary>
+public sealed record TelegramChannelInfo(long ChatId, string? Username, string Title, bool CanPostMessages);

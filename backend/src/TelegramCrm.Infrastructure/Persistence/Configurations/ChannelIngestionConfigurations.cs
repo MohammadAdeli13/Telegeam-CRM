@@ -51,6 +51,7 @@ internal sealed class ProductDraftConfiguration : IEntityTypeConfiguration<Produ
         EntityMapping.MapTenant(builder);
 
         builder.Property(e => e.SessionId).IsRequired();
+        builder.Property(e => e.Seq).ValueGeneratedOnAdd().UseIdentityAlwaysColumn();
         builder.Property(e => e.MediaGroupId).HasMaxLength(64);
         builder.Property(e => e.SourceChatId).IsRequired();
         builder.Property(e => e.SourceMessageIds).HasColumnType("integer[]").IsRequired();
@@ -60,6 +61,7 @@ internal sealed class ProductDraftConfiguration : IEntityTypeConfiguration<Produ
         builder.Property(e => e.Title).HasMaxLength(200);
         builder.Property(e => e.Price).HasPrecision(18, 2);
         builder.Property(e => e.Description).HasColumnType("text");
+        builder.Property(e => e.CategoryId);
         builder.Property(e => e.Status).HasMaxLength(16).IsRequired();
         builder.Property(e => e.DuplicateOfProductId);
         builder.Property(e => e.DuplicateOfDraftId);
@@ -67,6 +69,7 @@ internal sealed class ProductDraftConfiguration : IEntityTypeConfiguration<Produ
         builder.Property(e => e.ExpiresAt).IsRequired();
 
         builder.HasIndex(e => new { e.TenantId, e.Status });
+        builder.HasIndex(e => new { e.TenantId, e.Seq });
         builder.HasIndex(e => new { e.TenantId, e.SourceChatId, e.MediaGroupId });
         builder.HasIndex(e => new { e.Status, e.ExpiresAt });
 

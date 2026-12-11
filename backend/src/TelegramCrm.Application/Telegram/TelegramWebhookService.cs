@@ -24,17 +24,20 @@ public sealed partial class TelegramWebhookService
     private readonly IAppDbContext _db;
     private readonly IClock _clock;
     private readonly MiniAppLinkBuilder _miniAppLinks;
+    private readonly ChannelIngestionService _channelIngestion;
     private readonly ILogger<TelegramWebhookService> _logger;
 
     public TelegramWebhookService(
         IAppDbContext db,
         IClock clock,
         MiniAppLinkBuilder miniAppLinks,
+        ChannelIngestionService channelIngestion,
         ILogger<TelegramWebhookService> logger)
     {
         _db = db;
         _clock = clock;
         _miniAppLinks = miniAppLinks;
+        _channelIngestion = channelIngestion;
         _logger = logger;
     }
 
@@ -43,6 +46,13 @@ public sealed partial class TelegramWebhookService
         string miniAppBaseUrl,
         CancellationToken cancellationToken = default)
     {
+        // Channel posts and forwarded channel content are attributed by ChannelLinks only; when the update
+        // is unrelated this returns false and the /start deep-link path below stays exactly as before.
+        if (await _channelIngestion.TryIngestAsync(update, cancellationToken).ConfigureAwait(false))
+        {
+            return;
+        }
+
         var message = update.Message;
         if (message?.Chat is null || string.IsNullOrWhiteSpace(message.Text))
         {

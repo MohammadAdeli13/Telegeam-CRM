@@ -11,12 +11,22 @@ namespace TelegramCrm.IntegrationTests.Support;
 public sealed class FakeTelegramChatLookup : ITelegramChatLookup
 {
     private readonly ConcurrentQueue<long> _calls = new();
+    private readonly ConcurrentQueue<string> _channelCalls = new();
 
     /// <summary>What a live read returns; <c>null</c> models chat-not-found, a 403, a timeout or no token.</summary>
     public string? Username { get; set; }
 
     /// <summary>Optional delay before answering, to model a slow Bot API on the timeout path.</summary>
     public TimeSpan Delay { get; set; }
+
+    /// <summary>
+    /// Channel resolved by <c>getChat</c>/<c>getChatMember</c>; <c>null</c> models "chat not found".
+    /// Defaults to a manageable channel so the happy path needs no setup.
+    /// </summary>
+    public TelegramChannelInfo? ChannelInfo { get; set; } = new(-1001234567890L, "demo_channel", "Demo Channel", true);
+
+    /// <summary>Every channel reference resolved through <see cref="GetChannelInfoAsync"/>, oldest first.</summary>
+    public IReadOnlyList<string> ChannelCalls => _channelCalls.ToArray();
 
     /// <summary>Every <c>chat_id</c> the service asked for, oldest first.</summary>
     public IReadOnlyList<long> Calls => _calls.ToArray();
@@ -31,6 +41,18 @@ public sealed class FakeTelegramChatLookup : ITelegramChatLookup
 
         Username = null;
         Delay = TimeSpan.Zero;
+        ChannelInfo = new(-1001234567890L, "demo_channel", "Demo Channel", true);
+        while (_channelCalls.TryDequeue(out _))
+        {
+        }
+    }
+
+    public Task<TelegramChannelInfo?> GetChannelInfoAsync(
+        string chatReference,
+        CancellationToken cancellationToken = default)
+    {
+        _channelCalls.Enqueue(chatReference);
+        return Task.FromResult(ChannelInfo);
     }
 
     public async Task<string?> GetChatUsernameAsync(

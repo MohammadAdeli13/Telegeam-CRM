@@ -898,6 +898,9 @@ namespace TelegramCrm.Infrastructure.Persistence.Migrations
                         .IsRequired()
                         .HasColumnType("text");
 
+                    b.Property<Guid?>("CategoryId")
+                        .HasColumnType("uuid");
+
                     b.Property<DateTimeOffset>("CreatedAt")
                         .HasColumnType("timestamp with time zone");
 
@@ -931,6 +934,12 @@ namespace TelegramCrm.Infrastructure.Persistence.Migrations
                     b.Property<Guid?>("ProductId")
                         .HasColumnType("uuid");
 
+                    b.Property<long>("Seq")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityAlwaysColumn(b.Property<long>("Seq"));
+
                     b.Property<Guid>("SessionId")
                         .HasColumnType("uuid");
 
@@ -961,6 +970,8 @@ namespace TelegramCrm.Infrastructure.Persistence.Migrations
                     b.HasIndex("TenantId");
 
                     b.HasIndex("Status", "ExpiresAt");
+
+                    b.HasIndex("TenantId", "Seq");
 
                     b.HasIndex("TenantId", "Status");
 

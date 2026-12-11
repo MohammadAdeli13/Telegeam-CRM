@@ -150,6 +150,7 @@ app.MapTagEndpoints();
 app.MapSettingsEndpoints();
 app.MapMerchantOrderEndpoints();
 app.MapMerchantFeatureEndpoints();
+app.MapMerchantChannelEndpoints();
 app.MapCouponEndpoints();
 
 // Storefront & Telegram Bot webhook.

@@ -9,6 +9,9 @@ public static class OutboxEventTypes
     public const string OrderPaymentReviewed = "order.payment_reviewed";
     public const string OrderPaymentReminder = "order.payment_reminder";
     public const string BotReply = "bot.reply";
+
+    /// <summary>Payload written when a channel post is accepted; the consumer finalises the draft.</summary>
+    public const string ChannelIngest = "channel.ingest";
 }
 
 /// <summary>Outbox payload written when a customer places a new order.</summary>

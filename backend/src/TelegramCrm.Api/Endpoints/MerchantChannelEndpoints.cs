@@ -1,0 +1,179 @@
+using TelegramCrm.Application.Features;
+using TelegramCrm.Application.Merchant;
+
+namespace TelegramCrm.Api.Endpoints;
+
+/// <summary>
+/// Merchant channel inbox — linking, draft review and session close (v0.4.0-contract §4.4).
+/// </summary>
+/// <remarks>
+/// Every route requires the <c>Merchant</c> policy and the tenant-scoped <c>channel.ingestion</c> flag; the
+/// flag is an additional gate, never a replacement for authorization (ADR-0017 D8).
+/// </remarks>
+public static class MerchantChannelEndpoints
+{
+    public static IEndpointRouteBuilder MapMerchantChannelEndpoints(this IEndpointRouteBuilder app)
+    {
+        var group = app
+            .MapGroup("/api/v1/merchant/channel")
+            .WithTags("Merchant Channel")
+            .RequireAuthorization("Merchant");
+
+        group.MapPost("/connect", ConnectAsync)
+            .WithName("ConnectChannel")
+            .Produces<ChannelLinkDto>(StatusCodes.Status200OK)
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status409Conflict);
+
+        group.MapGet("/", GetStatusAsync)
+            .WithName("GetChannelStatus")
+            .Produces<ChannelStatusDto>(StatusCodes.Status200OK);
+
+        group.MapDelete("/link", UnlinkAsync)
+            .WithName("UnlinkChannel")
+            .Produces(StatusCodes.Status204NoContent)
+            .ProducesProblem(StatusCodes.Status403Forbidden);
+
+        group.MapGet("/drafts", ListDraftsAsync)
+            .WithName("ListChannelDrafts")
+            .Produces<ChannelDraftListDto>(StatusCodes.Status200OK);
+
+        group.MapGet("/drafts/{id:guid}", GetDraftAsync)
+            .WithName("GetChannelDraft")
+            .Produces<ChannelDraftDto>(StatusCodes.Status200OK)
+            .ProducesProblem(StatusCodes.Status404NotFound);
+
+        group.MapPatch("/drafts/{id:guid}", PatchDraftAsync)
+            .WithName("PatchChannelDraft")
+            .Produces<ChannelDraftDto>(StatusCodes.Status200OK)
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status409Conflict);
+
+        // Static subpaths are declared before the parameterised ones above/below to avoid shadowing.
+        group.MapPost("/drafts/merge", MergeAsync)
+            .WithName("MergeChannelDrafts")
+            .Produces<ChannelDraftDto>(StatusCodes.Status200OK)
+            .ProducesProblem(StatusCodes.Status400BadRequest)
+            .ProducesProblem(StatusCodes.Status404NotFound);
+
+        group.MapPost("/drafts/complete", CompleteAsync)
+            .WithName("CompleteChannelDrafts")
+            .Produces<CompleteDraftsResult>(StatusCodes.Status200OK)
+            .ProducesProblem(StatusCodes.Status400BadRequest);
+
+        group.MapPost("/drafts/{id:guid}/discard", DiscardAsync)
+            .WithName("DiscardChannelDraft")
+            .Produces(StatusCodes.Status204NoContent)
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status409Conflict);
+
+        group.MapPost("/session/end", EndSessionAsync)
+            .WithName("EndChannelSession")
+            .Produces<EndSessionResult>(StatusCodes.Status200OK)
+            .ProducesProblem(StatusCodes.Status409Conflict);
+
+        return app;
+    }
+
+    private static async Task<IResult> ConnectAsync(
+        ConnectChannelRequest request,
+        ChannelDraftService service,
+        FeatureFlagService features,
+        CancellationToken cancellationToken)
+    {
+        await features.RequireEnabledAsync(FeatureFlagKeys.ChannelIngestion, cancellationToken);
+        return TypedResults.Ok(await service.ConnectAsync(request, cancellationToken));
+    }
+
+    private static async Task<IResult> GetStatusAsync(
+        ChannelDraftService service,
+        FeatureFlagService features,
+        CancellationToken cancellationToken)
+    {
+        await features.RequireEnabledAsync(FeatureFlagKeys.ChannelIngestion, cancellationToken);
+        return TypedResults.Ok(await service.GetStatusAsync(cancellationToken));
+    }
+
+    private static async Task<IResult> UnlinkAsync(
+        ChannelDraftService service,
+        FeatureFlagService features,
+        CancellationToken cancellationToken)
+    {
+        await features.RequireEnabledAsync(FeatureFlagKeys.ChannelIngestion, cancellationToken);
+        await service.UnlinkAsync(cancellationToken);
+        return TypedResults.NoContent();
+    }
+
+    private static async Task<IResult> ListDraftsAsync(
+        ChannelDraftService service,
+        FeatureFlagService features,
+        string? status,
+        string? cursor,
+        int? limit,
+        CancellationToken cancellationToken)
+    {
+        await features.RequireEnabledAsync(FeatureFlagKeys.ChannelIngestion, cancellationToken);
+        return TypedResults.Ok(await service.ListDraftsAsync(status, cursor, limit, cancellationToken));
+    }
+
+    private static async Task<IResult> GetDraftAsync(
+        Guid id,
+        ChannelDraftService service,
+        FeatureFlagService features,
+        CancellationToken cancellationToken)
+    {
+        await features.RequireEnabledAsync(FeatureFlagKeys.ChannelIngestion, cancellationToken);
+        return TypedResults.Ok(await service.GetDraftAsync(id, cancellationToken));
+    }
+
+    private static async Task<IResult> PatchDraftAsync(
+        Guid id,
+        PatchChannelDraftRequest request,
+        ChannelDraftService service,
+        FeatureFlagService features,
+        CancellationToken cancellationToken)
+    {
+        await features.RequireEnabledAsync(FeatureFlagKeys.ChannelIngestion, cancellationToken);
+        return TypedResults.Ok(await service.PatchDraftAsync(id, request, cancellationToken));
+    }
+
+    private static async Task<IResult> MergeAsync(
+        MergeDraftsRequest request,
+        ChannelDraftService service,
+        FeatureFlagService features,
+        CancellationToken cancellationToken)
+    {
+        await features.RequireEnabledAsync(FeatureFlagKeys.ChannelIngestion, cancellationToken);
+        return TypedResults.Ok(await service.MergeAsync(request, cancellationToken));
+    }
+
+    private static async Task<IResult> CompleteAsync(
+        CompleteDraftsRequest request,
+        ChannelDraftService service,
+        FeatureFlagService features,
+        CancellationToken cancellationToken)
+    {
+        await features.RequireEnabledAsync(FeatureFlagKeys.ChannelIngestion, cancellationToken);
+        return TypedResults.Ok(await service.CompleteAsync(request, cancellationToken));
+    }
+
+    private static async Task<IResult> DiscardAsync(
+        Guid id,
+        ChannelDraftService service,
+        FeatureFlagService features,
+        CancellationToken cancellationToken)
+    {
+        await features.RequireEnabledAsync(FeatureFlagKeys.ChannelIngestion, cancellationToken);
+        await service.DiscardAsync(id, cancellationToken);
+        return TypedResults.NoContent();
+    }
+
+    private static async Task<IResult> EndSessionAsync(
+        ChannelDraftService service,
+        FeatureFlagService features,
+        CancellationToken cancellationToken)
+    {
+        await features.RequireEnabledAsync(FeatureFlagKeys.ChannelIngestion, cancellationToken);
+        return TypedResults.Ok(await service.EndSessionAsync(cancellationToken));
+    }
+}

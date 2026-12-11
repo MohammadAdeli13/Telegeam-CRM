@@ -41,6 +41,7 @@ public static class DependencyInjection
             ApplyEnvironmentOverride(configuration, "TELEGRAM_BOT_USERNAME", value => options.BotUsername = value);
             ApplyEnvironmentOverride(configuration, "TELEGRAM_MINIAPP_SHORT_NAME", value => options.MiniAppShortName = value);
             ApplyEnvironmentOverride(configuration, "TELEGRAM_MINI_APP_BASE_URL", value => options.MiniAppBaseUrl = value);
+            ApplyEnvironmentOverride(configuration, "TELEGRAM_API_BASE_URL", value => options.ApiBaseUrl = value);
         });
         services.Configure<OrderLifecycleOptions>(configuration.GetSection(OrderLifecycleOptions.SectionName));
 
@@ -122,6 +123,12 @@ public static class DependencyInjection
         // v0.4.0-contract §2.1/§2.2 — tenant feature flags and persistent idempotency.
         services.AddScoped<FeatureFlagService>();
         services.AddScoped<IdempotencyService>();
+
+        // v0.4.0-contract §4 — channel ingestion (B2).
+        services.AddScoped<ChannelIngestionService>();
+        services.AddScoped<ChannelDraftFinalizer>();
+        services.AddScoped<ChannelDraftExpiryProcessor>();
+        services.AddScoped<ChannelDraftService>();
         services.AddScoped<CustomerAddressService>();
         services.AddScoped<StorefrontService>();
         services.AddScoped<CouponService>();
@@ -185,11 +192,17 @@ public static class DependencyInjection
                 client => client.Timeout = HttpTelegramChatLookup.RequestTimeout)
             .RemoveAllLoggers();
 
+        // v0.4.0-contract §4.3 — channel media downloads. Production only; the test host swaps in a fake.
+        services.AddHttpClient<ITelegramMediaFetcher, HttpTelegramMediaFetcher>(
+                client => client.Timeout = HttpTelegramMediaFetcher.RequestTimeout)
+            .RemoveAllLoggers();
+
         // Process-local by design: the cooldown only bounds Bot API traffic from double taps and retry loops.
         services.AddSingleton<TelegramChatRefreshCooldown>();
 
         services.AddSingleton<OutboxProcessor>();
         services.AddHostedService<OutboxWorker>();
+        services.AddHostedService<ChannelDraftExpiryWorker>();
 
         services.AddSingleton<OrderExpiryProcessor>();
         services.AddHostedService<OrderExpiryWorker>();

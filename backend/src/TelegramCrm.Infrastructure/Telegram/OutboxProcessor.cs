@@ -53,7 +53,9 @@ public sealed partial class OutboxProcessor
         var db = scope.ServiceProvider.GetRequiredService<CrmDbContext>();
 
         var pending = await db.OutboxMessages
-            .Where(m => m.ProcessedAt == null && m.Attempts < _options.OutboxMaxAttempts)
+            .Where(m => m.ProcessedAt == null
+                && m.Attempts < _options.OutboxMaxAttempts
+                && m.OccurredAt <= _clock.UtcNow)
             .OrderBy(m => m.OccurredAt)
             .Take(_options.OutboxBatchSize)
             .ToListAsync(cancellationToken)
@@ -74,7 +76,7 @@ public sealed partial class OutboxProcessor
 
             try
             {
-                await DispatchAsync(message, cancellationToken).ConfigureAwait(false);
+                await DispatchAsync(scope.ServiceProvider, message, cancellationToken).ConfigureAwait(false);
                 message.ProcessedAt = now;
                 message.LastError = null;
                 delivered++;
@@ -92,7 +94,7 @@ public sealed partial class OutboxProcessor
         return delivered;
     }
 
-    private Task DispatchAsync(OutboxMessage message, CancellationToken cancellationToken) =>
+    private Task DispatchAsync(IServiceProvider services, OutboxMessage message, CancellationToken cancellationToken) =>
         message.Type switch
         {
             OutboxEventTypes.OrderPlaced => DispatchOrderPlacedAsync(message.Payload, cancellationToken),
@@ -101,8 +103,22 @@ public sealed partial class OutboxProcessor
             OutboxEventTypes.OrderPaymentReviewed => DispatchPaymentReviewedAsync(message.Payload, cancellationToken),
             OutboxEventTypes.OrderPaymentReminder => DispatchPaymentReminderAsync(message.Payload, cancellationToken),
             OutboxEventTypes.BotReply => DispatchBotReplyAsync(message.Payload, cancellationToken),
+            OutboxEventTypes.ChannelIngest => DispatchChannelIngestAsync(services, message.Payload, cancellationToken),
             _ => HandleUnknownType(message),
         };
+
+    /// <summary>Finalises a channel draft; the consumer is tenant-blind, so the draft carries its tenant.</summary>
+    private static async Task DispatchChannelIngestAsync(
+        IServiceProvider services,
+        string rawPayload,
+        CancellationToken cancellationToken)
+    {
+        var payload = JsonSerializer.Deserialize<ChannelIngestOutboxPayload>(rawPayload, _json)
+            ?? throw new InvalidOperationException("Invalid ChannelIngestOutboxPayload.");
+
+        var finalizer = services.GetRequiredService<ChannelDraftFinalizer>();
+        await finalizer.FinalizeAsync(payload.DraftId, cancellationToken).ConfigureAwait(false);
+    }
 
     private async Task DispatchOrderPlacedAsync(string rawPayload, CancellationToken cancellationToken)
     {

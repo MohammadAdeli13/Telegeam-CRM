@@ -26,6 +26,9 @@ public class ProductDraft : Entity, ITenantOwned
     public const string StatusDiscarded = "discarded";
     public const string StatusExpired = "expired";
 
+    /// <summary>Stable insertion order for keyset pagination (independent of random GUID ids).</summary>
+    public long Seq { get; set; }
+
     public Guid TenantId { get; set; }
 
     public Guid SessionId { get; set; }
@@ -51,6 +54,9 @@ public class ProductDraft : Entity, ITenantOwned
     public decimal? Price { get; set; }
 
     public string? Description { get; set; }
+
+    /// <summary>Category chosen during review; required before the draft can become a product.</summary>
+    public Guid? CategoryId { get; set; }
 
     public string Status { get; set; } = StatusCollecting;
 
