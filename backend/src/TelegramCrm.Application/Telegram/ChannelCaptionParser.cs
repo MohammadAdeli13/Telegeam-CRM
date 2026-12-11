@@ -26,7 +26,7 @@ public static partial class ChannelCaptionParser
     /// <summary>Description bound.</summary>
     public const int MaxDescriptionLength = 4000;
 
-    private const string ThousandSeparators = "\u066C\u060C,\u00A0 \t";
+    private const string _thousandSeparators = "\u066C\u060C,\u00A0 \t";
 
     /// <summary>Parses <paramref name="caption"/>; every field is independently optional.</summary>
     public static ParsedChannelCaption Parse(string? caption)
@@ -135,7 +135,7 @@ public static partial class ChannelCaptionParser
         var compact = new StringBuilder(raw.Length);
         foreach (var c in raw)
         {
-            if (ThousandSeparators.Contains(c))
+            if (_thousandSeparators.Contains(c))
             {
                 continue;
             }

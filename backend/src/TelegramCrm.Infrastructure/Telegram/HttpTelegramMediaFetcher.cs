@@ -28,7 +28,7 @@ public sealed partial class HttpTelegramMediaFetcher : ITelegramMediaFetcher
     /// <summary>Largest file the fetcher will buffer.</summary>
     public const long MaxFileBytes = 10L * 1024 * 1024;
 
-    private const string DefaultContentType = "application/octet-stream";
+    private const string _defaultContentType = "application/octet-stream";
 
     private static readonly JsonSerializerOptions _json = new(JsonSerializerDefaults.Web);
 
@@ -153,7 +153,7 @@ public sealed partial class HttpTelegramMediaFetcher : ITelegramMediaFetcher
                 return null;
             }
 
-            var contentType = response.Content.Headers.ContentType?.MediaType ?? DefaultContentType;
+            var contentType = response.Content.Headers.ContentType?.MediaType ?? _defaultContentType;
             return new TelegramMediaFile(content, contentType, ExtensionFor(filePath, contentType));
         }
         catch (OperationCanceledException ex) when (!cancellationToken.IsCancellationRequested)

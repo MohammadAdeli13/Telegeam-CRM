@@ -33,7 +33,7 @@ public sealed partial class ChannelDraftService : MerchantServiceBase
     /// <summary>Most drafts one completion call may process.</summary>
     public const int MaxCompletionBatch = 50;
 
-    private const string UniqueViolationSqlState = "23505";
+    private const string _uniqueViolationSqlState = "23505";
 
     private static readonly JsonSerializerOptions _json = new(JsonSerializerDefaults.Web);
 
@@ -638,7 +638,7 @@ public sealed partial class ChannelDraftService : MerchantServiceBase
     }
 
     private static bool IsUniqueViolation(DbUpdateException exception) =>
-        exception.InnerException is DbException { SqlState: UniqueViolationSqlState };
+        exception.InnerException is DbException { SqlState: _uniqueViolationSqlState };
 
     private static string? Truncate(string? value, int max)
     {
