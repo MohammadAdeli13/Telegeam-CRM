@@ -58,6 +58,15 @@ public class CrmDbContext : DbContext, IAppDbContext
     /// <summary>Persistent idempotency reservations (v0.4.0-contract §2.2).</summary>
     public DbSet<IdempotencyRecord> IdempotencyRecords => Set<IdempotencyRecord>();
 
+    /// <summary>Linked Telegram channels, one per shop (v0.4.0-contract §4.1).</summary>
+    public DbSet<ChannelLink> ChannelLinks => Set<ChannelLink>();
+
+    /// <summary>Channel ingestion windows (v0.4.0-contract §4.1).</summary>
+    public DbSet<IngestionSession> IngestionSessions => Set<IngestionSession>();
+
+    /// <summary>Drafts collected from the linked channel (v0.4.0-contract §4.1).</summary>
+    public DbSet<ProductDraft> ProductDrafts => Set<ProductDraft>();
+
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         base.OnModelCreating(modelBuilder);
