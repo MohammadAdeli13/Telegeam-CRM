@@ -891,6 +891,182 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/merchant/channel/connect": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["ConnectChannel"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/merchant/channel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["GetChannelStatus"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/merchant/channel/link": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete: operations["UnlinkChannel"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/merchant/channel/drafts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["ListChannelDrafts"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/merchant/channel/drafts/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["GetChannelDraft"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch: operations["PatchChannelDraft"];
+        trace?: never;
+    };
+    "/api/v1/merchant/channel/drafts/merge": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["MergeChannelDrafts"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/merchant/channel/drafts/complete": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["CompleteChannelDrafts"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/merchant/channel/drafts/{id}/discard": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["DiscardChannelDraft"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/merchant/channel/session/end": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["EndChannelSession"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/merchant/channel/posts/publish": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["PublishChannelPost"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/merchant/channel/posts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["GetChannelPost"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/merchant/coupons": {
         parameters: {
             query?: never;
@@ -1548,6 +1724,83 @@ export interface components {
             type: string;
             options: string[];
         };
+        /** @description Full draft returned by `GET /api/v1/merchant/channel/drafts/{id}`. */
+        ChannelDraftDto: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            sessionId: string;
+            status: string;
+            mediaGroupId: null | string;
+            /** Format: int64 */
+            sourceChatId: number | string;
+            sourceMessageIds: (number | string)[];
+            caption: string;
+            title: null | string;
+            /** Format: double */
+            price: null | number | string;
+            description: null | string;
+            /** Format: uuid */
+            categoryId: null | string;
+            media: components["schemas"]["ChannelDraftMediaDto"][];
+            /** Format: uuid */
+            duplicateOfProductId: null | string;
+            /** Format: uuid */
+            duplicateOfDraftId: null | string;
+            /** Format: uuid */
+            productId: null | string;
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: date-time */
+            expiresAt: string;
+        };
+        /** @description Cursor-paged draft list; string? ChannelDraftListDto.NextCursor is null on the last page. */
+        ChannelDraftListDto: {
+            items: components["schemas"]["ChannelDraftListItemDto"][];
+            nextCursor: null | string;
+        };
+        /** @description One row of the channel draft inbox. */
+        ChannelDraftListItemDto: {
+            /** Format: uuid */
+            id: string;
+            status: string;
+            title: null | string;
+            /** Format: double */
+            price: null | number | string;
+            captionPreview: string;
+            /** Format: int32 */
+            mediaCount: number | string;
+            /** Format: uuid */
+            duplicateOfProductId: null | string;
+            /** Format: int32 */
+            firstMessageId: number | string;
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: date-time */
+            expiresAt: string;
+        };
+        /** @description Media descriptor exposed to the review UI (never a bot file path). */
+        ChannelDraftMediaDto: {
+            kind: string;
+            /** Format: int32 */
+            position: number | string;
+            stored: boolean;
+            error: null | string;
+        };
+        /** @description Tri-state flag view shown by the channel settings surface. */
+        ChannelFlagsDto: {
+            ingestion: boolean;
+            publishing: boolean;
+            captionSync: boolean;
+        };
+        /** @description The merchant's linked channel. */
+        ChannelLinkDto: {
+            /** Format: int64 */
+            chatId: number | string;
+            username: null | string;
+            title: string;
+            isActive: boolean;
+        };
         /** @description Response body of `POST /merchant/products/{id}/channel-post`. */
         ChannelPostDto: {
             /** @description Raw product name — the Bot API never parses a title, so it is not HTML-encoded. */
@@ -1591,12 +1844,76 @@ export interface components {
             /** @description The product deep link, repeated for clients that render the link separately. */
             miniAppProductUrl: string;
         };
+        /** @description The published state of one product's channel post (v0.4.0-contract §5.3). */
+        ChannelPostStateDto: {
+            /** Format: uuid */
+            productId: string;
+            /** Format: int64 */
+            chatId: number | string;
+            messageIds: (number | string)[];
+            status: string;
+            /** Format: int64 */
+            publishedRevision: number | string;
+            captionHash: string;
+            lastError: null | string;
+            /** Format: date-time */
+            updatedAt: string;
+        };
+        /**
+         * @description Answer of an accepted publish. `queued` is always `true` on 202 — the post is delivered by the outbox
+         *     worker, never by the request (v0.4.0-contract §5.2).
+         */
+        ChannelPublishQueuedDto: {
+            queued: boolean;
+            /** Format: int64 */
+            revision: number | string;
+            idempotencyKey: string;
+        };
+        /** @description Body of `POST /api/v1/merchant/channel/posts/publish`. */
+        ChannelPublishRequest: {
+            /** Format: uuid */
+            productId: string;
+        };
         ChannelSendResultDto: {
             /** Format: int64 */
             messageId: number | string;
             chatTitle: null | string;
             /** Format: int32 */
             mediaCount: number | string;
+        };
+        /** @description Open ingestion session summary. */
+        ChannelSessionDto: {
+            status: string;
+            /** Format: int32 */
+            draftCount: number | string;
+        };
+        /** @description Response of `GET /api/v1/merchant/channel`. */
+        ChannelStatusDto: {
+            link: null | components["schemas"]["ChannelLinkDto"];
+            session: null | components["schemas"]["ChannelSessionDto"];
+            flags: components["schemas"]["ChannelFlagsDto"];
+        };
+        /** @description One successful completion. */
+        CompletedDraftDto: {
+            /** Format: uuid */
+            draftId: string;
+            /** Format: uuid */
+            productId: string;
+        };
+        /** @description Request body of `POST /api/v1/merchant/channel/drafts/complete`. */
+        CompleteDraftsRequest: {
+            ids: string[];
+        };
+        /** @description Response of `POST /api/v1/merchant/channel/drafts/complete` (partial by design). */
+        CompleteDraftsResult: {
+            completed: components["schemas"]["CompletedDraftDto"][];
+            failed: components["schemas"]["FailedDraftDto"][];
+        };
+        /** @description Request body of `POST /api/v1/merchant/channel/connect`. */
+        ConnectChannelRequest: {
+            /** Format: int64 */
+            chatId: null | number | string;
+            handle: null | string;
         };
         /** @description Merchant-facing coupon representation. */
         CouponDto: {
@@ -1927,6 +2244,17 @@ export interface components {
             telegramUsername: null | string;
             synced: boolean;
         };
+        /** @description Response of `POST /api/v1/merchant/channel/session/end`. */
+        EndSessionResult: {
+            session: components["schemas"]["ChannelSessionDto"];
+            queued: boolean;
+        };
+        /** @description One draft that could not become a product. */
+        FailedDraftDto: {
+            /** Format: uuid */
+            draftId: string;
+            errorCode: string;
+        };
         /** @description Response of `GET /api/v1/merchant/features` (v0.4.0-contract §2.1). */
         FeatureFlagsDto: {
             /** @description Every known flag key with its effective value for the current shop. */
@@ -1998,6 +2326,13 @@ export interface components {
             telegramChannel?: null | string;
             /** @default false */
             allowPublicWebCatalog: boolean;
+        };
+        /** @description Request body of `POST /api/v1/merchant/channel/drafts/merge`. */
+        MergeDraftsRequest: {
+            /** Format: uuid */
+            sourceId: string;
+            /** Format: uuid */
+            targetId: string;
         };
         /** @description Full order detail including snapshotted items, shipping, payment, and timeline. */
         OrderDetailDto: {
@@ -2213,6 +2548,15 @@ export interface components {
             page: number | string;
             /** Format: int32 */
             pageSize: number | string;
+        };
+        /** @description Request body of `PATCH /api/v1/merchant/channel/drafts/{id}`; omitted fields are unchanged. */
+        PatchChannelDraftRequest: {
+            title: null | string;
+            /** Format: double */
+            price: null | number | string;
+            description: null | string;
+            /** Format: uuid */
+            categoryId: null | string;
         };
         /** @description Request body of `POST /merchant/orders/{id}/payment-decision`. */
         PaymentDecisionRequest: {
@@ -2659,20 +3003,58 @@ export interface components {
             /** Format: int64 */
             id: number | string;
             type: null | string;
+            username?: null | string;
+            title?: null | string;
         };
-        /** @description Incoming Telegram message subset needed for `/start` deep links. */
+        /** @description Telegram document attachment. */
+        TelegramWebhookDocument: {
+            file_id: string;
+            file_unique_id: null | string;
+            file_name: null | string;
+            mime_type: null | string;
+        };
+        /**
+         * @description Bot API v2 forward origin. Only TelegramWebhookChat? TelegramWebhookForwardOrigin.Chat is used — and only to look up an active
+         *     `ChannelLink`; it is never trusted as proof of anything else.
+         */
+        TelegramWebhookForwardOrigin: {
+            type: null | string;
+            chat: null | components["schemas"]["TelegramWebhookChat"];
+            /** Format: int64 */
+            message_id: null | number | string;
+            /** Format: int64 */
+            date: null | number | string;
+        };
+        /** @description Incoming Telegram message subset needed for `/start` deep links and channel ingestion. */
         TelegramWebhookMessage: {
             /** Format: int64 */
             message_id: number | string;
             chat: null | components["schemas"]["TelegramWebhookChat"];
             from: null | components["schemas"]["TelegramWebhookUser"];
             text: null | string;
+            caption?: null | string;
+            media_group_id?: null | string;
+            photo?: null | components["schemas"]["TelegramWebhookPhoto"][];
+            video?: null | components["schemas"]["TelegramWebhookVideo"];
+            document?: null | components["schemas"]["TelegramWebhookDocument"];
+            forward_origin?: null | components["schemas"]["TelegramWebhookForwardOrigin"];
+            forward_from_chat?: null | components["schemas"]["TelegramWebhookChat"];
+        };
+        /** @description One size of a Telegram photo (the largest entry is used). */
+        TelegramWebhookPhoto: {
+            file_id: string;
+            file_unique_id: null | string;
+            /** Format: int32 */
+            width: null | number | string;
+            /** Format: int32 */
+            height: null | number | string;
         };
         /** @description Minimal Telegram Bot API update payload for `POST /api/v1/telegram/webhook`. */
         TelegramWebhookUpdate: {
             /** Format: int64 */
             update_id: number | string;
             message: null | components["schemas"]["TelegramWebhookMessage"];
+            channel_post?: null | components["schemas"]["TelegramWebhookMessage"];
         };
         /** @description Telegram sender descriptor. */
         TelegramWebhookUser: {
@@ -2680,6 +3062,13 @@ export interface components {
             id: number | string;
             first_name: null | string;
             language_code: null | string;
+        };
+        /** @description Telegram video attachment. */
+        TelegramWebhookVideo: {
+            file_id: string;
+            file_unique_id: null | string;
+            file_name: null | string;
+            mime_type: null | string;
         };
         /** @description A shop the caller belongs to, as returned by the auth and merchant endpoints. */
         TenantSummary: {
@@ -5626,6 +6015,436 @@ export interface operations {
             };
             /** @description Forbidden */
             403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    ConnectChannel: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ConnectChannelRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChannelLinkDto"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    GetChannelStatus: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChannelStatusDto"];
+                };
+            };
+        };
+    };
+    UnlinkChannel: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    ListChannelDrafts: {
+        parameters: {
+            query?: {
+                status?: string;
+                cursor?: string;
+                limit?: number | string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChannelDraftListDto"];
+                };
+            };
+        };
+    };
+    GetChannelDraft: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChannelDraftDto"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    PatchChannelDraft: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PatchChannelDraftRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChannelDraftDto"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    MergeChannelDrafts: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MergeDraftsRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChannelDraftDto"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    CompleteChannelDrafts: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CompleteDraftsRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CompleteDraftsResult"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    DiscardChannelDraft: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    EndChannelSession: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EndSessionResult"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    PublishChannelPost: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ChannelPublishRequest"];
+            };
+        };
+        responses: {
+            /** @description Accepted */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChannelPublishQueuedDto"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    GetChannelPost: {
+        parameters: {
+            query: {
+                productId: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChannelPostStateDto"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Not Found */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };
