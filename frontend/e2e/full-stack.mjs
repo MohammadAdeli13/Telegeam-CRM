@@ -5,6 +5,7 @@ import { runB2Refinements } from './b2-refinements.mjs';
 import { runV030b4 } from './v030b4.mjs';
 import { runV030b5 } from './v030b5.mjs';
 import { runV030b7 } from './v030b7.mjs';
+import { runV040 } from './v040.mjs';
 
 const BASE_URL = (process.env.E2E_BASE_URL || 'http://localhost:8080').replace(/\/$/, '');
 const BOT_TOKEN = process.env.TELEGRAM_BOT_TOKEN;
@@ -947,6 +948,14 @@ async function run() {
       sameOriginConsoleErrors,
     });
     await runV030b7({
+      browser,
+      baseUrl: BASE_URL,
+      botToken: BOT_TOKEN,
+      stubTelegramBootstrap,
+      attachErrorListeners,
+      sameOriginConsoleErrors,
+    });
+    await runV040({
       browser,
       baseUrl: BASE_URL,
       botToken: BOT_TOKEN,

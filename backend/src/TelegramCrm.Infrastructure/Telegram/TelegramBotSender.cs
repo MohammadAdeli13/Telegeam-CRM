@@ -35,7 +35,17 @@ public sealed class TelegramBotSender : ITelegramBotSender
                 throw new InvalidOperationException("TELEGRAM_BOT_TOKEN is not configured.");
             }
 
-            return new TelegramBotClient(token, httpClient);
+            // The Bot API host is configurable so the isolated E2E stack can point every call at its mock
+            // (Telegram__ApiBaseUrl). Ignoring it here sent every send to api.telegram.org even when the
+            // deployment explicitly configured a gateway, which the other Bot API callers already honour.
+            var baseUrl = configuration["Telegram:ApiBaseUrl"];
+            if (string.IsNullOrWhiteSpace(baseUrl))
+            {
+                baseUrl = options.Value.ApiBaseUrl;
+            }
+
+            var clientOptions = new TelegramBotClientOptions(token, baseUrl?.TrimEnd('/'));
+            return new TelegramBotClient(clientOptions, httpClient);
         });
     }
 
