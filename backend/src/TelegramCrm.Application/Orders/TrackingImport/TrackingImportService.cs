@@ -193,7 +193,9 @@ public sealed class TrackingImportService
                         entry.OrderId,
                         entry.Carrier,
                         entry.TrackingCode,
-                        expectedRowVersion: null,
+                        // Same optimistic check as the atomic path: a tracking edit that landed after the plan was
+                        // built must surface as a `concurrency_conflict` row, never as a silent overwrite.
+                        expectedRowVersion: entry.RowVersion,
                         _editableStatuses,
                         OrderNotShipped,
                         cancellationToken)

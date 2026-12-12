@@ -48,10 +48,10 @@ public sealed class IdempotencyService
     public const string ScopeOrdersTrackingImport = "orders.tracking-import";
 
     /// <summary>SQLSTATE PostgreSQL raises for a unique-constraint violation.</summary>
-    private const string UniqueViolationSqlState = "23505";
+    private const string _uniqueViolationSqlState = "23505";
 
     /// <summary>The composite primary key of the reservation table; a race on one key violates only this.</summary>
-    private const string ReservationConstraint = "PK_IdempotencyRecords";
+    private const string _reservationConstraint = "PK_IdempotencyRecords";
 
     /// <summary>Scope of the channel publish endpoint.</summary>
     public const string ScopeChannelPublish = "channel.publish";
@@ -373,8 +373,8 @@ public sealed class IdempotencyService
     /// <c>409 idempotency_conflict</c>, and answered it from a row that no winner ever wrote.
     /// </summary>
     private static bool IsIdempotencyKeyRace(DbUpdateException exception) =>
-        exception.InnerException is DbException { SqlState: UniqueViolationSqlState } violation
-        && violation.Message.Contains(ReservationConstraint, StringComparison.Ordinal);
+        exception.InnerException is DbException { SqlState: _uniqueViolationSqlState } violation
+        && violation.Message.Contains(_reservationConstraint, StringComparison.Ordinal);
 
     private bool IsRelational() =>
         !string.Equals(
