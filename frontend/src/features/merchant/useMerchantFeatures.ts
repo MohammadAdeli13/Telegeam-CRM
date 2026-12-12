@@ -25,6 +25,9 @@ export const MERCHANT_FEATURE = {
   quickTable: 'orders.quickTable',
   bulkAtomic: 'orders.bulkAtomic',
   trackingImport: 'orders.trackingImport',
+  channelIngestion: 'channel.ingestion',
+  channelPublishing: 'channel.publishing',
+  channelCaptionSync: 'channel.captionSync',
 } as const;
 
 export type MerchantFeatureName = (typeof MERCHANT_FEATURE)[keyof typeof MERCHANT_FEATURE];

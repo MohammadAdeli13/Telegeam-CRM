@@ -38,6 +38,7 @@ export const V040_COPY_NAMESPACES = [
   'orders.bulk.reportTitle',
   'orders.quick',
   'orders.import',
+  'channel',
 ] as const;
 
 /** Error codes this wave surfaces; each must resolve in both v040 bundles. */
@@ -58,6 +59,16 @@ export const V040_ERROR_CODES = [
   'ambiguous_order',
   'invalid_row',
   'invalid_filter',
+  'channel_already_linked',
+  'channel_not_connected',
+  'channel_reference_required',
+  'draft_not_found',
+  'draft_not_editable',
+  'draft_not_ready',
+  'draft_title_missing',
+  'draft_category_required',
+  'session_not_open',
+  'merge_invalid',
 ] as const;
 
 export type V040ErrorCode = (typeof V040_ERROR_CODES)[number];

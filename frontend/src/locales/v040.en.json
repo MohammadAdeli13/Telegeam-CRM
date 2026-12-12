@@ -98,6 +98,145 @@
       "classDuplicate": "Duplicate in file"
     }
   },
+  "channel": {
+    "title": "Channel link",
+    "sectionDescription": "Turn the messages of one Telegram channel into shop drafts.",
+    "description": "Link a channel you manage. Every album you post there becomes a draft you can review, complete and publish.",
+    "loadFailed": "The channel link could not be loaded.",
+    "openDrafts": "Open drafts",
+    "filterAll": "All statuses",
+    "connect": {
+      "label": "Channel handle or id",
+      "placeholder": "@my_channel or -1001234567890",
+      "hint": "The shop account must be an administrator of that channel.",
+      "action": "Connect channel",
+      "pending": "Connecting…",
+      "success": "The channel «{{title}}» is connected.",
+      "invalid": "Enter a public handle such as @my_channel or a numeric channel id."
+    },
+    "link": {
+      "titleLabel": "Channel",
+      "username": "Handle",
+      "usernameEmpty": "No public handle",
+      "chatId": "Chat id",
+      "status": "Status",
+      "active": "Active",
+      "inactive": "Inactive",
+      "unlink": "Unlink channel",
+      "unlinkTitle": "Unlink this channel?",
+      "unlinkBody": "New posts stop becoming drafts. Drafts you already completed stay as shop products; messages already published in the channel are not deleted.",
+      "unlinked": "The channel was unlinked."
+    },
+    "dependency": {
+      "publishingOff": "Publishing to the channel stays off until channel ingestion is enabled for this shop.",
+      "captionSyncOn": "Price and stock edits update the published post automatically; this page only shows the status the bot actually saved.",
+      "captionSyncOff": "Caption sync is off: after a price or stock edit the published post keeps its old caption until you publish again."
+    },
+    "session": {
+      "end": "End session",
+      "endTitle": "End the collecting session?",
+      "endBody": "Drafts finished so far are kept. Any album still being collected is closed and its media stays in the channel untouched.",
+      "ended": "Session ended with {{count}} drafts kept."
+    },
+    "statuses": {
+      "ready": "Ready",
+      "collecting": "Collecting",
+      "completed": "Completed",
+      "discarded": "Discarded",
+      "expired": "Expired"
+    },
+    "drafts": {
+      "title": "Channel drafts",
+      "subtitle": "Albums posted in your channel, waiting for a price and a category.",
+      "filtersLabel": "Filter drafts by status",
+      "empty": "No drafts yet. Post an album in the linked channel.",
+      "emptyFiltered": "No draft has this status.",
+      "select": "Select",
+      "selectedCount": "{{count}} selected",
+      "clearSelection": "Clear selection",
+      "selectAll": "Select all ready",
+      "complete": "Complete selected",
+      "completePending": "Completing…",
+      "completeTitle": "Completion result",
+      "completeNone": "Nothing to complete in this selection.",
+      "completeCompleted": "{{count}} completed into products",
+      "completeFailed": "{{count}} could not be completed",
+      "openProduct": "Open product",
+      "ttl": "Kept for {{time}}",
+      "mediaCount": "{{count}} media files",
+      "duplicate": "Already a product",
+      "collectingHint": "Still collecting: the album is not finished, so it cannot be completed yet.",
+      "review": "Review",
+      "discard": "Discard",
+      "untitled": "Untitled draft",
+      "loadMore": "Load more",
+      "loadMorePending": "Loading…",
+      "readOnly": "This draft can no longer be edited."
+    },
+    "review": {
+      "title": "Draft review",
+      "caption": "Caption from the channel",
+      "media": "Media",
+      "mediaEmpty": "This draft has no media.",
+      "mediaStored": "Stored",
+      "mediaPending": "Not stored yet",
+      "mediaFailed": "Could not be stored",
+      "titleLabel": "Product title",
+      "priceLabel": "Price",
+      "descriptionLabel": "Description",
+      "categoryLabel": "Category",
+      "categoryPlaceholder": "Choose a category",
+      "save": "Save changes",
+      "saving": "Saving…",
+      "saved": "The draft was updated."
+    },
+    "media": {
+      "kinds": {
+        "photo": "Photo",
+        "video": "Video",
+        "document": "Document",
+        "audio": "Audio",
+        "animation": "Animation",
+        "sticker": "Sticker",
+        "unknown": "File"
+      }
+    },
+    "merge": {
+      "target": "Merge into",
+      "placeholder": "Choose the draft to keep",
+      "action": "Merge drafts",
+      "confirmTitle": "Merge these two drafts?",
+      "confirmBody": "The media of this draft is folded into the draft you keep and this one disappears. Messages in the channel are not touched.",
+      "done": "The drafts were merged."
+    },
+    "discard": {
+      "title": "Discard this draft?",
+      "body": "The draft and the copy of its media are deleted from the shop. Messages in the channel stay as they are.",
+      "hint": "Discarding removes the draft only; the channel post is never deleted.",
+      "done": "The draft was discarded."
+    },
+    "publish": {
+      "title": "Channel post",
+      "loading": "Loading the channel status…",
+      "action": "Publish to channel",
+      "pending": "Queuing…",
+      "queued": "Queued at revision {{revision}}. The status below shows what the bot has saved so far.",
+      "replay": "This publish was already queued; nothing was sent twice.",
+      "none": "This product has not been published to the channel yet.",
+      "refresh": "Refresh status",
+      "messages": "{{count}} messages",
+      "revision": "revision {{revision}}",
+      "lastError": "Last error:",
+      "syncHintOn": "Price and stock edits update the published post automatically; the badge shows the saved status, not the click.",
+      "syncHintOff": "Caption sync is off: the published post keeps its old price until you publish again.",
+      "statuses": {
+        "published": "Published",
+        "edited": "Updated",
+        "failed": "Failed",
+        "deleted": "Deleted"
+      }
+    }
+  },
   "errors": {
     "feature_disabled": "This feature is not enabled for your shop.",
     "feature_dependency_unmet": "Turn on the related feature first.",
@@ -114,6 +253,16 @@
     "duplicate_in_file": "This order appears more than once in the file.",
     "ambiguous_order": "More than one order matches this number.",
     "invalid_row": "This row is missing data.",
-    "invalid_filter": "This filter combination is not valid."
+    "invalid_filter": "This filter combination is not valid.",
+    "channel_already_linked": "This channel is already linked to the shop.",
+    "channel_not_connected": "No channel is linked yet; connect one first.",
+    "channel_reference_required": "Enter a channel handle or a numeric channel id.",
+    "draft_not_found": "This draft no longer exists.",
+    "draft_not_editable": "This draft can no longer be edited.",
+    "draft_not_ready": "This draft is still collecting.",
+    "draft_title_missing": "Give the draft a title before completing it.",
+    "draft_category_required": "Choose a category before completing the draft.",
+    "session_not_open": "No collecting session is open.",
+    "merge_invalid": "These two drafts cannot be merged."
   }
 }

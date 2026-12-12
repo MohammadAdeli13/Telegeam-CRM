@@ -3,6 +3,7 @@ import {
   ChevronDown,
   CreditCard,
   Image as ImageIcon,
+  Inbox,
   LogIn,
   MessageCircle,
   Plus,
@@ -44,6 +45,8 @@ import { Select } from '@/shared/ui/select';
 import { ErrorState, LoadingState } from '@/shared/ui/state-views';
 import { StickyFormFooter } from '@/shared/ui/sticky-form-footer';
 import { refinementMessage } from './refinement-messages';
+import { ChannelConnectionPanel } from './ChannelConnectionPanel';
+import { MERCHANT_FEATURE, useMerchantFeatures } from './useMerchantFeatures';
 import { Switch } from '@/shared/ui/switch';
 import { Textarea } from '@/shared/ui/textarea';
 import type { components } from '@/types/api';
@@ -105,6 +108,7 @@ type SectionId =
   | 'checkout'
   | 'shipping'
   | 'details'
+  | 'channel'
   | 'session';
 
 /**
@@ -780,6 +784,8 @@ export function MerchantSettingsPage() {
   const lang = normalizeLanguage(i18n.language);
   const activeShop = session?.activeTenant;
   const tenantKey = activeShop?.id ?? 'none';
+  const { flags: merchantFlags } = useMerchantFeatures(tenantKey);
+  const channelIngestionOn = merchantFlags[MERCHANT_FEATURE.channelIngestion] === true;
 
   // Shop profile draft
   const [shopName, setShopName] = useState(activeShop?.name ?? '');
@@ -1538,6 +1544,20 @@ export function MerchantSettingsPage() {
           </form>
         )}
       </SettingsSection>
+
+      {/* F2.1 — shop ↔ Telegram channel link. The whole section (header included) is
+          flag-gated, so a shop without `channel.ingestion` keeps the page byte-identical. */}
+      {channelIngestionOn ? (
+        <SettingsSection
+          id="channel"
+          icon={Inbox}
+          title={t('channel.title')}
+          description={t('channel.sectionDescription')}
+          register={registerSection}
+        >
+          <ChannelConnectionPanel />
+        </SettingsSection>
+      ) : null}
 
       {/* 2 — Storefront Mini App link (built by the single ADR-0003 helper) */}
       <SettingsSection

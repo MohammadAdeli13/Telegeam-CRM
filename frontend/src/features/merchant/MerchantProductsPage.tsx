@@ -24,7 +24,7 @@ import {
 import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { useForm } from 'react-hook-form';
 import { useTranslation } from 'react-i18next';
-import { Link } from 'react-router';
+import { Link, useSearchParams } from 'react-router';
 import { z } from 'zod';
 import { useAuth } from '@/features/auth/auth-context';
 import { apiClient, extractProblemCode, problemMessage } from '@/shared/api/client';
@@ -702,7 +702,25 @@ export function MerchantProductsPage() {
     },
   });
 
-  /** The four axes live in one draft so the sheet can be «پاکسازی»d before «اعمال». */
+  // F2.2 — a draft's duplicate badge links here as `?product=<id>`. Open that
+  // product's prepared channel post once it is in the loaded page, then drop the
+  // param so closing the dialog cannot re-open it on the next render.
+  const [searchParams, setSearchParams] = useSearchParams();
+  const focusProductId = searchParams.get('product');
+  useEffect(() => {
+    if (!focusProductId || productsQuery.isLoading || !productsQuery.data) {
+      return;
+    }
+    const match = productsQuery.data.items.find((item) => item.id === focusProductId);
+    if (match) {
+      setChannelPostProduct(match);
+    } else {
+      setBanner(t('errors.product_not_found'));
+    }
+    setSearchParams({}, { replace: true });
+  }, [focusProductId, productsQuery.isLoading, productsQuery.data, setSearchParams, t]);
+
+  /** The four axes live in one draft so the sheet can be «پاک‌سازی»d before «اعمال». */
   const committedFilters: ProductFilterDraft = {
     status: statusFilter,
     categoryId: categoryFilter,
