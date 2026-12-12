@@ -16,10 +16,17 @@ public sealed class OutboxMessageConfiguration : IEntityTypeConfiguration<Outbox
         builder.Property(e => e.Attempts).IsRequired().HasDefaultValue(0);
         builder.Property(e => e.LastError).HasMaxLength(2000);
 
+        // Channel-publishing retry backoff (v0.4.0-contract §5.1). The DEFAULT keeps every pre-existing row and
+        // every other event type immediately eligible.
+        builder.Property(e => e.NextAttemptAt).IsRequired().HasDefaultValueSql("now()");
+
         // Partial index: the worker only ever scans undelivered rows.
         builder.HasIndex(e => e.ProcessedAt)
             .HasFilter("\"ProcessedAt\" IS NULL")
             .HasDatabaseName("IX_OutboxMessages_Unprocessed");
+
+        // Delivery scheduling of undelivered rows: (processed_at, next_attempt_at).
+        builder.HasIndex(e => new { e.ProcessedAt, e.NextAttemptAt });
     }
 }
 

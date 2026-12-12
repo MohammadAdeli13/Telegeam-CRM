@@ -7,9 +7,12 @@ using TelegramCrm.Application.Abstractions;
 using TelegramCrm.Application.Auth;
 using TelegramCrm.Application.Common;
 using TelegramCrm.Application.Coupons;
+using TelegramCrm.Application.Features;
+using TelegramCrm.Application.Idempotency;
 using TelegramCrm.Application.Merchant;
 using TelegramCrm.Application.Merchants;
 using TelegramCrm.Application.Orders;
+using TelegramCrm.Application.Orders.TrackingImport;
 using TelegramCrm.Application.Storefront;
 using TelegramCrm.Application.Telegram;
 using TelegramCrm.Infrastructure.Auth;
@@ -38,8 +41,18 @@ public static class DependencyInjection
             ApplyEnvironmentOverride(configuration, "TELEGRAM_BOT_USERNAME", value => options.BotUsername = value);
             ApplyEnvironmentOverride(configuration, "TELEGRAM_MINIAPP_SHORT_NAME", value => options.MiniAppShortName = value);
             ApplyEnvironmentOverride(configuration, "TELEGRAM_MINI_APP_BASE_URL", value => options.MiniAppBaseUrl = value);
+            ApplyEnvironmentOverride(configuration, "TELEGRAM_API_BASE_URL", value => options.ApiBaseUrl = value);
         });
         services.Configure<OrderLifecycleOptions>(configuration.GetSection(OrderLifecycleOptions.SectionName));
+
+        // v0.4.0-contract §2.1 — deployment-wide kill switch for tenant feature flags. Absent section means
+        // «enabled», i.e. flags are honoured; a missing section must never switch features off by accident.
+        // Resolved from the container (not snapshotted at registration time) so the value seen by the running host
+        // is the final, fully-merged configuration — and so a test host can override it.
+        services.AddSingleton<FeaturesOptions>(sp =>
+            sp.GetRequiredService<IConfiguration>()
+                .GetSection(FeaturesOptions.SectionName)
+                .Get<FeaturesOptions>() ?? new FeaturesOptions());
 
         services.AddHttpContextAccessor();
         services.AddSingleton<IClock, SystemClock>();
@@ -102,9 +115,26 @@ public static class DependencyInjection
 
         // Orders, Storefront & Telegram Bot.
         services.AddScoped<OrderService>();
+        services.AddScoped<IOrderTrackingWriter>(sp => sp.GetRequiredService<OrderService>());
         services.AddScoped<OrderBulkStatusService>();
         services.AddScoped<OrderPrintDataService>();
         services.AddScoped<OrderPrintDocumentService>();
+        services.AddScoped<TrackingImportService>();
+
+        // v0.4.0-contract §2.1/§2.2 — tenant feature flags and persistent idempotency.
+        services.AddScoped<FeatureFlagService>();
+        services.AddScoped<IdempotencyService>();
+
+        // v0.4.0-contract §4 — channel ingestion (B2).
+        services.AddScoped<ChannelIngestionService>();
+        services.AddScoped<ChannelDraftFinalizer>();
+        services.AddScoped<ChannelDraftExpiryProcessor>();
+        services.AddScoped<ChannelDraftService>();
+
+        // v0.4.0-contract §5 — channel publishing and caption sync (B3).
+        services.AddScoped<ChannelPublishService>();
+        services.AddScoped<ChannelCaptionSyncService>();
+        services.AddScoped<ChannelPostWorker>();
         services.AddScoped<CustomerAddressService>();
         services.AddScoped<StorefrontService>();
         services.AddScoped<CouponService>();
@@ -128,6 +158,8 @@ public static class DependencyInjection
         services.AddScoped<PaymentDecisionRequestValidator>();
         services.AddScoped<CancelOrderRequestValidator>();
         services.AddScoped<BulkOrderStatusRequestValidator>();
+        services.AddScoped<BulkOrderStatusPreviewRequestValidator>();
+        services.AddScoped<UpdateOrderTrackingRequestValidator>();
         services.AddScoped<OrderPrintDataRequestValidator>();
         services.AddScoped<ValidateCartRequestValidator>();
         services.AddScoped<PlaceOrderRequestValidator>();
@@ -166,11 +198,17 @@ public static class DependencyInjection
                 client => client.Timeout = HttpTelegramChatLookup.RequestTimeout)
             .RemoveAllLoggers();
 
+        // v0.4.0-contract §4.3 — channel media downloads. Production only; the test host swaps in a fake.
+        services.AddHttpClient<ITelegramMediaFetcher, HttpTelegramMediaFetcher>(
+                client => client.Timeout = HttpTelegramMediaFetcher.RequestTimeout)
+            .RemoveAllLoggers();
+
         // Process-local by design: the cooldown only bounds Bot API traffic from double taps and retry loops.
         services.AddSingleton<TelegramChatRefreshCooldown>();
 
         services.AddSingleton<OutboxProcessor>();
         services.AddHostedService<OutboxWorker>();
+        services.AddHostedService<ChannelDraftExpiryWorker>();
 
         services.AddSingleton<OrderExpiryProcessor>();
         services.AddHostedService<OrderExpiryWorker>();

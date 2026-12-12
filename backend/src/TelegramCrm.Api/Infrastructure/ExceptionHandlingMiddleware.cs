@@ -115,6 +115,8 @@ public sealed partial class ExceptionHandlingMiddleware
     {
         "idempotency_key_required" or "invalid_status_filter" or "invalid_status" or "invalid_payment_method"
             or "invalid_payment_status_filter"
+            or "idempotency_key_invalid" or "invalid_filter" or "feature_unknown" or "feature_dependency_unmet"
+            or "import_too_large" or "import_invalid_file" or "invalid_mode"
             or "currency_change_requires_conversion_endpoint" or "currency_unchanged" or "unsupported_currency"
             or "invalid_conversion_mode" or "mode_not_supported_for_currency_pair" or "exchange_rate_required"
             or "invalid_exchange_rate" or "exchange_rate_not_allowed" or "acknowledge_no_conversion_required"
@@ -122,6 +124,7 @@ public sealed partial class ExceptionHandlingMiddleware
             or "invalid_sort_by" or "invalid_shop_slug" or "delivery_address_required"
             or "invalid_compare_at_price" or "invalid_price_range" or "invalid_stock_filter"
             or "discount_target_required" or "discount_mode_invalid" or "discount_value_invalid"
+            or "channel_reference_required" or "merge_invalid"
             => StatusCodes.Status400BadRequest,
 
         "init_data_missing" or "init_data_malformed" or "init_data_hash_missing" or
@@ -130,7 +133,7 @@ public sealed partial class ExceptionHandlingMiddleware
         "init_data_user_missing" or "init_data_user_malformed" or "bot_token_not_configured"
             => StatusCodes.Status401Unauthorized,
 
-        "not_a_tenant_member" or "forbidden_role" => StatusCodes.Status403Forbidden,
+        "not_a_tenant_member" or "forbidden_role" or "feature_disabled" => StatusCodes.Status403Forbidden,
 
         "user_not_found" => StatusCodes.Status401Unauthorized,
 
@@ -139,6 +142,9 @@ public sealed partial class ExceptionHandlingMiddleware
             or "payment_not_reviewable" or "receipt_upload_not_allowed" or "shop_limit_reached"
             or "category_parent_invalid" or "category_cycle_detected" or "category_depth_exceeded"
             or "category_has_children" or "sku_taken" or "coupon_code_taken"
+            or "idempotency_key_reused" or "idempotency_conflict"
+            or "bulk_atomic_rejected" or "tracking_import_rejected"
+            or "channel_already_linked" or "draft_not_editable" or "session_not_open"
             => StatusCodes.Status409Conflict,
 
         // ADR-0011 §status mapping: coupon business validation failures are 422; only duplicate codes conflict.
@@ -160,6 +166,10 @@ public sealed partial class ExceptionHandlingMiddleware
         // cannot be built), and it is equally not the browser's fault.
         "channel_invalid" or "channel_not_configured" => StatusCodes.Status400BadRequest,
         "channel_permission_denied" => StatusCodes.Status403Forbidden,
+
+        // v0.4.0-contract §5.2: publishing needs an active channel link; without one the request conflicts with the
+        // shop's current state rather than being malformed.
+        "channel_not_connected" => StatusCodes.Status409Conflict,
         "channel_send_failed" or "channel_partial_send_failed" => StatusCodes.Status502BadGateway,
 
         "share_unavailable" or "qr_unavailable" => StatusCodes.Status503ServiceUnavailable,

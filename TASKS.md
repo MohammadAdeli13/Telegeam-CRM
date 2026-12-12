@@ -824,3 +824,24 @@ wave.
 | Wave | Owner | Gate result | total JS / entry / CSS gzip | Date (UTC) | Note |
 |---|---|---|---|---|---|
 | v0.3.5-a | `architect` (design) | plan + ADR-0015 written, no code | baseline 363,814 / 129,644 / 9,792 | 2026-12-11 | Capability-URL print downloads (client-rendered, CSP `sandbox`), opt-in public web catalog, 3,354 B lazy DST chunk; every cited path verified in-repo |
+
+## Wave v0.4.0 — orders ops completion + two-way channel sync
+
+- Contract: `docs/architecture/v0.4.0-contract.md`; decisions: `docs/decisions/ADR-0017-orders-ops-and-channel-sync.md`; intake: `docs/requests/v0.4.0-orders-channel-sync.md`
+- Branch: `feat/v0.4.0-orders-channel-sync` off `4a57c4d`. Single PR, no merge/tag/deploy. `AGENTS.md` untouched.
+- All six flags default **off**, tenant-scoped, backend-enforced; master kill switch `Features:Enabled`.
+
+| ID | Owner | Target files | Verifiable acceptance criterion |
+|---|---|---|---|
+| B1 | `backend` | `Domain/Entities/{Tenant,IdempotencyRecord}.cs`, `Application/Features/*` *(new)*, `Application/Idempotency/*` *(new)*, `Application/Orders/{OrderBulkStatusService,OrderService,OrderDtos,TrackingImport/*}`, `Api/Endpoints/MerchantOrderEndpoints.cs`, `Migration AddV040FeatureFlagsIdempotencyAndOrderFilterIndexes` | Flags default off + dependency matrix + kill switch; atomic bulk status rollback with pre/post counts; persistent idempotency replay (`Idempotent-Replay`) and 409 on hash mismatch; preview zero-write; CSV+XLSX import; two real tenants isolated; migration clean/upgrade/double-apply/Down |
+| B2 | `backend` | `Domain/Entities/{ChannelLink,IngestionSession,ProductDraft}.cs`, `Application/Channel/Ingestion/*` *(new)*, `Application/Telegram/{ITelegramMediaFetcher,ChannelCaptionParser}.cs` *(new)*, `Infrastructure/Telegram/HttpTelegramMediaFetcher.cs` *(new)*, `Api/Endpoints/MerchantChannelEndpoints.cs` *(new)*, webhook DTO/handler, `Migration AddV040ChannelIngestion` | Album → one ordered draft + one debounce row; webhook replay no-op; forward-to-bot path; duplicate detection; TTL sweep; merge/complete/discard; end-session → exactly one `bot.reply`; flag off → 403; two-tenant isolation |
+| B3 | `backend` | `Domain/Entities/ChannelPost.cs`, `Product.ChannelRevision`, `OutboxMessage.NextAttemptAt`, `Infrastructure/Telegram/OutboxProcessor.cs`, `Application/Channel/Publishing/*` *(new)*, `Migration AddV040ChannelPublishing` | One post per product/chat; stale revision skipped; price change → one update, never a duplicate post; album message-id order; backoff + give-up; admin check at link and publish |
+| V0 | `default` | `contracts/openapi.json`, `frontend/src/types/api.d.ts` | Two consecutive generations byte-identical (SHA-256 proof); `pnpm gen:api` + `typecheck` green |
+| F1 | `frontend` | `MerchantOrdersPage.tsx`, `OrderFilterSheet.tsx`, new `QuickOrderTable.tsx` + `TrackingImportDialog.tsx` + bulk-dialog upgrade, `shared/lib/i18n-v040.ts` + `locales/v040.{fa,en}.json` *(new)* | Filters (statuses/paymentMethods/hasTracking/carrier), quick-table inline edit with RowVersion, bulk mode+preview+idempotency key, import preview/apply; flags hide surfaces; FA/EN parity; bundle ceilings respected |
+| F2 | `frontend` | new `MerchantChannelDraftsPage.tsx` + `ChannelDraftSheet.tsx` + `ChannelMergeDialog.tsx` + route entry, `MerchantSettingsPage.tsx` connect block, `MerchantProductsPage.tsx` publish badge, shared `i18n-v040` | Draft inbox list/detail/edit/merge/complete/discard, end-session, connect/unlink, publish + sync status; every action's error code rendered safely in both languages |
+| V1 | `default` | run outputs | Backend gates in order, frontend chain in one run, full-stack E2E (new scenarios) on isolated stack, four-state visual audit |
+| Q1 | `qasec` | `/tmp/review.diff` vs `origin/main` | APPROVE with 0 Critical/High, verdict bound to the reviewed SHA; ≤5 official rounds |
+| D1 | `devops` | branch, PR body, CI | One PR to `main` (no merge/tag/deploy), 7/7 jobs green on the PR head SHA, wave-owned cleanup only |
+
+- **Ownership boundaries:** `architect` writes `docs/` only; `backend` never touches `frontend/`, `contracts/`, `.github/`; `frontend` never touches `backend/`, `contracts/`, `.github/`; `qasec` is read-only; only `devops` pushes and opens the PR.
+- **Append-only status ledger entry:** populated at D1 with the measured bundle numbers, migration list, qasec round and CI SHA.

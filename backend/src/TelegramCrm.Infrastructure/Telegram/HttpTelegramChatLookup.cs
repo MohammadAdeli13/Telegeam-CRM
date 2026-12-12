@@ -25,11 +25,10 @@ public sealed partial class HttpTelegramChatLookup : ITelegramChatLookup
     /// <summary>Upper bound for one Bot API call; the endpoint is user-facing and must not hang.</summary>
     public static readonly TimeSpan RequestTimeout = TimeSpan.FromSeconds(2.5);
 
-    private const string _apiBaseUrl = "https://api.telegram.org";
-
     private static readonly JsonSerializerOptions _json = new() { DefaultIgnoreCondition = JsonIgnoreCondition.Never };
 
     private readonly HttpClient _httpClient;
+    private readonly string _apiBaseUrl;
     private readonly string? _botToken;
     private readonly ILogger<HttpTelegramChatLookup> _logger;
 
@@ -40,6 +39,11 @@ public sealed partial class HttpTelegramChatLookup : ITelegramChatLookup
         ILogger<HttpTelegramChatLookup> logger)
     {
         _httpClient = httpClient;
+        _apiBaseUrl = (options.Value.ApiBaseUrl ?? string.Empty).TrimEnd('/');
+        if (_apiBaseUrl.Length == 0)
+        {
+            _apiBaseUrl = "https://api.telegram.org";
+        }
 
         var token = configuration["TELEGRAM_BOT_TOKEN"];
         if (string.IsNullOrWhiteSpace(token))
@@ -127,6 +131,159 @@ public sealed partial class HttpTelegramChatLookup : ITelegramChatLookup
             CultureInfo.InvariantCulture,
             $"{_apiBaseUrl}/bot{_botToken}/getChat?chat_id={telegramUserId}");
 
+    /// <summary>
+    /// Resolves a channel reference (<c>@handle</c> or numeric id) through <c>getChat</c>, then verifies with
+    /// <c>getChatMember</c> that the bot is a creator/administrator allowed to post (v0.4.0-contract §4.4).
+    /// </summary>
+    public async Task<TelegramChannelInfo?> GetChannelInfoAsync(
+        string chatReference,
+        CancellationToken cancellationToken = default)
+    {
+        if (_botToken is null)
+        {
+            LogTokenMissing();
+            return null;
+        }
+
+        if (string.IsNullOrWhiteSpace(chatReference))
+        {
+            return null;
+        }
+
+        // The Bot API identifies the bot by the numeric prefix of its token.
+        var botIdPart = _botToken.Split(':', 2)[0];
+        if (!long.TryParse(botIdPart, NumberStyles.None, CultureInfo.InvariantCulture, out var botUserId))
+        {
+            LogTransportFailure("InvalidTokenShape");
+            return null;
+        }
+
+        var chat = await GetJsonAsync<GetChatResponse>(
+            string.Create(CultureInfo.InvariantCulture, $"{_apiBaseUrl}/bot{_botToken}/getChat?chat_id={Uri.EscapeDataString(chatReference)}"),
+            cancellationToken).ConfigureAwait(false);
+
+        if (chat is not { Ok: true, Result: { } channel })
+        {
+            LogUsernameMissing(chat?.ErrorCode);
+            return null;
+        }
+
+        var member = await GetJsonAsync<GetChatMemberResponse>(
+            string.Create(CultureInfo.InvariantCulture, $"{_apiBaseUrl}/bot{_botToken}/getChatMember?chat_id={channel.Id}&user_id={botUserId}"),
+            cancellationToken).ConfigureAwait(false);
+
+        if (member is not { Ok: true, Result: { } membership })
+        {
+            LogUsernameMissing(member?.ErrorCode);
+            return null;
+        }
+
+        var status = membership.Status?.Trim().ToLowerInvariant();
+        var canPost = status == "creator" ||
+            (status == "administrator" && membership.CanPostMessages == true);
+        if (!canPost)
+        {
+            LogNotAdmin(status ?? "unknown");
+            return null;
+        }
+
+        var username = channel.Username?.Trim();
+        if (!string.IsNullOrEmpty(username) && username.StartsWith('@'))
+        {
+            username = username[1..];
+        }
+
+        var title = string.IsNullOrWhiteSpace(channel.Title)
+            ? string.IsNullOrWhiteSpace(username) ? chatReference : username!
+            : channel.Title!;
+
+        return new TelegramChannelInfo(channel.Id, string.IsNullOrEmpty(username) ? null : username, title, CanPostMessages: true);
+    }
+
+    /// <summary>
+    /// Re-verifies at publish time that the bot may still post in the channel (v0.4.0-contract §5.2). Rights can be
+    /// revoked after linking, so the answer is read fresh on every publish; any failure is <c>false</c>.
+    /// </summary>
+    public async Task<bool> GetChatMemberAsync(long chatId, CancellationToken cancellationToken = default)
+    {
+        if (_botToken is null)
+        {
+            LogTokenMissing();
+            return false;
+        }
+
+        var botIdPart = _botToken.Split(':', 2)[0];
+        if (!long.TryParse(botIdPart, NumberStyles.None, CultureInfo.InvariantCulture, out var botUserId))
+        {
+            LogTransportFailure("InvalidTokenShape");
+            return false;
+        }
+
+        var member = await GetJsonAsync<GetChatMemberResponse>(
+            string.Create(CultureInfo.InvariantCulture, $"{_apiBaseUrl}/bot{_botToken}/getChatMember?chat_id={chatId}&user_id={botUserId}"),
+            cancellationToken).ConfigureAwait(false);
+
+        if (member is not { Ok: true, Result: { } membership })
+        {
+            LogUsernameMissing(member?.ErrorCode);
+            return false;
+        }
+
+        var status = membership.Status?.Trim().ToLowerInvariant();
+        var canPost = status == "creator" ||
+            (status == "administrator" && membership.CanPostMessages == true);
+        if (!canPost)
+        {
+            LogNotAdmin(status ?? "unknown");
+        }
+
+        return canPost;
+    }
+
+    private async Task<T?> GetJsonAsync<T>(string url, CancellationToken cancellationToken)
+        where T : class
+    {
+        try
+        {
+            using var response = await _httpClient.GetAsync(url, cancellationToken).ConfigureAwait(false);
+            if (!response.IsSuccessStatusCode)
+            {
+                LogApiRejected((int)response.StatusCode);
+                return null;
+            }
+
+            return await response.Content
+                .ReadFromJsonAsync<T>(_json, cancellationToken)
+                .ConfigureAwait(false);
+        }
+        catch (OperationCanceledException ex)
+        {
+            LogTransportFailure(ex.GetType().Name);
+            return null;
+        }
+        catch (HttpRequestException ex)
+        {
+            LogTransportFailure(ex.GetType().Name);
+            return null;
+        }
+        catch (JsonException ex)
+        {
+            LogTransportFailure(ex.GetType().Name);
+            return null;
+        }
+        catch (NotSupportedException ex)
+        {
+            LogTransportFailure(ex.GetType().Name);
+            return null;
+        }
+    }
+
+    [LoggerMessage(
+        EventId = 2204,
+        Level = LogLevel.Information,
+        Message = "Bot is not a channel administrator with posting rights (status '{Status}').")]
+    private partial void LogNotAdmin(string status);
+
     [LoggerMessage(
         EventId = 2200,
         Level = LogLevel.Warning,
@@ -160,5 +317,16 @@ public sealed partial class HttpTelegramChatLookup : ITelegramChatLookup
     internal sealed record GetChatResult(
         [property: JsonPropertyName("id")] long Id,
         [property: JsonPropertyName("type")] string? Type,
-        [property: JsonPropertyName("username")] string? Username);
+        [property: JsonPropertyName("username")] string? Username,
+        [property: JsonPropertyName("title")] string? Title);
+
+    internal sealed record GetChatMemberResponse(
+        [property: JsonPropertyName("ok")] bool Ok,
+        [property: JsonPropertyName("result")] GetChatMemberResult? Result,
+        [property: JsonPropertyName("error_code")] int? ErrorCode,
+        [property: JsonPropertyName("description")] string? Description);
+
+    internal sealed record GetChatMemberResult(
+        [property: JsonPropertyName("status")] string? Status,
+        [property: JsonPropertyName("can_post_messages")] bool? CanPostMessages);
 }

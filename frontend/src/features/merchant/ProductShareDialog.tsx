@@ -6,6 +6,7 @@ import { openTelegramLink, copyTextToClipboard, triggerHaptic } from '@/shared/l
 import { Button } from '@/shared/ui/button';
 import { ModalDialog } from '@/shared/ui/dialog';
 import type { components } from '@/types/api';
+import { ChannelPublishPanel } from './ChannelPublishPanel';
 import { refinementMessage } from './refinement-messages';
 
 type ChannelPost = components['schemas']['ChannelPostDto'];
@@ -80,6 +81,7 @@ export function ProductShareDialog({ product, onClose }: { product: ProductDto |
         {post.images.length ? <div className="flex gap-2 overflow-x-auto" aria-label={refinementMessage('shareImagesLabel', language)}>{post.images.map((image, index) => <img key={`${image}-${index}`} src={image} alt={`${post.title} ${index + 1}`} className="size-24 shrink-0 rounded-control object-cover" />)}</div> : null}
         <p data-testid="channel-caption" className="whitespace-pre-wrap break-words text-body text-foreground">{post.captionText}</p>
       </article> : null}
+      {post && productId ? <ChannelPublishPanel productId={productId} /> : null}
       {feedback ? <p role="status" className="rounded-control border border-border bg-muted px-3 py-2 text-caption text-foreground">{feedback}</p> : null}
       {post ? <div className="grid gap-2 sm:grid-cols-3">
         <Button type="button" className="w-full" onClick={sendToTelegram}><Share2 className="size-4" aria-hidden="true"/><span>{t('merchant.share.sendToTelegram')}</span></Button>

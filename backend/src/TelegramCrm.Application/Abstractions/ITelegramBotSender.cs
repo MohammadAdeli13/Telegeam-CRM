@@ -22,4 +22,33 @@ public interface ITelegramBotSender
         string buttonText,
         string webAppUrl,
         CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Publishes one product post to a channel and returns every message id in send order
+    /// (v0.4.0-contract §5.2): <c>sendPhoto</c> for one photo, <c>sendMediaGroup</c> in chunks of ten for an
+    /// album — caption on the first item of each chunk — and a plain text message when there is no usable media.
+    /// </summary>
+    /// <exception cref="Domain.Exceptions.DomainException">
+    /// <c>channel_permission_denied</c>, <c>channel_invalid</c> or <c>channel_send_failed</c>.
+    /// </exception>
+    Task<ChannelPostSendResult> SendChannelPostMediaAsync(
+        long chatId,
+        string captionHtml,
+        IReadOnlyList<ChannelPhoto> photos,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Rewrites the caption of an already published post in place: <c>editMessageCaption</c> for a media post,
+    /// <c>editMessageText</c> for a text post (the Bot API's own "not a media message" rejection selects the
+    /// fallback, so the caller never has to remember which shape the post was published with). Only the first
+    /// message of a post carries the caption, so that is the only id this touches.
+    /// </summary>
+    /// <exception cref="Domain.Exceptions.DomainException">
+    /// <c>channel_permission_denied</c>, <c>channel_invalid</c> or <c>channel_send_failed</c>.
+    /// </exception>
+    Task EditChannelPostAsync(
+        long chatId,
+        int messageId,
+        string captionHtml,
+        CancellationToken cancellationToken = default);
 }

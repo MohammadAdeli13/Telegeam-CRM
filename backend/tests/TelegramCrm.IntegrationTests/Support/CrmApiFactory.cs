@@ -51,6 +51,8 @@ public class CrmApiFactory : WebApplicationFactory<Program>
 
     public FakeTelegramChatLookup ChatLookup { get; } = new();
 
+    public FakeTelegramMediaFetcher MediaFetcher { get; } = new();
+
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
         builder.UseEnvironment("Development");
@@ -69,6 +71,7 @@ public class CrmApiFactory : WebApplicationFactory<Program>
                 ["TELEGRAM_WEBHOOK_SECRET"] = WebhookSecret,
                 ["Telegram:MiniAppBaseUrl"] = "https://miniapp.test.local",
                 ["Telegram:EnableOutboxWorker"] = "false",
+                ["ChannelIngestion:EnableSweeperWorker"] = "false",
                 ["Orders:EnableExpiryWorker"] = "false",
                 ["FileStorage:RootPath"] = Path.Combine(Path.GetTempPath(), "crm-test-storage"),
                 ["FileStorage:PublicBaseUrl"] = "/files",
@@ -94,7 +97,8 @@ public class CrmApiFactory : WebApplicationFactory<Program>
                     d.ServiceType == typeof(DbContextOptions<CrmDbContext>) ||
                     d.ServiceType == typeof(ITelegramBotSender) ||
                     d.ServiceType == typeof(ITelegramPreparedMessageSender) ||
-                    d.ServiceType == typeof(ITelegramChatLookup))
+                    d.ServiceType == typeof(ITelegramChatLookup) ||
+                    d.ServiceType == typeof(ITelegramMediaFetcher))
                 .ToList();
 
             foreach (var descriptor in descriptorsToRemove)
@@ -105,6 +109,7 @@ public class CrmApiFactory : WebApplicationFactory<Program>
             services.AddSingleton<ITelegramBotSender>(TelegramSender);
             services.AddSingleton<ITelegramPreparedMessageSender>(PreparedMessageSender);
             services.AddSingleton<ITelegramChatLookup>(ChatLookup);
+            services.AddSingleton<ITelegramMediaFetcher>(MediaFetcher);
 
             services.AddScoped(sp =>
             {

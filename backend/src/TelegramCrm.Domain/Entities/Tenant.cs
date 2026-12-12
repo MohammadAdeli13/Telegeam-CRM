@@ -60,6 +60,13 @@ public class Tenant : Entity
     public string? TelegramChannel { get; set; }
 
     /// <summary>
+    /// Tenant-level feature flags as a JSON object of flag key to boolean (v0.4.0 §2.1). Missing or malformed
+    /// content is read as «everything off»; the column is never the client's to write except through the
+    /// owner-only features endpoint.
+    /// </summary>
+    public string FeatureFlags { get; set; } = "{}";
+
+    /// <summary>
     /// Opt-in public web catalog (ADR-0015 §3.1). When <c>false</c> (the default) the four public
     /// storefront GETs stay behind the Mini App gate, i.e. today's behaviour.
     /// </summary>

@@ -62,6 +62,63 @@ public sealed class BulkOrderStatusRequestValidator : AbstractValidator<BulkOrde
             .WithMessage("A target status is required.");
 
         RuleFor(x => x.Note).MaximumLength(500);
+
+        RuleFor(x => x.Mode)
+            .Must(m => m is null || string.Equals(m.Trim(), BulkStatusModes.Atomic, StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(m.Trim(), BulkStatusModes.Partial, StringComparison.OrdinalIgnoreCase))
+            .WithMessage("Mode must be 'atomic', 'partial' or omitted.");
+    }
+}
+
+/// <summary>Validates <c>POST /merchant/orders/bulk-status/preview</c> (v0.4.0 §2.4).</summary>
+public sealed class BulkOrderStatusPreviewRequestValidator : AbstractValidator<BulkOrderStatusPreviewRequest>
+{
+    public BulkOrderStatusPreviewRequestValidator()
+    {
+        RuleFor(x => x.OrderIds)
+            .NotEmpty()
+            .WithMessage("At least one order id is required.");
+
+        RuleFor(x => x)
+            .Must(r => r.OrderIds.Distinct().Count() <= OrderBulkStatusService.MaxOrderIds)
+            .WithName(nameof(BulkOrderStatusPreviewRequest.OrderIds))
+            .WithMessage($"At most {OrderBulkStatusService.MaxOrderIds} order ids are allowed per request.")
+            .When(r => r.OrderIds is not null);
+
+        RuleFor(x => x.TargetStatus)
+            .NotEmpty()
+            .WithMessage("A target status is required.");
+    }
+}
+
+/// <summary>Validates <c>PATCH /merchant/orders/{id}/tracking</c> (v0.4.0 §2.6).</summary>
+/// <remarks>
+/// <c>rowVersion</c> is required: a tracking edit without a concurrency token would silently overwrite a
+/// colleague's change. At least one editable field must be present, otherwise the request is a no-op that
+/// looks like a success.
+/// </remarks>
+public sealed class UpdateOrderTrackingRequestValidator : AbstractValidator<UpdateOrderTrackingRequest>
+{
+    public UpdateOrderTrackingRequestValidator()
+    {
+        RuleFor(x => x.RowVersion)
+            .NotNull()
+            .WithMessage("RowVersion is required.");
+
+        RuleFor(x => x)
+            .Must(r => !string.IsNullOrWhiteSpace(r.CarrierName) || !string.IsNullOrWhiteSpace(r.TrackingCode))
+            .WithMessage("At least one of carrierName or trackingCode is required.")
+            .WithName(nameof(UpdateOrderTrackingRequest.TrackingCode));
+
+        RuleFor(x => x.CarrierName)
+            .MaximumLength(OrderTrackingRules.MaxCarrierLength)
+            .When(x => !string.IsNullOrWhiteSpace(x.CarrierName));
+
+        RuleFor(x => x.TrackingCode)
+            .Must(c => OrderTrackingRules.TryNormalizeTrackingCode(c, out _))
+            .WithMessage(
+                $"A tracking code must be {OrderTrackingRules.MinTrackingCodeLength}..{OrderTrackingRules.MaxTrackingCodeLength} characters of [A-Za-z0-9._-].")
+            .When(x => !string.IsNullOrWhiteSpace(x.TrackingCode));
     }
 }
 

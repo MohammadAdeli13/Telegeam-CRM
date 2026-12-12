@@ -3146,6 +3146,34 @@
               "type": "string",
               "format": "date-time"
             }
+          },
+          {
+            "name": "statuses",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "paymentMethods",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "hasTracking",
+            "in": "query",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "carrier",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -3233,6 +3261,232 @@
           },
           "400": {
             "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "Bearer": [ ]
+          }
+        ]
+      }
+    },
+    "/api/v1/merchant/orders/bulk-status/preview": {
+      "post": {
+        "tags": [
+          "Merchant.Orders"
+        ],
+        "summary": "Report the per-order outcome a bulk status change would produce, without writing.",
+        "operationId": "Merchant_Orders_BulkUpdateStatusPreview",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BulkOrderStatusPreviewRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BulkOrderStatusPreviewDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "Bearer": [ ]
+          }
+        ]
+      }
+    },
+    "/api/v1/merchant/orders/tracking-import/preview": {
+      "post": {
+        "tags": [
+          "Merchant.Orders"
+        ],
+        "summary": "Parse a CSV/XLSX tracking file and report every row's outcome, without writing.",
+        "operationId": "Merchant_Orders_TrackingImportPreview",
+        "parameters": [
+          {
+            "name": "mode",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "file": {
+                    "$ref": "#/components/schemas/IFormFile"
+                  }
+                }
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TrackingImportPreviewDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "Bearer": [ ]
+          }
+        ]
+      }
+    },
+    "/api/v1/merchant/orders/tracking-import": {
+      "post": {
+        "tags": [
+          "Merchant.Orders"
+        ],
+        "summary": "Apply a CSV/XLSX tracking file, per row or all-or-nothing. Requires Idempotency-Key.",
+        "operationId": "Merchant_Orders_TrackingImport",
+        "parameters": [
+          {
+            "name": "mode",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "file": {
+                    "$ref": "#/components/schemas/IFormFile"
+                  }
+                }
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TrackingImportResultDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -3485,6 +3739,103 @@
         ]
       }
     },
+    "/api/v1/merchant/orders/{id}/tracking": {
+      "patch": {
+        "tags": [
+          "Merchant.Orders"
+        ],
+        "summary": "Set an order's carrier and/or tracking code without changing its status.",
+        "operationId": "Merchant_Orders_UpdateTracking",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateOrderTrackingRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrderDetailDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HttpValidationProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Entity",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "Bearer": [ ]
+          }
+        ]
+      }
+    },
     "/api/v1/merchant/orders/{id}/payment-decision": {
       "post": {
         "tags": [
@@ -3590,6 +3941,672 @@
                   "items": {
                     "$ref": "#/components/schemas/OrderStatusHistoryDto"
                   }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "Bearer": [ ]
+          }
+        ]
+      }
+    },
+    "/api/v1/merchant/features": {
+      "get": {
+        "tags": [
+          "Merchant.Features"
+        ],
+        "summary": "The shop's effective feature flags (every known key present).",
+        "operationId": "Merchant_Features_Get",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FeatureFlagsDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "Bearer": [ ]
+          }
+        ]
+      },
+      "put": {
+        "tags": [
+          "Merchant.Features"
+        ],
+        "summary": "Partially update the shop's feature flags; owner only.",
+        "operationId": "Merchant_Features_Update",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateFeatureFlagsRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FeatureFlagsDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "Bearer": [ ]
+          }
+        ]
+      }
+    },
+    "/api/v1/merchant/channel/connect": {
+      "post": {
+        "tags": [
+          "Merchant Channel"
+        ],
+        "operationId": "ConnectChannel",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConnectChannelRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChannelLinkDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "Bearer": [ ]
+          }
+        ]
+      }
+    },
+    "/api/v1/merchant/channel": {
+      "get": {
+        "tags": [
+          "Merchant Channel"
+        ],
+        "operationId": "GetChannelStatus",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChannelStatusDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "Bearer": [ ]
+          }
+        ]
+      }
+    },
+    "/api/v1/merchant/channel/link": {
+      "delete": {
+        "tags": [
+          "Merchant Channel"
+        ],
+        "operationId": "UnlinkChannel",
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "Bearer": [ ]
+          }
+        ]
+      }
+    },
+    "/api/v1/merchant/channel/drafts": {
+      "get": {
+        "tags": [
+          "Merchant Channel"
+        ],
+        "operationId": "ListChannelDrafts",
+        "parameters": [
+          {
+            "name": "status",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "schema": {
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": [
+                "integer",
+                "string"
+              ],
+              "format": "int32"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChannelDraftListDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "Bearer": [ ]
+          }
+        ]
+      }
+    },
+    "/api/v1/merchant/channel/drafts/{id}": {
+      "get": {
+        "tags": [
+          "Merchant Channel"
+        ],
+        "operationId": "GetChannelDraft",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChannelDraftDto"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "Bearer": [ ]
+          }
+        ]
+      },
+      "patch": {
+        "tags": [
+          "Merchant Channel"
+        ],
+        "operationId": "PatchChannelDraft",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PatchChannelDraftRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChannelDraftDto"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "Bearer": [ ]
+          }
+        ]
+      }
+    },
+    "/api/v1/merchant/channel/drafts/merge": {
+      "post": {
+        "tags": [
+          "Merchant Channel"
+        ],
+        "operationId": "MergeChannelDrafts",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MergeDraftsRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChannelDraftDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "Bearer": [ ]
+          }
+        ]
+      }
+    },
+    "/api/v1/merchant/channel/drafts/complete": {
+      "post": {
+        "tags": [
+          "Merchant Channel"
+        ],
+        "operationId": "CompleteChannelDrafts",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CompleteDraftsRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CompleteDraftsResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "Bearer": [ ]
+          }
+        ]
+      }
+    },
+    "/api/v1/merchant/channel/drafts/{id}/discard": {
+      "post": {
+        "tags": [
+          "Merchant Channel"
+        ],
+        "operationId": "DiscardChannelDraft",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "Bearer": [ ]
+          }
+        ]
+      }
+    },
+    "/api/v1/merchant/channel/session/end": {
+      "post": {
+        "tags": [
+          "Merchant Channel"
+        ],
+        "operationId": "EndChannelSession",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EndSessionResult"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "Bearer": [ ]
+          }
+        ]
+      }
+    },
+    "/api/v1/merchant/channel/posts/publish": {
+      "post": {
+        "tags": [
+          "Merchant Channel"
+        ],
+        "operationId": "PublishChannelPost",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChannelPublishRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "description": "Accepted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChannelPublishQueuedDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "Bearer": [ ]
+          }
+        ]
+      }
+    },
+    "/api/v1/merchant/channel/posts": {
+      "get": {
+        "tags": [
+          "Merchant Channel"
+        ],
+        "operationId": "GetChannelPost",
+        "parameters": [
+          {
+            "name": "productId",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChannelPostStateDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
                 }
               }
             }
@@ -5684,6 +6701,69 @@
         },
         "description": "One per-order report row of `POST /merchant/orders/bulk-status`."
       },
+      "BulkOrderStatusPreviewDto": {
+        "required": [
+          "mode",
+          "items",
+          "invalidCount",
+          "totalCount"
+        ],
+        "type": "object",
+        "properties": {
+          "mode": {
+            "type": "string"
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/BulkStatusPreviewItemDto"
+            }
+          },
+          "invalidCount": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "totalCount": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          }
+        },
+        "description": "Response of `POST /merchant/orders/bulk-status/preview` (v0.4.0 §2.4)."
+      },
+      "BulkOrderStatusPreviewRequest": {
+        "required": [
+          "orderIds",
+          "targetStatus"
+        ],
+        "type": "object",
+        "properties": {
+          "orderIds": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          "targetStatus": {
+            "type": "string"
+          },
+          "mode": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "description": "Request body of `POST /merchant/orders/bulk-status/preview` (v0.4.0 §2.4)."
+      },
       "BulkOrderStatusRequest": {
         "required": [
           "orderIds",
@@ -5709,9 +6789,31 @@
               "string"
             ],
             "description": "Optional reason recorded on every applied transition."
+          },
+          "mode": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "`atomic` or `partial`. Omitted means the historical behaviour: `partial` unless the\n        `orders.bulkAtomic` flag is on, in which case `atomic` is the default."
+          },
+          "expectedRowVersions": {
+            "type": [
+              "null",
+              "object"
+            ],
+            "additionalProperties": {
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": [
+                "integer",
+                "string"
+              ],
+              "format": "uint32"
+            },
+            "description": "Optional per-order concurrency tokens; a mismatch rejects that item."
           }
         },
-        "description": "Request body of `POST /merchant/orders/bulk-status` (v0.3.0-c §2.3)."
+        "description": "Request body of `POST /merchant/orders/bulk-status` (v0.3.0-c §2.3, v0.4.0 §2.4)."
       },
       "BulkOrderStatusResultDto": {
         "required": [
@@ -5751,9 +6853,112 @@
             "items": {
               "$ref": "#/components/schemas/BulkOrderStatusItemResultDto"
             }
+          },
+          "mode": {
+            "type": "string",
+            "default": "partial"
+          },
+          "applied": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32",
+            "default": 0
+          },
+          "rejected": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32",
+            "default": 0
           }
         },
-        "description": "Response of `POST /merchant/orders/bulk-status` (v0.3.0-c §2.3)."
+        "description": "Response of `POST /merchant/orders/bulk-status` (v0.3.0-c §2.3, v0.4.0 §2.4)."
+      },
+      "BulkStatusPreviewItemDto": {
+        "required": [
+          "orderId",
+          "orderNumber",
+          "currentStatus",
+          "targetStatus",
+          "valid",
+          "errorCode",
+          "stockEffect"
+        ],
+        "type": "object",
+        "properties": {
+          "orderId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "orderNumber": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "currentStatus": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "targetStatus": {
+            "type": "string"
+          },
+          "valid": {
+            "type": "boolean"
+          },
+          "errorCode": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "stockEffect": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/BulkStatusStockEffectDto"
+            }
+          }
+        },
+        "description": "One per-order row of the bulk-status preview: what would happen, without writing anything."
+      },
+      "BulkStatusStockEffectDto": {
+        "required": [
+          "productId",
+          "productName",
+          "delta"
+        ],
+        "type": "object",
+        "properties": {
+          "productId": {
+            "type": "string",
+            "description": "Product id.",
+            "format": "uuid"
+          },
+          "productName": {
+            "type": "string",
+            "description": "Snapshotted product title, for the confirmation sheet."
+          },
+          "delta": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "description": "Signed quantity change applied to `Product.Stock` when the transition runs.",
+            "format": "int32"
+          }
+        },
+        "description": "Stock that a previewed transition would move, per product."
       },
       "CancelOrderRequest": {
         "required": [
@@ -5941,6 +7146,313 @@
           }
         }
       },
+      "ChannelDraftDto": {
+        "required": [
+          "id",
+          "sessionId",
+          "status",
+          "mediaGroupId",
+          "sourceChatId",
+          "sourceMessageIds",
+          "caption",
+          "title",
+          "price",
+          "description",
+          "categoryId",
+          "media",
+          "duplicateOfProductId",
+          "duplicateOfDraftId",
+          "productId",
+          "createdAt",
+          "expiresAt"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "sessionId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "status": {
+            "type": "string"
+          },
+          "mediaGroupId": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "sourceChatId": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          },
+          "sourceMessageIds": {
+            "type": "array",
+            "items": {
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": [
+                "integer",
+                "string"
+              ],
+              "format": "int32"
+            }
+          },
+          "caption": {
+            "type": "string"
+          },
+          "title": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "price": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "null",
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "description": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "categoryId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "media": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ChannelDraftMediaDto"
+            }
+          },
+          "duplicateOfProductId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "duplicateOfDraftId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "productId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "expiresAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "description": "Full draft returned by `GET /api/v1/merchant/channel/drafts/{id}`."
+      },
+      "ChannelDraftListDto": {
+        "required": [
+          "items",
+          "nextCursor"
+        ],
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ChannelDraftListItemDto"
+            }
+          },
+          "nextCursor": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "description": "Cursor-paged draft list; string? ChannelDraftListDto.NextCursor is null on the last page."
+      },
+      "ChannelDraftListItemDto": {
+        "required": [
+          "id",
+          "status",
+          "title",
+          "price",
+          "captionPreview",
+          "mediaCount",
+          "duplicateOfProductId",
+          "firstMessageId",
+          "createdAt",
+          "expiresAt"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "status": {
+            "type": "string"
+          },
+          "title": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "price": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "null",
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "captionPreview": {
+            "type": "string"
+          },
+          "mediaCount": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "duplicateOfProductId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "firstMessageId": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "expiresAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "description": "One row of the channel draft inbox."
+      },
+      "ChannelDraftMediaDto": {
+        "required": [
+          "kind",
+          "position",
+          "stored",
+          "error"
+        ],
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string"
+          },
+          "position": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "stored": {
+            "type": "boolean"
+          },
+          "error": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "description": "Media descriptor exposed to the review UI (never a bot file path)."
+      },
+      "ChannelFlagsDto": {
+        "required": [
+          "ingestion",
+          "publishing",
+          "captionSync"
+        ],
+        "type": "object",
+        "properties": {
+          "ingestion": {
+            "type": "boolean"
+          },
+          "publishing": {
+            "type": "boolean"
+          },
+          "captionSync": {
+            "type": "boolean"
+          }
+        },
+        "description": "Tri-state flag view shown by the channel settings surface."
+      },
+      "ChannelLinkDto": {
+        "required": [
+          "chatId",
+          "username",
+          "title",
+          "isActive"
+        ],
+        "type": "object",
+        "properties": {
+          "chatId": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          },
+          "username": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "title": {
+            "type": "string"
+          },
+          "isActive": {
+            "type": "boolean"
+          }
+        },
+        "description": "The merchant's linked channel."
+      },
       "ChannelPostDto": {
         "required": [
           "title",
@@ -6052,6 +7564,107 @@
         },
         "description": "Response body of `POST /merchant/products/{id}/channel-post`."
       },
+      "ChannelPostStateDto": {
+        "required": [
+          "productId",
+          "chatId",
+          "messageIds",
+          "status",
+          "publishedRevision",
+          "captionHash",
+          "lastError",
+          "updatedAt"
+        ],
+        "type": "object",
+        "properties": {
+          "productId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "chatId": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          },
+          "messageIds": {
+            "type": "array",
+            "items": {
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": [
+                "integer",
+                "string"
+              ],
+              "format": "int32"
+            }
+          },
+          "status": {
+            "type": "string"
+          },
+          "publishedRevision": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          },
+          "captionHash": {
+            "type": "string"
+          },
+          "lastError": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "description": "The published state of one product's channel post (v0.4.0-contract §5.3)."
+      },
+      "ChannelPublishQueuedDto": {
+        "required": [
+          "queued",
+          "revision",
+          "idempotencyKey"
+        ],
+        "type": "object",
+        "properties": {
+          "queued": {
+            "type": "boolean"
+          },
+          "revision": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          },
+          "idempotencyKey": {
+            "type": "string"
+          }
+        },
+        "description": "Answer of an accepted publish. `queued` is always `true` on 202 — the post is delivered by the outbox\nworker, never by the request (v0.4.0-contract §5.2)."
+      },
+      "ChannelPublishRequest": {
+        "required": [
+          "productId"
+        ],
+        "type": "object",
+        "properties": {
+          "productId": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        "description": "Body of `POST /api/v1/merchant/channel/posts/publish`."
+      },
       "ChannelSendResultDto": {
         "required": [
           "messageId",
@@ -6083,6 +7696,142 @@
             "format": "int32"
           }
         }
+      },
+      "ChannelSessionDto": {
+        "required": [
+          "status",
+          "draftCount"
+        ],
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string"
+          },
+          "draftCount": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          }
+        },
+        "description": "Open ingestion session summary."
+      },
+      "ChannelStatusDto": {
+        "required": [
+          "link",
+          "session",
+          "flags"
+        ],
+        "type": "object",
+        "properties": {
+          "link": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ChannelLinkDto"
+              }
+            ]
+          },
+          "session": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ChannelSessionDto"
+              }
+            ]
+          },
+          "flags": {
+            "$ref": "#/components/schemas/ChannelFlagsDto"
+          }
+        },
+        "description": "Response of `GET /api/v1/merchant/channel`."
+      },
+      "CompletedDraftDto": {
+        "required": [
+          "draftId",
+          "productId"
+        ],
+        "type": "object",
+        "properties": {
+          "draftId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "productId": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        "description": "One successful completion."
+      },
+      "CompleteDraftsRequest": {
+        "required": [
+          "ids"
+        ],
+        "type": "object",
+        "properties": {
+          "ids": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        },
+        "description": "Request body of `POST /api/v1/merchant/channel/drafts/complete`."
+      },
+      "CompleteDraftsResult": {
+        "required": [
+          "completed",
+          "failed"
+        ],
+        "type": "object",
+        "properties": {
+          "completed": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CompletedDraftDto"
+            }
+          },
+          "failed": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FailedDraftDto"
+            }
+          }
+        },
+        "description": "Response of `POST /api/v1/merchant/channel/drafts/complete` (partial by design)."
+      },
+      "ConnectChannelRequest": {
+        "required": [
+          "chatId",
+          "handle"
+        ],
+        "type": "object",
+        "properties": {
+          "chatId": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          },
+          "handle": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "description": "Request body of `POST /api/v1/merchant/channel/connect`."
       },
       "CouponDto": {
         "required": [
@@ -7342,6 +9091,55 @@
         },
         "description": "Response body of `POST /merchant/customers/{id}/refresh-telegram` (W6-3): the handle the shop holds now,\nplus whether a live Bot API `getChat` read succeeded during this call. `telegramUsername` is always\nthe database value; `synced` is false on cooldown, timeout, chat-not-found and an unconfigured token."
       },
+      "EndSessionResult": {
+        "required": [
+          "session",
+          "queued"
+        ],
+        "type": "object",
+        "properties": {
+          "session": {
+            "$ref": "#/components/schemas/ChannelSessionDto"
+          },
+          "queued": {
+            "type": "boolean"
+          }
+        },
+        "description": "Response of `POST /api/v1/merchant/channel/session/end`."
+      },
+      "FailedDraftDto": {
+        "required": [
+          "draftId",
+          "errorCode"
+        ],
+        "type": "object",
+        "properties": {
+          "draftId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "errorCode": {
+            "type": "string"
+          }
+        },
+        "description": "One draft that could not become a product."
+      },
+      "FeatureFlagsDto": {
+        "required": [
+          "flags"
+        ],
+        "type": "object",
+        "properties": {
+          "flags": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "boolean"
+            },
+            "description": "Every known flag key with its effective value for the current shop."
+          }
+        },
+        "description": "Response of `GET /api/v1/merchant/features` (v0.4.0-contract §2.1)."
+      },
       "HealthResponse": {
         "required": [
           "status",
@@ -7600,6 +9398,24 @@
           }
         },
         "description": "Active shop profile, branding, and checkout settings returned by `/merchant/shop`."
+      },
+      "MergeDraftsRequest": {
+        "required": [
+          "sourceId",
+          "targetId"
+        ],
+        "type": "object",
+        "properties": {
+          "sourceId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "targetId": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        "description": "Request body of `POST /api/v1/merchant/channel/drafts/merge`."
       },
       "OrderDetailDto": {
         "required": [
@@ -8427,6 +10243,46 @@
           }
         },
         "description": "One page of a collection, as returned by every list endpoint\n(`?page=&amp;pageSize=` per contract v1.2 §4)."
+      },
+      "PatchChannelDraftRequest": {
+        "required": [
+          "title",
+          "price",
+          "description",
+          "categoryId"
+        ],
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "price": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "null",
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "description": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "categoryId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          }
+        },
+        "description": "Request body of `PATCH /api/v1/merchant/channel/drafts/{id}`; omitted fields are unchanged."
       },
       "PaymentDecisionRequest": {
         "required": [
@@ -10083,9 +11939,100 @@
               "null",
               "string"
             ]
+          },
+          "username": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "title": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         },
         "description": "Telegram chat descriptor."
+      },
+      "TelegramWebhookDocument": {
+        "required": [
+          "file_id",
+          "file_unique_id",
+          "file_name",
+          "mime_type"
+        ],
+        "type": "object",
+        "properties": {
+          "file_id": {
+            "type": "string"
+          },
+          "file_unique_id": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "file_name": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "mime_type": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "description": "Telegram document attachment."
+      },
+      "TelegramWebhookForwardOrigin": {
+        "required": [
+          "type",
+          "chat",
+          "message_id",
+          "date"
+        ],
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "chat": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/TelegramWebhookChat"
+              }
+            ]
+          },
+          "message_id": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          },
+          "date": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          }
+        },
+        "description": "Bot API v2 forward origin. Only TelegramWebhookChat? TelegramWebhookForwardOrigin.Chat is used — and only to look up an active\n`ChannelLink`; it is never trusted as proof of anything else."
       },
       "TelegramWebhookMessage": {
         "required": [
@@ -10129,9 +12076,109 @@
               "null",
               "string"
             ]
+          },
+          "caption": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "media_group_id": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "photo": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/TelegramWebhookPhoto"
+            }
+          },
+          "video": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/TelegramWebhookVideo"
+              }
+            ]
+          },
+          "document": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/TelegramWebhookDocument"
+              }
+            ]
+          },
+          "forward_origin": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/TelegramWebhookForwardOrigin"
+              }
+            ]
+          },
+          "forward_from_chat": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/TelegramWebhookChat"
+              }
+            ]
           }
         },
-        "description": "Incoming Telegram message subset needed for `/start` deep links."
+        "description": "Incoming Telegram message subset needed for `/start` deep links and channel ingestion."
+      },
+      "TelegramWebhookPhoto": {
+        "required": [
+          "file_id",
+          "file_unique_id",
+          "width",
+          "height"
+        ],
+        "type": "object",
+        "properties": {
+          "file_id": {
+            "type": "string"
+          },
+          "file_unique_id": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "width": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "height": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          }
+        },
+        "description": "One size of a Telegram photo (the largest entry is used)."
       },
       "TelegramWebhookUpdate": {
         "required": [
@@ -10149,6 +12196,16 @@
             "format": "int64"
           },
           "message": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/TelegramWebhookMessage"
+              }
+            ]
+          },
+          "channel_post": {
             "oneOf": [
               {
                 "type": "null"
@@ -10191,6 +12248,39 @@
           }
         },
         "description": "Telegram sender descriptor."
+      },
+      "TelegramWebhookVideo": {
+        "required": [
+          "file_id",
+          "file_unique_id",
+          "file_name",
+          "mime_type"
+        ],
+        "type": "object",
+        "properties": {
+          "file_id": {
+            "type": "string"
+          },
+          "file_unique_id": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "file_name": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "mime_type": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "description": "Telegram video attachment."
       },
       "TenantSummary": {
         "required": [
@@ -10275,6 +12365,202 @@
           }
         },
         "description": "Answer of `GET /api/v1/public/tma-redirect?shopSlug=` (ADR-0003 §3.4). Deliberately tiny:\na slug, a display name, the Mini App link, and a boolean. Never any catalogue, price, order, or\ncount data."
+      },
+      "TrackingImportCountsDto": {
+        "required": [
+          "total",
+          "matched",
+          "notFound",
+          "invalid",
+          "duplicate"
+        ],
+        "type": "object",
+        "properties": {
+          "total": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "description": "Data rows in the file.",
+            "format": "int32"
+          },
+          "matched": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "description": "Rows that resolved to one of the caller's orders, whatever their validity.",
+            "format": "int32"
+          },
+          "notFound": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "description": "Rows whose order number does not exist for this tenant.",
+            "format": "int32"
+          },
+          "invalid": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "description": "Rows rejected for any other reason (bad row, bad code, wrong status, duplicate …).",
+            "format": "int32"
+          },
+          "duplicate": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "description": "Rows repeating an order number already seen earlier in the same file.",
+            "format": "int32"
+          }
+        },
+        "description": "Aggregate counters of a tracking-import file."
+      },
+      "TrackingImportPreviewDto": {
+        "required": [
+          "rows",
+          "counts",
+          "mode"
+        ],
+        "type": "object",
+        "properties": {
+          "rows": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TrackingImportRowDto"
+            }
+          },
+          "counts": {
+            "$ref": "#/components/schemas/TrackingImportCountsDto"
+          },
+          "mode": {
+            "type": "string"
+          }
+        },
+        "description": "Response of `POST /merchant/orders/tracking-import/preview` (v0.4.0-contract §2.5)."
+      },
+      "TrackingImportResultDto": {
+        "required": [
+          "rows",
+          "counts",
+          "mode",
+          "applied",
+          "rejected"
+        ],
+        "type": "object",
+        "properties": {
+          "rows": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TrackingImportRowDto"
+            }
+          },
+          "counts": {
+            "$ref": "#/components/schemas/TrackingImportCountsDto"
+          },
+          "mode": {
+            "type": "string"
+          },
+          "applied": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "rejected": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          }
+        },
+        "description": "Response of `POST /merchant/orders/tracking-import` (v0.4.0-contract §2.5)."
+      },
+      "TrackingImportRowDto": {
+        "required": [
+          "line",
+          "orderNumber",
+          "trackingCode",
+          "carrier",
+          "orderId",
+          "currentStatus",
+          "match",
+          "errorCode",
+          "errorMessage"
+        ],
+        "type": "object",
+        "properties": {
+          "line": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "orderNumber": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "trackingCode": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "carrier": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "orderId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "currentStatus": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "match": {
+            "type": "boolean"
+          },
+          "errorCode": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "errorMessage": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "description": "One per-file row of the tracking-import report (preview and apply share this shape)."
       },
       "UpdateCategoryRequest": {
         "required": [
@@ -10532,6 +12818,22 @@
         },
         "description": "Request body of `PATCH /merchant/customers/{id}` — every field optional."
       },
+      "UpdateFeatureFlagsRequest": {
+        "type": "object",
+        "properties": {
+          "flags": {
+            "type": [
+              "null",
+              "object"
+            ],
+            "additionalProperties": {
+              "type": "boolean"
+            },
+            "description": "Flag key to desired value."
+          }
+        },
+        "description": "Request body of `PUT /api/v1/merchant/features` (v0.4.0-contract §2.1)."
+      },
       "UpdateMerchantShopRequest": {
         "type": "object",
         "properties": {
@@ -10666,6 +12968,36 @@
           }
         },
         "description": "Request body of `PATCH /merchant/orders/{id}/status`."
+      },
+      "UpdateOrderTrackingRequest": {
+        "type": "object",
+        "properties": {
+          "carrierName": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "New carrier; `null` leaves it untouched."
+          },
+          "trackingCode": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "New tracking code; `null` leaves it untouched."
+          },
+          "rowVersion": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "description": "The `rowVersion` the caller read; a stale value is a 409.",
+            "format": "uint32"
+          }
+        },
+        "description": "Request body of `PATCH /merchant/orders/{id}/tracking` (v0.4.0 §2.6)."
       },
       "UpdateProductImageRequest": {
         "required": [
@@ -11039,6 +13371,12 @@
     },
     {
       "name": "Merchant.Orders"
+    },
+    {
+      "name": "Merchant.Features"
+    },
+    {
+      "name": "Merchant Channel"
     },
     {
       "name": "Merchant.Coupons"

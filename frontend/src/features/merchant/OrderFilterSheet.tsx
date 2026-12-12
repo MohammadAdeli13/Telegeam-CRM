@@ -2,6 +2,8 @@ import '@/shared/lib/i18n-v030c';
 // v0.3.5-a copy (the four pickers) rides the lazy `i18n-v035a` bundle so the entry chunk
 // keeps its budget (ADR-0015 §5). This sheet is already a `React.lazy` chunk.
 import '@/shared/lib/i18n-v035a';
+// v0.4.0 copy (multi-status/payment, tracking and carrier axes) rides `i18n-v040`.
+import '@/shared/lib/i18n-v040';
 import { useQuery } from '@tanstack/react-query';
 import { useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -16,17 +18,29 @@ import { Calendar } from '@/shared/ui/icons';
 import { Input } from '@/shared/ui/input';
 import { Label } from '@/shared/ui/label';
 import { SearchableCombobox, type SearchableComboboxOption } from '@/shared/ui/searchable-combobox';
+import { SegmentedControl } from '@/shared/ui/segmented-control';
 import type { components } from '@/types/api';
+import {
+  MAX_CARRIER_LENGTH,
+  MAX_PAYMENT_METHOD_FILTERS,
+  MAX_STATUS_FILTERS,
+} from './merchant-state';
 
 type Category = components['schemas']['CategoryDto'];
 type Product = components['schemas']['ProductDto'];
 type FilterOptions = components['schemas']['OrderFilterOptionsDto'];
+
+/** v0.4.0 §2.3 — the caps live in `merchant-state` so the page serializes by the same numbers. */
+export { MAX_CARRIER_LENGTH, MAX_PAYMENT_METHOD_FILTERS, MAX_STATUS_FILTERS };
 
 /**
  * v0.3.0-c §3.1 — the advanced axes. Ids drive the request; the display names are
  * kept next to them so the removable chip row can label a filter without holding
  * a second copy of server data in the page (and without re-querying a title the
  * user has already chosen).
+ *
+ * v0.4.0 §2.3 adds the four multi-value axes behind `orders.bulkAtomic`; when the
+ * flag is off the sheet never writes them, so the request stays the pre-v0.4.0 one.
  */
 export interface AdvancedFilters {
   province?: string;
@@ -37,6 +51,28 @@ export interface AdvancedFilters {
   productTitle?: string;
   fromDate?: string;
   toDate?: string;
+  /** `orders.bulkAtomic` — mutually exclusive with `status` (the single axis). */
+  statuses?: string[];
+  paymentMethods?: string[];
+  hasTracking?: 'with' | 'without';
+  carrier?: string;
+}
+
+/** Adds `value` to `list` (cap `max`) or removes it; `undefined` when the list empties. */
+function toggleLimited(
+  list: readonly string[] | undefined,
+  value: string,
+  max: number,
+): string[] | undefined {
+  const current = list ?? [];
+  if (current.includes(value)) {
+    const next = current.filter((entry) => entry !== value);
+    return next.length > 0 ? next : undefined;
+  }
+  if (current.length >= max) {
+    return list ? [...list] : undefined;
+  }
+  return [...current, value];
 }
 
 export interface OrderFilterStatusOption {
@@ -74,6 +110,8 @@ export interface OrderFilterSheetProps {
   status: string | undefined;
   payment: string | undefined;
   advanced: AdvancedFilters;
+  /** `orders.bulkAtomic` — renders the multi-value/tracking/carrier axes. */
+  opsEnabled?: boolean;
   statusOptions: readonly OrderFilterStatusOption[];
   paymentOptions: readonly { value: string; label: string }[];
   onStatusChange: (next: string | undefined) => void;
@@ -99,6 +137,7 @@ export function OrderFilterSheet({
   status,
   payment,
   advanced,
+  opsEnabled = false,
   statusOptions,
   paymentOptions,
   onStatusChange,
@@ -257,6 +296,7 @@ export function OrderFilterSheet({
   ]);
 
   const invalidRange = isInvalidRange(advanced.fromDate, advanced.toDate);
+  const statusesSelected = advanced.statuses ?? [];
 
   const patch = (next: Partial<AdvancedFilters>) => onAdvancedChange({ ...advanced, ...next });
 
@@ -337,6 +377,95 @@ export function OrderFilterSheet({
             onToggle={(next) => onPaymentChange(next === payment ? undefined : next)}
           />
         </div>
+
+        {opsEnabled ? (
+          <div className="space-y-4 rounded-control border border-border p-3">
+            <div className="space-y-2">
+              <h3 className="text-label text-foreground">{t('filters.statusesMulti.label')}</h3>
+              <FilterChips<string>
+                mode="multi"
+                ariaLabel={t('filters.statusesMulti.label')}
+                options={statusOptions.map((option) => ({
+                  value: option.value,
+                  label: option.label,
+                  count: option.count,
+                  disabled:
+                    statusesSelected.length >= MAX_STATUS_FILTERS &&
+                    !statusesSelected.includes(option.value),
+                }))}
+                selected={statusesSelected}
+                onClear={() => patch({ statuses: undefined })}
+                onToggle={(next) => {
+                  // The single-status axis and this one are mutually exclusive: picking
+                  // here drops the committed single status instead of intersecting with it
+                  // server side, which would silently return an empty list.
+                  if (status) {
+                    onStatusChange(undefined);
+                  }
+                  patch({ statuses: toggleLimited(statusesSelected, next, MAX_STATUS_FILTERS) });
+                }}
+              />
+              {status ? (
+                <p className="text-caption text-muted-foreground">
+                  {t('filters.statusesMulti.clearsSingle')}
+                </p>
+              ) : null}
+            </div>
+
+            <div className="space-y-2">
+              <h3 className="text-label text-foreground">{t('filters.paymentMethodsMulti.label')}</h3>
+              <FilterChips<string>
+                mode="multi"
+                ariaLabel={t('filters.paymentMethodsMulti.label')}
+                options={paymentOptions.map((option) => ({
+                  value: option.value,
+                  label: option.label,
+                  disabled:
+                    (advanced.paymentMethods?.length ?? 0) >= MAX_PAYMENT_METHOD_FILTERS &&
+                    !(advanced.paymentMethods ?? []).includes(option.value),
+                }))}
+                selected={advanced.paymentMethods ?? []}
+                onClear={() => patch({ paymentMethods: undefined })}
+                onToggle={(next) =>
+                  patch({
+                    paymentMethods: toggleLimited(
+                      advanced.paymentMethods,
+                      next,
+                      MAX_PAYMENT_METHOD_FILTERS,
+                    ),
+                  })
+                }
+              />
+            </div>
+
+            <div className="space-y-2">
+              <h3 className="text-label text-foreground">{t('filters.hasTracking.label')}</h3>
+              <SegmentedControl<'any' | 'with' | 'without'>
+                ariaLabel={t('filters.hasTracking.label')}
+                size="sm"
+                value={advanced.hasTracking ?? 'any'}
+                onChange={(next) => patch({ hasTracking: next === 'any' ? undefined : next })}
+                options={[
+                  { value: 'any', label: t('filters.hasTracking.any') },
+                  { value: 'with', label: t('filters.hasTracking.with') },
+                  { value: 'without', label: t('filters.hasTracking.without') },
+                ]}
+              />
+            </div>
+
+            <div className="space-y-1.5">
+              <Label htmlFor="orders-filter-carrier">{t('filters.carrier.label')}</Label>
+              <Input
+                id="orders-filter-carrier"
+                type="text"
+                maxLength={MAX_CARRIER_LENGTH}
+                placeholder={t('filters.carrier.placeholder')}
+                value={advanced.carrier ?? ''}
+                onChange={(event) => patch({ carrier: event.target.value || undefined })}
+              />
+            </div>
+          </div>
+        ) : null}
 
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <SearchableCombobox

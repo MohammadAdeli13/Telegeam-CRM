@@ -44,6 +44,17 @@ export const ORDER_STATUS_LIST: readonly OrderStatusValue[] = [
   'Cancelled',
 ];
 
+/**
+ * v0.4.0 §2.3 — server-side caps for the filter axes, declared next to the status list
+ * so the page (which serializes the request) and the sheet (which renders the chips)
+ * read the same numbers. Kept out of `OrderFilterSheet` because that module is lazy:
+ * importing a constant from it would pull the whole sheet into the entry chunk.
+ */
+export const MAX_STATUS_FILTERS = 6;
+export const MAX_PAYMENT_METHOD_FILTERS = 4;
+/** `carrier` is a 64-character contains-match on the wire. */
+export const MAX_CARRIER_LENGTH = 64;
+
 export function getNextOrderStatuses(currentStatus: string): readonly OrderStatusValue[] {
   if (currentStatus in ALLOWED_TRANSITIONS) {
     return ALLOWED_TRANSITIONS[currentStatus as OrderStatusValue];

@@ -7,6 +7,7 @@ using Telegram.Bot.Types;
 using Telegram.Bot.Types.Enums;
 using Telegram.Bot.Types.ReplyMarkups;
 using TelegramCrm.Application.Abstractions;
+using TelegramCrm.Application.Merchant;
 using TelegramCrm.Domain.Exceptions;
 
 namespace TelegramCrm.Infrastructure.Telegram;
@@ -34,7 +35,17 @@ public sealed class TelegramBotSender : ITelegramBotSender
                 throw new InvalidOperationException("TELEGRAM_BOT_TOKEN is not configured.");
             }
 
-            return new TelegramBotClient(token, httpClient);
+            // The Bot API host is configurable so the isolated E2E stack can point every call at its mock
+            // (Telegram__ApiBaseUrl). Ignoring it here sent every send to api.telegram.org even when the
+            // deployment explicitly configured a gateway, which the other Bot API callers already honour.
+            var baseUrl = configuration["Telegram:ApiBaseUrl"];
+            if (string.IsNullOrWhiteSpace(baseUrl))
+            {
+                baseUrl = options.Value.ApiBaseUrl;
+            }
+
+            var clientOptions = new TelegramBotClientOptions(token, baseUrl?.TrimEnd('/'));
+            return new TelegramBotClient(clientOptions, httpClient);
         });
     }
 
@@ -174,6 +185,160 @@ public sealed class TelegramBotSender : ITelegramBotSender
     }
 
     private static DomainException SendFailed() => new("channel_send_failed", "Telegram could not publish the post. Try again later.");
+
+    /// <inheritdoc />
+    public async Task<ChannelPostSendResult> SendChannelPostMediaAsync(
+        long chatId,
+        string captionHtml,
+        IReadOnlyList<ChannelPhoto> photos,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(photos);
+        ChatId id = chatId;
+
+        try
+        {
+            if (photos.Count == 0)
+            {
+                // A product with no readable image still has to reach the channel; the caption becomes the body and
+                // keeps the same HTML parse mode, so one hash describes the live content in both shapes.
+                var text = await _client.Value
+                    .SendMessage(id, captionHtml, parseMode: ParseMode.Html, cancellationToken: cancellationToken)
+                    .ConfigureAwait(false);
+                return new ChannelPostSendResult([text.Id], null);
+            }
+
+            if (photos.Count == 1)
+            {
+                var photo = await _client.Value
+                    .SendPhoto(
+                        id,
+                        new InputFileStream(photos[0].Content, photos[0].FileName),
+                        caption: captionHtml,
+                        parseMode: ParseMode.Html,
+                        cancellationToken: cancellationToken)
+                    .ConfigureAwait(false);
+                return new ChannelPostSendResult([photo.Id], null);
+            }
+
+            // Albums are capped at ten items per Bot API call; the caption rides on the first item of each chunk.
+            var messageIds = new List<int>(photos.Count);
+            string? mediaGroupId = null;
+
+            foreach (var chunk in ChannelPublishRules.Chunk(photos, ChannelPublishRules.MaxMediaPerGroup))
+            {
+                var media = new InputMediaPhoto[chunk.Count];
+                for (var index = 0; index < chunk.Count; index++)
+                {
+                    var item = new InputMediaPhoto(new InputFileStream(chunk[index].Content, chunk[index].FileName));
+                    if (index == 0)
+                    {
+                        item.Caption = captionHtml;
+                        item.ParseMode = ParseMode.Html;
+                    }
+
+                    media[index] = item;
+                }
+
+                var messages = await _client.Value
+                    .SendMediaGroup(id, media, cancellationToken: cancellationToken)
+                    .ConfigureAwait(false);
+
+                messageIds.AddRange(messages.Select(message => message.Id));
+                mediaGroupId ??= messages.Select(message => message.MediaGroupId).FirstOrDefault();
+            }
+
+            return new ChannelPostSendResult(messageIds, mediaGroupId);
+        }
+        catch (ApiRequestException exception)
+        {
+            throw MapApiFailure(exception);
+        }
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+        {
+            throw SendFailed();
+        }
+        catch (RequestException)
+        {
+            throw SendFailed();
+        }
+        catch (HttpRequestException)
+        {
+            throw SendFailed();
+        }
+        catch (InvalidOperationException)
+        {
+            throw SendFailed();
+        }
+    }
+
+    /// <inheritdoc />
+    public async Task EditChannelPostAsync(
+        long chatId,
+        int messageId,
+        string captionHtml,
+        CancellationToken cancellationToken = default)
+    {
+        ChatId id = chatId;
+
+        try
+        {
+            try
+            {
+                await _client.Value
+                    .EditMessageCaption(
+                        id,
+                        messageId,
+                        caption: captionHtml,
+                        parseMode: ParseMode.Html,
+                        cancellationToken: cancellationToken)
+                    .ConfigureAwait(false);
+            }
+            catch (ApiRequestException exception) when (IsNotAMediaMessage(exception))
+            {
+                // The post was published as plain text (the product had no usable image at the time), so the body
+                // lives in the message text rather than in a caption. Telegram tells us exactly this and nothing
+                // else, and the retry is free — no state has been written yet.
+                await _client.Value
+                    .EditMessageText(
+                        id,
+                        messageId,
+                        captionHtml,
+                        parseMode: ParseMode.Html,
+                        cancellationToken: cancellationToken)
+                    .ConfigureAwait(false);
+            }
+        }
+        catch (ApiRequestException exception)
+        {
+            throw MapApiFailure(exception);
+        }
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+        {
+            throw SendFailed();
+        }
+        catch (RequestException)
+        {
+            throw SendFailed();
+        }
+        catch (HttpRequestException)
+        {
+            throw SendFailed();
+        }
+        catch (InvalidOperationException)
+        {
+            throw SendFailed();
+        }
+    }
+
+    /// <summary>
+    /// The Bot API's only signal that the target message carries no caption: <c>400 Bad Request: message is not a
+    /// media message</c> (or, on older deployments, "there is no caption in the message for editing").
+    /// </summary>
+    private static bool IsNotAMediaMessage(ApiRequestException exception) =>
+        exception.Message.Contains("not a media message", StringComparison.OrdinalIgnoreCase) ||
+        exception.Message.Contains("no caption", StringComparison.OrdinalIgnoreCase);
+
 
 
     public async Task SendWebAppButtonAsync(

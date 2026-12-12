@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.ChangeTracking;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using TelegramCrm.Domain.Entities;
 
@@ -47,11 +48,32 @@ public interface IAppDbContext
 
     DbSet<StockMovement> StockMovements { get; }
 
+    /// <summary>Persistent idempotency reservations (v0.4.0-contract §2.2).</summary>
+    DbSet<IdempotencyRecord> IdempotencyRecords { get; }
+
+    /// <summary>Linked Telegram channels, one per shop (v0.4.0-contract §4.1).</summary>
+    DbSet<ChannelLink> ChannelLinks { get; }
+
+    /// <summary>Channel ingestion windows (v0.4.0-contract §4.1).</summary>
+    DbSet<IngestionSession> IngestionSessions { get; }
+
+    /// <summary>Drafts collected from the linked channel (v0.4.0-contract §4.1).</summary>
+    DbSet<ProductDraft> ProductDrafts { get; }
+
+    /// <summary>Product-to-channel post mapping (v0.4.0-contract §5.1).</summary>
+    DbSet<ChannelPost> ChannelPosts { get; }
+
     /// <summary>
     /// Relational database facade, used for explicit transactions and set-based atomic
     /// updates (stock decrement / restore, contract v1.2 §3.3–§3.4).
     /// </summary>
     DatabaseFacade Database { get; }
+
+    /// <summary>
+    /// Change tracker of the underlying context. Needed to discard a unit of work that was rolled back, so its
+    /// pending entities cannot be written by a later <see cref="SaveChangesAsync"/>.
+    /// </summary>
+    ChangeTracker ChangeTracker { get; }
 
     Task<int> SaveChangesAsync(CancellationToken cancellationToken = default);
 }

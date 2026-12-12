@@ -7,10 +7,12 @@ using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using TelegramCrm.Application.Abstractions;
 using TelegramCrm.Application.Common;
+using TelegramCrm.Application.Merchant;
 using TelegramCrm.Application.Orders;
 using TelegramCrm.Application.Telegram;
 using TelegramCrm.Domain.Entities;
 using TelegramCrm.Domain.Enums;
+using TelegramCrm.Domain.Exceptions;
 using TelegramCrm.Infrastructure.Persistence;
 
 namespace TelegramCrm.Infrastructure.Telegram;
@@ -53,7 +55,12 @@ public sealed partial class OutboxProcessor
         var db = scope.ServiceProvider.GetRequiredService<CrmDbContext>();
 
         var pending = await db.OutboxMessages
-            .Where(m => m.ProcessedAt == null && m.Attempts < _options.OutboxMaxAttempts)
+            .Where(m => m.ProcessedAt == null
+                && (m.Attempts < _options.OutboxMaxAttempts
+                    || ((m.Type == OutboxEventTypes.ChannelPostPublish || m.Type == OutboxEventTypes.ChannelPostUpdate)
+                        && m.Attempts < ChannelPublishRules.MaxAttempts))
+                && m.OccurredAt <= _clock.UtcNow
+                && m.NextAttemptAt <= _clock.UtcNow)
             .OrderBy(m => m.OccurredAt)
             .Take(_options.OutboxBatchSize)
             .ToListAsync(cancellationToken)
@@ -74,7 +81,19 @@ public sealed partial class OutboxProcessor
 
             try
             {
-                await DispatchAsync(message, cancellationToken).ConfigureAwait(false);
+                var terminalError = await DispatchAsync(scope.ServiceProvider, message, cancellationToken)
+                    .ConfigureAwait(false);
+
+                if (terminalError is not null)
+                {
+                    // The delivery can never succeed (revoked rights, unusable configuration, exhausted retries):
+                    // mark it processed so the poller stops picking it up, and keep the code for the merchant.
+                    message.ProcessedAt = _clock.UtcNow;
+                    message.LastError = terminalError;
+                    LogOutboxDeliveryAbandoned(message.Id, message.Type, terminalError);
+                    continue;
+                }
+
                 message.ProcessedAt = now;
                 message.LastError = null;
                 delivered++;
@@ -83,8 +102,19 @@ public sealed partial class OutboxProcessor
             catch (Exception ex)
 #pragma warning restore CA1031
             {
-                message.LastError = ex.Message.Length > 2000 ? ex.Message[..2000] : ex.Message;
+                // A channel failure is recorded as its stable code (what the merchant sees through GET posts), never as
+                // a raw Bot API message; every other event type keeps recording the exception message as before.
+                message.LastError = IsChannelDelivery(message.Type) && ex is DomainException domain
+                    ? domain.Code
+                    : Truncate(ex.Message, 2000);
                 LogOutboxDeliveryFailed(ex, message.Id, message.Type, message.Attempts);
+
+                // Only the channel deliveries back off; every other event type keeps its immediate-retry semantics.
+                if (IsChannelDelivery(message.Type) &&
+                    ChannelPublishRules.RetryDelayAfter(message.Attempts) is { } delay)
+                {
+                    message.NextAttemptAt = _clock.UtcNow + delay;
+                }
             }
         }
 
@@ -92,17 +122,90 @@ public sealed partial class OutboxProcessor
         return delivered;
     }
 
-    private Task DispatchAsync(OutboxMessage message, CancellationToken cancellationToken) =>
+    private Task<string?> DispatchAsync(IServiceProvider services, OutboxMessage message, CancellationToken cancellationToken) =>
         message.Type switch
         {
-            OutboxEventTypes.OrderPlaced => DispatchOrderPlacedAsync(message.Payload, cancellationToken),
-            OutboxEventTypes.OrderStatusChanged => DispatchOrderStatusChangedAsync(message.Payload, cancellationToken),
-            OutboxEventTypes.OrderReceiptSubmitted => DispatchReceiptSubmittedAsync(message.Payload, cancellationToken),
-            OutboxEventTypes.OrderPaymentReviewed => DispatchPaymentReviewedAsync(message.Payload, cancellationToken),
-            OutboxEventTypes.OrderPaymentReminder => DispatchPaymentReminderAsync(message.Payload, cancellationToken),
-            OutboxEventTypes.BotReply => DispatchBotReplyAsync(message.Payload, cancellationToken),
-            _ => HandleUnknownType(message),
+            OutboxEventTypes.OrderPlaced => AsDelivered(DispatchOrderPlacedAsync(message.Payload, cancellationToken)),
+            OutboxEventTypes.OrderStatusChanged => AsDelivered(DispatchOrderStatusChangedAsync(message.Payload, cancellationToken)),
+            OutboxEventTypes.OrderReceiptSubmitted => AsDelivered(DispatchReceiptSubmittedAsync(message.Payload, cancellationToken)),
+            OutboxEventTypes.OrderPaymentReviewed => AsDelivered(DispatchPaymentReviewedAsync(message.Payload, cancellationToken)),
+            OutboxEventTypes.OrderPaymentReminder => AsDelivered(DispatchPaymentReminderAsync(message.Payload, cancellationToken)),
+            OutboxEventTypes.BotReply => AsDelivered(DispatchBotReplyAsync(message.Payload, cancellationToken)),
+            OutboxEventTypes.ChannelIngest => AsDelivered(DispatchChannelIngestAsync(services, message.Payload, cancellationToken)),
+            OutboxEventTypes.ChannelPostPublish => DispatchChannelPostPublishAsync(services, message, cancellationToken),
+            OutboxEventTypes.ChannelPostUpdate => DispatchChannelPostUpdateAsync(services, message, cancellationToken),
+            _ => AsDelivered(HandleUnknownType(message)),
         };
+
+    /// <summary>
+    /// Adapts a dispatcher that has no give-up condition (every legacy event type) to the terminal-error contract:
+    /// they throw to retry and return to succeed, and never ask to stop early.
+    /// </summary>
+    private static async Task<string?> AsDelivered(Task dispatch)
+    {
+        await dispatch.ConfigureAwait(false);
+        return null;
+    }
+
+    /// <summary>
+    /// Delivers a queued publish. Returns the terminal error code — and only that — when the delivery can never
+    /// succeed (revoked rights, unusable configuration, exhausted attempts), so the processor stops retrying while
+    /// keeping the reason for the merchant (v0.4.0-contract §5.2).
+    /// </summary>
+    private static async Task<string?> DispatchChannelPostPublishAsync(
+        IServiceProvider services,
+        OutboxMessage message,
+        CancellationToken cancellationToken)
+    {
+        var payload = JsonSerializer.Deserialize<ChannelPostPublishOutboxPayload>(message.Payload, _json)
+            ?? throw new InvalidOperationException("Invalid ChannelPostPublishOutboxPayload.");
+
+        var worker = services.GetRequiredService<ChannelPostWorker>();
+        var result = await worker
+            .PublishAsync(payload.ProductId, payload.Revision, message.Attempts, message.LastError, cancellationToken)
+            .ConfigureAwait(false);
+        return result.Terminal ? result.TerminalError ?? "channel_send_failed" : null;
+    }
+
+    private static async Task<string?> DispatchChannelPostUpdateAsync(
+        IServiceProvider services,
+        OutboxMessage message,
+        CancellationToken cancellationToken)
+    {
+        var payload = JsonSerializer.Deserialize<ChannelPostUpdateOutboxPayload>(message.Payload, _json)
+            ?? throw new InvalidOperationException("Invalid ChannelPostUpdateOutboxPayload.");
+
+        var worker = services.GetRequiredService<ChannelPostWorker>();
+        var result = await worker
+            .UpdateCaptionAsync(
+                payload.ProductId,
+                payload.Revision,
+                payload.CaptionHash,
+                message.Attempts,
+                message.LastError,
+                cancellationToken)
+            .ConfigureAwait(false);
+        return result.Terminal ? result.TerminalError ?? "channel_send_failed" : null;
+    }
+
+    private static bool IsChannelDelivery(string type) =>
+        type is OutboxEventTypes.ChannelPostPublish or OutboxEventTypes.ChannelPostUpdate;
+
+    private static string Truncate(string value, int maxLength) =>
+        value.Length > maxLength ? value[..maxLength] : value;
+
+    /// <summary>Finalises a channel draft; the consumer is tenant-blind, so the draft carries its tenant.</summary>
+    private static async Task DispatchChannelIngestAsync(
+        IServiceProvider services,
+        string rawPayload,
+        CancellationToken cancellationToken)
+    {
+        var payload = JsonSerializer.Deserialize<ChannelIngestOutboxPayload>(rawPayload, _json)
+            ?? throw new InvalidOperationException("Invalid ChannelIngestOutboxPayload.");
+
+        var finalizer = services.GetRequiredService<ChannelDraftFinalizer>();
+        await finalizer.FinalizeAsync(payload.DraftId, cancellationToken).ConfigureAwait(false);
+    }
 
     private async Task DispatchOrderPlacedAsync(string rawPayload, CancellationToken cancellationToken)
     {
@@ -408,6 +511,12 @@ public sealed partial class OutboxProcessor
         Level = LogLevel.Information,
         Message = "Skipped the payment reminder for order {OrderId}: it is no longer awaiting a receipt.")]
     private partial void LogPaymentReminderSkipped(Guid orderId);
+
+    [LoggerMessage(
+        EventId = 2005,
+        Level = LogLevel.Warning,
+        Message = "Abandoned outbox message {MessageId} ({MessageType}) after a terminal failure: {ErrorCode}.")]
+    private partial void LogOutboxDeliveryAbandoned(Guid messageId, string messageType, string errorCode);
 }
 
 /// <summary>Hosted background worker polling <see cref="OutboxProcessor"/>.</summary>
