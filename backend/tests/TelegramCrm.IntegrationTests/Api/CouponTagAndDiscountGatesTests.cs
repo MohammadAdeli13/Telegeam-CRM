@@ -258,7 +258,7 @@ public sealed class CouponTagAndDiscountGatesTests(CrmApiFactory factory) : ICla
         using var request = new HttpRequestMessage(HttpMethod.Post, $"/api/v1/storefront/{slug}/orders")
         {
             Content = JsonContent.Create(
-                new { items = new[] { new { productId, quantity = 2 } }, addressId, couponCode = code },
+                new { items = new[] { new { productId, quantity = 2 } }, addressId, phone = StorefrontOrderTestData.BuyerPhone, couponCode = code },
                 options: _json),
         };
         request.Headers.Add("Idempotency-Key", key);

@@ -8,8 +8,9 @@ import { pathToFileURL } from 'node:url';
 // v0.4.0-f3 — order operations and the channel loop, end to end against the real stack.
 //
 // What this proves (contract v0.4.0 §2.1, §2.4, §2.5, §4.2, §4.4):
-//   §2.1  the six tenant flags default to off, gate the API with 403 feature_disabled and hide the
-//         merchant controls; the dependency graph refuses a dependant without its dependency.
+//   §2.1  the six tenant flags ship ON for every new shop, remain gated by the manual off and the
+//         global kill switch, and hide the merchant controls while off; the dependency graph refuses
+//         a dependant whose dependency is off.
 //   §2.4  order filters, the read-only bulk preview and the atomic bulk apply (all-or-nothing,
 //         idempotent replay, 409 on a rejected batch with applied: 0).
 //   §2.5  tracking import: preview matches without writing, apply writes carrier + tracking code
@@ -182,12 +183,28 @@ export async function runV040({
   // ---------------------------------------------------------------------------------------------
   // 1. Every flag starts off, and off means off at the API and in the UI.
   // ---------------------------------------------------------------------------------------------
-  step(1, 'a fresh shop has every v0.4.0 feature disabled, and the disabled surface is unreachable');
+  step(1, 'a fresh shop ships with all six v0.4.0 features on; turning two off gates the API and hides their controls');
   const freshFlags = await checked(baseUrl, '/api/v1/merchant/features', { token }, 200);
   for (const key of FEATURE_KEYS) {
-    assert.equal(freshFlags.flags?.[key], false, `flag ${key} must default to false, got ${JSON.stringify(freshFlags.flags?.[key])}`);
+    assert.equal(freshFlags.flags?.[key], true, `flag ${key} must default to true, got ${JSON.stringify(freshFlags.flags?.[key])}`);
   }
   assert.deepEqual(Object.keys(freshFlags.flags ?? {}).sort(), [...FEATURE_KEYS].sort(), 'GET /features must report every known key');
+
+  // v0.5.0 — the default is on now, so a "flag off" assertion has to turn the flag off first; the manual
+  // off itself is part of the contract and must stick exactly for the keys asked for.
+  const gatedOff = await checked(
+    baseUrl,
+    '/api/v1/merchant/features',
+    { token, method: 'PUT', body: { flags: { 'orders.bulkAtomic': false, 'orders.trackingImport': false } } },
+    200,
+  );
+  assert.equal(gatedOff.flags['orders.bulkAtomic'], false, 'a manual off must stick');
+  assert.equal(gatedOff.flags['orders.trackingImport'], false, 'a manual off must stick');
+  assert.deepEqual(
+    Object.entries(gatedOff.flags ?? {}).filter(([, on]) => on).map(([key]) => key).sort(),
+    FEATURE_KEYS.filter((key) => key !== 'orders.bulkAtomic' && key !== 'orders.trackingImport').sort(),
+    'turning two flags off must leave the other four on',
+  );
 
   const bulkGated = await request(baseUrl, '/api/v1/merchant/orders/bulk-status', {
     token,
@@ -210,14 +227,20 @@ export async function runV040({
 
   let ui = await openMerchantOrders({ browser, baseUrl, initData: merchantInit, stubTelegramBootstrap, attachErrorListeners });
   try {
-    for (const control of [CONTROL_QUICK_TABLE, CONTROL_TRACKING_IMPORT, CONTROL_BULK_SELECT]) {
+    // orders.quickTable is still on, so its control must survive while the two order flags are off.
+    assert.equal(
+      await controlCount(ui.page, CONTROL_QUICK_TABLE),
+      1,
+      'the quick-table control must render while orders.quickTable is on',
+    );
+    for (const control of [CONTROL_TRACKING_IMPORT, CONTROL_BULK_SELECT]) {
       assert.equal(
         await controlCount(ui.page, control),
         0,
         `${control.role} "${control.name}" must not render while its flag is off`,
       );
     }
-    console.log('[E2E] v040 1 PASS: flags off ⇒ 403 feature_disabled on both endpoints, and no gated control in the UI.');
+    console.log('[E2E] v040 1 PASS: six flags default on; two explicit offs ⇒ 403 feature_disabled and no gated control in the UI.');
   } finally {
     await ui.context.close();
   }
@@ -226,6 +249,20 @@ export async function runV040({
   // 2. The dependency graph refuses a dependant first; enabling the six flags reveals the controls.
   // ---------------------------------------------------------------------------------------------
   step(2, 'channel.publishing without channel.ingestion is refused, then the full map is accepted and the UI reveals the controls');
+  // v0.5.0 — the dependency only bites when the dependency is genuinely off, so build that state explicitly:
+  // publishing (and its own dependant captionSync) off first, then ingestion, then the dependant tries to return.
+  await checked(
+    baseUrl,
+    '/api/v1/merchant/features',
+    { token, method: 'PUT', body: { flags: { 'channel.publishing': false, 'channel.captionSync': false } } },
+    200,
+  );
+  await checked(
+    baseUrl,
+    '/api/v1/merchant/features',
+    { token, method: 'PUT', body: { flags: { 'channel.ingestion': false } } },
+    200,
+  );
   const dependency = await request(baseUrl, '/api/v1/merchant/features', {
     token,
     method: 'PUT',
@@ -236,6 +273,7 @@ export async function runV040({
 
   const stillOff = await checked(baseUrl, '/api/v1/merchant/features', { token }, 200);
   assert.equal(stillOff.flags['channel.publishing'], false, 'a refused update must not be partially applied');
+  assert.equal(stillOff.flags['channel.ingestion'], false, 'a refused update must not switch the dependency on either');
 
   const enabled = await checked(baseUrl, '/api/v1/merchant/features', { token, method: 'PUT', body: { flags: ALL_FLAGS_ON } }, 200);
   for (const key of FEATURE_KEYS) {
@@ -303,6 +341,35 @@ export async function runV040({
     201,
   );
 
+  const orderBody = (overrides = {}) => ({
+    items: [{ productId: product.id, quantity: 1 }],
+    addressId: address.id,
+    paymentMethod: 'PayOnDelivery',
+    // v0.5.0 — the buyer phone is mandatory on every payment method; Persian digits must normalise.
+    phone: '۰۹۱۲۳۴۵۶۷۸۹',
+    ...overrides,
+  });
+
+  // The phone gate is proven before the happy path: no number and a malformed number are both refused,
+  // with the stable codes the checkout copy maps, and no order is created.
+  const missingPhone = await request(baseUrl, `/api/v1/storefront/${slug}/orders`, {
+    token: buyerToken,
+    method: 'POST',
+    headers: { 'Idempotency-Key': `v050-phone-${crypto.randomUUID()}` },
+    body: orderBody({ phone: null }),
+  });
+  assert.equal(missingPhone.status, 400, `an order without a phone must be refused, got ${missingPhone.status}`);
+  assert.equal(missingPhone.body.code, 'phone_required', `expected phone_required, got ${JSON.stringify(missingPhone.body)}`);
+
+  const badPhone = await request(baseUrl, `/api/v1/storefront/${slug}/orders`, {
+    token: buyerToken,
+    method: 'POST',
+    headers: { 'Idempotency-Key': `v050-phone-${crypto.randomUUID()}` },
+    body: orderBody({ phone: '12345' }),
+  });
+  assert.equal(badPhone.status, 400, `a malformed phone must be refused, got ${badPhone.status}`);
+  assert.equal(badPhone.body.code, 'invalid_phone', `expected invalid_phone, got ${JSON.stringify(badPhone.body)}`);
+
   const placeOrder = async () =>
     checked(
       baseUrl,
@@ -311,7 +378,7 @@ export async function runV040({
         token: buyerToken,
         method: 'POST',
         headers: { 'Idempotency-Key': `v040-order-${crypto.randomUUID()}` },
-        body: { items: [{ productId: product.id, quantity: 1 }], addressId: address.id, paymentMethod: 'PayOnDelivery' },
+        body: orderBody(),
       },
       201,
     );
@@ -502,22 +569,35 @@ export async function runV040({
   const webhookSecret = process.env.TELEGRAM_WEBHOOK_SECRET;
   assert.ok(webhookSecret, 'v040 needs TELEGRAM_WEBHOOK_SECRET to call the webhook');
 
-  const connect = await request(baseUrl, '/api/v1/merchant/channel/connect', {
-    token,
-    method: 'POST',
-    body: { chatId: CHANNEL_CHAT_ID },
-  });
-  if (connect.status === 409 && connect.body?.code === 'channel_already_linked') {
-    assert.fail(
-      'the telegram-mock chat id is already linked to another shop on this stack (a previous v040 run). ' +
-        'The mock always answers getChat with one fixed chat id, so the channel can be linked once per database: ' +
-        'recreate the stack (docker compose down -v && up) before running this spec.',
+  const linkChannel = async (body) => {
+    const result = await request(baseUrl, '/api/v1/merchant/channel/connect', { token, method: 'POST', body });
+    if (result.status === 409 && result.body?.code === 'channel_already_linked') {
+      assert.fail(
+        'the telegram-mock chat id is already linked to another shop on this stack (a previous v040 run). ' +
+          'The mock always answers getChat with one fixed chat id, so the channel can be linked once per database: ' +
+          'recreate the stack (docker compose down -v && up) before running this spec.',
+      );
+    }
+    assert.equal(
+      result.status,
+      200,
+      `channel connect ${JSON.stringify(body)} must succeed, got ${result.status} ${JSON.stringify(result.body)}`,
     );
-  }
-  assert.equal(connect.status, 200, `channel connect must succeed, got ${connect.status} ${JSON.stringify(connect.body)}`);
-  assert.equal(connect.body.chatId, CHANNEL_CHAT_ID);
-  assert.equal(connect.body.isActive, true, 'a connected channel must be active');
-  assert.equal(connect.body.title, CHANNEL_TITLE, 'the title must come from the Bot API getChat, not from the request');
+    return result.body;
+  };
+
+  // v0.5.0 — the production defect was a UI request carrying an @username that the API rejected as
+  // channel_invalid. Both accepted reference forms are proven end to end; the mock answers any getChat
+  // with the same fixed channel, so the link form is exercised after an explicit unlink.
+  let connect = await linkChannel({ handle: '@jarasapp_official' });
+  assert.equal(connect.chatId, CHANNEL_CHAT_ID, 'the @handle must resolve to the mock channel id');
+  assert.equal(connect.isActive, true, 'a connected channel must be active');
+  assert.equal(connect.title, CHANNEL_TITLE, 'the title must come from the Bot API getChat, not from the request');
+
+  await checked(baseUrl, '/api/v1/merchant/channel/link', { token, method: 'DELETE' }, 204);
+  connect = await linkChannel({ handle: 'https://t.me/jarasapp_official' });
+  assert.equal(connect.chatId, CHANNEL_CHAT_ID, 'the t.me link must resolve to the same mock channel');
+  assert.equal(connect.isActive, true, 'the relinked channel must be active');
 
   const mediaGroupId = `v040-album-${suffix}`;
   // ChannelCaptionParser takes the first digit run of the whole caption as the price, so the title must

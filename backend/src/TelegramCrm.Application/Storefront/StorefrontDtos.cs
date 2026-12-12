@@ -19,7 +19,6 @@ public sealed record StorefrontShopDto(
     string? CardNumber,
     string? CardHolderName,
     string? BankName,
-    int PaymentExpiryMinutes,
     string? MiniAppUrl,
     string? StoreBio,
     string? SupportTelegram,

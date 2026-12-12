@@ -277,6 +277,17 @@ export function isValidOptionalPhone(raw: string): boolean {
   return E164_PHONE_REGEX.test(normalized);
 }
 
+/**
+ * v0.5.0 — the checkout phone is mandatory and must be a routable Iranian mobile, so
+ * `+98` followed by exactly ten digits whose first digit is `9` (`+989xxxxxxxxx`) is the
+ * only accepted canonical shape. `normalizePhoneToE164` stays deliberately permissive
+ * (a merchant's support line or a customer's saved number may be foreign); this predicate
+ * is the strict gate layered on top for the surfaces that need it.
+ */
+export function isValidIranianMobile(raw: string): boolean {
+  return /^\+989\d{9}$/.test(normalizePhoneToE164(raw));
+}
+
 export function normalizeTelegramUsername(raw: string): string {
   return raw.trim().replace(/^@+/, '');
 }

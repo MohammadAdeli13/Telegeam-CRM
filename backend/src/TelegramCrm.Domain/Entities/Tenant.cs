@@ -43,7 +43,10 @@ public class Tenant : Entity
     /// <summary>Next sequential human-friendly order number issued for this shop (starts at 1001).</summary>
     public int NextOrderNumber { get; set; } = 1001;
 
-    /// <summary>Minutes before an unpaid card-to-card order expires and restores stock.</summary>
+    /// <summary>
+    /// Legacy shop-level payment deadline in minutes. Unused as of v0.5.0: card-to-card orders never expire, so
+    /// nothing reads or writes this any more. The column is kept (no destructive migration) and ignored.
+    /// </summary>
     public int PaymentExpiryMinutes { get; set; } = 60;
 
     public bool EnableCardToCard { get; set; }
@@ -64,6 +67,12 @@ public class Tenant : Entity
     /// content is read as «everything off»; the column is never the client's to write except through the
     /// owner-only features endpoint.
     /// </summary>
+    /// <remarks>
+    /// v0.5.0: shops are created with every flag on. That seed lives in <c>TenantFeatureFlags.Default</c> (the
+    /// creation path writes it and the column default is the same JSON); this CLR initializer stays "{}" because
+    /// the domain layer must not depend on the application layer, and because a value that never reaches the
+    /// database is not a shop default.
+    /// </remarks>
     public string FeatureFlags { get; set; } = "{}";
 
     /// <summary>

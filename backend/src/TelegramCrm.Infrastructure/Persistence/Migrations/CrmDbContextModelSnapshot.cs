@@ -1338,7 +1338,7 @@ namespace TelegramCrm.Infrastructure.Persistence.Migrations
                         .IsRequired()
                         .ValueGeneratedOnAdd()
                         .HasColumnType("jsonb")
-                        .HasDefaultValue("{}");
+                        .HasDefaultValue("{\"orders.quickTable\":true,\"orders.bulkAtomic\":true,\"orders.trackingImport\":true,\"channel.ingestion\":true,\"channel.publishing\":true,\"channel.captionSync\":true}");
 
                     b.Property<bool>("IsActive")
                         .HasColumnType("boolean");

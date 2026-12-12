@@ -2,6 +2,7 @@ using System.Data.Common;
 using Microsoft.EntityFrameworkCore;
 using TelegramCrm.Application.Abstractions;
 using TelegramCrm.Application.Common;
+using TelegramCrm.Application.Features;
 using TelegramCrm.Application.Telegram;
 using TelegramCrm.Domain.Entities;
 using TelegramCrm.Domain.Enums;
@@ -77,6 +78,9 @@ public sealed class MerchantService
             DefaultLanguage = request.DefaultLanguage ?? "fa",
             Currency = request.Currency ?? ShopCurrencies.Default,
             IsActive = true,
+            // v0.5.0: every shop starts with the full feature set on (explicit write, never an EF column default,
+            // so the value is correct even on an in-memory provider or a schema that predates the 0.5.0 default).
+            FeatureFlags = TenantFeatureFlags.DefaultJson,
             CreatedAt = now,
             UpdatedAt = now,
         };

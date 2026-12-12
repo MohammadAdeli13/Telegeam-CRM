@@ -3,9 +3,17 @@ using System.Text.Json.Serialization;
 namespace TelegramCrm.Application.Merchant;
 
 /// <summary>Request body of <c>POST /api/v1/merchant/channel/connect</c>.</summary>
-/// <remarks>Exactly one of <see cref="ChatId"/> and <see cref="Handle"/> is required.</remarks>
+/// <remarks>
+/// Exactly one of <see cref="ChatId"/> and <see cref="Handle"/> is required.
+/// <para>
+/// v0.5.0: <see cref="ChatId"/> also accepts a JSON string (<c>"-1001234567890"</c>), because Mini App clients send
+/// numeric ids as strings. The wire type stays an integer in the OpenAPI schema — only reading is relaxed.
+/// </para>
+/// </remarks>
 public sealed record ConnectChannelRequest(
-    [property: JsonPropertyName("chatId")] long? ChatId,
+    [property: JsonPropertyName("chatId")]
+    [property: JsonNumberHandling(JsonNumberHandling.AllowReadingFromString)]
+    long? ChatId,
     [property: JsonPropertyName("handle")] string? Handle);
 
 /// <summary>The merchant's linked channel.</summary>

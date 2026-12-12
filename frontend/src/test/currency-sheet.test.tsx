@@ -54,7 +54,6 @@ const shopProfile = {
   logoUrl: null,
   defaultProductImageUrl: null,
   requireOrderApproval: false,
-  paymentExpiryMinutes: 60,
   enableCardToCard: false,
   enablePayOnDelivery: true,
   cardNumber: null,

@@ -302,7 +302,7 @@ public sealed class V030cOrdersBulkAndPrintTests : IClassFixture<CrmApiFactory>
 
         using var badStatus = await merchant.Client.PostAsJsonAsync(
             "/api/v1/merchant/orders/bulk-status",
-            new { orderIds = new[] { second }, targetStatus = "Teleported" });
+            new { orderIds = new[] { second }, targetStatus = "Teleported", mode = "partial" });
         Assert.Equal(HttpStatusCode.BadRequest, badStatus.StatusCode);
         Assert.Equal("invalid_status", (await ReadJsonAsync(badStatus)).GetProperty("code").GetString());
 
@@ -335,7 +335,7 @@ public sealed class V030cOrdersBulkAndPrintTests : IClassFixture<CrmApiFactory>
             $"/api/v1/storefront/{merchant.Slug}/orders")
         {
             Content = JsonContent.Create(
-                new { items = new[] { new { productId, quantity = 2 } }, addressId },
+                new { items = new[] { new { productId, quantity = 2 } }, addressId, phone = StorefrontOrderTestData.BuyerPhone },
                 options: _json),
         };
         orderRequest.Headers.Add("Idempotency-Key", Guid.NewGuid().ToString("N"));
@@ -553,9 +553,11 @@ public sealed class V030cOrdersBulkAndPrintTests : IClassFixture<CrmApiFactory>
         string targetStatus,
         string? note = null)
     {
+        // These scenarios describe the per-row «partial» contract, and since v0.5.0 a shop's bulk mode defaults to
+        // atomic because the flag ships on — so the historical behaviour has to be asked for explicitly.
         using var response = await merchant.Client.PostAsJsonAsync(
             "/api/v1/merchant/orders/bulk-status",
-            new { orderIds, targetStatus, note });
+            new { orderIds, targetStatus, note, mode = "partial" });
 
         Assert.True(
             response.StatusCode == HttpStatusCode.OK,

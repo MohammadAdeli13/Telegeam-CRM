@@ -93,47 +93,65 @@ public sealed partial class ChannelDraftService : MerchantServiceBase
             ? request.ChatId.Value.ToString(CultureInfo.InvariantCulture)
             : TelegramChannelSetting.Normalize(request.Handle);
 
+        // A channel chat id is always negative; a positive number is a user id, never a channel, and sending it to
+        // getChat would answer "not found" for input the client already called valid.
+        if (request.ChatId is { } numericChatId && numericChatId >= 0)
+        {
+            throw new DomainException("channel_invalid", "The Telegram channel identifier is invalid.");
+        }
+
         if (string.IsNullOrWhiteSpace(reference))
         {
             throw new DomainException("channel_invalid", "The Telegram channel identifier is invalid.");
         }
 
         var info = await _chatLookup.GetChannelInfoAsync(reference, cancellationToken).ConfigureAwait(false);
-        if (info is null || !info.CanPostMessages)
-        {
-            throw new DomainException(
-                "channel_permission_denied",
-                "Add the bot to the channel as an administrator allowed to post messages, then try again.");
-        }
+        var channel = RequireResolvedChannel(info, reference);
 
-        var alreadyLinked = await Db.ChannelLinks
+        var existing = await Db.ChannelLinks
             .IgnoreQueryFilters()
-            .AnyAsync(l => l.ChatId == info.ChatId, cancellationToken)
+            .FirstOrDefaultAsync(l => l.ChatId == channel.ChatId, cancellationToken)
             .ConfigureAwait(false);
 
-        if (alreadyLinked)
+        var now = Clock.UtcNow;
+        ChannelLink link;
+
+        if (existing is not null)
         {
-            throw new DomainException("channel_already_linked", "This channel is already linked to a shop.");
+            // A shop that unlinked its channel keeps the historical row (the ingestion audit trail references it),
+            // so reconnecting the same channel must reactivate that row instead of colliding with itself. Anything
+            // owned by another tenant is still a conflict.
+            if (existing.TenantId != TenantId)
+            {
+                throw new DomainException("channel_already_linked", "This channel is already linked to a shop.");
+            }
+
+            existing.Username = channel.Username;
+            existing.Title = Truncate(channel.Title, 255) ?? string.Empty;
+            existing.IsActive = true;
+            existing.UpdatedAt = now;
+            link = existing;
+        }
+        else
+        {
+            link = new ChannelLink
+            {
+                TenantId = TenantId,
+                ChatId = channel.ChatId,
+                Username = channel.Username,
+                Title = Truncate(channel.Title, 255) ?? string.Empty,
+                IsActive = true,
+                CreatedAt = now,
+                UpdatedAt = now,
+            };
+
+            Db.ChannelLinks.Add(link);
         }
 
-        var now = Clock.UtcNow;
-        var link = new ChannelLink
-        {
-            TenantId = TenantId,
-            ChatId = info.ChatId,
-            Username = info.Username,
-            Title = Truncate(info.Title, 255) ?? string.Empty,
-            IsActive = true,
-            CreatedAt = now,
-            UpdatedAt = now,
-        };
-
-        Db.ChannelLinks.Add(link);
-
         var tenant = await Db.Tenants.FirstAsync(t => t.Id == TenantId, cancellationToken).ConfigureAwait(false);
-        tenant.TelegramChannel = info.Username is { Length: > 0 }
-            ? "@" + info.Username
-            : info.ChatId.ToString(CultureInfo.InvariantCulture);
+        tenant.TelegramChannel = channel.Username is { Length: > 0 }
+            ? "@" + channel.Username
+            : channel.ChatId.ToString(CultureInfo.InvariantCulture);
         tenant.UpdatedAt = now;
 
         try
@@ -142,11 +160,47 @@ public sealed partial class ChannelDraftService : MerchantServiceBase
         }
         catch (DbUpdateException exception) when (IsUniqueViolation(exception))
         {
-            LogDuplicateLink(info.ChatId);
+            LogDuplicateLink(channel.ChatId);
             throw new DomainException("channel_already_linked", "This channel is already linked to a shop.");
         }
 
         return ToDto(link);
+    }
+
+    /// <summary>
+    /// Turns a lookup outcome into a linkable channel, or throws the precise reason it cannot be linked (v0.5.0).
+    /// </summary>
+    /// <remarks>
+    /// Three different things used to arrive here as one <c>null</c> and were all reported as
+    /// <c>channel_permission_denied</c>, which sent merchants to check bot rights for a channel that did not exist.
+    /// </remarks>
+    private TelegramChannelInfo RequireResolvedChannel(TelegramChannelLookupResult result, string reference)
+    {
+        switch (result.Status)
+        {
+            case TelegramChannelLookupStatus.Found when result.Channel is { } channel:
+                return channel;
+
+            case TelegramChannelLookupStatus.NotFound:
+                // Telegram says there is no such chat — or this bot cannot see it (a private channel it is not in
+                // answers "chat not found" too, which is why the message mentions both checks).
+                throw new DomainException(
+                    "channel_not_found",
+                    "The channel was not found. Check the handle, and make sure the bot has been added to the channel as an administrator.");
+
+            case TelegramChannelLookupStatus.NotAdmin:
+                throw new DomainException(
+                    "channel_permission_denied",
+                    "Add the bot to the channel as an administrator allowed to send and edit messages, then try again.");
+
+            default:
+                // Telegram never answered (timeout, transport error, unconfigured token). Do not blame the handle or
+                // rights we could not check: say the lookup itself is unavailable.
+                LogLookupUnavailable(reference, result.Detail);
+                throw new DomainException(
+                    "channel_lookup_unavailable",
+                    "The Telegram API could not be reached. Try again in a moment.");
+        }
     }
 
     /// <summary>Current link, open session and effective channel flags.</summary>
@@ -782,4 +836,10 @@ public sealed partial class ChannelDraftService : MerchantServiceBase
         Level = LogLevel.Information,
         Message = "Channel link rejected because chat {ChatId} is already linked.")]
     private partial void LogDuplicateLink(long chatId);
+
+    [LoggerMessage(
+        EventId = 2410,
+        Level = LogLevel.Warning,
+        Message = "Channel lookup for '{ChatReference}' was unavailable ({Detail}).")]
+    private partial void LogLookupUnavailable(string chatReference, string? detail);
 }

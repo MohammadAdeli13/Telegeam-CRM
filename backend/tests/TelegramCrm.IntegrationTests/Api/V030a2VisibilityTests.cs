@@ -86,6 +86,12 @@ public sealed class V030a2VisibilityTests(CrmApiFactory factory) : IClassFixture
         shipping.EnsureSuccessStatusCode();
         var shippingId = (await JsonAsync(shipping)).GetProperty("id").GetGuid();
         var cart = new { items = new[] { new { productId = product, quantity = 1 } }, shippingMethodId = shippingId };
+        var checkoutBody = new
+        {
+            items = new[] { new { productId = product, quantity = 1 } },
+            shippingMethodId = shippingId,
+            phone = StorefrontOrderTestData.BuyerPhone,
+        };
         using var valid = await client.PostAsJsonAsync(new Uri(prefix + "/cart/validate", UriKind.Relative), cart);
         Assert.True((await JsonAsync(valid)).GetProperty("isValid").GetBoolean());
         var before = (await GetAsync(client, "/api/v1/merchant/orders")).GetProperty("total").GetInt32();
@@ -101,7 +107,7 @@ public sealed class V030a2VisibilityTests(CrmApiFactory factory) : IClassFixture
         Assert.DoesNotContain("Sentinel", await validation.Content.ReadAsStringAsync(), StringComparison.Ordinal);
         using var checkout = new HttpRequestMessage(HttpMethod.Post, new Uri(prefix + "/orders", UriKind.Relative))
         {
-            Content = JsonContent.Create(cart),
+            Content = JsonContent.Create(checkoutBody),
         };
         checkout.Headers.Add("Idempotency-Key", Guid.NewGuid().ToString());
         using var rejected = await client.SendAsync(checkout);

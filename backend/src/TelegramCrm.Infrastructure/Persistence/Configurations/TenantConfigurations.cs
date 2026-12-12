@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
+using TelegramCrm.Application.Features;
 using TelegramCrm.Domain.Entities;
 
 namespace TelegramCrm.Infrastructure.Persistence.Configurations;
@@ -21,6 +22,9 @@ public sealed class TenantConfiguration : IEntityTypeConfiguration<Tenant>
         builder.Property(e => e.ShowStockCount).IsRequired().HasDefaultValue(false);
         builder.Property(e => e.LowStockThreshold).IsRequired().HasDefaultValue(5);
         builder.Property(e => e.NextOrderNumber).IsRequired().HasDefaultValue(1001);
+        // v0.5.0: kept for backward compatibility with existing rows, but nothing reads or writes it any more.
+        // Card-to-card orders no longer carry a payment deadline (see StorefrontService.PlaceOrderAsync and
+        // OrderService.ReviewPaymentAsync); the column is retained so no destructive migration is needed.
         builder.Property(e => e.PaymentExpiryMinutes).IsRequired().HasDefaultValue(60);
         builder.Property(e => e.EnableCardToCard).IsRequired().HasDefaultValue(false);
         builder.Property(e => e.EnablePayOnDelivery).IsRequired().HasDefaultValue(true);
@@ -32,7 +36,12 @@ public sealed class TenantConfiguration : IEntityTypeConfiguration<Tenant>
         // v0.4.0-contract §2.1 — a JSON object of tenant-level feature flags. Stored as jsonb so an operator
         // can inspect it in psql; the application always reads it through TenantFeatureFlags.FromJson, which
         // degrades to «everything off» on malformed content instead of throwing.
-        builder.Property(e => e.FeatureFlags).IsRequired().HasColumnType("jsonb").HasDefaultValue("{}");
+        // v0.5.0: the column default is the all-on seed (TenantFeatureFlags.Default), not "{}" — the "{}" default
+        // would read as every flag off and silently disable a shop created by a path that forgets to set it.
+        builder.Property(e => e.FeatureFlags)
+            .IsRequired()
+            .HasColumnType("jsonb")
+            .HasDefaultValue(TenantFeatureFlags.DefaultJson);
         builder.Property(e => e.AllowPublicWebCatalog).IsRequired().HasDefaultValue(false);
 
         builder.HasIndex(e => e.Slug).IsUnique();

@@ -126,10 +126,16 @@ function MerchantNavLink({ item, variant, badge }: MerchantNavLinkProps) {
             ) : null}
             <span className="relative">
               <Icon className="size-5" aria-hidden="true" />
+              {/* v0.5.0 item 7 — anchored to the icon's top-end corner with a
+                  non-negative vertical offset. The active tab's purple underline
+                  owns the first 2 px of the link (`inset-x-4 top-0 h-0.5`) and the
+                  icon starts at least 6 px down (`py-1.5`), so `top-0` keeps the
+                  pill below the underline and inside the bar in both directions;
+                  `-end-1.5` keeps it over the icon rather than the tab edge. */}
               {showBadge ? (
                 <span
                   aria-hidden="true"
-                  className="absolute -end-2 -top-1.5 flex min-w-4 items-center justify-center rounded-full bg-destructive px-1 text-caption leading-none text-destructive-foreground tabular-nums"
+                  className="absolute -end-1.5 top-0 flex min-w-4 items-center justify-center rounded-full bg-destructive px-1 text-caption leading-none text-destructive-foreground tabular-nums"
                 >
                   {badge.digits}
                 </span>

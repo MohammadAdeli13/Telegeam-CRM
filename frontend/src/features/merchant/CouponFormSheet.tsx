@@ -6,6 +6,7 @@ import { apiClient, extractProblemMessage, problemMessage } from '@/shared/api/c
 import { couponCodeHasWhitespace } from '@/shared/lib/coupon-code';
 import { getCurrencyUnit } from '@/shared/lib/format';
 import { normalizeLanguage } from '@/shared/lib/i18n';
+import { JALALI_CALENDAR_SUPPORTED } from '@/shared/lib/jalali';
 import { triggerHaptic } from '@/shared/lib/telegram';
 import { BottomSheet } from '@/shared/ui/bottom-sheet';
 import { Button } from '@/shared/ui/button';
@@ -29,6 +30,7 @@ import {
   type CouponFormState,
   type CouponType,
 } from './coupons-api';
+import { JalaliDateInput } from './jalali-date-input';
 
 /**
  * The «کدهای تخفیف» create/edit sheet (request §5.3/§5.4, ADR-0011).
@@ -55,6 +57,13 @@ export function CouponFormSheet({
 }) {
   const { t, i18n } = useTranslation();
   const lang = normalizeLanguage(i18n.language);
+  /**
+   * v0.5.0 item 7 — the Persian sheet shows Jalali; the English sheet keeps the native
+   * date input. `JALALI_CALENDAR_SUPPORTED` guards the ICU build: if this runtime has no
+   * Persian calendar data the sheet falls back to the native picker instead of showing a
+   * field that could never accept a date.
+   */
+  const jalaliDates = lang === 'fa' && JALALI_CALENDAR_SUPPORTED;
   /** Labels always carry the native currency name, never the wire code (§2.1). */
   const currencyUnit = getCurrencyUnit(currency, lang);
   const queryClient = useQueryClient();
@@ -63,6 +72,15 @@ export function CouponFormSheet({
     editing ? couponToForm(editing) : emptyCouponForm(),
   );
   const [validationKey, setValidationKey] = useState<string | null>(null);
+  /**
+   * v0.5.0 item 7 — the Jalali fields keep their own text (a half-typed date has no
+   * ISO form), so the sheet can only learn about unparseable input from the fields
+   * themselves. While either one is unparseable the submit stays disabled instead
+   * of quietly sending a payload with the date missing.
+   */
+  const [startsInvalid, setStartsInvalid] = useState(false);
+  const [expiresInvalid, setExpiresInvalid] = useState(false);
+  const datesInvalid = startsInvalid || expiresInvalid;
   const [serverError, setServerError] = useState<{ message: string; detail: string } | null>(null);
 
   // Re-seed the draft every time the sheet opens so a cancelled edit never leaks
@@ -154,6 +172,11 @@ export function CouponFormSheet({
       triggerHaptic('error');
       return;
     }
+    if (datesInvalid) {
+      // The field already shows «تاریخ شمسی نامعتبر است»; never drop the date silently.
+      triggerHaptic('error');
+      return;
+    }
     setServerError(null);
     if (editing) {
       updateMutation.mutate({ id: editing.id, payload: buildUpdateCouponPayload(form) });
@@ -187,11 +210,12 @@ export function CouponFormSheet({
       title={editing ? t('merchant.coupons.editTitle') : t('merchant.coupons.createTitle')}
       description={t('merchant.coupons.sheetHint')}
       size="tall"
+      headerClassName="border-b border-border"
       footer={
         <Button
           type="button"
           className="w-full"
-          disabled={isSaving || codeHasWhitespace}
+          disabled={isSaving || codeHasWhitespace || datesInvalid}
           onClick={handleSave}
           data-testid="coupon-save"
         >
@@ -351,50 +375,77 @@ export function CouponFormSheet({
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <div className="space-y-1.5">
             <Label htmlFor="coupon-starts-at">{t('merchant.coupons.startsAtLabel')}</Label>
-            <div className="relative">
-              <Input
+            {jalaliDates ? (
+              <JalaliDateInput
                 id="coupon-starts-at"
-                type="date"
-                className="appearance-none tabular-nums pe-9 [&::-webkit-calendar-picker-indicator]:absolute [&::-webkit-calendar-picker-indicator]:inset-0 [&::-webkit-calendar-picker-indicator]:h-full [&::-webkit-calendar-picker-indicator]:w-full [&::-webkit-calendar-picker-indicator]:cursor-pointer [&::-webkit-calendar-picker-indicator]:opacity-0"
                 value={form.startsAt}
-                onChange={(event) => patch({ startsAt: event.target.value })}
-                aria-describedby="coupon-dates-hint"
-                data-testid="coupon-starts-at-input"
+                onChange={(iso) => patch({ startsAt: iso })}
+                onInvalidChange={setStartsInvalid}
+                describedBy="coupon-dates-hint"
+                testId="coupon-starts-at-input"
               />
-              <Calendar
-                className="pointer-events-none absolute end-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground"
-                aria-hidden="true"
-              />
-            </div>
+            ) : (
+              <div className="relative">
+                <Input
+                  id="coupon-starts-at"
+                  type="date"
+                  className="appearance-none tabular-nums pe-9 [&::-webkit-calendar-picker-indicator]:absolute [&::-webkit-calendar-picker-indicator]:inset-0 [&::-webkit-calendar-picker-indicator]:h-full [&::-webkit-calendar-picker-indicator]:w-full [&::-webkit-calendar-picker-indicator]:cursor-pointer [&::-webkit-calendar-picker-indicator]:opacity-0"
+                  value={form.startsAt}
+                  onChange={(event) => patch({ startsAt: event.target.value })}
+                  aria-describedby="coupon-dates-hint"
+                  data-testid="coupon-starts-at-input"
+                />
+                <Calendar
+                  className="pointer-events-none absolute end-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground"
+                  aria-hidden="true"
+                />
+              </div>
+            )}
           </div>
           <div className="space-y-1.5">
             <Label htmlFor="coupon-expires-at">{t('merchant.coupons.expiresAtLabel')}</Label>
-            <div className="relative">
-              <Input
+            {jalaliDates ? (
+              <JalaliDateInput
                 id="coupon-expires-at"
-                type="date"
-                className="appearance-none tabular-nums pe-9 [&::-webkit-calendar-picker-indicator]:absolute [&::-webkit-calendar-picker-indicator]:inset-0 [&::-webkit-calendar-picker-indicator]:h-full [&::-webkit-calendar-picker-indicator]:w-full [&::-webkit-calendar-picker-indicator]:cursor-pointer [&::-webkit-calendar-picker-indicator]:opacity-0"
                 value={form.expiresAt}
-                onChange={(event) => patch({ expiresAt: event.target.value })}
-                aria-invalid={
-                  validationKey === 'merchant.coupons.validation.windowInvalid' || undefined
-                }
-                aria-describedby={
+                onChange={(iso) => patch({ expiresAt: iso })}
+                onInvalidChange={setExpiresInvalid}
+                invalid={validationKey === 'merchant.coupons.validation.windowInvalid'}
+                describedBy={
                   validationKey === 'merchant.coupons.validation.windowInvalid'
                     ? undefined
                     : 'coupon-dates-hint'
                 }
-                data-testid="coupon-expires-at-input"
+                testId="coupon-expires-at-input"
               />
-              <Calendar
-                className="pointer-events-none absolute end-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground"
-                aria-hidden="true"
-              />
-            </div>
+            ) : (
+              <div className="relative">
+                <Input
+                  id="coupon-expires-at"
+                  type="date"
+                  className="appearance-none tabular-nums pe-9 [&::-webkit-calendar-picker-indicator]:absolute [&::-webkit-calendar-picker-indicator]:inset-0 [&::-webkit-calendar-picker-indicator]:h-full [&::-webkit-calendar-picker-indicator]:w-full [&::-webkit-calendar-picker-indicator]:cursor-pointer [&::-webkit-calendar-picker-indicator]:opacity-0"
+                  value={form.expiresAt}
+                  onChange={(event) => patch({ expiresAt: event.target.value })}
+                  aria-invalid={
+                    validationKey === 'merchant.coupons.validation.windowInvalid' || undefined
+                  }
+                  aria-describedby={
+                    validationKey === 'merchant.coupons.validation.windowInvalid'
+                      ? undefined
+                      : 'coupon-dates-hint'
+                  }
+                  data-testid="coupon-expires-at-input"
+                />
+                <Calendar
+                  className="pointer-events-none absolute end-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground"
+                  aria-hidden="true"
+                />
+              </div>
+            )}
           </div>
         </div>
         <p id="coupon-dates-hint" className="text-caption text-muted-foreground">
-          {t('merchant.coupons.dateHint')}
+          {t(jalaliDates ? 'merchant.coupons.jalaliHint' : 'merchant.coupons.dateHint')}
         </p>
 
         {/* §2.5 — advanced conditions. Both controls are optional refinements:

@@ -128,6 +128,74 @@ public sealed class V030bReminderAndStatsTests : IClassFixture<CrmApiFactory>
     }
 
     [PostgresFact]
+    public async Task ExpirySweep_LeavesAPendingCardToCardOrderWithAReceiptAlone()
+    {
+        var merchant = await MerchantTestClient.CreateAsync(_factory, 98309);
+        var customerId = await CreateCustomerAsync(merchant, 88_309);
+
+        // A legacy row: the shop used to put card-to-card on a clock, so this one still carries a deadline that has
+        // already passed — but the buyer uploaded a receipt before it ran out. v0.5.0 stops the clock for
+        // card-to-card, and the sweep must treat a receipt as a decision, not as a race it can still win.
+        var seededExpiry = DateTimeOffset.UtcNow.AddMinutes(-5);
+        var orderId = await InsertOrderAsync(
+            merchant.TenantId,
+            customerId,
+            3001,
+            "IRR",
+            100_000m,
+            expiresAt: seededExpiry);
+
+        await UpdateOrderAsync(merchant.TenantId, orderId, order =>
+        {
+            order.ReceiptStoragePath = $"{merchant.TenantId:N}/receipts/{orderId:N}.jpg";
+            order.ReceiptSubmittedAt = DateTimeOffset.UtcNow.AddMinutes(-10);
+        });
+
+        await ClearOutboxAsync();
+        var processor = _factory.Services.GetRequiredService<OrderExpiryProcessor>();
+
+        await processor.ProcessExpiredOrdersAsync();
+
+        var after = await ReadOrderAsync(merchant.TenantId, orderId);
+        Assert.Equal(OrderStatus.Pending, after.Status);
+        Assert.Equal(PaymentStatus.AwaitingReceipt, after.PaymentStatus);
+        Assert.NotNull(after.PaymentExpiresAt);
+        Assert.Empty(await ReadReminderRowsAsync(orderId));
+        Assert.Null(after.PaymentReminderSentAt);
+    }
+
+    [PostgresFact]
+    public async Task CardToCardWithoutADeadline_NeverProducesAPaymentReminder()
+    {
+        var merchant = await MerchantTestClient.CreateAsync(_factory, 98310);
+        var customerId = await CreateCustomerAsync(merchant, 88_310);
+
+        // v0.5.0 card-to-card orders have no deadline at all. A reminder is «your deadline is near», so a null
+        // deadline must never manufacture one — not on the first pass and not on a second one.
+        var orderId = await InsertOrderAsync(
+            merchant.TenantId,
+            customerId,
+            3002,
+            "IRR",
+            100_000m,
+            expiresAt: null,
+            placedAt: DateTimeOffset.UtcNow.AddHours(-6));
+
+        await ClearOutboxAsync();
+        var processor = _factory.Services.GetRequiredService<OrderExpiryProcessor>();
+
+        await processor.ProcessPaymentRemindersAsync();
+        await processor.ProcessPaymentRemindersAsync();
+
+        Assert.Empty(await ReadReminderRowsAsync(orderId));
+        var after = await ReadOrderAsync(merchant.TenantId, orderId);
+        Assert.Null(after.PaymentReminderSentAt);
+        Assert.Null(after.PaymentExpiresAt);
+        Assert.Equal(OrderStatus.Pending, after.Status);
+        Assert.Equal(PaymentStatus.AwaitingReceipt, after.PaymentStatus);
+    }
+
+    [PostgresFact]
     public async Task Reminder_DoesNotCancel_AndTheExpirySweepStillCancelsAndRestoresStock()
     {
         _factory.TelegramSender.Clear();
@@ -700,11 +768,16 @@ public sealed class V030bReminderAndStatsTests : IClassFixture<CrmApiFactory>
 
     private static async Task<PlacedOrderDto> PlaceOrderAsync(string shopSlug, HttpClient customer, object body)
     {
+        // v0.5.0: the buyer phone is mandatory on every checkout; the helper adds it so each scenario body stays
+        // focused on the field it is testing (payment method, coupon, currency, ...).
+        var payload = JsonSerializer.SerializeToNode(body)!.AsObject();
+        payload.TryAdd("phone", StorefrontOrderTestData.BuyerPhone);
+
         using var request = new HttpRequestMessage(
             HttpMethod.Post,
             new Uri($"/api/v1/storefront/{shopSlug}/orders", UriKind.Relative))
         {
-            Content = JsonContent.Create(body),
+            Content = JsonContent.Create(payload),
         };
         request.Headers.Add("Idempotency-Key", $"v030b-{Guid.NewGuid():N}");
 

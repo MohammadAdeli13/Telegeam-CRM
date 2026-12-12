@@ -8,7 +8,7 @@ import { formatNumber } from '@/shared/lib/format';
 import { normalizeLanguage } from '@/shared/lib/i18n';
 import { Button } from '@/shared/ui/button';
 import { ModalDialog } from '@/shared/ui/dialog';
-import { Label } from '@/shared/ui/label';
+import { Upload, X } from '@/shared/ui/icons';
 import { SegmentedControl } from '@/shared/ui/segmented-control';
 import type { components } from '@/types/api';
 import { useIdempotencyKey } from './idempotency-key';
@@ -197,17 +197,67 @@ export function TrackingImportDialog({ open, tenantKey, onClose, onApplied }: Tr
           </p>
         ) : null}
 
+        {/*
+          v0.5.0 item 6 — the raw `<input type="file">` exposed the WebView's own
+          "Choose File / No file chosen" chrome, which is untranslated and off the
+          design system. The native input stays (it is the only way to open the
+          picker) but is visually hidden and out of the tab order; the visible
+          control is a `<Button>` that forwards its click, and the chosen file name
+          is shown next to it with its own remove action. Keyboard order stays
+          label → choose → remove → hint.
+        */}
         <div className="space-y-1.5">
-          <Label htmlFor="tracking-import-file">{t('orders.import.file')}</Label>
+          <span id="tracking-import-file-label" className="text-label text-foreground">{t('orders.import.file')}</span>
           <input
             ref={inputRef}
             id="tracking-import-file"
             type="file"
             accept=".csv,.xlsx"
-            className="block min-h-11 w-full text-body text-foreground file:me-3 file:min-h-11 file:rounded-control file:border file:border-border file:bg-card file:px-3 file:text-body"
+            className="sr-only"
+            tabIndex={-1}
+            aria-hidden="true"
             disabled={busy}
             onChange={(event) => onPick(event.target.files?.[0] ?? null)}
           />
+          <div className="flex min-w-0 items-center gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              className="min-h-11 shrink-0"
+              disabled={busy}
+              aria-describedby="tracking-import-file-label"
+              onClick={() => inputRef.current?.click()}
+            >
+              <Upload className="size-4" aria-hidden="true" />
+              <span>{t('orders.import.choose')}</span>
+            </Button>
+            {file ? (
+              <>
+                <span
+                  className="min-w-0 truncate text-caption text-foreground"
+                  title={file.name}
+                >
+                  <bdi dir="ltr">{file.name}</bdi>
+                </span>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon"
+                  className="shrink-0"
+                  disabled={busy}
+                  aria-label={t('orders.import.clearFile')}
+                  onClick={() => {
+                    onPick(null);
+                    if (inputRef.current) {
+                      inputRef.current.value = '';
+                    }
+                  }}
+                >
+                  <X className="size-4" aria-hidden="true" />
+                </Button>
+              </>
+            ) : null}
+          </div>
           <p className="text-caption text-muted-foreground">{t('orders.import.hint')}</p>
         </div>
 

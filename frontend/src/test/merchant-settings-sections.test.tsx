@@ -80,7 +80,6 @@ const shopProfile = {
   logoUrl: null,
   defaultProductImageUrl: null,
   requireOrderApproval: false,
-  paymentExpiryMinutes: 60,
   enableCardToCard: false,
   enablePayOnDelivery: true,
   showStockCount: false,
@@ -431,18 +430,39 @@ describe('merchant settings sections (W7-2)', () => {
     fireEvent.click(input);
     expect(writes).toEqual(['']);
   });
-  it('seeds the seller channel, validates it, and submits null to clear it', async () => {
+  /**
+   * v0.5.0 item 2 — the legacy free-text seller channel is gone from the profile
+   * section. The unified `<ChannelConnectionPanel>` (its own section) owns the link,
+   * so the profile PATCH must simply not carry the old field: leaving it out keeps
+   * the stored value intact instead of overwriting it with a stale draft.
+   */
+  it('no longer renders the legacy seller-channel field and omits it from the profile PATCH', async () => {
     mockRoutes['/api/v1/merchant/shop'] = { ...shopProfile, telegramChannel: '@noor_updates' };
     const patchMock = vi.mocked(apiClient.PATCH);
-    patchMock.mockReset().mockResolvedValue({ data: { ...shopProfile, telegramChannel: null }, response: new Response() } as never);
+    patchMock.mockReset().mockResolvedValue({ data: shopProfile, response: new Response() } as never);
     const user = userEvent.setup();
     renderSettings();
     await openSection(user, 'profile');
-    const channel = await screen.findByLabelText('Seller Telegram channel link or ID');
-    expect(channel).toHaveValue('@noor_updates');
-    await user.clear(channel);
+
+    expect(screen.queryByLabelText('Seller Telegram channel link or ID')).not.toBeInTheDocument();
+    expect(document.querySelector('#settings-shop-channel')).toBeNull();
+
+    // The profile submit is `disabled={!dirty}`, so make the only editable field
+    // dirty first; otherwise the click never reaches the mutation and the
+    // assertion below would pass on zero calls.
+    const nameInput = screen.getByLabelText('Shop name');
+    await user.clear(nameInput);
+    await user.type(nameInput, 'Noor Gallery HQ');
     await user.click(screen.getByRole('button', { name: 'Save profile' }));
-    await waitFor(() => expect(patchMock).toHaveBeenCalledWith('/api/v1/merchant/shop', { body: expect.objectContaining({ telegramChannel: null }) }));
+
+    // Deep equality on the request init: the body holds exactly these two keys, so
+    // the retired `telegramChannel` field is absent (the stored link survives)
+    // rather than being sent as an explicit `null`.
+    await waitFor(() =>
+      expect(patchMock).toHaveBeenCalledWith('/api/v1/merchant/shop', {
+        body: { name: 'Noor Gallery HQ', defaultLanguage: 'fa' },
+      }),
+    );
   });
 
 

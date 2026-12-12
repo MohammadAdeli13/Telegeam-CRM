@@ -1,4 +1,5 @@
 using FluentValidation;
+using TelegramCrm.Application.Common;
 using TelegramCrm.Application.Coupons;
 using TelegramCrm.Domain.Enums;
 
@@ -41,11 +42,19 @@ public sealed class PlaceOrderRequestValidator : AbstractValidator<PlaceOrderReq
         });
 
         RuleFor(x => x.Note).MaximumLength(2000);
+
+        // v0.5.0: the buyer phone is mandatory on every checkout path and must be an Iranian mobile. The rules carry
+        // the domain codes (not `validation_failed`) and Validation.CheckAsync promotes them to a DomainException, so
+        // the Mini App keeps receiving 400 + `phone_required` / `invalid_phone`, byte-identical to the service guard
+        // in StorefrontService.PlaceOrderAsync. CascadeMode.Stop keeps one phone failure from producing two codes.
         RuleFor(x => x.Phone)
-            .MaximumLength(20)
-            .Matches(@"^\+[1-9]\d{6,14}$")
-            .WithMessage("Phone must be E.164 (e.g. +989121234567).")
-            .When(x => !string.IsNullOrWhiteSpace(x.Phone));
+            .Cascade(CascadeMode.Stop)
+            .NotEmpty()
+            .WithErrorCode(PhoneRules.RequiredCode)
+            .WithMessage(PhoneRules.RequiredMessage)
+            .Must(PhoneNumber.IsValid)
+            .WithErrorCode(PhoneRules.InvalidCode)
+            .WithMessage(PhoneRules.InvalidMessage);
 
         RuleFor(x => x.PaymentMethod)
             .Must(v => Enum.TryParse<PaymentMethod>(v, ignoreCase: true, out _))
@@ -68,10 +77,13 @@ public sealed class CreateCustomerAddressRequestValidator : AbstractValidator<Cr
     {
         RuleFor(x => x.Title).NotEmpty().MaximumLength(60);
         RuleFor(x => x.RecipientName).NotEmpty().MaximumLength(150);
+
+        // v0.5.0: an address phone stays optional (the checkout phone is what places the order) but, when the buyer
+        // supplies one, it must be an Iranian mobile — otherwise the snapshot would carry an unroutable number.
         RuleFor(x => x.Phone)
-            .MaximumLength(20)
-            .Matches(@"^\+[1-9]\d{6,14}$")
-            .WithMessage("Phone must be E.164 (e.g. +989121234567).")
+            .Must(PhoneNumber.IsValid)
+            .WithErrorCode(PhoneRules.InvalidCode)
+            .WithMessage(PhoneRules.InvalidMessage)
             .When(x => !string.IsNullOrWhiteSpace(x.Phone));
         RuleFor(x => x.Province).NotEmpty().MaximumLength(80);
         RuleFor(x => x.City).NotEmpty().MaximumLength(80);
@@ -90,9 +102,9 @@ public sealed class UpdateCustomerAddressRequestValidator : AbstractValidator<Up
         RuleFor(x => x.Title).NotEmpty().MaximumLength(60).When(x => x.Title is not null);
         RuleFor(x => x.RecipientName).NotEmpty().MaximumLength(150).When(x => x.RecipientName is not null);
         RuleFor(x => x.Phone)
-            .MaximumLength(20)
-            .Matches(@"^\+[1-9]\d{6,14}$")
-            .WithMessage("Phone must be E.164 (e.g. +989121234567).")
+            .Must(PhoneNumber.IsValid)
+            .WithErrorCode(PhoneRules.InvalidCode)
+            .WithMessage(PhoneRules.InvalidMessage)
             .When(x => !string.IsNullOrWhiteSpace(x.Phone));
         RuleFor(x => x.Province).NotEmpty().MaximumLength(80).When(x => x.Province is not null);
         RuleFor(x => x.City).NotEmpty().MaximumLength(80).When(x => x.City is not null);

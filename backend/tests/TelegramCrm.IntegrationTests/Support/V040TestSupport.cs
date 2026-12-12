@@ -40,6 +40,24 @@ internal static class V040TestSupport
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
     }
 
+    /// <summary>
+    /// Turns the given flags off on a merchant that starts with every flag on.
+    /// </summary>
+    /// <remarks>
+    /// Since v0.5.0 a new shop is created with the whole flag set enabled, so «never wrote a flag» is no longer a
+    /// way to reach a disabled state. Dependencies still apply and are validated against the resulting map, so a
+    /// caller disabling <c>channel.ingestion</c> must also disable <c>channel.publishing</c> and
+    /// <c>channel.captionSync</c>; disabling only the leaf is a <c>400 feature_dependency_unmet</c>.
+    /// </remarks>
+    internal static async Task DisableFlagsAsync(MerchantTestClient merchant, params string[] keys)
+    {
+        var flags = keys.ToDictionary(k => k, _ => false, StringComparer.Ordinal);
+        using var response = await PutFlagsAsync(merchant, flags);
+        Assert.True(
+            response.StatusCode == HttpStatusCode.OK,
+            $"disabling flags failed: {await DescribeAsync(response)}");
+    }
+
     internal static async Task<JsonElement> ReadJsonAsync(HttpResponseMessage response) =>
         JsonSerializer.Deserialize<JsonElement>(await response.Content.ReadAsStringAsync());
 

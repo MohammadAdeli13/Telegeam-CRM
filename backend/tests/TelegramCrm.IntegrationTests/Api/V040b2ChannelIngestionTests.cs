@@ -42,6 +42,14 @@ public sealed class V040b2ChannelIngestionTests : IClassFixture<CrmApiFactory>
     {
         var merchant = await MerchantTestClient.CreateAsync(_factory, 94001);
 
+        // v0.5.0 shops start with every flag on, so the kill switch is reached by writing the channel chain off
+        // explicitly (captionSync → publishing → ingestion, validated as one resulting map).
+        await V040TestSupport.DisableFlagsAsync(
+            merchant,
+            FeatureFlagKeys.ChannelCaptionSync,
+            FeatureFlagKeys.ChannelPublishing,
+            FeatureFlagKeys.ChannelIngestion);
+
         foreach (var (method, uri) in new (HttpMethod, string)[]
                  {
                      (HttpMethod.Get, "/api/v1/merchant/channel"),
@@ -89,8 +97,9 @@ public sealed class V040b2ChannelIngestionTests : IClassFixture<CrmApiFactory>
 
         Assert.NotNull(status!.Link);
         Assert.Equal(chatId, status.Link!.ChatId);
+        // v0.5.0: a new shop is created with the whole flag set on, so connecting does not have to buy publishing.
         Assert.True(status.Flags.Ingestion);
-        Assert.False(status.Flags.Publishing);
+        Assert.True(status.Flags.Publishing);
         Assert.Null(status.Session);
 
         var tenantChannel = await WithDbAsync(merchant.TenantId, db =>
@@ -137,6 +146,113 @@ public sealed class V040b2ChannelIngestionTests : IClassFixture<CrmApiFactory>
         var status = await first.Client.GetFromJsonAsync<ChannelStatusDto>(
             new Uri("/api/v1/merchant/channel", UriKind.Relative), _json);
         Assert.Null(status!.Link);
+
+        // v0.5.0 — the unlinked row stays as history, so reconnecting the shop's own channel must reactivate it
+        // rather than answering 409 to itself.
+        using var relink = await first.Client.PostAsJsonAsync(
+            new Uri("/api/v1/merchant/channel/connect", UriKind.Relative),
+            new { chatId });
+        Assert.Equal(HttpStatusCode.OK, relink.StatusCode);
+
+        var relinked = await first.Client.GetFromJsonAsync<ChannelStatusDto>(
+            new Uri("/api/v1/merchant/channel", UriKind.Relative), _json);
+        Assert.NotNull(relinked!.Link);
+        Assert.Equal(chatId, relinked.Link!.ChatId);
+        Assert.True(relinked.Link.IsActive);
+    }
+
+    [PostgresFact]
+    public async Task Connect_AcceptsEveryHandleShape_AndBothChatIdTypes()
+    {
+        // Each shape gets its own shop. A chat that has ever been linked stays registered, so reusing one chat would
+        // test the 409 path instead of the parsing this is about.
+        var seed = 94030;
+        foreach (var handle in new[]
+                 {
+                     "@jarasapp_official",
+                     "jarasapp_official",
+                     "https://t.me/jarasapp_official",
+                     "https://t.me/jarasapp_official/",
+                 })
+        {
+            var current = seed++;
+            var merchant = await SetupMerchantAsync(current);
+            var chatId = ChatIdFor(current);
+            _factory.ChatLookup.ChannelInfo = new TelegramChannelInfo(chatId, "jarasapp_official", "Jaras", true);
+
+            using var response = await merchant.Client.PostAsJsonAsync(
+                new Uri("/api/v1/merchant/channel/connect", UriKind.Relative),
+                new { handle });
+
+            Assert.True(
+                response.StatusCode == HttpStatusCode.OK,
+                $"handle '{handle}' failed: {(int)response.StatusCode} {await response.Content.ReadAsStringAsync()}");
+
+            var link = await response.Content.ReadFromJsonAsync<ChannelLinkDto>(_json);
+            Assert.Equal(chatId, link!.ChatId);
+            Assert.Equal("jarasapp_official", link.Username);
+        }
+
+        // chatId as a decimal string (what a bot payload carries) and as a JSON number (what the Mini App sends).
+        foreach (var asString in new[] { true, false })
+        {
+            var current = seed++;
+            var merchant = await SetupMerchantAsync(current);
+            var chatId = ChatIdFor(current);
+            _factory.ChatLookup.ChannelInfo = new TelegramChannelInfo(chatId, "jarasapp_official", "Jaras", true);
+
+            object body = asString
+                ? new { chatId = chatId.ToString(System.Globalization.CultureInfo.InvariantCulture) }
+                : new { chatId };
+
+            using var response = await merchant.Client.PostAsJsonAsync(
+                new Uri("/api/v1/merchant/channel/connect", UriKind.Relative),
+                body);
+
+            Assert.True(
+                response.StatusCode == HttpStatusCode.OK,
+                $"chatId as string={asString} failed: {(int)response.StatusCode} {await response.Content.ReadAsStringAsync()}");
+
+            var link = await response.Content.ReadFromJsonAsync<ChannelLinkDto>(_json);
+            Assert.Equal(chatId, link!.ChatId);
+            Assert.Equal("jarasapp_official", link.Username);
+        }
+    }
+
+    [PostgresFact]
+    public async Task Connect_PositiveChatId_IsRejectedWithoutCallingTelegram()
+    {
+        var merchant = await SetupMerchantAsync(94040);
+        _factory.ChatLookup.ChannelInfo = new TelegramChannelInfo(ChatIdFor(94040), "jarasapp_official", "Jaras", true);
+        var callsBefore = _factory.ChatLookup.ChannelCalls.Count;
+
+        // A channel id is always negative; a positive number is a user id, so the request is refused up front
+        // instead of spending a getChat round trip on an id the Bot API can only answer "not found" for.
+        using var response = await merchant.Client.PostAsJsonAsync(
+            new Uri("/api/v1/merchant/channel/connect", UriKind.Relative),
+            new { chatId = 123456 });
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Contains("channel_invalid", await response.Content.ReadAsStringAsync(), StringComparison.Ordinal);
+        Assert.Equal(callsBefore, _factory.ChatLookup.ChannelCalls.Count);
+    }
+
+    [PostgresFact]
+    public async Task Connect_UnknownChannel_Returns404ChannelNotFound()
+    {
+        var merchant = await SetupMerchantAsync(94021);
+
+        // getChat answered «no such chat» — the merchant mistyped the handle, so this is a 404 they can fix, not a
+        // permissions problem and not a 500 from an unhandled Telegram error.
+        _factory.ChatLookup.ChannelStatus = TelegramChannelLookupStatus.NotFound;
+        _factory.ChatLookup.ChannelInfo = null;
+
+        using var response = await merchant.Client.PostAsJsonAsync(
+            new Uri("/api/v1/merchant/channel/connect", UriKind.Relative),
+            new { handle = "@totally_missing_channel" });
+
+        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+        Assert.Contains("channel_not_found", await response.Content.ReadAsStringAsync(), StringComparison.Ordinal);
     }
 
     [PostgresFact]
@@ -504,6 +620,10 @@ public sealed class V040b2ChannelIngestionTests : IClassFixture<CrmApiFactory>
     {
         var merchant = await MerchantTestClient.CreateAsync(_factory, telegramUserId);
         await V040TestSupport.EnableFlagsAsync(merchant, FeatureFlagKeys.ChannelIngestion);
+
+        // The lookup fake is a shared fixture, so every test starts from «the channel resolves»; a test that needs
+        // NotFound / NotAdmin / Unavailable sets that explicitly and the next test must not inherit it.
+        _factory.ChatLookup.ChannelStatus = TelegramChannelLookupStatus.Found;
         _factory.ChatLookup.ChannelInfo = new TelegramChannelInfo(
             ChatIdFor(telegramUserId),
             "demo_channel",

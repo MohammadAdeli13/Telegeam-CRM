@@ -151,6 +151,12 @@ export interface FilterToolbarProps {
   activeCount: number;
   onOpenFilters: () => void;
   trailing?: ReactNode;
+  /**
+   * v0.5.0 item 6 — an optional control that belongs *on* the toolbar row rather
+   * than in a row of its own (the orders page's «انتخاب گروهی»). Purely additive:
+   * consumers that pass nothing render exactly as before.
+   */
+  leading?: ReactNode;
 }
 
 export function FilterToolbar({
@@ -160,11 +166,15 @@ export function FilterToolbar({
   activeCount,
   onOpenFilters,
   trailing,
+  leading,
 }: FilterToolbarProps) {
   const { t, i18n } = useTranslation();
 
   return (
-    <div className="flex min-w-0 items-center gap-2">
+    // `flex-wrap` so a narrow 360 px bar wraps under control instead of overflowing;
+    // with only the sort + filter pair nothing ever wraps.
+    <div className="flex min-w-0 flex-wrap items-center gap-2">
+      {leading}
       {/* QA L2 — one option means no choice; the endpoint has no sort key, so the
           trigger is omitted instead of opening a menu that cannot change anything. */}
       {sortOptions.length > 1 ? (

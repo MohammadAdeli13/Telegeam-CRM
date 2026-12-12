@@ -30,7 +30,6 @@ export function storefrontShopFixture(
     cardNumber: null,
     cardHolderName: null,
     bankName: null,
-    paymentExpiryMinutes: 60,
     miniAppUrl: null,
     storeBio: null,
     supportTelegram: null,

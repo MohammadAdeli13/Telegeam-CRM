@@ -321,8 +321,11 @@ describe('RTL at 360 px', () => {
       </AppProviders>,
     );
 
+    // The page title paints from static copy; the draft rows arrive from their own
+    // query a tick later, so both assertions must await (the sync `getByText` here
+    // was the flake in item 1).
     expect(await screen.findByRole('heading', { name: 'پیش‌نویس‌های کانال' })).toBeInTheDocument();
-    expect(screen.getByText('ست ماگ سرامیکی')).toBeInTheDocument();
+    expect(await screen.findByText('ست ماگ سرامیکی')).toBeInTheDocument();
 
     // One direction axis: no physical left/right spacing anywhere in the subtree.
     const physical = /(?:^|\s)-?(?:ml|mr|pl|pr)-/;
