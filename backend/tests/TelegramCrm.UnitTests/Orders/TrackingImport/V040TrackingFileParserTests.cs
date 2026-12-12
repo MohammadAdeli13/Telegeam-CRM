@@ -228,6 +228,47 @@ public sealed class V040TrackingFileParserTests
         Assert.Equal("import_too_large", thrown.Code);
     }
 
+    [Fact]
+    public void SharedStringsPartAboveTheEntryCeiling_IsRejectedInsteadOfInflated()
+    {
+        // A zip bomb: < 1 MiB compressed, but the part inflates to 21 MiB. Capping only the compressed upload
+        // lets XDocument.Load allocate the whole thing, so the cap now applies to the inflated part as well.
+        var bomb = BuildXlsx(
+            [new string('A', 21 * 1024 * 1024)],
+            """<row r="1"><c r="A1" t="s"><v>0</v></c></row>""");
+
+        var thrown = Assert.Throws<DomainException>(() => TrackingFileParser.Parse(bomb));
+
+        Assert.Equal("import_invalid_file", thrown.Code);
+    }
+
+    [Fact]
+    public void CellReferenceBeyondTheColumnCeiling_IsRejectedBeforeAllocating()
+    {
+        // «ZZZZZ1» is column 12,356,630. Allocating new string[cells.Keys.Max() + 1] for it is ~98 MB per row.
+        var sheet = """<row r="1"><c r="A1"><v>1001</v></c><c r="ZZZZZ1" t="s"><v>0</v></c></row>""";
+        var book = BuildXlsx(["TRK-1001"], sheet);
+
+        var thrown = Assert.Throws<DomainException>(() => TrackingFileParser.Parse(book));
+
+        Assert.Equal("import_invalid_file", thrown.Code);
+    }
+
+    [Fact]
+    public void PositionalWorkbook_WithTwoRows_StillImports()
+    {
+        var sheet = """
+            <row r="1"><c r="A1"><v>1001</v></c><c r="B1" t="s"><v>0</v></c><c r="C1" t="s"><v>1</v></c></row>
+            <row r="2"><c r="A2"><v>1002</v></c><c r="B2" t="s"><v>2</v></c><c r="C2" t="s"><v>1</v></c></row>
+            """;
+
+        var book = BuildXlsx(["TRK-1001", "Post", "TRK-1002"], sheet);
+
+        var parsed = TrackingFileParser.Parse(book);
+
+        Assert.Equal(2, parsed.Rows.Count);
+    }
+
     private const string _main = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
 
     private static byte[] Csv(string text) => new UTF8Encoding(false).GetBytes(text);
