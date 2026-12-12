@@ -47,6 +47,9 @@ public sealed class IdempotencyService
     /// <summary>Scope of the tracking import apply endpoint.</summary>
     public const string ScopeOrdersTrackingImport = "orders.tracking-import";
 
+    /// <summary>Scope of the channel publish endpoint.</summary>
+    public const string ScopeChannelPublish = "channel.publish";
+
     /// <summary>How long a reservation stays replayable.</summary>
     public static readonly TimeSpan Lifetime = TimeSpan.FromHours(24);
 

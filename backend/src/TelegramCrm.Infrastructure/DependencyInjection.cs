@@ -129,6 +129,11 @@ public static class DependencyInjection
         services.AddScoped<ChannelDraftFinalizer>();
         services.AddScoped<ChannelDraftExpiryProcessor>();
         services.AddScoped<ChannelDraftService>();
+
+        // v0.4.0-contract §5 — channel publishing and caption sync (B3).
+        services.AddScoped<ChannelPublishService>();
+        services.AddScoped<ChannelCaptionSyncService>();
+        services.AddScoped<ChannelPostWorker>();
         services.AddScoped<CustomerAddressService>();
         services.AddScoped<StorefrontService>();
         services.AddScoped<CouponService>();

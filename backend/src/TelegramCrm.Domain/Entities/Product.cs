@@ -58,6 +58,13 @@ public class Product : Entity, ITenantOwned
 
     public bool IsActive { get; set; } = true;
 
+    /// <summary>
+    /// Monotonic revision of the channel-visible content (v0.4.0-contract §5.1). Bumped only by a title, price,
+    /// stock or description change — never by a category, SKU, image or visibility edit — and never decreased, so
+    /// the caption-sync worker can drop a delayed event that is older than the post it would overwrite.
+    /// </summary>
+    public long ChannelRevision { get; set; }
+
     public uint RowVersion { get; set; }
 
     public Category? Category { get; set; }

@@ -200,6 +200,46 @@ public sealed partial class HttpTelegramChatLookup : ITelegramChatLookup
         return new TelegramChannelInfo(channel.Id, string.IsNullOrEmpty(username) ? null : username, title, CanPostMessages: true);
     }
 
+    /// <summary>
+    /// Re-verifies at publish time that the bot may still post in the channel (v0.4.0-contract §5.2). Rights can be
+    /// revoked after linking, so the answer is read fresh on every publish; any failure is <c>false</c>.
+    /// </summary>
+    public async Task<bool> GetChatMemberAsync(long chatId, CancellationToken cancellationToken = default)
+    {
+        if (_botToken is null)
+        {
+            LogTokenMissing();
+            return false;
+        }
+
+        var botIdPart = _botToken.Split(':', 2)[0];
+        if (!long.TryParse(botIdPart, NumberStyles.None, CultureInfo.InvariantCulture, out var botUserId))
+        {
+            LogTransportFailure("InvalidTokenShape");
+            return false;
+        }
+
+        var member = await GetJsonAsync<GetChatMemberResponse>(
+            string.Create(CultureInfo.InvariantCulture, $"{_apiBaseUrl}/bot{_botToken}/getChatMember?chat_id={chatId}&user_id={botUserId}"),
+            cancellationToken).ConfigureAwait(false);
+
+        if (member is not { Ok: true, Result: { } membership })
+        {
+            LogUsernameMissing(member?.ErrorCode);
+            return false;
+        }
+
+        var status = membership.Status?.Trim().ToLowerInvariant();
+        var canPost = status == "creator" ||
+            (status == "administrator" && membership.CanPostMessages == true);
+        if (!canPost)
+        {
+            LogNotAdmin(status ?? "unknown");
+        }
+
+        return canPost;
+    }
+
     private async Task<T?> GetJsonAsync<T>(string url, CancellationToken cancellationToken)
         where T : class
     {

@@ -1,4 +1,5 @@
 using TelegramCrm.Application.Features;
+using TelegramCrm.Application.Idempotency;
 using TelegramCrm.Application.Merchant;
 
 namespace TelegramCrm.Api.Endpoints;
@@ -71,6 +72,20 @@ public static class MerchantChannelEndpoints
             .WithName("EndChannelSession")
             .Produces<EndSessionResult>(StatusCodes.Status200OK)
             .ProducesProblem(StatusCodes.Status409Conflict);
+
+        group.MapPost("/posts/publish", PublishPostAsync)
+            .WithName("PublishChannelPost")
+            .Produces<ChannelPublishQueuedDto>(StatusCodes.Status202Accepted)
+            .ProducesProblem(StatusCodes.Status400BadRequest)
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status409Conflict);
+
+        group.MapGet("/posts", GetPostAsync)
+            .WithName("GetChannelPost")
+            .Produces<ChannelPostStateDto?>(StatusCodes.Status200OK)
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status404NotFound);
 
         return app;
     }
@@ -175,5 +190,47 @@ public static class MerchantChannelEndpoints
     {
         await features.RequireEnabledAsync(FeatureFlagKeys.ChannelIngestion, cancellationToken);
         return TypedResults.Ok(await service.EndSessionAsync(cancellationToken));
+    }
+
+    /// <summary>
+    /// Accepts a publish and queues it. The response is <c>202</c> because nothing has reached Telegram yet: the
+    /// outbox worker delivers it, and the same <c>Idempotency-Key</c> replays the stored answer without a second row.
+    /// </summary>
+    private static async Task<IResult> PublishPostAsync(
+        ChannelPublishRequest request,
+        ChannelPublishService service,
+        FeatureFlagService features,
+        IdempotencyService idempotency,
+        HttpContext httpContext,
+        CancellationToken cancellationToken)
+    {
+        await features.RequireEnabledAsync(FeatureFlagKeys.ChannelPublishing, cancellationToken);
+
+        var key = httpContext.Request.Headers["Idempotency-Key"].ToString();
+        var outcome = await idempotency
+            .ExecuteAsync(
+                IdempotencyService.ScopeChannelPublish,
+                key,
+                request,
+                async ct => (StatusCodes.Status202Accepted, await service.PublishAsync(request.ProductId, key, ct).ConfigureAwait(false)),
+                cancellationToken)
+            .ConfigureAwait(false);
+
+        if (outcome.Replay)
+        {
+            httpContext.Response.Headers["Idempotent-Replay"] = "true";
+        }
+
+        return TypedResults.Json(outcome.Body, statusCode: outcome.StatusCode);
+    }
+
+    private static async Task<IResult> GetPostAsync(
+        Guid productId,
+        ChannelPublishService service,
+        FeatureFlagService features,
+        CancellationToken cancellationToken)
+    {
+        await features.RequireEnabledAsync(FeatureFlagKeys.ChannelPublishing, cancellationToken);
+        return TypedResults.Ok(await service.GetPostAsync(productId, cancellationToken));
     }
 }

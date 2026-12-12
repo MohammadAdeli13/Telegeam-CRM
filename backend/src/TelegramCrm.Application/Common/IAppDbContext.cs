@@ -59,6 +59,9 @@ public interface IAppDbContext
     /// <summary>Drafts collected from the linked channel (v0.4.0-contract §4.1).</summary>
     DbSet<ProductDraft> ProductDrafts { get; }
 
+    /// <summary>Product-to-channel post mapping (v0.4.0-contract §5.1).</summary>
+    DbSet<ChannelPost> ChannelPosts { get; }
+
     /// <summary>
     /// Relational database facade, used for explicit transactions and set-based atomic
     /// updates (stock decrement / restore, contract v1.2 §3.3–§3.4).

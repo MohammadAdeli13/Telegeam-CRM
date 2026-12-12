@@ -12,6 +12,7 @@ public sealed class FakeTelegramChatLookup : ITelegramChatLookup
 {
     private readonly ConcurrentQueue<long> _calls = new();
     private readonly ConcurrentQueue<string> _channelCalls = new();
+    private readonly ConcurrentQueue<long> _memberChecks = new();
 
     /// <summary>What a live read returns; <c>null</c> models chat-not-found, a 403, a timeout or no token.</summary>
     public string? Username { get; set; }
@@ -42,7 +43,12 @@ public sealed class FakeTelegramChatLookup : ITelegramChatLookup
         Username = null;
         Delay = TimeSpan.Zero;
         ChannelInfo = new(-1001234567890L, "demo_channel", "Demo Channel", true);
+        IsChannelAdmin = true;
         while (_channelCalls.TryDequeue(out _))
+        {
+        }
+
+        while (_memberChecks.TryDequeue(out _))
         {
         }
     }
@@ -67,5 +73,26 @@ public sealed class FakeTelegramChatLookup : ITelegramChatLookup
         }
 
         return Username;
+    }
+
+    /// <summary>
+    /// What <c>getChatMember</c> reports for the bot in the linked channel: <c>true</c> models creator or an
+    /// administrator that may post, <c>false</c> models a member/restricted bot whose rights were revoked.
+    /// </summary>
+    public bool IsChannelAdmin { get; set; } = true;
+
+    /// <summary>Every <c>chat_id</c> checked through <see cref="GetChatMemberAsync"/>, oldest first.</summary>
+    public IReadOnlyList<long> MemberChecks => _memberChecks.ToArray();
+
+    public async Task<bool> GetChatMemberAsync(long chatId, CancellationToken cancellationToken = default)
+    {
+        _memberChecks.Enqueue(chatId);
+
+        if (Delay > TimeSpan.Zero)
+        {
+            await Task.Delay(Delay, cancellationToken).ConfigureAwait(false);
+        }
+
+        return IsChannelAdmin;
     }
 }

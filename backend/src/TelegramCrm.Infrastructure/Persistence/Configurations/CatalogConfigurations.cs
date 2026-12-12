@@ -60,6 +60,9 @@ public sealed class ProductConfiguration : IEntityTypeConfiguration<Product>
         builder.Property(e => e.Stock).IsRequired();
         builder.Property(e => e.IsActive).IsRequired();
 
+        // Channel-visible content revision (v0.4.0-contract §5.1): additive column, defaults to 0.
+        builder.Property(e => e.ChannelRevision).IsRequired().HasDefaultValue(0L);
+
         // PostgreSQL system column used as the concurrency token (contract v1.2 §3.7).
         builder.Property(e => e.RowVersion).IsRowVersion();
 

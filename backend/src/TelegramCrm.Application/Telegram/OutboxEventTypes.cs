@@ -12,6 +12,12 @@ public static class OutboxEventTypes
 
     /// <summary>Payload written when a channel post is accepted; the consumer finalises the draft.</summary>
     public const string ChannelIngest = "channel.ingest";
+
+    /// <summary>Publish one product to the linked channel (v0.4.0-contract §5.2).</summary>
+    public const string ChannelPostPublish = "channel.post.publish";
+
+    /// <summary>Re-write the caption of an already published product post (v0.4.0-contract §5.2).</summary>
+    public const string ChannelPostUpdate = "channel.post.update";
 }
 
 /// <summary>Outbox payload written when a customer places a new order.</summary>
@@ -100,3 +106,16 @@ public sealed record BotReplyOutboxPayload(
     string Text,
     string? ButtonText,
     string? WebAppUrl);
+
+/// <summary>
+/// Outbox payload of a product publish (v0.4.0-contract §5.2). <paramref name="Revision"/> is
+/// <c>Products.ChannelRevision</c> at queue time; the worker publishes the product as it reads it and stores this
+/// revision as the post's <c>PublishedRevision</c>.
+/// </summary>
+public sealed record ChannelPostPublishOutboxPayload(Guid ProductId, long Revision);
+
+/// <summary>
+/// Outbox payload of a caption update (v0.4.0-contract §5.2). <paramref name="CaptionHash"/> lets the worker drop
+/// an event whose content is already live before it makes any Bot API call.
+/// </summary>
+public sealed record ChannelPostUpdateOutboxPayload(Guid ProductId, long Revision, string CaptionHash);

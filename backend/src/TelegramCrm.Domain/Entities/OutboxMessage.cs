@@ -18,6 +18,13 @@ public class OutboxMessage : Entity
 
     public int Attempts { get; set; }
 
+    /// <summary>
+    /// Earliest instant the worker may pick this row up again. Written by the channel-publishing backoff
+    /// (1 s / 5 s / 30 s / 2 min / 10 min); defaults to the insert instant, so every other event type keeps its
+    /// historical "eligible immediately" behaviour.
+    /// </summary>
+    public DateTimeOffset NextAttemptAt { get; set; }
+
     public string? LastError { get; set; }
 
     public Guid? TenantId { get; set; }

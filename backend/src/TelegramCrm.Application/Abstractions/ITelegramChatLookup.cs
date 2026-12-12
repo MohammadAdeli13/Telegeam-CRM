@@ -26,6 +26,16 @@ public interface ITelegramChatLookup
     /// failure — is <c>null</c> (v0.4.0-contract §4.4).
     /// </summary>
     Task<TelegramChannelInfo?> GetChannelInfoAsync(string chatReference, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// True only when the bot is a creator, or an administrator allowed to post, in <paramref name="chatId"/>.
+    /// Re-checked at publish time (v0.4.0-contract §5.2) because the rights granted at link time can be revoked;
+    /// every failure — removed from the channel, a missing right, a transport error, an unconfigured token — is
+    /// <c>false</c>, never an exception.
+    /// </summary>
+    /// <param name="chatId">Numeric channel chat id.</param>
+    /// <param name="cancellationToken">Caller's cancellation token.</param>
+    Task<bool> GetChatMemberAsync(long chatId, CancellationToken cancellationToken = default);
 }
 
 /// <summary>Resolved channel identity plus the bot's posting capability.</summary>

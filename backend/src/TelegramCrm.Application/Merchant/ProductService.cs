@@ -28,17 +28,20 @@ public sealed class ProductService : MerchantServiceBase
 
     private readonly IFileStorageService _storage;
     private readonly MiniAppLinkBuilder _miniAppLinks;
+    private readonly ChannelCaptionSyncService? _channelCaptionSync;
 
     public ProductService(
         IAppDbContext db,
         ITenantContext tenantContext,
         IClock clock,
         IFileStorageService storage,
-        MiniAppLinkBuilder miniAppLinks)
+        MiniAppLinkBuilder miniAppLinks,
+        ChannelCaptionSyncService? channelCaptionSync = null)
         : base(db, tenantContext, clock)
     {
         _storage = storage;
         _miniAppLinks = miniAppLinks;
+        _channelCaptionSync = channelCaptionSync;
     }
 
     /// <summary>
@@ -205,6 +208,10 @@ public sealed class ProductService : MerchantServiceBase
 
         EnsureValidCompareAtPrice(effectivePrice, effectiveCompareAtPrice);
 
+        // Channel-visible content before the patch (v0.4.0-contract §5.1): only a title, price, compare-at price or
+        // description change advances the channel revision — a category, SKU, image or visibility edit must not.
+        var channelContent = (product.Name, product.Description, product.Price, product.CompareAtPrice);
+
         if (request.CategoryId.HasValue && request.CategoryId.Value != product.CategoryId)
         {
             await EnsureCategoryExistsAsync(request.CategoryId.Value, cancellationToken).ConfigureAwait(false);
@@ -278,6 +285,22 @@ public sealed class ProductService : MerchantServiceBase
         if (request.IsActive.HasValue)
         {
             product.IsActive = request.IsActive.Value;
+        }
+
+        var channelContentChanged =
+            !string.Equals(channelContent.Name, product.Name, StringComparison.Ordinal) ||
+            !string.Equals(channelContent.Description, product.Description, StringComparison.Ordinal) ||
+            channelContent.Price != product.Price ||
+            channelContent.CompareAtPrice != product.CompareAtPrice;
+
+        if (channelContentChanged)
+        {
+            product.ChannelRevision++;
+
+            if (_channelCaptionSync is not null)
+            {
+                await _channelCaptionSync.QueueUpdateAsync(product, cancellationToken).ConfigureAwait(false);
+            }
         }
 
         product.UpdatedAt = Clock.UtcNow;
@@ -362,6 +385,24 @@ public sealed class ProductService : MerchantServiceBase
                 .Select(p => p.Stock)
                 .FirstAsync(cancellationToken)
                 .ConfigureAwait(false);
+
+            // A stock change is channel-visible (the card shows availability), so it advances the revision and, with
+            // caption sync on, queues one caption edit — both inside this transaction (v0.4.0-contract §5.1).
+            if (_channelCaptionSync is not null)
+            {
+                await _channelCaptionSync.BumpStockAsync(id, cancellationToken).ConfigureAwait(false);
+            }
+            else
+            {
+                await Db.Products
+                    .Where(p => p.Id == id)
+                    .ExecuteUpdateAsync(
+                        setters => setters.SetProperty(
+                            p => p.ChannelRevision,
+                            p => p.ChannelRevision + 1),
+                        cancellationToken)
+                    .ConfigureAwait(false);
+            }
 
             // Same transaction as the update: the ledger can never disagree with Products.Stock.
             StockLedger.Add(Db, StockLedger.Record(
