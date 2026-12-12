@@ -10,8 +10,17 @@
  *                                        Raised in v0.3.0-b4 for the coupon module: the
  *                                        measured entry is 127,623 B, so the cap keeps a
  *                                        2,377 B reserve (ADR-0011 §budget policy).
- *   TOTAL_JS_MAX 378,000 B   (369.14 kB) — every emitted .js, entry included. Raised from 372,000 B
- *                                        in v0.3.5-a: the wave's tree measured 375,734 B (public web catalog,
+ *   TOTAL_JS_MAX 404,000 B   (394.53 kB) — every emitted .js, entry included. Raised from 378,000 B
+ *                                        in v0.4.0 (ADR-0018): the wave's tree measured 401,702 B on 57 files
+ *                                        against a 375,867 B baseline on the same toolchain (+25,835 B: the
+ *                                        shared v0.4.0 copy chunk 7,607, drafts inbox 3,442, tracking-import
+ *                                        dialog 2,587, draft sheet 2,549, quick table 2,397, and ~7 KB of
+ *                                        growth in the existing merchant pages), leaving a 2,298 B reserve.
+ *                                        ENTRY_MAX did NOT move (129,976 B measured, 24 B headroom) and
+ *                                        CSS_MAX did NOT move either. See
+ *                                        docs/decisions/ADR-0018-total-js-budget-v040.md.
+ *                                        Earlier: 378,000 B from 372,000 B in v0.3.5-a — that wave's tree
+ *                                        measured 375,734 B (public web catalog,
  *                                        searchable combobox, the 3,354 B lazy Iran locations dataset and the
  *                                        print-document download ladder), i.e. 3,734 B over the 372,000 B cap
  *                                        and 8,186 B over the branch point's headroom; the cap is the

@@ -322,6 +322,43 @@ public sealed partial class ChannelPostWorker
             {
                 return;
             }
+
+            // No row for this chat yet. A terminal failure that happened before the chat was known left a
+            // ChatId = 0 sentinel; adopt it (so a later successful publish updates the same row instead of
+            // leaving a phantom failure next to it) rather than adding a second row for the same product.
+            var adopted = await _db.ChannelPosts
+                .IgnoreQueryFilters()
+                .Where(row => row.TenantId == tenantId && row.ProductId == productId && row.ChatId == 0)
+                .ExecuteUpdateAsync(
+                    setters => setters
+                        .SetProperty(row => row.ChatId, row => id)
+                        .SetProperty(row => row.Status, ChannelPost.StatusFailed)
+                        .SetProperty(row => row.LastError, errorCode)
+                        .SetProperty(row => row.UpdatedAt, now),
+                    cancellationToken)
+                .ConfigureAwait(false);
+            if (adopted > 0)
+            {
+                return;
+            }
+        }
+        else
+        {
+            // No chat id at hand: only ever touch the sentinel row, never create a second bare one.
+            var affected = await _db.ChannelPosts
+                .IgnoreQueryFilters()
+                .Where(row => row.TenantId == tenantId && row.ProductId == productId && row.ChatId == 0)
+                .ExecuteUpdateAsync(
+                    setters => setters
+                        .SetProperty(row => row.Status, ChannelPost.StatusFailed)
+                        .SetProperty(row => row.LastError, errorCode)
+                        .SetProperty(row => row.UpdatedAt, now),
+                    cancellationToken)
+                .ConfigureAwait(false);
+            if (affected > 0)
+            {
+                return;
+            }
         }
 
         _db.ChannelPosts.Add(new ChannelPost

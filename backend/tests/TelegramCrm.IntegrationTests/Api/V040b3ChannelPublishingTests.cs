@@ -6,6 +6,7 @@ using Microsoft.Extensions.DependencyInjection;
 using TelegramCrm.Application.Abstractions;
 using TelegramCrm.Application.Common;
 using TelegramCrm.Application.Features;
+using TelegramCrm.Application.Merchant;
 using TelegramCrm.Application.Telegram;
 using TelegramCrm.Domain.Entities;
 using TelegramCrm.Domain.Exceptions;
@@ -393,6 +394,50 @@ public sealed class V040b3ChannelPublishingTests : IClassFixture<CrmApiFactory>
         Assert.Equal(ChannelPost.StatusFailed, post.Status);
         Assert.Equal(ChannelPost.ErrorPermissionDenied, post.LastError);
         Assert.Empty(post.MessageIds);
+    }
+
+    [PostgresFact]
+    public async Task Worker_AdoptsTheBareSentinelRow_InsteadOfLeavingTwo()
+    {
+        var merchant = await SetupConnectedAsync(95041);
+        var productId = await SeedProductAsync(merchant.TenantId, "کتان بی‌چت");
+        var chatId = ChatIdFor(95041);
+
+        // A terminal failure recorded before the chat was known leaves a ChatId = 0 sentinel.
+        await WithDbAsync(merchant.TenantId, async db =>
+        {
+            db.ChannelPosts.Add(new ChannelPost
+            {
+                TenantId = merchant.TenantId,
+                ProductId = productId,
+                ChatId = 0,
+                MessageIds = [],
+                MediaGroupId = null,
+                PublishedRevision = 0,
+                CaptionHash = ChannelPublishCaptionBuilder.Hash(string.Empty),
+                Status = ChannelPost.StatusFailed,
+                LastError = ChannelPost.ErrorPermissionDenied,
+            });
+            return await db.SaveChangesAsync();
+        });
+
+        _factory.ChatLookup.IsChannelAdmin = false;
+        try
+        {
+            using var publish = await PublishAsync(merchant, productId, Key());
+            Assert.Equal(HttpStatusCode.Accepted, publish.StatusCode);
+
+            await DrainOutboxAsync();
+        }
+        finally
+        {
+            _factory.ChatLookup.IsChannelAdmin = true;
+        }
+
+        var post = Assert.Single(await ReadPostsAsync(merchant.TenantId, productId));
+        Assert.Equal(chatId, post.ChatId);
+        Assert.Equal(ChannelPost.StatusFailed, post.Status);
+        Assert.Equal(ChannelPost.ErrorPermissionDenied, post.LastError);
     }
 
     [PostgresFact]
