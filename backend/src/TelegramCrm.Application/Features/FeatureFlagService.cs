@@ -79,6 +79,35 @@ public sealed class FeatureFlagService
     public async Task<bool> IsEnabledAsync(string key, CancellationToken cancellationToken = default) =>
         MasterEnabled && (await GetStoredAsync(cancellationToken).ConfigureAwait(false)).IsEnabled(key);
 
+    /// <summary>
+    /// True when <paramref name="key"/> is enabled for <paramref name="tenantId"/> specifically.
+    /// </summary>
+    /// <remarks>
+    /// Background consumers (outbox finalisation, the expiry sweeper) handle rows of many shops in one scope and
+    /// have no tenant principal, so they cannot use <see cref="IsEnabledAsync"/>. The row is read explicitly and is
+    /// deliberately not cached: every call targets a different tenant.
+    /// </remarks>
+    public async Task<bool> IsEnabledForTenantAsync(
+        Guid tenantId,
+        string key,
+        CancellationToken cancellationToken = default)
+    {
+        if (!MasterEnabled)
+        {
+            return false;
+        }
+
+        var json = await _db.Tenants
+            .IgnoreQueryFilters()
+            .AsNoTracking()
+            .Where(t => t.Id == tenantId)
+            .Select(t => t.FeatureFlags)
+            .FirstOrDefaultAsync(cancellationToken)
+            .ConfigureAwait(false);
+
+        return TenantFeatureFlags.FromJson(json).IsEnabled(key);
+    }
+
     /// <summary>Throws <c>403 feature_disabled</c> unless <paramref name="key"/> is enabled.</summary>
     /// <exception cref="DomainException"><c>feature_disabled</c> when the flag is off.</exception>
     public async Task RequireEnabledAsync(string key, CancellationToken cancellationToken = default)

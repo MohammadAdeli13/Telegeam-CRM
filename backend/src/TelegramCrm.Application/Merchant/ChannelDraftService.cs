@@ -3,6 +3,7 @@ using System.Globalization;
 using System.Text;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.Logging;
 using TelegramCrm.Application.Abstractions;
 using TelegramCrm.Application.Common;
@@ -421,6 +422,14 @@ public sealed partial class ChannelDraftService : MerchantServiceBase
                 continue;
             }
 
+            // Idempotent: a draft that already produced a product must not produce a second one. Pressing Complete
+            // twice (or a client retry) gets the same product id back.
+            if (draft.ProductId is { } completedProductId)
+            {
+                completed.Add(new CompletedDraftDto(draft.Id, completedProductId));
+                continue;
+            }
+
             if (draft.Status != ProductDraft.StatusReady)
             {
                 failed.Add(new FailedDraftDto(id, "draft_not_ready"));
@@ -454,7 +463,20 @@ public sealed partial class ChannelDraftService : MerchantServiceBase
                 draft.Description ?? ChannelCaptionParser.Parse(draft.Caption).Description,
                 4000);
 
-            Product product;
+            var now = Clock.UtcNow;
+            var stored = ChannelMediaJson.Deserialize(draft.MediaJson)
+                .Where(entry => !string.IsNullOrWhiteSpace(entry.StoragePath))
+                .OrderBy(entry => entry.Position)
+                .ToList();
+
+            // Product, images and the completed status are one unit of work. Committing them separately is what
+            // left a live product without images (and a draft that still looked completable) whenever anything in
+            // between failed.
+            var ownsTransaction = IsRelational;
+            await using var transaction = ownsTransaction
+                ? await Db.Database.BeginTransactionAsync(cancellationToken).ConfigureAwait(false)
+                : null;
+
             try
             {
                 var created = await _products.CreateAsync(
@@ -468,47 +490,65 @@ public sealed partial class ChannelDraftService : MerchantServiceBase
                         IsActive: true),
                     cancellationToken).ConfigureAwait(false);
 
-                product = await Db.Products
+                var product = await Db.Products
                     .FirstAsync(p => p.Id == created.Id, cancellationToken)
                     .ConfigureAwait(false);
+
+                for (var index = 0; index < stored.Count; index++)
+                {
+                    Db.ProductImages.Add(new ProductImage
+                    {
+                        TenantId = TenantId,
+                        ProductId = product.Id,
+                        StoragePath = stored[index].StoragePath!,
+                        AltText = title,
+                        SortOrder = index,
+                        IsPrimary = index == 0,
+                        CreatedAt = now,
+                        UpdatedAt = now,
+                    });
+                }
+
+                draft.Status = ProductDraft.StatusCompleted;
+                draft.ProductId = product.Id;
+                draft.UpdatedAt = now;
+
+                await Db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+
+                if (transaction is not null)
+                {
+                    await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
+                }
+
+                completed.Add(new CompletedDraftDto(draft.Id, product.Id));
             }
             catch (DomainException exception)
             {
+                await RollbackAsync(transaction).ConfigureAwait(false);
                 failed.Add(new FailedDraftDto(id, exception.Code));
-                continue;
             }
-
-            var now = Clock.UtcNow;
-            var stored = ChannelMediaJson.Deserialize(draft.MediaJson)
-                .Where(entry => !string.IsNullOrWhiteSpace(entry.StoragePath))
-                .OrderBy(entry => entry.Position)
-                .ToList();
-
-            for (var index = 0; index < stored.Count; index++)
+            catch (DbUpdateException)
             {
-                Db.ProductImages.Add(new ProductImage
-                {
-                    TenantId = TenantId,
-                    ProductId = product.Id,
-                    StoragePath = stored[index].StoragePath!,
-                    AltText = title,
-                    SortOrder = index,
-                    IsPrimary = index == 0,
-                    CreatedAt = now,
-                    UpdatedAt = now,
-                });
+                await RollbackAsync(transaction).ConfigureAwait(false);
+                failed.Add(new FailedDraftDto(id, "draft_completion_failed"));
             }
-
-            draft.Status = ProductDraft.StatusCompleted;
-            draft.ProductId = product.Id;
-            draft.UpdatedAt = now;
-
-            await Db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
-
-            completed.Add(new CompletedDraftDto(draft.Id, product.Id));
         }
 
         return new CompleteDraftsResult(completed, failed);
+    }
+
+    /// <summary>
+    /// Rolls the unit of work back and drops its tracked entities, so the next draft of the batch cannot inherit a
+    /// product or image insert that was never committed.
+    /// </summary>
+    private async Task RollbackAsync(IDbContextTransaction? transaction)
+    {
+        if (transaction is not null)
+        {
+            await transaction.RollbackAsync(CancellationToken.None).ConfigureAwait(false);
+        }
+
+        Db.ChangeTracker.Clear();
     }
 
     /// <summary>Discards a draft and removes only the media this draft owns.</summary>
@@ -558,9 +598,6 @@ public sealed partial class ChannelDraftService : MerchantServiceBase
             .ConfigureAwait(false);
 
         var now = Clock.UtcNow;
-        session.Status = IngestionSession.StatusClosed;
-        session.ClosedAt = now;
-        session.UpdatedAt = now;
 
         var isPersian = string.Equals(tenant.DefaultLanguage, "fa", StringComparison.OrdinalIgnoreCase);
         var shopLink = _miniAppLinks.BuildShopLink(tenant.Slug);
@@ -576,7 +613,7 @@ public sealed partial class ChannelDraftService : MerchantServiceBase
             isPersian ? "بررسی پیش‌نویس‌ها" : "Review drafts",
             webAppUrl);
 
-        Db.OutboxMessages.Add(new OutboxMessage
+        OutboxMessage NewReply() => new()
         {
             Type = OutboxEventTypes.BotReply,
             Payload = JsonSerializer.Serialize(payload, _json),
@@ -584,14 +621,55 @@ public sealed partial class ChannelDraftService : MerchantServiceBase
             TenantId = TenantId,
             CreatedAt = now,
             UpdatedAt = now,
-        });
+        };
 
-        await Db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+        if (IsRelational)
+        {
+            // Close conditionally so exactly one of two concurrent «end» calls can win; the loser answered 200 and
+            // queued a second bot reply before. Closing, the reply and the payload are one commit here.
+            await using var transaction = await Db.Database
+                .BeginTransactionAsync(cancellationToken)
+                .ConfigureAwait(false);
 
-        return new EndSessionResult(new ChannelSessionDto(session.Status, session.DraftCount), Queued: true);
+            var affected = await Db.IngestionSessions
+                .Where(s => s.Id == session.Id && s.Status == IngestionSession.StatusOpen)
+                .ExecuteUpdateAsync(
+                    setters => setters
+                        .SetProperty(s => s.Status, IngestionSession.StatusClosed)
+                        .SetProperty(s => s.ClosedAt, now)
+                        .SetProperty(s => s.UpdatedAt, now),
+                    cancellationToken)
+                .ConfigureAwait(false);
+
+            if (affected == 0)
+            {
+                await transaction.RollbackAsync(CancellationToken.None).ConfigureAwait(false);
+                throw new DomainException("session_not_open", "There is no open channel session.");
+            }
+
+            Db.OutboxMessages.Add(NewReply());
+            await Db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+            await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
+        }
+        else
+        {
+            session.Status = IngestionSession.StatusClosed;
+            session.ClosedAt = now;
+            session.UpdatedAt = now;
+
+            Db.OutboxMessages.Add(NewReply());
+            await Db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+        }
+
+        return new EndSessionResult(
+            new ChannelSessionDto(IngestionSession.StatusClosed, session.DraftCount),
+            Queued: true);
     }
 
     // ---------------------------------------------------------------- helpers
+
+    private bool IsRelational =>
+        Db.Database.ProviderName is not "Microsoft.EntityFrameworkCore.InMemory";
 
     private async Task<ProductDraft> RequireDraftAsync(Guid id, CancellationToken cancellationToken)
     {

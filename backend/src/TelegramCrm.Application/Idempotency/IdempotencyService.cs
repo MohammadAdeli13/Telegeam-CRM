@@ -47,6 +47,12 @@ public sealed class IdempotencyService
     /// <summary>Scope of the tracking import apply endpoint.</summary>
     public const string ScopeOrdersTrackingImport = "orders.tracking-import";
 
+    /// <summary>SQLSTATE PostgreSQL raises for a unique-constraint violation.</summary>
+    private const string UniqueViolationSqlState = "23505";
+
+    /// <summary>The composite primary key of the reservation table; a race on one key violates only this.</summary>
+    private const string ReservationConstraint = "PK_IdempotencyRecords";
+
     /// <summary>Scope of the channel publish endpoint.</summary>
     public const string ScopeChannelPublish = "channel.publish";
 
@@ -204,7 +210,7 @@ public sealed class IdempotencyService
             await PurgeExpiredAsync(now, cancellationToken).ConfigureAwait(false);
             return new IdempotentResult<T>(statusCode, body, Replay: false);
         }
-        catch (DbUpdateException ex) when (ownsTransaction && IsUniqueViolation(ex))
+        catch (DbUpdateException ex) when (ownsTransaction && IsIdempotencyKeyRace(ex))
         {
             // Another request won the race: our whole unit of work (the action included) is discarded.
             await transaction.RollbackAsync(cancellationToken).ConfigureAwait(false);
@@ -361,8 +367,14 @@ public sealed class IdempotencyService
         command.Parameters.Add(parameter);
     }
 
-    private static bool IsUniqueViolation(DbUpdateException exception) =>
-        exception.InnerException is DbException { SqlState: "23505" };
+    /// <summary>
+    /// True only when the rejected statement was the reservation insert itself. Matching «any 23505» (as the older
+    /// code did) turned an unrelated integrity violation raised *inside* the action into a misleading
+    /// <c>409 idempotency_conflict</c>, and answered it from a row that no winner ever wrote.
+    /// </summary>
+    private static bool IsIdempotencyKeyRace(DbUpdateException exception) =>
+        exception.InnerException is DbException { SqlState: UniqueViolationSqlState } violation
+        && violation.Message.Contains(ReservationConstraint, StringComparison.Ordinal);
 
     private bool IsRelational() =>
         !string.Equals(

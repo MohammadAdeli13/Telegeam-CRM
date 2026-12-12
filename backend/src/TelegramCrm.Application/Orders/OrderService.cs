@@ -16,7 +16,7 @@ namespace TelegramCrm.Application.Orders;
 /// transitions, optimistic concurrency, idempotent stock restoration, append-only
 /// <see cref="OrderStatusHistory"/>, and transactional <see cref="OutboxMessage"/> writes.
 /// </summary>
-public sealed class OrderService
+public sealed class OrderService : IOrderTrackingWriter
 {
     private static readonly JsonSerializerOptions _json = new(JsonSerializerDefaults.Web);
 

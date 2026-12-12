@@ -676,8 +676,6 @@ namespace TelegramCrm.Infrastructure.Persistence.Migrations
 
                     b.HasIndex("TenantId");
 
-                    b.HasIndex("TenantId", "CarrierName");
-
                     b.HasIndex("TenantId", "OrderNumber")
                         .IsUnique()
                         .HasDatabaseName("UX_Orders_TenantId_OrderNumber")

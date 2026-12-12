@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using TelegramCrm.Application.Common;
+using TelegramCrm.Application.Features;
 using TelegramCrm.Domain.Entities;
 
 namespace TelegramCrm.Application.Telegram;
@@ -26,15 +27,18 @@ public sealed partial class ChannelDraftExpiryProcessor
 
     private readonly IAppDbContext _db;
     private readonly IClock _clock;
+    private readonly FeatureFlagService _features;
     private readonly ILogger<ChannelDraftExpiryProcessor> _logger;
 
     public ChannelDraftExpiryProcessor(
         IAppDbContext db,
         IClock clock,
+        FeatureFlagService features,
         ILogger<ChannelDraftExpiryProcessor> logger)
     {
         _db = db;
         _clock = clock;
+        _features = features;
         _logger = logger;
     }
 
@@ -51,12 +55,6 @@ public sealed partial class ChannelDraftExpiryProcessor
             .ToListAsync(cancellationToken)
             .ConfigureAwait(false);
 
-        foreach (var draft in staleDrafts)
-        {
-            draft.Status = ProductDraft.StatusExpired;
-            draft.UpdatedAt = now;
-        }
-
         var cutoff = now.Subtract(SessionMaxAge);
         var staleSessions = await _db.IngestionSessions
             .IgnoreQueryFilters()
@@ -66,20 +64,42 @@ public sealed partial class ChannelDraftExpiryProcessor
             .ToListAsync(cancellationToken)
             .ConfigureAwait(false);
 
-        foreach (var session in staleSessions)
+        // Sweeping is queued work too: a shop that turned ingestion off must not have its rows mutated by the
+        // background worker. Rows of a disabled shop stay as they are and are swept again once it is re-enabled.
+        var enabledTenants = new Dictionary<Guid, bool>();
+        foreach (var tenantId in staleDrafts
+            .Select(d => d.TenantId)
+            .Concat(staleSessions.Select(s => s.TenantId))
+            .Distinct())
+        {
+            enabledTenants[tenantId] = await _features
+                .IsEnabledForTenantAsync(tenantId, FeatureFlagKeys.ChannelIngestion, cancellationToken)
+                .ConfigureAwait(false);
+        }
+
+        var expired = staleDrafts.Where(d => enabledTenants[d.TenantId]).ToList();
+        var closed = staleSessions.Where(s => enabledTenants[s.TenantId]).ToList();
+
+        foreach (var draft in expired)
+        {
+            draft.Status = ProductDraft.StatusExpired;
+            draft.UpdatedAt = now;
+        }
+
+        foreach (var session in closed)
         {
             session.Status = IngestionSession.StatusClosed;
             session.ClosedAt = now;
             session.UpdatedAt = now;
         }
 
-        if (staleDrafts.Count > 0 || staleSessions.Count > 0)
+        if (expired.Count > 0 || closed.Count > 0)
         {
             await _db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
-            LogSwept(staleDrafts.Count, staleSessions.Count);
+            LogSwept(expired.Count, closed.Count);
         }
 
-        return new ChannelExpirySweepResult(staleDrafts.Count, staleSessions.Count);
+        return new ChannelExpirySweepResult(expired.Count, closed.Count);
     }
 
     [LoggerMessage(

@@ -5,6 +5,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using TelegramCrm.Application.Abstractions;
 using TelegramCrm.Application.Common;
+using TelegramCrm.Application.Features;
 using TelegramCrm.Domain.Entities;
 
 namespace TelegramCrm.Application.Telegram;
@@ -36,6 +37,7 @@ public sealed partial class ChannelDraftFinalizer
     private readonly ITelegramMediaFetcher _media;
     private readonly IFileStorageService _storage;
     private readonly IClock _clock;
+    private readonly FeatureFlagService _features;
     private readonly ILogger<ChannelDraftFinalizer> _logger;
 
     public ChannelDraftFinalizer(
@@ -43,12 +45,14 @@ public sealed partial class ChannelDraftFinalizer
         ITelegramMediaFetcher media,
         IFileStorageService storage,
         IClock clock,
+        FeatureFlagService features,
         ILogger<ChannelDraftFinalizer> logger)
     {
         _db = db;
         _media = media;
         _storage = storage;
         _clock = clock;
+        _features = features;
         _logger = logger;
     }
 
@@ -67,6 +71,16 @@ public sealed partial class ChannelDraftFinalizer
 
         if (draft.Status is not (ProductDraft.StatusCollecting or ProductDraft.StatusReady))
         {
+            return;
+        }
+
+        if (!await _features
+                .IsEnabledForTenantAsync(draft.TenantId, FeatureFlagKeys.ChannelIngestion, cancellationToken)
+                .ConfigureAwait(false))
+        {
+            // Queued work must stop when the tenant turns ingestion off: without this the debounced finaliser keeps
+            // downloading media and promoting drafts that no webhook may create any more.
+            LogIngestionDisabled(draft.Id, draft.TenantId);
             return;
         }
 
@@ -115,16 +129,15 @@ public sealed partial class ChannelDraftFinalizer
         var normalizedTitle = NormalizeTitle(draft.Title);
         if (normalizedTitle.Length > 0 && draft.DuplicateOfProductId is null)
         {
-            var products = await _db.Products
-                .IgnoreQueryFilters()
-                .AsNoTracking()
-                .Where(p => p.TenantId == draft.TenantId)
-                .Select(p => new { p.Id, p.Name })
-                .ToListAsync(cancellationToken)
+            var match = await DuplicateProductCandidates(draft.TenantId, normalizedTitle)
+                .OrderBy(p => p.Id)
+                .Select(p => new { p.Id, p.Name, p.Sku })
+                .FirstOrDefaultAsync(cancellationToken)
                 .ConfigureAwait(false);
 
-            var match = products.FirstOrDefault(p => NormalizeTitle(p.Name) == normalizedTitle);
-            if (match is not null)
+            // The SQL comparison handles case and surrounding whitespace; the fold in NormalizeTitle is applied to
+            // the surviving row so an exotic title can never be flagged as a duplicate by accident.
+            if (match is not null && NormalizeTitle(match.Name) == normalizedTitle)
             {
                 draft.DuplicateOfProductId = match.Id;
             }
@@ -209,6 +222,21 @@ public sealed partial class ChannelDraftFinalizer
         return builder.ToString();
     }
 
+    /// <summary>
+    /// Products of <paramref name="tenantId"/> whose name matches <paramref name="normalizedTitle"/> modulo case and
+    /// surrounding whitespace. The comparison is expressed in SQL on purpose: materialising the tenant's whole
+    /// catalog once per finalised draft turned every webhook into an O(catalog) scan.
+    /// </summary>
+    internal IQueryable<Product> DuplicateProductCandidates(Guid tenantId, string normalizedTitle)
+    {
+#pragma warning disable CA1304, CA1311, CA1305, CA1862 // The comparison must run server-side; see the remarks above.
+        return _db.Products
+            .IgnoreQueryFilters()
+            .AsNoTracking()
+            .Where(p => p.TenantId == tenantId && p.Name.Trim().ToLower() == normalizedTitle);
+#pragma warning restore CA1304, CA1311, CA1305, CA1862 // The comparison must run server-side.
+    }
+
     private static bool IsInvisible(char c) => c switch
     {
         '\u200B' or '\u200D' or '\u200E' or '\u200F' => true,
@@ -223,4 +251,10 @@ public sealed partial class ChannelDraftFinalizer
         Level = LogLevel.Warning,
         Message = "Channel media download failed for draft {DraftId}, position {Position}; keeping the draft caption-only.")]
     private partial void LogMediaFailed(Guid draftId, int position);
+
+    [LoggerMessage(
+        EventId = 2405,
+        Level = LogLevel.Information,
+        Message = "Finalisation of draft {DraftId} was skipped: channel ingestion is disabled for tenant {TenantId}.")]
+    private partial void LogIngestionDisabled(Guid draftId, Guid tenantId);
 }

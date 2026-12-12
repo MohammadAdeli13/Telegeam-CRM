@@ -115,6 +115,7 @@ public static class DependencyInjection
 
         // Orders, Storefront & Telegram Bot.
         services.AddScoped<OrderService>();
+        services.AddScoped<IOrderTrackingWriter>(sp => sp.GetRequiredService<OrderService>());
         services.AddScoped<OrderBulkStatusService>();
         services.AddScoped<OrderPrintDataService>();
         services.AddScoped<OrderPrintDocumentService>();

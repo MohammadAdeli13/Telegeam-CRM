@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.ChangeTracking;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using TelegramCrm.Domain.Entities;
 
@@ -67,6 +68,12 @@ public interface IAppDbContext
     /// updates (stock decrement / restore, contract v1.2 §3.3–§3.4).
     /// </summary>
     DatabaseFacade Database { get; }
+
+    /// <summary>
+    /// Change tracker of the underlying context. Needed to discard a unit of work that was rolled back, so its
+    /// pending entities cannot be written by a later <see cref="SaveChangesAsync"/>.
+    /// </summary>
+    ChangeTracker ChangeTracker { get; }
 
     Task<int> SaveChangesAsync(CancellationToken cancellationToken = default);
 }

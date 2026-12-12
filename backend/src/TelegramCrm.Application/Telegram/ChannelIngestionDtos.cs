@@ -24,7 +24,7 @@ public static class ChannelMediaKinds
 
 /// <summary>Content extracted from one accepted update, independent of message vs channel post.</summary>
 public sealed record ChannelIngestContent(
-    int MessageId,
+    long MessageId,
     long ChatId,
     string? MediaGroupId,
     string? Caption,

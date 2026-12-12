@@ -70,7 +70,10 @@ public sealed class OrderConfiguration : IEntityTypeConfiguration<Order>
         // v0.4.0-contract §2.3 — the new merchant filters (hasTracking, carrier, paymentMethods) are all
         // tenant-leading, so one composite index each keeps them index scans instead of per-tenant table scans.
         builder.HasIndex(e => new { e.TenantId, e.TrackingCode });
-        builder.HasIndex(e => new { e.TenantId, e.CarrierName });
+        // The carrier filter compares lower(btrim("CarrierName")), so a plain b-tree on the column cannot serve it.
+        // The expression index that can is created by migration 20261212120000_AddV040OrdersCarrierExpressionIndex
+        // and is intentionally not modelled here: EF Core cannot express an expression index, and declaring the
+        // plain one would let the next «migrations add» recreate the useless index we just dropped.
         builder.HasIndex(e => new { e.TenantId, e.PaymentMethod });
 
         // Partial unique index guarantees sequential order numbers are unique per tenant while

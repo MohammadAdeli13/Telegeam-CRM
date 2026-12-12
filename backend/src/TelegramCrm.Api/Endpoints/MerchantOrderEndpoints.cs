@@ -194,6 +194,14 @@ public static class MerchantOrderEndpoints
         return TypedResults.Ok(options);
     }
 
+    /// <summary>
+    /// Applies one target status to a batch of orders.
+    /// </summary>
+    /// <remarks>
+    /// When the shop has <c>orders.bulkAtomic</c>, omitting <c>mode</c> implies <c>atomic</c> and therefore requires
+    /// an <c>Idempotency-Key</c> header — without it the request is <c>400 idempotency_key_required</c>. That is the
+    /// frozen v0.4.0 contract (§3) and the reason a pre-v0.4.0 client that omits both must send <c>mode=partial</c>.
+    /// </remarks>
     private static async Task<Results<Ok<BulkOrderStatusResultDto>, ValidationProblem>> BulkUpdateStatusAsync(
         BulkOrderStatusRequest request,
         BulkOrderStatusRequestValidator validator,
@@ -213,8 +221,9 @@ public static class MerchantOrderEndpoints
             .IsEnabledAsync(FeatureFlagKeys.OrdersBulkAtomic, cancellationToken)
             .ConfigureAwait(false);
 
-        // Old clients send no «mode» at all and must keep getting the historical partial behaviour; «atomic» is
-        // only accepted while the shop has the flag, so a client cannot opt into a mode the owner never bought.
+        // With the flag off, omitted «mode» keeps the historical partial behaviour. With the flag on it means
+        // atomic, which requires an Idempotency-Key: that is the frozen contract (§3), not an accident, so the
+        // InvokeAsync doc states it for clients instead of silently changing the default here.
         var mode = ResolveBulkMode(request.Mode, atomicEnabled);
         var key = httpContext.Request.Headers["Idempotency-Key"].ToString();
 
@@ -365,8 +374,10 @@ public static class MerchantOrderEndpoints
     }
 
     /// <summary>
-    /// Resolves the bulk-status mode. Omitted means «atomic when the shop has the flag, partial otherwise», which
-    /// keeps pre-v0.4.0 clients on their historical behaviour.
+    /// Resolves the bulk-status mode. Omitted means «atomic when the shop has the flag, partial otherwise», per
+    /// v0.4.0-contract §3. Note the consequence for callers: with <c>orders.bulkAtomic</c> on, omitting <c>mode</c>
+    /// implies atomic and therefore requires an <c>Idempotency-Key</c> — a v0.3.5 client that never sent one gets
+    /// <c>400 idempotency_key_required</c> until it either sends the header or asks for <c>partial</c> explicitly.
     /// </summary>
     private static string ResolveBulkMode(string? requested, bool atomicEnabled)
     {

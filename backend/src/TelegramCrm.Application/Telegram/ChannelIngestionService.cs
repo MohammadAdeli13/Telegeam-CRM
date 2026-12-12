@@ -3,6 +3,7 @@ using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using TelegramCrm.Application.Common;
+using TelegramCrm.Application.Features;
 using TelegramCrm.Domain.Entities;
 
 namespace TelegramCrm.Application.Telegram;
@@ -31,6 +32,12 @@ public sealed partial class ChannelIngestionService
     /// <summary>SQLSTATE PostgreSQL raises for a unique-constraint violation.</summary>
     internal const string UniqueViolationSqlState = "23505";
 
+    /// <summary>
+    /// The unique index that guards «one live draft per source message». A redelivered update is only a harmless
+    /// replay when *this* index is the one that rejected the insert.
+    /// </summary>
+    internal const string DraftReplayConstraint = "IX_ProductDrafts_TenantId_SourceChatId_FirstMessageId";
+
     /// <summary>Channel drafts live 48 hours.</summary>
     public static readonly TimeSpan DraftTimeToLive = TimeSpan.FromHours(48);
 
@@ -42,17 +49,20 @@ public sealed partial class ChannelIngestionService
     private readonly IAppDbContext _db;
     private readonly IClock _clock;
     private readonly ISystemTenantSetter _systemTenant;
+    private readonly FeatureFlagService _features;
     private readonly ILogger<ChannelIngestionService> _logger;
 
     public ChannelIngestionService(
         IAppDbContext db,
         IClock clock,
         ISystemTenantSetter systemTenant,
+        FeatureFlagService features,
         ILogger<ChannelIngestionService> logger)
     {
         _db = db;
         _clock = clock;
         _systemTenant = systemTenant;
+        _features = features;
         _logger = logger;
     }
 
@@ -83,7 +93,31 @@ public sealed partial class ChannelIngestionService
             return false;
         }
 
-        await IngestAsync(link.TenantId, content, cancellationToken).ConfigureAwait(false);
+        // The webhook has no tenant principal; the tenant is established by the ChannelLink lookup, so declare it
+        // before the flag read (and before anything is written).
+        _systemTenant.SetSystemTenant(link.TenantId);
+
+        if (!await _features
+                .IsEnabledAsync(FeatureFlagKeys.ChannelIngestion, cancellationToken)
+                .ConfigureAwait(false))
+        {
+            // Nothing may be written (no session, no draft, no outbox row, and therefore no media download by the
+            // finaliser), but the webhook must still answer 200 or Telegram would redeliver forever.
+            LogIngestionDisabled(link.TenantId, content.ChatId, content.MessageId);
+            return true;
+        }
+
+        if (content.MessageId is < 1 or > int.MaxValue)
+        {
+            // "SourceMessageIds" and "FirstMessageId" are int columns, so an id outside that range cannot be stored;
+            // the previous checked() cast threw OverflowException, which surfaced as a 500 and made Telegram
+            // redeliver the same update for ever.
+            LogMessageIdOutOfRange(link.TenantId, content.ChatId, content.MessageId);
+            return true;
+        }
+
+        await IngestAsync(link.TenantId, content, (int)content.MessageId, cancellationToken)
+            .ConfigureAwait(false);
         return true;
     }
 
@@ -141,14 +175,72 @@ public sealed partial class ChannelIngestionService
         }
 
         return new ChannelIngestContent(
-            checked((int)message.MessageId),
+            message.MessageId,
             chatId,
             string.IsNullOrWhiteSpace(message.MediaGroupId) ? null : message.MediaGroupId.Trim(),
             message.Caption,
             media);
     }
 
-    private async Task IngestAsync(Guid tenantId, ChannelIngestContent content, CancellationToken cancellationToken)
+    private bool IsRelational =>
+        _db.Database.ProviderName is not "Microsoft.EntityFrameworkCore.InMemory";
+
+    private async Task IngestAsync(
+        Guid tenantId,
+        ChannelIngestContent content,
+        int messageId,
+        CancellationToken cancellationToken)
+    {
+        if (!IsRelational)
+        {
+            await IngestOnceAsync(tenantId, content, messageId, cancellationToken).ConfigureAwait(false);
+            return;
+        }
+
+        // Every step below is a check-then-act over rows that may not exist yet, and Telegram delivers the items of
+        // one album as concurrent requests. Serialising all writes for one (tenant, chat) is the only place that can
+        // make «find or create the open session», «merge into the draft» and «count the draft» agree: both album
+        // items now see each other's draft, so no photo is dropped and no increment is lost. The lock is transaction
+        // scoped, so the commit/rollback releases it and nothing has to be cleaned up on failure.
+        await using var transaction = await _db.Database
+            .BeginTransactionAsync(cancellationToken)
+            .ConfigureAwait(false);
+
+        try
+        {
+            await _db.Database
+                .ExecuteSqlInterpolatedAsync(
+                    $"SELECT pg_advisory_xact_lock(hashtextextended({IngestLockKey(tenantId, content.ChatId)}, 0))",
+                    cancellationToken)
+                .ConfigureAwait(false);
+
+            var applied = await IngestOnceAsync(tenantId, content, messageId, cancellationToken)
+                .ConfigureAwait(false);
+
+            if (applied)
+            {
+                await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
+            }
+            else
+            {
+                await transaction.RollbackAsync(cancellationToken).ConfigureAwait(false);
+            }
+        }
+        catch
+        {
+            await transaction.RollbackAsync(CancellationToken.None).ConfigureAwait(false);
+            throw;
+        }
+    }
+
+    private static string IngestLockKey(Guid tenantId, long chatId) => $"{tenantId:N}:{chatId}";
+
+    /// <summary>Returns <c>false</c> when the update turned out to be a replay and nothing was written.</summary>
+    private async Task<bool> IngestOnceAsync(
+        Guid tenantId,
+        ChannelIngestContent content,
+        int messageId,
+        CancellationToken cancellationToken)
     {
         var now = _clock.UtcNow;
 
@@ -177,7 +269,7 @@ public sealed partial class ChannelIngestionService
                 .FirstOrDefaultAsync(
                     d => d.TenantId == tenantId
                         && d.SourceChatId == content.ChatId
-                        && d.FirstMessageId == content.MessageId,
+                        && d.FirstMessageId == messageId,
                     cancellationToken)
                 .ConfigureAwait(false);
         }
@@ -191,8 +283,8 @@ public sealed partial class ChannelIngestionService
                 SessionId = session.Id,
                 MediaGroupId = content.MediaGroupId,
                 SourceChatId = content.ChatId,
-                SourceMessageIds = [content.MessageId],
-                FirstMessageId = content.MessageId,
+                SourceMessageIds = [messageId],
+                FirstMessageId = messageId,
                 Caption = content.Caption?.Trim() ?? string.Empty,
                 MediaJson = ChannelMediaJson.Serialize(BuildEntries(content.Media, startPosition: 0)),
                 Status = ProductDraft.StatusCollecting,
@@ -205,14 +297,14 @@ public sealed partial class ChannelIngestionService
         }
         else
         {
-            if (draft.SourceMessageIds.Contains(content.MessageId))
+            if (draft.SourceMessageIds.Contains(messageId))
             {
                 // Replayed update for a message already aggregated: no new draft, no new outbox row.
-                return;
+                return false;
             }
 
             var ids = draft.SourceMessageIds
-                .Append(content.MessageId)
+                .Append(messageId)
                 .Distinct()
                 .Order()
                 .ToArray();
@@ -235,8 +327,7 @@ public sealed partial class ChannelIngestionService
 
         if (isNew)
         {
-            session.DraftCount++;
-            session.UpdatedAt = now;
+            await IncrementDraftCountAsync(session.Id, now, cancellationToken).ConfigureAwait(false);
         }
 
         _db.OutboxMessages.Add(new OutboxMessage
@@ -252,13 +343,46 @@ public sealed partial class ChannelIngestionService
         try
         {
             await _db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+            return true;
         }
-        catch (DbUpdateException exception) when (IsReplayRace(exception))
+        catch (DbUpdateException exception) when (IsDraftReplayRace(exception))
         {
-            // A concurrent redelivery won the unique index: the draft exists exactly once, which is the
-            // contract. The webhook still answers 200 and no second outbox row can resurrect the draft.
-            LogReplayRace(tenantId, content.ChatId, content.MessageId);
+            // A concurrent redelivery of the *same* message won the ProductDrafts index: the draft exists exactly
+            // once, which is the contract. This catch is the only swallowed failure, so a genuine integrity
+            // violation still surfaces instead of silently dropping the loser's media and outbox row.
+            LogReplayRace(tenantId, content.ChatId, messageId);
+            return false;
         }
+    }
+
+    /// <summary>
+    /// Increments the draft counter in SQL. The row is shared by every post of the chat, so a read-modify-write on
+    /// the tracked entity loses increments whenever two posts land together (the older code did exactly that).
+    /// </summary>
+    private async Task IncrementDraftCountAsync(Guid sessionId, DateTimeOffset now, CancellationToken cancellationToken)
+    {
+        if (IsRelational)
+        {
+            await _db.IngestionSessions
+                .IgnoreQueryFilters()
+                .Where(s => s.Id == sessionId)
+                .ExecuteUpdateAsync(
+                    setters => setters
+                        .SetProperty(s => s.DraftCount, s => s.DraftCount + 1)
+                        .SetProperty(s => s.UpdatedAt, now),
+                    cancellationToken)
+                .ConfigureAwait(false);
+
+            return;
+        }
+
+        var session = await _db.IngestionSessions
+            .IgnoreQueryFilters()
+            .FirstAsync(s => s.Id == sessionId, cancellationToken)
+            .ConfigureAwait(false);
+
+        session.DraftCount++;
+        session.UpdatedAt = now;
     }
 
     private async Task<IngestionSession> GetOrCreateSessionAsync(
@@ -271,31 +395,64 @@ public sealed partial class ChannelIngestionService
         // so declare it explicitly before the tenant guard runs.
         _systemTenant.SetSystemTenant(tenantId);
 
-        var session = await _db.IngestionSessions
-            .IgnoreQueryFilters()
-            .FirstOrDefaultAsync(
-                s => s.TenantId == tenantId && s.ChatId == chatId && s.Status == IngestionSession.StatusOpen,
-                cancellationToken)
-            .ConfigureAwait(false);
-
+        var session = await FindOpenSessionAsync(tenantId, chatId, cancellationToken).ConfigureAwait(false);
         if (session is not null)
         {
             return session;
         }
 
-        session = new IngestionSession
+        if (!IsRelational)
         {
-            TenantId = tenantId,
-            ChatId = chatId,
-            Status = IngestionSession.StatusOpen,
-            DraftCount = 0,
-            CreatedAt = now,
-            UpdatedAt = now,
-        };
+            session = new IngestionSession
+            {
+                TenantId = tenantId,
+                ChatId = chatId,
+                Status = IngestionSession.StatusOpen,
+                DraftCount = 0,
+                CreatedAt = now,
+                UpdatedAt = now,
+            };
 
-        _db.IngestionSessions.Add(session);
-        return session;
+            _db.IngestionSessions.Add(session);
+            return session;
+        }
+
+        // Conflict tolerant insert. The filtered unique index on (TenantId, ChatId) WHERE Status='open' rejects a
+        // second concurrent insert with 23505, and that used to abort the loser's whole unit of work; DO NOTHING
+        // lets the loser adopt the winner's session instead. Inserted twice at most, in case a concurrent «end»
+        // closed the row between the insert and the read.
+        for (var attempt = 0; attempt < 2; attempt++)
+        {
+            var id = Guid.NewGuid();
+            await _db.Database
+                .ExecuteSqlInterpolatedAsync($"""
+                    INSERT INTO "IngestionSessions"
+                        ("Id", "TenantId", "ChatId", "Status", "DraftCount", "ClosedAt", "CreatedAt", "UpdatedAt")
+                    VALUES ({id}, {tenantId}, {chatId}, {IngestionSession.StatusOpen}, 0, NULL, {now}, {now})
+                    ON CONFLICT ("TenantId", "ChatId") WHERE "Status" = 'open' DO NOTHING
+                    """, cancellationToken)
+                .ConfigureAwait(false);
+
+            session = await FindOpenSessionAsync(tenantId, chatId, cancellationToken).ConfigureAwait(false);
+            if (session is not null)
+            {
+                return session;
+            }
+        }
+
+        throw new InvalidOperationException(
+            $"No open ingestion session for chat {chatId} exists after two conflict-tolerant inserts.");
     }
+
+    private Task<IngestionSession?> FindOpenSessionAsync(
+        Guid tenantId,
+        long chatId,
+        CancellationToken cancellationToken) =>
+        _db.IngestionSessions
+            .IgnoreQueryFilters()
+            .FirstOrDefaultAsync(
+                s => s.TenantId == tenantId && s.ChatId == chatId && s.Status == IngestionSession.StatusOpen,
+                cancellationToken);
 
     private static List<ChannelMediaEntry> BuildEntries(
         IReadOnlyList<ChannelMediaCandidate> media,
@@ -307,15 +464,29 @@ public sealed partial class ChannelIngestionService
                 startPosition + index))
             .ToList();
 
-    private static bool IsReplayRace(DbUpdateException exception) =>
-        exception.InnerException is DbException { SqlState: UniqueViolationSqlState }
-        && exception.Entries.Any(entry =>
-            entry.Entity is ProductDraft or ChannelLink or IngestionSession
-            && entry.State is EntityState.Added);
+    /// <summary>
+    /// Matches only the <c>ProductDrafts</c> message-uniqueness violation. Matching «any 23505» (as the older code
+    /// did) turned every integrity error into a silent success and, worse, discarded the loser's whole unit of work.
+    /// </summary>
+    private static bool IsDraftReplayRace(DbUpdateException exception) =>
+        exception.InnerException is DbException { SqlState: UniqueViolationSqlState } violation
+        && violation.Message.Contains(DraftReplayConstraint, StringComparison.Ordinal);
 
     [LoggerMessage(
         EventId = 2400,
         Level = LogLevel.Information,
         Message = "Concurrent channel update replay lost the unique race for tenant {TenantId}, chat {ChatId}, message {MessageId}; treated as a no-op.")]
     private partial void LogReplayRace(Guid tenantId, long chatId, int messageId);
+
+    [LoggerMessage(
+        EventId = 2402,
+        Level = LogLevel.Information,
+        Message = "Channel ingestion is disabled for tenant {TenantId}; update in chat {ChatId} (message {MessageId}) was acknowledged and ignored.")]
+    private partial void LogIngestionDisabled(Guid tenantId, long chatId, long messageId);
+
+    [LoggerMessage(
+        EventId = 2404,
+        Level = LogLevel.Warning,
+        Message = "Channel update in chat {ChatId} for tenant {TenantId} carries message id {MessageId}, which the int draft columns cannot represent; acknowledged and ignored.")]
+    private partial void LogMessageIdOutOfRange(Guid tenantId, long chatId, long messageId);
 }

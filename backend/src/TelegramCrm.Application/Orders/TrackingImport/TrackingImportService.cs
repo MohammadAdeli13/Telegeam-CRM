@@ -48,9 +48,9 @@ public sealed class TrackingImportService
     private static readonly OrderStatus[] _editableStatuses = { OrderStatus.Shipped };
 
     private readonly IAppDbContext _db;
-    private readonly OrderService _orders;
+    private readonly IOrderTrackingWriter _orders;
 
-    public TrackingImportService(IAppDbContext db, OrderService orders)
+    public TrackingImportService(IAppDbContext db, IOrderTrackingWriter orders)
     {
         _db = db;
         _orders = orders;
@@ -112,16 +112,32 @@ public sealed class TrackingImportService
             {
                 foreach (var entry in plan.Entries)
                 {
-                    await _orders
-                        .UpdateTrackingAsync(
-                            entry.OrderId,
-                            entry.Carrier,
-                            entry.TrackingCode,
-                            expectedRowVersion: null,
-                            _editableStatuses,
-                            OrderNotShipped,
-                            cancellationToken)
-                        .ConfigureAwait(false);
+                    try
+                    {
+                        await _orders
+                            .UpdateTrackingAsync(
+                                entry.OrderId,
+                                entry.Carrier,
+                                entry.TrackingCode,
+                                // The plan read this order's version: applying against it turns a concurrent
+                                // tracking edit into a rejected row instead of a silent last-write-wins.
+                                entry.RowVersion,
+                                _editableStatuses,
+                                OrderNotShipped,
+                                cancellationToken)
+                            .ConfigureAwait(false);
+                    }
+                    catch (NotFoundException)
+                    {
+                        // The order vanished (or left «shipped») between plan and apply. Without this mapping the
+                        // row surfaced as a 422 carrying an unknown code; the contract says the whole file is
+                        // rejected as 409 tracking_import_rejected.
+                        throw Rejected(plan, counts, entry.Line, OrderNotFound);
+                    }
+                    catch (DomainException exception)
+                    {
+                        throw Rejected(plan, counts, entry.Line, exception.Code);
+                    }
                 }
 
                 if (ownsTransaction && transaction is not null)
@@ -293,6 +309,7 @@ public sealed class TrackingImportService
                 o.Status,
                 o.TrackingCode,
                 o.CarrierName,
+                o.RowVersion,
             })
             .ToListAsync(cancellationToken)
             .ConfigureAwait(false);
@@ -350,7 +367,7 @@ public sealed class TrackingImportService
                 Match = true,
             };
 
-            entries.Add(new Entry(row.Line, order.Id, row.Carrier, row.TrackingCode!));
+            entries.Add(new Entry(row.Line, order.Id, row.Carrier, row.TrackingCode!, order.RowVersion));
         }
 
         return new Plan(rows, entries);
@@ -396,6 +413,29 @@ public sealed class TrackingImportService
             code,
             message);
 
+    /// <summary>
+    /// Builds the <c>409 tracking_import_rejected</c> the contract requires when an atomic apply cannot commit.
+    /// The offending line is named so the operator can fix the file instead of guessing.
+    /// </summary>
+    private static DomainException Rejected(Plan plan, TrackingImportCountsDto counts, int line, string reason)
+    {
+        var offending = plan.Rows.FirstOrDefault(r => r.Line == line);
+
+        return new DomainException(
+            _rejected,
+            $"The import was rejected at line {line}: {reason}.",
+            new Dictionary<string, object?>
+            {
+                ["mode"] = BulkStatusModes.Atomic,
+                ["applied"] = 0,
+                ["counts"] = counts,
+                ["rows"] = plan.Rows,
+                ["line"] = line,
+                ["reason"] = reason,
+                ["orderNumber"] = offending?.OrderNumber,
+            });
+    }
+
     private static TrackingImportCountsDto Count(IReadOnlyList<TrackingImportRowDto> rows) =>
         new(
             rows.Count,
@@ -409,5 +449,5 @@ public sealed class TrackingImportService
 
     private sealed record Plan(IReadOnlyList<TrackingImportRowDto> Rows, IReadOnlyList<Entry> Entries);
 
-    private sealed record Entry(int Line, Guid OrderId, string? Carrier, string TrackingCode);
+    private sealed record Entry(int Line, Guid OrderId, string? Carrier, string TrackingCode, uint RowVersion);
 }

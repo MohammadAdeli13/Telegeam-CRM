@@ -30,6 +30,19 @@ public static class TrackingFileParser
     /// <summary>Maximum accepted file size (1 MiB).</summary>
     public const int MaxBytes = 1024 * 1024;
 
+    /// <summary>
+    /// Largest unpacked size of one workbook part. The upload cap above only bounds the *compressed* bytes, so a
+    /// few kilobytes of deflate can still explode into gigabytes of XML (zip bomb); every part is therefore read
+    /// through a hard length limit as well.
+    /// </summary>
+    public const long MaxEntryBytes = 20L * 1024 * 1024;
+
+    /// <summary>
+    /// Widest cell reference accepted from a worksheet. Excel writes <c>r="A1"</c>; a crafted
+    /// <c>r="ZZZZZ1"</c> would otherwise allocate a ~3.5 M element array per row before the row count is checked.
+    /// </summary>
+    public const int MaxColumns = 64;
+
     private static readonly string[] _orderHeaders =
     {
         "order_number", "ordernumber", "order", "شماره سفارش", "شمارهسفارش", "شماره",
@@ -287,7 +300,7 @@ public static class TrackingFileParser
             return new List<string>();
         }
 
-        using var stream = entry.Open();
+        using var stream = CappedStream.Open(entry);
         var document = XDocument.Load(stream, LoadOptions.None);
 
         return document.Root?
@@ -298,7 +311,7 @@ public static class TrackingFileParser
 
     private static List<string[]> ReadSheet(ZipArchiveEntry sheet, List<string> shared)
     {
-        using var stream = sheet.Open();
+        using var stream = CappedStream.Open(sheet);
         var document = XDocument.Load(stream, LoadOptions.None);
         var matrix = new List<string[]>();
 
@@ -340,6 +353,16 @@ public static class TrackingFileParser
             }
 
             matrix.Add(values);
+
+            // Bound the matrix while it is built: the row limit is otherwise only applied after the whole sheet
+            // has been parsed, which is exactly the memory the crafted workbook is trying to exhaust.
+            if (matrix.Count > MaxRows + 1)
+            {
+                throw new DomainException(
+                    "import_too_large",
+                    $"The file must contain at most {MaxRows} data rows.",
+                    new Dictionary<string, object?> { ["maxRows"] = MaxRows });
+            }
         }
 
         // Strip leading/trailing all-blank rows: an exporter often leaves a blank row at the top or bottom.
@@ -386,9 +409,109 @@ public static class TrackingFileParser
             }
 
             index = (index * 26) + (ch - 'A' + 1);
+
+            // Reject wide references before they can size an array: «ZZZZZ1» is 475 254, and the previous code
+            // allocated a string[] of that width for every row it appeared on.
+            if (index > MaxColumns)
+            {
+                throw InvalidFile(
+                    $"The worksheet references column '{reference}', beyond the {MaxColumns}-column limit.");
+            }
         }
 
         return index - 1;
+    }
+
+    /// <summary>
+    /// Deflate entries lie: <see cref="ZipArchiveEntry.Length"/> is attacker-controlled and may be absent, so the
+    /// only reliable cap is enforced on the bytes actually handed to the XML reader.
+    /// </summary>
+    private sealed class CappedStream : Stream
+    {
+        private readonly Stream _inner;
+        private readonly long _limit;
+        private long _read;
+
+        private CappedStream(Stream inner, long limit)
+        {
+            _inner = inner;
+            _limit = limit;
+        }
+
+        public override bool CanRead => true;
+
+        public override bool CanSeek => false;
+
+        public override bool CanWrite => false;
+
+        public override long Length => throw new NotSupportedException();
+
+        public override long Position
+        {
+            get => _read;
+            set => throw new NotSupportedException();
+        }
+
+        public static CappedStream Open(ZipArchiveEntry entry)
+        {
+            if (entry.Length > MaxEntryBytes)
+            {
+                throw InvalidFile($"A workbook part is larger than {MaxEntryBytes / (1024 * 1024)} MiB.");
+            }
+
+            return new CappedStream(entry.Open(), MaxEntryBytes);
+        }
+
+        public override int Read(byte[] buffer, int offset, int count) =>
+            Track(_inner.Read(buffer, offset, count));
+
+        public override int Read(Span<byte> buffer) => Track(_inner.Read(buffer));
+
+        public override async ValueTask<int> ReadAsync(
+            Memory<byte> buffer,
+            CancellationToken cancellationToken = default) =>
+            Track(await _inner.ReadAsync(buffer, cancellationToken).ConfigureAwait(false));
+
+        public override Task<int> ReadAsync(
+            byte[] buffer,
+            int offset,
+            int count,
+            CancellationToken cancellationToken) =>
+            ReadAsync(buffer.AsMemory(offset, count), cancellationToken).AsTask();
+
+        public override void Flush() => throw new NotSupportedException();
+
+        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+
+        public override void SetLength(long value) => throw new NotSupportedException();
+
+        public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing)
+            {
+                _inner.Dispose();
+            }
+
+            base.Dispose(disposing);
+        }
+
+        private int Track(int read)
+        {
+            if (read <= 0)
+            {
+                return read;
+            }
+
+            _read += read;
+            if (_read > _limit)
+            {
+                throw InvalidFile($"A workbook part is larger than {_limit / (1024 * 1024)} MiB when unpacked.");
+            }
+
+            return read;
+        }
     }
 
     /// <summary>
