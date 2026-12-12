@@ -353,6 +353,7 @@ async function run() {
       items: [{ productId, quantity: 1 }],
       shippingMethodId,
       paymentMethod: 'PayOnDelivery',
+      phone: '+989123456789',
     }),
   });
   assert.equal(
@@ -537,6 +538,9 @@ async function run() {
 
     await customerPage.getByRole('button', { name: /Advanced settings|تنظیمات پیشرفته/i }).click();
     await customerPage.getByLabel('Note for merchant (optional)').fill('Please deliver after 6 PM');
+    // v0.5.0 — the buyer phone is mandatory on every payment method, so the CTA only enables after
+    // a valid mobile is typed into the contact step.
+    await customerPage.getByLabel('Mobile number').fill('09121234567');
     await customerPage.getByRole('button', { name: 'Place order' }).click();
 
     await customerPage.getByText('Your order has been placed!').waitFor({ timeout: 15000 });
@@ -733,6 +737,7 @@ async function run() {
         addressId,
         shippingMethodId,
         paymentMethod: 'CardToCard',
+        phone: '+989123456789',
       }),
     });
     assert.equal(

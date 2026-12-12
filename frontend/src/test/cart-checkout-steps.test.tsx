@@ -73,7 +73,6 @@ const shop = {
   cardNumber: '6037991122334455',
   cardHolderName: 'سارا محمدی',
   bankName: 'بانک ملی',
-  paymentExpiryMinutes: 60,
   miniAppUrl: null,
 };
 
@@ -329,7 +328,7 @@ describe('cart checkout steps (ADR §3.1 / §9.4)', () => {
     // Wait for both queries to settle so the tab walk runs on a stable tree.
     await within(stepItem(steps, 1)).findByText('خانه');
     const addressButton = within(stepItem(steps, 1)).getAllByRole('button')[0] as HTMLElement;
-    const phoneInput = screen.getByLabelText('شماره تماس (اختیاری)');
+    const phoneInput = screen.getByLabelText('شماره موبایل');
 
     const visited: Element[] = [];
     for (let index = 0; index < 10; index += 1) {
@@ -359,11 +358,13 @@ describe('cart checkout steps (ADR §3.1 / §9.4)', () => {
     seedCart();
     renderCart();
 
-    const phoneInput = screen.getByLabelText('شماره تماس (اختیاری)');
+    const phoneInput = screen.getByLabelText('شماره موبایل');
     expect(phoneInput).not.toHaveAttribute('aria-describedby');
     expect(phoneInput).toHaveAttribute('aria-invalid', 'false');
 
     await user.type(phoneInput, '0912');
+    // v0.5.0 — the error is only revealed once the field has been left (typing alone must not shout).
+    await user.tab();
 
     await waitFor(() => {
       expect(phoneInput).toHaveAttribute('aria-invalid', 'true');
@@ -372,12 +373,15 @@ describe('cart checkout steps (ADR §3.1 / §9.4)', () => {
     expect(describedBy).toBe('checkout-phone-error');
     const error = document.getElementById(describedBy ?? '');
     expect(error).not.toBeNull();
-    expect(error).toHaveTextContent('شماره تماس معتبر نیست');
+    expect(error).toHaveTextContent('شماره موبایل معتبر نیست');
 
     await user.clear(phoneInput);
+    // v0.5.0 — the number is mandatory, so an empty (touched) field reports the required message
+    // instead of silently going quiet.
     await waitFor(() => {
-      expect(phoneInput).not.toHaveAttribute('aria-describedby');
+      expect(phoneInput).toHaveAttribute('aria-describedby', 'checkout-phone-error');
     });
+    expect(document.getElementById('checkout-phone-error')).toHaveTextContent('شماره موبایل الزامی است');
   });
 
   it('disables the submit CTA while the server-side validation is invalid', async () => {
@@ -412,6 +416,8 @@ describe('cart checkout steps (ADR §3.1 / §9.4)', () => {
     // so pay on delivery keeps the submit path free of the receipt gate.
     await user.click(await screen.findByRole('button', { name: /پرداخت در محل/ }));
     const submit = await screen.findByRole('button', { name: 'ثبت نهایی سفارش' });
+    // v0.5.0 — a valid buyer phone is required before the CTA enables.
+    await user.type(screen.getByLabelText('شماره موبایل'), '09121234567');
     await waitFor(() => {
       expect(submit).toBeEnabled();
     });
@@ -456,6 +462,9 @@ describe('cart checkout steps (ADR §3.1 / §9.4)', () => {
 
     await user.click(await screen.findByRole('button', { name: /پرداخت در محل/ }));
     const submit = await screen.findByRole('button', { name: 'ثبت نهایی سفارش' });
+    // v0.5.0 — the buyer phone is mandatory on every payment method, so the CTA only enables
+    // once a valid mobile is on the contact step.
+    await user.type(screen.getByLabelText('شماره موبایل'), '09121234567');
     await waitFor(() => expect(submit).toBeEnabled());
     await user.click(submit);
 
@@ -534,6 +543,9 @@ describe('cart checkout steps (ADR §3.1 / §9.4)', () => {
     expect(screen.getByText('تصویر فیش واریزی را پیوست کنید')).toBeVisible();
     expect(screen.getByText('سفارش را ثبت نهایی کنید')).toBeVisible();
     const submit = await screen.findByRole('button', { name: 'ثبت نهایی سفارش' });
+    // v0.5.0 — the buyer phone is mandatory on every payment method, so the CTA only enables
+    // once a valid mobile is on the contact step.
+    await user.type(screen.getByLabelText('شماره موبایل'), '09121234567');
     await waitFor(() => expect(submit).toBeEnabled());
     await user.click(submit);
 
@@ -565,6 +577,9 @@ describe('cart checkout steps (ADR §3.1 / §9.4)', () => {
     await user.upload(receiptInput, receipt);
 
     const submit = screen.getByRole('button', { name: 'ثبت نهایی سفارش' });
+    // v0.5.0 — the buyer phone is mandatory on every payment method, so the CTA only enables
+    // once a valid mobile is on the contact step.
+    await user.type(screen.getByLabelText('شماره موبایل'), '09121234567');
     await waitFor(() => expect(submit).toBeEnabled());
     await user.click(submit);
 
@@ -587,6 +602,9 @@ describe('cart checkout steps (ADR §3.1 / §9.4)', () => {
       new File([new Uint8Array([137, 80, 78, 71])], 'receipt.png', { type: 'image/png' }),
     );
     const submit = screen.getByRole('button', { name: 'ثبت نهایی سفارش' });
+    // v0.5.0 — the buyer phone is mandatory on every payment method, so the CTA only enables
+    // once a valid mobile is on the contact step.
+    await user.type(screen.getByLabelText('شماره موبایل'), '09121234567');
     await waitFor(() => expect(submit).toBeEnabled());
     await user.click(submit);
 
@@ -637,6 +655,9 @@ describe('cart checkout steps (ADR §3.1 / §9.4)', () => {
 
     await user.click(await screen.findByRole('button', { name: /پرداخت در محل/ }));
     const submit = await screen.findByRole('button', { name: 'ثبت نهایی سفارش' });
+    // v0.5.0 — the buyer phone is mandatory on every payment method, so the CTA only enables
+    // once a valid mobile is on the contact step.
+    await user.type(screen.getByLabelText('شماره موبایل'), '09121234567');
     await waitFor(() => expect(submit).toBeEnabled());
     await user.click(submit);
 

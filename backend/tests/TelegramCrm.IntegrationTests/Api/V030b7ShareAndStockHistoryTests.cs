@@ -139,7 +139,7 @@ public sealed class V030b7ShareAndStockHistoryTests : IClassFixture<CrmApiFactor
         var addressId = await CustomerAddressTestData.CreateAsync(buyer, merchant.Slug);
         using var orderRequest = new HttpRequestMessage(HttpMethod.Post, $"/api/v1/storefront/{merchant.Slug}/orders")
         {
-            Content = JsonContent.Create(new { items = new[] { new { productId, quantity = 2 } }, addressId }, options: _json),
+            Content = JsonContent.Create(new { items = new[] { new { productId, quantity = 2 } }, addressId, phone = StorefrontOrderTestData.BuyerPhone }, options: _json),
         };
         orderRequest.Headers.Add("Idempotency-Key", Guid.NewGuid().ToString("N"));
         using var placed = await buyer.SendAsync(orderRequest);

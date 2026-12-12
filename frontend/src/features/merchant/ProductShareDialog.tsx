@@ -1,7 +1,7 @@
-import { Check, Copy, Send, Share2 } from '@/shared/ui/icons';
+import { Check, Copy, Share2 } from '@/shared/ui/icons';
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { apiClient, extractProblemCode } from '@/shared/api/client';
+import { apiClient } from '@/shared/api/client';
 import { openTelegramLink, copyTextToClipboard, triggerHaptic } from '@/shared/lib/telegram';
 import { Button } from '@/shared/ui/button';
 import { ModalDialog } from '@/shared/ui/dialog';
@@ -12,13 +12,21 @@ import { refinementMessage } from './refinement-messages';
 type ChannelPost = components['schemas']['ChannelPostDto'];
 type ProductDto = components['schemas']['ProductDto'];
 
+/**
+ * The product share sheet.
+ *
+ * v0.5.0 item 2 — the channel surface lives in exactly one place. The old third
+ * «ارسال به کانال» button here posted through a *second* endpoint and reported its
+ * own state, so this sheet could claim a delivered post while the panel above it
+ * said "nothing published". Only «ارسال به تلگرام» (the OS/TMA share window) and
+ * «کپی متن» remain; publishing belongs to `<ChannelPublishPanel>`.
+ */
 export function ProductShareDialog({ product, onClose }: { product: ProductDto | null; onClose: () => void }) {
   const { t, i18n } = useTranslation();
   const [post, setPost] = useState<ChannelPost | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<string | null>(null);
-  const [sending, setSending] = useState(false);
   const [copied, setCopied] = useState(false);
   const productId = product?.id ?? null;
   const language = i18n.language;
@@ -50,25 +58,6 @@ export function ProductShareDialog({ product, onClose }: { product: ProductDto |
     setFeedback(refinementMessage(ok ? 'copied' : 'copyFailed', language));
     triggerHaptic(ok ? 'success' : 'error');
   };
-  const sendToChannel = async () => {
-    if (!productId || sending) return;
-    setSending(true); setFeedback(null);
-    try {
-      const { data, error: requestError } = await apiClient.POST('/api/v1/merchant/products/{id}/channel-post/send', { params: { path: { id: productId } } });
-      if (requestError || !data) throw requestError ?? new Error('channel_send_failed');
-      setFeedback(refinementMessage('channelSuccess', language, { id: data.messageId, count: data.mediaCount }));
-      triggerHaptic('success');
-    } catch (cause) {
-      const code = extractProblemCode(cause);
-      if (code === 'channel_partial_send_failed') {
-        setFeedback(t('errors.channel_partial_send_failed'));
-      } else {
-        const key = code === 'channel_not_configured' ? 'channelNotConfigured' : code === 'channel_invalid' ? 'channelInvalid' : code === 'channel_permission_denied' ? 'channelPermission' : 'channelSendFailed';
-        setFeedback(refinementMessage(key, language));
-      }
-      triggerHaptic('error');
-    } finally { setSending(false); }
-  };
 
   return <ModalDialog open={product !== null} title={t('merchant.share.channelPost')} onClose={onClose}>
     <div className="space-y-3">
@@ -83,10 +72,9 @@ export function ProductShareDialog({ product, onClose }: { product: ProductDto |
       </article> : null}
       {post && productId ? <ChannelPublishPanel productId={productId} /> : null}
       {feedback ? <p role="status" className="rounded-control border border-border bg-muted px-3 py-2 text-caption text-foreground">{feedback}</p> : null}
-      {post ? <div className="grid gap-2 sm:grid-cols-3">
+      {post ? <div className="grid gap-2 sm:grid-cols-2">
         <Button type="button" className="w-full" onClick={sendToTelegram}><Share2 className="size-4" aria-hidden="true"/><span>{t('merchant.share.sendToTelegram')}</span></Button>
         <Button type="button" variant="outline" className="w-full" onClick={() => void copyText()}>{copied ? <Check className="size-4" aria-hidden="true"/> : <Copy className="size-4" aria-hidden="true"/>}<span>{refinementMessage('shareCopyText', language)}</span></Button>
-        <Button type="button" variant="outline" className="w-full" disabled={sending} onClick={() => void sendToChannel()}><Send className="size-4" aria-hidden="true"/><span>{sending ? t('common.saving') : refinementMessage('shareSendChannel', language)}</span></Button>
       </div> : null}
     </div>
   </ModalDialog>;

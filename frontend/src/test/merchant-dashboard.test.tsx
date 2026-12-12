@@ -248,7 +248,6 @@ function mockApi(
           defaultProductImageUrl: null,
           requireOrderApproval: false,
           showStockCount: true,
-          paymentExpiryMinutes: 30,
           enableCardToCard: true,
           enablePayOnDelivery: true,
           cardNumber: shopCard,

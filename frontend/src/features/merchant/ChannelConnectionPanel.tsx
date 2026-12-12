@@ -60,7 +60,7 @@ export function ChannelConnectionPanel() {
   });
 
   const connectMutation = useMutation({
-    mutationFn: async (input: { chatId: string | null; handle: string | null }) => {
+    mutationFn: async (input: { chatId: number | null; handle: string | null }) => {
       const { data, error } = await apiClient.POST('/api/v1/merchant/channel/connect', {
         body: { chatId: input.chatId, handle: input.handle },
       });

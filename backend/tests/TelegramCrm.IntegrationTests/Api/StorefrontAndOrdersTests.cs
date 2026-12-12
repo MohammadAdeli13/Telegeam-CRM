@@ -82,7 +82,7 @@ public sealed class StorefrontAndOrdersTests : IClassFixture<CrmApiFactory>
         // Missing Idempotency-Key -> 400.
         var missingKey = await customer.PostAsJsonAsync(
             new Uri($"/api/v1/storefront/{merchant.Slug}/orders", UriKind.Relative),
-            new { items = new[] { new { productId, quantity = 2 } } });
+            new { items = new[] { new { productId, quantity = 2 } }, phone = StorefrontOrderTestData.BuyerPhone });
         Assert.Equal(HttpStatusCode.BadRequest, missingKey.StatusCode);
 
         // Default RequireOrderApproval=false -> auto-confirms on placement, stock drops 10 -> 8.
@@ -329,6 +329,7 @@ public sealed class StorefrontAndOrdersTests : IClassFixture<CrmApiFactory>
                 items = new[] { new { productId, quantity } },
                 note = "Deliver in evening",
                 addressId,
+                phone = StorefrontOrderTestData.BuyerPhone,
             }),
         };
         req.Headers.Add("Idempotency-Key", idempotencyKey);

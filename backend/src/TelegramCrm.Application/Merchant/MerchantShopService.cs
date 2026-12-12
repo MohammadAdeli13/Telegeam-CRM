@@ -88,12 +88,6 @@ public sealed class MerchantShopService : MerchantServiceBase
             changed = true;
         }
 
-        if (request.PaymentExpiryMinutes.HasValue)
-        {
-            tenant.PaymentExpiryMinutes = request.PaymentExpiryMinutes.Value;
-            changed = true;
-        }
-
         if (request.EnableCardToCard.HasValue)
         {
             tenant.EnableCardToCard = request.EnableCardToCard.Value;
@@ -289,7 +283,6 @@ public sealed class MerchantShopService : MerchantServiceBase
             t.RequireOrderApproval,
             t.ShowStockCount,
             t.LowStockThreshold,
-            t.PaymentExpiryMinutes,
             t.EnableCardToCard,
             t.EnablePayOnDelivery,
             t.CardNumber,

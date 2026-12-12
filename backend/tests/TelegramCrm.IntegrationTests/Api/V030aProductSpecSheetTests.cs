@@ -163,6 +163,7 @@ public sealed class V030aProductSpecSheetTests : IClassFixture<CrmApiFactory>
             {
                 items = new[] { new { productId = product.Id, quantity = 1 } },
                 addressId,
+                phone = StorefrontOrderTestData.BuyerPhone,
             }),
         };
         orderRequest.Headers.Add("Idempotency-Key", $"leak-{Guid.NewGuid():N}");

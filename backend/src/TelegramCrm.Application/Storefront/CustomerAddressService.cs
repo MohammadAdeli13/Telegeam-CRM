@@ -62,7 +62,12 @@ public sealed class CustomerAddressService
     {
         var tenantId = RequireTenantId();
         var telegramUserId = RequireTelegramUserId();
-        var customer = await GetOrCreateCustomerAsync(tenantId, telegramUserId, request.Phone, cancellationToken)
+
+        // v0.5.0: one canonical form only (`+989xxxxxxxxx`). Validated at the HTTP boundary too, but normalising here
+        // keeps a direct service call (and the customer row it creates) from storing a second spelling of the same
+        // number. An empty phone stays `null`-in/`null`-out: the address-book phone is optional.
+        var phone = NormalizePhone(request.Phone);
+        var customer = await GetOrCreateCustomerAsync(tenantId, telegramUserId, phone, cancellationToken)
             .ConfigureAwait(false);
 
         var hasAny = await _db.CustomerAddresses
@@ -90,7 +95,7 @@ public sealed class CustomerAddressService
                 CustomerId = customer.Id,
                 Title = request.Title.Trim(),
                 RecipientName = request.RecipientName.Trim(),
-                Phone = string.IsNullOrWhiteSpace(request.Phone) ? string.Empty : request.Phone.Trim(),
+                Phone = phone ?? string.Empty,
                 Province = request.Province.Trim(),
                 City = request.City.Trim(),
                 AddressLine = request.AddressLine.Trim(),
@@ -155,8 +160,9 @@ public sealed class CustomerAddressService
 
             if (request.Phone is not null)
             {
-                // The column is NOT NULL DEFAULT '': a blank phone persists as "" and reads back as null.
-                address.Phone = string.IsNullOrWhiteSpace(request.Phone) ? string.Empty : request.Phone.Trim();
+                // The column is NOT NULL DEFAULT '': a blank phone persists as "" and reads back as null. A supplied
+                // phone is canonicalised first, so PATCH and POST store the same spelling of the same number.
+                address.Phone = NormalizePhone(request.Phone) ?? string.Empty;
             }
 
             if (request.Province is not null)
@@ -406,6 +412,23 @@ public sealed class CustomerAddressService
 
     private static NotFoundException NotFound(Guid id) =>
         new("address_not_found", $"Address '{id}' was not found.");
+
+    /// <summary>
+    /// Canonicalises an optional address phone (v0.5.0): absent/blank stays <c>null</c> so the column keeps its
+    /// <c>''</c> sentinel, while anything supplied must collapse to <c>+989xxxxxxxxx</c>. A number that does not
+    /// (a foreign mobile, a landline, a typo) is rejected with the same 400 <c>invalid_phone</c> the checkout uses —
+    /// never stored as typed, because an order snapshot copies this value.
+    /// </summary>
+    private static string? NormalizePhone(string? raw)
+    {
+        if (string.IsNullOrWhiteSpace(raw))
+        {
+            return null;
+        }
+
+        return PhoneNumber.Normalize(raw)
+            ?? throw new DomainException(PhoneRules.InvalidCode, PhoneRules.InvalidMessage);
+    }
 
     private static CustomerAddressDto ToDto(CustomerAddress a) =>
         new(

@@ -549,18 +549,19 @@ public sealed class V040b3ChannelPublishingTests : IClassFixture<CrmApiFactory>
     {
         var merchant = await MerchantTestClient.CreateAsync(_factory, seed);
 
-        var flags = new List<string> { FeatureFlagKeys.ChannelIngestion };
-        if (publishing)
+        // v0.5.0 shops start with every flag on, so the intent has to be written explicitly instead of relying on
+        // «never enabled» meaning «off». captionSync requires publishing, which requires ingestion.
+        var flags = new Dictionary<string, bool>(StringComparer.Ordinal)
         {
-            flags.Add(FeatureFlagKeys.ChannelPublishing);
-        }
+            [FeatureFlagKeys.ChannelIngestion] = true,
+            [FeatureFlagKeys.ChannelPublishing] = publishing || captionSync,
+            [FeatureFlagKeys.ChannelCaptionSync] = captionSync,
+        };
 
-        if (captionSync)
-        {
-            flags.Add(FeatureFlagKeys.ChannelCaptionSync);
-        }
-
-        await V040TestSupport.EnableFlagsAsync(merchant, flags.ToArray());
+        using var written = await V040TestSupport.PutFlagsAsync(merchant, flags);
+        Assert.True(
+            written.StatusCode == HttpStatusCode.OK,
+            $"setting flags failed: {await V040TestSupport.DescribeAsync(written)}");
         return merchant;
     }
 

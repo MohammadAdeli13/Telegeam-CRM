@@ -12,9 +12,14 @@ import copyFa from '@/locales/v030c.fa.json';
  * them is evaluated — every consumer is a lazy route or a lazy sheet, so the copy
  * arrives with the surface that needs it and never with the app shell.
  *
+ * v0.5.0 added the checkout's mandatory-phone sentences
+ * (`storefront.checkout.phoneRequired` / `phoneInvalid`) here for the same reason:
+ * the cart is a lazy route, so the entry chunk stays flat while the two most-read
+ * error strings still ship with the page that renders them.
+ *
  * `deep` + `overwrite` matter: the bundles sit under existing namespaces
- * (`orders.*`, `merchant.coupons.*`), so a shallow merge would drop
- * every sibling key that is still in the main files.
+ * (`orders.*`, `merchant.coupons.*`, `storefront.checkout.*`), so a shallow merge
+ * would drop every sibling key that is still in the main files.
  *
  * Import it for its side effect only (`import '@/shared/lib/i18n-v030c';`) from
  * any module that resolves one of these keys through `t()`.
@@ -22,4 +27,10 @@ import copyFa from '@/locales/v030c.fa.json';
 i18n.addResourceBundle('fa', 'translation', copyFa, true, true);
 i18n.addResourceBundle('en', 'translation', copyEn, true, true);
 
-export const V030C_COPY_NAMESPACES = ['orders.filters', 'orders.bulk', 'orders.print', 'merchant.coupons'] as const;
+export const V030C_COPY_NAMESPACES = [
+  'orders.filters',
+  'orders.bulk',
+  'orders.print',
+  'merchant.coupons',
+  'storefront.checkout',
+] as const;

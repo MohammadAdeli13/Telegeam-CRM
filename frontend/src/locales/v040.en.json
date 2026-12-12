@@ -49,6 +49,8 @@
       "reportTitle": "Per-order result"
     },
     "quick": {
+      "pendingReceipt": "Receipts to review",
+      "pendingApproval": "Orders to approve",
       "toggle": "Table view",
       "toggleList": "List view",
       "table": "Orders table",
@@ -74,6 +76,7 @@
       "file": "CSV or XLSX file",
       "hint": "Columns: order number, tracking code, optional carrier.",
       "choose": "Choose a file",
+      "clearFile": "Remove the chosen file",
       "preview": "Preview file",
       "parsing": "Reading the file…",
       "tooLarge": "The file must be 1 MiB or smaller.",
@@ -227,7 +230,7 @@
       "messages": "{{count}} messages",
       "revision": "revision {{revision}}",
       "lastError": "Last error:",
-      "syncHintOn": "Price and stock edits update the published post automatically; the badge shows the saved status, not the click.",
+      "syncHintOn": "Price and stock edits update the published channel post automatically.",
       "syncHintOff": "Caption sync is off: the published post keeps its old price until you publish again.",
       "statuses": {
         "published": "Published",

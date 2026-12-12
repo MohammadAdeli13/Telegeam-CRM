@@ -40,7 +40,6 @@ const baseShop: StorefrontShop = storefrontShopFixture({
   cardNumber: null,
   cardHolderName: null,
   bankName: null,
-  paymentExpiryMinutes: 60,
   miniAppUrl: null,
   storeBio: 'قهوه تازه از سال ۱۳۹۸.',
   supportTelegram: 'noor_support',

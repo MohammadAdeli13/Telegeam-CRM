@@ -43,8 +43,10 @@ public static class FeatureFlagKeys
 /// </summary>
 /// <remarks>
 /// <para>
-/// Every flag defaults to <c>false</c>: an empty object, an unknown key and malformed stored JSON all read as
-/// «off», so a corrupted row can never silently switch a feature on.
+/// Every flag is <c>true</c> by default for a shop (v0.5.0): new tenants seed <see cref="Default"/> explicitly and
+/// the 0.5.0 migration backfills existing rows. What is still parsed leniently is a *stored* row: an empty object,
+/// an unknown key, a non-boolean member and malformed JSON all read as «off» (<see cref="None"/>), so a corrupted
+/// row can never silently switch a feature on. The kill switch overlay also reads as all-off.
 /// </para>
 /// <para>
 /// The dependency matrix is declared once, here, and is the only place that knows which flag implies which.
@@ -62,6 +64,23 @@ public sealed record TenantFeatureFlags
 
     /// <summary>All-off flags. Also what a malformed or absent stored value degrades to.</summary>
     public static TenantFeatureFlags None { get; } = new(new Dictionary<string, bool>(StringComparer.Ordinal));
+
+    /// <summary>
+    /// All-on flags — the v0.5.0 default for every shop (new rows, and existing rows via the 0.5.0 backfill).
+    /// </summary>
+    /// <remarks>
+    /// Only ever used as a *seed*: it is written into <c>Tenants.FeatureFlags</c> at creation time and used as the
+    /// column default. It is deliberately not what a missing or corrupted stored value reads as — that stays
+    /// <see cref="None"/>, so a bad row can never silently switch a feature on.
+    /// </remarks>
+    public static TenantFeatureFlags Default { get; } = new(
+        FeatureFlagKeys.All.ToDictionary(key => key, _ => true, StringComparer.Ordinal));
+
+    /// <summary>
+    /// The all-on JSON object, produced from <see cref="Default"/>. Used as the <c>Tenants.FeatureFlags</c>
+    /// column default and by every tenant-creation path, so the seed is declared in exactly one place.
+    /// </summary>
+    public static string DefaultJson => Default.ToJson();
 
     /// <summary>
     /// Which flag requires which. <c>Requires</c> is the guard the write path enforces; <c>Enables</c> is the
