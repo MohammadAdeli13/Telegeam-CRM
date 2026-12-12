@@ -1,8 +1,8 @@
 {
   "meta": {
-    "version": "3.0.0",
+    "version": "3.0.1",
     "categories_count": 353,
-    "attributes_count": 2300
+    "attributes_count": 2295
   },
   "categories": [
     {
@@ -3189,39 +3189,34 @@
           "sort_order": 6
         },
         {
-          "value_code": "opt_731d75f673",
-          "label_fa": "وارداتی",
-          "sort_order": 7
-        },
-        {
           "value_code": "opt_5c3e49f385",
           "label_fa": "گردنبند فروهر",
-          "sort_order": 8
+          "sort_order": 7
         },
         {
           "value_code": "opt_9eb7028cc3",
           "label_fa": "گردنبند دوستی",
-          "sort_order": 9
+          "sort_order": 8
         },
         {
           "value_code": "opt_7641e2df0d",
           "label_fa": "گردنبند وطن",
-          "sort_order": 10
+          "sort_order": 9
         },
         {
           "value_code": "opt_bd846c93fc",
           "label_fa": "گردنبند ست دوستی",
-          "sort_order": 11
+          "sort_order": 10
         },
         {
           "value_code": "opt_ef746179eb",
           "label_fa": "گردنبند دست مگنتی",
-          "sort_order": 12
+          "sort_order": 11
         },
         {
           "value_code": "opt_0ecfd2d962",
           "label_fa": "گردنبند ست عاشقانه",
-          "sort_order": 13
+          "sort_order": 12
         }
       ]
     },
@@ -4776,64 +4771,59 @@
           "sort_order": 3
         },
         {
-          "value_code": "opt_731d75f673",
-          "label_fa": "وارداتی",
-          "sort_order": 4
-        },
-        {
           "value_code": "opt_4bbfdcd99f",
           "label_fa": "دامنی",
-          "sort_order": 5
+          "sort_order": 4
         },
         {
           "value_code": "opt_66c266313f",
           "label_fa": "مخمل",
-          "sort_order": 6
+          "sort_order": 5
         },
         {
           "value_code": "opt_9b290d379e",
           "label_fa": "لمه",
-          "sort_order": 7
+          "sort_order": 6
         },
         {
           "value_code": "opt_7912d11263",
           "label_fa": "ساده",
-          "sort_order": 8
+          "sort_order": 7
         },
         {
           "value_code": "opt_27a065cb17",
           "label_fa": "منگوله دار",
-          "sort_order": 9
+          "sort_order": 8
         },
         {
           "value_code": "opt_b3b6643c0d",
           "label_fa": "کرپ حریر",
-          "sort_order": 10
+          "sort_order": 9
         },
         {
           "value_code": "opt_9ede37a0ea",
           "label_fa": "تمام لمه",
-          "sort_order": 11
+          "sort_order": 10
         },
         {
           "value_code": "opt_209caec960",
           "label_fa": "شال نخی کهکشانی",
-          "sort_order": 12
+          "sort_order": 11
         },
         {
           "value_code": "opt_5b99250e9b",
           "label_fa": "پاییزه",
-          "sort_order": 13
+          "sort_order": 12
         },
         {
           "value_code": "opt_dcb371f02f",
           "label_fa": "نگینی",
-          "sort_order": 14
+          "sort_order": 13
         },
         {
           "value_code": "opt_fb985be46e",
           "label_fa": "سوپرنخ",
-          "sort_order": 15
+          "sort_order": 14
         }
       ]
     },
@@ -13611,44 +13601,39 @@
           "sort_order": 7
         },
         {
-          "value_code": "opt_731d75f673",
-          "label_fa": "وارداتی",
-          "sort_order": 8
-        },
-        {
           "value_code": "opt_8750acd942",
           "label_fa": "ضد حساسیت",
-          "sort_order": 9
+          "sort_order": 8
         },
         {
           "value_code": "opt_1536f5aca9",
           "label_fa": "آویز",
-          "sort_order": 10
+          "sort_order": 9
         },
         {
           "value_code": "opt_1edfbf08e7",
           "label_fa": "گوشواره حلقه عصایی",
-          "sort_order": 11
+          "sort_order": 10
         },
         {
           "value_code": "opt_4a63a05a34",
           "label_fa": "تک سنگ",
-          "sort_order": 12
+          "sort_order": 11
         },
         {
           "value_code": "opt_6b691aa9f9",
           "label_fa": "میخی",
-          "sort_order": 13
+          "sort_order": 12
         },
         {
           "value_code": "opt_eb847e7508",
           "label_fa": "گوشواره بخیه",
-          "sort_order": 14
+          "sort_order": 13
         },
         {
           "value_code": "opt_4cca464b4b",
           "label_fa": "چانکی خمیری",
-          "sort_order": 15
+          "sort_order": 14
         }
       ]
     },
@@ -16116,54 +16101,49 @@
           "sort_order": 4
         },
         {
-          "value_code": "opt_731d75f673",
-          "label_fa": "وارداتی",
-          "sort_order": 5
-        },
-        {
           "value_code": "opt_3e7bff4620",
           "label_fa": "خارپاشنه",
-          "sort_order": 6
+          "sort_order": 5
         },
         {
           "value_code": "opt_116fe6b5a0",
           "label_fa": "کلاسیک",
-          "sort_order": 7
+          "sort_order": 6
         },
         {
           "value_code": "opt_5a9078c108",
           "label_fa": "دمپایی حمام",
-          "sort_order": 8
+          "sort_order": 7
         },
         {
           "value_code": "opt_73ca5bc698",
           "label_fa": "صندل زنانه",
-          "sort_order": 9
+          "sort_order": 8
         },
         {
           "value_code": "opt_38840cddfb",
           "label_fa": "دمپایی طبی",
-          "sort_order": 10
+          "sort_order": 9
         },
         {
           "value_code": "opt_dcb371f02f",
           "label_fa": "نگینی",
-          "sort_order": 11
+          "sort_order": 10
         },
         {
           "value_code": "opt_88962f3e72",
           "label_fa": "لاانگشتی",
-          "sort_order": 12
+          "sort_order": 11
         },
         {
           "value_code": "opt_7f8543f69f",
           "label_fa": "اسپورت",
-          "sort_order": 13
+          "sort_order": 12
         },
         {
           "value_code": "opt_817e893bc0",
           "label_fa": "لژ برفی",
-          "sort_order": 14
+          "sort_order": 13
         }
       ]
     },
@@ -16339,7 +16319,7 @@
         },
         {
           "value_code": "opt_779f9fce23",
-          "label_fa": "فله ای",
+          "label_fa": "فله",
           "sort_order": 8
         },
         {
@@ -23370,49 +23350,39 @@
           "sort_order": 6
         },
         {
-          "value_code": "opt_3ff832d6f3",
-          "label_fa": "کاموا مرغوب",
-          "sort_order": 7
-        },
-        {
           "value_code": "opt_c9cc64f146",
           "label_fa": "الیاف ضد حساسیت",
-          "sort_order": 8
+          "sort_order": 7
         },
         {
           "value_code": "opt_69e88cdb1b",
           "label_fa": "کاموا ایرانی",
-          "sort_order": 9
+          "sort_order": 8
         },
         {
           "value_code": "opt_b96369a8a8",
           "label_fa": "نخ ایرانی",
-          "sort_order": 10
-        },
-        {
-          "value_code": "opt_95ca34b796",
-          "label_fa": "نخ مرغوب",
-          "sort_order": 11
+          "sort_order": 9
         },
         {
           "value_code": "opt_2de3d01be4",
           "label_fa": "نخ",
-          "sort_order": 12
+          "sort_order": 10
         },
         {
           "value_code": "opt_8b27277bd4",
           "label_fa": "نخ اکریل تاپ",
-          "sort_order": 13
+          "sort_order": 11
         },
         {
           "value_code": "opt_e47a0ab760",
           "label_fa": "نخ و الیاف",
-          "sort_order": 14
+          "sort_order": 12
         },
         {
           "value_code": "opt_9dabcdaa61",
           "label_fa": "کاموای تُرک",
-          "sort_order": 15
+          "sort_order": 13
         }
       ]
     },
@@ -24103,49 +24073,39 @@
           "sort_order": 6
         },
         {
-          "value_code": "opt_2b2545f687",
-          "label_fa": "وارداتی",
-          "sort_order": 7
-        },
-        {
           "value_code": "opt_5a4f44b8b2",
           "label_fa": "بافت",
-          "sort_order": 8
+          "sort_order": 7
         },
         {
           "value_code": "opt_7d98fb7948",
           "label_fa": "لکسوز",
-          "sort_order": 9
+          "sort_order": 8
         },
         {
           "value_code": "opt_22895379c1",
           "label_fa": "بافت خارجی ریز",
-          "sort_order": 10
+          "sort_order": 9
         },
         {
           "value_code": "opt_8faacbdfc0",
           "label_fa": "اسپیسر",
-          "sort_order": 11
+          "sort_order": 10
         },
         {
           "value_code": "opt_3d202bf65b",
           "label_fa": "ترکیبی",
-          "sort_order": 12
-        },
-        {
-          "value_code": "opt_7b83d13ac5",
-          "label_fa": "بهترین جنس",
-          "sort_order": 13
+          "sort_order": 11
         },
         {
           "value_code": "opt_366513b9e8",
           "label_fa": "میکروسوییت",
-          "sort_order": 14
+          "sort_order": 12
         },
         {
           "value_code": "opt_52e391e975",
           "label_fa": "لی",
-          "sort_order": 15
+          "sort_order": 13
         }
       ]
     },
@@ -31193,7 +31153,7 @@
         },
         {
           "value_code": "opt_d797fa84fd",
-          "label_fa": "نمدی",
+          "label_fa": "نمد",
           "sort_order": 7
         },
         {
@@ -33113,59 +33073,54 @@
           "sort_order": 4
         },
         {
-          "value_code": "opt_3f7e1b8ab0",
-          "label_fa": "پارافین مرغوب",
-          "sort_order": 5
-        },
-        {
           "value_code": "opt_deec89f994",
           "label_fa": "شیشه",
-          "sort_order": 6
+          "sort_order": 5
         },
         {
           "value_code": "opt_e183fea9cc",
           "label_fa": "چوب گردو",
-          "sort_order": 7
+          "sort_order": 6
         },
         {
           "value_code": "opt_6a208bcb33",
           "label_fa": "چوب",
-          "sort_order": 8
+          "sort_order": 7
         },
         {
           "value_code": "opt_3cf3f8ab87",
           "label_fa": "سفال",
-          "sort_order": 9
+          "sort_order": 8
         },
         {
           "value_code": "opt_bf91d11842",
           "label_fa": "سرامیک",
-          "sort_order": 10
+          "sort_order": 9
         },
         {
           "value_code": "opt_c06d7b4460",
           "label_fa": "موم عسل",
-          "sort_order": 11
+          "sort_order": 10
         },
         {
           "value_code": "opt_1546b526b2",
           "label_fa": "مخمل کوب سرامیکی",
-          "sort_order": 12
+          "sort_order": 11
         },
         {
           "value_code": "opt_8a3cdff65b",
           "label_fa": "ورق طلا",
-          "sort_order": 13
+          "sort_order": 12
         },
         {
           "value_code": "opt_0e457f67f2",
           "label_fa": "ورق نقره",
-          "sort_order": 14
+          "sort_order": 13
         },
         {
           "value_code": "opt_af67fca0af",
           "label_fa": "بتنی",
-          "sort_order": 15
+          "sort_order": 14
         }
       ]
     },
@@ -34383,11 +34338,6 @@
           "value_code": "opt_d8550565de",
           "label_fa": "تور",
           "sort_order": 8
-        },
-        {
-          "value_code": "opt_fe8bff5777",
-          "label_fa": "بهترین متریال",
-          "sort_order": 9
         }
       ]
     },
@@ -35217,7 +35167,7 @@
         },
         {
           "value_code": "opt_d797fa84fd",
-          "label_fa": "نمدی",
+          "label_fa": "نمد",
           "sort_order": 10
         },
         {
@@ -35292,49 +35242,39 @@
           "sort_order": 6
         },
         {
-          "value_code": "opt_bd544c6330",
-          "label_fa": "برتر گلبافت",
-          "sort_order": 7
-        },
-        {
-          "value_code": "opt_245e297856",
-          "label_fa": "گلبافت برتر",
-          "sort_order": 8
-        },
-        {
           "value_code": "opt_37be18c2b9",
           "label_fa": "مریم بانو",
-          "sort_order": 9
+          "sort_order": 7
         },
         {
           "value_code": "opt_c7d31ae3e6",
           "label_fa": "ملک",
-          "sort_order": 10
+          "sort_order": 8
         },
         {
           "value_code": "opt_1951dfbc02",
           "label_fa": "فایپکو",
-          "sort_order": 11
+          "sort_order": 9
         },
         {
           "value_code": "opt_3e3bc287ac",
           "label_fa": "تایگر",
-          "sort_order": 12
+          "sort_order": 10
         },
         {
           "value_code": "opt_03b67cc47b",
           "label_fa": "کاترین",
-          "sort_order": 13
+          "sort_order": 11
         },
         {
           "value_code": "opt_e3ab0ded7b",
           "label_fa": "پانیذ",
-          "sort_order": 14
+          "sort_order": 12
         },
         {
           "value_code": "opt_227d4482f7",
           "label_fa": "بونیتا",
-          "sort_order": 15
+          "sort_order": 13
         }
       ]
     },
@@ -35625,19 +35565,14 @@
           "sort_order": 7
         },
         {
-          "value_code": "opt_731d75f673",
-          "label_fa": "وارداتی",
-          "sort_order": 8
-        },
-        {
           "value_code": "opt_0d489427e4",
           "label_fa": "یک رو",
-          "sort_order": 9
+          "sort_order": 8
         },
         {
           "value_code": "opt_c5794b7ae1",
           "label_fa": "تک نفره",
-          "sort_order": 10
+          "sort_order": 9
         }
       ]
     },
@@ -46059,49 +45994,44 @@
           "sort_order": 6
         },
         {
-          "value_code": "opt_7a37e36f9c",
-          "label_fa": "مرغوب",
-          "sort_order": 7
-        },
-        {
           "value_code": "opt_ff3ea46e9b",
           "label_fa": "نخ مکرومه",
-          "sort_order": 8
+          "sort_order": 7
         },
         {
           "value_code": "opt_d1a86d4f07",
           "label_fa": "دراگون",
-          "sort_order": 9
+          "sort_order": 8
         },
         {
           "value_code": "opt_bab1f8fe7f",
           "label_fa": "پلیمری",
-          "sort_order": 10
+          "sort_order": 9
         },
         {
           "value_code": "opt_372bc778e6",
           "label_fa": "چرم کارخانه ای",
-          "sort_order": 11
+          "sort_order": 10
         },
         {
           "value_code": "opt_e1d46e4f1a",
           "label_fa": "برزنت",
-          "sort_order": 12
+          "sort_order": 11
         },
         {
           "value_code": "opt_cf9b368a16",
           "label_fa": "شرانک",
-          "sort_order": 13
+          "sort_order": 12
         },
         {
           "value_code": "opt_ed4631b1c6",
           "label_fa": "مونت کارلو",
-          "sort_order": 14
+          "sort_order": 13
         },
         {
           "value_code": "opt_cbc4307a15",
           "label_fa": "چرم طبیعی بز",
-          "sort_order": 15
+          "sort_order": 14
         }
       ]
     },
@@ -48257,34 +48187,29 @@
           "sort_order": 8
         },
         {
-          "value_code": "opt_d21c142535",
-          "label_fa": "مرغوب",
-          "sort_order": 9
-        },
-        {
           "value_code": "opt_cb18f790c3",
           "label_fa": "چرم صنعتی PU",
-          "sort_order": 10
+          "sort_order": 9
         },
         {
           "value_code": "opt_d124a8f80d",
           "label_fa": "چرم",
-          "sort_order": 11
+          "sort_order": 10
         },
         {
           "value_code": "opt_44b8abf62d",
           "label_fa": "چرم صنعتی هورس",
-          "sort_order": 12
+          "sort_order": 11
         },
         {
           "value_code": "opt_78b0310b6e",
           "label_fa": "ترکیب زارا",
-          "sort_order": 13
+          "sort_order": 12
         },
         {
           "value_code": "opt_3fc5d3756b",
           "label_fa": "فابلاک",
-          "sort_order": 14
+          "sort_order": 13
         }
       ]
     },
@@ -48839,49 +48764,44 @@
           "sort_order": 6
         },
         {
-          "value_code": "opt_0853812212",
-          "label_fa": "خز مرغوبر",
-          "sort_order": 7
-        },
-        {
           "value_code": "opt_1168c59b50",
           "label_fa": "مازراتی اعلا",
-          "sort_order": 8
+          "sort_order": 7
         },
         {
           "value_code": "opt_b84008a9a8",
           "label_fa": "کتیبه",
-          "sort_order": 9
+          "sort_order": 8
         },
         {
           "value_code": "opt_1223c85556",
           "label_fa": "چهارخونه پشمی",
-          "sort_order": 10
+          "sort_order": 9
         },
         {
           "value_code": "opt_9dd3dda72b",
           "label_fa": "کرپ کش",
-          "sort_order": 11
+          "sort_order": 10
         },
         {
           "value_code": "opt_124efb62f4",
           "label_fa": "پشمی",
-          "sort_order": 12
+          "sort_order": 11
         },
         {
           "value_code": "opt_d0fdde0b2a",
           "label_fa": "کریستال لمه",
-          "sort_order": 13
+          "sort_order": 12
         },
         {
           "value_code": "opt_0e8e746f37",
           "label_fa": "پشم",
-          "sort_order": 14
+          "sort_order": 13
         },
         {
           "value_code": "opt_9e22e67275",
           "label_fa": "کتان",
-          "sort_order": 15
+          "sort_order": 14
         }
       ]
     },
@@ -49944,21 +49864,6 @@
       "is_variant": false,
       "is_spec_veto": false,
       "sort_order": 1,
-      "options": []
-    },
-    {
-      "category_slug": "cat_ca138bfd03",
-      "code": "attr_f403d9af72",
-      "title_fa": "خلاصه کتاب",
-      "group_fa": "مشخصات اصلی",
-      "data_type": "text",
-      "unit_code": null,
-      "is_required": false,
-      "is_filterable": false,
-      "is_comparable": false,
-      "is_variant": false,
-      "is_spec_veto": false,
-      "sort_order": 2,
       "options": []
     },
     {
@@ -53683,7 +53588,7 @@
         },
         {
           "value_code": "opt_d797fa84fd",
-          "label_fa": "نمدی",
+          "label_fa": "نمد",
           "sort_order": 10
         },
         {
@@ -55483,69 +55388,64 @@
           "sort_order": 4
         },
         {
-          "value_code": "opt_731d75f673",
-          "label_fa": "وارداتی",
-          "sort_order": 5
-        },
-        {
           "value_code": "opt_1dbea9aafb",
           "label_fa": "فانتزی مچی",
-          "sort_order": 6
+          "sort_order": 5
         },
         {
           "value_code": "opt_1f4799e89c",
           "label_fa": "قایقی",
-          "sort_order": 7
+          "sort_order": 6
         },
         {
           "value_code": "opt_f461e6d2cf",
           "label_fa": "ساقدار",
-          "sort_order": 8
+          "sort_order": 7
         },
         {
           "value_code": "opt_8557fe593d",
           "label_fa": "کالج",
-          "sort_order": 9
+          "sort_order": 8
         },
         {
           "value_code": "opt_29637957a3",
           "label_fa": "ساق کوتاه",
-          "sort_order": 10
+          "sort_order": 9
         },
         {
           "value_code": "opt_c032d0e8b5",
           "label_fa": "نانو",
-          "sort_order": 11
+          "sort_order": 10
         },
         {
           "value_code": "opt_7f8543f69f",
           "label_fa": "اسپورت",
-          "sort_order": 12
+          "sort_order": 11
         },
         {
           "value_code": "opt_5bcab62d62",
           "label_fa": "زنانه",
-          "sort_order": 13
+          "sort_order": 12
         },
         {
           "value_code": "opt_89957506e1",
           "label_fa": "عروسکی",
-          "sort_order": 14
+          "sort_order": 13
         },
         {
           "value_code": "opt_589f2153a3",
           "label_fa": "جوراب لب گیپور",
-          "sort_order": 15
+          "sort_order": 14
         },
         {
           "value_code": "opt_d627f90b15",
           "label_fa": "جوراب نگین دار",
-          "sort_order": 16
+          "sort_order": 15
         },
         {
           "value_code": "opt_2f72211941",
           "label_fa": "کتونی",
-          "sort_order": 17
+          "sort_order": 16
         }
       ]
     },
@@ -58378,69 +58278,64 @@
           "sort_order": 2
         },
         {
-          "value_code": "opt_7a37e36f9c",
-          "label_fa": "مرغوب",
-          "sort_order": 3
-        },
-        {
           "value_code": "opt_d8550565de",
           "label_fa": "تور",
-          "sort_order": 4
+          "sort_order": 3
         },
         {
           "value_code": "opt_288a0caac7",
           "label_fa": "کمر یاردی ترکیه",
-          "sort_order": 5
+          "sort_order": 4
         },
         {
           "value_code": "opt_da2c3d0a50",
           "label_fa": "ریون نخی",
-          "sort_order": 6
+          "sort_order": 5
         },
         {
           "value_code": "opt_c96e561ffc",
           "label_fa": "تور گلدوزی شده",
-          "sort_order": 7
+          "sort_order": 6
         },
         {
           "value_code": "opt_d42f873208",
           "label_fa": "دانتل",
-          "sort_order": 8
+          "sort_order": 7
         },
         {
           "value_code": "opt_21462fea7f",
           "label_fa": "ساتن",
-          "sort_order": 9
+          "sort_order": 8
         },
         {
           "value_code": "opt_52a359bf3f",
           "label_fa": "خز",
-          "sort_order": 10
+          "sort_order": 9
         },
         {
           "value_code": "opt_f5764d0b22",
           "label_fa": "نخ ضد حساسیت",
-          "sort_order": 11
+          "sort_order": 10
         },
         {
           "value_code": "opt_6e7466b4e4",
           "label_fa": "پنبه",
-          "sort_order": 12
+          "sort_order": 11
         },
         {
           "value_code": "opt_40c1288f38",
           "label_fa": "الیاف نخی",
-          "sort_order": 13
+          "sort_order": 12
         },
         {
           "value_code": "opt_62c297d2cb",
           "label_fa": "ملانژ",
-          "sort_order": 14
+          "sort_order": 13
         },
         {
           "value_code": "opt_2761bfae2e",
           "label_fa": "نخ پنبه",
-          "sort_order": 15
+          "sort_order": 14
         }
       ]
     },
@@ -61520,44 +61415,39 @@
           "sort_order": 6
         },
         {
-          "value_code": "opt_7a37e36f9c",
-          "label_fa": "مرغوب",
-          "sort_order": 7
-        },
-        {
           "value_code": "opt_b7cc6e3cd7",
           "label_fa": "مخمل کالیفرنیا",
-          "sort_order": 8
+          "sort_order": 7
         },
         {
           "value_code": "opt_27bdfe8c22",
           "label_fa": "مخمل طلاکوب",
-          "sort_order": 9
+          "sort_order": 8
         },
         {
           "value_code": "opt_f6a42d0c70",
           "label_fa": "مخمل شانل",
-          "sort_order": 10
+          "sort_order": 9
         },
         {
           "value_code": "opt_eb6e9b9a24",
           "label_fa": "حریر الگانت",
-          "sort_order": 11
+          "sort_order": 10
         },
         {
           "value_code": "opt_017fb1f345",
           "label_fa": "تترن ملحفه ای",
-          "sort_order": 12
+          "sort_order": 11
         },
         {
           "value_code": "opt_5fc6fa7590",
           "label_fa": "کتان نازلی",
-          "sort_order": 13
+          "sort_order": 12
         },
         {
           "value_code": "opt_fe1587b1ef",
           "label_fa": "هازان",
-          "sort_order": 14
+          "sort_order": 13
         }
       ]
     },
@@ -61995,7 +61885,7 @@
     {
       "category_slug": "cat_83be412442",
       "code": "attr_4b80421e97",
-      "title_fa": "اندازه گلدان",
+      "title_fa": "سایز گلدان",
       "group_fa": "سایر مشخصات",
       "data_type": "select",
       "unit_code": null,
@@ -62020,6 +61910,21 @@
           "value_code": "opt_1dc13f2b12",
           "label_fa": "8 پر",
           "sort_order": 3
+        },
+        {
+          "value_code": "opt_a3af50dda4",
+          "label_fa": "10",
+          "sort_order": 4
+        },
+        {
+          "value_code": "opt_51d2b08d80",
+          "label_fa": "16",
+          "sort_order": 5
+        },
+        {
+          "value_code": "opt_3c3fc1ef0f",
+          "label_fa": "شش",
+          "sort_order": 6
         }
       ]
     },
@@ -62046,37 +61951,6 @@
           "value_code": "opt_3441eb5f6b",
           "label_fa": "کاکتوس ژیمنو",
           "sort_order": 2
-        }
-      ]
-    },
-    {
-      "category_slug": "cat_83be412442",
-      "code": "attr_932d025fff",
-      "title_fa": "سایز گلدان",
-      "group_fa": "سایر مشخصات",
-      "data_type": "select",
-      "unit_code": null,
-      "is_required": false,
-      "is_filterable": true,
-      "is_comparable": true,
-      "is_variant": false,
-      "is_spec_veto": false,
-      "sort_order": 4,
-      "options": [
-        {
-          "value_code": "opt_a3af50dda4",
-          "label_fa": "10",
-          "sort_order": 1
-        },
-        {
-          "value_code": "opt_51d2b08d80",
-          "label_fa": "16",
-          "sort_order": 2
-        },
-        {
-          "value_code": "opt_3c3fc1ef0f",
-          "label_fa": "شش",
-          "sort_order": 3
         }
       ]
     },
@@ -66064,23 +65938,13 @@
       "options": [
         {
           "value_code": "opt_d797fa84fd",
-          "label_fa": "نمدی",
-          "sort_order": 1
-        },
-        {
-          "value_code": "opt_5e67e50ec6",
           "label_fa": "نمد",
-          "sort_order": 2
+          "sort_order": 1
         },
         {
           "value_code": "opt_a52472fb18",
           "label_fa": "فُم",
-          "sort_order": 3
-        },
-        {
-          "value_code": "opt_f0f035d5c0",
-          "label_fa": "نمد مرغوب",
-          "sort_order": 4
+          "sort_order": 2
         }
       ]
     },
@@ -67068,11 +66932,6 @@
           "value_code": "opt_21c4c95942",
           "label_fa": "محلی",
           "sort_order": 3
-        },
-        {
-          "value_code": "opt_4a5d142a93",
-          "label_fa": "لیمو مرغوب",
-          "sort_order": 4
         }
       ]
     },
@@ -69860,65 +69719,33 @@
     },
     {
       "category_slug": "cat_50ad647d00",
-      "code": "attr_f5df3fa925",
+      "code": "battery_count",
       "title_fa": "تعداد باتری",
       "group_fa": "سایر مشخصات",
-      "data_type": "select",
-      "unit_code": null,
+      "data_type": "number",
+      "unit_code": "pcs",
       "is_required": false,
       "is_filterable": false,
       "is_comparable": true,
       "is_variant": false,
       "is_spec_veto": false,
       "sort_order": 9,
-      "options": [
-        {
-          "value_code": "opt_5ebfe7e039",
-          "label_fa": "دو عدد",
-          "sort_order": 1
-        },
-        {
-          "value_code": "opt_d662f0b9c9",
-          "label_fa": "دو باتری",
-          "sort_order": 2
-        },
-        {
-          "value_code": "opt_28cdc3a276",
-          "label_fa": "تک باتری",
-          "sort_order": 3
-        },
-        {
-          "value_code": "opt_55644b16f7",
-          "label_fa": "2 عدد",
-          "sort_order": 4
-        }
-      ]
+      "options": []
     },
     {
       "category_slug": "cat_50ad647d00",
-      "code": "attr_3b4a8e0c1f",
+      "code": "chuck_size",
       "title_fa": "سایز سه نظام",
       "group_fa": "سایر مشخصات",
-      "data_type": "select",
-      "unit_code": null,
+      "data_type": "number",
+      "unit_code": "mm",
       "is_required": false,
       "is_filterable": false,
       "is_comparable": true,
       "is_variant": false,
       "is_spec_veto": false,
       "sort_order": 10,
-      "options": [
-        {
-          "value_code": "opt_adabf40471",
-          "label_fa": "13",
-          "sort_order": 1
-        },
-        {
-          "value_code": "opt_03b18b50f4",
-          "label_fa": "13 میلیمتر",
-          "sort_order": 2
-        }
-      ]
+      "options": []
     },
     {
       "category_slug": "cat_50ad647d00",
@@ -72561,24 +72388,19 @@
           "sort_order": 11
         },
         {
-          "value_code": "opt_95ca34b796",
-          "label_fa": "نخ مرغوب",
-          "sort_order": 12
-        },
-        {
           "value_code": "opt_663bf296be",
           "label_fa": "کرپ اسکاچی",
-          "sort_order": 13
+          "sort_order": 12
         },
         {
           "value_code": "opt_3e7a8d949b",
           "label_fa": "قواصی",
-          "sort_order": 14
+          "sort_order": 13
         },
         {
           "value_code": "opt_9edff731d4",
           "label_fa": "جودن",
-          "sort_order": 15
+          "sort_order": 14
         }
       ]
     },
@@ -74129,39 +73951,34 @@
           "sort_order": 8
         },
         {
-          "value_code": "opt_4894a1f7c6",
-          "label_fa": "مرغوب و اعلا",
-          "sort_order": 9
-        },
-        {
           "value_code": "opt_b949ae9aed",
           "label_fa": "ژل نشاسته",
-          "sort_order": 10
+          "sort_order": 9
         },
         {
           "value_code": "opt_1a772f35e3",
           "label_fa": "قند",
-          "sort_order": 11
+          "sort_order": 10
         },
         {
           "value_code": "opt_03290ff086",
           "label_fa": "ترنج",
-          "sort_order": 12
+          "sort_order": 11
         },
         {
           "value_code": "opt_9b13a9115e",
           "label_fa": "لیمو",
-          "sort_order": 13
+          "sort_order": 12
         },
         {
           "value_code": "opt_85898d8f22",
           "label_fa": "دارچین",
-          "sort_order": 14
+          "sort_order": 13
         },
         {
           "value_code": "opt_41524dd6b3",
           "label_fa": "نعناع",
-          "sort_order": 15
+          "sort_order": 14
         }
       ]
     },
@@ -74333,7 +74150,7 @@
         },
         {
           "value_code": "opt_40b5516e72",
-          "label_fa": "نمدی",
+          "label_fa": "نمد",
           "sort_order": 6
         }
       ]
@@ -75046,14 +74863,9 @@
           "sort_order": 1
         },
         {
-          "value_code": "opt_731d75f673",
-          "label_fa": "وارداتی",
-          "sort_order": 2
-        },
-        {
           "value_code": "opt_86830ab428",
           "label_fa": "جذب",
-          "sort_order": 3
+          "sort_order": 2
         }
       ]
     },
@@ -80664,14 +80476,9 @@
           "sort_order": 5
         },
         {
-          "value_code": "opt_779f9fce23",
-          "label_fa": "فله ای",
-          "sort_order": 6
-        },
-        {
           "value_code": "opt_3db71778a7",
           "label_fa": "جعبه دو کیلویی",
-          "sort_order": 7
+          "sort_order": 6
         }
       ]
     },
@@ -80817,7 +80624,7 @@
         },
         {
           "value_code": "opt_9197796a3b",
-          "label_fa": "چوبدار",
+          "label_fa": "چوب‌دار",
           "sort_order": 2
         },
         {
@@ -81425,54 +81232,49 @@
           "sort_order": 2
         },
         {
-          "value_code": "opt_731a19030c",
-          "label_fa": "ادکلنی وارداتی",
-          "sort_order": 3
-        },
-        {
           "value_code": "opt_bf1cf26db7",
           "label_fa": "لیمو",
-          "sort_order": 4
+          "sort_order": 3
         },
         {
           "value_code": "opt_3fcceeb3b2",
           "label_fa": "لوندر",
-          "sort_order": 5
+          "sort_order": 4
         },
         {
           "value_code": "opt_bbfaca2bba",
           "label_fa": "کاج",
-          "sort_order": 6
+          "sort_order": 5
         },
         {
           "value_code": "opt_0165c2c045",
           "label_fa": "قهوه",
-          "sort_order": 7
+          "sort_order": 6
         },
         {
           "value_code": "opt_0a6d8759ea",
           "label_fa": "اوشن",
-          "sort_order": 8
+          "sort_order": 7
         },
         {
           "value_code": "opt_bb81627574",
           "label_fa": "کاپوچینو",
-          "sort_order": 9
+          "sort_order": 8
         },
         {
           "value_code": "opt_da534c0e89",
           "label_fa": "دارچین",
-          "sort_order": 10
+          "sort_order": 9
         },
         {
           "value_code": "opt_5d7db12b4a",
           "label_fa": "یاس",
-          "sort_order": 11
+          "sort_order": 10
         },
         {
           "value_code": "opt_632924c746",
           "label_fa": "محلول در پارافین",
-          "sort_order": 12
+          "sort_order": 11
         }
       ]
     },
@@ -83675,7 +83477,7 @@
         },
         {
           "value_code": "opt_d797fa84fd",
-          "label_fa": "نمدی",
+          "label_fa": "نمد",
           "sort_order": 5
         },
         {
@@ -84652,34 +84454,29 @@
           "sort_order": 4
         },
         {
-          "value_code": "opt_7a37e36f9c",
-          "label_fa": "مرغوب",
-          "sort_order": 5
-        },
-        {
           "value_code": "opt_96bb40145a",
           "label_fa": "جین",
-          "sort_order": 6
+          "sort_order": 5
         },
         {
           "value_code": "opt_374303dcba",
           "label_fa": "کتان نرم",
-          "sort_order": 7
+          "sort_order": 6
         },
         {
           "value_code": "opt_75dca535d5",
           "label_fa": "موناکو طرح چرم",
-          "sort_order": 8
+          "sort_order": 7
         },
         {
           "value_code": "opt_54c0a454d3",
           "label_fa": "برزنتی",
-          "sort_order": 9
+          "sort_order": 8
         },
         {
           "value_code": "opt_cc28a872f1",
           "label_fa": "چرمی",
-          "sort_order": 10
+          "sort_order": 9
         }
       ]
     },
@@ -86475,19 +86272,14 @@
       "sort_order": 5,
       "options": [
         {
-          "value_code": "opt_731d75f673",
-          "label_fa": "وارداتی",
-          "sort_order": 1
-        },
-        {
           "value_code": "opt_2024f52ec6",
           "label_fa": "کفشکی",
-          "sort_order": 2
+          "sort_order": 1
         },
         {
           "value_code": "opt_01c470c105",
           "label_fa": "اسپرت",
-          "sort_order": 3
+          "sort_order": 2
         }
       ]
     },
@@ -88363,44 +88155,39 @@
           "sort_order": 3
         },
         {
-          "value_code": "opt_53382d6085",
-          "label_fa": "بهترین",
-          "sort_order": 4
-        },
-        {
           "value_code": "opt_bcad6e6c1b",
           "label_fa": "نخی",
-          "sort_order": 5
+          "sort_order": 4
         },
         {
           "value_code": "opt_dc5b676b47",
           "label_fa": "گلدوزی شده",
-          "sort_order": 6
+          "sort_order": 5
         },
         {
           "value_code": "opt_211ce6a932",
           "label_fa": "نمد دولایه",
-          "sort_order": 7
+          "sort_order": 6
         },
         {
           "value_code": "opt_68ad71fab5",
           "label_fa": "دست بافت",
-          "sort_order": 8
+          "sort_order": 7
         },
         {
           "value_code": "opt_467f0b461a",
           "label_fa": "کرکی",
-          "sort_order": 9
+          "sort_order": 8
         },
         {
           "value_code": "opt_8b79ad3455",
           "label_fa": "حوله ای",
-          "sort_order": 10
+          "sort_order": 9
         },
         {
           "value_code": "opt_1ab4f24035",
           "label_fa": "کاموا شماره 3",
-          "sort_order": 11
+          "sort_order": 10
         }
       ]
     },
@@ -89071,36 +88858,6 @@
       "is_variant": false,
       "is_spec_veto": false,
       "sort_order": 1,
-      "options": []
-    },
-    {
-      "category_slug": "cat_4295dd8f6e",
-      "code": "attr_133bc3507c",
-      "title_fa": "خلاصه",
-      "group_fa": "سایر مشخصات",
-      "data_type": "text",
-      "unit_code": null,
-      "is_required": false,
-      "is_filterable": false,
-      "is_comparable": false,
-      "is_variant": false,
-      "is_spec_veto": false,
-      "sort_order": 2,
-      "options": []
-    },
-    {
-      "category_slug": "cat_4295dd8f6e",
-      "code": "attr_f403d9af72",
-      "title_fa": "خلاصه کتاب",
-      "group_fa": "سایر مشخصات",
-      "data_type": "text",
-      "unit_code": null,
-      "is_required": false,
-      "is_filterable": false,
-      "is_comparable": false,
-      "is_variant": false,
-      "is_spec_veto": false,
-      "sort_order": 3,
       "options": []
     },
     {
@@ -90818,49 +90575,44 @@
           "sort_order": 6
         },
         {
-          "value_code": "opt_95ca34b796",
-          "label_fa": "نخ مرغوب",
-          "sort_order": 7
-        },
-        {
           "value_code": "opt_db9f979bf4",
           "label_fa": "بافت طرح دار",
-          "sort_order": 8
+          "sort_order": 7
         },
         {
           "value_code": "opt_f232817239",
           "label_fa": "نخ ویسکوز",
-          "sort_order": 9
+          "sort_order": 8
         },
         {
           "value_code": "opt_68ad71fab5",
           "label_fa": "دست بافت",
-          "sort_order": 10
+          "sort_order": 9
         },
         {
           "value_code": "opt_2288e0d6ab",
           "label_fa": "مخمل خزدار",
-          "sort_order": 11
+          "sort_order": 10
         },
         {
           "value_code": "opt_3be7659ea7",
           "label_fa": "گیپور",
-          "sort_order": 12
+          "sort_order": 11
         },
         {
           "value_code": "opt_ced103d2c9",
           "label_fa": "ریون",
-          "sort_order": 13
+          "sort_order": 12
         },
         {
           "value_code": "opt_2de3d01be4",
           "label_fa": "نخ",
-          "sort_order": 14
+          "sort_order": 13
         },
         {
           "value_code": "opt_934cb291a9",
           "label_fa": "لطیف",
-          "sort_order": 15
+          "sort_order": 14
         }
       ]
     },
@@ -94029,74 +93781,64 @@
       "sort_order": 1,
       "options": [
         {
-          "value_code": "opt_da05474a5f",
-          "label_fa": "اکلریک وارداتی",
-          "sort_order": 1
-        },
-        {
           "value_code": "opt_756c6219f0",
           "label_fa": "ویسکوز اسپان",
-          "sort_order": 2
+          "sort_order": 1
         },
         {
           "value_code": "opt_72291de463",
           "label_fa": "سوپر پنبه",
-          "sort_order": 3
-        },
-        {
-          "value_code": "opt_11301d40ec",
-          "label_fa": "نخ وارداتی",
-          "sort_order": 4
+          "sort_order": 2
         },
         {
           "value_code": "opt_6d8e0356c9",
           "label_fa": "الیاف طبیعی",
-          "sort_order": 5
+          "sort_order": 3
         },
         {
           "value_code": "opt_663bf296be",
           "label_fa": "کرپ اسکاچی",
-          "sort_order": 6
+          "sort_order": 4
         },
         {
           "value_code": "opt_6e7466b4e4",
           "label_fa": "پنبه",
-          "sort_order": 7
+          "sort_order": 5
         },
         {
           "value_code": "opt_124efb62f4",
           "label_fa": "پشمی",
-          "sort_order": 8
+          "sort_order": 6
         },
         {
           "value_code": "opt_529edc2d3d",
           "label_fa": "کشمیر",
-          "sort_order": 9
+          "sort_order": 7
         },
         {
           "value_code": "opt_aa485f0947",
           "label_fa": "نخ کتان",
-          "sort_order": 10
+          "sort_order": 8
         },
         {
           "value_code": "opt_48a9f0f0b2",
           "label_fa": "کنفی",
-          "sort_order": 11
+          "sort_order": 9
         },
         {
           "value_code": "opt_2761bfae2e",
           "label_fa": "نخ پنبه",
-          "sort_order": 12
+          "sort_order": 10
         },
         {
           "value_code": "opt_31945a1d94",
           "label_fa": "شانتون",
-          "sort_order": 13
+          "sort_order": 11
         },
         {
           "value_code": "opt_3647f0f31a",
           "label_fa": "نرم و لطیف",
-          "sort_order": 14
+          "sort_order": 12
         }
       ]
     },
@@ -95389,24 +95131,19 @@
           "sort_order": 1
         },
         {
-          "value_code": "opt_7a37e36f9c",
-          "label_fa": "مرغوب",
-          "sort_order": 2
-        },
-        {
           "value_code": "opt_06c890c30f",
           "label_fa": "پنبه ای",
-          "sort_order": 3
+          "sort_order": 2
         },
         {
           "value_code": "opt_0c67a3f010",
           "label_fa": "پنبه ملی استر",
-          "sort_order": 4
+          "sort_order": 3
         },
         {
           "value_code": "opt_1b85a0fbf6",
           "label_fa": "داری زیپ",
-          "sort_order": 5
+          "sort_order": 4
         }
       ]
     },
@@ -97020,11 +96757,6 @@
           "value_code": "opt_116fe6b5a0",
           "label_fa": "کلاسیک",
           "sort_order": 6
-        },
-        {
-          "value_code": "opt_731d75f673",
-          "label_fa": "وارداتی",
-          "sort_order": 7
         }
       ]
     },
@@ -98348,7 +98080,7 @@
         },
         {
           "value_code": "opt_d797fa84fd",
-          "label_fa": "نمدی",
+          "label_fa": "نمد",
           "sort_order": 12
         }
       ]
@@ -100744,7 +100476,7 @@
         },
         {
           "value_code": "opt_3124199494",
-          "label_fa": "فله ای",
+          "label_fa": "فله",
           "sort_order": 7
         }
       ]
@@ -101557,7 +101289,7 @@
       "options": [
         {
           "value_code": "opt_d797fa84fd",
-          "label_fa": "نمدی",
+          "label_fa": "نمد",
           "sort_order": 1
         },
         {
@@ -101591,24 +101323,19 @@
           "sort_order": 7
         },
         {
-          "value_code": "opt_5e67e50ec6",
-          "label_fa": "نمد",
-          "sort_order": 8
-        },
-        {
           "value_code": "opt_3cf3f8ab87",
           "label_fa": "سفال",
-          "sort_order": 9
+          "sort_order": 8
         },
         {
           "value_code": "opt_2de3d01be4",
           "label_fa": "نخ",
-          "sort_order": 10
+          "sort_order": 9
         },
         {
           "value_code": "opt_453d6c8e25",
           "label_fa": "رزین",
-          "sort_order": 11
+          "sort_order": 10
         }
       ]
     },
@@ -104078,7 +103805,7 @@
       "code": "type",
       "title_fa": "نوع",
       "group_fa": "سایر مشخصات",
-      "data_type": "select",
+      "data_type": "text",
       "unit_code": null,
       "is_required": false,
       "is_filterable": true,
@@ -104086,18 +103813,7 @@
       "is_variant": false,
       "is_spec_veto": false,
       "sort_order": 5,
-      "options": [
-        {
-          "value_code": "opt_38bd3ef1ca",
-          "label_fa": "کمرگنی",
-          "sort_order": 1
-        },
-        {
-          "value_code": "opt_731d75f673",
-          "label_fa": "وارداتی",
-          "sort_order": 2
-        }
-      ]
+      "options": []
     },
     {
       "category_slug": "cat_7001d568f1",
@@ -105069,21 +104785,16 @@
           "sort_order": 5
         },
         {
-          "value_code": "opt_fe8bff5777",
-          "label_fa": "بهترین متریال",
-          "sort_order": 6
-        },
-        {
           "value_code": "opt_cee2f54b6c",
           "label_fa": "بوم پارچه ای",
-          "sort_order": 7
+          "sort_order": 6
         }
       ]
     },
     {
       "category_slug": "cat_a65dab1b01",
       "code": "attr_9ca264e67d",
-      "title_fa": "تکنیک نقاشی",
+      "title_fa": "تکنیک",
       "group_fa": "سایر مشخصات",
       "data_type": "select",
       "unit_code": null,
@@ -105108,46 +104819,15 @@
           "value_code": "opt_40e541a28f",
           "label_fa": "رنگ روغن",
           "sort_order": 3
-        }
-      ]
-    },
-    {
-      "category_slug": "cat_a65dab1b01",
-      "code": "attr_b319e39356",
-      "title_fa": "تکنیک",
-      "group_fa": "سایر مشخصات",
-      "data_type": "select",
-      "unit_code": null,
-      "is_required": false,
-      "is_filterable": true,
-      "is_comparable": true,
-      "is_variant": false,
-      "is_spec_veto": false,
-      "sort_order": 6,
-      "options": [
+        },
         {
           "value_code": "opt_bb6b43abe1",
           "label_fa": "کار دست",
-          "sort_order": 1
+          "sort_order": 4
         },
         {
           "value_code": "opt_16b3bb48f8",
           "label_fa": "نقاشی",
-          "sort_order": 2
-        },
-        {
-          "value_code": "opt_b1e8692425",
-          "label_fa": "حس برتر",
-          "sort_order": 3
-        },
-        {
-          "value_code": "opt_89d7367607",
-          "label_fa": "تکنیک برتر",
-          "sort_order": 4
-        },
-        {
-          "value_code": "opt_bf8a505e10",
-          "label_fa": "اثر برتر",
           "sort_order": 5
         },
         {
@@ -109263,11 +108943,6 @@
           "value_code": "opt_7a1b7221aa",
           "label_fa": "نخ",
           "sort_order": 2
-        },
-        {
-          "value_code": "opt_b6b85c0a1e",
-          "label_fa": "کش مرغوب",
-          "sort_order": 3
         }
       ]
     },
@@ -111439,7 +111114,7 @@
         },
         {
           "value_code": "opt_d797fa84fd",
-          "label_fa": "نمدی",
+          "label_fa": "نمد",
           "sort_order": 7
         },
         {
