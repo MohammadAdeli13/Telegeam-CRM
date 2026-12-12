@@ -47,10 +47,11 @@ import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
 export const ENTRY_MAX = 130000;
-/** DESIGN_SPEC §7 total-JS ceiling. v0.3.5-a raised 372,000 → 378,000 B for the public web catalog,
- *  the searchable combobox, the lazy Iran locations dataset and the print-document ladder; the final
- *  tree measures 375,867 B (ADR-0016). Entry and CSS ceilings did not move. */
-export const TOTAL_JS_MAX = 378000;
+/** DESIGN_SPEC §7 total-JS ceiling. v0.4.0 raised 378,000 → 404,000 B for the merchant order/warehouse
+ *  surfaces (filters, atomic bulk status, quick table, tracking import) and the channel ↔ shop sync
+ *  surfaces (drafts inbox, connect/publish panels, caption sync) plus their bilingual copy; the final
+ *  tree measures 401,702 B (ADR-0018). Entry and CSS ceilings did not move. */
+export const TOTAL_JS_MAX = 404000;
 /** DESIGN_SPEC §7 10.25 kB CSS ceiling. v0.3.0-c raised 9,728 → 10,496 B (+768 B) for the order
  *  filter sheet, bulk bar/dialog and the invoice/label print stylesheet (ADR-0014). */
 export const CSS_MAX = 10496;

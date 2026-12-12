@@ -65,7 +65,7 @@ describe('DESIGN_SPEC §7 bundle budget constants', () => {
     // ADR-0013 / ADR-0014 / ADR-0016 +
     // docs/requests/{wave7-merchant-panel-support,v0.3.0-a1-structured-catalog,
     // v0.3.0-b2-refinements,v0.3.0-b6-fullscreen-and-audit-wave2}.md.
-    expect(constant('TOTAL_JS_MAX')).toBe(378000);
+    expect(constant('TOTAL_JS_MAX')).toBe(404000);
     // The wave widened CSS only inside its ADR-0014 allocation (+768 B for the filter sheet,
     // bulk bar/dialog and the print stylesheet); entry keeps its 130,000 B ceiling untouched.
     expect(constant('CSS_MAX')).toBe(10496);
@@ -97,7 +97,7 @@ describe('DESIGN_SPEC §7 bundle budget constants', () => {
     // measured 127,623 B): the coupon module grew the eagerly-loaded route shell.
     // Both constants move in the same reviewed diff, or neither moves.
     expect(constant('ENTRY_MAX')).toBe(130000);
-    expect(constant('TOTAL_JS_MAX')).toBe(378000);
+    expect(constant('TOTAL_JS_MAX')).toBe(404000);
   });
 
   it('is wired to the `bundle:check` package script', () => {
