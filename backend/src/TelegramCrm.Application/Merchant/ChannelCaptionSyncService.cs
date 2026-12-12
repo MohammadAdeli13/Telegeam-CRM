@@ -26,7 +26,7 @@ namespace TelegramCrm.Application.Merchant;
 /// </remarks>
 public sealed partial class ChannelCaptionSyncService
 {
-    private static readonly JsonSerializerOptions PayloadJson = new(JsonSerializerDefaults.Web);
+    private static readonly JsonSerializerOptions _payloadJson = new(JsonSerializerDefaults.Web);
 
     private readonly IAppDbContext _db;
     private readonly FeatureFlagService _features;
@@ -141,7 +141,7 @@ public sealed partial class ChannelCaptionSyncService
             Type = OutboxEventTypes.ChannelPostUpdate,
             Payload = JsonSerializer.Serialize(
                 new ChannelPostUpdateOutboxPayload(product.Id, product.ChannelRevision, caption.Hash),
-                PayloadJson),
+                _payloadJson),
             OccurredAt = now,
             NextAttemptAt = now,
             TenantId = product.TenantId,
@@ -172,7 +172,7 @@ public sealed partial class ChannelCaptionSyncService
             ChannelPostUpdateOutboxPayload? parsed;
             try
             {
-                parsed = JsonSerializer.Deserialize<ChannelPostUpdateOutboxPayload>(payload, PayloadJson);
+                parsed = JsonSerializer.Deserialize<ChannelPostUpdateOutboxPayload>(payload, _payloadJson);
             }
             catch (JsonException)
             {

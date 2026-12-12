@@ -34,7 +34,7 @@ public sealed record ChannelPostStateDto(
 /// </summary>
 public sealed partial class ChannelPublishService : MerchantServiceBase
 {
-    private static readonly JsonSerializerOptions PayloadJson = new(JsonSerializerDefaults.Web);
+    private static readonly JsonSerializerOptions _payloadJson = new(JsonSerializerDefaults.Web);
 
     private readonly ILogger<ChannelPublishService> _logger;
 
@@ -91,7 +91,7 @@ public sealed partial class ChannelPublishService : MerchantServiceBase
             Db.OutboxMessages.Add(new OutboxMessage
             {
                 Type = OutboxEventTypes.ChannelPostPublish,
-                Payload = JsonSerializer.Serialize(new ChannelPostPublishOutboxPayload(productId, revision), PayloadJson),
+                Payload = JsonSerializer.Serialize(new ChannelPostPublishOutboxPayload(productId, revision), _payloadJson),
                 OccurredAt = now,
                 NextAttemptAt = now,
                 TenantId = TenantId,
@@ -166,7 +166,7 @@ public sealed partial class ChannelPublishService : MerchantServiceBase
             ChannelPostPublishOutboxPayload? parsed;
             try
             {
-                parsed = JsonSerializer.Deserialize<ChannelPostPublishOutboxPayload>(payload, PayloadJson);
+                parsed = JsonSerializer.Deserialize<ChannelPostPublishOutboxPayload>(payload, _payloadJson);
             }
             catch (JsonException)
             {

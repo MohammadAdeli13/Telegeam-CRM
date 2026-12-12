@@ -95,7 +95,12 @@ public static class ChannelPublishCaptionBuilder
         int maxLength)
     {
         var html = ChannelPostCaption.BuildHtml(title, priceLabel, compareAtLabel, deepLink, linkLabel, maxLength);
-        return new ChannelPublishCaption(html, Hash(html));
+
+        // The deep link is signed with a rotating token, so hashing the rendered HTML would make an unchanged card
+        // look changed on every rebuild and every queued update would edit the post. The hash covers only what a
+        // reader can see change: title, price and the strike-through price.
+        var content = string.Join('\u001f', title, priceLabel, compareAtLabel ?? string.Empty);
+        return new ChannelPublishCaption(html, Hash(content));
     }
 }
 

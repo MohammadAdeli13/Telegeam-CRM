@@ -166,6 +166,10 @@ public sealed partial class ExceptionHandlingMiddleware
         // cannot be built), and it is equally not the browser's fault.
         "channel_invalid" or "channel_not_configured" => StatusCodes.Status400BadRequest,
         "channel_permission_denied" => StatusCodes.Status403Forbidden,
+
+        // v0.4.0-contract §5.2: publishing needs an active channel link; without one the request conflicts with the
+        // shop's current state rather than being malformed.
+        "channel_not_connected" => StatusCodes.Status409Conflict,
         "channel_send_failed" or "channel_partial_send_failed" => StatusCodes.Status502BadGateway,
 
         "share_unavailable" or "qr_unavailable" => StatusCodes.Status503ServiceUnavailable,

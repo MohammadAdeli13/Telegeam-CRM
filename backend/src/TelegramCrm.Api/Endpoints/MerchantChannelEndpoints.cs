@@ -231,6 +231,11 @@ public static class MerchantChannelEndpoints
         CancellationToken cancellationToken)
     {
         await features.RequireEnabledAsync(FeatureFlagKeys.ChannelPublishing, cancellationToken);
-        return TypedResults.Ok(await service.GetPostAsync(productId, cancellationToken));
+
+        // "No post yet" is a JSON null body — an empty 200 would break response.json() on the client.
+        var post = await service.GetPostAsync(productId, cancellationToken);
+        return post is null
+            ? TypedResults.Text("null", "application/json")
+            : TypedResults.Ok(post);
     }
 }

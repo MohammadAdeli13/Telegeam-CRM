@@ -42,6 +42,7 @@ public sealed partial class ChannelPostWorker
     private readonly MiniAppLinkBuilder _miniAppLinks;
     private readonly FeaturesOptions _features;
     private readonly IClock _clock;
+    private readonly ISystemTenantSetter _tenantSetter;
     private readonly ILogger<ChannelPostWorker> _logger;
 
     public ChannelPostWorker(
@@ -52,6 +53,7 @@ public sealed partial class ChannelPostWorker
         MiniAppLinkBuilder miniAppLinks,
         FeaturesOptions features,
         IClock clock,
+        ISystemTenantSetter tenantSetter,
         ILogger<ChannelPostWorker> logger)
     {
         _db = db;
@@ -61,6 +63,7 @@ public sealed partial class ChannelPostWorker
         _miniAppLinks = miniAppLinks;
         _features = features;
         _clock = clock;
+        _tenantSetter = tenantSetter;
         _logger = logger;
     }
 
@@ -78,6 +81,10 @@ public sealed partial class ChannelPostWorker
             // The product was deleted between the click and delivery: nothing to publish, nothing to retry.
             return ChannelDispatchResult.Done();
         }
+
+        // The outbox runs outside any request, so there is no ambient tenant: adopt the product's own tenant before
+        // the first write, which is what the tenant guard and the global filter need to allow the insert.
+        _tenantSetter.SetSystemTenant(product.TenantId);
 
         if (attempt >= ChannelPublishRules.MaxAttempts)
         {
@@ -151,7 +158,15 @@ public sealed partial class ChannelPostWorker
                 return ChannelDispatchResult.Done();
             }
 
-            // A post already exists for this product: republishing means editing it, never posting a duplicate.
+            // A post already exists for this product: republishing means editing it, never posting a duplicate, and
+            // never touching an unchanged card (the revision or hash guard decides).
+            if (!ChannelPublishRules.ShouldEditCaption(
+                    revision, existing.PublishedRevision, caption.Hash, existing.CaptionHash))
+            {
+                LogCaptionSkipped(product.Id, revision);
+                return ChannelDispatchResult.Done();
+            }
+
             return await EditAsync(
                     product,
                     existing,
@@ -185,6 +200,8 @@ public sealed partial class ChannelPostWorker
         {
             return ChannelDispatchResult.Done();
         }
+
+        _tenantSetter.SetSystemTenant(product.TenantId);
 
         if (attempt >= ChannelPublishRules.MaxAttempts)
         {
@@ -342,6 +359,9 @@ public sealed partial class ChannelPostWorker
             .OrderBy(link => link.CreatedAt)
             .FirstOrDefaultAsync(cancellationToken);
 
+    // No-tracking on purpose: EditAsync commits through a conditional ExecuteUpdateAsync, which leaves a tracked
+    // instance holding the previous revision and caption hash, and the next queued update in the same scope would
+    // then judge itself against stale state and edit the post a second time.
     private Task<ChannelPost?> FindPostAsync(
         Guid tenantId,
         Guid productId,
@@ -349,6 +369,7 @@ public sealed partial class ChannelPostWorker
         CancellationToken cancellationToken) =>
         _db.ChannelPosts
             .IgnoreQueryFilters()
+            .AsNoTracking()
             .FirstOrDefaultAsync(
                 row => row.TenantId == tenantId && row.ProductId == productId && row.ChatId == chatId,
                 cancellationToken);
@@ -359,6 +380,7 @@ public sealed partial class ChannelPostWorker
         CancellationToken cancellationToken) =>
         _db.ChannelPosts
             .IgnoreQueryFilters()
+            .AsNoTracking()
             .Where(row => row.TenantId == tenantId && row.ProductId == productId)
             .OrderByDescending(row => row.UpdatedAt)
             .FirstOrDefaultAsync(cancellationToken);

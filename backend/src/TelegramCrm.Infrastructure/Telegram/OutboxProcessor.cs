@@ -12,6 +12,7 @@ using TelegramCrm.Application.Orders;
 using TelegramCrm.Application.Telegram;
 using TelegramCrm.Domain.Entities;
 using TelegramCrm.Domain.Enums;
+using TelegramCrm.Domain.Exceptions;
 using TelegramCrm.Infrastructure.Persistence;
 
 namespace TelegramCrm.Infrastructure.Telegram;
@@ -101,7 +102,11 @@ public sealed partial class OutboxProcessor
             catch (Exception ex)
 #pragma warning restore CA1031
             {
-                message.LastError = ex.Message.Length > 2000 ? ex.Message[..2000] : ex.Message;
+                // A channel failure is recorded as its stable code (what the merchant sees through GET posts), never as
+                // a raw Bot API message; every other event type keeps recording the exception message as before.
+                message.LastError = IsChannelDelivery(message.Type) && ex is DomainException domain
+                    ? domain.Code
+                    : Truncate(ex.Message, 2000);
                 LogOutboxDeliveryFailed(ex, message.Id, message.Type, message.Attempts);
 
                 // Only the channel deliveries back off; every other event type keeps its immediate-retry semantics.
@@ -185,6 +190,9 @@ public sealed partial class OutboxProcessor
 
     private static bool IsChannelDelivery(string type) =>
         type is OutboxEventTypes.ChannelPostPublish or OutboxEventTypes.ChannelPostUpdate;
+
+    private static string Truncate(string value, int maxLength) =>
+        value.Length > maxLength ? value[..maxLength] : value;
 
     /// <summary>Finalises a channel draft; the consumer is tenant-blind, so the draft carries its tenant.</summary>
     private static async Task DispatchChannelIngestAsync(
