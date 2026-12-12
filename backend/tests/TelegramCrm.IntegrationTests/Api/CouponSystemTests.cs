@@ -684,7 +684,15 @@ public sealed class CouponSystemTests(CrmApiFactory factory) : IClassFixture<Crm
     {
         using var request = new HttpRequestMessage(HttpMethod.Post, $"/api/v1/storefront/{slug}/orders")
         {
-            Content = JsonContent.Create(new { items = new[] { new { productId, quantity = 2 } }, addressId, couponCode = code }, options: _json),
+            Content = JsonContent.Create(
+                new
+                {
+                    items = new[] { new { productId, quantity = 2 } },
+                    addressId,
+                    phone = StorefrontOrderTestData.BuyerPhone,
+                    couponCode = code,
+                },
+                options: _json),
         };
         request.Headers.Add("Idempotency-Key", key);
         return await client.SendAsync(request);

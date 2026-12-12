@@ -339,6 +339,10 @@ public sealed class V040b1BulkAtomicTests : IClassFixture<CrmApiFactory>
         // No flag write at all: an untouched shop must keep working exactly like v0.3.x, with neither «mode» nor an
         // Idempotency-Key in the request.
         var merchant = await MerchantTestClient.CreateAsync(_factory, NextUser());
+
+        // v0.5.0 shops are born with every flag on, so the historical partial behaviour now has to be asked for by
+        // turning orders.bulkAtomic off explicitly.
+        await V040TestSupport.DisableFlagsAsync(merchant, FeatureFlagKeys.OrdersBulkAtomic);
         var orderId = await V040TestSupport.SeedOrderAsync(
             _factory, merchant.TenantId, 8081, OrderStatus.Pending);
 

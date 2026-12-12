@@ -5,7 +5,6 @@ import {
   ArrowRight,
   Check,
   CheckCircle2,
-  Clock,
   Copy,
   CreditCard,
   ExternalLink,
@@ -18,7 +17,7 @@ import {
   XCircle,
   type IconComponent,
 } from '@/shared/ui/icons';
-import { useEffect, useId, useState, type FormEvent, type ReactNode } from 'react';
+import { useId, useState, type FormEvent, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   Link,
@@ -39,7 +38,6 @@ import {
   formatMoney,
   formatNumber,
   formatOrderCode,
-  formatRemainingTime,
   toNumber,
 } from '@/shared/lib/format';
 import { getDirection, normalizeLanguage } from '@/shared/lib/i18n';
@@ -155,7 +153,6 @@ export function StorefrontOrderDetailPage() {
   const [receiptOpen, setReceiptOpen] = useState(false);
   const [cardCopied, setCardCopied] = useState(false);
   const [trackingCopied, setTrackingCopied] = useState(false);
-  const [nowMs, setNowMs] = useState(() => Date.now());
 
   const lang = normalizeLanguage(i18n.language);
   const isRtl = getDirection(lang) === 'rtl';
@@ -180,19 +177,6 @@ export function StorefrontOrderDetailPage() {
       return data;
     },
   });
-
-  const paymentExpiresAt = orderQuery.data?.paymentExpiresAt ?? null;
-  const orderStatus = orderQuery.data?.status ?? null;
-
-  useEffect(() => {
-    if (!paymentExpiresAt || orderStatus !== 'Pending') {
-      return;
-    }
-    const timer = window.setInterval(() => {
-      setNowMs(Date.now());
-    }, 1000);
-    return () => window.clearInterval(timer);
-  }, [paymentExpiresAt, orderStatus]);
 
   const receiptMutation = useMutation({
     mutationFn: async () => {
@@ -319,11 +303,6 @@ export function StorefrontOrderDetailPage() {
   const receiptUploadFailed =
     needsReceipt &&
     (location.state as { receiptUploadFailed?: boolean } | null)?.receiptUploadFailed === true;
-
-  const countdown =
-    order.paymentExpiresAt && order.status === 'Pending'
-      ? formatRemainingTime(order.paymentExpiresAt, nowMs, lang)
-      : null;
 
   const canCancel =
     order.status === 'Pending' ||
@@ -578,24 +557,13 @@ export function StorefrontOrderDetailPage() {
         </ol>
       </Card>
 
-      {/* Card-to-Card payment details, countdown & receipt upload */}
+      {/* Card-to-Card payment details & receipt upload (the payment deadline badge is
+          gone in v0.5.0 — orders are no longer auto-cancelled on a timer). */}
       {isCardToCard ? (
         <SectionCard
           title={t('storefront.checkout.cardDetailsTitle')}
           icon={CreditCard}
           tone="primary"
-          badge={
-            countdown ? (
-              <Badge variant={countdown.expired ? 'destructive' : 'warning'}>
-                <Clock className="size-4" strokeWidth={1.75} aria-hidden="true" />
-                <span className="tabular-nums">
-                  {countdown.expired
-                    ? t('orders.paymentExpiredBadge')
-                    : t('orders.paymentRemaining', { time: countdown.text })}
-                </span>
-              </Badge>
-            ) : null
-          }
         >
           {order.paymentStatus === 'Rejected' && order.paymentRejectionReason ? (
             <div

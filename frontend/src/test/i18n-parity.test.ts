@@ -44,8 +44,12 @@ describe('i18n locale parity', () => {
     for (const label of ['تخفیف‌ها', 'QR code محصول', 'پست آماده محصول', 'ارسال به تلگرام', 'مبلغ تخفیف بیش از قیمت محصول است']) {
       expect(strings).toContain(label);
     }
-    expect(fa.merchant.refinements.shareSendChannel).toBe('ارسال به کانال');
     expect(fa.merchant.refinements.qrProductLabel).toBe('QR code محصول');
+    // v0.5.0 item 2 — the duplicate «ارسال به کانال» button is gone, so its copy is too:
+    // `ChannelPublishPanel` is the only channel surface and owns its own `channel.publish.*`
+    // labels. A leftover leaf here would be an unreachable string nobody dares delete.
+    expect(fa.merchant.refinements).not.toHaveProperty('shareSendChannel');
+    expect(en.merchant.refinements).not.toHaveProperty('shareSendChannel');
   });
   it('maintains 100% key parity between fa.json and en.json', () => {
     const faKeys = flattenKeys(fa);

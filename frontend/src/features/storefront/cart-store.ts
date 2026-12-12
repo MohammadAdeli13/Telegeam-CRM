@@ -13,20 +13,10 @@ export interface PersistedCartState {
   idempotencyKey: string;
 }
 
-const E164_PHONE_REGEX = /^\+[1-9]\d{6,14}$/;
-
 /** Hard ceiling per line, shared by every mutation helper (stock can exceed it). */
 const MAX_LINE_QUANTITY = 1000;
 
 type UnknownRecord = Record<string, unknown>;
-
-export function isValidOptionalE164Phone(raw: string): boolean {
-  const trimmed = raw.trim();
-  if (!trimmed) {
-    return true;
-  }
-  return E164_PHONE_REGEX.test(trimmed);
-}
 
 export function generateIdempotencyKey(): string {
   if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {

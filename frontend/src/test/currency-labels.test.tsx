@@ -157,7 +157,6 @@ describe('currency label matrix — representative surfaces', () => {
       cardNumber: null,
       cardHolderName: null,
       bankName: null,
-      paymentExpiryMinutes: 60,
       showStockCount: false,
       lowStockThreshold: 5,
       miniAppUrl: null,
@@ -224,7 +223,6 @@ describe('currency label matrix — representative surfaces', () => {
       cardNumber: null,
       cardHolderName: null,
       bankName: null,
-      paymentExpiryMinutes: 60,
       miniAppUrl: null,
     };
     window.sessionStorage.setItem(

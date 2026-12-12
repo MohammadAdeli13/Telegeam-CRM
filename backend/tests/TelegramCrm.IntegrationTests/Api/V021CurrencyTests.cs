@@ -258,6 +258,7 @@ public sealed class V021CurrencyTests : IClassFixture<CrmApiFactory>
             {
                 items = new[] { new { productId, quantity = 1 } },
                 addressId = await CustomerAddressTestData.CreateAsync(customer, merchant.Slug),
+                phone = StorefrontOrderTestData.BuyerPhone,
             }),
         };
         orderRequest.Headers.Add("Idempotency-Key", $"snap-{Guid.NewGuid():N}");

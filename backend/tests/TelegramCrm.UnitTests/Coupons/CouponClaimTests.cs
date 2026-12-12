@@ -42,7 +42,8 @@ public sealed class CouponClaimTests
         var orders = new OrderService(db, tenantContext, user, clock, null!);
         var service = new StorefrontService(db, tenantContext, user, clock, null!, orders,
             new MiniAppLinkBuilder("test_bot", "SHOP", NullLogger<MiniAppLinkBuilder>.Instance));
-        var request = new PlaceOrderRequest([new CartLineRequest(product.Id, 1)], AddressId: address.Id, PaymentMethod: "payOnDelivery", CouponCode: "ONCE");
+        // v0.5.0: a buyer phone is mandatory on every checkout path, so the fixture carries one.
+        var request = new PlaceOrderRequest([new CartLineRequest(product.Id, 1)], AddressId: address.Id, Phone: "09121234567", PaymentMethod: "payOnDelivery", CouponCode: "ONCE");
 
         var placed = await service.PlaceOrderAsync(request, "first");
         Assert.True(placed.Created);

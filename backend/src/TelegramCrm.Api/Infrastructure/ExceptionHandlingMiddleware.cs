@@ -164,13 +164,19 @@ public sealed partial class ExceptionHandlingMiddleware
         // collapse into one code — the client's only correct reaction is the silent legacy fallback.
         // ADR-0008 §5: qr_unavailable is the same class of failure for the server-rendered QR (the Mini App link
         // cannot be built), and it is equally not the browser's fault.
-        "channel_invalid" or "channel_not_configured" => StatusCodes.Status400BadRequest,
+        "channel_invalid" or "channel_not_configured" or "phone_required" or "invalid_phone"
+            => StatusCodes.Status400BadRequest,
+        "channel_not_found" => StatusCodes.Status404NotFound,
         "channel_permission_denied" => StatusCodes.Status403Forbidden,
 
         // v0.4.0-contract §5.2: publishing needs an active channel link; without one the request conflicts with the
         // shop's current state rather than being malformed.
         "channel_not_connected" => StatusCodes.Status409Conflict,
         "channel_send_failed" or "channel_partial_send_failed" => StatusCodes.Status502BadGateway,
+
+        // v0.5.0: the Bot API could not be asked at all (timeout, transport error, unconfigured token). That is a
+        // dependency failure, not the merchant's mistake — never report it as a bad handle or bad rights.
+        "channel_lookup_unavailable" => StatusCodes.Status503ServiceUnavailable,
 
         "share_unavailable" or "qr_unavailable" => StatusCodes.Status503ServiceUnavailable,
 

@@ -209,6 +209,8 @@ export async function runV030b4({ browser, baseUrl, botToken, stubTelegramBootst
     await buyer.getByRole('button', { name: 'بررسی موجودی و قیمت', exact: true }).click();
     await visible(buyer.getByText('موجودی و قیمت همه اقلام تأیید شد.', { exact: true }));
     const placement = buyer.waitForResponse((r) => new URL(r.url()).pathname === `/api/v1/storefront/${slug}/orders` && r.request().method() === 'POST');
+    // v0.5.0 — the buyer phone is mandatory; the CTA stays disabled until a valid mobile is typed.
+    await buyer.getByLabel('شماره موبایل').fill('09121234567');
     await buyer.getByRole('button', { name: 'ثبت نهایی سفارش', exact: true }).click();
     const placed = await placement;
     assert.equal(placed.status(), 201);

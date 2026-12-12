@@ -25,6 +25,13 @@ export interface BottomSheetProps {
   /** Default `true`. When `false`, Escape and the backdrop are inert; the close controls stay. */
   dismissible?: boolean;
   className?: string;
+  /**
+   * v0.5.0 item 7 — extra classes for the title block only. A sheet whose first
+   * fields sit directly under the title (the coupon form) passes a divider so
+   * scrolled content never reads as part of the heading; every other sheet keeps
+   * the borderless header.
+   */
+  headerClassName?: string;
 }
 
 export function BottomSheet({
@@ -37,6 +44,7 @@ export function BottomSheet({
   size = 'auto',
   dismissible = true,
   className,
+  headerClassName,
 }: BottomSheetProps) {
   const { t } = useTranslation();
   const titleId = useId();
@@ -96,7 +104,7 @@ export function BottomSheet({
           <span className="h-1 w-10 rounded-full bg-border" aria-hidden="true" />
         </button>
 
-        <div className="flex items-start gap-3 px-4 pb-2 pe-14">
+        <div className={cn('flex items-start gap-3 px-4 pb-2 pe-14', headerClassName)}>
           <div className="min-w-0 space-y-0.5">
             <h2 id={titleId} className="text-section-title text-start text-foreground">
               {title}

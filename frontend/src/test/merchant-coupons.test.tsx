@@ -587,6 +587,80 @@ describe('Coupon form sheet — §2.1 currency labels, description and date affo
   });
 });
 
+describe('Coupon form sheet — Persian Jalali date field (v0.5.0 item 7)', () => {
+  async function openFaCreateSheet() {
+    setAppLanguage('fa', { explicit: false });
+    const user = userEvent.setup();
+    renderPage();
+    await user.click(screen.getByRole('tab', { name: 'کدهای تخفیف' }));
+    await screen.findByTestId('coupon-list');
+    await user.click(screen.getByTestId('coupon-create'));
+    const dialog = await screen.findByRole('dialog', { name: 'کد تخفیف جدید' });
+    return { user, dialog };
+  }
+
+  it('replaces the native date inputs with Jalali fields that still POST an ISO day', async () => {
+    const { user, dialog } = await openFaCreateSheet();
+
+    const startsAt = within(dialog).getByTestId('coupon-starts-at-input');
+    // A native `type=date` control is Gregorian, so the Persian sheet must not use one.
+    expect(startsAt).not.toHaveAttribute('type', 'date');
+    expect(startsAt).toHaveAttribute('inputmode', 'numeric');
+    expect(startsAt.className).toContain('tabular-nums');
+    expect(startsAt).toHaveAttribute('dir', 'ltr');
+    // The calendar affordance and the shared hint survive the swap.
+    expect((startsAt.parentElement as HTMLElement).querySelector('svg[aria-hidden="true"]')).not.toBeNull();
+    expect(within(dialog).getByText(/تاریخ شمسی را وارد کنید/)).toHaveAttribute(
+      'id',
+      'coupon-dates-hint',
+    );
+
+    // Persian digits for the start, ASCII for the expiry: both are accepted and
+    // both convert, because the merchant's keyboard may be either.
+    await user.type(startsAt, '۱۴۰۵/۰۹/۲۱');
+    await user.type(within(dialog).getByTestId('coupon-expires-at-input'), '1406/01/10');
+    await user.type(within(dialog).getByTestId('coupon-code-input'), 'NOWRUZ');
+    await user.type(within(dialog).getByTestId('coupon-value-input'), '15');
+    await user.click(within(dialog).getByTestId('coupon-save'));
+
+    await waitFor(() => expect(postMock).toHaveBeenCalledTimes(1));
+    const body = firstBody(postMock);
+    // 1405/09/21 = 2026-12-12 and 1406/01/10 = 2027-03-30 (Gregorian, UTC calendar day).
+    expect(body.startsAt).toBe(new Date('2026-12-12T00:00:00').toISOString());
+    expect(body.expiresAt).toBe(new Date('2027-03-30T23:59:59.999').toISOString());
+  });
+
+  it('flags a Jalali date the calendar does not have and never sends it', async () => {
+    const { user, dialog } = await openFaCreateSheet();
+
+    // 1404 is not a leap year, so 12/30 does not exist — the field must say so
+    // instead of silently rolling into 1405/01/01.
+    const startsAt = within(dialog).getByTestId('coupon-starts-at-input');
+    await user.type(startsAt, '1404/12/30');
+    expect(startsAt).toHaveAttribute('aria-invalid', 'true');
+    expect(within(dialog).getByTestId('coupon-starts-at-input-error')).toHaveTextContent(
+      'تاریخ شمسی نامعتبر است',
+    );
+    // The hint stays reachable for a screen reader even while the field is invalid.
+    expect(startsAt.getAttribute('aria-describedby')).toContain('coupon-dates-hint');
+
+    await user.type(within(dialog).getByTestId('coupon-code-input'), 'NOWRUZ');
+    await user.type(within(dialog).getByTestId('coupon-value-input'), '15');
+    // A typed-but-impossible date blocks the submit rather than being dropped from
+    // the payload (the merchant would otherwise save a coupon with no start date).
+    expect(within(dialog).getByTestId('coupon-save')).toBeDisabled();
+    await user.click(within(dialog).getByTestId('coupon-save'));
+    expect(postMock).not.toHaveBeenCalled();
+  });
+
+  it('separates the sheet title from the scroll area with a divider for this sheet only', async () => {
+    const { dialog } = await openFaCreateSheet();
+    const title = within(dialog).getByRole('heading', { name: 'کد تخفیف جدید' });
+    // The divider sits on the header block that wraps the title and its description.
+    expect(title.closest('[class~="border-b"]')).not.toBeNull();
+  });
+});
+
 describe('Coupon usage counter — §2.1 explicit limit/used ordering', () => {
   it('keeps the limit visually LEFT of the used count in an RTL page (BiDi geometry)', async () => {
     setAppLanguage('fa', { explicit: false });

@@ -120,6 +120,7 @@ public sealed class Wave4BackendTests : IClassFixture<CrmApiFactory>
             {
                 items = new[] { new { productId, quantity = 2 } },
                 shippingMethodId = method.Id,
+                phone = StorefrontOrderTestData.BuyerPhone,
             }),
         };
         request.Headers.Add("Idempotency-Key", $"w4-physical-{Guid.NewGuid():N}");
@@ -151,6 +152,7 @@ public sealed class Wave4BackendTests : IClassFixture<CrmApiFactory>
             {
                 items = new[] { new { productId, quantity = 1 } },
                 shippingMethodId = method.Id,
+                phone = StorefrontOrderTestData.BuyerPhone,
             }),
         };
         request.Headers.Add("Idempotency-Key", $"w4-digital-{Guid.NewGuid():N}");

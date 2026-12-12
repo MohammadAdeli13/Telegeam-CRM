@@ -46,7 +46,6 @@ const shop = {
   cardNumber: null,
   cardHolderName: null,
   bankName: null,
-  paymentExpiryMinutes: 60,
   showStockCount: false,
   miniAppUrl: null,
 };

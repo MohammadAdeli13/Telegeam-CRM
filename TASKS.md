@@ -845,3 +845,15 @@ wave.
 
 - **Ownership boundaries:** `architect` writes `docs/` only; `backend` never touches `frontend/`, `contracts/`, `.github/`; `frontend` never touches `backend/`, `contracts/`, `.github/`; `qasec` is read-only; only `devops` pushes and opens the PR.
 - **Append-only status ledger entry:** populated at D1 with the measured bundle numbers, migration list, qasec round and CI SHA.
+
+## Wave v0.5.0 — polish & fix wave
+
+- Plan: `docs/requests/v0.5.0-plan.md`; intake: `docs/requests/v0.5.0-polish-and-fixes.md`; baseline `d853ca7`; branch `fix/v0.5.0-polish-and-fixes`. Docs-only design entry — no code, no migration, no git operation by `architect`.
+- **Ownership boundaries:** `architect` writes `docs/` only. LANE-B owns `backend/**` plus both generated contract artefacts; LANE-F owns `frontend/**`; `qasec` is read-only; only `devops` pushes and opens the PR. The three ceiling instruments and `AGENTS.md` are touched by nobody this wave (no ceiling changes).
+- **Pre-condition before any gate run:** both lanes are editing the same worktree; settle the tree first (plan §9 R1/R2).
+
+- **Append-only status ledger:**
+
+| Wave | Owner | Gate result | total JS / entry / CSS gzip | Date (UTC) | Note |
+|---|---|---|---|---|---|
+| v0.5.0 | `architect` (design) | plan written, no code | baseline 401,702 / 129,976 / 9,949 | 2026-12-12 | Channel identifiers canonical both ways + discriminated lookup (400/404/403/503); all-on flag default via constant + column default + `{}`-only backfill; one `+989xxxxxxxxx` phone normalisation, mandatory on all four checkout paths; no payment deadline writer (reject path included) with `ReceiptSubmittedAt` sweep guard; coupon Jalali field hand-rolled into a lazy chunk; every item carries an owner item → file → test row (§8) |

@@ -680,6 +680,13 @@ export function MerchantOrdersPage() {
   const hasActiveFilter = Boolean(
     statusFilter || paymentFilter || searchTerm.trim() || advancedFilterCount > 0,
   );
+  /**
+   * v0.5.0 item 6 — bulk selection lives on the filter toolbar row now, so it is
+   * only offered where selection has rows to act on: the list view, after the page
+   * resolved with at least one order.
+   */
+  const showBulkControls =
+    view === 'list' && !ordersQuery.isLoading && !ordersQuery.isError && items.length > 0;
 
   return (
     <div className="space-y-4">
@@ -696,12 +703,15 @@ export function MerchantOrdersPage() {
         </Button>
       </div>
 
+      {/* v0.5.0 item 6 — single-line short copy instead of «<group> · <status>», which
+          wrapped onto two lines and read as two different filters. Each button still
+          sets exactly one axis and resets the other, back on page 1. */}
       <div className="flex min-w-0 gap-2 overflow-x-auto overscroll-x-contain pb-1">
-        <Button type="button" variant="outline" size="sm" onClick={() => { setPaymentFilter('ReceiptSubmitted'); setStatusFilter(undefined); setPage(1); }}>
-          {t('merchant.dashboard.urgentReceiptGroup')} · {t('orders.paymentStatuses.ReceiptSubmitted')}
+        <Button type="button" variant="outline" size="sm" className="min-h-11 shrink-0 whitespace-nowrap" onClick={() => { setPaymentFilter('ReceiptSubmitted'); setStatusFilter(undefined); setPage(1); }}>
+          {t('orders.quick.pendingReceipt')}
         </Button>
-        <Button type="button" variant="outline" size="sm" onClick={() => { setStatusFilter('Pending'); setPaymentFilter(undefined); setPage(1); }}>
-          {t('merchant.dashboard.urgentNewOrderGroup')} · {t('orders.statuses.Pending')}
+        <Button type="button" variant="outline" size="sm" className="min-h-11 shrink-0 whitespace-nowrap" onClick={() => { setStatusFilter('Pending'); setPaymentFilter(undefined); setPage(1); }}>
+          {t('orders.quick.pendingApproval')}
         </Button>
       </div>
       {/* W6-6 — server-backed search, clear button 44 px, `ps-9`/`pe-11` keep the
@@ -752,6 +762,34 @@ export function MerchantOrdersPage() {
         onSortChange={() => undefined}
         activeCount={activeFilterCount}
         onOpenFilters={() => setFilterDraft(committedFilters)}
+        leading={
+          showBulkControls ? (
+            <>
+              <Button
+                type="button"
+                variant={selectionMode ? 'secondary' : 'outline'}
+                size="sm"
+                className="min-h-11 shrink-0"
+                aria-pressed={selectionMode}
+                onClick={toggleSelectionMode}
+              >
+                {t('orders.bulk.select')}
+              </Button>
+              {selectionMode ? (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  className="min-h-11 shrink-0"
+                  aria-pressed={allPageSelected}
+                  onClick={selectAllOnPage}
+                >
+                  {t('orders.bulk.selectAllPage')}
+                </Button>
+              ) : null}
+            </>
+          ) : null
+        }
         trailing={
           ordersQuery.data
             ? t('common.itemsCount', { count: formatNumber(ordersQuery.data.total, lang) })
@@ -850,35 +888,7 @@ export function MerchantOrdersPage() {
           />
         ) : (
           <>
-            {/* v0.3.0-c §3.2 — selection mode is opt-in per visit, and «انتخاب همهٔ
-                این صفحه» only ever touches the page the merchant is looking at. */}
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <Button
-                type="button"
-                variant={selectionMode ? 'secondary' : 'outline'}
-                size="sm"
-                className="shrink-0"
-                aria-pressed={selectionMode}
-                onClick={toggleSelectionMode}
-              >
-                {t('orders.bulk.select')}
-              </Button>
-              {selectionMode ? (
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="sm"
-                  className="shrink-0"
-                  aria-pressed={allPageSelected}
-                  onClick={selectAllOnPage}
-                >
-                  {t('orders.bulk.selectAllPage')}
-                </Button>
-              ) : null}
-            </div>
-            {/* The floating bar needs its own clearance on top of the list's usual
-                `pb-24`, or it would cover the last card while it is on screen. */}
-            <ol className={cn('space-y-3', selectionMode && 'pb-44')}>
+          <ol className={cn('space-y-3', selectionMode && 'pb-44')}>
               {items.map((order) => {
                 const isOpen = expandedId === order.id;
                 return (

@@ -743,6 +743,7 @@ public sealed class V021CurrencyAndTmaTests : IClassFixture<CrmApiFactory>, ICla
             {
                 items = new[] { new { productId, quantity } },
                 addressId = await CustomerAddressTestData.CreateAsync(customer, shop.Slug),
+                phone = StorefrontOrderTestData.BuyerPhone,
             }),
         };
         request.Headers.Add("Idempotency-Key", $"qa-{Guid.NewGuid():N}");

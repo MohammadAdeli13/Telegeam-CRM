@@ -44,6 +44,21 @@ describe('BottomSheet', () => {
     expect(screen.getByRole('dialog')).not.toHaveAttribute('aria-describedby');
   });
 
+  it('keeps the header borderless unless the caller asks for a divider (v0.5.0 item 7)', () => {
+    const { unmount } = renderSheet();
+    const plainHeading = screen.getByRole('heading', { level: 2 });
+    // Every existing sheet keeps its border-free title block.
+    expect(plainHeading.closest('[class~="border-b"]')).toBeNull();
+    unmount();
+
+    // Only the sheet that puts its first field straight under the title opts in.
+    renderSheet({ headerClassName: 'border-b border-border' });
+    const dividedHeading = screen.getByRole('heading', { level: 2 });
+    const header = dividedHeading.closest('[class~="border-b"]') as HTMLElement | null;
+    expect(header).not.toBeNull();
+    expect(header?.className).toContain('border-border');
+  });
+
   it('closes on a backdrop click only when dismissible', () => {
     const onClose = vi.fn();
     const { rerender } = renderSheet({ onClose });

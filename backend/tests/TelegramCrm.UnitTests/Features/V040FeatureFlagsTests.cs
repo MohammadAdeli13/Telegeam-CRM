@@ -19,8 +19,21 @@ public sealed class V040FeatureFlagsTests
     private static readonly Guid _otherTenantId = Guid.Parse("bbbbbbbb-2222-4222-8222-bbbbbbbbbbbb");
 
     [Fact]
-    public void EveryKnownKey_DefaultsToDisabled()
+    public void Default_IsAllOn_AndDefaultJsonIsItsSerialisation()
     {
+        // v0.5.0: the seed for every shop is all-on — but only as a *seed*; see the degrade-to-off test below.
+        Assert.All(FeatureFlagKeys.All, key => Assert.True(TenantFeatureFlags.Default.IsEnabled(key)));
+
+        var parsed = TenantFeatureFlags.FromJson(TenantFeatureFlags.DefaultJson);
+        Assert.Equal(TenantFeatureFlags.Default.ToDictionary(), parsed.ToDictionary());
+        Assert.All(FeatureFlagKeys.All, key => Assert.Contains(key, TenantFeatureFlags.DefaultJson, StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void StoredEmptyObject_ReadsAsEveryKnownKeyOff()
+    {
+        // A stored "{}" (a row written before the flag existed, or by an older build) is «all off»: the
+        // degrade-to-off rule for stored content is independent of the all-on seed.
         var flags = TenantFeatureFlags.FromJson("{}");
 
         Assert.Equal(6, FeatureFlagKeys.All.Count);
@@ -95,7 +108,7 @@ public sealed class V040FeatureFlagsTests
     }
 
     [Fact]
-    public async Task Get_ReturnsAllKnownKeysOff_ForAFreshShop()
+    public async Task Get_ReturnsAllKnownKeysOff_WhenTheStoredRowIsAnEmptyObject()
     {
         await using var db = CreateDb();
         await SeedTenantAsync(db, _tenantId, "{}");

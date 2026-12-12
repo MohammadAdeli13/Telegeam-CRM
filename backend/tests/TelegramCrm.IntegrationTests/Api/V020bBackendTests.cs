@@ -390,7 +390,9 @@ public sealed class V020bBackendTests : IClassFixture<CrmApiFactory>
         Assert.Equal("Pending", order!.Status);
         Assert.Equal("CardToCard", order.PaymentMethod);
         Assert.Equal("AwaitingReceipt", order.PaymentStatus);
-        Assert.NotNull(order.PaymentExpiresAt);
+        // v0.5.0: a card-to-card order has no clock — the deadline column stays null and the receipt is the only
+        // thing that can settle it.
+        Assert.Null(order.PaymentExpiresAt);
 
         // Spoofed receipt -> 415.
         using (var badForm = CreateImageForm("not-an-image"u8.ToArray(), "image/png", "bad.png"))
@@ -414,7 +416,8 @@ public sealed class V020bBackendTests : IClassFixture<CrmApiFactory>
             Assert.False(string.IsNullOrWhiteSpace(uploaded.ReceiptUrl));
         }
 
-        // Merchant rejects receipt -> Rejected + fresh expiry deadline.
+        // Merchant rejects receipt -> Rejected, and the clock is NOT re-armed: a rejection is a decision, not a new
+        // deadline (v0.5.0 — card-to-card never expires on a timer).
         var rejectResp = await merchant.Client.PostAsJsonAsync(
             new Uri($"/api/v1/merchant/orders/{order.Id}/payment-decision", UriKind.Relative),
             new { approve = false, reason = "مبلغ واریزی ناقص است" });
@@ -423,7 +426,7 @@ public sealed class V020bBackendTests : IClassFixture<CrmApiFactory>
         Assert.Equal("Rejected", rejected!.PaymentStatus);
         Assert.Equal("Pending", rejected.Status);
         Assert.Equal("مبلغ واریزی ناقص است", rejected.PaymentRejectionReason);
-        Assert.NotNull(rejected.PaymentExpiresAt);
+        Assert.Null(rejected.PaymentExpiresAt);
 
         // Customer re-uploads valid receipt -> ReceiptSubmitted.
         using (var okForm2 = CreateImageForm(_pngHeader, "image/png", "receipt2.png"))
@@ -558,11 +561,16 @@ public sealed class V020bBackendTests : IClassFixture<CrmApiFactory>
 
     private static HttpRequestMessage CreateOrderRequest(string shopSlug, string idempotencyKey, object body)
     {
+        // v0.5.0: the buyer phone is mandatory on every checkout, so the shared helper supplies it; each caller's
+        // body stays focused on the field its scenario is actually about.
+        var payload = JsonSerializer.SerializeToNode(body)!.AsObject();
+        payload.TryAdd("phone", StorefrontOrderTestData.BuyerPhone);
+
         var req = new HttpRequestMessage(
             HttpMethod.Post,
             new Uri($"/api/v1/storefront/{shopSlug}/orders", UriKind.Relative))
         {
-            Content = JsonContent.Create(body),
+            Content = JsonContent.Create(payload),
         };
         req.Headers.Add("Idempotency-Key", idempotencyKey);
         return req;

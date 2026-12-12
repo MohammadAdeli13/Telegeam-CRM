@@ -162,39 +162,27 @@ describe('ShopShareDialog prepared share (v0.3.0-b7 §1.3)', () => {
 });
 
 describe('ProductShareDialog', () => {
-  it.each([
-    ['channel_not_configured', 'The seller Telegram channel is not configured.'],
-    ['channel_permission_denied', 'The bot cannot publish to this channel; check its administrator permissions.'],
-    ['channel_send_failed', 'The channel post could not be sent. Try again.'],
-  ])('localizes channel failure %s', async (code, message) => {
-    postMock.mockImplementation(async (path) => path === '/api/v1/merchant/products/{id}/channel-post/send'
-      ? ({ error: { code }, response: new Response() }) as never
-      : ({ data: channelPost, response: new Response() }) as never);
+  /**
+   * v0.5.0 item 2 — one channel surface. The duplicate «ارسال به کانال» button (and
+   * its own `channel-post/send` call) is gone: the sheet offers the Telegram share
+   * window and the copy action only, and `<ChannelPublishPanel>` above it is the one
+   * place a post can be published. This keeps the sheet from contradicting the panel.
+   */
+  it('offers only the Telegram share and the copy action, and never posts to the channel', async () => {
     const user = userEvent.setup();
     renderWithProviders(<ProductShareDialog product={product} onClose={() => {}} />);
     await waitForPreview();
-    await user.click(screen.getByRole('button', { name: 'Send to channel' }));
-    expect(await screen.findByRole('status')).toHaveTextContent(message);
-    expect(screen.getByRole('button', { name: 'Send to channel' })).toBeEnabled();
-  });
 
-  it.each([
-    ['fa', 'ارسال به کانال', 'بخشی از پست در کانال منتشر شد، اما ارسال کامل نشد. برای جلوگیری از تکرار، دوباره ارسال نکنید.'],
-    ['en', 'Send to channel', 'Part of the post was published to the channel, but sending did not complete. To avoid duplicates, do not send it again.'],
-  ] as const)('warns against resending a partially published post in %s', async (language, label, warning) => {
-    setAppLanguage(language, { explicit: false });
-    postMock.mockImplementation(async (path) => path === '/api/v1/merchant/products/{id}/channel-post/send'
-      ? ({ error: { code: 'channel_partial_send_failed', detail: 'Unsafe server detail: retry now' }, response: new Response(null, { status: 503 }) }) as never
-      : ({ data: channelPost, response: new Response() }) as never);
-    const user = userEvent.setup();
-    renderWithProviders(<ProductShareDialog product={product} onClose={() => {}} />);
-    await waitForPreview();
-    await user.click(screen.getByRole('button', { name: label }));
-    expect(await screen.findByRole('status')).toHaveTextContent(warning);
-    expect(screen.queryByText(/Unsafe server detail/)).not.toBeInTheDocument();
-    expect(screen.getByRole('status')).not.toHaveTextContent(/Try again|دوباره تلاش کنید/);
-    expect(postMock).toHaveBeenCalledTimes(2);
-    expect(postMock).toHaveBeenNthCalledWith(2, '/api/v1/merchant/products/{id}/channel-post/send', { params: { path: { id: PRODUCT_ID } } });
+    expect(screen.queryByRole('button', { name: 'Send to channel' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'ارسال به کانال' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Send to Telegram' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Copy text' })).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Send to Telegram' }));
+    expect(postMock).not.toHaveBeenCalledWith(
+      '/api/v1/merchant/products/{id}/channel-post/send',
+      expect.anything(),
+    );
   });
 
   it('renders the outgoing message once and opens Telegram share synchronously', async () => {
@@ -252,13 +240,5 @@ describe('ProductShareDialog', () => {
     const user = userEvent.setup(); renderWithProviders(<ProductShareDialog product={product} onClose={() => {}} />);
     await waitForPreview(); await user.click(screen.getByRole('button', { name: 'Copy text' }));
     expect(telegramMocks.copyTextToClipboard).toHaveBeenCalledWith(channelPost.captionText);
-  });
-  it('sends the channel request and reports messageId/mediaCount', async () => {
-    const user = userEvent.setup();
-    postMock.mockImplementation(async (path) => path === '/api/v1/merchant/products/{id}/channel-post/send' ? ({ data: { messageId: 42, chatTitle: 'Shop', mediaCount: 2 }, response: new Response() }) as never : ({ data: channelPost, response: new Response() }) as never);
-    renderWithProviders(<ProductShareDialog product={product} onClose={() => {}} />); await waitForPreview();
-    await user.click(screen.getByRole('button', { name: 'Send to channel' }));
-    expect(await screen.findByRole('status')).toHaveTextContent(/42.*2 images sent/i);
-    expect(postMock).toHaveBeenCalledWith('/api/v1/merchant/products/{id}/channel-post/send', { params: { path: { id: PRODUCT_ID } } });
   });
 });

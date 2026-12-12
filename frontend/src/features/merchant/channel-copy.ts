@@ -51,17 +51,40 @@ export function channelProblem(error: unknown, t: ProblemTranslator): string {
 /**
  * The merchant typed something the API would reject. Cheap client-side parse so the
  * request is never sent for input that cannot be a chat id or a public handle.
+ *
+ * The shape returned is the *canonical* one the API expects (v0.5.0 item 3):
+ * `handle` always carries the leading `@` (Telegram's own reference form — the
+ * backend resolves `@name`, a bare `name` is ambiguous with a numeric id), and
+ * `chatId` is a real number, not the digits as a string.
+ *
+ * Accepted: `@name`, `name`, `https://t.me/name`, `http://t.me/name`, `t.me/name`,
+ * `t.me/@name`, any of those with a trailing slash, a share link carrying `?start=…`
+ * or `#fragment`, and channel ids (always negative, e.g. `-100…`).
  */
-export function parseChannelReference(raw: string): { chatId: string | null; handle: string | null } | null {
-  const trimmed = raw.trim().replace(/^https?:\/\//i, '').replace(/^t\.me\//i, '').replace(/^@/, '');
+export function parseChannelReference(
+  raw: string,
+): { chatId: number | null; handle: string | null } | null {
+  let trimmed = raw.trim();
   if (!trimmed) {
     return null;
   }
-  if (/^-?\d{5,32}$/.test(trimmed)) {
-    return { chatId: trimmed, handle: null };
+  // Order matters: the scheme, then the host, then the optional `@` after it.
+  trimmed = trimmed.replace(/^https?:\/\//i, '');
+  // A pasted share link can carry a query or a fragment (`t.me/name?start=abc`); neither
+  // changes which channel is meant, so they are dropped before the name is read.
+  if (/^t\.me\//i.test(trimmed)) {
+    trimmed = trimmed.replace(/^t\.me\//i, '').split(/[?#]/, 1)[0] ?? '';
   }
-  if (/^[A-Za-z][A-Za-z0-9_]{4,31}$/.test(trimmed)) {
-    return { chatId: null, handle: trimmed };
+  trimmed = trimmed.replace(/\/+$/, '').trim();
+  if (/^-\d{5,32}$/.test(trimmed)) {
+    const chatId = Number(trimmed);
+    // Guard the JS integer range: `Number` silently rounds past 2^53, which would
+    // address a *different* channel instead of failing.
+    return Number.isSafeInteger(chatId) ? { chatId, handle: null } : null;
+  }
+  const handle = trimmed.replace(/^@/, '');
+  if (/^[A-Za-z][A-Za-z0-9_]{4,31}$/.test(handle)) {
+    return { chatId: null, handle: `@${handle}` };
   }
   return null;
 }

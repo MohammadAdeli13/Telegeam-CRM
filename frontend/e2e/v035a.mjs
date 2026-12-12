@@ -273,7 +273,7 @@ async function placeOrder({ token, shopSlug, items, addressId, shippingMethodId 
     method: 'POST',
     token,
     idempotencyKey: `v035a-${crypto.randomUUID()}`,
-    body: { items, addressId, shippingMethodId, paymentMethod: 'PayOnDelivery' },
+    body: { items, addressId, shippingMethodId, paymentMethod: 'PayOnDelivery', phone: '+989123456789' },
   });
   expectStatus(response, 201, `POST /storefront/${shopSlug}/orders`);
   return response.json;

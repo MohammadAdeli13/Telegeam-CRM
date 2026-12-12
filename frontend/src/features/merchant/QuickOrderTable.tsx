@@ -15,13 +15,30 @@ import { normalizeLanguage } from '@/shared/lib/i18n';
 import { Button } from '@/shared/ui/button';
 import { Input } from '@/shared/ui/input';
 import { Label } from '@/shared/ui/label';
-import { OrderStatusBadge, type OrderStatusValue } from '@/shared/ui/status-badge';
+import type { OrderStatusValue } from '@/shared/ui/status-badge';
 import type { components, operations } from '@/types/api';
 import { getNextOrderStatuses, invalidateOrderCaches } from './merchant-state';
 import { orderOpsProblem } from './order-ops-copy';
 
 type OrderRow = components['schemas']['OrderSummaryDto'];
 type OrdersListQuery = NonNullable<operations['Merchant_Orders_List']['parameters']['query']>;
+
+/**
+ * v0.5.0 item 6 — the status cell used to stack a chip on top of the dropdown, so
+ * every row printed its status twice and the row grew taller than the control
+ * needed. The chip is gone; the dropdown itself carries the chip's tint (same
+ * border/background/foreground trio as `Badge`), so colour still encodes the status.
+ * Kept next to the table rather than in `status-badge` to keep this copy out of any
+ * eagerly-loaded chunk.
+ */
+const STATUS_CONTROL_TONE: Record<OrderStatusValue, string> = {
+  Pending: 'border-warning-foreground/40 bg-warning-soft text-warning-foreground',
+  Confirmed: 'border-info-foreground/40 bg-info-soft text-info-foreground',
+  Preparing: 'border-border bg-muted text-foreground',
+  Shipped: 'border-info-foreground/40 bg-info-soft text-info-foreground',
+  Delivered: 'border-success-foreground/40 bg-success-soft text-success-foreground',
+  Cancelled: 'border-destructive-soft-foreground/40 bg-destructive-soft text-destructive-soft-foreground',
+};
 
 export interface QuickOrderTableProps {
   tenantKey: string;
@@ -193,11 +210,20 @@ export function QuickOrderTable({ tenantKey, query, onOpenOrder }: QuickOrderTab
         </p>
       ) : (
         <div className="overflow-x-auto overscroll-x-contain rounded-control border border-border">
+          {/*
+            v0.5.0 item 6 — two sticky axes on one `<table>`:
+              · the header row pins to the block start (`sticky top-0`);
+              · the order-identity column pins to the inline start (`sticky start-0`).
+            The corner cell gets the highest z-index so it stays above both the body
+            cells that scroll under it and the header cells that scroll past it, and
+            every pinned surface is opaque `bg-card` so rows never show through.
+            `start-0` is logical: RTL pins right, LTR pins left.
+          */}
           <table className="w-full min-w-[44rem] border-collapse text-caption">
             <caption className="sr-only">{t('orders.quick.table')}</caption>
-            <thead className="sticky top-0 z-10 bg-card">
+            <thead className="sticky top-0 z-20 bg-card">
               <tr className="text-label text-muted-foreground">
-                <th scope="col" className="px-2 py-2 text-start">{t('orders.quick.colOrder')}</th>
+                <th scope="col" className="sticky start-0 z-30 bg-card px-2 py-2 text-start">{t('orders.quick.colOrder')}</th>
                 <th scope="col" className="px-2 py-2 text-start">{t('orders.quick.colCustomer')}</th>
                 <th scope="col" className="px-2 py-2 text-start">{t('orders.quick.colDate')}</th>
                 <th scope="col" className="px-2 py-2 text-start">{t('orders.quick.colStatus')}</th>
@@ -212,7 +238,7 @@ export function QuickOrderTable({ tenantKey, query, onOpenOrder }: QuickOrderTab
                 const isEditing = editingId === row.id;
                 return (
                   <tr key={row.id} className="border-t border-border align-top">
-                    <td className="px-2 py-2">
+                    <td className="sticky start-0 z-10 bg-card px-2 py-2">
                       <button
                         type="button"
                         className="min-h-11 tabular-nums font-semibold text-primary-text underline-offset-2 hover:underline"
@@ -224,32 +250,32 @@ export function QuickOrderTable({ tenantKey, query, onOpenOrder }: QuickOrderTab
                     <td className="max-w-40 truncate px-2 py-2">{row.customerDisplayName ?? t('orders.guestCustomer')}</td>
                     <td className="whitespace-nowrap px-2 py-2 tabular-nums">{formatDate(row.placedAt, lang)}</td>
                     <td className="px-2 py-2">
-                      <div className="flex flex-col gap-1">
-                        <OrderStatusBadge status={row.status} />
-                        <Label className="sr-only" htmlFor={`quick-status-${row.id}`}>
-                          {t('orders.quick.colStatus')}
-                        </Label>
-                        <select
-                          id={`quick-status-${row.id}`}
-                          className="min-h-11 rounded-control border border-border bg-card px-2 text-base text-foreground"
-                          value={row.status}
-                          disabled={busy || next.length === 0}
-                          onChange={(event) =>
-                            statusMutation.mutate({
-                              orderId: row.id,
-                              status: event.target.value as OrderStatusValue,
-                              rowVersion: row.rowVersion,
-                            })
-                          }
-                        >
-                          <option value={row.status}>{t(`orders.statuses.${row.status}`)}</option>
-                          {next.map((status) => (
-                            <option key={status} value={status}>
-                              {t(`orders.statuses.${status}`)}
-                            </option>
-                          ))}
-                        </select>
-                      </div>
+                      <Label className="sr-only" htmlFor={`quick-status-${row.id}`}>
+                        {t('orders.quick.colStatus')}
+                      </Label>
+                      <select
+                        id={`quick-status-${row.id}`}
+                        className={cn(
+                          'min-h-11 w-full rounded-control border ps-2 pe-1 text-base',
+                          STATUS_CONTROL_TONE[(row.status in STATUS_CONTROL_TONE ? row.status : 'Pending') as OrderStatusValue],
+                        )}
+                        value={row.status}
+                        disabled={busy || next.length === 0}
+                        onChange={(event) =>
+                          statusMutation.mutate({
+                            orderId: row.id,
+                            status: event.target.value as OrderStatusValue,
+                            rowVersion: row.rowVersion,
+                          })
+                        }
+                      >
+                        <option value={row.status}>{t(`orders.statuses.${row.status}`)}</option>
+                        {next.map((status) => (
+                          <option key={status} value={status}>
+                            {t(`orders.statuses.${status}`)}
+                          </option>
+                        ))}
+                      </select>
                     </td>
                     <td className="px-2 py-2">
                       <div className="flex flex-col gap-0.5">

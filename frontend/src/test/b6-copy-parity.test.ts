@@ -101,24 +101,31 @@ describe('v0.3.0-b7 locale copy contract', () => {
   it('keeps every recursive leaf key in both locales', () => {
     expect([...persian.keys()].sort()).toEqual([...english.keys()].sort());
     // The merged tree is base + v0.3.0-c + v0.3.5-a and no bundle repeats a path, so the
-    // arithmetic is plain addition: 967 (base) + 75 (v0.3.0-c: order filters/bulk/print,
-    // coupon tag/discounted copy, five error codes) + 57 (v0.3.5-a: filter pickers,
-    // print-file download, public-web-catalog toggle, web-mode storefront, eight
-    // print-document error leaves) = 1099.
+    // arithmetic is plain addition: 964 (base, after v0.5.0 item 2 removed the two
+    // `settingsChannelLabel`/`settingsChannelInvalid` leaves and the now-unreachable
+    // `shareSendChannel` copy) + 77 (v0.3.0-c: order filters/bulk/print, coupon
+    // tag/discounted copy, five error codes, plus the v0.5.0 Jalali date field's
+    // placeholder + invalid-date message) + 57 (v0.3.5-a: filter pickers, print-file
+    // download, public-web-catalog toggle, web-mode storefront, eight print-document
+    // error leaves) = 1095.
     // The total is pinned so a one-sided edit in any of the three files still fails here.
-    expect(english.size).toBe(1099);
-    expect(persian.size).toBe(1099);
+    expect(english.size).toBe(1095);
+    expect(persian.size).toBe(1095);
   });
 
   it('pins each bundle size so a leaf can only move by editing both sides', () => {
     // v0.3.5-a's budget pass moved the eight `errors.print_document*` leaves out of the
-    // base bundles (975 → 967) and into the lazy bundle (49 → 57); the merged total did
-    // not move. Pinning the split as well as the sum makes a future "just move it back"
-    // edit visible as a test diff instead of an unexplained bundle number.
-    expect(leaves(BASE_TREE_EN)).toHaveLength(967);
-    expect(leaves(BASE_TREE_FA)).toHaveLength(967);
-    expect(leaves(V030C_TREE_EN)).toHaveLength(75);
-    expect(leaves(V030C_TREE_FA)).toHaveLength(75);
+    // base bundles (975 → 967, now 964 after the v0.5.0 item-2 removals) and into the lazy
+    // bundle (49 → 57); the merged total did not move. Pinning the split as well as the
+    // sum makes a future "just move it back" edit visible as a test diff instead of an
+    // unexplained bundle number.
+    expect(leaves(BASE_TREE_EN)).toHaveLength(957);
+    expect(leaves(BASE_TREE_FA)).toHaveLength(957);
+    expect(leaves(V030C_TREE_EN)).toHaveLength(81);
+    // `fa` is one higher on purpose: the Persian sheet's Jalali field needs its own
+    // `dateHint` wording ("enter the Jalali date"), which overrides the base
+    // "pick the date from the calendar" string that the English native picker keeps.
+    expect(leaves(V030C_TREE_FA)).toHaveLength(81);
     expect(leaves(V035A_TREE_EN)).toHaveLength(57);
     expect(leaves(V035A_TREE_FA)).toHaveLength(57);
   });
@@ -165,7 +172,11 @@ describe('v0.3.0-b7 locale copy contract', () => {
   });
 
   it('keeps channel labels and prepared-post feedback clear in both locales', () => {
-    expect(fa.merchant.refinements.settingsChannelLabel).toBe('نشانی یا شناسه کانال تلگرام فروشنده');
+    // v0.5.0 item 2 — `settingsChannelLabel` / `settingsChannelInvalid` are gone:
+    // the profile section no longer carries a free-text channel field, and the
+    // unified ChannelConnectionPanel owns the wording for connecting a channel.
+    const refinements = fa.merchant.refinements as unknown as Record<string, string>;
+    expect(refinements.settingsChannelLabel).toBeUndefined();
     expect(fa.merchant.share.channelPost).toBe('پست آماده محصول');
     expect(fa.merchant.share.copied).toBe('متن پست کپی شد');
     expect(en.merchant.share.copied).toBe('Post text copied');

@@ -204,6 +204,7 @@ public sealed class V020aBackendTests : IClassFixture<CrmApiFactory>
             {
                 items = new[] { new { productId = prod.Id, quantity = 1 } },
                 addressId = await CustomerAddressTestData.CreateAsync(customerClient, merchant.Slug),
+                phone = StorefrontOrderTestData.BuyerPhone,
             }),
         };
         orderReq.Headers.Add("Idempotency-Key", $"u-{Guid.NewGuid():N}");

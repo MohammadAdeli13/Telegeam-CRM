@@ -286,6 +286,38 @@ describe('tracking import dialog', () => {
     expect(await screen.findByText('The file must be 1 MiB or smaller.')).toBeInTheDocument();
     expect(post).not.toHaveBeenCalled();
   });
+
+  /**
+   * v0.5.0 item 6 — the raw `<input type="file">` is gone from the surface: the
+   * control is a design-system button, the chosen file is named in the dialog, and
+   * a separate remove action clears it (re-picking the same file must work again).
+   */
+  it('uses the design-system picker, names the chosen file, and clears it', async () => {
+    post.mockResolvedValueOnce({
+      data: PREVIEW,
+      error: undefined,
+      response: { status: 200, headers: new Headers() },
+    } as never);
+    renderWithQuery(<TrackingImportDialog open tenantKey="tenant-1" onClose={() => undefined} />);
+
+    const trigger = screen.getByRole('button', { name: 'Choose a file' });
+    const input = document.querySelector('#tracking-import-file') as HTMLInputElement;
+    // The native input stays as the picker's plumbing only: clipped, out of the
+    // tab order, and never announced as a control of its own.
+    expect(input).toHaveClass('sr-only');
+    expect(input).toHaveAttribute('tabindex', '-1');
+    expect(input).toHaveAttribute('type', 'file');
+    expect(input).toHaveAttribute('accept', '.csv,.xlsx');
+
+    await userEvent.upload(input, new File(['order,code\n101,TRK-1\n'], 'tracking.csv', { type: 'text/csv' }));
+
+    expect(await screen.findByText('tracking.csv')).toBeInTheDocument();
+    expect(trigger).toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole('button', { name: 'Remove the chosen file' }));
+    expect(screen.queryByText('tracking.csv')).not.toBeInTheDocument();
+    expect(input).toHaveValue('');
+  });
 });
 
 describe('atomic bulk status', () => {

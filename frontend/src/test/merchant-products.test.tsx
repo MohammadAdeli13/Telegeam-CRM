@@ -313,16 +313,19 @@ describe('stock history sheet (§2.5)', () => {
     const sheet = await screen.findByRole('dialog', { name: 'Stock movement history' });
     await within(sheet).findByText('+5');
 
-    const expectedTime = new Intl.DateTimeFormat('en-US', {
-      dateStyle: 'short',
-      timeStyle: 'short',
-    }).format(new Date('2026-12-01T10:30:00Z'));
+    // v0.5.0 item 7 — the sheet joins the date and the time with the panel-wide
+    // ` · ` separator instead of the locale comma, so both halves are formatted
+    // apart and the row reads as one line in either direction.
+    const placedAt = new Date('2026-12-01T10:30:00Z');
+    const expectedTime = `${new Intl.DateTimeFormat('en-US', { dateStyle: 'short' }).format(placedAt)} · ${new Intl.DateTimeFormat('en-US', { timeStyle: 'short' }).format(placedAt)}`;
 
     const rows = within(sheet).getAllByRole('listitem');
     expect(rows).toHaveLength(2);
 
     const placed = rows[0] as HTMLElement;
     expect(within(placed).getByText(expectedTime)).toBeInTheDocument();
+    expect(placed).toHaveTextContent(' · ');
+    expect(placed).not.toHaveTextContent(',');
     expect(placed).toHaveTextContent('+5');
     expect(placed).toHaveTextContent('Order placed');
     expect(within(placed).getByText('#1001')).toBeInTheDocument();

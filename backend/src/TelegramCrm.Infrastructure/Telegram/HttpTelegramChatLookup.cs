@@ -25,6 +25,12 @@ public sealed partial class HttpTelegramChatLookup : ITelegramChatLookup
     /// <summary>Upper bound for one Bot API call; the endpoint is user-facing and must not hang.</summary>
     public static readonly TimeSpan RequestTimeout = TimeSpan.FromSeconds(2.5);
 
+    // The Bot API answers these three codes for the outcomes we distinguish; spelled out here so the transport
+    // stays free of an ASP.NET dependency.
+    private const int _httpStatusBadRequest = 400;
+    private const int _httpStatusForbidden = 403;
+    private const int _httpStatusNotFound = 404;
+
     private static readonly JsonSerializerOptions _json = new() { DefaultIgnoreCondition = JsonIgnoreCondition.Never };
 
     private readonly HttpClient _httpClient;
@@ -135,19 +141,25 @@ public sealed partial class HttpTelegramChatLookup : ITelegramChatLookup
     /// Resolves a channel reference (<c>@handle</c> or numeric id) through <c>getChat</c>, then verifies with
     /// <c>getChatMember</c> that the bot is a creator/administrator allowed to post (v0.4.0-contract §4.4).
     /// </summary>
-    public async Task<TelegramChannelInfo?> GetChannelInfoAsync(
+    /// <remarks>
+    /// v0.5.0: the outcome is a value that says <em>which</em> of four things happened — found, not found, not
+    /// allowed to post, or «Telegram did not answer» — so the connect endpoint can return
+    /// <c>channel_not_found</c> vs <c>channel_permission_denied</c> instead of guessing. Never throws; the
+    /// <see cref="TelegramChannelLookupResult.Detail"/> is a non-secret diagnostic code for logs.
+    /// </remarks>
+    public async Task<TelegramChannelLookupResult> GetChannelInfoAsync(
         string chatReference,
         CancellationToken cancellationToken = default)
     {
         if (_botToken is null)
         {
             LogTokenMissing();
-            return null;
+            return TelegramChannelLookupResult.Unavailable("token_missing");
         }
 
         if (string.IsNullOrWhiteSpace(chatReference))
         {
-            return null;
+            return TelegramChannelLookupResult.NotFound("empty_reference");
         }
 
         // The Bot API identifies the bot by the numeric prefix of its token.
@@ -155,27 +167,68 @@ public sealed partial class HttpTelegramChatLookup : ITelegramChatLookup
         if (!long.TryParse(botIdPart, NumberStyles.None, CultureInfo.InvariantCulture, out var botUserId))
         {
             LogTransportFailure("InvalidTokenShape");
-            return null;
+            return TelegramChannelLookupResult.Unavailable("InvalidTokenShape");
         }
 
-        var chat = await GetJsonAsync<GetChatResponse>(
+        var (chat, chatStatus, chatFailure) = await CallAsync<GetChatResponse>(
             string.Create(CultureInfo.InvariantCulture, $"{_apiBaseUrl}/bot{_botToken}/getChat?chat_id={Uri.EscapeDataString(chatReference)}"),
             cancellationToken).ConfigureAwait(false);
 
-        if (chat is not { Ok: true, Result: { } channel })
+        if (chatFailure is not null)
         {
-            LogUsernameMissing(chat?.ErrorCode);
-            return null;
+            return TelegramChannelLookupResult.Unavailable(chatFailure);
         }
 
-        var member = await GetJsonAsync<GetChatMemberResponse>(
+        if (chat is not { Ok: true, Result: { } channel })
+        {
+            // 400 "chat not found" is Telegram's answer for a bad handle *and* for a private channel this bot
+            // cannot see; both are "there is no such channel for you", which is what the merchant has to fix.
+            if (chatStatus is _httpStatusBadRequest or _httpStatusNotFound ||
+                chat?.ErrorCode is _httpStatusBadRequest or _httpStatusNotFound)
+            {
+                LogChannelNotFound(chatReference, chat?.ErrorCode ?? chatStatus);
+                return TelegramChannelLookupResult.NotFound($"getChat:{chat?.ErrorCode ?? chatStatus}");
+            }
+
+            LogUsernameMissing(chat?.ErrorCode);
+            return TelegramChannelLookupResult.Unavailable(chat is null
+                ? $"getChat:http_{chatStatus}"
+                : $"getChat:error_{chat.ErrorCode}");
+        }
+
+        // A group/supergroup is not a channel: posting order/product cards there would be a different product.
+        if (channel.Type is { Length: > 0 } chatType &&
+            !string.Equals(chatType, "channel", StringComparison.OrdinalIgnoreCase))
+        {
+            LogChannelNotFound(chatReference, null);
+            return TelegramChannelLookupResult.NotFound($"getChat:type_{chatType}");
+        }
+
+        var (member, memberStatus, memberFailure) = await CallAsync<GetChatMemberResponse>(
             string.Create(CultureInfo.InvariantCulture, $"{_apiBaseUrl}/bot{_botToken}/getChatMember?chat_id={channel.Id}&user_id={botUserId}"),
             cancellationToken).ConfigureAwait(false);
 
+        if (memberFailure is not null)
+        {
+            return TelegramChannelLookupResult.Unavailable(memberFailure);
+        }
+
         if (member is not { Ok: true, Result: { } membership })
         {
+            // 400/403 here means the bot is not in the channel or is banned from it: a permission problem the
+            // merchant can fix, not a "channel does not exist" one.
+            if (memberStatus is _httpStatusBadRequest or _httpStatusForbidden ||
+                member?.ErrorCode is _httpStatusBadRequest or _httpStatusForbidden)
+            {
+                var detail = $"getChatMember:{member?.ErrorCode ?? memberStatus}";
+                LogNotAdmin(detail);
+                return TelegramChannelLookupResult.NotAdmin(detail);
+            }
+
             LogUsernameMissing(member?.ErrorCode);
-            return null;
+            return TelegramChannelLookupResult.Unavailable(member is null
+                ? $"getChatMember:http_{memberStatus}"
+                : $"getChatMember:error_{member.ErrorCode}");
         }
 
         var status = membership.Status?.Trim().ToLowerInvariant();
@@ -184,7 +237,7 @@ public sealed partial class HttpTelegramChatLookup : ITelegramChatLookup
         if (!canPost)
         {
             LogNotAdmin(status ?? "unknown");
-            return null;
+            return TelegramChannelLookupResult.NotAdmin(status ?? "unknown");
         }
 
         var username = channel.Username?.Trim();
@@ -197,7 +250,8 @@ public sealed partial class HttpTelegramChatLookup : ITelegramChatLookup
             ? string.IsNullOrWhiteSpace(username) ? chatReference : username!
             : channel.Title!;
 
-        return new TelegramChannelInfo(channel.Id, string.IsNullOrEmpty(username) ? null : username, title, CanPostMessages: true);
+        return TelegramChannelLookupResult.Found(
+            new TelegramChannelInfo(channel.Id, string.IsNullOrEmpty(username) ? null : username, title, CanPostMessages: true));
     }
 
     /// <summary>
@@ -240,7 +294,13 @@ public sealed partial class HttpTelegramChatLookup : ITelegramChatLookup
         return canPost;
     }
 
-    private async Task<T?> GetJsonAsync<T>(string url, CancellationToken cancellationToken)
+    /// <summary>
+    /// One Bot API GET. Every failure is a value — the status code when the API answered, the exception type when
+    /// it did not — so a caller can tell "there is no such chat" from "Telegram never replied".
+    /// </summary>
+    private async Task<(T? Body, int? StatusCode, string? FailureType)> CallAsync<T>(
+        string url,
+        CancellationToken cancellationToken)
         where T : class
     {
         try
@@ -249,34 +309,45 @@ public sealed partial class HttpTelegramChatLookup : ITelegramChatLookup
             if (!response.IsSuccessStatusCode)
             {
                 LogApiRejected((int)response.StatusCode);
-                return null;
+                return (null, (int)response.StatusCode, null);
             }
 
-            return await response.Content
+            var body = await response.Content
                 .ReadFromJsonAsync<T>(_json, cancellationToken)
                 .ConfigureAwait(false);
+            return (body, (int)response.StatusCode, null);
         }
         catch (OperationCanceledException ex)
         {
             LogTransportFailure(ex.GetType().Name);
-            return null;
+            return (null, null, ex.GetType().Name);
         }
         catch (HttpRequestException ex)
         {
             LogTransportFailure(ex.GetType().Name);
-            return null;
+            return (null, null, ex.GetType().Name);
         }
         catch (JsonException ex)
         {
             LogTransportFailure(ex.GetType().Name);
-            return null;
+            return (null, null, ex.GetType().Name);
         }
         catch (NotSupportedException ex)
         {
             LogTransportFailure(ex.GetType().Name);
-            return null;
+            return (null, null, ex.GetType().Name);
         }
     }
+
+    private async Task<T?> GetJsonAsync<T>(string url, CancellationToken cancellationToken)
+        where T : class =>
+        (await CallAsync<T>(url, cancellationToken).ConfigureAwait(false)).Body;
+
+    [LoggerMessage(
+        EventId = 2205,
+        Level = LogLevel.Information,
+        Message = "Telegram channel lookup found no such channel for reference '{ChatReference}' (code {StatusCode}).")]
+    private partial void LogChannelNotFound(string chatReference, int? statusCode);
 
     [LoggerMessage(
         EventId = 2204,

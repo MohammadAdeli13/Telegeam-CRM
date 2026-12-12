@@ -2311,8 +2311,6 @@ export interface components {
             showStockCount: boolean;
             /** Format: int32 */
             lowStockThreshold: number | string;
-            /** Format: int32 */
-            paymentExpiryMinutes: number | string;
             enableCardToCard: boolean;
             enablePayOnDelivery: boolean;
             cardNumber: null | string;
@@ -2951,8 +2949,6 @@ export interface components {
             cardNumber: null | string;
             cardHolderName: null | string;
             bankName: null | string;
-            /** Format: int32 */
-            paymentExpiryMinutes: number | string;
             miniAppUrl: null | string;
             storeBio: null | string;
             supportTelegram: null | string;
@@ -3224,8 +3220,6 @@ export interface components {
             currency?: null | string;
             requireOrderApproval?: null | boolean;
             showStockCount?: null | boolean;
-            /** Format: int32 */
-            paymentExpiryMinutes?: null | number | string;
             enableCardToCard?: null | boolean;
             enablePayOnDelivery?: null | boolean;
             cardNumber?: null | string;

@@ -100,7 +100,6 @@ public sealed class StorefrontService
             tenant.EnableCardToCard ? tenant.CardNumber : null,
             tenant.EnableCardToCard ? tenant.CardHolderName : null,
             tenant.EnableCardToCard ? tenant.BankName : null,
-            tenant.PaymentExpiryMinutes,
             _miniAppLinks.BuildShopLink(tenant.Slug),
             about.StoreBio,
             about.SupportTelegram,
@@ -559,10 +558,21 @@ public sealed class StorefrontService
                 $"Header 'Idempotency-Key' is required and must be at most {MaxIdempotencyKeyLength} characters.");
         }
 
+        // v0.5.0: a reachable buyer phone is mandatory for every payment method (post, pay-on-delivery, card-to-card).
+        // Validated here — before the customer upsert, the idempotent-replay probe, the transaction and any stock
+        // write — so a rejected checkout cannot create a customer row or hold stock.
+        if (string.IsNullOrWhiteSpace(request.Phone))
+        {
+            throw new DomainException(PhoneRules.RequiredCode, PhoneRules.RequiredMessage);
+        }
+
+        var recipientPhone = PhoneNumber.Normalize(request.Phone)
+            ?? throw new DomainException(PhoneRules.InvalidCode, PhoneRules.InvalidMessage);
+
         var paymentMethod = ParsePaymentMethod(request.PaymentMethod);
         var normalizedKey = idempotencyKey.Trim();
         var merged = MergeLines(request.Items);
-        var customer = await GetOrCreateCustomerAsync(tenantId, telegramUserId, request.Phone, cancellationToken)
+        var customer = await GetOrCreateCustomerAsync(tenantId, telegramUserId, recipientPhone, cancellationToken)
             .ConfigureAwait(false);
 
         var orderId = DeterministicGuid.FromOrderIdempotencyKey(tenantId, customer.Id, normalizedKey);
@@ -796,9 +806,10 @@ public sealed class StorefrontService
                 ? PaymentStatus.AwaitingReceipt
                 : PaymentStatus.NotRequired;
 
-            DateTimeOffset? paymentExpiresAt = paymentMethod == PaymentMethod.CardToCard
-                ? now.AddMinutes(Math.Max(5, tenant.PaymentExpiryMinutes))
-                : null;
+            // v0.5.0: a card-to-card order never expires. The buyer pays, uploads the receipt and the order waits in
+            // the merchant's review queue — an unpaid one is cancelled by the merchant, not by a clock. There is
+            // therefore no deadline to compute for any payment method.
+            DateTimeOffset? paymentExpiresAt = null;
 
             var merchantTelegramIds = await _db.TenantMembers
                 .AsNoTracking()
@@ -829,10 +840,10 @@ public sealed class StorefrontService
                 ShippingMethodNameSnapshot = shippingMethod?.Name,
                 IsShippingPayAtDestination = shippingMethod?.IsPayAtDestination ?? false,
                 RecipientName = selectedAddress?.RecipientName,
-                // W5-2: a blank address phone snapshots as null and falls back to request/customer phone.
-                RecipientPhone = string.IsNullOrWhiteSpace(selectedAddress?.Phone)
-                    ? (string.IsNullOrWhiteSpace(request.Phone) ? customer.Phone : request.Phone.Trim())
-                    : selectedAddress!.Phone.Trim(),
+                // v0.5.0: the phone is required and canonical. A saved address phone wins when it is itself a valid
+                // Iranian mobile, so a merchant's own label survives; a legacy/invalid stored one falls back to the
+                // canonical number the buyer just confirmed.
+                RecipientPhone = PhoneNumber.Normalize(selectedAddress?.Phone) ?? recipientPhone,
                 ShippingProvince = selectedAddress?.Province,
                 ShippingCity = selectedAddress?.City,
                 ShippingAddressSnapshot = selectedAddress is null ? null : FormatAddressSnapshot(selectedAddress),

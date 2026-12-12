@@ -320,6 +320,7 @@ async function placeOrder({ token, shopSlug, items, addressId, shippingMethodId,
       addressId,
       shippingMethodId,
       paymentMethod: 'PayOnDelivery',
+      phone: '+989123456789',
       ...(couponCode ? { couponCode } : {}),
     },
   });
@@ -1559,6 +1560,7 @@ async function run() {
       addressId: addressTehran.id,
       shippingMethodId: shippingA.id,
       paymentMethod: 'PayOnDelivery',
+      phone: '+989123456789',
       couponCode: COUPON_TAGGED,
     },
   });
@@ -1643,6 +1645,7 @@ async function run() {
       addressId: addressTehran.id,
       shippingMethodId: shippingA.id,
       paymentMethod: 'PayOnDelivery',
+      phone: '+989123456789',
       couponCode: COUPON_NO_DISCOUNT,
     },
   });

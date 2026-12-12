@@ -1,6 +1,7 @@
 using FluentValidation;
 using FluentValidation.Results;
 using Microsoft.AspNetCore.Http.HttpResults;
+using TelegramCrm.Application.Common;
 using TelegramCrm.Application.Coupons;
 
 namespace TelegramCrm.Api.Endpoints;
@@ -40,6 +41,22 @@ internal static class Validation
                 throw new TelegramCrm.Domain.Exceptions.DomainException(
                     CouponRequestRules.CodeWhitespaceErrorCode,
                     CouponRequestRules.CodeWhitespaceMessage,
+                    new Dictionary<string, object?> { ["errors"] = result.ToDictionary() });
+            }
+
+            // v0.5.0: a missing or non-Iranian buyer phone must reach the Mini App as `phone_required` /
+            // `invalid_phone` (HTTP 400), exactly as StorefrontService guards it — the generic `validation_failed`
+            // envelope would drop the code the Persian field copy keys off. Promoted only when the phone is the
+            // *only* thing wrong, so a request that is also structurally invalid keeps the legacy envelope.
+            if (result.Errors.All(error => error.ErrorCode is PhoneRules.RequiredCode or PhoneRules.InvalidCode))
+            {
+                var phoneCode = result.Errors.Any(error => error.ErrorCode == PhoneRules.InvalidCode)
+                    ? PhoneRules.InvalidCode
+                    : PhoneRules.RequiredCode;
+
+                throw new TelegramCrm.Domain.Exceptions.DomainException(
+                    phoneCode,
+                    phoneCode == PhoneRules.InvalidCode ? PhoneRules.InvalidMessage : PhoneRules.RequiredMessage,
                     new Dictionary<string, object?> { ["errors"] = result.ToDictionary() });
             }
         }

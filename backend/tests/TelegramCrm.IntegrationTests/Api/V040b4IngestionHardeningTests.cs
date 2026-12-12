@@ -254,11 +254,13 @@ public sealed class V040b4IngestionHardeningTests : IClassFixture<CrmApiFactory>
 
     private static async Task DisableIngestionAsync(MerchantTestClient merchant)
     {
-        using var response = await V040TestSupport.PutFlagsAsync(
+        // v0.5.0 shops start with every flag on, and the dependency graph is validated against the resulting map, so
+        // the channel chain has to come down in one write: captionSync → publishing → ingestion.
+        await V040TestSupport.DisableFlagsAsync(
             merchant,
-            new Dictionary<string, bool>(StringComparer.Ordinal) { [FeatureFlagKeys.ChannelIngestion] = false });
-
-        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+            FeatureFlagKeys.ChannelCaptionSync,
+            FeatureFlagKeys.ChannelPublishing,
+            FeatureFlagKeys.ChannelIngestion);
     }
 
     private async Task<HttpResponseMessage> PostWebhookAsync(object update)

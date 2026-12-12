@@ -44,7 +44,6 @@ import { Label } from '@/shared/ui/label';
 import { Select } from '@/shared/ui/select';
 import { ErrorState, LoadingState } from '@/shared/ui/state-views';
 import { StickyFormFooter } from '@/shared/ui/sticky-form-footer';
-import { refinementMessage } from './refinement-messages';
 import { ChannelConnectionPanel } from './ChannelConnectionPanel';
 import { MERCHANT_FEATURE, useMerchantFeatures } from './useMerchantFeatures';
 import { Switch } from '@/shared/ui/switch';
@@ -790,7 +789,6 @@ export function MerchantSettingsPage() {
   // Shop profile draft
   const [shopName, setShopName] = useState(activeShop?.name ?? '');
   const [defaultLanguage, setDefaultLanguage] = useState(activeShop?.defaultLanguage ?? 'fa');
-  const [telegramChannel, setTelegramChannel] = useState('');
   const [profileDirty, setProfileDirty] = useState(false);
   const [profileMsg, setProfileMsg] = useState<Msg | null>(null);
 
@@ -808,7 +806,6 @@ export function MerchantSettingsPage() {
     cardNumber: '',
     cardHolderName: '',
     bankName: '',
-    paymentExpiryMinutes: '60',
   });
   const [checkoutDirty, setCheckoutDirty] = useState(false);
   const [checkoutMsg, setCheckoutMsg] = useState<Msg | null>(null);
@@ -916,7 +913,6 @@ export function MerchantSettingsPage() {
   const applyShopDraft = useCallback((shop: MerchantShopDto) => {
     setShopName(shop.name);
     setDefaultLanguage(shop.defaultLanguage);
-    setTelegramChannel(shop.telegramChannel ?? '');
     setProfileDirty(false);
     setProfileMsg(null);
     setCheckout({
@@ -928,7 +924,6 @@ export function MerchantSettingsPage() {
       cardNumber: shop.cardNumber ?? '',
       cardHolderName: shop.cardHolderName ?? '',
       bankName: shop.bankName ?? '',
-      paymentExpiryMinutes: String(toNumber(shop.paymentExpiryMinutes, 60)),
     });
     setCheckoutDirty(false);
     setCheckoutMsg(null);
@@ -1224,14 +1219,12 @@ export function MerchantSettingsPage() {
       setProfileMsg({ ok: false, text: t('onboarding.validationName') });
       return;
     }
-    const channel = telegramChannel.trim();
-    const validChannel = /^@[A-Za-z0-9_]{5,32}$/.test(channel) || /^-100[0-9]{6,}$/.test(channel) || /^https:\/\/t\.me\/[A-Za-z0-9_]{5,32}$/.test(channel) || /^t\.me\/[A-Za-z0-9_]{5,32}$/.test(channel);
-    if (channel && !validChannel) {
-      openSection('profile');
-      setProfileMsg({ ok: false, text: refinementMessage('settingsChannelInvalid', i18n.language) });
-      return;
-    }
-    shopMutation.mutate({ section: 'profile', body: { name: shopName.trim(), defaultLanguage, telegramChannel: channel || null } });
+    // v0.5.0 item 2 — the seller channel is owned by `<ChannelConnectionPanel>`
+    // (one verified link, set through the connect flow). The profile form no longer
+    // carries a free-text channel field, so the body omits `telegramChannel`
+    // entirely: PATCH leaves the stored value untouched instead of rewriting it
+    // from a stale draft.
+    shopMutation.mutate({ section: 'profile', body: { name: shopName.trim(), defaultLanguage } });
   };
 
   const thresholdInvalid = (() => {
@@ -1252,10 +1245,6 @@ export function MerchantSettingsPage() {
       setCheckoutMsg({ ok: false, text: t('merchant.checkoutSettings.cardNumberRequired') });
       return;
     }
-    const parsedExpiry = Math.min(
-      10080,
-      Math.max(5, Number.parseInt(toLatinDigits(checkout.paymentExpiryMinutes), 10) || 60),
-    );
     // §4.3 — 0…999 inclusive; anything else is rejected before the PATCH (the server's
     // `validation_failed` is the backstop, not the first line of defence).
     const parsedThreshold = Number.parseInt(toLatinDigits(checkout.lowStockThreshold).trim(), 10);
@@ -1275,7 +1264,6 @@ export function MerchantSettingsPage() {
         cardNumber: toLatinDigits(checkout.cardNumber).trim(),
         cardHolderName: checkout.cardHolderName.trim(),
         bankName: checkout.bankName.trim(),
-        paymentExpiryMinutes: parsedExpiry,
       },
     });
   };
@@ -1523,10 +1511,6 @@ export function MerchantSettingsPage() {
                 <option value="fa">{t('app.persian')}</option>
                 <option value="en">{t('app.english')}</option>
               </Select>
-            </Field>
-
-            <Field id="settings-shop-channel" label={refinementMessage('settingsChannelLabel', i18n.language)}>
-              <Input id="settings-shop-channel" dir="ltr" value={telegramChannel} maxLength={255} aria-invalid={Boolean(profileMsg && !profileMsg.ok)} onChange={(event) => { setTelegramChannel(event.target.value); setProfileDirty(true); setProfileMsg(null); }} />
             </Field>
 
             {profileMsg ? <p role={profileMsg.ok ? 'status' : 'alert'} className={profileMsg.ok ? 'text-caption text-success-foreground' : 'text-caption text-destructive-soft-foreground'}>{profileMsg.text}</p> : null}
@@ -1784,36 +1768,17 @@ export function MerchantSettingsPage() {
                   </Field>
                 </div>
 
-                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                  <Field id="chk-bank-name" label={t('merchant.checkoutSettings.bankNameLabel')}>
-                    <Input
-                      id="chk-bank-name"
-                      maxLength={80}
-                      value={checkout.bankName}
-                      onChange={(event) => {
-                        setCheckout((prev) => ({ ...prev, bankName: event.target.value }));
-                        setCheckoutDirty(true);
-                      }}
-                    />
-                  </Field>
-                  <Field
-                    id="chk-expiry-min"
-                    label={t('merchant.checkoutSettings.expiryMinutesLabel')}
-                    hint={t('merchant.checkoutSettings.expiryMinutesHint')}
-                  >
-                    <Input
-                      id="chk-expiry-min"
-                      dir="ltr"
-                      inputMode="numeric"
-                      value={checkout.paymentExpiryMinutes}
-                      aria-describedby="chk-expiry-min-hint"
-                      onChange={(event) => {
-                        setCheckout((prev) => ({ ...prev, paymentExpiryMinutes: event.target.value }));
-                        setCheckoutDirty(true);
-                      }}
-                    />
-                  </Field>
-                </div>
+                <Field id="chk-bank-name" label={t('merchant.checkoutSettings.bankNameLabel')}>
+                  <Input
+                    id="chk-bank-name"
+                    maxLength={80}
+                    value={checkout.bankName}
+                    onChange={(event) => {
+                      setCheckout((prev) => ({ ...prev, bankName: event.target.value }));
+                      setCheckoutDirty(true);
+                    }}
+                  />
+                </Field>
               </div>
             ) : null}
 

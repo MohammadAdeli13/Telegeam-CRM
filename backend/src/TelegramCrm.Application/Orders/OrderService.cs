@@ -525,7 +525,9 @@ public sealed class OrderService : IOrderTrackingWriter
             {
                 order.PaymentStatus = PaymentStatus.Rejected;
                 order.PaymentRejectionReason = reason;
-                order.PaymentExpiresAt = now.AddMinutes(Math.Max(5, tenant.PaymentExpiryMinutes));
+                // v0.5.0: rejecting a receipt no longer arms a countdown. The buyer may re-upload whenever; the
+                // merchant cancels the order explicitly if the transfer never arrives.
+                order.PaymentExpiresAt = null;
                 order.UpdatedAt = now;
             }
 
@@ -598,6 +600,10 @@ public sealed class OrderService : IOrderTrackingWriter
             if (order is null ||
                 order.Status != OrderStatus.Pending ||
                 (order.PaymentStatus != PaymentStatus.AwaitingReceipt && order.PaymentStatus != PaymentStatus.Rejected) ||
+                // v0.5.0: a receipt (or a review already in flight) means the buyer has done their part; the order
+                // is never expired out from under the merchant's queue.
+                order.ReceiptStoragePath is not null ||
+                order.ReceiptSubmittedAt.HasValue ||
                 !order.PaymentExpiresAt.HasValue ||
                 order.PaymentExpiresAt.Value > now)
             {
@@ -618,6 +624,8 @@ public sealed class OrderService : IOrderTrackingWriter
                         o.TenantId == tenantId &&
                         o.Status == OrderStatus.Pending &&
                         (o.PaymentStatus == PaymentStatus.AwaitingReceipt || o.PaymentStatus == PaymentStatus.Rejected) &&
+                        o.ReceiptStoragePath == null &&
+                        o.ReceiptSubmittedAt == null &&
                         o.PaymentExpiresAt != null &&
                         o.PaymentExpiresAt <= now)
                     .ExecuteUpdateAsync(

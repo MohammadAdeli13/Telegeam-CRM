@@ -60,7 +60,6 @@ function shopFixture(showStockCount: boolean, lowStockThreshold = 5) {
     cardNumber: null,
     cardHolderName: null,
     bankName: null,
-    paymentExpiryMinutes: 60,
     miniAppUrl: null,
     showStockCount,
     lowStockThreshold,

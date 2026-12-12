@@ -8,6 +8,11 @@ namespace TelegramCrm.IntegrationTests.Support;
 /// <c>POST /api/v1/merchant/customers/{id}/refresh-telegram</c> (W6-3): counts the calls the service actually
 /// made, so the 5-minute cooldown test can prove the upstream was touched exactly once.
 /// </summary>
+/// <remarks>
+/// v0.5.0: <see cref="GetChannelInfoAsync"/> returns the distinguishing result, so a test can model «the channel
+/// does not exist» (<see cref="ChannelStatus"/> = <see cref="TelegramChannelLookupStatus.NotFound"/>) separately
+/// from «the bot may not post there» and «Telegram did not answer».
+/// </remarks>
 public sealed class FakeTelegramChatLookup : ITelegramChatLookup
 {
     private readonly ConcurrentQueue<long> _calls = new();
@@ -21,8 +26,15 @@ public sealed class FakeTelegramChatLookup : ITelegramChatLookup
     public TimeSpan Delay { get; set; }
 
     /// <summary>
-    /// Channel resolved by <c>getChat</c>/<c>getChatMember</c>; <c>null</c> models "chat not found".
-    /// Defaults to a manageable channel so the happy path needs no setup.
+    /// Outcome of a channel resolution. <see cref="TelegramChannelLookupStatus.Found"/> answers with
+    /// <see cref="ChannelInfo"/>; any other status answers with no channel.
+    /// </summary>
+    public TelegramChannelLookupStatus ChannelStatus { get; set; } = TelegramChannelLookupStatus.Found;
+
+    /// <summary>
+    /// Channel resolved by <c>getChat</c>/<c>getChatMember</c> when <see cref="ChannelStatus"/> is
+    /// <see cref="TelegramChannelLookupStatus.Found"/>; defaults to a manageable channel so the happy path needs no
+    /// setup.
     /// </summary>
     public TelegramChannelInfo? ChannelInfo { get; set; } = new(-1001234567890L, "demo_channel", "Demo Channel", true);
 
@@ -42,6 +54,7 @@ public sealed class FakeTelegramChatLookup : ITelegramChatLookup
 
         Username = null;
         Delay = TimeSpan.Zero;
+        ChannelStatus = TelegramChannelLookupStatus.Found;
         ChannelInfo = new(-1001234567890L, "demo_channel", "Demo Channel", true);
         IsChannelAdmin = true;
         while (_channelCalls.TryDequeue(out _))
@@ -53,12 +66,24 @@ public sealed class FakeTelegramChatLookup : ITelegramChatLookup
         }
     }
 
-    public Task<TelegramChannelInfo?> GetChannelInfoAsync(
+    public Task<TelegramChannelLookupResult> GetChannelInfoAsync(
         string chatReference,
         CancellationToken cancellationToken = default)
     {
         _channelCalls.Enqueue(chatReference);
-        return Task.FromResult(ChannelInfo);
+
+        return Task.FromResult(ChannelStatus switch
+        {
+            // A resolved channel the bot cannot post in is a permission problem, not a resolution success: the real
+            // lookup reports NotAdmin when getChatMember says the bot is not a posting administrator, and the
+            // connect endpoint must answer 403 channel_permission_denied rather than linking a channel it cannot use.
+            TelegramChannelLookupStatus.Found when ChannelInfo is { CanPostMessages: true } channel =>
+                TelegramChannelLookupResult.Found(channel),
+            TelegramChannelLookupStatus.Found => TelegramChannelLookupResult.NotAdmin("fake: cannot post"),
+            TelegramChannelLookupStatus.NotAdmin => TelegramChannelLookupResult.NotAdmin("fake"),
+            TelegramChannelLookupStatus.Unavailable => TelegramChannelLookupResult.Unavailable("fake"),
+            _ => TelegramChannelLookupResult.NotFound("fake"),
+        });
     }
 
     public async Task<string?> GetChatUsernameAsync(

@@ -56,7 +56,6 @@ const shopProfile = {
   logoUrl: null,
   defaultProductImageUrl: null,
   requireOrderApproval: false,
-  paymentExpiryMinutes: 60,
   enableCardToCard: false,
   enablePayOnDelivery: true,
   showStockCount: false,
@@ -171,7 +170,6 @@ describe('showStockCount switch (R7 draft + single PATCH)', () => {
     expect(body.requireOrderApproval).toBe(false);
     expect(body.enablePayOnDelivery).toBe(true);
     expect(body.enableCardToCard).toBe(false);
-    expect(body.paymentExpiryMinutes).toBe(60);
 
     // Saved confirmation replaces the draft state, no second request.
     expect(
@@ -247,7 +245,6 @@ describe('showStockCount switch (R7 draft + single PATCH)', () => {
       expect(body.lowStockThreshold).toBe(7);
       // The neighbouring fields keep their values in the same single request.
       expect(body.showStockCount).toBe(false);
-      expect(body.paymentExpiryMinutes).toBe(60);
     });
 
     it('accepts 0, which disables the badge', async () => {

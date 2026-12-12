@@ -32,14 +32,24 @@ const SOURCE_KEYS: Record<string, string> = {
   OrderExpired: 'merchant.catalog.stockHistorySourceOrderExpired',
 };
 
-/** Exact local date + time (`dateStyle: 'short'`, `timeStyle: 'short'`), noon-safe. */
+/**
+ * Local date and time, joined by the panel-wide ` · ` separator (v0.5.0 item 7).
+ *
+ * `dateStyle: 'short'` + `timeStyle: 'short'` on one formatter puts a locale comma
+ * between them, which reads as a single machine string; the rest of the merchant
+ * panel separates a date from a time with ` · ` (U+00B7 between two spaces), so the
+ * two halves are formatted apart and joined here. Both halves stay numeric, and a
+ * Persian date is `۱۴۰۵/۹/۲۱ · ۱۸:۵۶`, which resolves correctly in an RTL line.
+ */
 function formatTimestamp(iso: string, lang: string): string {
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) {
     return iso;
   }
   const locale = lang === 'fa' ? 'fa-IR-u-ca-persian' : 'en-US';
-  return new Intl.DateTimeFormat(locale, { dateStyle: 'short', timeStyle: 'short' }).format(date);
+  const day = new Intl.DateTimeFormat(locale, { dateStyle: 'short' }).format(date);
+  const time = new Intl.DateTimeFormat(locale, { timeStyle: 'short' }).format(date);
+  return `${day} \u00b7 ${time}`;
 }
 
 export function StockHistorySheet({

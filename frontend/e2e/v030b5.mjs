@@ -107,12 +107,12 @@ export async function runV030b5({ browser, baseUrl, botToken, stubTelegramBootst
   assert.ok(previewExact.discountAmount > 0);
 
   const checkoutWrong = await request(baseUrl, `/api/v1/storefront/${slug}/orders`, buyerToken, 'POST', {
-    items: lines, shippingMethodId: shipping.id, paymentMethod: 'None', couponCode: lower.toUpperCase(),
+    items: lines, shippingMethodId: shipping.id, paymentMethod: 'None', phone: '+989123456789', couponCode: lower.toUpperCase(),
   }, { 'Idempotency-Key': `b5-wrong-${suffix}` });
   assert.equal(checkoutWrong.status, 422);
   assert.equal(checkoutWrong.body.code, 'coupon_not_found');
   const checkoutSpace = await request(baseUrl, `/api/v1/storefront/${slug}/orders`, buyerToken, 'POST', {
-    items: lines, shippingMethodId: shipping.id, paymentMethod: 'None', couponCode: ` ${mixed}`,
+    items: lines, shippingMethodId: shipping.id, paymentMethod: 'None', phone: '+989123456789', couponCode: ` ${mixed}`,
   }, { 'Idempotency-Key': `b5-space-${suffix}` });
   assert.equal(checkoutSpace.status, 422);
   assert.equal(checkoutSpace.body.code, 'coupon_code_whitespace');

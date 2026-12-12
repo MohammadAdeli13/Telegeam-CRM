@@ -36,7 +36,9 @@ public sealed class V030b2ChannelAndPublicQrTests : IClassFixture<CrmApiFactory>
         using (var response = await PatchShopAsync(merchant.Client, "https://t.me/My_shop_1"))
         {
             Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-            Assert.Equal("@My_shop_1", await ReadChannelAsync(response));
+            // Telegram handles are case-insensitive, so the canonical form is lower-case: storing both spellings
+            // would let one channel be linked or matched twice.
+            Assert.Equal("@my_shop_1", await ReadChannelAsync(response));
         }
 
         using (var response = await PatchShopAsync(merchant.Client, "t.me/second_shop"))

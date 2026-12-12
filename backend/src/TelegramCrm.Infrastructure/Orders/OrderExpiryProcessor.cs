@@ -72,6 +72,10 @@ public sealed partial class OrderExpiryProcessor
                 .Where(o =>
                     o.Status == OrderStatus.Pending &&
                     (o.PaymentStatus == PaymentStatus.AwaitingReceipt || o.PaymentStatus == PaymentStatus.Rejected) &&
+                    // v0.5.0: an order whose buyer already uploaded a receipt is in the merchant's review queue, not
+                    // in an expiring one — it must never be auto-cancelled, even if a legacy deadline is still set.
+                    o.ReceiptStoragePath == null &&
+                    o.ReceiptSubmittedAt == null &&
                     o.PaymentExpiresAt != null &&
                     o.PaymentExpiresAt <= now)
                 .OrderBy(o => o.PaymentExpiresAt)
@@ -143,6 +147,8 @@ public sealed partial class OrderExpiryProcessor
                 .Where(o =>
                     o.Status == OrderStatus.Pending &&
                     (o.PaymentStatus == PaymentStatus.AwaitingReceipt || o.PaymentStatus == PaymentStatus.Rejected) &&
+                    o.ReceiptStoragePath == null &&
+                    o.ReceiptSubmittedAt == null &&
                     o.PaymentExpiresAt != null &&
                     o.PaymentExpiresAt > now &&
                     o.PaymentExpiresAt <= windowEnd &&
@@ -216,6 +222,8 @@ public sealed partial class OrderExpiryProcessor
                 o.PaymentReminderSentAt == null &&
                 o.Status == OrderStatus.Pending &&
                 (o.PaymentStatus == PaymentStatus.AwaitingReceipt || o.PaymentStatus == PaymentStatus.Rejected) &&
+                o.ReceiptStoragePath == null &&
+                o.ReceiptSubmittedAt == null &&
                 o.PaymentExpiresAt != null &&
                 o.PaymentExpiresAt > now &&
                 o.PaymentExpiresAt <= windowEnd)

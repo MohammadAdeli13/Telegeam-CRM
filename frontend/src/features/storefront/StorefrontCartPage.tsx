@@ -27,11 +27,15 @@ import {
   formatCardNumberDisplay,
   formatMoney,
   formatNumber,
-  isValidOptionalPhone,
+  isValidIranianMobile,
   normalizePhoneToE164,
   toNumber,
 } from '@/shared/lib/format';
 import { normalizeLanguage } from '@/shared/lib/i18n';
+// v0.5.0 — the mandatory-phone copy (`storefront.checkout.phoneRequired` / `phoneInvalid`)
+// rides the lazy `i18n-v030c` bundle so the entry chunk does not grow; this page is a lazy
+// route and already pulls that bundle through `CartCouponBox`.
+import '@/shared/lib/i18n-v030c';
 import {
   canRequestContact,
   copyTextToClipboard,
@@ -260,6 +264,10 @@ export function StorefrontCartPage() {
   const receiptFieldId = useId();
 
   const [phone, setPhone] = useState('');
+  // v0.5.0 — the inline sentence only appears once the buyer has left the field or tried to
+  // submit, so a first render (and every keystroke while typing) stays quiet.
+  const [phoneTouched, setPhoneTouched] = useState(false);
+  const phoneInputRef = useRef<HTMLInputElement>(null);
   const [note, setNote] = useState('');
   const [noteOpen, setNoteOpen] = useState(false);
   const [selectedAddressId, setSelectedAddressId] = useState<string | null>(null);
@@ -442,6 +450,22 @@ export function StorefrontCartPage() {
   const requiresAddress = selectedShipping?.requiresAddress !== false;
   const isCardToCard = selectedPaymentMethod === 'CardToCard';
 
+  /**
+   * v0.5.0 — the buyer phone is mandatory on **every** payment method (post, pay at
+   * destination, card-to-card): a blank field is `phoneRequired`, a malformed one
+   * `phoneInvalid`, and either way the CTA stays disabled. The canonical
+   * `+989xxxxxxxxx` value is what travels to the API.
+   */
+  const phoneCanonical = normalizePhoneToE164(phone);
+  const phoneValid = isValidIranianMobile(phone);
+  const phoneError = phoneValid
+    ? null
+    : phoneTouched
+      ? phone.trim()
+        ? t('storefront.checkout.phoneInvalid')
+        : t('storefront.checkout.phoneRequired')
+      : null;
+
   // v0.3.0-b4 W3 — the coupon lifecycle (apply / re-price / clear) lives in one hook.
   const coupon = useCartCoupon({ shopSlug, items, shippingMethodId: selectedShippingId });
 
@@ -452,7 +476,6 @@ export function StorefrontCartPage() {
    */
   const placeOrderMutation = useMutation({
     mutationFn: async () => {
-      const normalizedPhone = normalizePhoneToE164(phone);
       const { data, error } = await apiClient.POST('/api/v1/storefront/{shopSlug}/orders', {
         params: {
           path: { shopSlug },
@@ -464,7 +487,10 @@ export function StorefrontCartPage() {
             quantity: item.quantity,
           })),
           note: note.trim() || null,
-          phone: normalizedPhone || null,
+          // Mandatory and canonical (`+989xxxxxxxxx`), validated above; `null` only ever
+          // reaches the API if this mutate is called from somewhere the gate was skipped,
+          // where the server's `400 phone_required` is the backstop.
+          phone: phoneCanonical || null,
           addressId: requiresAddress ? selectedAddressId : null,
           shippingMethodId: selectedShippingId,
           paymentMethod: selectedPaymentMethod,
@@ -510,8 +536,6 @@ export function StorefrontCartPage() {
       setFormError(problemMessage(err, t));
     },
   });
-
-  const phoneInvalid = phone.trim() !== '' && !isValidOptionalPhone(phone);
 
   /**
    * The dropzone's preview. `URL.createObjectURL` is guarded because a WebView
@@ -569,9 +593,13 @@ export function StorefrontCartPage() {
     setFormError(null);
 
     // ARIA §3.5: the field-level error below the input is the announcement, so the
-    // gate returns without minting a second, duplicate `role="alert"` sentence.
-    if (!isValidOptionalPhone(phone)) {
+    // gate returns without minting a second, duplicate `role="alert"` sentence. The
+    // phone is mandatory on every method (v0.5.0) — an empty field is as invalid as a
+    // malformed one, and the buyer is moved back to the field that needs fixing.
+    if (!phoneValid) {
       triggerHaptic('error');
+      setPhoneTouched(true);
+      phoneInputRef.current?.focus();
       return;
     }
 
@@ -596,12 +624,22 @@ export function StorefrontCartPage() {
     const shared = await requestContact();
     if (!shared) {
       // No silent fallback: tell the shopper the number was not received and leave the
-      // manual field as the only (visible) way forward.
+      // manual field as the only (visible) way forward. A denied request never enables
+      // submit because the field is still empty.
       setContactHint(t('storefront.checkout.contactNotShared'));
       return;
     }
-    setPhone(normalizePhoneToE164(shared));
+    // Telegram hands back whatever the account carries: normalise it, then run the same
+    // strict Iranian-mobile gate as a hand-typed number so a shared foreign number can
+    // never satisfy the CTA.
+    const canonical = normalizePhoneToE164(shared);
+    setPhone(canonical);
+    setPhoneTouched(true);
     setFormError(null);
+    if (!isValidIranianMobile(canonical)) {
+      triggerHaptic('error');
+      return;
+    }
     triggerHaptic('success');
   };
 
@@ -661,9 +699,6 @@ export function StorefrontCartPage() {
       ? toNumber(validation.totalAmount)
       : effectiveSubtotal + effectiveShipping;
 
-  /** Wave 10 B-2 — the shop's own deadline; no countdown is invented here. */
-  const paymentExpiryMinutes = Math.max(0, Math.trunc(toNumber(shop.paymentExpiryMinutes, 0)));
-
   /** The exact amount to transfer, as digits only, so a banking app can paste it. */
   const handleCopyAmount = async () => {
     const copied = await copyTextToClipboard(String(Math.round(effectiveTotal)));
@@ -678,7 +713,7 @@ export function StorefrontCartPage() {
   const showPaymentSection = shop.enableCardToCard || shop.enablePayOnDelivery;
   // A hidden address step is never "incomplete", and the step maths skip it entirely.
   const addressDone = !requiresAddress || Boolean(selectedAddressId);
-  const contactDone = phone.trim() !== '' && isValidOptionalPhone(phone);
+  const contactDone = phoneValid;
   const shippingDone = Boolean(selectedShippingId);
   const paymentDone = Boolean(selectedPaymentMethod);
 
@@ -984,13 +1019,15 @@ export function StorefrontCartPage() {
                 ) : null}
 
                 <div className="space-y-1.5">
-                  <Label htmlFor="checkout-phone">{t('storefront.phoneLabel')}</Label>
+                  <Label htmlFor="checkout-phone">{t('storefront.checkout.phoneFieldLabel')}</Label>
                   <Input
                     id="checkout-phone"
+                    ref={phoneInputRef}
                     dir="ltr"
                     type="tel"
                     inputMode="tel"
                     autoComplete="tel"
+                    aria-required="true"
                     value={phone}
                     onChange={(e) => {
                       setPhone(e.target.value);
@@ -999,13 +1036,18 @@ export function StorefrontCartPage() {
                         setFormError(null);
                       }
                     }}
+                    onBlur={() => setPhoneTouched(true)}
                     placeholder={t('storefront.phonePlaceholder')}
-                    aria-invalid={phoneInvalid}
-                    aria-describedby={phoneInvalid ? 'checkout-phone-error' : undefined}
+                    aria-invalid={phoneError !== null}
+                    aria-describedby={phoneError ? 'checkout-phone-error' : undefined}
                   />
-                  {phoneInvalid ? (
-                    <p id="checkout-phone-error" className="text-caption text-destructive-soft-foreground">
-                      {t('storefront.phoneInvalid')}
+                  {phoneError ? (
+                    <p
+                      id="checkout-phone-error"
+                      aria-live="polite"
+                      className="text-caption text-destructive-soft-foreground"
+                    >
+                      {phoneError}
                     </p>
                   ) : null}
                 </div>
@@ -1237,27 +1279,6 @@ export function StorefrontCartPage() {
                       {amountCopied ? (
                         <p role="status" aria-live="polite" className="text-caption text-success-foreground">
                           {t('storefront.checkout.amountCopied')}
-                        </p>
-                      ) : null}
-
-                      {/* Warm, static deadline line — the shop's own configured
-                          window, never a running timer the page cannot honour. */}
-                      {paymentExpiryMinutes > 0 ? (
-                        <p className="flex items-center gap-1.5 rounded-control border border-warning-foreground/40 bg-warning-soft px-3 py-2 text-caption text-warning-foreground">
-                          <AlertTriangle
-                            className="size-4 shrink-0"
-                            strokeWidth={1.75}
-                            aria-hidden="true"
-                          />
-                          <span className="min-w-0">
-                            {t('storefront.checkout.paymentDeadlineLabel')}
-                          </span>
-                          <bdi className="tabular-nums shrink-0 font-bold">
-                            {formatNumber(paymentExpiryMinutes, lang)}
-                          </bdi>
-                          <span className="shrink-0">
-                            {t('storefront.checkout.paymentDeadlineUnit')}
-                          </span>
                         </p>
                       ) : null}
                     </div>
@@ -1511,6 +1532,9 @@ export function StorefrontCartPage() {
               placeOrderMutation.isPending ||
               (validation !== null && !validation.isValid) ||
               (requiresAddress && !selectedAddressId) ||
+              // v0.5.0 — the buyer phone is mandatory on every payment method, so an
+              // empty or malformed number blocks the CTA outright (the field shows why).
+              !phoneValid ||
               // v0.3.0-b4 — never submit with a coupon whose price is not yet settled:
               // the server re-prices, so an unvalidated code would show one total and
               // charge another. Wait for the preview that matches this exact cart.

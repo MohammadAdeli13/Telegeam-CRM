@@ -8,7 +8,6 @@ import {
   addCartItem,
   computeCartCount,
   computeCartSubtotal,
-  isValidOptionalE164Phone,
   removeCartItem,
   setCartItemQuantity,
 } from '@/features/storefront/cart-store';
@@ -16,7 +15,7 @@ import { StorefrontCartPage } from '@/features/storefront/StorefrontCartPage';
 import { StorefrontCartProvider } from '@/features/storefront/StorefrontCartProvider';
 import { apiClient } from '@/shared/api/client';
 import { clearSession, setSession } from '@/shared/api/session';
-import { formatMoney } from '@/shared/lib/format';
+import { formatMoney, isValidIranianMobile, normalizePhoneToE164 } from '@/shared/lib/format';
 import '@/shared/lib/i18n';
 import { setAppLanguage } from '@/shared/lib/i18n';
 import { requestContact } from '@/shared/lib/telegram';
@@ -47,7 +46,8 @@ vi.mock('@/shared/lib/telegram', async (importOriginal) => {
   return {
     ...actual,
     canRequestContact: () => true,
-    requestContact: vi.fn(async () => '+15550000001'),
+    // v0.5.0 — the checkout only accepts an Iranian mobile, so the stub shares one.
+    requestContact: vi.fn(async () => '۰۹۱۲۱۲۳۴۵۶۷'),
   };
 });
 
@@ -104,11 +104,41 @@ describe('P4b storefront cart logic and idempotency key lifecycle', () => {
     expect(removeCartItem(items, 'missing')).toEqual([]);
   });
 
-  it('validates optional E.164 phone numbers', () => {
-    expect(isValidOptionalE164Phone('')).toBe(true);
-    expect(isValidOptionalE164Phone('+989121234567')).toBe(true);
-    expect(isValidOptionalE164Phone('09121234567')).toBe(false);
-    expect(isValidOptionalE164Phone('+0123')).toBe(false);
+  it('accepts every Iranian-mobile spelling and rejects everything else (v0.5.0 gate)', () => {
+    // Accepted: 09… (ASCII or Persian digits, with or without separators), +98…, 989…, 9…
+    for (const accepted of [
+      '09121234567',
+      '۰۹۱۲۱۲۳۴۵۶۷',
+      '0912 123 4567',
+      '0912-123-4567',
+      '+989121234567',
+      '+98 912 123 4567',
+      '989121234567',
+      '9121234567',
+      '00989121234567',
+    ]) {
+      expect(normalizePhoneToE164(accepted)).toBe('+989121234567');
+      expect(isValidIranianMobile(accepted)).toBe(true);
+    }
+
+    // Rejected: empty, too short/long, wrong prefix, foreign formats.
+    for (const rejected of [
+      '',
+      '   ',
+      '0912123456',
+      '091212345678',
+      '08121234567',
+      '+98912123456',
+      '+9891212345678',
+      '+15551234001',
+      '912123456',
+      'abc',
+    ]) {
+      expect(isValidIranianMobile(rejected)).toBe(false);
+    }
+
+    // The canonical form the API receives is always `+989xxxxxxxxx` — never the raw input.
+    expect(normalizePhoneToE164('۰۹۱۲ ۱۲۳ ۴۵۶۷')).toBe('+989121234567');
   });
 
   it('persists cart in sessionStorage only (never localStorage) and rotates Idempotency-Key on mutation', async () => {
@@ -166,7 +196,6 @@ const shop = {
   cardNumber: '6037991122334455',
   cardHolderName: 'سارا محمدی',
   bankName: 'بانک ملی',
-  paymentExpiryMinutes: 60,
   miniAppUrl: null,
 };
 
@@ -395,10 +424,38 @@ describe('StorefrontCartPage staged checkout (v0.2.5 Wave 2B)', () => {
     await user.click(shareButton);
 
     expect(requestContactMock).toHaveBeenCalledTimes(1);
-    expect(within(contactStep).getByLabelText('شماره تماس (اختیاری)')).toHaveValue(sharedPhone);
+    expect(within(contactStep).getByLabelText('شماره موبایل')).toHaveValue('+989121234567');
     await waitFor(() => {
       expect(contactStep).toHaveAttribute('data-step-state', 'done');
     });
+  });
+
+  it('keeps submit disabled when the shared contact is not an Iranian mobile (v0.5.0)', async () => {
+    const user = userEvent.setup();
+    requestContactMock.mockResolvedValueOnce('+15551234001');
+    signIn();
+    seedCart();
+    renderCart();
+
+    const steps = await screen.findByRole('list', { name: 'مراحل تکمیل سفارش' });
+    const contactStep = within(steps)
+      .getAllByRole('listitem')
+      .find((item) => item.getAttribute('data-step') === '2') as HTMLElement;
+
+    await user.click(within(contactStep).getByRole('button', { name: 'شماره من' }));
+
+    // The number is normalised into the field but the gate refuses it: the step stays
+    // open, the inline sentence is wired through aria-describedby, and the order CTA
+    // never enables.
+    await waitFor(() => {
+      expect(within(contactStep).getByLabelText('شماره موبایل')).toHaveValue('+15551234001');
+    });
+    expect(contactStep).toHaveAttribute('data-step-state', 'current');
+    expect(within(contactStep).getByLabelText('شماره موبایل')).toHaveAttribute(
+      'aria-invalid',
+      'true',
+    );
+    expect(screen.getByRole('button', { name: 'ثبت نهایی سفارش' })).toBeDisabled();
   });
 
   it('shows the free-shipping threshold hint only while the subtotal is below it', async () => {
@@ -496,7 +553,8 @@ describe('StorefrontCartPage staged checkout (v0.2.5 Wave 2B)', () => {
           body: {
             items: [{ productId: cartLine.productId, quantity: 1 }],
             note: null,
-            phone: sharedPhone,
+            // v0.5.0 — the shared Persian-digit number travels as canonical `+989…`.
+            phone: '+989121234567',
             addressId: 'addr-1',
             shippingMethodId: 'ship-1',
             paymentMethod: 'CardToCard',
@@ -594,19 +652,14 @@ describe('StorefrontCartPage card-to-card panel (Wave 10 B-2)', () => {
     expect(screen.getByRole('button', { name: 'مبلغ کپی شد' })).toBeInTheDocument();
   });
 
-  it('states the shop deadline in the warm banner with tabular figures', async () => {
+  it('no longer states a payment deadline anywhere in the card-to-card panel', async () => {
     await openPanel();
 
-    const label = screen.getByText('مهلت پرداخت');
-    const banner = label.closest('p') as HTMLElement;
-    expect(banner).toHaveClass('bg-warning-soft');
-    expect(banner).toHaveClass('text-warning-foreground');
-
-    const value = banner.querySelector('bdi') as HTMLElement;
-    expect(value).toHaveTextContent('۶۰');
-    expect(value).toHaveClass('tabular-nums');
-    // The unit is customer-facing copy, not the settings label («(دقیقه)»).
-    expect(banner).toHaveTextContent('دقیقه پس از ثبت سفارش');
+    // v0.5.0 — the receipt is mandatory before the order is placed, so the «۶۰ دقیقه» banner was
+    // removed together with the merchant setting that produced it. The number must not come back
+    // through a stale copy key either.
+    expect(screen.queryByText('مهلت پرداخت')).not.toBeInTheDocument();
+    expect(screen.queryByText(/دقیقه پس از ثبت سفارش/)).not.toBeInTheDocument();
   });
 
   it('offers a dashed dropzone that feeds the same validated receipt input', async () => {

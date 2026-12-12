@@ -25,11 +25,6 @@ public sealed class UpdateMerchantShopRequestValidator : AbstractValidator<Updat
             .WithMessage("Currency must be one of: IRT, IRR, USD, EUR.")
             .When(x => x.Currency is not null);
 
-        RuleFor(x => x.PaymentExpiryMinutes)
-            .InclusiveBetween(5, 10080)
-            .WithMessage("PaymentExpiryMinutes must be between 5 minutes and 7 days (10080).")
-            .When(x => x.PaymentExpiryMinutes.HasValue);
-
         RuleFor(x => x.LowStockThreshold)
             .InclusiveBetween(0, 999)
             .WithMessage("LowStockThreshold must be between 0 and 999 (0 disables the low-stock badge).")

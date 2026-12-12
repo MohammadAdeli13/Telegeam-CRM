@@ -62,7 +62,6 @@ const shop = {
   cardNumber: '6037991122334455',
   cardHolderName: 'سارا محمدی',
   bankName: 'بانک ملی',
-  paymentExpiryMinutes: 60,
   miniAppUrl: null,
 };
 

@@ -68,7 +68,6 @@ const shop = {
   cardNumber: null,
   cardHolderName: null,
   bankName: null,
-  paymentExpiryMinutes: 60,
   miniAppUrl: null,
 };
 
@@ -441,6 +440,8 @@ describe('cart coupon box (v0.3.0-b4 W3)', () => {
     expect(await screen.findByTestId('cart-coupon-applied')).toBeInTheDocument();
 
     const submit = screen.getByRole('button', { name: 'ثبت نهایی سفارش' });
+    // v0.5.0 — a valid buyer phone is mandatory before the CTA enables.
+    await user.type(screen.getByLabelText('شماره موبایل'), '09121234567');
     await waitFor(() => expect(submit).toBeEnabled());
     await user.click(submit);
 

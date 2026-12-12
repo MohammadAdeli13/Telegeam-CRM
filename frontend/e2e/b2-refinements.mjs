@@ -182,7 +182,7 @@ export async function runB2Refinements({ browser, baseUrl, botToken, stubTelegra
   assert.match(opened[0], /^https:\/\/t\.me\/share\/url\?/);
   assert.equal(await page.evaluate(() => window.__b2BridgeCalls.downloadFile.length), bridgeCalls.downloadFile.length, 'Sharing must not invoke download bridge or clipboard path');
 
-  const expectedErrorText = 'Failed to load resource: the server responded with a status of 400 (Bad Request)';
+  const expectedErrorText = 'Failed to load resource: the server responded with a status of 409 (Conflict)';
   let expectedConsoleMessage;
   const expectedChannelError = new Promise((resolve) => {
     const listener = (message) => {
@@ -194,21 +194,23 @@ export async function runB2Refinements({ browser, baseUrl, botToken, stubTelegra
     };
     page.on('console', listener);
   });
+  // v0.5.0 item 2 — the second «ارسال به کانال» button is gone. Publishing now happens exactly once,
+  // through the unified «نوشتهٔ کانال» panel, so the refusal is proven there.
   const missingChannelResponse = page.waitForResponse((response) =>
-    response.url().endsWith('/channel-post/send'),
+    response.url().endsWith('/channel/posts/publish'),
   );
-  await page.getByRole('button', { name: /ارسال به کانال|Send to channel/ }).click();
+  await page.getByRole('button', { name: /انتشار در کانال|Publish to channel/ }).click();
   const channelResponse = await missingChannelResponse;
-  assert.equal(channelResponse.status(), 400);
-  assert.equal((await channelResponse.json()).code, 'channel_not_configured');
+  assert.equal(channelResponse.status(), 409);
+  assert.equal((await channelResponse.json()).code, 'channel_not_connected');
   assert.equal(await expectedChannelError, expectedErrorText);
   const expectedIndex = sameOriginConsoleErrors.indexOf(expectedErrorText);
-  assert.notEqual(expectedIndex, -1, 'expected channel 400 must be recorded by global console tracker');
+  assert.notEqual(expectedIndex, -1, 'expected publish 409 must be recorded by global console tracker');
   sameOriginConsoleErrors.splice(expectedIndex, 1);
   assert.ok(expectedConsoleMessage);
   const expectedChannelCopy = await page.locator('html').getAttribute('lang') === 'fa'
-    ? 'کانال تلگرام فروشنده تنظیم نشده است.'
-    : 'The seller Telegram channel is not configured.';
+    ? 'هنوز کانالی وصل نیست؛ اول یک کانال وصل کنید.'
+    : 'No channel is linked yet; connect one first.';
   assert.equal(await page.getByText(expectedChannelCopy, { exact: true }).count(), 1);
 
   // Preserve local evidence only; screenshots are deliberately not captured or transmitted.

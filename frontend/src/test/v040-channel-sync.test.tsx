@@ -422,6 +422,44 @@ describe('channel connection panel', () => {
     expect(screen.queryByText(/is connected\./)).not.toBeInTheDocument();
   });
 
+  it('sends the canonical reference: a t.me link becomes a bare handle with @, an id becomes a number', async () => {
+    routes.get[CHANNEL] = {
+      data: { link: null, session: null, flags: { ingestion: true, publishing: false, captionSync: false } },
+    };
+    routes.post['/api/v1/merchant/channel/connect'] = {
+      data: { chatId: '-1001234567890', username: 'jarasapp_official', title: 'Jaras', isActive: true },
+    };
+    const user = userEvent.setup();
+    renderSettingsPanel();
+
+    await user.type(
+      await screen.findByLabelText('Channel handle or id'),
+      'https://t.me/jarasapp_official',
+    );
+    await user.click(screen.getByRole('button', { name: 'Connect channel' }));
+
+    // v0.5.0 item 3 — the production shape: the handle travels WITH the leading `@`
+    // (a bare name is ambiguous server-side) and the id is a JSON number.
+    await waitFor(() =>
+      expect(
+        calls.post.find(([path]) => path === '/api/v1/merchant/channel/connect')?.[1],
+      ).toMatchObject({ body: { chatId: null, handle: '@jarasapp_official' } }),
+    );
+
+    // A numeric reference is the other branch of the same parser.
+    post.mockClear();
+    calls.post.length = 0;
+    await user.clear(screen.getByLabelText('Channel handle or id'));
+    await user.type(screen.getByLabelText('Channel handle or id'), '-1001234567890');
+    await user.click(screen.getByRole('button', { name: 'Connect channel' }));
+
+    await waitFor(() =>
+      expect(
+        calls.post.find(([path]) => path === '/api/v1/merchant/channel/connect')?.[1],
+      ).toMatchObject({ body: { chatId: -1001234567890, handle: null } }),
+    );
+  });
+
   it('lists the current link and unlinks it only after confirmation', async () => {
     routes.get[CHANNEL] = {
       data: {
@@ -504,10 +542,10 @@ describe('publish and caption sync', () => {
     renderPublishPanel();
 
     expect(await screen.findByText('Failed')).toBeInTheDocument();
+    // v0.5.0 item 2 — the hint states the behaviour only, without the internal
+    // "the badge shows the saved status" clause.
     expect(
-      screen.getByText(
-        'Price and stock edits update the published post automatically; the badge shows the saved status, not the click.',
-      ),
+      screen.getByText('Price and stock edits update the published channel post automatically.'),
     ).toBeInTheDocument();
     expect(
       screen.getByText(/Make it an administrator and try again\.$/),

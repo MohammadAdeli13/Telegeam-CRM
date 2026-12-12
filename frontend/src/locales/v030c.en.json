@@ -83,7 +83,19 @@
       "allowOnDiscountedLabel": "Usable on discounted products",
       "allowOnDiscountedHint": "When off, the coupon is rejected for a cart containing a discounted product.",
       "tagBadge": "{{tag}} only",
-      "noDiscountedBadge": "No discounted items"
+      "noDiscountedBadge": "No discounted items",
+      "datePlaceholder": "2027-03-11",
+      "validation": {
+        "dateInvalid": "That date is not valid; example: 2027-03-11."
+      },
+      "jalaliHint": "Optional; enter the date, e.g. 2027-03-11."
+    }
+  },
+  "storefront": {
+    "checkout": {
+      "phoneRequired": "A mobile number is required to place the order.",
+      "phoneInvalid": "That is not a valid mobile number — it must start with 09 or be written as +98.",
+      "phoneFieldLabel": "Mobile number"
     }
   }
 }
