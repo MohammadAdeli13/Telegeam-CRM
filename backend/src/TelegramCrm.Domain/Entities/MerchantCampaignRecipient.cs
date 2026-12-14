@@ -12,6 +12,10 @@ namespace TelegramCrm.Domain.Entities;
 /// tick, and reading the customer per message would either break the tenant filter or add a query per recipient.
 /// <see cref="AttemptCount"/> counts transport failures only — a 429 pause must never advance it, because that would
 /// silently burn a recipient's retries while nothing was actually attempted.
+/// <see cref="ClaimedAtUtc"/> is the dispatch lease (v0.6.0 defect F4): the claim stamps it in the same statement that
+/// selects the row, so a second worker replica can no longer read the same <see cref="Status"/> = Pending row during a
+/// long send. It is deliberately not <see cref="AttemptCount"/>: a lease is not a failed attempt, and a 120 s hold must
+/// never consume one of the buyer's three retries.
 /// </remarks>
 public class MerchantCampaignRecipient : Entity, ITenantOwned
 {
@@ -36,6 +40,12 @@ public class MerchantCampaignRecipient : Entity, ITenantOwned
     public int AttemptCount { get; set; }
 
     public DateTimeOffset? SentAtUtc { get; set; }
+
+    /// <summary>
+    /// Dispatch lease: set by the claim statement and cleared the moment the row is resolved (sent, blocked, retried) or
+    /// released. Non-null and younger than the lease window means "some worker is sending this row right now".
+    /// </summary>
+    public DateTimeOffset? ClaimedAtUtc { get; set; }
 
     public MerchantCampaign? Campaign { get; set; }
 
