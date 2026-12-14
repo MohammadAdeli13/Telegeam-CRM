@@ -25,19 +25,22 @@ public sealed class OrderService : IOrderTrackingWriter
     private readonly ICurrentUser _currentUser;
     private readonly IClock _clock;
     private readonly IFileStorageService _storage;
+    private readonly IStockLifecycleService _stockLifecycle;
 
     public OrderService(
         IAppDbContext db,
         ITenantContext tenantContext,
         ICurrentUser currentUser,
         IClock clock,
-        IFileStorageService storage)
+        IFileStorageService storage,
+        IStockLifecycleService stockLifecycle)
     {
         _db = db;
         _tenantContext = tenantContext;
         _currentUser = currentUser;
         _clock = clock;
         _storage = storage;
+        _stockLifecycle = stockLifecycle;
     }
 
     public async Task<PagedResult<OrderSummaryDto>> ListMerchantOrdersAsync(
@@ -981,7 +984,8 @@ public sealed class OrderService : IOrderTrackingWriter
                     .ConfigureAwait(false);
             }
 
-            // Same transaction as the restore: the ledger records why the units came back.
+            // Same transaction as the restore: the ledger records why the units came back, and the shared stock
+            // hook fires the 0 → >0 back-in-stock trigger (a cancellation can genuinely restock a sold-out item).
             StockLedger.Add(_db, StockLedger.Record(
                 tenantId,
                 item.ProductId,
@@ -991,6 +995,15 @@ public sealed class OrderService : IOrderTrackingWriter
                 now,
                 orderId: orderId,
                 orderNumber: orderNumber));
+
+            await _stockLifecycle
+                .TrackChangeAsync(
+                    item.ProductId,
+                    stockAfter - item.Quantity,
+                    stockAfter,
+                    source,
+                    cancellationToken)
+                .ConfigureAwait(false);
         }
     }
 

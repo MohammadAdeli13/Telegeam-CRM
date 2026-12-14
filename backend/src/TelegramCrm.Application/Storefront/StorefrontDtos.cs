@@ -133,7 +133,8 @@ public sealed record StorefrontProductSummaryDto(
     decimal? CompareAtPrice,
     int Stock,
     string? PrimaryImageUrl,
-    string ShortId);
+    string ShortId,
+    bool IsFavorite = false);
 
 /// <summary>Full product detail returned by <c>GET /storefront/{shopSlug}/products/{id}</c>.</summary>
 public sealed record StorefrontProductDetailDto(

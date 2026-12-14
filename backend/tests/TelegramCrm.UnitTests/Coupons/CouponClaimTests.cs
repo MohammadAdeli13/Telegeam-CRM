@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
 using TelegramCrm.Application.Common;
+using TelegramCrm.Application.Inventory;
 using TelegramCrm.Application.Orders;
 using TelegramCrm.Application.Storefront;
 using TelegramCrm.Application.Telegram;
@@ -39,9 +40,12 @@ public sealed class CouponClaimTests
 
         var user = new TestUser();
         var clock = new SystemClock();
-        var orders = new OrderService(db, tenantContext, user, clock, null!);
+        var orders = new OrderService(
+            db, tenantContext, user, clock, null!,
+            new StockLifecycleService(db, clock, NullLogger<StockLifecycleService>.Instance));
         var service = new StorefrontService(db, tenantContext, user, clock, null!, orders,
-            new MiniAppLinkBuilder("test_bot", "SHOP", NullLogger<MiniAppLinkBuilder>.Instance));
+            new MiniAppLinkBuilder("test_bot", "SHOP", NullLogger<MiniAppLinkBuilder>.Instance),
+            new StockLifecycleService(db, clock, NullLogger<StockLifecycleService>.Instance));
         // v0.5.0: a buyer phone is mandatory on every checkout path, so the fixture carries one.
         var request = new PlaceOrderRequest([new CartLineRequest(product.Id, 1)], AddressId: address.Id, Phone: "09121234567", PaymentMethod: "payOnDelivery", CouponCode: "ONCE");
 

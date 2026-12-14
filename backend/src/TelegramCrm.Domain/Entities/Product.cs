@@ -1,4 +1,5 @@
 using TelegramCrm.Domain.Common;
+using TelegramCrm.Domain.Enums;
 
 namespace TelegramCrm.Domain.Entities;
 
@@ -55,6 +56,14 @@ public class Product : Entity, ITenantOwned
     public decimal? DiscountBasePrice { get; set; }
 
     public int Stock { get; set; }
+
+    /// <summary>
+    /// Last low-stock alert already sent to the shop for this stock cycle (v0.6.0 §4). Persisting the state on
+    /// the product — instead of in a separate alert table — is what keeps the seller machine spam-free with a
+    /// single UPDATE and no read-modify-write race. Default <see cref="ProductLowStockAlertState.None"/>, so the
+    /// migration needs no backfill.
+    /// </summary>
+    public ProductLowStockAlertState LowStockAlertState { get; set; } = ProductLowStockAlertState.None;
 
     public bool IsActive { get; set; } = true;
 

@@ -134,6 +134,9 @@ public sealed partial class OutboxProcessor
             OutboxEventTypes.ChannelIngest => AsDelivered(DispatchChannelIngestAsync(services, message.Payload, cancellationToken)),
             OutboxEventTypes.ChannelPostPublish => DispatchChannelPostPublishAsync(services, message, cancellationToken),
             OutboxEventTypes.ChannelPostUpdate => DispatchChannelPostUpdateAsync(services, message, cancellationToken),
+            OutboxEventTypes.BackInStockAvailable => AsDelivered(DispatchBackInStockAvailableAsync(message.Payload, cancellationToken)),
+            OutboxEventTypes.LowStockAlert => AsDelivered(DispatchStockAlertAsync(message.Payload, isOutOfStock: false, cancellationToken)),
+            OutboxEventTypes.OutOfStockAlert => AsDelivered(DispatchStockAlertAsync(message.Payload, isOutOfStock: true, cancellationToken)),
             _ => AsDelivered(HandleUnknownType(message)),
         };
 
@@ -440,6 +443,113 @@ public sealed partial class OutboxProcessor
         {
             await _sender
                 .SendMessageAsync(payload.ChatId, payload.Text, cancellationToken)
+                .ConfigureAwait(false);
+        }
+    }
+
+    /// <summary>
+    /// «موجود شد» reminder for one waiting customer (v0.6.0 §4, AC-13). The subscription was already marked
+    /// notified in the producing transaction, so a retry of this message cannot duplicate the DM beyond Telegram's
+    /// own re-send; nothing is re-read here and no secret ever reaches the log.
+    /// </summary>
+    private async Task DispatchBackInStockAvailableAsync(string rawPayload, CancellationToken cancellationToken)
+    {
+        var payload = JsonSerializer.Deserialize<BackInStockAvailableOutboxPayload>(rawPayload, _json)
+            ?? throw new InvalidOperationException("Invalid BackInStockAvailableOutboxPayload.");
+
+        if (payload.CustomerTelegramUserId <= 0)
+        {
+            return;
+        }
+
+        var isPersian = string.Equals(payload.ShopLanguage, "fa", StringComparison.OrdinalIgnoreCase);
+        var formattedPrice = FormatAmount(payload.Price, payload.Currency, isPersian);
+
+        // Plain text only (no parse_mode), exactly like every other DM dispatcher: shop and product names are
+        // interpolated raw, so HTML-escaping them would surface `&amp;` to the customer.
+        var text = isPersian
+            ? $"«{payload.ProductName}» در {payload.ShopName} دوباره موجود شد.\n" +
+              $"قیمت: {formattedPrice}"
+            : $"\"{payload.ProductName}\" is back in stock at {payload.ShopName}.\n" +
+              $"Price: {formattedPrice}";
+
+        var productLink = _miniAppLinks.BuildProductLink(payload.ShopSlug, payload.ProductId);
+        if (!string.IsNullOrWhiteSpace(productLink))
+        {
+            await _sender
+                .SendWebAppButtonAsync(
+                    payload.CustomerTelegramUserId,
+                    text,
+                    isPersian ? "مشاهده محصول" : "View product",
+                    productLink,
+                    cancellationToken)
+                .ConfigureAwait(false);
+            return;
+        }
+
+        await _sender
+            .SendMessageAsync(payload.CustomerTelegramUserId, text, cancellationToken)
+            .ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Low-stock / out-of-stock alert to the shop owner(s) (v0.6.0 §4, AC-14). One message per owner; the
+    /// anti-spam work happens in <c>StockLifecycleService</c> before this row is ever queued.
+    /// </summary>
+    private async Task DispatchStockAlertAsync(
+        string rawPayload,
+        bool isOutOfStock,
+        CancellationToken cancellationToken)
+    {
+        var payload = JsonSerializer.Deserialize<StockAlertOutboxPayload>(rawPayload, _json)
+            ?? throw new InvalidOperationException("Invalid StockAlertOutboxPayload.");
+
+        if (payload.MerchantTelegramUserIds.Count == 0)
+        {
+            return;
+        }
+
+        var isPersian = string.Equals(payload.ShopLanguage, "fa", StringComparison.OrdinalIgnoreCase);
+        var waiters = payload.BackInStockWaiterCount.ToString(CultureInfo.InvariantCulture);
+
+        var text = (isPersian, isOutOfStock) switch
+        {
+            (true, true) =>
+                $"«{payload.ProductName}» در {payload.ShopName} ناموجود شد.\n" +
+                $"تعداد مشتریان منتظر موجود شدن: {waiters}",
+            (false, true) =>
+                $"\"{payload.ProductName}\" is out of stock at {payload.ShopName}.\n" +
+                $"Customers waiting for it: {waiters}",
+            (true, false) =>
+                $"موجودی «{payload.ProductName}» در {payload.ShopName} به {payload.Stock} رسید (حد هشدار: {payload.Threshold}).",
+            (false, false) =>
+                $"Stock of \"{payload.ProductName}\" at {payload.ShopName} dropped to {payload.Stock} (threshold: {payload.Threshold}).",
+        };
+
+        var shopLink = _miniAppLinks.BuildShopLink(payload.ShopSlug);
+
+        foreach (var ownerTelegramUserId in payload.MerchantTelegramUserIds)
+        {
+            if (ownerTelegramUserId <= 0)
+            {
+                continue;
+            }
+
+            if (!string.IsNullOrWhiteSpace(shopLink))
+            {
+                await _sender
+                    .SendWebAppButtonAsync(
+                        ownerTelegramUserId,
+                        text,
+                        isPersian ? "مدیریت محصول" : "Manage product",
+                        shopLink,
+                        cancellationToken)
+                    .ConfigureAwait(false);
+                continue;
+            }
+
+            await _sender
+                .SendMessageAsync(ownerTelegramUserId, text, cancellationToken)
                 .ConfigureAwait(false);
         }
     }

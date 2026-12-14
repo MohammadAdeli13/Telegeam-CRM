@@ -39,6 +39,7 @@ public sealed class StorefrontService
     private readonly IFileStorageService _storage;
     private readonly OrderService _orderService;
     private readonly MiniAppLinkBuilder _miniAppLinks;
+    private readonly IStockLifecycleService _stockLifecycle;
     private readonly ILogger<StorefrontService> _logger;
 
     public StorefrontService(
@@ -49,6 +50,7 @@ public sealed class StorefrontService
         IFileStorageService storage,
         OrderService orderService,
         MiniAppLinkBuilder miniAppLinks,
+        IStockLifecycleService stockLifecycle,
         ILogger<StorefrontService>? logger = null)
     {
         _db = db;
@@ -58,6 +60,7 @@ public sealed class StorefrontService
         _storage = storage;
         _orderService = orderService;
         _miniAppLinks = miniAppLinks;
+        _stockLifecycle = stockLifecycle;
         _logger = logger ?? NullLogger<StorefrontService>.Instance;
     }
 
@@ -263,29 +266,10 @@ public sealed class StorefrontService
             .FirstOrDefaultAsync(cancellationToken)
             .ConfigureAwait(false);
 
-        var defaultImageUrl = string.IsNullOrWhiteSpace(defaultImagePath)
-            ? null
-            : _storage.GetPublicUrl(defaultImagePath);
+        var defaultImageUrl = StorefrontProductSummaryMapper.ResolveDefaultImageUrl(defaultImagePath, _storage);
 
         var items = products
-            .Select(p =>
-            {
-                var primary = p.Images
-                    .OrderByDescending(i => i.IsPrimary)
-                    .ThenBy(i => i.SortOrder)
-                    .FirstOrDefault();
-
-                return new StorefrontProductSummaryDto(
-                    p.Id,
-                    p.CategoryId,
-                    p.Name,
-                    p.NameEn,
-                    p.Price,
-                    EffectiveCompareAtPrice(p),
-                    p.Stock,
-                    primary is null ? defaultImageUrl : _storage.GetPublicUrl(primary.StoragePath),
-                    ProductShortId.Encode(p.Id));
-            })
+            .Select(p => StorefrontProductSummaryMapper.Map(p, defaultImageUrl, _storage))
             .ToList();
 
         return new PagedResult<StorefrontProductSummaryDto>(items, total, normalizedPage, normalizedSize);
@@ -353,11 +337,8 @@ public sealed class StorefrontService
             ProductSpecifications.Deserialize(product.SpecificationsJson));
     }
 
-    private static decimal? EffectiveCompareAtPrice(Product product)
-    {
-        var compareAtPrice = product.DiscountBasePrice ?? product.CompareAtPrice;
-        return compareAtPrice > product.Price ? compareAtPrice : null;
-    }
+    private static decimal? EffectiveCompareAtPrice(Product product) =>
+        StorefrontProductSummaryMapper.EffectiveCompareAtPrice(product);
 
     /// <summary>
     /// Root-first breadcrumb for the product's own category: at most
@@ -750,6 +731,7 @@ public sealed class StorefrontService
             foreach (var line in merged)
             {
                 var product = products[line.ProductId];
+                var previousStock = product.Stock;
                 if (isInMemory)
                 {
                     product.Stock -= line.Quantity;
@@ -768,6 +750,18 @@ public sealed class StorefrontService
                         throw new DomainException("insufficient_stock", $"Insufficient stock for product '{product.Name}'.");
                     }
                 }
+
+                // v0.6.0 §4: the shared hook runs in this same transaction, so a sale that drains the last units
+                // raises the seller's out-of-stock alert atomically with the order, and a 0 → >0 restore wakes the
+                // waiting customers.
+                await _stockLifecycle
+                    .TrackChangeAsync(
+                        line.ProductId,
+                        previousStock,
+                        previousStock - line.Quantity,
+                        StockMovementSource.OrderPlaced,
+                        cancellationToken)
+                    .ConfigureAwait(false);
             }
 
 

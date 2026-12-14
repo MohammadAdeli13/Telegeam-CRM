@@ -63,6 +63,15 @@ public interface IAppDbContext
     /// <summary>Product-to-channel post mapping (v0.4.0-contract §5.1).</summary>
     DbSet<ChannelPost> ChannelPosts { get; }
 
+    /// <summary>Buyer wishlist of products (v0.6.0 §1).</summary>
+    DbSet<CustomerFavoriteProduct> CustomerFavoriteProducts { get; }
+
+    /// <summary>Buyer wishlist of shops (v0.6.0 §1). User-level, deliberately not tenant-owned.</summary>
+    DbSet<CustomerFavoriteShop> CustomerFavoriteShops { get; }
+
+    /// <summary>Pending «notify me when back in stock» waiters (v0.6.0 §4).</summary>
+    DbSet<BackInStockSubscription> BackInStockSubscriptions { get; }
+
     /// <summary>
     /// Relational database facade, used for explicit transactions and set-based atomic
     /// updates (stock decrement / restore, contract v1.2 §3.3–§3.4).

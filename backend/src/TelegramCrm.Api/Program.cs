@@ -155,6 +155,7 @@ app.MapCouponEndpoints();
 
 // Storefront & Telegram Bot webhook.
 app.MapStorefrontEndpoints();
+app.MapWishlistEndpoints();
 app.MapTelegramWebhookEndpoints();
 
 // Authenticated prepared-share (Bearer JWT, rate-limited per Telegram user).
