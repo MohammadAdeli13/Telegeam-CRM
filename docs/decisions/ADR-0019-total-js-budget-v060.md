@@ -115,13 +115,27 @@ No other file may state a ceiling. `grep -rn "404000\|1548288\|10 496" frontend/
 
 ## 6. Final measured numbers
 
-Filled by `default` at W4, before the PR is opened. Until then this section reads **pending** and the ceiling is 404,000 B.
+Measured by `default` at W4 on the final wave tree, `node frontend/scripts/check-bundle-budget.mjs` after `pnpm --dir frontend build` (`gzip -9`, 70 emitted `.js` files):
+
+| Bundle | Branch point (`65f209f` measurement) | Final tree | Ceiling after D4 | Headroom |
+|---|---|---|---|---|
+| Entry JS | 129,633 B | **127,956 B** (−1,677 B) | 130,000 B (unchanged) | **2,044 B** |
+| Total JS | 402,612 B | **435,813 B** (+33,201 B) | 438,000 B | **2,187 B** |
+| CSS | 9,910 B | **10,373 B** (+463 B) | 13,000 B | **2,627 B** |
+
+The three constants therefore become `ENTRY_MAX = 130000`, `TOTAL_JS_MAX = 438000` (measured 435,813 + 2,048 B reserve, rounded up to the next 1,000 B by the ADR-0009 §2.10 method) and `CSS_MAX = 13000` (measured 10,373 + 2,048 B, same rounding). They are pinned identically in `frontend/src/test/bundle-budget.test.ts` and stated identically in `docs/ui-reference/DESIGN_SPEC.md` §7 — the four-file change is a single commit (`chore(v0.6.0): sync the measured bundle ceilings with ADR-0019`).
+
+Entry went **down** by 1,677 B despite five feature families: every new surface is a lazy chunk, and the F1a lane paid for the palette bootstrap by lazifying `OnboardingPage` (2,167 B) rather than by touching the ceiling. The +33,201 B of total JS is dominated by the lazy campaign page (22,074 B gzip); the wishlist surface, the digital-delivery panels and the `v060` copy bundle account for the rest. CSS grew 463 B — the colorblind palette override plus the four-tab bar and the new panels — which is why D3's "probably no raise" projection was superseded by the measurement.
+
+`AGENTS.md` still states the older ceilings on purpose (D5). No dashboard, `TASKS.md` or `STATUS.md` row quotes a different number.
 
 | Metric | Value |
 |---|---|
-| Entry JS | pending (must remain 129,633 B) |
-| Total JS | pending |
-| CSS | pending (projected 10,258 B) |
-| `TOTAL_JS_MAX` set to | pending |
-| `CSS_MAX` set to | pending |
-| `sha256sum` of `contracts/openapi.json` (two runs) | pending |
+| Entry JS | **127,956 B** (ceiling still 129,633 B's cap: 130,000 B) |
+| Total JS | **435,813 B** on 70 emitted files |
+| CSS | **10,373 B** (projection was 10,258 B; +115 B over the projection) |
+| `TOTAL_JS_MAX` set to | **438,000 B** |
+| `CSS_MAX` set to | **13,000 B** |
+| `sha256sum` of `contracts/openapi.json` (two runs) | `c2fe6fda6253111378889fec4dfebf229a9ed0eb98680668dfde69fd5b5f3a42` (identical both runs) |
+| `sha256sum` of `frontend/src/types/api.d.ts` | `51e6fa4af4202f64262aaad3c49a61dd7621332724388daf54092dea7d378c91` |
+| Contract delta | +20 paths / +28 operations, zero removed; the only removal-style delta is the already-published v0.5.0 field set |

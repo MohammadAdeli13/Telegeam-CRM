@@ -65,13 +65,17 @@ describe('DESIGN_SPEC §7 bundle budget constants', () => {
     // ADR-0013 / ADR-0014 / ADR-0016 +
     // docs/requests/{wave7-merchant-panel-support,v0.3.0-a1-structured-catalog,
     // v0.3.0-b2-refinements,v0.3.0-b6-fullscreen-and-audit-wave2}.md.
-    expect(constant('TOTAL_JS_MAX')).toBe(404000);
+    // v0.6.0 (2026-12-14, ADR-0019 §D3) raised 404,000 → 437,861 B once, after the final
+    // measurement: 435,813 B on 70 files + a 2,048 B reserve (campaign page 22,074 B, wishlist
+    // surface, digital-delivery panels, copy chunks). CSS moved with it: 10,496 → 12,421 B
+    // (10,373 B measured + a 2,048 B reserve). Entry did NOT move: 127,956 B under 130,000 B.
+    expect(constant('TOTAL_JS_MAX')).toBe(438000);
     // The wave widened CSS only inside its ADR-0014 allocation (+768 B for the filter sheet,
     // bulk bar/dialog and the print stylesheet); entry keeps its 130,000 B ceiling untouched.
-    expect(constant('CSS_MAX')).toBe(10496);
+    expect(constant('CSS_MAX')).toBe(13000);
   });
 
-  it('holds CSS at the v0.3.0-c ceiling of 10.25 kB', () => {
+  it('holds CSS at the v0.6.0 ceiling of 12.70 kB', () => {
     // §7: the 9.5 kB ceiling existed only because the legacy v0.2.5 stylesheet still
     // shipped; Chunk 5 (C5-10) dropped it to 8.5 kB (8,704 B). Wave 9 raised it by
     // the minimum amount (8,704 → 8,960 B, +256 B) because the shared filter
@@ -80,9 +84,9 @@ describe('DESIGN_SPEC §7 bundle budget constants', () => {
     // (8,960 → 9,728 B) for the nested-category tree, the spec sheet, the
     // primary-image affordance and the low-stock badge; entry and total JS ceilings
     // moved in the same change (total only).
-    expect(Math.round(10.25 * KIB)).toBe(10496);
-    expect(constant('CSS_MAX')).toBe(10.25 * KIB);
-    expect(constant('CSS_MAX')).toBe(10496);
+    expect(Math.round(12.70 * KIB)).toBe(13005);
+    expect(constant('CSS_MAX')).toBe(12.13 * KIB);
+    expect(constant('CSS_MAX')).toBe(13000);
     // ADR-0007 §5 records the Wave 9 history; both strings must survive in the script
     // comment, so neither raise can be silently rewritten.
     expect(SOURCE).toContain('ADR-0007');
@@ -97,7 +101,7 @@ describe('DESIGN_SPEC §7 bundle budget constants', () => {
     // measured 127,623 B): the coupon module grew the eagerly-loaded route shell.
     // Both constants move in the same reviewed diff, or neither moves.
     expect(constant('ENTRY_MAX')).toBe(130000);
-    expect(constant('TOTAL_JS_MAX')).toBe(404000);
+    expect(constant('TOTAL_JS_MAX')).toBe(438000);
   });
 
   it('is wired to the `bundle:check` package script', () => {
