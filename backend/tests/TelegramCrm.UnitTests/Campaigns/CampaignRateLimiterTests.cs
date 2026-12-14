@@ -15,6 +15,17 @@ namespace TelegramCrm.UnitTests.Campaigns;
 public sealed class CampaignRateLimiterTests
 {
     [Fact]
+    public void Contract_42_IsPinnedToLiterals_NotToItsOwnConstants()
+    {
+        // qasec F1: the pacing tests below derive their expectations from the constants they
+        // assert about, so changing 18/s or the 1 ms floor would keep them green while breaking
+        // contract §4.2. These two literals are the contract; the constants must match them.
+        Assert.Equal(18, CampaignRateLimiter.MaxMessagesPerSecond);
+        Assert.Equal(1000, CampaignRateLimiter.WindowMilliseconds);
+        Assert.Equal(1, CampaignRateLimiter.MinIntervalMilliseconds);
+    }
+
+    [Fact]
     public void TryAcquire_PacesConsecutiveSendsByAtLeastOneMillisecond()
     {
         var limiter = new CampaignRateLimiter(TimeProvider.System);
