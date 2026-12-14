@@ -1,10 +1,21 @@
 import { lazy } from 'react';
 import { createBrowserRouter, Navigate } from 'react-router';
 import { AuthPage } from '@/features/auth/AuthPage';
-import { OnboardingPage } from '@/features/auth/OnboardingPage';
 import { EntryRedirect } from './EntryRedirect';
 import { LazyRoute } from './LazyRoute';
 import { TmaOnlyGate } from './TmaOnlyGate';
+
+/**
+ * v0.6.0-f1b — `/onboarding` is a one-time post-auth screen, not the boot path
+ * (that is `EntryRedirect` → `/auth` or the shop), so it pays the same lazy chunk
+ * as every other page. Reclaiming its ~2.4 kB gzip is what keeps the new
+ * favourites route (`/s/:shopSlug/favorites`) inside the immovable 130,000 B
+ * entry ceiling with headroom to spare. AuthPage stays eager: it is the screen a
+ * cold, signed-out visitor lands on.
+ */
+const OnboardingPage = lazy(() =>
+  import('@/features/auth/OnboardingPage').then((m) => ({ default: m.OnboardingPage })),
+);
 
 const MerchantLayout = lazy(() =>
   import('@/features/merchant/MerchantLayout').then((m) => ({ default: m.MerchantLayout })),
@@ -79,11 +90,16 @@ const StorefrontAboutPage = lazy(() =>
     default: m.StorefrontAboutPage,
   })),
 );
+const StorefrontFavoritesPage = lazy(() =>
+  import('@/features/storefront/StorefrontFavoritesPage').then((m) => ({
+    default: m.StorefrontFavoritesPage,
+  })),
+);
 
 export const router = createBrowserRouter([
   { path: '/', element: <EntryRedirect /> },
   { path: '/auth', element: <AuthPage /> },
-  { path: '/onboarding', element: <OnboardingPage /> },
+  { path: '/onboarding', element: <LazyRoute><OnboardingPage /></LazyRoute> },
   {
     path: '/merchant',
     element: (
@@ -199,6 +215,14 @@ export const router = createBrowserRouter([
         element: (
           <LazyRoute>
             <StorefrontOrderDetailPage />
+          </LazyRoute>
+        ),
+      },
+      {
+        path: 'favorites',
+        element: (
+          <LazyRoute>
+            <StorefrontFavoritesPage />
           </LazyRoute>
         ),
       },

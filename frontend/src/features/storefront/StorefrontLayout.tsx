@@ -2,6 +2,7 @@ import { useQuery } from '@tanstack/react-query';
 import {
   ArrowLeft,
   ExternalLink,
+  Heart,
   Info,
   Menu,
   PackageSearch,
@@ -38,6 +39,7 @@ import { ToolbarControls } from '@/shared/ui/toolbar-controls';
 import { useStorefrontCart } from './cart-context';
 import { OpenInTelegramPage } from './OpenInTelegramPage';
 import { StorefrontCartProvider } from './StorefrontCartProvider';
+import { useFavoriteShop } from './wishlist';
 // The v0.3.5-a copy (`storefront.webMode.*`) ships with this chunk, not the shell.
 import '@/shared/lib/i18n-v035a';
 // v0.6.0 §2 — the colorblind switch's copy ships with this chunk, not the shell.
@@ -59,6 +61,13 @@ export interface StorefrontWebContext {
   webMode: boolean;
   /** Shop-level Telegram deep link, or `null` until `/public/config` answers. */
   orderInTelegramHref: string | null;
+  /**
+   * v0.6.0 §1 — `true` only for an authenticated in-Telegram session. Pages read
+   * this off the outlet context instead of calling `useAuth` themselves: the shell
+   * already resolved the session, and a page that mounts without the provider (the
+   * catalogue's own tests do exactly that) must not throw.
+   */
+  wishlistEnabled: boolean;
 }
 
 /**
@@ -92,7 +101,20 @@ const menuRowClass = ({ isActive }: { isActive: boolean }) =>
 
 /** One bottom-tab / menu row: an in-app route, or the Telegram app itself. */
 type NavEntry =
-  | { kind: 'route'; to: string; end: boolean; label: string; icon: IconComponent; badge: number }
+  | {
+      kind: 'route';
+      to: string;
+      end: boolean;
+      label: string;
+      icon: IconComponent;
+      badge: number;
+      /**
+       * v0.6.0 §11.4 — the four-tab bar needs labels that fit a 90 px cell at
+       * 360 px (`سفارش‌ها`, not `سفارش‌های من`), while the menu sheet keeps the
+       * longer, unchanged v0.4.0 wording. `undefined` = one label for both.
+       */
+      tabLabel?: string;
+    }
   | { kind: 'telegram'; href: string; label: string; icon: IconComponent };
 
 /**
@@ -204,6 +226,15 @@ function StorefrontShell({ shopSlug }: { shopSlug: string }) {
   const webMode = !insideTelegram && shopQuery.data?.allowPublicWebCatalog === true;
 
   /**
+   * v0.6.0 §3 — «ذخیره این فروشگاه». Public web and a signed-out browser never
+   * touch `/favorites`: the summary is requested only for an in-Telegram session,
+   * and the same hook owns the optimistic write for the menu row.
+   */
+  const favoriteShop = useFavoriteShop(shopSlug, Boolean(session) && !webMode);
+  /** The menu row exists only where the write is legal. */
+  const showShopSave = Boolean(session) && !webMode;
+
+  /**
    * Deep links are deployment configuration, never a literal: `/public/config` is
    * the only source of the base link, and `app/tma-entry.ts` is the only builder.
    * The query is inert in Telegram, so the Mini App makes exactly zero extra calls.
@@ -244,12 +275,18 @@ function StorefrontShell({ shopSlug }: { shopSlug: string }) {
     label: string,
     icon: IconComponent,
     badge = 0,
-  ): NavEntry => ({ kind: 'route', to, end, label, icon, badge });
+    tabLabel?: string,
+  ): NavEntry => ({ kind: 'route', to, end, label, icon, badge, tabLabel });
 
   /**
    * One navigation source of truth for the tab bar and the menu sheet. Web mode
    * drops cart/orders entirely (they need `initData`) and collapses the buy action
    * into the Telegram link, so a browser visitor can never reach a 401 screen.
+   *
+   * v0.6.0 §11.4 — in Telegram the bar is four tabs. `tabLabel` is the short form
+   * that survives a 90 px cell at 360 px; the menu keeps the v0.4.0 wording, so no
+   * existing copy key changes meaning. The Saved badge is the wishlist count from
+   * `/favorites/summary` — the same query the menu row writes.
    */
   const navItems: NavEntry[] = webMode
     ? [
@@ -267,9 +304,31 @@ function StorefrontShell({ shopSlug }: { shopSlug: string }) {
           : []),
       ]
     : [
-        routeEntry(`/s/${shopSlug}`, true, t('storefront.nav.shop'), Store),
-        routeEntry(`/s/${shopSlug}/cart`, false, t('storefront.nav.cart'), ShoppingCart, totalCount),
-        routeEntry(`/s/${shopSlug}/orders`, false, t('storefront.nav.orders'), ShoppingBag),
+        routeEntry(`/s/${shopSlug}`, true, t('storefront.nav.shop'), Store, 0, t('storefront.tabs.shop')),
+        routeEntry(
+          `/s/${shopSlug}/favorites`,
+          false,
+          t('storefront.favorites.title'),
+          Heart,
+          favoriteShop.count,
+          t('storefront.tabs.saved'),
+        ),
+        routeEntry(
+          `/s/${shopSlug}/cart`,
+          false,
+          t('storefront.nav.cart'),
+          ShoppingCart,
+          totalCount,
+          t('storefront.tabs.cart'),
+        ),
+        routeEntry(
+          `/s/${shopSlug}/orders`,
+          false,
+          t('storefront.nav.orders'),
+          ShoppingBag,
+          0,
+          t('storefront.tabs.orders'),
+        ),
       ];
 
   /**
@@ -443,7 +502,16 @@ function StorefrontShell({ shopSlug }: { shopSlug: string }) {
             </Button>
           </section>
         ) : shop ? (
-          <Outlet context={{ ...shop, webMode, orderInTelegramHref } satisfies StorefrontShop & StorefrontWebContext} />
+          <Outlet
+            context={
+              {
+                ...shop,
+                webMode,
+                orderInTelegramHref,
+                wishlistEnabled: showShopSave,
+              } satisfies StorefrontShop & StorefrontWebContext
+            }
+          />
         ) : null}
       </main>
 
@@ -453,9 +521,15 @@ function StorefrontShell({ shopSlug }: { shopSlug: string }) {
           aria-label={t('storefront.nav.label')}
           className="safe-bottom fixed inset-x-0 bottom-0 z-30 border-t border-border bg-card lg:hidden"
         >
-          <ul className="mx-auto grid max-w-md grid-cols-3">
+          <ul
+            className={cn(
+              'mx-auto grid max-w-md',
+              // v0.6.0 §11.4 — four tabs in Telegram, three in the browser.
+              webMode ? 'grid-cols-3' : 'grid-cols-4',
+            )}
+          >
             {navItems.map((entry) => (
-              <li key={entry.label}>
+              <li key={entry.label} className="min-w-0">
                 {entry.kind === 'route' ? (
                   <NavLink
                     to={entry.to}
@@ -478,7 +552,7 @@ function StorefrontShell({ shopSlug }: { shopSlug: string }) {
                         </span>
                       ) : null}
                     </span>
-                    <span>{entry.label}</span>
+                    <span className="min-w-0 text-center">{entry.tabLabel ?? entry.label}</span>
                   </NavLink>
                 ) : (
                   <a
@@ -570,6 +644,48 @@ function StorefrontShell({ shopSlug }: { shopSlug: string }) {
             />
           </div>
         </div>
+
+        {/*
+          v0.6.0 §3 — «ذخیره این فروشگاه». A control, not a destination, so it
+          sits behind the same hairline as the palette switch and does not close the
+          sheet: the optimistic heart has to stay visible. Hidden in public web and
+          for a signed-out browser, where `/favorites` must never be called.
+        */}
+        {showShopSave ? (
+          <div className="mt-1 border-t border-border pt-1">
+            <button
+              type="button"
+              aria-pressed={favoriteShop.isSaved}
+              aria-label={
+                favoriteShop.isSaved ? t('storefront.shopSave.remove') : t('storefront.shopSave.add')
+              }
+              onClick={favoriteShop.toggle}
+              className="flex min-h-11 w-full items-center gap-3 rounded-control px-3 text-start transition-colors duration-150 hover:bg-muted motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              <Heart
+                className={cn('size-5 shrink-0', favoriteShop.isSaved && 'text-destructive')}
+                strokeWidth={1.75}
+                fill={favoriteShop.isSaved ? 'currentColor' : 'none'}
+                aria-hidden="true"
+              />
+              <span className="min-w-0 flex-1">
+                <span className="block text-body font-medium text-foreground">
+                  {favoriteShop.isSaved
+                    ? t('storefront.shopSave.remove')
+                    : t('storefront.shopSave.add')}
+                </span>
+                <span className="mt-0.5 block text-caption text-muted-foreground">
+                  {t('storefront.shopSave.description')}
+                </span>
+              </span>
+            </button>
+            {favoriteShop.failure ? (
+              <p role="status" aria-live="polite" className="px-3 pt-1 text-caption text-destructive">
+                {t('storefront.shopSave.failed')}
+              </p>
+            ) : null}
+          </div>
+        ) : null}
       </ModalDialog>
     </div>
   );

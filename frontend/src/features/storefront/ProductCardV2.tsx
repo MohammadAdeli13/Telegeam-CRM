@@ -1,4 +1,4 @@
-import { Minus, Package, Plus, Send, Trash2 } from '@/shared/ui/icons';
+import { Bell, Minus, Package, Plus, Send, Trash2 } from '@/shared/ui/icons';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router';
 import { cn } from '@/shared/lib/cn';
@@ -8,6 +8,9 @@ import { Badge } from '@/shared/ui/badge';
 import { Button } from '@/shared/ui/button';
 // The `storefront.webMode.*` copy lives in the v0.3.5-a bundle, not the shell.
 import '@/shared/lib/i18n-v035a';
+// v0.6.0 wishlist/back-in-stock copy — lazy bundle, same chunk as the card.
+import '@/shared/lib/i18n-v060';
+import { FavoriteHeart } from './FavoriteHeart';
 
 /**
  * Storefront product card — DESIGN_SPEC §6.8 (Saleor minimalism), the visual
@@ -84,6 +87,18 @@ export interface ProductCardV2Props {
    * label rendered inert, so the visitor still learns where the buy action lives.
    */
   orderHref?: string | null;
+  /**
+   * v0.6.0 §1 — the wishlist heart over the photo's end-top corner. `undefined`
+   * = no heart (signed-out browser, or a surface that has no shop context); the
+   * caller owns the optimistic write, the card owns only the gesture.
+   */
+  favorite?: { active: boolean; onToggle: () => void };
+  /**
+   * v0.6.0 §1 — the compact «خبرم کن موجود شد» bell for a sold-out tile. Only
+   * the icon fits next to the disabled buy button; the PDP carries the full
+   * label. Hidden (undefined) in public web mode.
+   */
+  notify?: { active: boolean; onToggle: () => void };
 }
 
 export function ProductCardV2({
@@ -98,6 +113,8 @@ export function ProductCardV2({
   onDecrement,
   disabled = false,
   orderHref,
+  favorite,
+  notify,
 }: ProductCardV2Props) {
   const { t } = useTranslation();
 
@@ -193,6 +210,19 @@ export function ProductCardV2({
         ) : null}
       </div>
 
+      {/* v0.6.0 §1 — heart on the photo's end-top corner, opposite the stock chip.
+          `z-30` beats the stretched link (`z-10`); the control re-enables its own
+          pointer events, so the rest of the tile still opens the product. */}
+      {favorite ? (
+        <span className="absolute end-2 top-2 z-30">
+          <FavoriteHeart
+            pressed={favorite.active}
+            label={`${favorite.active ? t('storefront.wishlist.remove') : t('storefront.wishlist.add')} ${product.name}`}
+            onToggle={favorite.onToggle}
+          />
+        </span>
+      ) : null}
+
       {/* Info footer. `mt-auto` on the price keeps prices aligned across a row. */}
       <div className="flex flex-1 flex-col gap-1.5 p-3">
         <h3 className="line-clamp-2 text-card-title text-foreground">{product.name}</h3>
@@ -251,16 +281,38 @@ export function ProductCardV2({
               </Button>
             )
           ) : outOfStock ? (
-            <Button
-              type="button"
-              variant="secondary"
-              className="w-full shrink-0"
-              disabled
-              aria-label={`${t('storefront.outOfStockButton')} ${product.name}`}
-            >
-              <Plus className="size-4 shrink-0" aria-hidden="true" />
-              <span>{t('storefront.outOfStockButton')}</span>
-            </Button>
+            <div className="flex h-11 w-full items-center gap-1.5">
+              <Button
+                type="button"
+                variant="secondary"
+                className="w-full shrink-0"
+                disabled
+                aria-label={`${t('storefront.outOfStockButton')} ${product.name}`}
+              >
+                <Plus className="size-4 shrink-0" aria-hidden="true" />
+                <span>{t('storefront.outOfStockButton')}</span>
+              </Button>
+              {/* v0.6.0 §1 — compact «خبرم کن موجود شد»: icon only next to the
+                  disabled buy button, full label on the PDP. Public web passes no
+                  `notify`, so the bell never appears outside Telegram. */}
+              {notify ? (
+                <Button
+                  type="button"
+                  size="icon"
+                  variant={notify.active ? 'secondary' : 'outline'}
+                  aria-pressed={notify.active}
+                  aria-label={`${notify.active ? t('storefront.backInStock.waiting') : t('storefront.backInStock.cta')} ${product.name}`}
+                  onClick={notify.onToggle}
+                  className="shrink-0"
+                >
+                  <Bell
+                    className="size-4"
+                    fill={notify.active ? 'currentColor' : 'none'}
+                    aria-hidden="true"
+                  />
+                </Button>
+              ) : null}
+            </div>
           ) : !inCart ? (
             <Button
               type="button"

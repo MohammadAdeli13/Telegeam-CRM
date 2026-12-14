@@ -12,5 +12,54 @@
       "appearanceTitle": "Appearance & accessibility",
       "appearanceDesc": "Applies to this device only — nothing is saved to your shop or shown to customers."
     }
+  },
+  "storefront": {
+    "tabs": {
+      "shop": "Shop",
+      "saved": "Saved",
+      "cart": "Cart",
+      "orders": "Orders"
+    },
+    "wishlist": {
+      "add": "Save to wishlist",
+      "remove": "Remove from wishlist",
+      "saved": "Saved to your wishlist.",
+      "removed": "Removed from your wishlist.",
+      "failed": "Could not save. Try again.",
+      "webTitle": "Wishlist lives in Telegram",
+      "webBody": "Your wishlist is tied to your Telegram account. Open this shop inside Telegram to save the product.",
+      "webCta": "Open the shop in Telegram"
+    },
+    "backInStock": {
+      "cta": "Notify me when it is back",
+      "waiting": "On the waiting list",
+      "cancel": "Cancel the restock alert",
+      "subscribed": "You are on the list — we will tell you when it is back.",
+      "cancelled": "The restock alert was cancelled.",
+      "failed": "Could not save. Try again.",
+      "alreadyBack": "This product is back in stock — refresh the page."
+    },
+    "favorites": {
+      "title": "My wishlist",
+      "segmentsLabel": "Wishlist sections",
+      "productsTab": "Products from this shop",
+      "shopsTab": "My favorite shops",
+      "emptyProductsTitle": "No saved products yet",
+      "emptyProductsBody": "Tap the heart on any product photo to keep it here for your next order.",
+      "emptyShopsTitle": "No saved shops yet",
+      "emptyShopsBody": "Save a shop from its menu to keep it one tap away.",
+      "backToShop": "Back to the shop",
+      "remove": "Remove",
+      "loadFailed": "Your wishlist could not be loaded.",
+      "openShop": "Open the shop"
+    },
+    "shopSave": {
+      "add": "Save this shop",
+      "remove": "Remove this shop",
+      "description": "Save this shop to keep it one tap away.",
+      "saved": "This shop is saved.",
+      "removed": "This shop was removed from your list.",
+      "failed": "Could not save. Try again."
+    }
   }
 }
