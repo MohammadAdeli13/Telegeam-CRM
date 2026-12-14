@@ -114,7 +114,7 @@ jobs:
       - name: Test
         if: steps.detect.outputs.present == 'true'
         env:
-          TEST_POSTGRES_CONNECTION_STRING: "Maximum Pool Size=2;Timeout=30;Host=localhost;Port=5432;Database=telegram_crm_test;Username=crm;Password=crm_test_pwd"
+          TEST_POSTGRES_CONNECTION_STRING: "Host=localhost;Port=5432;Database=telegram_crm_test;Username=crm;Password=crm_test_pwd"
         run: >
           dotnet test backend/TelegramCrm.sln
           --no-build
