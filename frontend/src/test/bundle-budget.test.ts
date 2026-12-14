@@ -84,9 +84,12 @@ describe('DESIGN_SPEC §7 bundle budget constants', () => {
     // (8,960 → 9,728 B) for the nested-category tree, the spec sheet, the
     // primary-image affordance and the low-stock badge; entry and total JS ceilings
     // moved in the same change (total only).
-    expect(Math.round(12.70 * KIB)).toBe(13005);
-    expect(constant('CSS_MAX')).toBe(12.13 * KIB);
     expect(constant('CSS_MAX')).toBe(13000);
+    // 13,000 B is the measured 10,373 B + a 2,048 B reserve rounded up to the next
+    // 1,000 B (ADR-0019 §3/§6). No kB literal here: 12.70 * 1024 is 13,005, so a
+    // `toBe(12.7 * KIB)` identity would contradict the constant it claims to pin.
+    expect(constant('CSS_MAX') / KIB).toBeLessThan(13);
+    expect(constant('CSS_MAX') / KIB).toBeGreaterThan(12.5);
     // ADR-0007 §5 records the Wave 9 history; both strings must survive in the script
     // comment, so neither raise can be silently rewritten.
     expect(SOURCE).toContain('ADR-0007');

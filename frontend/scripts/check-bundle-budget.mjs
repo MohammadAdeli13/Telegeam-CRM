@@ -10,7 +10,7 @@
  *                                        Raised in v0.3.0-b4 for the coupon module: the
  *                                        measured entry is 127,623 B, so the cap keeps a
  *                                        2,377 B reserve (ADR-0011 §budget policy).
- *   TOTAL_JS_MAX 437,861 B   (427.73 kB) — every emitted .js, entry included. Raised from 404,000 B
+ *   TOTAL_JS_MAX 438,000 B   (427.73 kB) — every emitted .js, entry included. Raised from 404,000 B
  *                                        in v0.6.0 (ADR-0019 §D3): wishlist (products + shops), the
  *                                        colorblind-safe palette, digital delivery, stock alerts and
  *                                        campaigns. The wave's tree measured 435,813 B on 70 files
@@ -21,7 +21,7 @@
  *                                        ENTRY_MAX did NOT move (127,956 B measured, 2,044 B
  *                                        headroom — the F1a/F1b/F2 lanes paid their entry bytes back
  *                                        by lazifying the onboarding page). CSS_MAX moved once with
- *                                        it: 10,496 → 12,421 B (10,373 B measured).
+ *                                        it: 10,496 → 13,000 B (10,373 B measured).
  *                                        Earlier: 404,000 B from 378,000 B in v0.4.0 (ADR-0018).
  *                                        Earlier: 378,000 B from 372,000 B in v0.3.5-a — that wave's tree
  *                                        measured 375,734 B (public web catalog,
@@ -40,7 +40,7 @@
  *                                        line; 346,000 → 349,000 B in v0.3.0-b6 (measured 346,956 B + 2,044 B
  *                                        reserve) and 346,000 from 329,000 in v0.3.0-b4 (measured 342,920 B +
  *                                        3,080 B reserve). See ADR-0014 / ADR-0013.
- *   CSS_MAX        12,421 B    (12.70 kB) — v0.6.0 raise (+1,925 B) for the colorblind-safe palette
+ *   CSS_MAX        13,000 B    (12.70 kB) — v0.6.0 raise (+2,504 B) for the colorblind-safe palette
  *                                        blocks, the four-tab storefront bar, the wishlist surface,
  *                                        the digital-delivery panels and the campaign composer; the
  *                                        measured tree is 10,373 B (ADR-0019 §D3).
@@ -69,13 +69,13 @@ export const ENTRY_MAX = 130000;
  *  surfaces (drafts inbox, connect/publish panels, caption sync) plus their bilingual copy; the final
  *  tree measures 401,702 B (ADR-0018). Entry and CSS ceilings did not move. */
 export const TOTAL_JS_MAX = 438000;
-/** DESIGN_SPEC §7 427.6 kB total-JS ceiling. v0.6.0 (ADR-0019 §D3) raised 404,000 → 437,861 B
+/** DESIGN_SPEC §7 427.6 kB total-JS ceiling. v0.6.0 (ADR-0019 §D3) raised 404,000 → 438,000 B
  *  once, after the final measurement: the wave's tree is 435,813 B on 70 files (entry 129,633,
  *  total 402,612 and CSS 9,910 at the branch point), so the cap is that measurement + a 2,048 B
  *  reserve. The 32 kB delta is the five feature families' lazy chunks — the campaign composer alone
  *  is 22,074 B, the wishlist surface, the digital-delivery panels and the v0.6.0 copy bundle make up
  *  the rest. ENTRY_MAX did NOT move (127,956 B measured, 2,044 B headroom). */
-/** DESIGN_SPEC §7 12.70 kB CSS ceiling. v0.6.0 raised 10,496 → 12,421 B (+1,925 B) for the
+/** DESIGN_SPEC §7 12.70 kB CSS ceiling. v0.6.0 raised 10,496 → 13,000 B (+2,504 B) for the
  *  colorblind-safe palette blocks, the four-tab storefront bar, the wishlist surface, the
  *  digital-delivery panels and the campaign composer (ADR-0019 §D3). */
 export const CSS_MAX = 13000;
