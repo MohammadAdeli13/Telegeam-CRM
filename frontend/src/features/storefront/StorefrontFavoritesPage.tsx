@@ -205,17 +205,15 @@ export function StorefrontFavoritesPage() {
                     />
                   )}
                 </span>
-                <span className="min-w-0 flex-1">
-                  <Link
-                    to={`/s/${saved.slug}`}
-                    className="block truncate text-card-title text-foreground hover:underline"
-                  >
+                <Link
+                  to={`/s/${saved.slug}`}
+                  className="group flex min-h-11 min-w-0 flex-1 flex-col justify-center"
+                >
+                  <span className="truncate text-card-title text-foreground group-hover:underline">
                     {saved.name}
-                  </Link>
-                  <span className="block truncate text-caption text-muted-foreground">
-                    {saved.slug}
                   </span>
-                </span>
+                  <span className="truncate text-caption text-muted-foreground">{saved.slug}</span>
+                </Link>
                 <Button
                   type="button"
                   variant="ghost"

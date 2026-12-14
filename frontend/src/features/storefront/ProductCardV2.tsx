@@ -5,6 +5,7 @@ import { cn } from '@/shared/lib/cn';
 import { formatMoney, formatNumber, toNumber } from '@/shared/lib/format';
 import { triggerHaptic } from '@/shared/lib/telegram';
 import { Badge } from '@/shared/ui/badge';
+import { StatusIcon } from '@/shared/ui/status-icon';
 import { Button } from '@/shared/ui/button';
 // The `storefront.webMode.*` copy lives in the v0.3.5-a bundle, not the shell.
 import '@/shared/lib/i18n-v035a';
@@ -201,9 +202,7 @@ export function ProductCardV2({
             data-testid="product-stock-badge"
           >
             <Badge variant={outOfStock ? 'destructive' : 'warning'} className="whitespace-nowrap">
-              {outOfStock ? (
-                <span className="size-1.5 rounded-full bg-current" aria-hidden="true" />
-              ) : null}
+              <StatusIcon statusKey={outOfStock ? 'stock.out_of_stock' : 'stock.low'} />
               <span className="tabular-nums">{availabilityLabel}</span>
             </Badge>
           </span>

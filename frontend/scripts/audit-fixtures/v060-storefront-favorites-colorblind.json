@@ -1,0 +1,145 @@
+{
+  "name": "v060-storefront-favorites-colorblind",
+  "session": null,
+  "api": [
+    {
+      "method": "POST",
+      "path": "/api/v1/auth/telegram",
+      "status": 200,
+      "json": {
+        "accessToken": "audit-token-storefront",
+        "expiresAt": "2027-01-01T00:00:00.000Z",
+        "user": {
+          "id": "11111111-1111-4111-8111-111111111111",
+          "telegramUserId": 100000001,
+          "firstName": "Noor",
+          "lastName": "Shopper",
+          "username": "audit_bot",
+          "languageCode": "fa"
+        },
+        "tenants": [],
+        "activeTenant": null
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/storefront/noor-gallery",
+      "status": 200,
+      "json": {
+        "id": "22222222-2222-4222-8222-222222222222",
+        "slug": "noor-gallery",
+        "name": "گالری نور",
+        "defaultLanguage": "fa",
+        "currency": "IRR",
+        "logoUrl": null,
+        "defaultProductImageUrl": null,
+        "requireOrderApproval": false,
+        "enableCardToCard": true,
+        "enablePayOnDelivery": true,
+        "cardNumber": null,
+        "cardHolderName": null,
+        "bankName": null,
+        "paymentExpiryMinutes": 60,
+        "miniAppUrl": "https://t.me/Tlgrm_CRM_bot/noor-gallery",
+        "lowStockThreshold": 3,
+        "showStockCount": true,
+        "allowPublicWebCatalog": false
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/storefront/noor-gallery/favorites/products",
+      "status": 200,
+      "json": {
+        "items": [
+          {
+            "id": "33333333-3333-4333-8333-333333333333",
+            "categoryId": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa1",
+            "name": "قهوه اسپرسو نور",
+            "nameEn": "Noor Espresso",
+            "price": 1850000,
+            "stock": 3,
+            "primaryImageUrl": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a8XQAAAAASUVORK5CYII=",
+            "shortId": "noor-esp",
+            "compareAtPrice": 2312500
+          },
+          {
+            "id": "55555555-5555-4555-8555-555555555551",
+            "categoryId": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa1",
+            "name": "قهوه ترک",
+            "nameEn": "Turkish Coffee",
+            "price": 980000,
+            "stock": 8,
+            "primaryImageUrl": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a8XQAAAAASUVORK5CYII=",
+            "shortId": "noor-trk",
+            "compareAtPrice": 1225000
+          },
+          {
+            "id": "55555555-5555-4555-8555-555555555552",
+            "categoryId": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa2",
+            "name": "چای سیاه ممتاز",
+            "nameEn": "Premium Black Tea",
+            "price": 2450000,
+            "stock": 20,
+            "primaryImageUrl": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a8XQAAAAASUVORK5CYII=",
+            "shortId": "noor-blk"
+          }
+        ],
+        "total": 3,
+        "page": 1,
+        "pageSize": 50,
+        "productIds": [
+          "33333333-3333-4333-8333-333333333333",
+          "55555555-5555-4555-8555-555555555551",
+          "55555555-5555-4555-8555-555555555552"
+        ]
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/storefront/noor-gallery/favorites/summary",
+      "status": 200,
+      "json": {
+        "isFavoriteShop": true,
+        "favoriteProductCount": 3
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/customer/favorite-shops",
+      "status": 200,
+      "json": {
+        "items": [
+          {
+            "id": "99999999-9999-4999-8999-999999999991",
+            "slug": "atlas-books",
+            "name": "کتاب‌فروشی اطلس",
+            "logoUrl": null,
+            "savedAtUtc": "2026-12-01T09:00:00.000Z"
+          },
+          {
+            "id": "99999999-9999-4999-8999-999999999992",
+            "slug": "zeytoon-home",
+            "name": "خانهٔ زیتون",
+            "logoUrl": null,
+            "savedAtUtc": "2026-11-20T18:30:00.000Z"
+          }
+        ]
+      }
+    }
+  ],
+  "expect": {
+    "selector": "main h1, main [role=radiogroup], ul.grid > li",
+    "min": 3,
+    "url": null,
+    "forbid": [
+      "[role=alert]",
+      "[aria-busy=true]"
+    ]
+  },
+  "storage": {
+    "localStorage": {
+      "a11y_palette": "colorblind"
+    }
+  }
+}
