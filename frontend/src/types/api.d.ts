@@ -21,6 +21,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/merchant/orders/{orderId}/digital-delivery/retry": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Retry every failed or out-of-stock item of the order and report what happened. */
+        post: operations["Merchant_DigitalDelivery_Retry"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/public/digital-downloads/{token}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Download a delivered file with a token from .../download-token. */
+        get: operations["Public_DigitalDelivery_Download"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/telegram/webhook": {
         parameters: {
             query?: never;
@@ -1104,6 +1138,92 @@ export interface paths {
         patch: operations["Merchant_Coupons_Update"];
         trace?: never;
     };
+    "/api/v1/merchant/campaigns/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Count the audience and report the shop's remaining daily campaign quota. */
+        post: operations["Merchant_Campaigns_Preview"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/merchant/campaigns/test-send": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Send the campaign message to the merchant's own chat. Consumes no daily quota. */
+        post: operations["Merchant_Campaigns_TestSend"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/merchant/campaigns": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List the shop's campaigns, newest first. */
+        get: operations["Merchant_Campaigns_List"];
+        put?: never;
+        /** Queue a broadcast. Requires Idempotency-Key. */
+        post: operations["Merchant_Campaigns_Create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/merchant/campaigns/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** One campaign with its live per-recipient progress. */
+        get: operations["Merchant_Campaigns_Get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/merchant/campaigns/{id}/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Stop a queued or sending campaign; every pending recipient is cancelled atomically. */
+        post: operations["Merchant_Campaigns_Cancel"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/storefront/{shopSlug}": {
         parameters: {
             query?: never;
@@ -1345,6 +1465,234 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/storefront/{shopSlug}/favorites/products": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List the customer's favourite products of this shop as catalogue cards. */
+        get: operations["Storefront_Favorites_Products_List"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/storefront/{shopSlug}/favorites/products/{productId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Add a product to the wishlist. Idempotent. */
+        post: operations["Storefront_Favorites_AddProduct"];
+        /** Remove a product from the wishlist. Idempotent. */
+        delete: operations["Storefront_Favorites_RemoveProduct"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/storefront/{shopSlug}/favorites/summary": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Whether this shop is saved plus how many of its products the customer has hearted. */
+        get: operations["Storefront_Favorites_Summary"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/storefront/{shopSlug}/favorite": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Save this shop to the customer's shops. Idempotent. */
+        post: operations["Storefront_Favorites_SaveShop"];
+        /** Remove this shop from the customer's shops. Idempotent. */
+        delete: operations["Storefront_Favorites_UnsaveShop"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/storefront/{shopSlug}/products/{productId}/back-in-stock": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Whether the customer is waiting for this product to be restocked. */
+        get: operations["Storefront_BackInStock_Get"];
+        put?: never;
+        /** Ask to be notified when this out-of-stock product is restocked. Idempotent. */
+        post: operations["Storefront_BackInStock_Subscribe"];
+        /** Stop waiting for this product. Idempotent. */
+        delete: operations["Storefront_BackInStock_Unsubscribe"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/customer/favorite-shops": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List the shops the customer saved, newest first. */
+        get: operations["Customer_FavoriteShops_List"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/storefront/{shopSlug}/notification-preferences": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Whether this shop may send the signed-in customer promotional messages. */
+        get: operations["Storefront_NotificationPreferences_Get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Turn this shop's promotional messages on or off for the signed-in customer. */
+        patch: operations["Storefront_NotificationPreferences_Patch"];
+        trace?: never;
+    };
+    "/api/v1/merchant/products/{productId}/digital-delivery": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read the product's digital-delivery configuration. */
+        get: operations["Merchant_DigitalDelivery_GetConfig"];
+        /** Create or replace the digital-delivery configuration (delivery type, static text, note, stock sync). */
+        put: operations["Merchant_DigitalDelivery_UpdateConfig"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/merchant/products/{productId}/digital-delivery/file": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Upload the deliverable file (multipart/form-data, field 'file'); switches the product to file delivery. */
+        post: operations["Merchant_DigitalDelivery_UploadFile"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/merchant/products/{productId}/digital-codes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Page through the pool; values are masked unless reveal=true. */
+        get: operations["Merchant_DigitalCodes_List"];
+        put?: never;
+        /** Bulk-import codes (at most 5000 per call); duplicates and unusable values are reported, not rejected. */
+        post: operations["Merchant_DigitalCodes_Import"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/merchant/products/{productId}/digital-codes/{codeId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Delete an unclaimed code; a claimed one is part of an order's history. */
+        delete: operations["Merchant_DigitalCodes_Delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/storefront/{shopSlug}/orders/{orderId}/digital-delivery/resend-telegram": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Re-send the delivered codes/file to the buyer's Telegram chat; three times per hour at most. */
+        post: operations["Storefront_DigitalDelivery_ResendTelegram"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/storefront/{shopSlug}/orders/{orderId}/digital-delivery/{deliveryId}/download-token": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Mint a two-minute single-use download token for one delivered file. */
+        post: operations["Storefront_DigitalDelivery_DownloadToken"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/telegram/prepared-share": {
         parameters: {
             query?: never;
@@ -1515,6 +1863,21 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /** @description Body of `POST /merchant/products/{productId}/digital-codes` (≤5000 lines). */
+        AddDigitalCodesRequest: {
+            codes: null | string[];
+        };
+        /** @description Bulk-import report: what landed, what was already there and what was skipped as invalid. */
+        AddDigitalCodesResult: {
+            /** Format: int32 */
+            added: number | string;
+            /** Format: int32 */
+            duplicates: number | string;
+            /** Format: int32 */
+            invalid: number | string;
+            /** Format: int32 */
+            freeCodeCount: number | string;
+        };
         /** @description Request body of `POST /merchant/customers/{id}/tags`. */
         AttachTagRequest: {
             /** Format: uuid */
@@ -1539,6 +1902,10 @@ export interface components {
             firstName: null | string;
             lastName: null | string;
             languageCode: null | string;
+        };
+        /** @description «خبرم کن موجود شد» state of the signed-in customer for one product. */
+        BackInStockStatusDto: {
+            subscribed: boolean;
         };
         /** @description One addressed product in a bulk-discount report. */
         BulkDiscountItemDto: {
@@ -1675,6 +2042,120 @@ export interface components {
              * @description Signed quantity change applied to `Product.Stock` when the transition runs.
              */
             delta: number | string;
+        };
+        /** @description Buyer-facing delivery card (DTO extension 21) — only ever populated for `Delivered` rows of the caller's own order. */
+        BuyerDigitalDeliveryDto: {
+            /** Format: uuid */
+            deliveryId: string;
+            /** Format: uuid */
+            productId: string;
+            productName: string;
+            deliveryType: string;
+            status: string;
+            items: components["schemas"]["BuyerDigitalDeliveryItemDto"][];
+            deliveryNote: null | string;
+            file: null | components["schemas"]["BuyerDigitalDeliveryFileDto"];
+        };
+        /** @description File metadata offered to the buyer: enough to label the button, never the storage path. */
+        BuyerDigitalDeliveryFileDto: {
+            fileName: string;
+            /** Format: int64 */
+            sizeBytes: number | string;
+            hasDownload: boolean;
+        };
+        /** @description One delivered secret as the buyer sees it (code pool item index starts at 1). */
+        BuyerDigitalDeliveryItemDto: {
+            /** Format: int32 */
+            index: number | string;
+            value: string;
+        };
+        /** @description Wire shapes of the campaign and notification-preference endpoints (v0.6.0-contract §8.3, routes 22–29). */
+        CampaignAudienceRequest: {
+            audienceType: null | string;
+            /** Format: uuid */
+            filterTagId: null | string;
+            /** Format: int32 */
+            inactiveDays: null | number | string;
+        };
+        /** @description Composer payload: what to say and to whom. Used by preview, test-send and create alike. */
+        CampaignDraftRequest: {
+            title: null | string;
+            messageBody: null | string;
+            audience: null | components["schemas"]["CampaignAudienceRequest"];
+            ctaType: null | string;
+            /** Format: uuid */
+            ctaProductId: null | string;
+        };
+        /** @description One campaign as the merchant panel sees it. */
+        CampaignDto: {
+            /** Format: uuid */
+            id: string;
+            title: string;
+            messageBody: string;
+            audienceType: string;
+            /** Format: uuid */
+            filterTagId: null | string;
+            /** Format: int32 */
+            inactiveDays: null | number | string;
+            ctaType: string;
+            /** Format: uuid */
+            ctaProductId: null | string;
+            status: string;
+            /** Format: int32 */
+            totalMatched: number | string;
+            /** Format: int32 */
+            eligibleCount: number | string;
+            /** Format: int32 */
+            skippedOptOutCount: number | string;
+            /** Format: int32 */
+            skippedBlockedCount: number | string;
+            /** Format: int32 */
+            sentCount: number | string;
+            /** Format: int32 */
+            failedCount: number | string;
+            /** Format: int32 */
+            blockedCount: number | string;
+            /** Format: date-time */
+            createdAtUtc: string;
+            /** Format: date-time */
+            startedAtUtc: null | string;
+            /** Format: date-time */
+            completedAtUtc: null | string;
+            progress: null | components["schemas"]["CampaignProgressDto"];
+        };
+        /** @description Page of campaigns (route 25). */
+        CampaignPageDto: {
+            items: components["schemas"]["CampaignDto"][];
+            /** Format: int32 */
+            total: number | string;
+        };
+        /** @description Answer of `POST /merchant/campaigns/preview` (route 22). */
+        CampaignPreviewDto: {
+            /** Format: int32 */
+            totalMatched: number | string;
+            /** Format: int32 */
+            eligibleCount: number | string;
+            /** Format: int32 */
+            skippedOptOutCount: number | string;
+            /** Format: int32 */
+            skippedBlockedCount: number | string;
+            /** Format: int32 */
+            remainingDailyQuota: number | string;
+        };
+        /** @description Per-status progress of one campaign; drives the history progress bar. */
+        CampaignProgressDto: {
+            /** Format: int32 */
+            pending: number | string;
+            /** Format: int32 */
+            sent: number | string;
+            /** Format: int32 */
+            blocked: number | string;
+            /** Format: int32 */
+            failed: number | string;
+            /** Format: int32 */
+            cancelled: number | string;
+            /** Format: int32 */
+            total: number | string;
         };
         /** @description Optional request body of `POST /storefront/{shopSlug}/orders/{id}/cancel`. */
         CancelOrderRequest: {
@@ -2244,6 +2725,64 @@ export interface components {
             telegramUsername: null | string;
             synced: boolean;
         };
+        /** @description One pool entry. string DigitalCodeDto.Value is masked (`••••1234`) unless the caller passed `reveal=true`. */
+        DigitalCodeDto: {
+            /** Format: uuid */
+            id: string;
+            value: string;
+            isClaimed: boolean;
+            /** Format: uuid */
+            claimedOrderId: null | string;
+            /** Format: date-time */
+            claimedAtUtc: null | string;
+            /** Format: date-time */
+            createdAtUtc: string;
+        };
+        DigitalCodePageDto: {
+            items: components["schemas"]["DigitalCodeDto"][];
+            /** Format: int32 */
+            total: number | string;
+            /** Format: int32 */
+            freeCount: number | string;
+            /** Format: int32 */
+            claimedCount: number | string;
+        };
+        /** @description Response of the config GET/PUT and of the file upload. */
+        DigitalDeliveryConfigDto: {
+            enabled: boolean;
+            deliveryType: string;
+            staticContentText: null | string;
+            deliveryNote: null | string;
+            syncStockWithCodePool: boolean;
+            file: null | components["schemas"]["DigitalDeliveryFileDto"];
+            /** Format: int32 */
+            freeCodeCount: number | string;
+            /** Format: int32 */
+            claimedCodeCount: number | string;
+        };
+        /**
+         * @description Digital delivery contracts (v0.6.0 §8.2, endpoints 11–21). Every type here is enum-as-name on the wire, matching the
+         *     rest of the API (order status, payment status).
+         */
+        DigitalDeliveryFileDto: {
+            fileName: string;
+            /** Format: int64 */
+            sizeBytes: number | string;
+            contentType: string;
+        };
+        /**
+         * @description A minted download token. The token is opaque, single-purpose and valid for two minutes; it is the only way to reach a
+         *     delivered file (§5.3).
+         */
+        DigitalDownloadTokenDto: {
+            token: string;
+            fileName: string;
+            contentType: string;
+            /** Format: int64 */
+            sizeBytes: number | string;
+            /** Format: date-time */
+            expiresAtUtc: string;
+        };
         /** @description Response of `POST /api/v1/merchant/channel/session/end`. */
         EndSessionResult: {
             session: components["schemas"]["ChannelSessionDto"];
@@ -2254,6 +2793,24 @@ export interface components {
             /** Format: uuid */
             draftId: string;
             errorCode: string;
+        };
+        /** @description One saved shop in the customer's «my shops» list, newest first. */
+        FavoriteShopDto: {
+            /** Format: uuid */
+            id: string;
+            slug: string;
+            name: string;
+            logoUrl: null | string;
+            /** Format: date-time */
+            savedAtUtc: string;
+        };
+        /** @description Envelope of `GET /customer/favorite-shops` (contract §8.1 route 8). */
+        FavoriteShopListDto: {
+            items: components["schemas"]["FavoriteShopDto"][];
+        };
+        /** @description Body of the two idempotent «save» mutations (routes 2 and 5). */
+        FavoriteStateDto: {
+            isFavorite: boolean;
         };
         /** @description Response of `GET /api/v1/merchant/features` (v0.4.0-contract §2.1). */
         FeatureFlagsDto: {
@@ -2332,6 +2889,17 @@ export interface components {
             /** Format: uuid */
             targetId: string;
         };
+        /** @description Answer of the two storefront preference routes (routes 28–29). */
+        NotificationPreferenceDto: {
+            marketingOptOut: boolean;
+        };
+        /**
+         * @description Body of `PATCH /storefront/{shopSlug}/notification-preferences` (route 29). A single boolean rather than a
+         *     nullable pair: the buyer either wants the shop's campaigns or does not, and «no opinion» is not a state the schema has.
+         */
+        NotificationPreferencePatchRequest: {
+            marketingOptOut: boolean;
+        };
         /** @description Full order detail including snapshotted items, shipping, payment, and timeline. */
         OrderDetailDto: {
             /** Format: uuid */
@@ -2381,6 +2949,7 @@ export interface components {
             couponCode: null | string;
             /** Format: double */
             couponDiscountAmount: number | string;
+            digitalDeliveries?: null | components["schemas"]["BuyerDigitalDeliveryDto"][];
         };
         /** @description One province/city pair offered by the order filter drawer (v0.3.0-c §2.2). */
         OrderFilterCityDto: {
@@ -2706,6 +3275,11 @@ export interface components {
             specifications: components["schemas"]["ProductSpecificationDto"][];
             /** Format: double */
             discountBasePrice?: null | number | string;
+            /**
+             * Format: int32
+             * @default 0
+             */
+            backInStockWaiterCount: number | string;
         };
         /** @description A product image as returned by the merchant back-office. */
         ProductImageDto: {
@@ -2735,6 +3309,19 @@ export interface components {
             miniAppShortName: null | string;
             miniAppBaseLink: null | string;
             publicBaseUrl: string;
+        };
+        /** @description Result of the buyer's «ارسال مجدد در تلگرام». */
+        ResendDigitalDeliveryResult: {
+            sent: boolean;
+        };
+        /** @description Result of `POST /merchant/orders/{orderId}/digital-delivery/retry`. */
+        RetryDigitalDeliveryResult: {
+            /** Format: int32 */
+            retried: number | string;
+            /** Format: int32 */
+            delivered: number | string;
+            /** Format: int32 */
+            outOfStock: number | string;
         };
         /** @description A delivery method configured by the merchant. */
         ShippingMethodDto: {
@@ -2866,6 +3453,29 @@ export interface components {
             key: string;
             value: string;
         };
+        /**
+         * @description Wishlist page of one shop (v0.6.0-contract §8.1 route 1): the same card contract as the catalogue plus the
+         *     flat `productIds` array the Mini App uses to hydrate every heart in one pass.
+         */
+        StorefrontFavoriteProductsDto: {
+            items: components["schemas"]["StorefrontProductSummaryDto"][];
+            /** Format: int32 */
+            total: number | string;
+            /** Format: int32 */
+            page: number | string;
+            /** Format: int32 */
+            pageSize: number | string;
+            productIds: string[];
+        };
+        /**
+         * @description Light header hydration (v0.6.0-contract §8.1 route 7). Deliberately two scalars: the anonymous shop payload
+         *     stays cacheable and the shell learns only «is this shop saved» and «how many hearts do I have here».
+         */
+        StorefrontFavoritesSummaryDto: {
+            isFavoriteShop: boolean;
+            /** Format: int32 */
+            favoriteProductCount: number | string;
+        };
         /** @description Full product detail returned by `GET /storefront/{shopSlug}/products/{id}`. */
         StorefrontProductDetailDto: {
             /** Format: uuid */
@@ -2913,6 +3523,8 @@ export interface components {
             stock: number | string;
             primaryImageUrl: null | string;
             shortId: string;
+            /** @default false */
+            isFavorite: boolean;
         };
         /** @description Active delivery method shown at storefront checkout. */
         StorefrontShippingMethodDto: {
@@ -2994,6 +3606,13 @@ export interface components {
         TelegramLoginRequest: {
             initData: string;
         };
+        /** @description An inline-button press (v0.6.0-contract §5.5): the buyer tapped «stop sending me ads» under a campaign message. */
+        TelegramWebhookCallbackQuery: {
+            id: string;
+            from: null | components["schemas"]["TelegramWebhookUser"];
+            message: null | components["schemas"]["TelegramWebhookMessage"];
+            data: null | string;
+        };
         /** @description Telegram chat descriptor. */
         TelegramWebhookChat: {
             /** Format: int64 */
@@ -3051,6 +3670,7 @@ export interface components {
             update_id: number | string;
             message: null | components["schemas"]["TelegramWebhookMessage"];
             channel_post?: null | components["schemas"]["TelegramWebhookMessage"];
+            callback_query?: null | components["schemas"]["TelegramWebhookCallbackQuery"];
         };
         /** @description Telegram sender descriptor. */
         TelegramWebhookUser: {
@@ -3206,6 +3826,14 @@ export interface components {
             notes: null | string;
             telegramUsername?: null | string;
         };
+        /** @description Body of `PUT /merchant/products/{productId}/digital-delivery`. */
+        UpdateDigitalDeliveryRequest: {
+            enabled: boolean;
+            deliveryType: null | string;
+            staticContentText: null | string;
+            deliveryNote: null | string;
+            syncStockWithCodePool: boolean;
+        };
         /** @description Request body of `PUT /api/v1/merchant/features` (v0.4.0-contract §2.1). */
         UpdateFeatureFlagsRequest: {
             /** @description Flag key to desired value. */
@@ -3355,6 +3983,84 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HealthResponse"];
+                };
+            };
+        };
+    };
+    Merchant_DigitalDelivery_Retry: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                orderId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RetryDigitalDeliveryResult"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    Public_DigitalDelivery_Download: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                token: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
                 };
             };
         };
@@ -6628,6 +7334,287 @@ export interface operations {
             };
         };
     };
+    Merchant_Campaigns_Preview: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": null | components["schemas"]["CampaignAudienceRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CampaignPreviewDto"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    Merchant_Campaigns_TestSend: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CampaignDraftRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    Merchant_Campaigns_List: {
+        parameters: {
+            query?: {
+                page?: number | string;
+                pageSize?: number | string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CampaignPageDto"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    Merchant_Campaigns_Create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CampaignDraftRequest"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CampaignDto"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    Merchant_Campaigns_Get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CampaignDto"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    Merchant_Campaigns_Cancel: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CampaignDto"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
     Storefront_GetShop: {
         parameters: {
             query?: never;
@@ -7327,6 +8314,759 @@ export interface operations {
                 };
                 content: {
                     "application/problem+json": components["schemas"]["HttpValidationProblemDetails"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    Storefront_Favorites_Products_List: {
+        parameters: {
+            query?: {
+                page?: number | string;
+                pageSize?: number | string;
+            };
+            header?: never;
+            path: {
+                shopSlug: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StorefrontFavoriteProductsDto"];
+                };
+            };
+        };
+    };
+    Storefront_Favorites_AddProduct: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                shopSlug: string;
+                productId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FavoriteStateDto"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    Storefront_Favorites_RemoveProduct: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                shopSlug: string;
+                productId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    Storefront_Favorites_Summary: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                shopSlug: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StorefrontFavoritesSummaryDto"];
+                };
+            };
+        };
+    };
+    Storefront_Favorites_SaveShop: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                shopSlug: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FavoriteStateDto"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    Storefront_Favorites_UnsaveShop: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                shopSlug: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    Storefront_BackInStock_Get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                shopSlug: string;
+                productId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BackInStockStatusDto"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    Storefront_BackInStock_Subscribe: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                shopSlug: string;
+                productId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BackInStockStatusDto"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    Storefront_BackInStock_Unsubscribe: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                shopSlug: string;
+                productId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    Customer_FavoriteShops_List: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FavoriteShopListDto"];
+                };
+            };
+        };
+    };
+    Storefront_NotificationPreferences_Get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                shopSlug: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NotificationPreferenceDto"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    Storefront_NotificationPreferences_Patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                shopSlug: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NotificationPreferencePatchRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NotificationPreferenceDto"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    Merchant_DigitalDelivery_GetConfig: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                productId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DigitalDeliveryConfigDto"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    Merchant_DigitalDelivery_UpdateConfig: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                productId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateDigitalDeliveryRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DigitalDeliveryConfigDto"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["HttpValidationProblemDetails"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    Merchant_DigitalDelivery_UploadFile: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                productId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": {
+                    file: components["schemas"]["IFormFile"];
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DigitalDeliveryConfigDto"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Unsupported Media Type */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    Merchant_DigitalCodes_List: {
+        parameters: {
+            query?: {
+                page?: number | string;
+                pageSize?: number | string;
+                claimed?: boolean;
+                reveal?: boolean;
+            };
+            header?: never;
+            path: {
+                productId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DigitalCodePageDto"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    Merchant_DigitalCodes_Import: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                productId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AddDigitalCodesRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AddDigitalCodesResult"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    Merchant_DigitalCodes_Delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                productId: string;
+                codeId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    Storefront_DigitalDelivery_ResendTelegram: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                shopSlug: string;
+                orderId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ResendDigitalDeliveryResult"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    Storefront_DigitalDelivery_DownloadToken: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                shopSlug: string;
+                orderId: string;
+                deliveryId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DigitalDownloadTokenDto"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
                 };
             };
             /** @description Not Found */
