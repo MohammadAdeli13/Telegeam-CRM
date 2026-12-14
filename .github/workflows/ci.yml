@@ -43,6 +43,9 @@ jobs:
           --health-interval 10s
           --health-timeout 5s
           --health-retries 5
+          --max_connections=300
+          --fsync=off
+          --synchronous_commit=off
     steps:
       - uses: actions/checkout@v4
 
@@ -82,6 +85,13 @@ jobs:
       - name: Build
         if: steps.detect.outputs.present == 'true'
         run: dotnet build backend/TelegramCrm.sln --no-restore -c Release
+
+      - name: Raise inotify and open-file ceilings
+        if: steps.detect.outputs.present == 'true'
+        run: |
+          sudo sysctl -w fs.inotify.max_user_instances=1024 fs.inotify.max_user_watches=524288
+          ulimit -n 65535 || true
+          ulimit -n
 
       - name: Test
         if: steps.detect.outputs.present == 'true'
