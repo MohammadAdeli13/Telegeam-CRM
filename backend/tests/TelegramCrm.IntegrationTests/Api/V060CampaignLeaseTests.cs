@@ -234,7 +234,9 @@ public sealed class V060CampaignLeaseTests
         CampaignApiFactory factory)
     {
         var options = Options.Create(factory.Services.GetRequiredService<IOptions<CampaignOptions>>().Value);
-        var limiter = new CampaignRateLimiter();
+
+        // Its own budget, but the host's clock: two replicas pace independently, both on the deterministic test clock.
+        var limiter = new CampaignRateLimiter(factory.Services.GetRequiredService<TimeProvider>());
 
         var worker = new CampaignDispatchWorker(
             factory.Services.GetRequiredService<IServiceScopeFactory>(),

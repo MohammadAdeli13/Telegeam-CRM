@@ -73,6 +73,11 @@ public class CrmApiFactory : WebApplicationFactory<Program>
                 ["Telegram:EnableOutboxWorker"] = "false",
                 ["ChannelIngestion:EnableSweeperWorker"] = "false",
                 ["Orders:EnableExpiryWorker"] = "false",
+
+                // A live tick claims recipients and sends them a few hundred milliseconds after a campaign is created, so a
+                // test that asserts on Pending/Cancelled counts is racing this worker: it saw three recipients already Sent
+                // and a cancel that matched no row. Every test that wants dispatch drives DispatchOnceAsync itself.
+                ["Campaigns:EnableDispatchWorker"] = "false",
                 ["FileStorage:RootPath"] = Path.Combine(Path.GetTempPath(), "crm-test-storage"),
                 ["FileStorage:PublicBaseUrl"] = "/files",
             };
