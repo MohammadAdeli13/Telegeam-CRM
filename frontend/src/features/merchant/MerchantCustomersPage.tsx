@@ -10,6 +10,7 @@ import {
   Phone,
   Plus,
   Search,
+  Send,
   Tag,
   Trash2,
   User,
@@ -26,7 +27,11 @@ import {
 } from 'react';
 import { useForm } from 'react-hook-form';
 import { useTranslation } from 'react-i18next';
+import { Link } from 'react-router';
 import { z } from 'zod';
+// v0.6.0-f2b — the campaigns entry button borrows the lazy v060 copy bundle, so the
+// label stays out of the entry chunk (ADR-0019 §11.1).
+import '@/shared/lib/i18n-v060';
 import { useAuth } from '@/features/auth/auth-context';
 import { apiClient, extractProblemCode, problemMessage } from '@/shared/api/client';
 import {
@@ -477,6 +482,12 @@ export function MerchantCustomersPage() {
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h1 className="text-section-title text-foreground">{t('merchant.customers.title')}</h1>
         <div className="flex flex-wrap items-center gap-2">
+          <Button asChild variant="outline" size="sm">
+            <Link to="/merchant/campaigns">
+              <Send className="size-4" aria-hidden="true" />
+              <span>{t('merchant.campaigns.entryLink')}</span>
+            </Link>
+          </Button>
           <Button
             type="button"
             variant="outline"

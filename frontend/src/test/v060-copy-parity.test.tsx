@@ -24,10 +24,13 @@ import '@/shared/lib/i18n-v060';
  * interpolation slots, no path that shadows an earlier bundle, and no eager
  * bundle growth.
  *
- * Key arithmetic: eager 957 (`en.json`) + v030c 81 + v035a 57 + v040 217 + v060 138
- * = 1,450 leaves once everything is merged; the copy-parity pins in
+ * Key arithmetic: eager 957 (`en.json`) + v030c 81 + v035a 57 + v040 217 + v060 236
+ * = 1,548 leaves once everything is merged; the copy-parity pins in
  * `b6-copy-parity.test.ts` (1,095 = 957 + 81 + 57) are untouched because they
- * only flatten the bundles that existed in that wave.
+ * only flatten the bundles that existed in that wave — which is also why F2b's
+ * campaigns entry label lives in `merchant.campaigns.entryLink` (lazy) rather than
+ * in the eager `merchant.customers.*` block: the eager count stays at 957 and the
+ * entry chunk does not grow.
  *
  * v060 was 6 leaves after F1a (the switch). F1b added 37: `storefront.tabs` 4
  * (the four-tab bar), `storefront.wishlist` 8, `storefront.backInStock` 7,
@@ -37,6 +40,11 @@ import '@/shared/lib/i18n-v060';
  * validation states, the product-card badges, the order card and the problem-code
  * leaves) plus `buyer.digital` 19 (the delivered-items card, copy/download/resend
  * and the buyer problem codes) ⇒ 43 + 95 = 138.
+ * F2b added 98: `merchant.campaigns` 91 (the customers-page entry label, the
+ * composer, the audience picker, the preview bubble, the product-picker labels,
+ * the confirmation step, the history cards, the cancel prompt and the campaign
+ * problem codes) plus `buyer.notifications` 7 (the storefront opt-out switch)
+ * ⇒ 138 + 98 = 236.
  */
 
 type Tree = Record<string, unknown>;
@@ -84,9 +92,9 @@ describe('v0.6.0 lazy copy', () => {
     expect(allPaths(bundles.fa)).toEqual(allPaths(bundles.en));
   });
 
-  it('carries the six switch strings and the F1b wishlist blocks', () => {
+  it('carries the six switch strings and the F1b/F2a/F2b blocks', () => {
     const enLeaves = new Map(leaves(bundles.en));
-    expect(enLeaves.size, 'v060.en leaf count').toBe(138);
+    expect(enLeaves.size, 'v060.en leaf count').toBe(236);
     for (const key of [
       'a11y.palette.title',
       'a11y.palette.description',

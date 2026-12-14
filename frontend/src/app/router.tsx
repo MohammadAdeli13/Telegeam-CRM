@@ -51,6 +51,12 @@ const MerchantDiscountsPage = lazy(() =>
   })),
 );
 
+const MerchantCampaignsPage = lazy(() =>
+  import('@/features/merchant/MerchantCampaignsPage').then((m) => ({
+    default: m.MerchantCampaignsPage,
+  })),
+);
+
 const MerchantChannelDraftsPage = lazy(() =>
   import('@/features/merchant/MerchantChannelDraftsPage').then((m) => ({
     default: m.MerchantChannelDraftsPage,
@@ -163,6 +169,16 @@ export const router = createBrowserRouter([
         element: (
           <LazyRoute>
             <MerchantDiscountsPage />
+          </LazyRoute>
+        ),
+      },
+      {
+        // v0.6.0-f2b — reached from the customers page, not from the bottom nav:
+        // the merchant shell keeps its five tabs (§11.1).
+        path: 'campaigns',
+        element: (
+          <LazyRoute>
+            <MerchantCampaignsPage />
           </LazyRoute>
         ),
       },
