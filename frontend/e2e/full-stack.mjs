@@ -6,6 +6,7 @@ import { runV030b4 } from './v030b4.mjs';
 import { runV030b5 } from './v030b5.mjs';
 import { runV030b7 } from './v030b7.mjs';
 import { runV040 } from './v040.mjs';
+import { runV060 } from './v060.mjs';
 
 const BASE_URL = (process.env.E2E_BASE_URL || 'http://localhost:8080').replace(/\/$/, '');
 const BOT_TOKEN = process.env.TELEGRAM_BOT_TOKEN;
@@ -967,6 +968,20 @@ async function run() {
       stubTelegramBootstrap,
       attachErrorListeners,
       sameOriginConsoleErrors,
+    });
+
+    // v0.6.0 — wishlist, colorblind palette, digital delivery, back-in-stock and campaign opt-out.
+    // `mockUrl` is the telegram-mock's published send log: `/_mock/sends` is how this spec proves
+    // what the bot actually sent, instead of trusting the API's own bookkeeping.
+    await runV060({
+      browser,
+      baseUrl: BASE_URL,
+      botToken: BOT_TOKEN,
+      stubTelegramBootstrap,
+      attachErrorListeners,
+      sameOriginConsoleErrors,
+      mockUrl: process.env.E2E_MOCK_URL || `http://localhost:${process.env.MOCK_HTTP_PORT || 8091}`,
+      webhookSecret: WEBHOOK_SECRET,
     });
   } finally {
     await browser.close();
