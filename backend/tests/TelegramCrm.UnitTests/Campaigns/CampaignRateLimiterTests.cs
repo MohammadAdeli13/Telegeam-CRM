@@ -47,12 +47,15 @@ public sealed class CampaignRateLimiterTests
         Assert.Equal(CampaignRateLimiter.MaxMessagesPerSecond, stamps.Count);
 
         // Measured gap can only be inflated by a stall, never shortened, so this is stable on a loaded runner: it is the
-        // spacing the limiter itself enforces.
+        // spacing the limiter itself enforces. The stamps are taken *after* TryAcquire returns, so a
+        // measured gap can sit a fraction of a microsecond under the floor purely from that call's
+        // latency; the slack is therefore pinned to 1 % of the floor (~10 µs) instead of the 5 % that
+        // qasec F2 flagged, which was loose enough to hide a limiter admitting a materially short gap.
         var floorTicks = Stopwatch.Frequency * CampaignRateLimiter.MinIntervalMilliseconds / 1000;
         Assert.All(
             stamps.Zip(stamps.Skip(1), (previous, next) => next - previous),
             gap => Assert.True(
-                gap >= floorTicks * 0.95,
+                gap >= floorTicks - (floorTicks / 100),
                 $"a send left {gap * 1_000_000.0 / Stopwatch.Frequency:F0} µs after the previous one; the floor is " +
                 $"{CampaignRateLimiter.MinIntervalMilliseconds} ms."));
     }
