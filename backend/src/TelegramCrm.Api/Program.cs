@@ -10,6 +10,7 @@ using TelegramCrm.Api.Infrastructure;
 using TelegramCrm.Application.Digital;
 using TelegramCrm.Infrastructure;
 using TelegramCrm.Infrastructure.Auth;
+using TelegramCrm.Infrastructure.Campaigns;
 using TelegramCrm.Infrastructure.Persistence;
 using TelegramCrm.Infrastructure.Storage;
 
@@ -22,6 +23,7 @@ builder.Services.Configure<JsonOptions>(options =>
 
 builder.Services.AddInfrastructure(builder.Configuration);
 builder.Services.AddV060DigitalDelivery();
+builder.Services.AddV060Campaigns(builder.Configuration);
 builder.Services.AddApiAuthentication(builder.Configuration, builder.Environment);
 
 builder.Services.AddProblemDetails();
@@ -154,10 +156,12 @@ app.MapMerchantOrderEndpoints();
 app.MapMerchantFeatureEndpoints();
 app.MapMerchantChannelEndpoints();
 app.MapCouponEndpoints();
+app.MapMerchantCampaignEndpoints();
 
 // Storefront & Telegram Bot webhook.
 app.MapStorefrontEndpoints();
 app.MapWishlistEndpoints();
+app.MapNotificationPreferenceEndpoints();
 app.MapMerchantDigitalEndpoints();
 app.MapPublicDigitalEndpoints();
 app.MapTelegramWebhookEndpoints();

@@ -6,7 +6,22 @@ namespace TelegramCrm.Application.Telegram;
 public sealed record TelegramWebhookUpdate(
     [property: JsonPropertyName("update_id")] long UpdateId,
     [property: JsonPropertyName("message")] TelegramWebhookMessage? Message,
-    [property: JsonPropertyName("channel_post")] TelegramWebhookMessage? ChannelPost = null);
+    [property: JsonPropertyName("channel_post")] TelegramWebhookMessage? ChannelPost = null,
+    [property: JsonPropertyName("callback_query")] TelegramWebhookCallbackQuery? CallbackQuery = null);
+
+/// <summary>
+/// An inline-button press (v0.6.0-contract §5.5): the buyer tapped «stop sending me ads» under a campaign message.
+/// </summary>
+/// <remarks>
+/// <c>data</c> is the opaque payload we embedded ourselves (<c>co:{tenantId:N}</c> / <c>co1:{tenantId:N}</c>). The
+/// <c>message</c> half is required to remove the keyboard afterwards, so it is captured even though only its
+/// <c>chat.id</c> and <c>message_id</c> are used.
+/// </remarks>
+public sealed record TelegramWebhookCallbackQuery(
+    [property: JsonPropertyName("id")] string Id,
+    [property: JsonPropertyName("from")] TelegramWebhookUser? From,
+    [property: JsonPropertyName("message")] TelegramWebhookMessage? Message,
+    [property: JsonPropertyName("data")] string? Data);
 
 /// <summary>Incoming Telegram message subset needed for <c>/start</c> deep links and channel ingestion.</summary>
 public sealed record TelegramWebhookMessage(

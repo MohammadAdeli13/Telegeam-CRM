@@ -85,6 +85,13 @@ public class CrmDbContext : DbContext, IAppDbContext
 
     public DbSet<OrderDigitalDelivery> OrderDigitalDeliveries => Set<OrderDigitalDelivery>();
 
+    /// <summary>Merchant broadcast campaigns (v0.6.0-contract §2.9).</summary>
+    public DbSet<MerchantCampaign> MerchantCampaigns => Set<MerchantCampaign>();
+
+    /// <summary>Frozen per-campaign audience rows (v0.6.0-contract §2.10).</summary>
+    public DbSet<MerchantCampaignRecipient> MerchantCampaignRecipients => Set<MerchantCampaignRecipient>();
+
+
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         base.OnModelCreating(modelBuilder);

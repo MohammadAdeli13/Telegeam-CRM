@@ -1127,6 +1127,14 @@ public sealed class StorefrontService
                 modified = true;
             }
 
+            // v0.6.0-contract §2.11: placing an order proves the buyer still talks to the bot, so a campaign 403 must not
+            // suppress their marketing messages forever.
+            if (customer.IsBotBlocked)
+            {
+                customer.IsBotBlocked = false;
+                modified = true;
+            }
+
             if (modified)
             {
                 customer.UpdatedAt = now;

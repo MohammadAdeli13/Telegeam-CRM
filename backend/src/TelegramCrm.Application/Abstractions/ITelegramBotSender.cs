@@ -24,6 +24,29 @@ public interface ITelegramBotSender
         CancellationToken cancellationToken = default);
 
     /// <summary>
+    /// Sends one HTML message with an arbitrary inline keyboard (v0.6.0 §5.5): a campaign needs a link button
+    /// <em>and</em> the mandatory opt-out button in the same message, which <see cref="SendWebAppButtonAsync"/>
+    /// (single <c>web_app</c> button) cannot express and <see cref="SendMessageAsync"/> (no keyboard at all) cannot
+    /// either.
+    /// </summary>
+    /// <param name="chatId">Buyer's Telegram user id.</param>
+    /// <param name="text">Bot API HTML; already fully encoded by the caller.</param>
+    /// <param name="replyMarkupJson">
+    /// Inline keyboard JSON exactly as the Bot API accepts it (<c>{"inline_keyboard":[[…]]}</c>).
+    /// </param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <exception cref="Telegram.TelegramRateLimitException">429 — the caller must release its claim and pause.</exception>
+    /// <exception cref="Domain.Exceptions.DomainException">
+    /// <c>channel_permission_denied</c> (bot blocked), <c>channel_invalid</c> (chat not found) or
+    /// <c>channel_send_failed</c> (transport/5xx).
+    /// </exception>
+    Task SendMessageWithMarkupAsync(
+        long chatId,
+        string text,
+        string replyMarkupJson,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
     /// Sends a file to one chat (v0.6.0 §5.7): used for digital-delivery file assets, where the buyer receives the actual
     /// document in the DM. The stream is uploaded as-is — <paramref name="contentType"/> only travels in the filename hint.
     /// </summary>

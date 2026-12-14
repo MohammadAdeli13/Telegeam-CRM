@@ -58,6 +58,54 @@ public sealed class TelegramBotSender : ITelegramBotSender
             .ConfigureAwait(false);
     }
 
+    /// <inheritdoc />
+    public async Task SendMessageWithMarkupAsync(
+        long chatId,
+        string text,
+        string replyMarkupJson,
+        CancellationToken cancellationToken = default)
+    {
+        InlineKeyboardMarkup? markup = null;
+
+        if (!string.IsNullOrWhiteSpace(replyMarkupJson))
+        {
+            try
+            {
+                markup = JsonSerializer.Deserialize<InlineKeyboardMarkup>(replyMarkupJson);
+            }
+            catch (JsonException)
+            {
+                throw new DomainException("channel_send_failed", "The inline keyboard payload is not valid Telegram markup.");
+            }
+        }
+
+        try
+        {
+            await _client.Value
+                .SendMessage(
+                    chatId: chatId,
+                    text: text,
+                    parseMode: ParseMode.Html,
+                    replyMarkup: markup,
+                    cancellationToken: cancellationToken)
+                .ConfigureAwait(false);
+        }
+        catch (ApiRequestException exception)
+        {
+            // A campaign send must surface 429 as a pause signal, not as a plain failure: the worker's whole reason for
+            // existing is to stop on Telegram's advice instead of losing recipients.
+            throw MapDigitalApiFailure(exception);
+        }
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+        {
+            throw SendFailed();
+        }
+        catch (Exception exception) when (exception is RequestException or HttpRequestException or InvalidOperationException)
+        {
+            throw SendFailed();
+        }
+    }
+
     public async Task<ChannelSendResult> SendChannelPostAsync(
         string chat, string captionHtml, string fullText, bool includeFullTextFollowUp, IReadOnlyList<ChannelPhoto> photos, CancellationToken cancellationToken = default)
     {

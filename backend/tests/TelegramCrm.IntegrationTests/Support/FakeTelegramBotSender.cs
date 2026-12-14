@@ -13,6 +13,7 @@ public sealed class FakeTelegramBotSender : ITelegramBotSender
     private readonly ConcurrentQueue<SentDocument> _documents = new();
     private readonly ConcurrentQueue<SentCallbackQueryAnswer> _callbackAnswers = new();
     private readonly ConcurrentQueue<SentReplyMarkupEdit> _replyMarkupEdits = new();
+    private readonly ConcurrentQueue<SentMarkupMessage> _markupMessages = new();
 
     public IReadOnlyList<SentChannelPost> ChannelPosts => _channelPosts.ToArray();
 
@@ -104,6 +105,28 @@ public sealed class FakeTelegramBotSender : ITelegramBotSender
         return Task.CompletedTask;
     }
 
+    /// <summary>Failure the next campaign send should raise, keyed by chat id; <c>null</c> means «deliver normally».</summary>
+    public Func<long, Exception?>? MessageFailure { get; set; }
+
+    /// <summary>Every <c>sendMessage</c> with an inline keyboard the dispatch worker issued, oldest first.</summary>
+    public IReadOnlyList<SentMarkupMessage> MarkupMessages => _markupMessages.ToArray();
+
+    public Task SendMessageWithMarkupAsync(
+        long chatId,
+        string text,
+        string replyMarkupJson,
+        CancellationToken cancellationToken = default)
+    {
+        var failure = MessageFailure?.Invoke(chatId);
+        if (failure is not null)
+        {
+            throw failure;
+        }
+
+        _markupMessages.Enqueue(new SentMarkupMessage(chatId, text, replyMarkupJson));
+        return Task.CompletedTask;
+    }
+
     public IReadOnlyList<SentDocument> Documents => _documents.ToArray();
 
     public IReadOnlyList<SentCallbackQueryAnswer> CallbackAnswers => _callbackAnswers.ToArray();
@@ -159,6 +182,9 @@ public sealed record SentCallbackQueryAnswer(string CallbackQueryId, string? Tex
 
 /// <summary>Recorded <c>editMessageReplyMarkup</c> call.</summary>
 public sealed record SentReplyMarkupEdit(long ChatId, long MessageId, string? ReplyMarkupJson);
+
+/// <summary>Recorded campaign message: HTML text plus the inline keyboard JSON it was sent with.</summary>
+public sealed record SentMarkupMessage(long ChatId, string Text, string ReplyMarkupJson);
 
 public sealed record SentChannelPost(string Chat, string CaptionHtml, IReadOnlyList<string> FileNames, IReadOnlyList<byte[]> Photos);
 

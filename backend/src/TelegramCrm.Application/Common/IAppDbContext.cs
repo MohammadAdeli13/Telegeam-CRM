@@ -78,6 +78,12 @@ public interface IAppDbContext
 
     DbSet<OrderDigitalDelivery> OrderDigitalDeliveries { get; }
 
+    /// <summary>Merchant broadcast campaigns (v0.6.0-contract §2.9).</summary>
+    DbSet<MerchantCampaign> MerchantCampaigns { get; }
+
+    /// <summary>Frozen per-campaign audience rows (v0.6.0-contract §2.10).</summary>
+    DbSet<MerchantCampaignRecipient> MerchantCampaignRecipients { get; }
+
     /// <summary>
     /// Relational database facade, used for explicit transactions and set-based atomic
     /// updates (stock decrement / restore, contract v1.2 §3.3–§3.4).
