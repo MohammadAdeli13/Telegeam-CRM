@@ -1,0 +1,16 @@
+{
+  "a11y": {
+    "palette": {
+      "title": "Colorblind-safe palette",
+      "description": "High-contrast colours keep order, payment and stock states apart.",
+      "enabled": "On",
+      "disabled": "Off"
+    }
+  },
+  "merchant": {
+    "settings": {
+      "appearanceTitle": "Appearance & accessibility",
+      "appearanceDesc": "Applies to this device only — nothing is saved to your shop or shown to customers."
+    }
+  }
+}

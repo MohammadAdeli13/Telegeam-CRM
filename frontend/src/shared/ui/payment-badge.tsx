@@ -1,6 +1,7 @@
-import { CheckCircle2, Clock, FileCheck, XCircle, type IconComponent } from '@/shared/ui/icons';
 import { useTranslation } from 'react-i18next';
 import { Badge } from './badge';
+import { StatusIcon } from './status-icon';
+import type { StatusIconKey } from './status-icon-map';
 
 export type PaymentStatusValue =
   | 'NotRequired'
@@ -13,13 +14,13 @@ const PAYMENT_META: Record<
   Exclude<PaymentStatusValue, 'NotRequired'>,
   {
     variant: 'warning' | 'default' | 'success' | 'destructive';
-    icon: IconComponent;
+    statusKey: StatusIconKey;
   }
 > = {
-  AwaitingReceipt: { variant: 'warning', icon: Clock },
-  ReceiptSubmitted: { variant: 'default', icon: FileCheck },
-  Verified: { variant: 'success', icon: CheckCircle2 },
-  Rejected: { variant: 'destructive', icon: XCircle },
+  AwaitingReceipt: { variant: 'warning', statusKey: 'payment.awaiting_receipt' },
+  ReceiptSubmitted: { variant: 'default', statusKey: 'payment.receipt_submitted' },
+  Verified: { variant: 'success', statusKey: 'payment.verified' },
+  Rejected: { variant: 'destructive', statusKey: 'payment.rejected' },
 };
 
 export function PaymentStatusBadge({ status }: { status?: string | null }) {
@@ -30,11 +31,10 @@ export function PaymentStatusBadge({ status }: { status?: string | null }) {
 
   const key = status as Exclude<PaymentStatusValue, 'NotRequired'>;
   const meta = PAYMENT_META[key];
-  const Icon = meta.icon;
 
   return (
     <Badge variant={meta.variant} className="whitespace-nowrap">
-      <Icon className="size-4" strokeWidth={1.75} aria-hidden="true" />
+      <StatusIcon statusKey={meta.statusKey} />
       <span>{t(`orders.paymentStatuses.${key}`)}</span>
     </Badge>
   );

@@ -218,4 +218,39 @@ describe('StorefrontLayout brand header (Chunk 2)', () => {
     expect(about).toHaveAttribute('href', '/s/noor-gallery/about');
     expect(screen.getAllByRole('link', { name: 'معرفی و ارتباط' })).toHaveLength(1);
   });
+
+  it('v0.6.0 — the menu carries the colorblind-safe palette switch', async () => {
+    const user = userEvent.setup();
+    renderLayout();
+    await screen.findByText('catalog-stub');
+
+    await user.click(screen.getByRole('button', { name: 'باز کردن منو' }));
+    const menu = await screen.findByRole('dialog', { name: 'منو' });
+
+    const toggle = within(menu).getByRole('switch', { name: 'تم مناسب کوررنگی' });
+    // The switch adds no destination to the sheet or the tab bar.
+    const linkCount = within(menu).getAllByRole('link').length;
+    // Off by default: the default palette is the only one that ships pre-paint.
+    expect(toggle).toHaveAttribute('aria-checked', 'false');
+    expect(toggle).not.toHaveAttribute('aria-disabled');
+    expect(toggle).toHaveClass('min-h-11');
+    // The row is a control, not a destination — it must not be a link.
+    expect(within(menu).queryByRole('link', { name: 'تم مناسب کوررنگی' })).toBeNull();
+    expect(menu.textContent).toContain('تم مناسب کوررنگی');
+    expect(menu.textContent).toContain('رنگ‌های پرکنتراست');
+
+    await user.click(toggle);
+    expect(toggle).toHaveAttribute('aria-checked', 'true');
+    expect(document.documentElement.dataset.a11yPalette).toBe('colorblind');
+    expect(window.localStorage.getItem('a11y_palette')).toBe('colorblind');
+    // The sheet stays open so the shopper can see the palette change.
+    expect(screen.getByRole('dialog', { name: 'منو' })).toBe(menu);
+
+    await user.click(within(menu).getByRole('switch', { name: 'تم مناسب کوررنگی' }));
+    expect(toggle).toHaveAttribute('aria-checked', 'false');
+    expect(document.documentElement.hasAttribute('data-a11y-palette')).toBe(false);
+    expect(window.localStorage.getItem('a11y_palette')).toBeNull();
+    // The tab bar is untouched: no new destination appears anywhere.
+    expect(within(menu).getAllByRole('link')).toHaveLength(linkCount);
+  });
 });

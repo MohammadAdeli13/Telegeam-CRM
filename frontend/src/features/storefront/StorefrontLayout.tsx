@@ -23,6 +23,7 @@ import { useAuth } from '@/features/auth/auth-context';
 import { apiClient } from '@/shared/api/client';
 import { cn } from '@/shared/lib/cn';
 import { formatNumber } from '@/shared/lib/format';
+import { useTheme } from '@/shared/lib/theme-context';
 import {
   hasExplicitLanguagePreference,
   normalizeLanguage,
@@ -32,12 +33,15 @@ import { isInsideTelegram, syncTelegramBackButton } from '@/shared/lib/telegram'
 import { Button } from '@/shared/ui/button';
 import { ModalDialog } from '@/shared/ui/dialog';
 import { ErrorState, LoadingState } from '@/shared/ui/state-views';
+import { Switch } from '@/shared/ui/switch';
 import { ToolbarControls } from '@/shared/ui/toolbar-controls';
 import { useStorefrontCart } from './cart-context';
 import { OpenInTelegramPage } from './OpenInTelegramPage';
 import { StorefrontCartProvider } from './StorefrontCartProvider';
 // The v0.3.5-a copy (`storefront.webMode.*`) ships with this chunk, not the shell.
 import '@/shared/lib/i18n-v035a';
+// v0.6.0 §2 — the colorblind switch's copy ships with this chunk, not the shell.
+import '@/shared/lib/i18n-v060';
 import type { components } from '@/types/api';
 
 type StorefrontShopDto = components['schemas']['StorefrontShopDto'];
@@ -128,6 +132,7 @@ function StorefrontShell({ shopSlug }: { shopSlug: string }) {
   const navigate = useNavigate();
   const { session } = useAuth();
   const { totalCount } = useStorefrontCart();
+  const { a11yPalette, setA11yPalette } = useTheme();
   const lang = normalizeLanguage(i18n.language);
 
   const [menuOpen, setMenuOpen] = useState(false);
@@ -538,6 +543,33 @@ function StorefrontShell({ shopSlug }: { shopSlug: string }) {
             ),
           )}
         </nav>
+
+        {/*
+          v0.6.0 §2 — the colorblind-safe palette switch lives in the menu overlay
+          (a lazy chunk) rather than the chrome: it is a rarely-changed preference,
+          not a shopping destination. It is a control, not a navigation row, so it
+          sits behind a hairline separator and does not close the menu — the shopper
+          needs to see the palette change. `Switch` carries the 44 px target.
+        */}
+        <div className="mt-1 border-t border-border pt-1">
+          <div className="flex min-h-11 items-center gap-3 rounded-control px-3">
+            <span className="min-w-0 flex-1">
+              <span className="block text-body font-medium text-foreground">
+                {t('a11y.palette.title')}
+              </span>
+              <span className="mt-0.5 block text-caption text-muted-foreground">
+                {t('a11y.palette.description')}
+              </span>
+            </span>
+            <Switch
+              checked={a11yPalette === 'colorblind'}
+              onCheckedChange={(next) => {
+                setA11yPalette(next ? 'colorblind' : 'default');
+              }}
+              ariaLabel={t('a11y.palette.title')}
+            />
+          </div>
+        </div>
       </ModalDialog>
     </div>
   );

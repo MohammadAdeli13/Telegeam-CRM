@@ -111,6 +111,7 @@ const SECTION_IDS = [
   'checkout',
   'shipping',
   'details',
+  'appearance',
   'session',
 ] as const;
 
@@ -198,6 +199,10 @@ describe('merchant settings sections (W7-2)', () => {
     expect(screen.getByTestId('settings-section-profile')).toHaveTextContent('Shop profile');
     expect(screen.getByTestId('settings-section-details')).toHaveTextContent(
       'Support & storefront details',
+    );
+    // v0.6.0 §3 — the device-only appearance section sits before the session one.
+    expect(screen.getByTestId('settings-section-appearance')).toHaveTextContent(
+      'Appearance & accessibility',
     );
     // No section starts dirty, so the chip is nowhere yet.
     expect(screen.queryByText('Unsaved changes')).toBeNull();
@@ -641,6 +646,34 @@ describe('multi-value contact channels (W7-1)', () => {
     await user.click(screen.getByRole('button', { name: 'Save' }));
 
     expect(await screen.findByText('Field names must be unique.')).toBeVisible();
+    expect(putMock).not.toHaveBeenCalled();
+  });
+
+  it('v0.6.0 — the appearance section toggles the palette without saving anything', async () => {
+    const user = userEvent.setup();
+    renderSettings();
+    await openSection(user, 'appearance');
+
+    expect(
+      screen.getByText('Applies to this device only — nothing is saved to your shop or shown to customers.'),
+    ).toBeVisible();
+
+    const toggle = screen.getByRole('switch', { name: 'Colorblind-safe palette' });
+    expect(toggle).toHaveAttribute('aria-checked', 'false');
+
+    await user.click(toggle);
+    expect(toggle).toHaveAttribute('aria-checked', 'true');
+    expect(document.documentElement.dataset.a11yPalette).toBe('colorblind');
+    expect(window.localStorage.getItem('a11y_palette')).toBe('colorblind');
+    // A device preference, not a shop draft: nothing becomes dirty, Save stays
+    // disabled and no request is sent.
+    expect(screen.queryByText('Unsaved changes')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
+    expect(putMock).not.toHaveBeenCalled();
+
+    await user.click(toggle);
+    expect(toggle).toHaveAttribute('aria-checked', 'false');
+    expect(document.documentElement.hasAttribute('data-a11y-palette')).toBe(false);
     expect(putMock).not.toHaveBeenCalled();
   });
 });
