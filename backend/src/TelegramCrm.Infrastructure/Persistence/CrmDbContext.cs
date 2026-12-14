@@ -79,6 +79,12 @@ public class CrmDbContext : DbContext, IAppDbContext
     /// <summary>Pending «notify me when back in stock» waiters (v0.6.0 §4).</summary>
     public DbSet<BackInStockSubscription> BackInStockSubscriptions => Set<BackInStockSubscription>();
 
+    public DbSet<ProductDigitalConfig> ProductDigitalConfigs => Set<ProductDigitalConfig>();
+
+    public DbSet<ProductDigitalCode> ProductDigitalCodes => Set<ProductDigitalCode>();
+
+    public DbSet<OrderDigitalDelivery> OrderDigitalDeliveries => Set<OrderDigitalDelivery>();
+
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         base.OnModelCreating(modelBuilder);

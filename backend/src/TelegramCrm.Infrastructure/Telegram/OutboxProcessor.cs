@@ -7,9 +7,11 @@ using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using TelegramCrm.Application.Abstractions;
 using TelegramCrm.Application.Common;
+using TelegramCrm.Application.Digital;
 using TelegramCrm.Application.Merchant;
 using TelegramCrm.Application.Orders;
 using TelegramCrm.Application.Telegram;
+using TelegramCrm.Application.Telegram.Payloads;
 using TelegramCrm.Domain.Entities;
 using TelegramCrm.Domain.Enums;
 using TelegramCrm.Domain.Exceptions;
@@ -137,6 +139,8 @@ public sealed partial class OutboxProcessor
             OutboxEventTypes.BackInStockAvailable => AsDelivered(DispatchBackInStockAvailableAsync(message.Payload, cancellationToken)),
             OutboxEventTypes.LowStockAlert => AsDelivered(DispatchStockAlertAsync(message.Payload, isOutOfStock: false, cancellationToken)),
             OutboxEventTypes.OutOfStockAlert => AsDelivered(DispatchStockAlertAsync(message.Payload, isOutOfStock: true, cancellationToken)),
+            DigitalOutboxEvents.Ready => AsDelivered(DispatchDigitalReadyAsync(services, message.Payload, cancellationToken)),
+            DigitalOutboxEvents.OutOfStock => AsDelivered(DispatchDigitalOutOfStockAsync(message.Payload, cancellationToken)),
             _ => AsDelivered(HandleUnknownType(message)),
         };
 
@@ -542,6 +546,87 @@ public sealed partial class OutboxProcessor
                         ownerTelegramUserId,
                         text,
                         isPersian ? "مدیریت محصول" : "Manage product",
+                        shopLink,
+                        cancellationToken)
+                    .ConfigureAwait(false);
+                continue;
+            }
+
+            await _sender
+                .SendMessageAsync(ownerTelegramUserId, text, cancellationToken)
+                .ConfigureAwait(false);
+        }
+    }
+
+    /// <summary>
+    /// <c>digital.delivery.ready</c> (v0.6.0 §7.2): the buyer's codes/file have been claimed and committed, so the DM can
+    /// be sent. The consumer re-reads the delivery rows in a fresh scope inside the payload's tenant — the code values
+    /// never travelled through the outbox table.
+    /// </summary>
+    private static async Task DispatchDigitalReadyAsync(
+        IServiceProvider services,
+        string rawPayload,
+        CancellationToken cancellationToken)
+    {
+        var payload = JsonSerializer.Deserialize<DigitalDeliveryReadyOutboxPayload>(rawPayload, _json)
+            ?? throw new InvalidOperationException("Invalid DigitalDeliveryReadyOutboxPayload.");
+
+        if (payload.DeliveryIds.Count == 0)
+        {
+            return;
+        }
+
+        using var scope = services.CreateScope();
+        var notifier = scope.ServiceProvider.GetRequiredService<DigitalDeliveryNotifier>();
+
+        await notifier
+            .SendAsync(payload.TenantId, payload.DeliveryIds, cancellationToken)
+            .ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// <c>digital.delivery.out_of_stock</c> (v0.6.0 §3.4): an all-or-nothing claim could not be filled, so the shop has to
+    /// restock the pool and retry from the order page. Plain text, one message per owner, same shape as the stock alerts.
+    /// </summary>
+    private async Task DispatchDigitalOutOfStockAsync(string rawPayload, CancellationToken cancellationToken)
+    {
+        var payload = JsonSerializer.Deserialize<DigitalDeliveryOutOfStockOutboxPayload>(rawPayload, _json)
+            ?? throw new InvalidOperationException("Invalid DigitalDeliveryOutOfStockOutboxPayload.");
+
+        if (payload.MerchantTelegramUserIds.Count == 0)
+        {
+            return;
+        }
+
+        var isPersian = string.Equals(payload.ShopLanguage, "fa", StringComparison.OrdinalIgnoreCase);
+        var orderLabel = FormatOrderLabel(payload.OrderId, payload.OrderNumber);
+        var quantity = payload.Quantity.ToString(CultureInfo.InvariantCulture);
+        var free = payload.FreeCodeCount.ToString(CultureInfo.InvariantCulture);
+
+        var text = isPersian
+            ? $"تحویل دیجیتال سفارش {orderLabel} انجام نشد: کد کافی برای «{payload.ProductName}» موجود نیست.\n" +
+              $"نیاز: {quantity} کد — موجود: {free}\n" +
+              "کد جدید اضافه کنید و از صفحه سفارش «تکمیل/ارسال مجدد تحویل» را بزنید."
+            : $"Digital delivery for order {orderLabel} is blocked: not enough codes for \"{payload.ProductName}\".\n" +
+              $"Needed: {quantity} — free: {free}\n" +
+              "Add codes, then use \"Complete / resend delivery\" on the order.";
+
+        var shopLink = _miniAppLinks.BuildShopLink(payload.ShopSlug);
+
+        foreach (var ownerTelegramUserId in payload.MerchantTelegramUserIds)
+        {
+            if (ownerTelegramUserId <= 0)
+            {
+                continue;
+            }
+
+            if (!string.IsNullOrWhiteSpace(shopLink))
+            {
+                await _sender
+                    .SendWebAppButtonAsync(
+                        ownerTelegramUserId,
+                        text,
+                        isPersian ? "مدیریت سفارش" : "Manage order",
                         shopLink,
                         cancellationToken)
                     .ConfigureAwait(false);

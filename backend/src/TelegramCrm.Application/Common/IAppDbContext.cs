@@ -72,6 +72,12 @@ public interface IAppDbContext
     /// <summary>Pending «notify me when back in stock» waiters (v0.6.0 §4).</summary>
     DbSet<BackInStockSubscription> BackInStockSubscriptions { get; }
 
+    DbSet<ProductDigitalConfig> ProductDigitalConfigs { get; }
+
+    DbSet<ProductDigitalCode> ProductDigitalCodes { get; }
+
+    DbSet<OrderDigitalDelivery> OrderDigitalDeliveries { get; }
+
     /// <summary>
     /// Relational database facade, used for explicit transactions and set-based atomic
     /// updates (stock decrement / restore, contract v1.2 §3.3–§3.4).

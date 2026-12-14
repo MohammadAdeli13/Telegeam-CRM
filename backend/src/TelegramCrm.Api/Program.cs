@@ -7,6 +7,7 @@ using Microsoft.Extensions.FileProviders;
 using Microsoft.Extensions.Options;
 using TelegramCrm.Api.Endpoints;
 using TelegramCrm.Api.Infrastructure;
+using TelegramCrm.Application.Digital;
 using TelegramCrm.Infrastructure;
 using TelegramCrm.Infrastructure.Auth;
 using TelegramCrm.Infrastructure.Persistence;
@@ -20,6 +21,7 @@ builder.Services.Configure<JsonOptions>(options =>
 });
 
 builder.Services.AddInfrastructure(builder.Configuration);
+builder.Services.AddV060DigitalDelivery();
 builder.Services.AddApiAuthentication(builder.Configuration, builder.Environment);
 
 builder.Services.AddProblemDetails();
@@ -156,6 +158,8 @@ app.MapCouponEndpoints();
 // Storefront & Telegram Bot webhook.
 app.MapStorefrontEndpoints();
 app.MapWishlistEndpoints();
+app.MapMerchantDigitalEndpoints();
+app.MapPublicDigitalEndpoints();
 app.MapTelegramWebhookEndpoints();
 
 // Authenticated prepared-share (Bearer JWT, rate-limited per Telegram user).

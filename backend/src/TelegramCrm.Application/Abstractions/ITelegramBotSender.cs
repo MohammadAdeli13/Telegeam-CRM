@@ -24,6 +24,33 @@ public interface ITelegramBotSender
         CancellationToken cancellationToken = default);
 
     /// <summary>
+    /// Sends a file to one chat (v0.6.0 §5.7): used for digital-delivery file assets, where the buyer receives the actual
+    /// document in the DM. The stream is uploaded as-is — <paramref name="contentType"/> only travels in the filename hint.
+    /// </summary>
+    /// <exception cref="Domain.Exceptions.DomainException"><c>channel_send_failed</c> on any API failure.</exception>
+    Task SendDocumentAsync(
+        long chatId,
+        string fileName,
+        string contentType,
+        Stream content,
+        string? captionHtml,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>Answers a callback query (v0.6.0 §5.7) so the button stops spinning, optionally with an alert.</summary>
+    Task AnswerCallbackQueryAsync(
+        string callbackQueryId,
+        string? text,
+        bool showAlert = false,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>Replaces the inline keyboard of an already sent message (v0.6.0 §5.7); <c>null</c> clears it.</summary>
+    Task EditMessageReplyMarkupAsync(
+        long chatId,
+        long messageId,
+        string? replyMarkupJson,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
     /// Publishes one product post to a channel and returns every message id in send order
     /// (v0.4.0-contract §5.2): <c>sendPhoto</c> for one photo, <c>sendMediaGroup</c> in chunks of ten for an
     /// album — caption on the first item of each chunk — and a plain text message when there is no usable media.

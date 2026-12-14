@@ -5,6 +5,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using TelegramCrm.Application.Abstractions;
 using TelegramCrm.Application.Common;
 using TelegramCrm.Application.Coupons;
+using TelegramCrm.Application.Digital;
 using TelegramCrm.Application.Inventory;
 using TelegramCrm.Application.Orders;
 using TelegramCrm.Application.Telegram;
@@ -41,6 +42,7 @@ public sealed class StorefrontService
     private readonly MiniAppLinkBuilder _miniAppLinks;
     private readonly IStockLifecycleService _stockLifecycle;
     private readonly ILogger<StorefrontService> _logger;
+    private readonly DigitalDeliveryService? _digitalDelivery;
 
     public StorefrontService(
         IAppDbContext db,
@@ -51,7 +53,8 @@ public sealed class StorefrontService
         OrderService orderService,
         MiniAppLinkBuilder miniAppLinks,
         IStockLifecycleService stockLifecycle,
-        ILogger<StorefrontService>? logger = null)
+        ILogger<StorefrontService>? logger = null,
+        DigitalDeliveryService? digitalDelivery = null)
     {
         _db = db;
         _tenantContext = tenantContext;
@@ -62,6 +65,7 @@ public sealed class StorefrontService
         _miniAppLinks = miniAppLinks;
         _stockLifecycle = stockLifecycle;
         _logger = logger ?? NullLogger<StorefrontService>.Instance;
+        _digitalDelivery = digitalDelivery;
     }
 
     public async Task<StorefrontShopDto> GetShopAsync(CancellationToken cancellationToken = default)
@@ -1060,9 +1064,22 @@ public sealed class StorefrontService
             .ConfigureAwait(false)
             ?? throw new NotFoundException("order_not_found", $"Order '{orderId}' was not found.");
 
-        return await _orderService
+        var detail = await _orderService
             .LoadOrderDetailAsync(orderId, customerId, cancellationToken)
             .ConfigureAwait(false);
+
+        // Endpoint 21: the codes are only ever attached here — the buyer's own order, a real customer row, and only
+        // Delivered rows (this call also completes anything still pending, which is the post-payment safety net).
+        if (_digitalDelivery is null)
+        {
+            return detail;
+        }
+
+        var deliveries = await _digitalDelivery
+            .GetBuyerDeliveriesAsync(orderId, customerId, cancellationToken)
+            .ConfigureAwait(false);
+
+        return detail with { DigitalDeliveries = deliveries };
     }
 
     private async Task<Customer> GetOrCreateCustomerAsync(

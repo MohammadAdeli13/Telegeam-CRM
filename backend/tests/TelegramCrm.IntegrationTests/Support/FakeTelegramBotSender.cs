@@ -10,6 +10,9 @@ public sealed class FakeTelegramBotSender : ITelegramBotSender
     private readonly ConcurrentQueue<SentChannelPost> _channelPosts = new();
     private readonly ConcurrentQueue<SentChannelPostMedia> _channelPostSends = new();
     private readonly ConcurrentQueue<SentChannelEdit> _channelEdits = new();
+    private readonly ConcurrentQueue<SentDocument> _documents = new();
+    private readonly ConcurrentQueue<SentCallbackQueryAnswer> _callbackAnswers = new();
+    private readonly ConcurrentQueue<SentReplyMarkupEdit> _replyMarkupEdits = new();
 
     public IReadOnlyList<SentChannelPost> ChannelPosts => _channelPosts.ToArray();
 
@@ -100,7 +103,62 @@ public sealed class FakeTelegramBotSender : ITelegramBotSender
         _messages.Enqueue(new SentTelegramMessage(chatId, text, buttonText, webAppUrl));
         return Task.CompletedTask;
     }
+
+    public IReadOnlyList<SentDocument> Documents => _documents.ToArray();
+
+    public IReadOnlyList<SentCallbackQueryAnswer> CallbackAnswers => _callbackAnswers.ToArray();
+
+    public IReadOnlyList<SentReplyMarkupEdit> ReplyMarkupEdits => _replyMarkupEdits.ToArray();
+
+    public async Task SendDocumentAsync(
+        long chatId,
+        string fileName,
+        string contentType,
+        Stream content,
+        string? captionHtml,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(content);
+
+        using var buffer = new MemoryStream();
+        await content.CopyToAsync(buffer, cancellationToken);
+        _documents.Enqueue(new SentDocument(chatId, fileName, contentType, buffer.ToArray(), captionHtml));
+    }
+
+    public Task AnswerCallbackQueryAsync(
+        string callbackQueryId,
+        string? text,
+        bool showAlert = false,
+        CancellationToken cancellationToken = default)
+    {
+        _callbackAnswers.Enqueue(new SentCallbackQueryAnswer(callbackQueryId, text, showAlert));
+        return Task.CompletedTask;
+    }
+
+    public Task EditMessageReplyMarkupAsync(
+        long chatId,
+        long messageId,
+        string? replyMarkupJson,
+        CancellationToken cancellationToken = default)
+    {
+        _replyMarkupEdits.Enqueue(new SentReplyMarkupEdit(chatId, messageId, replyMarkupJson));
+        return Task.CompletedTask;
+    }
 }
+
+/// <summary>Recorded <c>sendDocument</c> call: the bytes are kept so a test can assert the stored file was delivered.</summary>
+public sealed record SentDocument(
+    long ChatId,
+    string FileName,
+    string ContentType,
+    byte[] Content,
+    string? CaptionHtml);
+
+/// <summary>Recorded <c>answerCallbackQuery</c> call.</summary>
+public sealed record SentCallbackQueryAnswer(string CallbackQueryId, string? Text, bool ShowAlert);
+
+/// <summary>Recorded <c>editMessageReplyMarkup</c> call.</summary>
+public sealed record SentReplyMarkupEdit(long ChatId, long MessageId, string? ReplyMarkupJson);
 
 public sealed record SentChannelPost(string Chat, string CaptionHtml, IReadOnlyList<string> FileNames, IReadOnlyList<byte[]> Photos);
 

@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Text.Json;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Options;
 using Telegram.Bot;
@@ -8,6 +9,7 @@ using Telegram.Bot.Types.Enums;
 using Telegram.Bot.Types.ReplyMarkups;
 using TelegramCrm.Application.Abstractions;
 using TelegramCrm.Application.Merchant;
+using TelegramCrm.Application.Telegram;
 using TelegramCrm.Domain.Exceptions;
 
 namespace TelegramCrm.Infrastructure.Telegram;
@@ -358,5 +360,114 @@ public sealed class TelegramBotSender : ITelegramBotSender
                 replyMarkup: markup,
                 cancellationToken: cancellationToken)
             .ConfigureAwait(false);
+    }
+
+    /// <inheritdoc />
+    public async Task SendDocumentAsync(
+        long chatId,
+        string fileName,
+        string contentType,
+        Stream content,
+        string? captionHtml,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(content);
+
+        try
+        {
+            // The client streams the payload straight from the source; nothing is buffered a second time.
+            await _client.Value
+                .SendDocument(
+                    chatId: chatId,
+                    document: InputFile.FromStream(content, fileName),
+                    caption: string.IsNullOrWhiteSpace(captionHtml) ? null : captionHtml,
+                    parseMode: ParseMode.Html,
+                    cancellationToken: cancellationToken)
+                .ConfigureAwait(false);
+        }
+        catch (ApiRequestException exception)
+        {
+            throw MapDigitalApiFailure(exception);
+        }
+        catch (HttpRequestException)
+        {
+            throw SendFailed();
+        }
+    }
+
+    /// <inheritdoc />
+    public async Task AnswerCallbackQueryAsync(
+        string callbackQueryId,
+        string? text,
+        bool showAlert = false,
+        CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            await _client.Value
+                .AnswerCallbackQuery(
+                    callbackQueryId: callbackQueryId,
+                    text: text,
+                    showAlert: showAlert,
+                    cancellationToken: cancellationToken)
+                .ConfigureAwait(false);
+        }
+        catch (ApiRequestException exception)
+        {
+            throw MapDigitalApiFailure(exception);
+        }
+    }
+
+    /// <inheritdoc />
+    public async Task EditMessageReplyMarkupAsync(
+        long chatId,
+        long messageId,
+        string? replyMarkupJson,
+        CancellationToken cancellationToken = default)
+    {
+        InlineKeyboardMarkup? markup = null;
+
+        if (!string.IsNullOrWhiteSpace(replyMarkupJson))
+        {
+            try
+            {
+                markup = JsonSerializer.Deserialize<InlineKeyboardMarkup>(replyMarkupJson);
+            }
+            catch (JsonException)
+            {
+                throw new DomainException("channel_send_failed", "The inline keyboard payload is not valid Telegram markup.");
+            }
+        }
+
+        try
+        {
+            await _client.Value
+                .EditMessageReplyMarkup(
+                    chatId: chatId,
+                    messageId: (int)messageId,
+                    replyMarkup: markup,
+                    cancellationToken: cancellationToken)
+                .ConfigureAwait(false);
+        }
+        catch (ApiRequestException exception)
+        {
+            throw MapDigitalApiFailure(exception);
+        }
+    }
+
+    /// <summary>
+    /// Failure translation for the digital-delivery calls: a 429 becomes <see cref="TelegramRateLimitException"/> with the
+    /// Bot API's <c>retry_after</c>, everything else keeps the pre-existing channel mapping.
+    /// </summary>
+    private static DomainException MapDigitalApiFailure(ApiRequestException exception)
+    {
+        if (exception.ErrorCode == 429)
+        {
+            return new TelegramRateLimitException(
+                exception.Parameters?.RetryAfter ?? 5,
+                "Telegram is rate limiting this chat. The delivery will be retried.");
+        }
+
+        return MapApiFailure(exception);
     }
 }

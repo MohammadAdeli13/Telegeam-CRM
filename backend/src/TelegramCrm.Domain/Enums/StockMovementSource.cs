@@ -14,4 +14,10 @@ public enum StockMovementSource
 
     /// <summary>Stock was returned because the unpaid order expired automatically.</summary>
     OrderExpired = 3,
+
+    /// <summary>Stock was raised because the merchant added codes to a digital code pool (v0.6.0 §3.4).</summary>
+    DigitalCodeAdded = 4,
+
+    /// <summary>Stock was lowered because the merchant deleted an unclaimed code pool entry (v0.6.0 §3.4).</summary>
+    DigitalCodeRemoved = 5,
 }
