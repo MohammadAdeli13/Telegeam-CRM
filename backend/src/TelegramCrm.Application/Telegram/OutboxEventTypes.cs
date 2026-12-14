@@ -18,6 +18,15 @@ public static class OutboxEventTypes
 
     /// <summary>Re-write the caption of an already published product post (v0.4.0-contract §5.2).</summary>
     public const string ChannelPostUpdate = "channel.post.update";
+
+    /// <summary>Tell one waiting customer that a product went 0 → &gt;0 in stock (v0.6.0-contract §8.1, AC-13).</summary>
+    public const string BackInStockAvailable = "back_in_stock.notify";
+
+    /// <summary>Tell the shop that an active product crossed its low-stock threshold (contract §7.3, AC-14).</summary>
+    public const string LowStockAlert = "low_stock.alert";
+
+    /// <summary>Tell the shop that an active product ran out of stock (contract §7.3, AC-14).</summary>
+    public const string OutOfStockAlert = "out_of_stock.alert";
 }
 
 /// <summary>Outbox payload written when a customer places a new order.</summary>
@@ -119,3 +128,39 @@ public sealed record ChannelPostPublishOutboxPayload(Guid ProductId, long Revisi
 /// an event whose content is already live before it makes any Bot API call.
 /// </summary>
 public sealed record ChannelPostUpdateOutboxPayload(Guid ProductId, long Revision, string CaptionHash);
+
+/// <summary>
+/// Outbox payload of one «موجود شد» reminder (v0.6.0 §4). Queued once per waiting customer inside the same
+/// transaction as the 0 → &gt;0 stock write, so the message can never announce stock that did not persist.
+/// </summary>
+public sealed record BackInStockAvailableOutboxPayload(
+    Guid ProductId,
+    Guid TenantId,
+    string ProductName,
+    string ShopName,
+    string ShopSlug,
+    string ShopLanguage,
+    string Currency,
+    decimal Price,
+    long CustomerTelegramUserId,
+    DateTimeOffset OccurredAt);
+
+/// <summary>
+/// Outbox payload of a low-stock / out-of-stock seller alert (v0.6.0 §4). Both levels share one shape;
+/// <paramref name="Stock"/> is the stock after the change and <paramref name="BackInStockWaiterCount"/> the number
+/// of customers still waiting, which is exactly what the shop needs to decide between «reorder» and «push it».
+/// </summary>
+public sealed record StockAlertOutboxPayload(
+    Guid ProductId,
+    Guid TenantId,
+    string ProductName,
+    string ShopName,
+    string ShopSlug,
+    string ShopLanguage,
+    int Stock,
+    int Threshold,
+    int BackInStockWaiterCount,
+    bool IsOutOfStock,
+    IReadOnlyList<long> MerchantTelegramUserIds,
+    DateTimeOffset OccurredAt);
+

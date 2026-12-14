@@ -22,6 +22,53 @@ namespace TelegramCrm.Infrastructure.Persistence.Migrations
 
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
 
+            modelBuilder.Entity("TelegramCrm.Domain.Entities.BackInStockSubscription", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTimeOffset>("CreatedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTimeOffset?>("NotifiedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("ProductId")
+                        .HasColumnType("uuid");
+
+                    b.Property<long>("TelegramUserId")
+                        .HasColumnType("bigint");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ProductId");
+
+                    b.HasIndex("TenantId");
+
+                    b.HasIndex("TenantId", "ProductId")
+                        .HasDatabaseName("IX_BackInStockSubscriptions_Tenant_Product_Pending")
+                        .HasFilter("\"NotifiedAtUtc\" IS NULL");
+
+                    b.HasIndex("TenantId", "ProductId", "UserId")
+                        .IsUnique()
+                        .HasDatabaseName("UX_BackInStockSubscriptions_Tenant_Product_User_Pending")
+                        .HasFilter("\"NotifiedAtUtc\" IS NULL");
+
+                    b.ToTable("BackInStockSubscriptions", (string)null);
+                });
+
             modelBuilder.Entity("TelegramCrm.Domain.Entities.Category", b =>
                 {
                     b.Property<Guid>("Id")
@@ -293,6 +340,15 @@ namespace TelegramCrm.Infrastructure.Persistence.Migrations
                         .HasMaxLength(200)
                         .HasColumnType("character varying(200)");
 
+                    b.Property<bool>("IsBotBlocked")
+                        .HasColumnType("boolean");
+
+                    b.Property<bool>("MarketingOptOut")
+                        .HasColumnType("boolean");
+
+                    b.Property<DateTimeOffset?>("MarketingOptOutAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
                     b.Property<string>("Notes")
                         .HasMaxLength(2000)
                         .HasColumnType("character varying(2000)");
@@ -402,6 +458,77 @@ namespace TelegramCrm.Infrastructure.Persistence.Migrations
                     b.ToTable("CustomerAddresses", (string)null);
                 });
 
+            modelBuilder.Entity("TelegramCrm.Domain.Entities.CustomerFavoriteProduct", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTimeOffset>("CreatedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("ProductId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ProductId");
+
+                    b.HasIndex("TenantId");
+
+                    b.HasIndex("TenantId", "UserId", "CreatedAtUtc")
+                        .HasDatabaseName("IX_CustomerFavoriteProducts_Tenant_User_CreatedAtUtc");
+
+                    b.HasIndex("TenantId", "UserId", "ProductId")
+                        .IsUnique()
+                        .HasDatabaseName("UX_CustomerFavoriteProducts_Tenant_User_Product");
+
+                    b.ToTable("CustomerFavoriteProducts", (string)null);
+                });
+
+            modelBuilder.Entity("TelegramCrm.Domain.Entities.CustomerFavoriteShop", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTimeOffset>("CreatedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("UserId", "CreatedAtUtc")
+                        .HasDatabaseName("IX_CustomerFavoriteShops_User_CreatedAtUtc");
+
+                    b.HasIndex("UserId", "TenantId")
+                        .IsUnique()
+                        .HasDatabaseName("UX_CustomerFavoriteShops_User_Tenant");
+
+                    b.ToTable("CustomerFavoriteShops", (string)null);
+                });
+
             modelBuilder.Entity("TelegramCrm.Domain.Entities.CustomerTag", b =>
                 {
                     b.Property<Guid>("CustomerId")
@@ -506,6 +633,179 @@ namespace TelegramCrm.Infrastructure.Persistence.Migrations
                         .HasFilter("\"Status\" = 'open'");
 
                     b.ToTable("IngestionSessions", (string)null);
+                });
+
+            modelBuilder.Entity("TelegramCrm.Domain.Entities.MerchantCampaign", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("AudienceType")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(0);
+
+                    b.Property<int>("BlockedCount")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(0);
+
+                    b.Property<DateTimeOffset?>("CompletedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("CreatedByUserId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid?>("CtaProductId")
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("CtaType")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(0);
+
+                    b.Property<int>("EligibleCount")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(0);
+
+                    b.Property<int>("FailedCount")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(0);
+
+                    b.Property<Guid?>("FilterTagId")
+                        .HasColumnType("uuid");
+
+                    b.Property<int?>("InactiveDays")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("MessageBody")
+                        .IsRequired()
+                        .HasMaxLength(2000)
+                        .HasColumnType("character varying(2000)");
+
+                    b.Property<int>("SentCount")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(0);
+
+                    b.Property<int>("SkippedBlockedCount")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(0);
+
+                    b.Property<int>("SkippedOptOutCount")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(0);
+
+                    b.Property<DateTimeOffset?>("StartedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<int>("Status")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(0);
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Title")
+                        .IsRequired()
+                        .HasMaxLength(120)
+                        .HasColumnType("character varying(120)");
+
+                    b.Property<int>("TotalMatched")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(0);
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CreatedByUserId");
+
+                    b.HasIndex("CtaProductId");
+
+                    b.HasIndex("FilterTagId");
+
+                    b.HasIndex("TenantId");
+
+                    b.HasIndex("TenantId", "Status", "CreatedAt")
+                        .HasDatabaseName("IX_MerchantCampaigns_TenantStatusCreated");
+
+                    b.ToTable("MerchantCampaigns", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_MerchantCampaigns_Audience", "(\"AudienceType\" <> 1 OR \"FilterTagId\" IS NOT NULL) AND (\"AudienceType\" <> 2 OR (\"InactiveDays\" IS NOT NULL AND \"InactiveDays\" > 0 AND \"InactiveDays\" <= 365)) AND (\"CtaType\" <> 2 OR \"CtaProductId\" IS NOT NULL)");
+                        });
+                });
+
+            modelBuilder.Entity("TelegramCrm.Domain.Entities.MerchantCampaignRecipient", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("AttemptCount")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(0);
+
+                    b.Property<Guid>("CampaignId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset?>("ClaimedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("CustomerId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("ErrorCode")
+                        .HasMaxLength(80)
+                        .HasColumnType("character varying(80)");
+
+                    b.Property<DateTimeOffset?>("SentAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<int>("Status")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(0);
+
+                    b.Property<long>("TelegramUserId")
+                        .HasColumnType("bigint");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CustomerId");
+
+                    b.HasIndex("TenantId");
+
+                    b.HasIndex("CampaignId", "CustomerId")
+                        .IsUnique()
+                        .HasDatabaseName("UX_MerchantCampaignRecipients_CampaignCustomer");
+
+                    b.HasIndex("Status", "CampaignId", "Id")
+                        .HasDatabaseName("IX_MerchantCampaignRecipients_StatusCampaignId");
+
+                    b.HasIndex("TenantId", "CampaignId", "Status")
+                        .HasDatabaseName("IX_MerchantCampaignRecipients_TenantCampaign");
+
+                    b.ToTable("MerchantCampaignRecipients", (string)null);
                 });
 
             modelBuilder.Entity("TelegramCrm.Domain.Entities.Order", b =>
@@ -709,6 +1009,98 @@ namespace TelegramCrm.Infrastructure.Persistence.Migrations
                         });
                 });
 
+            modelBuilder.Entity("TelegramCrm.Domain.Entities.OrderDigitalDelivery", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("AttemptCount")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(0);
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTimeOffset?>("DeliveredAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("DeliveredItemsJson")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("jsonb")
+                        .HasDefaultValue("[]");
+
+                    b.Property<string>("DeliveryNoteSnapshot")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)");
+
+                    b.Property<int>("DeliveryType")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("FailureReason")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<string>("FileContentType")
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)");
+
+                    b.Property<string>("FileName")
+                        .HasMaxLength(260)
+                        .HasColumnType("character varying(260)");
+
+                    b.Property<string>("FileStoragePath")
+                        .HasMaxLength(512)
+                        .HasColumnType("character varying(512)");
+
+                    b.Property<DateTimeOffset?>("LastAttemptAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("OrderId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("OrderItemId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("ProductId")
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("Status")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(0);
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("OrderId");
+
+                    b.HasIndex("OrderItemId");
+
+                    b.HasIndex("ProductId");
+
+                    b.HasIndex("TenantId")
+                        .HasDatabaseName("IX_OrderDigitalDeliveries_TenantId");
+
+                    b.HasIndex("TenantId", "OrderId")
+                        .HasDatabaseName("IX_OrderDigitalDeliveries_TenantOrder");
+
+                    b.HasIndex("TenantId", "OrderItemId")
+                        .IsUnique()
+                        .HasDatabaseName("UX_OrderDigitalDeliveries_TenantOrderItem");
+
+                    b.HasIndex("TenantId", "Status", "CreatedAt")
+                        .HasDatabaseName("IX_OrderDigitalDeliveries_TenantStatus");
+
+                    b.ToTable("OrderDigitalDeliveries", (string)null);
+                });
+
             modelBuilder.Entity("TelegramCrm.Domain.Entities.OrderItem", b =>
                 {
                     b.Property<Guid>("Id")
@@ -893,6 +1285,11 @@ namespace TelegramCrm.Infrastructure.Persistence.Migrations
                     b.Property<bool>("IsActive")
                         .HasColumnType("boolean");
 
+                    b.Property<int>("LowStockAlertState")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(0);
+
                     b.Property<string>("Name")
                         .IsRequired()
                         .HasMaxLength(200)
@@ -953,6 +1350,129 @@ namespace TelegramCrm.Infrastructure.Persistence.Migrations
                             t.HasCheckConstraint("CK_Products_Price", "\"Price\" >= 0");
 
                             t.HasCheckConstraint("CK_Products_Stock", "\"Stock\" >= 0");
+                        });
+                });
+
+            modelBuilder.Entity("TelegramCrm.Domain.Entities.ProductDigitalCode", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset?>("ClaimedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid?>("ClaimedOrderId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid?>("ClaimedOrderItemId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("CodeValue")
+                        .IsRequired()
+                        .HasMaxLength(2000)
+                        .HasColumnType("character varying(2000)");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTimeOffset>("CreatedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<bool>("IsClaimed")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false);
+
+                    b.Property<Guid>("ProductId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ClaimedOrderId");
+
+                    b.HasIndex("ClaimedOrderItemId");
+
+                    b.HasIndex("ProductId");
+
+                    b.HasIndex("TenantId")
+                        .HasDatabaseName("IX_ProductDigitalCodes_TenantId");
+
+                    b.HasIndex("TenantId", "ProductId", "CodeValue")
+                        .IsUnique()
+                        .HasDatabaseName("UX_ProductDigitalCodes_TenantProductCode");
+
+                    b.HasIndex("TenantId", "ProductId", "IsClaimed", "CreatedAtUtc")
+                        .HasDatabaseName("IX_ProductDigitalCodes_FreeClaim");
+
+                    b.ToTable("ProductDigitalCodes", (string)null);
+                });
+
+            modelBuilder.Entity("TelegramCrm.Domain.Entities.ProductDigitalConfig", b =>
+                {
+                    b.Property<Guid>("ProductId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("DeliveryNote")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)");
+
+                    b.Property<int>("DeliveryType")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(0);
+
+                    b.Property<bool>("Enabled")
+                        .HasColumnType("boolean");
+
+                    b.Property<string>("FileContentType")
+                        .HasMaxLength(120)
+                        .HasColumnType("character varying(120)");
+
+                    b.Property<string>("FileName")
+                        .HasMaxLength(260)
+                        .HasColumnType("character varying(260)");
+
+                    b.Property<long?>("FileSizeBytes")
+                        .HasColumnType("bigint");
+
+                    b.Property<string>("FileStoragePath")
+                        .HasMaxLength(512)
+                        .HasColumnType("character varying(512)");
+
+                    b.Property<string>("StaticContentText")
+                        .HasMaxLength(4000)
+                        .HasColumnType("character varying(4000)");
+
+                    b.Property<bool>("SyncStockWithCodePool")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(true);
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.HasKey("ProductId");
+
+                    b.HasIndex("TenantId")
+                        .HasDatabaseName("IX_ProductDigitalConfigs_TenantId");
+
+                    b.ToTable("ProductDigitalConfigs", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_ProductDigitalConfigs_DeliveryType", "\"DeliveryType\" IN (0, 1, 2, 3)");
+
+                            t.HasCheckConstraint("CK_ProductDigitalConfigs_FileAsset", "\"DeliveryType\" <> 3 OR (\"FileStoragePath\" IS NOT NULL AND \"FileName\" IS NOT NULL AND \"FileSizeBytes\" IS NOT NULL)");
                         });
                 });
 
@@ -1476,6 +1996,17 @@ namespace TelegramCrm.Infrastructure.Persistence.Migrations
                     b.ToTable("Users", (string)null);
                 });
 
+            modelBuilder.Entity("TelegramCrm.Domain.Entities.BackInStockSubscription", b =>
+                {
+                    b.HasOne("TelegramCrm.Domain.Entities.Product", "Product")
+                        .WithMany()
+                        .HasForeignKey("ProductId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Product");
+                });
+
             modelBuilder.Entity("TelegramCrm.Domain.Entities.Category", b =>
                 {
                     b.HasOne("TelegramCrm.Domain.Entities.Category", "ParentCategory")
@@ -1506,6 +2037,17 @@ namespace TelegramCrm.Infrastructure.Persistence.Migrations
                     b.Navigation("Customer");
                 });
 
+            modelBuilder.Entity("TelegramCrm.Domain.Entities.CustomerFavoriteProduct", b =>
+                {
+                    b.HasOne("TelegramCrm.Domain.Entities.Product", "Product")
+                        .WithMany()
+                        .HasForeignKey("ProductId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Product");
+                });
+
             modelBuilder.Entity("TelegramCrm.Domain.Entities.CustomerTag", b =>
                 {
                     b.HasOne("TelegramCrm.Domain.Entities.Customer", "Customer")
@@ -1525,6 +2067,56 @@ namespace TelegramCrm.Infrastructure.Persistence.Migrations
                     b.Navigation("Tag");
                 });
 
+            modelBuilder.Entity("TelegramCrm.Domain.Entities.MerchantCampaign", b =>
+                {
+                    b.HasOne("TelegramCrm.Domain.Entities.User", null)
+                        .WithMany()
+                        .HasForeignKey("CreatedByUserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("TelegramCrm.Domain.Entities.Product", null)
+                        .WithMany()
+                        .HasForeignKey("CtaProductId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("TelegramCrm.Domain.Entities.Tag", null)
+                        .WithMany()
+                        .HasForeignKey("FilterTagId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("TelegramCrm.Domain.Entities.Tenant", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("TelegramCrm.Domain.Entities.MerchantCampaignRecipient", b =>
+                {
+                    b.HasOne("TelegramCrm.Domain.Entities.MerchantCampaign", "Campaign")
+                        .WithMany()
+                        .HasForeignKey("CampaignId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("TelegramCrm.Domain.Entities.Customer", "Customer")
+                        .WithMany()
+                        .HasForeignKey("CustomerId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("TelegramCrm.Domain.Entities.Tenant", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("Campaign");
+
+                    b.Navigation("Customer");
+                });
+
             modelBuilder.Entity("TelegramCrm.Domain.Entities.Order", b =>
                 {
                     b.HasOne("TelegramCrm.Domain.Entities.Customer", "Customer")
@@ -1534,6 +2126,35 @@ namespace TelegramCrm.Infrastructure.Persistence.Migrations
                         .IsRequired();
 
                     b.Navigation("Customer");
+                });
+
+            modelBuilder.Entity("TelegramCrm.Domain.Entities.OrderDigitalDelivery", b =>
+                {
+                    b.HasOne("TelegramCrm.Domain.Entities.Order", "Order")
+                        .WithMany()
+                        .HasForeignKey("OrderId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("TelegramCrm.Domain.Entities.OrderItem", null)
+                        .WithMany()
+                        .HasForeignKey("OrderItemId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("TelegramCrm.Domain.Entities.Product", null)
+                        .WithMany()
+                        .HasForeignKey("ProductId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("TelegramCrm.Domain.Entities.Tenant", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("Order");
                 });
 
             modelBuilder.Entity("TelegramCrm.Domain.Entities.OrderItem", b =>
@@ -1567,6 +2188,50 @@ namespace TelegramCrm.Infrastructure.Persistence.Migrations
                         .IsRequired();
 
                     b.Navigation("Category");
+                });
+
+            modelBuilder.Entity("TelegramCrm.Domain.Entities.ProductDigitalCode", b =>
+                {
+                    b.HasOne("TelegramCrm.Domain.Entities.Order", null)
+                        .WithMany()
+                        .HasForeignKey("ClaimedOrderId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("TelegramCrm.Domain.Entities.OrderItem", null)
+                        .WithMany()
+                        .HasForeignKey("ClaimedOrderItemId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("TelegramCrm.Domain.Entities.Product", "Product")
+                        .WithMany()
+                        .HasForeignKey("ProductId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("TelegramCrm.Domain.Entities.Tenant", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("Product");
+                });
+
+            modelBuilder.Entity("TelegramCrm.Domain.Entities.ProductDigitalConfig", b =>
+                {
+                    b.HasOne("TelegramCrm.Domain.Entities.Product", "Product")
+                        .WithOne()
+                        .HasForeignKey("TelegramCrm.Domain.Entities.ProductDigitalConfig", "ProductId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("TelegramCrm.Domain.Entities.Tenant", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("Product");
                 });
 
             modelBuilder.Entity("TelegramCrm.Domain.Entities.ProductImage", b =>

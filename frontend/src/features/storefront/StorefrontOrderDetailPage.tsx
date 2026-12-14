@@ -28,6 +28,8 @@ import {
 } from 'react-router';
 import { useAuth } from '@/features/auth/auth-context';
 import { apiClient, problemMessage } from '@/shared/api/client';
+import { readBuyerDigitalDeliveries } from '@/shared/api/digital';
+import { DigitalDeliveryCard } from '@/features/storefront/DigitalDeliveryCard';
 import { uploadOrderReceipt } from '@/shared/api/uploads';
 import { isSupportedImageFile } from '@/shared/lib/image-file';
 import { cn } from '@/shared/lib/cn';
@@ -843,8 +845,15 @@ export function StorefrontOrderDetailPage() {
         </ul>
       </SectionCard>
 
-      {/* D-W2 — «تکرار سفارش»: re-validates the order's lines and merges them into the cart
-          at the current price/stock. Never navigates: the customer may repeat another order. */}
+      {/* v0.6.0 F2a — «اقلام تحویل‌شده». The card is a no-op unless the API returned
+          Delivered rows for this buyer's own order (§5.1), so a physical-only order is
+          byte-identical to before. */}
+      <DigitalDeliveryCard
+        shopSlug={shopSlug}
+        orderId={order.id}
+        deliveries={readBuyerDigitalDeliveries(order)}
+      />
+
       <div className="space-y-2">
         <Button
           type="button"

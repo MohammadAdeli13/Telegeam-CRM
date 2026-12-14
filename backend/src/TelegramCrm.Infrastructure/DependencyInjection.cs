@@ -9,6 +9,7 @@ using TelegramCrm.Application.Common;
 using TelegramCrm.Application.Coupons;
 using TelegramCrm.Application.Features;
 using TelegramCrm.Application.Idempotency;
+using TelegramCrm.Application.Inventory;
 using TelegramCrm.Application.Merchant;
 using TelegramCrm.Application.Merchants;
 using TelegramCrm.Application.Orders;
@@ -137,6 +138,12 @@ public static class DependencyInjection
         services.AddScoped<ChannelPostWorker>();
         services.AddScoped<CustomerAddressService>();
         services.AddScoped<StorefrontService>();
+
+        // v0.6.0 §1/§4 — buyer wishlist, back-in-stock subscriptions and the shared stock-change hook.
+        services.AddScoped<IStockLifecycleService, StockLifecycleService>();
+        services.AddScoped<FavoritesService>();
+        services.AddScoped<BackInStockService>();
+
         services.AddScoped<CouponService>();
         services.AddScoped<CouponPreviewService>();
         services.AddScoped<TmaRedirectService>();

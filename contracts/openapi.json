@@ -36,6 +36,107 @@
         }
       }
     },
+    "/api/v1/merchant/orders/{orderId}/digital-delivery/retry": {
+      "post": {
+        "tags": [
+          "Merchant.DigitalDelivery"
+        ],
+        "summary": "Retry every failed or out-of-stock item of the order and report what happened.",
+        "operationId": "Merchant_DigitalDelivery_Retry",
+        "parameters": [
+          {
+            "name": "orderId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RetryDigitalDeliveryResult"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Entity",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "Bearer": [ ]
+          }
+        ]
+      }
+    },
+    "/api/v1/public/digital-downloads/{token}": {
+      "get": {
+        "tags": [
+          "Public.DigitalDelivery"
+        ],
+        "summary": "Download a delivered file with a token from .../download-token.",
+        "operationId": "Public_DigitalDelivery_Download",
+        "parameters": [
+          {
+            "name": "token",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/telegram/webhook": {
       "post": {
         "tags": [
@@ -4909,6 +5010,399 @@
         ]
       }
     },
+    "/api/v1/merchant/campaigns/preview": {
+      "post": {
+        "tags": [
+          "Merchant.Campaigns"
+        ],
+        "summary": "Count the audience and report the shop's remaining daily campaign quota.",
+        "operationId": "Merchant_Campaigns_Preview",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "$ref": "#/components/schemas/CampaignAudienceRequest"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CampaignPreviewDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Entity",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "Bearer": [ ]
+          }
+        ]
+      }
+    },
+    "/api/v1/merchant/campaigns/test-send": {
+      "post": {
+        "tags": [
+          "Merchant.Campaigns"
+        ],
+        "summary": "Send the campaign message to the merchant's own chat. Consumes no daily quota.",
+        "operationId": "Merchant_Campaigns_TestSend",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CampaignDraftRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Entity",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too Many Requests",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "Bearer": [ ]
+          }
+        ]
+      }
+    },
+    "/api/v1/merchant/campaigns": {
+      "post": {
+        "tags": [
+          "Merchant.Campaigns"
+        ],
+        "summary": "Queue a broadcast. Requires Idempotency-Key.",
+        "operationId": "Merchant_Campaigns_Create",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CampaignDraftRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CampaignDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Entity",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too Many Requests",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "Bearer": [ ]
+          }
+        ]
+      },
+      "get": {
+        "tags": [
+          "Merchant.Campaigns"
+        ],
+        "summary": "List the shop's campaigns, newest first.",
+        "operationId": "Merchant_Campaigns_List",
+        "parameters": [
+          {
+            "name": "page",
+            "in": "query",
+            "schema": {
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": [
+                "integer",
+                "string"
+              ],
+              "format": "int32",
+              "default": 1
+            }
+          },
+          {
+            "name": "pageSize",
+            "in": "query",
+            "schema": {
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": [
+                "integer",
+                "string"
+              ],
+              "format": "int32",
+              "default": 20
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CampaignPageDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "Bearer": [ ]
+          }
+        ]
+      }
+    },
+    "/api/v1/merchant/campaigns/{id}": {
+      "get": {
+        "tags": [
+          "Merchant.Campaigns"
+        ],
+        "summary": "One campaign with its live per-recipient progress.",
+        "operationId": "Merchant_Campaigns_Get",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CampaignDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "Bearer": [ ]
+          }
+        ]
+      }
+    },
+    "/api/v1/merchant/campaigns/{id}/cancel": {
+      "post": {
+        "tags": [
+          "Merchant.Campaigns"
+        ],
+        "summary": "Stop a queued or sending campaign; every pending recipient is cancelled atomically.",
+        "operationId": "Merchant_Campaigns_Cancel",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CampaignDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "Bearer": [ ]
+          }
+        ]
+      }
+    },
     "/api/v1/storefront/{shopSlug}": {
       "get": {
         "tags": [
@@ -6083,6 +6577,1191 @@
         ]
       }
     },
+    "/api/v1/storefront/{shopSlug}/favorites/products": {
+      "get": {
+        "tags": [
+          "Storefront"
+        ],
+        "summary": "List the customer's favourite products of this shop as catalogue cards.",
+        "operationId": "Storefront_Favorites_Products_List",
+        "parameters": [
+          {
+            "name": "shopSlug",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "schema": {
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": [
+                "integer",
+                "string"
+              ],
+              "format": "int32",
+              "default": 1
+            }
+          },
+          {
+            "name": "pageSize",
+            "in": "query",
+            "schema": {
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": [
+                "integer",
+                "string"
+              ],
+              "format": "int32",
+              "default": 20
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StorefrontFavoriteProductsDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "Bearer": [ ]
+          }
+        ]
+      }
+    },
+    "/api/v1/storefront/{shopSlug}/favorites/products/{productId}": {
+      "post": {
+        "tags": [
+          "Storefront"
+        ],
+        "summary": "Add a product to the wishlist. Idempotent.",
+        "operationId": "Storefront_Favorites_AddProduct",
+        "parameters": [
+          {
+            "name": "shopSlug",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "productId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FavoriteStateDto"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too Many Requests",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "Bearer": [ ]
+          }
+        ]
+      },
+      "delete": {
+        "tags": [
+          "Storefront"
+        ],
+        "summary": "Remove a product from the wishlist. Idempotent.",
+        "operationId": "Storefront_Favorites_RemoveProduct",
+        "parameters": [
+          {
+            "name": "shopSlug",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "productId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "Bearer": [ ]
+          }
+        ]
+      }
+    },
+    "/api/v1/storefront/{shopSlug}/favorites/summary": {
+      "get": {
+        "tags": [
+          "Storefront"
+        ],
+        "summary": "Whether this shop is saved plus how many of its products the customer has hearted.",
+        "operationId": "Storefront_Favorites_Summary",
+        "parameters": [
+          {
+            "name": "shopSlug",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StorefrontFavoritesSummaryDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "Bearer": [ ]
+          }
+        ]
+      }
+    },
+    "/api/v1/storefront/{shopSlug}/favorite": {
+      "post": {
+        "tags": [
+          "Storefront"
+        ],
+        "summary": "Save this shop to the customer's shops. Idempotent.",
+        "operationId": "Storefront_Favorites_SaveShop",
+        "parameters": [
+          {
+            "name": "shopSlug",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FavoriteStateDto"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "Bearer": [ ]
+          }
+        ]
+      },
+      "delete": {
+        "tags": [
+          "Storefront"
+        ],
+        "summary": "Remove this shop from the customer's shops. Idempotent.",
+        "operationId": "Storefront_Favorites_UnsaveShop",
+        "parameters": [
+          {
+            "name": "shopSlug",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "Bearer": [ ]
+          }
+        ]
+      }
+    },
+    "/api/v1/storefront/{shopSlug}/products/{productId}/back-in-stock": {
+      "get": {
+        "tags": [
+          "Storefront"
+        ],
+        "summary": "Whether the customer is waiting for this product to be restocked.",
+        "operationId": "Storefront_BackInStock_Get",
+        "parameters": [
+          {
+            "name": "shopSlug",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "productId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BackInStockStatusDto"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "Bearer": [ ]
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "Storefront"
+        ],
+        "summary": "Ask to be notified when this out-of-stock product is restocked. Idempotent.",
+        "operationId": "Storefront_BackInStock_Subscribe",
+        "parameters": [
+          {
+            "name": "shopSlug",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "productId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BackInStockStatusDto"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "Bearer": [ ]
+          }
+        ]
+      },
+      "delete": {
+        "tags": [
+          "Storefront"
+        ],
+        "summary": "Stop waiting for this product. Idempotent.",
+        "operationId": "Storefront_BackInStock_Unsubscribe",
+        "parameters": [
+          {
+            "name": "shopSlug",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "productId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "Bearer": [ ]
+          }
+        ]
+      }
+    },
+    "/api/v1/customer/favorite-shops": {
+      "get": {
+        "tags": [
+          "Customer"
+        ],
+        "summary": "List the shops the customer saved, newest first.",
+        "operationId": "Customer_FavoriteShops_List",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FavoriteShopListDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "Bearer": [ ]
+          }
+        ]
+      }
+    },
+    "/api/v1/storefront/{shopSlug}/notification-preferences": {
+      "get": {
+        "tags": [
+          "Storefront"
+        ],
+        "summary": "Whether this shop may send the signed-in customer promotional messages.",
+        "operationId": "Storefront_NotificationPreferences_Get",
+        "parameters": [
+          {
+            "name": "shopSlug",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotificationPreferenceDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "Bearer": [ ]
+          }
+        ]
+      },
+      "patch": {
+        "tags": [
+          "Storefront"
+        ],
+        "summary": "Turn this shop's promotional messages on or off for the signed-in customer.",
+        "operationId": "Storefront_NotificationPreferences_Patch",
+        "parameters": [
+          {
+            "name": "shopSlug",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NotificationPreferencePatchRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotificationPreferenceDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "Bearer": [ ]
+          }
+        ]
+      }
+    },
+    "/api/v1/merchant/products/{productId}/digital-delivery": {
+      "get": {
+        "tags": [
+          "Merchant.DigitalDelivery"
+        ],
+        "summary": "Read the product's digital-delivery configuration.",
+        "operationId": "Merchant_DigitalDelivery_GetConfig",
+        "parameters": [
+          {
+            "name": "productId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DigitalDeliveryConfigDto"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "Bearer": [ ]
+          }
+        ]
+      },
+      "put": {
+        "tags": [
+          "Merchant.DigitalDelivery"
+        ],
+        "summary": "Create or replace the digital-delivery configuration (delivery type, static text, note, stock sync).",
+        "operationId": "Merchant_DigitalDelivery_UpdateConfig",
+        "parameters": [
+          {
+            "name": "productId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateDigitalDeliveryRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DigitalDeliveryConfigDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HttpValidationProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Entity",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "Bearer": [ ]
+          }
+        ]
+      }
+    },
+    "/api/v1/merchant/products/{productId}/digital-delivery/file": {
+      "post": {
+        "tags": [
+          "Merchant.DigitalDelivery"
+        ],
+        "summary": "Upload the deliverable file (multipart/form-data, field 'file'); switches the product to file delivery.",
+        "operationId": "Merchant_DigitalDelivery_UploadFile",
+        "parameters": [
+          {
+            "name": "productId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "required": [
+                  "file"
+                ],
+                "type": "object",
+                "properties": {
+                  "file": {
+                    "$ref": "#/components/schemas/IFormFile"
+                  }
+                }
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DigitalDeliveryConfigDto"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Unsupported Media Type",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Entity",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "Bearer": [ ]
+          }
+        ]
+      }
+    },
+    "/api/v1/merchant/products/{productId}/digital-codes": {
+      "post": {
+        "tags": [
+          "Merchant.DigitalDelivery"
+        ],
+        "summary": "Bulk-import codes (at most 5000 per call); duplicates and unusable values are reported, not rejected.",
+        "operationId": "Merchant_DigitalCodes_Import",
+        "parameters": [
+          {
+            "name": "productId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AddDigitalCodesRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AddDigitalCodesResult"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Entity",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "Bearer": [ ]
+          }
+        ]
+      },
+      "get": {
+        "tags": [
+          "Merchant.DigitalDelivery"
+        ],
+        "summary": "Page through the pool; values are masked unless reveal=true.",
+        "operationId": "Merchant_DigitalCodes_List",
+        "parameters": [
+          {
+            "name": "productId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "schema": {
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": [
+                "integer",
+                "string"
+              ],
+              "format": "int32",
+              "default": 1
+            }
+          },
+          {
+            "name": "pageSize",
+            "in": "query",
+            "schema": {
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": [
+                "integer",
+                "string"
+              ],
+              "format": "int32",
+              "default": 50
+            }
+          },
+          {
+            "name": "claimed",
+            "in": "query",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "reveal",
+            "in": "query",
+            "schema": {
+              "type": "boolean",
+              "default": false
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DigitalCodePageDto"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "Bearer": [ ]
+          }
+        ]
+      }
+    },
+    "/api/v1/merchant/products/{productId}/digital-codes/{codeId}": {
+      "delete": {
+        "tags": [
+          "Merchant.DigitalDelivery"
+        ],
+        "summary": "Delete an unclaimed code; a claimed one is part of an order's history.",
+        "operationId": "Merchant_DigitalCodes_Delete",
+        "parameters": [
+          {
+            "name": "productId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "codeId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "Bearer": [ ]
+          }
+        ]
+      }
+    },
+    "/api/v1/storefront/{shopSlug}/orders/{orderId}/digital-delivery/resend-telegram": {
+      "post": {
+        "tags": [
+          "Storefront.DigitalDelivery"
+        ],
+        "summary": "Re-send the delivered codes/file to the buyer's Telegram chat; three times per hour at most.",
+        "operationId": "Storefront_DigitalDelivery_ResendTelegram",
+        "parameters": [
+          {
+            "name": "shopSlug",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "orderId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResendDigitalDeliveryResult"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too Many Requests",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "Bearer": [ ]
+          }
+        ]
+      }
+    },
+    "/api/v1/storefront/{shopSlug}/orders/{orderId}/digital-delivery/{deliveryId}/download-token": {
+      "post": {
+        "tags": [
+          "Storefront.DigitalDelivery"
+        ],
+        "summary": "Mint a two-minute single-use download token for one delivered file.",
+        "operationId": "Storefront_DigitalDelivery_DownloadToken",
+        "parameters": [
+          {
+            "name": "shopSlug",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "orderId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "deliveryId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DigitalDownloadTokenDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "Bearer": [ ]
+          }
+        ]
+      }
+    },
     "/api/v1/telegram/prepared-share": {
       "post": {
         "tags": [
@@ -6431,6 +8110,68 @@
   },
   "components": {
     "schemas": {
+      "AddDigitalCodesRequest": {
+        "required": [
+          "codes"
+        ],
+        "type": "object",
+        "properties": {
+          "codes": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "description": "Body of `POST /merchant/products/{productId}/digital-codes` (≤5000 lines)."
+      },
+      "AddDigitalCodesResult": {
+        "required": [
+          "added",
+          "duplicates",
+          "invalid",
+          "freeCodeCount"
+        ],
+        "type": "object",
+        "properties": {
+          "added": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "duplicates": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "invalid": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "freeCodeCount": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          }
+        },
+        "description": "Bulk-import report: what landed, what was already there and what was skipped as invalid."
+      },
       "AttachTagRequest": {
         "required": [
           "tagId"
@@ -6532,6 +8273,18 @@
           }
         },
         "description": "The authenticated user as exposed to the client."
+      },
+      "BackInStockStatusDto": {
+        "required": [
+          "subscribed"
+        ],
+        "type": "object",
+        "properties": {
+          "subscribed": {
+            "type": "boolean"
+          }
+        },
+        "description": "«خبرم کن موجود شد» state of the signed-in customer for one product."
       },
       "BulkDiscountItemDto": {
         "required": [
@@ -6959,6 +8712,481 @@
           }
         },
         "description": "Stock that a previewed transition would move, per product."
+      },
+      "BuyerDigitalDeliveryDto": {
+        "required": [
+          "deliveryId",
+          "productId",
+          "productName",
+          "deliveryType",
+          "status",
+          "items",
+          "deliveryNote",
+          "file"
+        ],
+        "type": "object",
+        "properties": {
+          "deliveryId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "productId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "productName": {
+            "type": "string"
+          },
+          "deliveryType": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/BuyerDigitalDeliveryItemDto"
+            }
+          },
+          "deliveryNote": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "file": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/BuyerDigitalDeliveryFileDto"
+              }
+            ]
+          }
+        },
+        "description": "Buyer-facing delivery card (DTO extension 21) — only ever populated for `Delivered` rows of the caller's own order."
+      },
+      "BuyerDigitalDeliveryFileDto": {
+        "required": [
+          "fileName",
+          "sizeBytes",
+          "hasDownload"
+        ],
+        "type": "object",
+        "properties": {
+          "fileName": {
+            "type": "string"
+          },
+          "sizeBytes": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          },
+          "hasDownload": {
+            "type": "boolean"
+          }
+        },
+        "description": "File metadata offered to the buyer: enough to label the button, never the storage path."
+      },
+      "BuyerDigitalDeliveryItemDto": {
+        "required": [
+          "index",
+          "value"
+        ],
+        "type": "object",
+        "properties": {
+          "index": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "value": {
+            "type": "string"
+          }
+        },
+        "description": "One delivered secret as the buyer sees it (code pool item index starts at 1)."
+      },
+      "CampaignAudienceRequest": {
+        "required": [
+          "audienceType",
+          "filterTagId",
+          "inactiveDays"
+        ],
+        "type": "object",
+        "properties": {
+          "audienceType": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "filterTagId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "inactiveDays": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          }
+        },
+        "description": "Wire shapes of the campaign and notification-preference endpoints (v0.6.0-contract §8.3, routes 22–29)."
+      },
+      "CampaignDraftRequest": {
+        "required": [
+          "title",
+          "messageBody",
+          "audience",
+          "ctaType",
+          "ctaProductId"
+        ],
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "messageBody": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "audience": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/CampaignAudienceRequest"
+              }
+            ]
+          },
+          "ctaType": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "ctaProductId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          }
+        },
+        "description": "Composer payload: what to say and to whom. Used by preview, test-send and create alike."
+      },
+      "CampaignDto": {
+        "required": [
+          "id",
+          "title",
+          "messageBody",
+          "audienceType",
+          "filterTagId",
+          "inactiveDays",
+          "ctaType",
+          "ctaProductId",
+          "status",
+          "totalMatched",
+          "eligibleCount",
+          "skippedOptOutCount",
+          "skippedBlockedCount",
+          "sentCount",
+          "failedCount",
+          "blockedCount",
+          "createdAtUtc",
+          "startedAtUtc",
+          "completedAtUtc",
+          "progress"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "title": {
+            "type": "string"
+          },
+          "messageBody": {
+            "type": "string"
+          },
+          "audienceType": {
+            "type": "string"
+          },
+          "filterTagId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "inactiveDays": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "ctaType": {
+            "type": "string"
+          },
+          "ctaProductId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "status": {
+            "type": "string"
+          },
+          "totalMatched": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "eligibleCount": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "skippedOptOutCount": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "skippedBlockedCount": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "sentCount": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "failedCount": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "blockedCount": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "createdAtUtc": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "startedAtUtc": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "completedAtUtc": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "progress": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/CampaignProgressDto"
+              }
+            ]
+          }
+        },
+        "description": "One campaign as the merchant panel sees it."
+      },
+      "CampaignPageDto": {
+        "required": [
+          "items",
+          "total"
+        ],
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CampaignDto"
+            }
+          },
+          "total": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          }
+        },
+        "description": "Page of campaigns (route 25)."
+      },
+      "CampaignPreviewDto": {
+        "required": [
+          "totalMatched",
+          "eligibleCount",
+          "skippedOptOutCount",
+          "skippedBlockedCount",
+          "remainingDailyQuota"
+        ],
+        "type": "object",
+        "properties": {
+          "totalMatched": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "eligibleCount": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "skippedOptOutCount": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "skippedBlockedCount": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "remainingDailyQuota": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          }
+        },
+        "description": "Answer of `POST /merchant/campaigns/preview` (route 22)."
+      },
+      "CampaignProgressDto": {
+        "required": [
+          "pending",
+          "sent",
+          "blocked",
+          "failed",
+          "cancelled",
+          "total"
+        ],
+        "type": "object",
+        "properties": {
+          "pending": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "sent": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "blocked": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "failed": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "cancelled": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "total": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          }
+        },
+        "description": "Per-status progress of one campaign; drives the history progress bar."
       },
       "CancelOrderRequest": {
         "required": [
@@ -9091,6 +11319,211 @@
         },
         "description": "Response body of `POST /merchant/customers/{id}/refresh-telegram` (W6-3): the handle the shop holds now,\nplus whether a live Bot API `getChat` read succeeded during this call. `telegramUsername` is always\nthe database value; `synced` is false on cooldown, timeout, chat-not-found and an unconfigured token."
       },
+      "DigitalCodeDto": {
+        "required": [
+          "id",
+          "value",
+          "isClaimed",
+          "claimedOrderId",
+          "claimedAtUtc",
+          "createdAtUtc"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "value": {
+            "type": "string"
+          },
+          "isClaimed": {
+            "type": "boolean"
+          },
+          "claimedOrderId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "claimedAtUtc": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "createdAtUtc": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "description": "One pool entry. string DigitalCodeDto.Value is masked (`••••1234`) unless the caller passed `reveal=true`."
+      },
+      "DigitalCodePageDto": {
+        "required": [
+          "items",
+          "total",
+          "freeCount",
+          "claimedCount"
+        ],
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DigitalCodeDto"
+            }
+          },
+          "total": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "freeCount": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "claimedCount": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          }
+        }
+      },
+      "DigitalDeliveryConfigDto": {
+        "required": [
+          "enabled",
+          "deliveryType",
+          "staticContentText",
+          "deliveryNote",
+          "syncStockWithCodePool",
+          "file",
+          "freeCodeCount",
+          "claimedCodeCount"
+        ],
+        "type": "object",
+        "properties": {
+          "enabled": {
+            "type": "boolean"
+          },
+          "deliveryType": {
+            "type": "string"
+          },
+          "staticContentText": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "deliveryNote": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "syncStockWithCodePool": {
+            "type": "boolean"
+          },
+          "file": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/DigitalDeliveryFileDto"
+              }
+            ]
+          },
+          "freeCodeCount": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "claimedCodeCount": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          }
+        },
+        "description": "Response of the config GET/PUT and of the file upload."
+      },
+      "DigitalDeliveryFileDto": {
+        "required": [
+          "fileName",
+          "sizeBytes",
+          "contentType"
+        ],
+        "type": "object",
+        "properties": {
+          "fileName": {
+            "type": "string"
+          },
+          "sizeBytes": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          },
+          "contentType": {
+            "type": "string"
+          }
+        },
+        "description": "Digital delivery contracts (v0.6.0 §8.2, endpoints 11–21). Every type here is enum-as-name on the wire, matching the\nrest of the API (order status, payment status)."
+      },
+      "DigitalDownloadTokenDto": {
+        "required": [
+          "token",
+          "fileName",
+          "contentType",
+          "sizeBytes",
+          "expiresAtUtc"
+        ],
+        "type": "object",
+        "properties": {
+          "token": {
+            "type": "string"
+          },
+          "fileName": {
+            "type": "string"
+          },
+          "contentType": {
+            "type": "string"
+          },
+          "sizeBytes": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          },
+          "expiresAtUtc": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "description": "A minted download token. The token is opaque, single-purpose and valid for two minutes; it is the only way to reach a\ndelivered file (§5.3)."
+      },
       "EndSessionResult": {
         "required": [
           "session",
@@ -9123,6 +11556,66 @@
           }
         },
         "description": "One draft that could not become a product."
+      },
+      "FavoriteShopDto": {
+        "required": [
+          "id",
+          "slug",
+          "name",
+          "logoUrl",
+          "savedAtUtc"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "slug": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "logoUrl": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "savedAtUtc": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "description": "One saved shop in the customer's «my shops» list, newest first."
+      },
+      "FavoriteShopListDto": {
+        "required": [
+          "items"
+        ],
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FavoriteShopDto"
+            }
+          }
+        },
+        "description": "Envelope of `GET /customer/favorite-shops` (contract §8.1 route 8)."
+      },
+      "FavoriteStateDto": {
+        "required": [
+          "isFavorite"
+        ],
+        "type": "object",
+        "properties": {
+          "isFavorite": {
+            "type": "boolean"
+          }
+        },
+        "description": "Body of the two idempotent «save» mutations (routes 2 and 5)."
       },
       "FeatureFlagsDto": {
         "required": [
@@ -9408,6 +11901,30 @@
         },
         "description": "Request body of `POST /api/v1/merchant/channel/drafts/merge`."
       },
+      "NotificationPreferenceDto": {
+        "required": [
+          "marketingOptOut"
+        ],
+        "type": "object",
+        "properties": {
+          "marketingOptOut": {
+            "type": "boolean"
+          }
+        },
+        "description": "Answer of the two storefront preference routes (routes 28–29)."
+      },
+      "NotificationPreferencePatchRequest": {
+        "required": [
+          "marketingOptOut"
+        ],
+        "type": "object",
+        "properties": {
+          "marketingOptOut": {
+            "type": "boolean"
+          }
+        },
+        "description": "Body of `PATCH /storefront/{shopSlug}/notification-preferences` (route 29). A single boolean rather than a\nnullable pair: the buyer either wants the shop's campaigns or does not, and «no opinion» is not a state the schema has."
+      },
       "OrderDetailDto": {
         "required": [
           "id",
@@ -9645,6 +12162,15 @@
               "string"
             ],
             "format": "double"
+          },
+          "digitalDeliveries": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/BuyerDigitalDeliveryDto"
+            }
           }
         },
         "description": "Full order detail including snapshotted items, shipping, payment, and timeline."
@@ -10866,6 +13392,15 @@
               "string"
             ],
             "format": "double"
+          },
+          "backInStockWaiterCount": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32",
+            "default": 0
           }
         },
         "description": "A product as returned by the merchant back-office."
@@ -10973,6 +13508,53 @@
           }
         },
         "description": "Anonymous runtime configuration the Mini App web client needs before it has a tenant:\nthe hosting bot identity and the absolute public origin used for share links."
+      },
+      "ResendDigitalDeliveryResult": {
+        "required": [
+          "sent"
+        ],
+        "type": "object",
+        "properties": {
+          "sent": {
+            "type": "boolean"
+          }
+        },
+        "description": "Result of the buyer's «ارسال مجدد در تلگرام»."
+      },
+      "RetryDigitalDeliveryResult": {
+        "required": [
+          "retried",
+          "delivered",
+          "outOfStock"
+        ],
+        "type": "object",
+        "properties": {
+          "retried": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "delivered": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "outOfStock": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          }
+        },
+        "description": "Result of `POST /merchant/orders/{orderId}/digital-delivery/retry`."
       },
       "ShippingMethodDto": {
         "required": [
@@ -11348,6 +13930,77 @@
         },
         "description": "One merchant-authored public label/value pair shown on the storefront «About &amp; Support» page."
       },
+      "StorefrontFavoriteProductsDto": {
+        "required": [
+          "items",
+          "total",
+          "page",
+          "pageSize",
+          "productIds"
+        ],
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/StorefrontProductSummaryDto"
+            }
+          },
+          "total": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "page": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "pageSize": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "productIds": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        },
+        "description": "Wishlist page of one shop (v0.6.0-contract §8.1 route 1): the same card contract as the catalogue plus the\nflat `productIds` array the Mini App uses to hydrate every heart in one pass."
+      },
+      "StorefrontFavoritesSummaryDto": {
+        "required": [
+          "isFavoriteShop",
+          "favoriteProductCount"
+        ],
+        "type": "object",
+        "properties": {
+          "isFavoriteShop": {
+            "type": "boolean"
+          },
+          "favoriteProductCount": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          }
+        },
+        "description": "Light header hydration (v0.6.0-contract §8.1 route 7). Deliberately two scalars: the anonymous shop payload\nstays cacheable and the shell learns only «is this shop saved» and «how many hearts do I have here»."
+      },
       "StorefrontProductDetailDto": {
         "required": [
           "id",
@@ -11545,6 +14198,10 @@
           },
           "shortId": {
             "type": "string"
+          },
+          "isFavorite": {
+            "type": "boolean",
+            "default": false
           }
         },
         "description": "Compact product card returned by `GET /storefront/{shopSlug}/products`."
@@ -11901,6 +14558,47 @@
         },
         "description": "Request body of `POST /api/v1/auth/telegram`."
       },
+      "TelegramWebhookCallbackQuery": {
+        "required": [
+          "id",
+          "from",
+          "message",
+          "data"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "from": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/TelegramWebhookUser"
+              }
+            ]
+          },
+          "message": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/TelegramWebhookMessage"
+              }
+            ]
+          },
+          "data": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "description": "An inline-button press (v0.6.0-contract §5.5): the buyer tapped «stop sending me ads» under a campaign message."
+      },
       "TelegramWebhookChat": {
         "required": [
           "id",
@@ -12194,6 +14892,16 @@
               },
               {
                 "$ref": "#/components/schemas/TelegramWebhookMessage"
+              }
+            ]
+          },
+          "callback_query": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/TelegramWebhookCallbackQuery"
               }
             ]
           }
@@ -12800,6 +15508,43 @@
         },
         "description": "Request body of `PATCH /merchant/customers/{id}` — every field optional."
       },
+      "UpdateDigitalDeliveryRequest": {
+        "required": [
+          "enabled",
+          "deliveryType",
+          "staticContentText",
+          "deliveryNote",
+          "syncStockWithCodePool"
+        ],
+        "type": "object",
+        "properties": {
+          "enabled": {
+            "type": "boolean"
+          },
+          "deliveryType": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "staticContentText": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "deliveryNote": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "syncStockWithCodePool": {
+            "type": "boolean"
+          }
+        },
+        "description": "Body of `PUT /merchant/products/{productId}/digital-delivery`."
+      },
       "UpdateFeatureFlagsRequest": {
         "type": "object",
         "properties": {
@@ -13307,6 +16052,12 @@
       "name": "Health"
     },
     {
+      "name": "Merchant.DigitalDelivery"
+    },
+    {
+      "name": "Public.DigitalDelivery"
+    },
+    {
       "name": "Telegram"
     },
     {
@@ -13355,7 +16106,16 @@
       "name": "Merchant.Coupons"
     },
     {
+      "name": "Merchant.Campaigns"
+    },
+    {
       "name": "Storefront"
+    },
+    {
+      "name": "Customer"
+    },
+    {
+      "name": "Storefront.DigitalDelivery"
     },
     {
       "name": "Share"

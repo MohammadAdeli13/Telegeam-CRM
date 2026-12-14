@@ -5,6 +5,12 @@ import {
   resolveTheme,
   subscribeThemeChanged,
 } from '@/lib/telegram-theme-engine';
+import {
+  readA11yPalette,
+  setA11yPalette as applyA11yPalette,
+  subscribeA11yPalette,
+  type A11yPalette,
+} from './a11y-palette';
 import { syncTelegramChromeColors } from './telegram';
 import { ThemeContext, type ThemeMode } from './theme-context';
 
@@ -104,6 +110,17 @@ export function ThemeProvider({
   // A themeChanged event can keep the same mode while the palette changes (a new
   // accent on the same scheme), so a revision counter forces the resolve effect.
   const [revision, setRevision] = useState(0);
+  // v0.6.0 §2 — the colorblind palette is *attribute-first*: `main.tsx` sets it
+  // before paint, `setA11yPalette` (lazy surfaces) flips it, and this state only
+  // mirrors what the stylesheet already knows. A change bumps `revision`, so the
+  // resolve effect re-applies the engine surfaces while `applyTheme` skips the
+  // semantic roles the colorblind block owns.
+  const [a11yPalette, setA11yPaletteState] = useState<A11yPalette>(readA11yPalette);
+
+  useEffect(() => subscribeA11yPalette((next) => {
+    setA11yPaletteState(next);
+    setRevision((current) => current + 1);
+  }), []);
 
   useEffect(() => {
     const root = document.documentElement;
@@ -158,8 +175,12 @@ export function ThemeProvider({
         setManualOverride(true);
         setThemeState((prev) => (prev === 'dark' ? 'light' : 'dark'));
       },
+      // The palette is a client-only preference: it is persisted by the helper, never
+      // by the server, and it never touches the stored theme/manual pair.
+      a11yPalette,
+      setA11yPalette: applyA11yPalette,
     }),
-    [theme],
+    [theme, a11yPalette],
   );
 
   return <ThemeContext.Provider value={value}>{children}</ThemeContext.Provider>;

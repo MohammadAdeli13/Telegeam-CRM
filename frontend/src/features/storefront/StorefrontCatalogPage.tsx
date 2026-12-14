@@ -21,6 +21,8 @@ import { Switch } from '@/shared/ui/switch';
 import type { components } from '@/types/api';
 import type { StorefrontWebContext } from './StorefrontLayout';
 import { useStorefrontCart } from './cart-context';
+import { useFavoriteProducts, useBackInStock } from './wishlist';
+import { FavoriteWebSheet } from './FavoriteWebSheet';
 
 type StorefrontShop = components['schemas']['StorefrontShopDto'];
 
@@ -103,6 +105,17 @@ export function StorefrontCatalogPage() {
   // The field mirrors `?q=`: the URL stays the source of truth, the input only
   // holds what the shopper is typing until the form is submitted.
   const [searchInput, setSearchInput] = useState(searchTerm);
+
+  /**
+   * v0.6.0 §1 — wishlist wiring. Public web (`allowPublicWebCatalog`, no
+   * `initData`) gets *no* authenticated request: both hooks are disabled there and
+   * the heart opens the deep-link sheet instead of writing.
+   */
+  /** The shell owns the session; the page reads the resolved capability. */
+  const wishlistEnabled = shop.wishlistEnabled === true && !shop.webMode;
+  const favorites = useFavoriteProducts(shopSlug, wishlistEnabled);
+  const backInStock = useBackInStock(shopSlug, wishlistEnabled);
+  const [favoriteSheetOpen, setFavoriteSheetOpen] = useState(false);
 
   useEffect(() => {
     setSearchInput(searchTerm);
@@ -575,10 +588,44 @@ export function StorefrontCatalogPage() {
                   }}
                   onIncrement={() => setQuantity(product.id, quantity + 1)}
                   onDecrement={() => setQuantity(product.id, quantity - 1)}
+                  favorite={
+                    wishlistEnabled || shop.webMode
+                      ? {
+                          active: favorites.isFavorite(product.id),
+                          onToggle: () => {
+                            if (shop.webMode) {
+                              setFavoriteSheetOpen(true);
+                              return;
+                            }
+                            favorites.toggle(product.id, !favorites.isFavorite(product.id));
+                          },
+                        }
+                      : undefined
+                  }
+                  notify={
+                    wishlistEnabled && stock <= 0
+                      ? {
+                          active: backInStock.isWaiting(product.id),
+                          onToggle: () =>
+                            backInStock.toggle(product.id, !backInStock.isWaiting(product.id)),
+                        }
+                      : undefined
+                  }
                 />
               );
             })}
           </div>
+
+          {favorites.failure ? (
+            <p role="status" className="text-caption text-destructive">
+              {t('storefront.wishlist.failed')}
+            </p>
+          ) : null}
+          {backInStock.failure ? (
+            <p role="status" className="text-caption text-destructive">
+              {t(`storefront.backInStock.${backInStock.failure.message}`)}
+            </p>
+          ) : null}
 
           {total > pageSize ? (
             <Pagination
@@ -600,6 +647,13 @@ export function StorefrontCatalogPage() {
           )}
         </>
       )}
+
+      {/* Public web: the heart never writes, it explains and deep-links instead. */}
+      <FavoriteWebSheet
+        open={favoriteSheetOpen}
+        onClose={() => setFavoriteSheetOpen(false)}
+        href={shop.orderInTelegramHref ?? null}
+      />
     </div>
   );
 }

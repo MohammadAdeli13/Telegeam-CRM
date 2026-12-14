@@ -135,6 +135,10 @@ public sealed partial class ExceptionHandlingMiddleware
 
         "not_a_tenant_member" or "forbidden_role" or "feature_disabled" => StatusCodes.Status403Forbidden,
 
+        // v0.6.0-contract §7.3: a reminder for an in-stock (or delisted) product conflicts with the product's
+        // current state rather than being malformed.
+        "product_in_stock" => StatusCodes.Status409Conflict,
+
         "user_not_found" => StatusCodes.Status401Unauthorized,
 
         "slug_taken" or "invalid_status_transition" or "concurrency_conflict" or "insufficient_stock"
@@ -179,6 +183,19 @@ public sealed partial class ExceptionHandlingMiddleware
         "channel_lookup_unavailable" => StatusCodes.Status503ServiceUnavailable,
 
         "share_unavailable" or "qr_unavailable" => StatusCodes.Status503ServiceUnavailable,
+
+        // v0.6.0-contract §6: the wishlist cap is a static quota, not a malformed request (ADR-0011: quota is 429).
+        "favorite_limit_reached" => StatusCodes.Status429TooManyRequests,
+
+        // v0.6.0-contract §8.2 endpoints 11–20: every digital-delivery failure here is a conflict with the order's or the
+        // product's current state (not paid yet, delivery turned off, code already claimed, nothing delivered to resend),
+        // never malformed input — a retry after the state changes is the correct client reaction (ADR-0011).
+        "digital_delivery_not_paid" or "digital_delivery_disabled" or "digital_delivery_not_retryable"
+            or "digital_code_claimed" or "digital_delivery_not_configured"
+            => StatusCodes.Status409Conflict,
+
+        // ADR-0011: a per-order resend quota is a 429; the body carries retryAfterSeconds.
+        "resend_rate_limited" or "channel_rate_limited" => StatusCodes.Status429TooManyRequests,
 
         _ => StatusCodes.Status422UnprocessableEntity,
     };

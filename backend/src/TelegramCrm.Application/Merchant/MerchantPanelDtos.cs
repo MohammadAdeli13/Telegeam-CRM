@@ -184,7 +184,8 @@ public sealed record ProductDto(
     string? Sku,
     decimal? CostPrice,
     IReadOnlyList<ProductSpecificationDto> Specifications,
-    decimal? DiscountBasePrice = null);
+    decimal? DiscountBasePrice = null,
+    int BackInStockWaiterCount = 0);
 
 /// <summary>Request body of <c>POST /merchant/products</c>.</summary>
 /// <remarks>

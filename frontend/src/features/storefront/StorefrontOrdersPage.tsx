@@ -13,6 +13,7 @@ import { PaymentStatusBadge } from '@/shared/ui/payment-badge';
 import { EmptyState, ErrorState, LoadingState } from '@/shared/ui/state-views';
 import { OrderStatusBadge } from '@/shared/ui/status-badge';
 import { useReorderOrder, type ReorderLine } from './cart-context';
+import { NotificationPreferencesCard } from './NotificationPreferencesCard';
 
 /** Q-C3-2 — fixed scan order; a group with no orders is omitted. */
 const STATUS_ORDER = ['Pending', 'Confirmed', 'Preparing', 'Shipped', 'Delivered', 'Cancelled'];
@@ -114,6 +115,10 @@ export function StorefrontOrdersPage() {
           <span>{t('common.refresh')}</span>
         </Button>
       </div>
+
+      {/* v0.6.0-f2b — the promotional-message opt-out lives here, next to the
+          orders it never silences (§5.3). */}
+      <NotificationPreferencesCard shopSlug={shopSlug} />
 
       {ordersQuery.isLoading ? (
         <LoadingState rows={3} />

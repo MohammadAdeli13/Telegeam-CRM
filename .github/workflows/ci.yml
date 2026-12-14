@@ -83,6 +83,34 @@ jobs:
         if: steps.detect.outputs.present == 'true'
         run: dotnet build backend/TelegramCrm.sln --no-restore -c Release
 
+      - name: Raise inotify and open-file ceilings
+        if: steps.detect.outputs.present == 'true'
+        run: |
+          sudo sysctl -w fs.inotify.max_user_instances=1024 fs.inotify.max_user_watches=524288
+          ulimit -n 65535 || true
+          ulimit -n
+
+      - name: Raise postgres connection ceiling
+        # services.*.options only accepts docker-create flags, so the server ceiling is set
+        # through ALTER SYSTEM and applied by re-running the container entrypoint.
+        if: steps.detect.outputs.present == 'true'
+        run: |
+          set -euo pipefail
+          PG=$(docker ps --filter "ancestor=postgres:16-alpine" --format '{{.Names}}' | head -n1)
+          test -n "$PG"
+          echo "postgres container: $PG"
+          docker exec "$PG" psql -U crm -d telegram_crm_test -v ON_ERROR_STOP=1 \
+            -c "ALTER SYSTEM SET max_connections = 300" \
+            -c "ALTER SYSTEM SET fsync = off" \
+            -c "ALTER SYSTEM SET synchronous_commit = off"
+          docker restart "$PG"
+          for _ in $(seq 1 60); do
+            if docker exec "$PG" pg_isready -U crm -d telegram_crm_test >/dev/null 2>&1; then break; fi
+            sleep 2
+          done
+          docker exec "$PG" pg_isready -U crm -d telegram_crm_test
+          docker exec "$PG" psql -U crm -d telegram_crm_test -tAc "SHOW max_connections"
+
       - name: Test
         if: steps.detect.outputs.present == 'true'
         env:

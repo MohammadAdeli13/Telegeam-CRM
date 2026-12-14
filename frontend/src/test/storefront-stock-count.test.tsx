@@ -237,7 +237,9 @@ describe('StorefrontCatalogPage low-stock threshold (v0.3.0-a1 item 4)', () => {
     await screen.findByText(productFixture.name);
     const badge = screen.getByTestId('product-stock-badge');
     expect(badge).toHaveTextContent('موجودی محدود');
-    expect(badge.querySelector('span.size-1\\.5.rounded-full')).toBeNull();
+    // v0.6.0 F1a: the low-stock chip carries a glyph by design (colour-independent status),
+    // so the grain assertion is about digits, not about the absence of an icon.
+    expect(badge.querySelector('[data-status-icon="stock.low"]')).not.toBeNull();
     expect(badge.textContent).not.toMatch(DIGITS);
   });
 });
@@ -257,7 +259,7 @@ describe('ProductCardV2 stock badge grain', () => {
 
     const badge = screen.getByTestId('product-stock-badge');
     expect(badge).toHaveTextContent('موجودی محدود');
-    expect(badge.querySelector('span.size-1\\.5.rounded-full')).toBeNull();
+    expect(badge.querySelector('[data-status-icon="stock.low"]')).not.toBeNull();
     expect(badge.textContent).not.toMatch(DIGITS);
     expect(screen.queryByText('موجود (۵)')).toBeNull();
   });
@@ -276,7 +278,7 @@ describe('ProductCardV2 stock badge grain', () => {
 
     const badge = screen.getByTestId('product-stock-badge');
     expect(badge).toHaveTextContent('ناموجود');
-    expect(badge.querySelector('span.rounded-full')).not.toBeNull();
+    expect(badge.querySelector('[data-status-icon="stock.out_of_stock"]')).not.toBeNull();
     expect(badge.textContent).not.toMatch(DIGITS);
   });
 });

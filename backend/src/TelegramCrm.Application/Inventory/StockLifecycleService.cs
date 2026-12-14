@@ -1,0 +1,258 @@
+using System.Text.Json;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
+using TelegramCrm.Application.Common;
+using TelegramCrm.Application.Telegram;
+using TelegramCrm.Domain.Entities;
+using TelegramCrm.Domain.Enums;
+
+namespace TelegramCrm.Application.Inventory;
+
+/// <summary>
+/// v0.6.0 §4 stock transition rules: the back-in-stock trigger (AC-13) and the seller low-stock / out-of-stock
+/// state machine (AC-14).
+/// </summary>
+/// <remarks>
+/// <para>
+/// Called inside the caller's transaction right before its <c>SaveChangesAsync</c>. It both stages the outbox
+/// rows and — for the seller machine — writes <see cref="Product.LowStockAlertState"/>, so the state and the
+/// message queue in the same commit. Nothing here performs its own <c>SaveChanges</c>: the caller owns the unit
+/// of work.
+/// </para>
+/// <para>
+/// The state machine is monotonic per downward cycle: <c>None → LowNotified → OutOfStockNotified</c>, and only a
+/// top-up above the tenant threshold returns it to <c>None</c>. That is what makes a 5 → 4 → 3 → 2 slide produce
+/// one low-stock message instead of four, and a repeat of the same edit produce none.
+/// </para>
+/// </remarks>
+public sealed partial class StockLifecycleService : IStockLifecycleService
+{
+    private static readonly JsonSerializerOptions _json = new(JsonSerializerDefaults.Web);
+
+    private readonly IAppDbContext _db;
+    private readonly IClock _clock;
+    private readonly ILogger<StockLifecycleService> _logger;
+
+    public StockLifecycleService(
+        IAppDbContext db,
+        IClock clock,
+        ILogger<StockLifecycleService> logger)
+    {
+        _db = db;
+        _clock = clock;
+        _logger = logger;
+    }
+
+    public async Task TrackChangeAsync(
+        Guid productId,
+        int previousStock,
+        int newStock,
+        StockMovementSource? movementSource,
+        CancellationToken cancellationToken)
+    {
+        // Idempotent by construction: a write that did not move the number cannot be a transition, which is what
+        // makes a repeated merchant edit (or a replayed ledger entry) message-free.
+        if (previousStock == newStock)
+        {
+            return;
+        }
+
+        var product = await _db.Products
+            .FirstOrDefaultAsync(p => p.Id == productId, cancellationToken)
+            .ConfigureAwait(false);
+
+        // Gone, or outside the caller's tenant scope: the tenant query filter already answered «not mine».
+        if (product is null)
+        {
+            return;
+        }
+
+        var tenant = await _db.Tenants
+            .AsNoTracking()
+            .FirstOrDefaultAsync(t => t.Id == product.TenantId, cancellationToken)
+            .ConfigureAwait(false);
+        if (tenant is null)
+        {
+            return;
+        }
+
+        var now = _clock.UtcNow;
+
+        if (previousStock <= 0 && newStock > 0 && product.IsActive)
+        {
+            await NotifyBackInStockWaitersAsync(product, tenant, now, cancellationToken).ConfigureAwait(false);
+
+            // Contract §7.2 row 1: a restock re-arms the machine, whatever the new level is relative to the
+            // threshold — a waiter was already told «موجود شد», so a stale OutOfStockNotified must not suppress
+            // the next out-of-stock message.
+            product.LowStockAlertState = ProductLowStockAlertState.None;
+        }
+
+        await ApplyLowStockStateMachineAsync(product, tenant, previousStock, newStock, now, cancellationToken)
+            .ConfigureAwait(false);
+
+        LogTracked(_logger, product.Id, previousStock, newStock, movementSource, product.LowStockAlertState);
+    }
+
+    /// <summary>
+    /// 0 → &gt;0 with an active product: every still-waiting customer gets exactly one message and is marked
+    /// notified in the same transaction, which is what «exactly once per subscriber» (AC-13) rests on.
+    /// </summary>
+    private async Task NotifyBackInStockWaitersAsync(
+        Product product,
+        Tenant tenant,
+        DateTimeOffset now,
+        CancellationToken cancellationToken)
+    {
+        var waiters = await _db.BackInStockSubscriptions
+            .Where(s => s.ProductId == product.Id && s.NotifiedAtUtc == null)
+            .ToListAsync(cancellationToken)
+            .ConfigureAwait(false);
+
+        if (waiters.Count == 0)
+        {
+            return;
+        }
+
+        foreach (var waiter in waiters)
+        {
+            waiter.NotifiedAtUtc = now;
+            waiter.UpdatedAt = now;
+
+            var payload = new BackInStockAvailableOutboxPayload(
+                product.Id,
+                product.TenantId,
+                product.Name,
+                tenant.Name,
+                tenant.Slug,
+                tenant.DefaultLanguage,
+                tenant.Currency,
+                product.Price,
+                waiter.TelegramUserId,
+                now);
+
+            Enqueue(OutboxEventTypes.BackInStockAvailable, product.TenantId, payload, now);
+        }
+
+        LogBackInStockQueued(_logger, product.Id, waiters.Count, product.TenantId);
+    }
+
+    private async Task ApplyLowStockStateMachineAsync(
+        Product product,
+        Tenant tenant,
+        int previousStock,
+        int newStock,
+        DateTimeOffset now,
+        CancellationToken cancellationToken)
+    {
+        var threshold = tenant.LowStockThreshold;
+
+        // 0 disables the badge in the Mini App, so it disables the alert too — otherwise a shop that opted out
+        // still receives «ناموجود شد» messages. Contract §7.2: rows 2–4 are skipped entirely, state untouched.
+        if (threshold <= 0)
+        {
+            return;
+        }
+
+        if (newStock > threshold)
+        {
+            // Top-up above the threshold re-arms the machine; the next crossing may notify again.
+            product.LowStockAlertState = ProductLowStockAlertState.None;
+            return;
+        }
+
+        var crossedLow = previousStock > threshold && newStock >= 1 && newStock <= threshold;
+        if (crossedLow && product.LowStockAlertState == ProductLowStockAlertState.None)
+        {
+            await NotifyMerchantsAsync(
+                    product, tenant, newStock, threshold, isOutOfStock: false, now, cancellationToken)
+                .ConfigureAwait(false);
+            product.LowStockAlertState = ProductLowStockAlertState.LowNotified;
+        }
+
+        // Reaching zero is a second, distinct message. The stricter check (< OutOfStockNotified, and the state
+        // already being anything but fresh after the low alert above) is what blocks a duplicate on 1 → 0 → 0.
+        var ranOut = newStock == 0 && product.LowStockAlertState != ProductLowStockAlertState.OutOfStockNotified;
+        if (ranOut)
+        {
+            await NotifyMerchantsAsync(
+                    product, tenant, newStock, threshold, isOutOfStock: true, now, cancellationToken)
+                .ConfigureAwait(false);
+            product.LowStockAlertState = ProductLowStockAlertState.OutOfStockNotified;
+        }
+    }
+
+    private async Task NotifyMerchantsAsync(
+        Product product,
+        Tenant tenant,
+        int stock,
+        int threshold,
+        bool isOutOfStock,
+        DateTimeOffset now,
+        CancellationToken cancellationToken)
+    {
+        var owners = await _db.TenantMembers
+            .AsNoTracking()
+            .Where(m => m.TenantId == product.TenantId && m.Role == MemberRole.MerchantOwner)
+            .Join(_db.Users.AsNoTracking(), m => m.UserId, u => u.Id, (_, u) => u.TelegramUserId)
+            .Distinct()
+            .ToListAsync(cancellationToken)
+            .ConfigureAwait(false);
+
+        if (owners.Count == 0)
+        {
+            // Nobody to address the DM to; still advance the state so a later edit cannot spam once owners exist.
+            return;
+        }
+
+        var waiters = await _db.BackInStockSubscriptions
+            .AsNoTracking()
+            .CountAsync(s => s.ProductId == product.Id && s.NotifiedAtUtc == null, cancellationToken)
+            .ConfigureAwait(false);
+
+        var payload = new StockAlertOutboxPayload(
+            product.Id,
+            product.TenantId,
+            product.Name,
+            tenant.Name,
+            tenant.Slug,
+            tenant.DefaultLanguage,
+            stock,
+            threshold,
+            waiters,
+            isOutOfStock,
+            owners,
+            now);
+
+        Enqueue(
+            isOutOfStock ? OutboxEventTypes.OutOfStockAlert : OutboxEventTypes.LowStockAlert,
+            product.TenantId,
+            payload,
+            now);
+    }
+
+    private void Enqueue<T>(string type, Guid tenantId, T payload, DateTimeOffset now) =>
+        _db.OutboxMessages.Add(new OutboxMessage
+        {
+            Type = type,
+            Payload = JsonSerializer.Serialize(payload, _json),
+            OccurredAt = now,
+            TenantId = tenantId,
+            CreatedAt = now,
+            UpdatedAt = now,
+        });
+
+    [LoggerMessage(EventId = 3302, Level = LogLevel.Debug,
+        Message = "Stock of product {ProductId} moved {PreviousStock} → {NewStock} ({Source}); alert state is {State}.")]
+    private static partial void LogTracked(
+        ILogger logger,
+        Guid productId,
+        int previousStock,
+        int newStock,
+        StockMovementSource? source,
+        ProductLowStockAlertState state);
+
+    [LoggerMessage(EventId = 3303, Level = LogLevel.Information,
+        Message = "Queued {Count} back-in-stock reminder(s) for product {ProductId} in tenant {TenantId}.")]
+    private static partial void LogBackInStockQueued(ILogger logger, Guid productId, int count, Guid tenantId);
+}

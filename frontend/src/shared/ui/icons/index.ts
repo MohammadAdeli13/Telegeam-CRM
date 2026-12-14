@@ -1,6 +1,7 @@
 export { AlertTriangle } from './alert-triangle';
 export { ArrowLeft } from './arrow-left';
 export { ArrowRight } from './arrow-right';
+export { Bell } from './bell';
 export { Boxes } from './boxes';
 export { Calendar } from './calendar';
 export { Check } from './check';
@@ -17,6 +18,7 @@ export { FileCheck } from './file-check';
 export { FolderOpen } from './folder-open';
 export { Globe } from './globe';
 export { GripVertical } from './grip-vertical';
+export { Heart } from './heart';
 export { Image } from './image';
 export { ImageOff } from './image-off';
 export { ImagePlus } from './image-plus';

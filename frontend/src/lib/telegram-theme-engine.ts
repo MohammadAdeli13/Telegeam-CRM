@@ -1,3 +1,5 @@
+import { A11Y_PALETTE_OWNED_TOKENS, COLORBLIND_PALETTE } from '@/shared/lib/a11y-palette';
+
 /**
  * Telegram theme engine — Wave 9 §1.2.
  *
@@ -365,11 +367,28 @@ export function subscribeThemeChanged(callback: (input: TelegramThemeInput) => v
   }
 }
 
-export function applyTheme(theme: ResolvedTheme, root?: HTMLElement): void {
+export function applyTheme(
+  theme: ResolvedTheme,
+  root?: HTMLElement,
+  options?: { skip?: readonly string[] },
+): void {
   const target = root ?? (typeof document === 'undefined' ? null : document.documentElement);
   if (!target || Object.keys(theme.tokens).length === 0) return;
+  // v0.6.0 §2 — while the colorblind attribute is set, the semantic roles belong
+  // to the stylesheet block, and an inline custom property would beat it. The
+  // property is REMOVED rather than skipped, so toggling the palette off restores
+  // the engine's own value instead of leaving a stale one behind. With no
+  // attribute (`default`) the loop writes exactly what it always wrote.
+  const skip =
+    options?.skip ??
+    (target.dataset.a11yPalette === COLORBLIND_PALETTE ? A11Y_PALETTE_OWNED_TOKENS : []);
   for (const [name, value] of Object.entries(theme.tokens)) {
-    target.style.setProperty(`--${name}`, value);
+    const property = `--${name}`;
+    if (skip.some((prefix) => name.startsWith(prefix))) {
+      target.style.removeProperty(property);
+    } else {
+      target.style.setProperty(property, value);
+    }
   }
 }
 

@@ -2,9 +2,11 @@ import { useQuery } from '@tanstack/react-query';
 import {
   ArrowLeft,
   ArrowRight,
+  Bell,
   Check,
   ChevronDown,
   Download,
+  Heart,
   Minus,
   MoreHorizontal,
   Package,
@@ -25,6 +27,8 @@ import { getDirection, normalizeLanguage } from '@/shared/lib/i18n';
 import { downloadImage, imageDownloadName } from '@/shared/lib/image-download';
 // `storefront.webMode.*` (ADR-0015 §4) ships with the v0.3.5-a copy bundle.
 import '@/shared/lib/i18n-v035a';
+// v0.6.0 wishlist + back-in-stock copy — lazy bundle.
+import '@/shared/lib/i18n-v060';
 import { swipeDirection } from '@/shared/lib/swipe';
 import {
   canShareMessage,
@@ -46,6 +50,12 @@ import type { components } from '@/types/api';
 import type { StorefrontWebContext } from './StorefrontLayout';
 import { useStorefrontCart } from './cart-context';
 import { consumePreparedShareId, warmPreparedShare } from './prepared-share-cache';
+import {
+  useBackInStock,
+  useBackInStockStatus,
+  useFavoriteProducts,
+} from './wishlist';
+import { FavoriteWebSheet } from './FavoriteWebSheet';
 
 type StorefrontShop = components['schemas']['StorefrontShopDto'];
 
@@ -208,6 +218,25 @@ export function StorefrontProductDetailPage() {
     observer.observe(node);
     return () => observer.disconnect();
   }, []);
+
+  /**
+   * v0.6.0 §1–§5 — wishlist + back-in-stock. Hooks stay above the loading/error
+   * returns so the hook order never changes; `enabled` collapses every request in
+   * public web mode and for a signed-out browser (zero `/favorites` traffic there).
+   */
+  /** The shell owns the session; the page reads the resolved capability. */
+  const wishlistEnabled = shop.wishlistEnabled === true && shop.webMode !== true;
+  const favorites = useFavoriteProducts(shopSlug, wishlistEnabled);
+  const backInStock = useBackInStock(shopSlug, wishlistEnabled);
+  const wishlistProductId = productQuery.data?.id ?? '';
+  // Route 6 fires on mount only for an authenticated in-Telegram session looking
+  // at a sold-out product; the result seeds the shared waiting list.
+  useBackInStockStatus(
+    shopSlug,
+    wishlistProductId,
+    wishlistEnabled && toNumber(productQuery.data?.stock, 0) <= 0,
+  );
+  const [favoriteSheetOpen, setFavoriteSheetOpen] = useState(false);
 
   if (productQuery.isLoading) {
     return <SkeletonGroup variant="detail" label={t('app.loading')} />;
@@ -467,17 +496,44 @@ export function StorefrontProductDetailPage() {
           </Link>
         </Button>
 
-        <Button asChild variant="outline" size="sm">
-          <a
-            href={shareLink}
-            onClick={handleShare}
-            aria-label={t('storefront.shareProduct')}
-            data-testid="product-share-link"
-          >
-            <Share2 className="size-4" aria-hidden="true" />
-            <span>{t('storefront.shareProduct')}</span>
-          </a>
-        </Button>
+        <div className="flex items-center gap-1.5">
+          {/* v0.6.0 §1 — the heart sits next to share. In public web it opens the
+              deep-link sheet instead of writing to an account that is not there. */}
+          {wishlistEnabled || webMode ? (
+            <Button
+              type="button"
+              variant="outline"
+              size="icon"
+              aria-pressed={favorites.isFavorite(product.id)}
+              aria-label={`${favorites.isFavorite(product.id) ? t('storefront.wishlist.remove') : t('storefront.wishlist.add')} ${title}`}
+              onClick={() => {
+                if (webMode) {
+                  setFavoriteSheetOpen(true);
+                  return;
+                }
+                favorites.toggle(product.id, !favorites.isFavorite(product.id));
+              }}
+            >
+              <Heart
+                className="size-4"
+                fill={favorites.isFavorite(product.id) ? 'currentColor' : 'none'}
+                aria-hidden="true"
+              />
+            </Button>
+          ) : null}
+
+          <Button asChild variant="outline" size="sm">
+            <a
+              href={shareLink}
+              onClick={handleShare}
+              aria-label={t('storefront.shareProduct')}
+              data-testid="product-share-link"
+            >
+              <Share2 className="size-4" aria-hidden="true" />
+              <span>{t('storefront.shareProduct')}</span>
+            </a>
+          </Button>
+        </div>
       </div>
 
       {/* Gallery: one centred square on the neutral mat. With more than one image
@@ -695,10 +751,54 @@ export function StorefrontProductDetailPage() {
           </p>
         ) : null}
 
+        {/* v0.6.0 §1 — the rolled-back heart explains itself in the same live
+            region pattern the rest of the page uses. */}
+        {favorites.failure ? (
+          <p role="status" aria-live="polite" className="text-caption text-destructive">
+            {t('storefront.wishlist.failed')}
+          </p>
+        ) : null}
+
         {outOfStock ? (
-          <div className="rounded-card border border-border bg-muted p-4">
-            <p className="text-card-title text-foreground">{t('storefront.outOfStock')}</p>
-            <p className="text-body text-muted-foreground">{t('storefront.outOfStockDesc')}</p>
+          <div className="space-y-3 rounded-card border border-border bg-muted p-4">
+            <div className="space-y-1">
+              <p className="text-card-title text-foreground">{t('storefront.outOfStock')}</p>
+              <p className="text-body text-muted-foreground">{t('storefront.outOfStockDesc')}</p>
+            </div>
+            {/* v0.6.0 §2 — «خبرم کن موجود شد» ⇄ «در صف اطلاع‌رسانی»; the second
+                tap cancels. Hidden in public web (no account to notify). */}
+            {wishlistEnabled ? (
+              <Button
+                type="button"
+                variant={backInStock.isWaiting(product.id) ? 'secondary' : 'outline'}
+                aria-pressed={backInStock.isWaiting(product.id)}
+                aria-label={
+                  backInStock.isWaiting(product.id)
+                    ? `${t('storefront.backInStock.cancel')} ${title}`
+                    : `${t('storefront.backInStock.cta')} ${title}`
+                }
+                onClick={() =>
+                  backInStock.toggle(product.id, !backInStock.isWaiting(product.id))
+                }
+                className="w-full"
+              >
+                {backInStock.isWaiting(product.id) ? (
+                  <Check className="size-4 shrink-0" aria-hidden="true" />
+                ) : (
+                  <Bell className="size-4 shrink-0" aria-hidden="true" />
+                )}
+                <span>
+                  {backInStock.isWaiting(product.id)
+                    ? t('storefront.backInStock.waiting')
+                    : t('storefront.backInStock.cta')}
+                </span>
+              </Button>
+            ) : null}
+            {backInStock.failure ? (
+              <p role="status" aria-live="polite" className="text-caption text-destructive">
+                {t(`storefront.backInStock.${backInStock.failure.message}`)}
+              </p>
+            ) : null}
           </div>
         ) : null}
 
@@ -937,6 +1037,13 @@ export function StorefrontProductDetailPage() {
         title={title}
         showThumbnails={lightboxImages.length > 1}
         onDownload={(image, index) => handleDownload(image.src, index)}
+      />
+
+      {/* Public web: same boundary sheet as the catalogue grid. */}
+      <FavoriteWebSheet
+        open={favoriteSheetOpen}
+        onClose={() => setFavoriteSheetOpen(false)}
+        href={shop.orderInTelegramHref ?? null}
       />
     </div>
   );

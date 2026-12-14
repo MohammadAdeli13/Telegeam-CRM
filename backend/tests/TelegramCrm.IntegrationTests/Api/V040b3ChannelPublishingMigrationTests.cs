@@ -95,10 +95,19 @@ public sealed class V040b3ChannelPublishingMigrationTests
             Assert.Contains("IX_OutboxMessages_ProcessedAt_NextAttemptAt", indexes);
 
             // Existing rows survive the upgrade; the new column backfills to 0 and the new timestamp defaults to now().
-            var product = await db.Products.SingleAsync();
-            Assert.Equal("Legacy product", product.Name);
-            Assert.Equal(120000m, product.Price);
-            Assert.Equal(0L, product.ChannelRevision);
+            // Read the legacy row through raw SQL: the EF model now carries columns from later migrations
+            // (e.g. Product.LowStockAlertState from v0.6.0) that legitimately do not exist at this point in history.
+            var legacyName = await db.Database.SqlQueryRaw<string>(
+                """SELECT "Name" AS "Value" FROM "Products" """).SingleAsync();
+            Assert.Equal("Legacy product", legacyName);
+
+            var legacyPrice = await db.Database.SqlQueryRaw<decimal>(
+                """SELECT "Price" AS "Value" FROM "Products" """).SingleAsync();
+            Assert.Equal(120000m, legacyPrice);
+
+            var legacyRevision = await db.Database.SqlQueryRaw<long>(
+                """SELECT "ChannelRevision" AS "Value" FROM "Products" """).SingleAsync();
+            Assert.Equal(0L, legacyRevision);
 
             var message = await db.OutboxMessages.IgnoreQueryFilters().SingleAsync();
             Assert.Equal("order.status_changed", message.Type);

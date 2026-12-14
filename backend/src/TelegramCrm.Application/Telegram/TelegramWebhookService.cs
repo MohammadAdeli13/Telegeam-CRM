@@ -1,5 +1,6 @@
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using TelegramCrm.Application.Common;
 using TelegramCrm.Domain.Entities;
@@ -25,6 +26,7 @@ public sealed partial class TelegramWebhookService
     private readonly IClock _clock;
     private readonly MiniAppLinkBuilder _miniAppLinks;
     private readonly ChannelIngestionService _channelIngestion;
+    private readonly IServiceProvider _services;
     private readonly ILogger<TelegramWebhookService> _logger;
 
     public TelegramWebhookService(
@@ -32,12 +34,14 @@ public sealed partial class TelegramWebhookService
         IClock clock,
         MiniAppLinkBuilder miniAppLinks,
         ChannelIngestionService channelIngestion,
+        IServiceProvider services,
         ILogger<TelegramWebhookService> logger)
     {
         _db = db;
         _clock = clock;
         _miniAppLinks = miniAppLinks;
         _channelIngestion = channelIngestion;
+        _services = services;
         _logger = logger;
     }
 
@@ -46,6 +50,16 @@ public sealed partial class TelegramWebhookService
         string miniAppBaseUrl,
         CancellationToken cancellationToken = default)
     {
+        // Inline-button presses (campaign opt-out, v0.6.0-contract §5.5) never carry a message or a channel post, so they
+        // are answered before any of the ingestion and deep-link paths look at the update.
+        if (update.CallbackQuery is { } callback)
+        {
+            // Resolved per update rather than injected: the campaign lane registers its own services, and a constructor
+            // dependency here would make the whole host fail validation whenever that lane is not wired in.
+            var callbacks = _services.GetRequiredService<CallbackQueryHandler>();
+            await callbacks.HandleAsync(callback, cancellationToken).ConfigureAwait(false);
+            return;
+        }
         // Channel posts and forwarded channel content are attributed by ChannelLinks only; when the update
         // is unrelated this returns false and the /start deep-link path below stays exactly as before.
         if (await _channelIngestion.TryIngestAsync(update, cancellationToken).ConfigureAwait(false))

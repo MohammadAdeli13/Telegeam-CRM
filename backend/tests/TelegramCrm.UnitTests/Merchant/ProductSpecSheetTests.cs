@@ -3,6 +3,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
 using TelegramCrm.Application.Abstractions;
 using TelegramCrm.Application.Common;
+using TelegramCrm.Application.Inventory;
 using TelegramCrm.Application.Merchant;
 using TelegramCrm.Application.Telegram;
 using TelegramCrm.Domain.Entities;
@@ -604,7 +605,8 @@ public sealed class ProductSpecSheetTests
             tenantContext,
             new SystemClock(),
             new StubFileStorage(),
-            new MiniAppLinkBuilder("jarasapp_bot", "shop", NullLogger<MiniAppLinkBuilder>.Instance));
+            new MiniAppLinkBuilder("jarasapp_bot", "shop", NullLogger<MiniAppLinkBuilder>.Instance),
+            new StockLifecycleService(db, new SystemClock(), NullLogger<StockLifecycleService>.Instance));
 
     private static async Task<Guid> SeedCategoryAsync(
         CrmDbContext db,

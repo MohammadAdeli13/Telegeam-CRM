@@ -1,4 +1,5 @@
 using System.Text.Json.Serialization;
+using TelegramCrm.Application.Digital;
 
 namespace TelegramCrm.Application.Orders;
 
@@ -76,7 +77,10 @@ public sealed record OrderDetailDto(
     IReadOnlyList<OrderItemDto> Items,
     IReadOnlyList<OrderStatusHistoryDto> StatusHistory,
     string? CouponCode,
-    decimal CouponDiscountAmount);
+    decimal CouponDiscountAmount,
+    // Buyer-side digital delivery (v0.6.0-contract §8.2 endpoint 21). Populated only on the owning buyer's own order and
+    // only with Delivered rows; merchant order responses leave it null, so no code value crosses that boundary (§5.1).
+    IReadOnlyList<BuyerDigitalDeliveryDto>? DigitalDeliveries = null);
 
 /// <summary>Request body of <c>PATCH /merchant/orders/{id}/status</c>.</summary>
 public sealed record UpdateOrderStatusRequest(

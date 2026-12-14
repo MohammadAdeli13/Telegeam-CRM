@@ -70,6 +70,28 @@ public class CrmDbContext : DbContext, IAppDbContext
     /// <summary>Product-to-channel post mapping (v0.4.0-contract §5.1).</summary>
     public DbSet<ChannelPost> ChannelPosts => Set<ChannelPost>();
 
+    /// <summary>Buyer wishlist of products (v0.6.0 §1).</summary>
+    public DbSet<CustomerFavoriteProduct> CustomerFavoriteProducts => Set<CustomerFavoriteProduct>();
+
+    /// <summary>Buyer wishlist of shops (v0.6.0 §1). User-level, deliberately not tenant-owned.</summary>
+    public DbSet<CustomerFavoriteShop> CustomerFavoriteShops => Set<CustomerFavoriteShop>();
+
+    /// <summary>Pending «notify me when back in stock» waiters (v0.6.0 §4).</summary>
+    public DbSet<BackInStockSubscription> BackInStockSubscriptions => Set<BackInStockSubscription>();
+
+    public DbSet<ProductDigitalConfig> ProductDigitalConfigs => Set<ProductDigitalConfig>();
+
+    public DbSet<ProductDigitalCode> ProductDigitalCodes => Set<ProductDigitalCode>();
+
+    public DbSet<OrderDigitalDelivery> OrderDigitalDeliveries => Set<OrderDigitalDelivery>();
+
+    /// <summary>Merchant broadcast campaigns (v0.6.0-contract §2.9).</summary>
+    public DbSet<MerchantCampaign> MerchantCampaigns => Set<MerchantCampaign>();
+
+    /// <summary>Frozen per-campaign audience rows (v0.6.0-contract §2.10).</summary>
+    public DbSet<MerchantCampaignRecipient> MerchantCampaignRecipients => Set<MerchantCampaignRecipient>();
+
+
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         base.OnModelCreating(modelBuilder);

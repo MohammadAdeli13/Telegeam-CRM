@@ -29,6 +29,7 @@ public sealed class ProductService : MerchantServiceBase
     private readonly IFileStorageService _storage;
     private readonly MiniAppLinkBuilder _miniAppLinks;
     private readonly ChannelCaptionSyncService? _channelCaptionSync;
+    private readonly IStockLifecycleService _stockLifecycle;
 
     public ProductService(
         IAppDbContext db,
@@ -36,12 +37,14 @@ public sealed class ProductService : MerchantServiceBase
         IClock clock,
         IFileStorageService storage,
         MiniAppLinkBuilder miniAppLinks,
+        IStockLifecycleService stockLifecycle,
         ChannelCaptionSyncService? channelCaptionSync = null)
         : base(db, tenantContext, clock)
     {
         _storage = storage;
         _miniAppLinks = miniAppLinks;
         _channelCaptionSync = channelCaptionSync;
+        _stockLifecycle = stockLifecycle;
     }
 
     /// <summary>
@@ -127,8 +130,15 @@ public sealed class ProductService : MerchantServiceBase
 
         var shop = await GetShopAsync(cancellationToken).ConfigureAwait(false);
 
+        // v0.6.0 §4: one grouped COUNT for the whole page — never a query per row.
+        var waiterCounts = await BackInStockWaiterCountsAsync(
+                products.Select(p => p.Id).ToList(), cancellationToken)
+            .ConfigureAwait(false);
+
         return new PagedResult<ProductDto>(
-            products.Select(p => ToDto(p, shop)).ToList(),
+            products
+                .Select(p => ToDto(p, shop, waiterCounts.GetValueOrDefault(p.Id)))
+                .ToList(),
             total,
             normalizedPage,
             normalizedSize);
@@ -143,7 +153,13 @@ public sealed class ProductService : MerchantServiceBase
             .ConfigureAwait(false)
             ?? throw NotFound(id);
 
-        return ToDto(product, await GetShopAsync(cancellationToken).ConfigureAwait(false));
+        var waiterCounts = await BackInStockWaiterCountsAsync([product.Id], cancellationToken)
+            .ConfigureAwait(false);
+
+        return ToDto(
+            product,
+            await GetShopAsync(cancellationToken).ConfigureAwait(false),
+            waiterCounts.GetValueOrDefault(product.Id));
     }
 
     public async Task<ProductDto> CreateAsync(
@@ -413,6 +429,13 @@ public sealed class ProductService : MerchantServiceBase
                 StockMovementSource.ManualAdjustment,
                 Clock.UtcNow,
                 request.Reason));
+
+            // v0.6.0 §4: one shared hook owns the 0 → >0 back-in-stock trigger and the low-stock /
+            // out-of-stock seller state machine. `stock - delta` is the measured value, because the
+            // set-based UPDATE above bypassed the change tracker.
+            await _stockLifecycle
+                .TrackChangeAsync(id, stock - delta, stock, StockMovementSource.ManualAdjustment, cancellationToken)
+                .ConfigureAwait(false);
 
             await Db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
 
@@ -751,7 +774,7 @@ public sealed class ProductService : MerchantServiceBase
         }
     }
 
-    private ProductDto ToDto(Product p, ShopProjection shop)
+    private ProductDto ToDto(Product p, ShopProjection shop, int backInStockWaiterCount = 0)
     {
         var primary = p.Images
             .OrderByDescending(i => i.IsPrimary)
@@ -776,7 +799,32 @@ public sealed class ProductService : MerchantServiceBase
             p.Sku,
             p.CostPrice,
             ProductSpecifications.Deserialize(p.SpecificationsJson),
-            p.DiscountBasePrice);
+            p.DiscountBasePrice,
+            backInStockWaiterCount);
+    }
+
+    /// <summary>
+    /// Pending «notify me when back in stock» waiters per product (v0.6.0 §4), counted for a whole page in one
+    /// grouped query. Only pending rows count: a customer who was already notified is no longer waiting.
+    /// </summary>
+    private async Task<Dictionary<Guid, int>> BackInStockWaiterCountsAsync(
+        List<Guid> productIds,
+        CancellationToken cancellationToken)
+    {
+        if (productIds.Count == 0)
+        {
+            return [];
+        }
+
+        var rows = await Db.BackInStockSubscriptions
+            .AsNoTracking()
+            .Where(s => s.NotifiedAtUtc == null && productIds.Contains(s.ProductId))
+            .GroupBy(s => s.ProductId)
+            .Select(g => new { ProductId = g.Key, Count = g.Count() })
+            .ToListAsync(cancellationToken)
+            .ConfigureAwait(false);
+
+        return rows.ToDictionary(row => row.ProductId, row => row.Count);
     }
 
     /// <summary>Shop-wide projection values, resolved once per request.</summary>
