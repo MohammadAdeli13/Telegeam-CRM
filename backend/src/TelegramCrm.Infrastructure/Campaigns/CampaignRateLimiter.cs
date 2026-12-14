@@ -1,5 +1,3 @@
-using System.Diagnostics;
-
 namespace TelegramCrm.Infrastructure.Campaigns;
 
 /// <summary>
@@ -24,6 +22,14 @@ namespace TelegramCrm.Infrastructure.Campaigns;
 /// pause is active <see cref="TryAcquire"/> returns <c>false</c> without consuming any allowance, so the worker neither
 /// sends nor burns the budget while it waits.
 /// </para>
+/// <para>
+/// <b>The clock is injected on purpose.</b> Both limits are measured against a monotonic timestamp:
+/// <see cref="MinIntervalMilliseconds"/> is real wall-clock pacing, so how many messages one dispatch tick can send
+/// depends on how fast the box is — a tick of six recipients either fits inside the one-millisecond floor or does not,
+/// run to run, machine to machine. Production must keep that real clock (<see cref="TimeProvider.System"/>, registered in
+/// <c>CampaignRegistration</c>), and a test that drives a single tick asserts on a clock that advances deterministically
+/// instead of on the speed of the CI runner.
+/// </para>
 /// </remarks>
 public sealed class CampaignRateLimiter
 {
@@ -36,11 +42,9 @@ public sealed class CampaignRateLimiter
     /// <summary>Minimum spacing between two sends, so a burst cannot be issued in a single instant.</summary>
     public const int MinIntervalMilliseconds = 1;
 
-    private static readonly long _windowTicks =
-        Math.Max(1, Stopwatch.Frequency * WindowMilliseconds / 1000);
-
-    private static readonly long _minIntervalTicks =
-        Math.Max(1, Stopwatch.Frequency * MinIntervalMilliseconds / 1000);
+    private readonly TimeProvider _timeProvider;
+    private readonly long _windowTicks;
+    private readonly long _minIntervalTicks;
 
     private readonly object _gate = new();
 
@@ -49,12 +53,22 @@ public sealed class CampaignRateLimiter
     private long _lastAcquire;
     private long _pausedUntil;
 
+    /// <summary>Creates the limiter on the given monotonic clock; production passes <see cref="TimeProvider.System"/>.</summary>
+    public CampaignRateLimiter(TimeProvider timeProvider)
+    {
+        ArgumentNullException.ThrowIfNull(timeProvider);
+
+        _timeProvider = timeProvider;
+        _windowTicks = Math.Max(1, timeProvider.TimestampFrequency * WindowMilliseconds / 1000);
+        _minIntervalTicks = Math.Max(1, timeProvider.TimestampFrequency * MinIntervalMilliseconds / 1000);
+    }
+
     /// <summary>Takes one slot of the global budget. Returns <c>false</c> when the caller must wait a tick.</summary>
     public bool TryAcquire()
     {
         lock (_gate)
         {
-            var now = Stopwatch.GetTimestamp();
+            var now = _timeProvider.GetTimestamp();
 
             if (_pausedUntil > now)
             {
@@ -93,7 +107,7 @@ public sealed class CampaignRateLimiter
 
         lock (_gate)
         {
-            var until = Stopwatch.GetTimestamp() + (Stopwatch.Frequency * seconds);
+            var until = _timeProvider.GetTimestamp() + (_timeProvider.TimestampFrequency * seconds);
             if (until > _pausedUntil)
             {
                 _pausedUntil = until;
@@ -106,7 +120,7 @@ public sealed class CampaignRateLimiter
     {
         lock (_gate)
         {
-            var now = Stopwatch.GetTimestamp();
+            var now = _timeProvider.GetTimestamp();
             if (_pausedUntil <= now)
             {
                 remainingSeconds = 0;
@@ -114,7 +128,7 @@ public sealed class CampaignRateLimiter
             }
 
             var ticks = _pausedUntil - now;
-            remainingSeconds = (int)Math.Ceiling((double)ticks / Stopwatch.Frequency);
+            remainingSeconds = (int)Math.Ceiling((double)ticks / _timeProvider.TimestampFrequency);
             return true;
         }
     }
@@ -126,7 +140,7 @@ public sealed class CampaignRateLimiter
         {
             lock (_gate)
             {
-                var now = Stopwatch.GetTimestamp();
+                var now = _timeProvider.GetTimestamp();
                 return _windowStart == 0 || now - _windowStart >= _windowTicks ? 0 : _countInWindow;
             }
         }

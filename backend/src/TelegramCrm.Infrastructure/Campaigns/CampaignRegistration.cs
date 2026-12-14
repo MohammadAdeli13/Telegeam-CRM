@@ -1,5 +1,6 @@
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using TelegramCrm.Application.Campaigns;
 using TelegramCrm.Application.Telegram;
 
@@ -33,6 +34,11 @@ public static class CampaignRegistration
         services.AddScoped<CampaignService>();
         services.AddScoped<NotificationPreferenceService>();
         services.AddScoped<CallbackQueryHandler>();
+
+        // The limiter measures both of its limits on a monotonic clock. Production keeps the real one; a test host
+        // registers its own TimeProvider before this call (TryAdd* leaves an earlier registration alone), which is what
+        // makes a single dispatch tick's throughput independent of how fast the machine running it happens to be.
+        services.TryAddSingleton(TimeProvider.System);
 
         // The budget is process-wide by definition: one bot, one 18 msg/s allowance, every tenant drawing from it.
         services.AddSingleton<CampaignRateLimiter>();

@@ -3,6 +3,7 @@ using System.Net.Http.Json;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
 using TelegramCrm.Application.Campaigns;
 using TelegramCrm.Domain.Entities;
 using TelegramCrm.Infrastructure.Campaigns;
@@ -177,6 +178,10 @@ internal sealed class CampaignApiFactory : CrmApiFactory
 
         builder.ConfigureTestServices(services =>
         {
+            // Registered before the lane below so that its TryAddSingleton(TimeProvider.System) keeps this one: the
+            // dispatch budget must be paced by a clock the test controls, not by the speed of the CI runner.
+            services.AddSingleton<TimeProvider>(new SteppingTimeProvider());
+
             if (services.Any(d => d.ServiceType == typeof(CampaignDispatchWorker)))
             {
                 return;
