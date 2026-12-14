@@ -24,6 +24,9 @@ public static class DigitalDeliveryRegistration
         services.AddScoped<DigitalDeliveryService>();
         services.AddScoped<DigitalDeliveryNotifier>();
 
+        // The order pipeline only sees the small trigger seam; it resolves to the same scoped engine instance.
+        services.AddScoped<IDigitalDeliveryTrigger>(sp => sp.GetRequiredService<DigitalDeliveryService>());
+
         // Both are process-local state (token cache, resend throttle) and must outlive a request.
         services.AddSingleton<IDigitalDownloadTokenStore, DigitalDownloadTokenStore>();
         services.AddSingleton<DigitalResendLimiter>();

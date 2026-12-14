@@ -32,8 +32,11 @@ public sealed class V060MigrationTests
             await using (var db = new CrmDbContext(options, new TenantContext()))
             {
                 var migrations = db.Database.GetMigrations().ToList();
-                Assert.Equal(_migrationId, migrations[^1]);
-                var previous = migrations[^2];
+
+                // Assert on position, not on being the head: any later migration would otherwise re-break this proof.
+                var wishlistPosition = migrations.IndexOf(_migrationId);
+                Assert.True(wishlistPosition > 0, $"{_migrationId} missing from the migration list.");
+                var previous = migrations[wishlistPosition - 1];
 
                 await db.Database.MigrateAsync();
 

@@ -74,6 +74,9 @@ public sealed class OpenApiContractTests : IClassFixture<CrmApiFactory>
             // v0.3.5-a §B4 — the capability URL is the credential: the token is minted server-side and is
             // the only way to reach the bytes, so the operation itself declares no bearer requirement.
             "GET /api/v1/public/print-downloads/{token}",
+            // v0.6.0-b2 §5.3 — same capability-URL model for digital goods: a 2-minute badge token is the credential,
+            // the browser follows it without a bearer header, so the document must not claim one.
+            "GET /api/v1/public/digital-downloads/{token}",
         };
 
         var missing = new List<string>();

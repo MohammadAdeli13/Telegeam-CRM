@@ -31,7 +31,7 @@ public sealed record DigitalDownloadContent(Stream Content, string FileName, str
 /// <see cref="PaymentStatus.Verified"/> or <see cref="PaymentStatus.NotRequired"/>.
 /// </para>
 /// </remarks>
-public sealed partial class DigitalDeliveryService
+public sealed partial class DigitalDeliveryService : IDigitalDeliveryTrigger
 {
     /// <summary>Serialises <see cref="DeliveredItem"/> and the buyer DTOs consistently with the public API (camelCase).</summary>
     public static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
@@ -257,6 +257,16 @@ public sealed partial class DigitalDeliveryService
         var sizeBytes = stream.CanSeek ? stream.Length : 0;
         return new DigitalDownloadContent(stream, stored.FileName, stored.ContentType, sizeBytes);
     }
+
+    /// <summary>
+    /// The paid path's entry point (v0.6.0 §3.3): a single non-retrying pass, silent when the order is not paid yet so a
+    /// review endpoint can call it without having to re-check the gate itself.
+    /// </summary>
+    public Task<DigitalDeliveryPassResult> DeliverPaidOrderAsync(
+        Guid tenantId,
+        Guid orderId,
+        CancellationToken cancellationToken = default) =>
+        EnsureDeliveredAsync(tenantId, orderId, allowRetry: false, throwOnUnpaid: false, cancellationToken);
 
     /// <summary>
     /// One delivery pass over an order. Idempotent: an item that is already <c>Delivered</c> is skipped, and

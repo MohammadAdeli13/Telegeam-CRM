@@ -157,7 +157,7 @@ public sealed class DigitalCodeService : MerchantServiceBase
                             "Digital code added to the pool."));
                 }
 
-                await AddStockAsync(product.Id, stockBefore, toInsert.Count, cancellationToken).ConfigureAwait(false);
+                ApplyStock(product, toInsert.Count);
 
                 // 0 → >0 must fire the back-in-stock trigger, and the low-stock machine must see the new level.
                 await _stockLifecycle
@@ -308,7 +308,7 @@ public sealed class DigitalCodeService : MerchantServiceBase
                             now,
                             "Digital code deleted from the pool."));
 
-                    await AddStockAsync(product.Id, stockBefore, -1, cancellationToken).ConfigureAwait(false);
+                    ApplyStock(product, -1);
 
                     await _stockLifecycle
                         .TrackChangeAsync(product.Id, stockBefore, stockBefore - 1, StockMovementSource.DigitalCodeRemoved, cancellationToken)
@@ -341,35 +341,26 @@ public sealed class DigitalCodeService : MerchantServiceBase
         }
     }
 
-    /// <summary>Applies <paramref name="delta"/> to <c>Products.Stock</c> with the same conditional guard as ProductService.</summary>
-    private async Task AddStockAsync(Guid productId, int stockBefore, int delta, CancellationToken cancellationToken)
+    /// <summary>
+    /// Applies <paramref name="delta"/> to <c>Products.Stock</c> through the tracked entity, with the same conditional
+    /// guard ProductService uses.
+    /// </summary>
+    /// <remarks>
+    /// Deliberately not <c>ExecuteUpdate</c>: the set-based form replaces the row (and its <c>xmin</c>) behind the change
+    /// tracker, so the very next tracked write in the same request — the v0.6.0 low-stock/back-in-stock hook — would be
+    /// rejected as an optimistic-concurrency violation. Mutating the tracked entity keeps the whole request to a single
+    /// UPDATE per product, and that UPDATE still carries the row-version guard.
+    /// </remarks>
+    private void ApplyStock(Product product, int delta)
     {
-        var now = Clock.UtcNow;
-
-        await Db.Products
-            .Where(p => p.Id == productId && p.TenantId == TenantId && p.Stock + delta >= 0)
-            .ExecuteUpdateAsync(
-                setters => setters
-                    .SetProperty(p => p.Stock, p => p.Stock + delta)
-                    .SetProperty(p => p.UpdatedAt, now),
-                cancellationToken)
-            .ConfigureAwait(false);
-
-        await Db.Products
-            .Where(p => p.Id == productId)
-            .ExecuteUpdateAsync(
-                setters => setters.SetProperty(p => p.ChannelRevision, p => p.ChannelRevision + 1),
-                cancellationToken)
-            .ConfigureAwait(false);
-
-        // Keep the tracked instance in step with the set-based update above.
-        var tracked = Db.ChangeTracker.Entries<Product>()
-            .Select(entry => entry.Entity)
-            .FirstOrDefault(p => p.Id == productId);
-        if (tracked is not null)
+        if (product.Stock + delta < 0)
         {
-            tracked.Stock = stockBefore + delta;
+            return;
         }
+
+        product.Stock += delta;
+        product.ChannelRevision += 1;
+        product.UpdatedAt = Clock.UtcNow;
     }
 
     private async Task<Product> FindProductAsync(Guid productId, CancellationToken cancellationToken)

@@ -2,6 +2,7 @@ using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using TelegramCrm.Application.Abstractions;
 using TelegramCrm.Application.Common;
+using TelegramCrm.Application.Digital;
 using TelegramCrm.Application.Inventory;
 using TelegramCrm.Application.Telegram;
 using TelegramCrm.Domain.Entities;
@@ -26,6 +27,7 @@ public sealed class OrderService : IOrderTrackingWriter
     private readonly IClock _clock;
     private readonly IFileStorageService _storage;
     private readonly IStockLifecycleService _stockLifecycle;
+    private readonly IDigitalDeliveryTrigger? _digitalDelivery;
 
     public OrderService(
         IAppDbContext db,
@@ -33,7 +35,8 @@ public sealed class OrderService : IOrderTrackingWriter
         ICurrentUser currentUser,
         IClock clock,
         IFileStorageService storage,
-        IStockLifecycleService stockLifecycle)
+        IStockLifecycleService stockLifecycle,
+        IDigitalDeliveryTrigger? digitalDelivery = null)
     {
         _db = db;
         _tenantContext = tenantContext;
@@ -41,6 +44,7 @@ public sealed class OrderService : IOrderTrackingWriter
         _clock = clock;
         _storage = storage;
         _stockLifecycle = stockLifecycle;
+        _digitalDelivery = digitalDelivery;
     }
 
     public async Task<PagedResult<OrderSummaryDto>> ListMerchantOrdersAsync(
@@ -465,6 +469,8 @@ public sealed class OrderService : IOrderTrackingWriter
     {
         var tenantId = RequireTenantId();
         var isInMemory = IsInMemory();
+        // Set inside the transaction, acted on only after it commits: the delivery pass opens its own transaction.
+        var deliverAfterCommit = false;
         var transaction = isInMemory
             ? null
             : await _db.Database.BeginTransactionAsync(cancellationToken).ConfigureAwait(false);
@@ -498,6 +504,7 @@ public sealed class OrderService : IOrderTrackingWriter
             if (request.Approve)
             {
                 order.PaymentStatus = PaymentStatus.Verified;
+                deliverAfterCommit = true;
                 order.PaymentVerifiedAt = now;
                 order.PaymentVerifiedByUserId = _currentUser.UserId;
                 order.PaymentRejectionReason = null;
@@ -571,8 +578,38 @@ public sealed class OrderService : IOrderTrackingWriter
             }
         }
 
+        if (deliverAfterCommit && _digitalDelivery is not null)
+        {
+            await TriggerDigitalDeliveryAsync(orderId, cancellationToken).ConfigureAwait(false);
+        }
+
         return await LoadOrderDetailAsync(orderId, requiredCustomerId: null, cancellationToken)
             .ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Runs the delivery pass after the payment decision is committed, in its own transaction.
+    /// </summary>
+    /// <remarks>
+    /// The money decision must not be rolled back because the code pool or the shop's digital config is unhappy, so a
+    /// domain-level failure here is logged and swallowed: the buyer's order view and the merchant retry endpoint both
+    /// re-run the same pass, which is where a genuine problem becomes visible and fixable.
+    /// </remarks>
+    private async Task TriggerDigitalDeliveryAsync(Guid orderId, CancellationToken cancellationToken)
+    {
+        var tenantId = RequireTenantId();
+
+        try
+        {
+            await _digitalDelivery!
+                .DeliverPaidOrderAsync(tenantId, orderId, cancellationToken)
+                .ConfigureAwait(false);
+        }
+        catch (DomainException)
+        {
+            // Expected outcomes (disabled delivery, nothing configured) are surfaced to the buyer through the order view,
+            // never as a failure of the payment review itself.
+        }
     }
 
     /// <summary>
