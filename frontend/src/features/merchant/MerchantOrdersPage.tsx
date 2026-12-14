@@ -23,6 +23,7 @@ import { useSearchParams } from 'react-router';
 import { useTranslation } from 'react-i18next';
 import { useAuth } from '@/features/auth/auth-context';
 import { apiClient, extractProblemCode, problemMessage } from '@/shared/api/client';
+import { OrderDigitalCard } from '@/features/merchant/digital/OrderDigitalCard';
 import { cn } from '@/shared/lib/cn';
 import {
   buildTelegramChatUrl,
@@ -1490,6 +1491,20 @@ function OrderDetailRegion({
           ))}
         </div>
       </div>
+
+      {/* v0.6.0 F2a — the digital-delivery card sits right under the items: it names
+          the digital lines, their pool headroom against the ordered quantity, and the
+          one action the contract gives the merchant (retry the failed/short rows). */}
+      <OrderDigitalCard
+        tenantKey={tenantKey}
+        orderId={order.id}
+        items={order.items.map((item) => ({
+          productId: item.productId,
+          productNameSnapshot: item.productNameSnapshot,
+          quantity: toNumber(item.quantity),
+        }))}
+        paymentStatus={order.paymentStatus}
+      />
 
       {/* v0.3.0-c §3.3 — invoice / shipping-label for this order. It sits above the
           transition panel so the document actions are reachable without scrolling

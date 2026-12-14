@@ -29,6 +29,8 @@ import { z } from 'zod';
 import { useAuth } from '@/features/auth/auth-context';
 import { apiClient, extractProblemCode, problemMessage } from '@/shared/api/client';
 import { uploadProductImage } from '@/shared/api/uploads';
+import { DigitalDeliverySection } from '@/features/merchant/digital/DigitalDeliverySection';
+import { DigitalProductBadges } from '@/features/merchant/digital/DigitalProductBadges';
 import {
   buildCategoryTree,
   categorySubtreeIds,
@@ -1122,6 +1124,10 @@ export function MerchantProductsPage() {
                                 {t('merchant.discounts.active')}
                               </Badge>
                             ) : null}
+                            {/* v0.6.0 F2a — «تحویل خودکار» plus the amber empty-pool
+                                warning. The badge reads the product's own config route
+                                (the list DTO carries no digital fields). */}
+                            <DigitalProductBadges tenantKey={tenantKey} productId={product.id} />
                           </div>
                         </div>
                       </div>
@@ -2402,6 +2408,10 @@ function ProductPanel({
         checked={watch('isActive')}
         onChange={(next) => setValue('isActive', next)}
       />
+
+      {/* v0.6.0 F2a — digital delivery is configured per *saved* product (the routes
+          are keyed by `productId`), so the section only exists while editing. */}
+      {editing ? <DigitalDeliverySection tenantKey={tenantKey} productId={editing.id} /> : null}
     </Panel>
   );
 }

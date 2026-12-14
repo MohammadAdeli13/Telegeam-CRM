@@ -24,14 +24,19 @@ import '@/shared/lib/i18n-v060';
  * interpolation slots, no path that shadows an earlier bundle, and no eager
  * bundle growth.
  *
- * Key arithmetic: eager 957 (`en.json`) + v030c 81 + v035a 57 + v040 217 + v060 43
- * = 1,355 leaves once everything is merged; the copy-parity pins in
+ * Key arithmetic: eager 957 (`en.json`) + v030c 81 + v035a 57 + v040 217 + v060 138
+ * = 1,450 leaves once everything is merged; the copy-parity pins in
  * `b6-copy-parity.test.ts` (1,095 = 957 + 81 + 57) are untouched because they
  * only flatten the bundles that existed in that wave.
  *
  * v060 was 6 leaves after F1a (the switch). F1b added 37: `storefront.tabs` 4
  * (the four-tab bar), `storefront.wishlist` 8, `storefront.backInStock` 7,
  * `storefront.favorites` 12 and `storefront.shopSave` 6 ⇒ 6 + 37 = 43.
+ * F2a added 95: `merchant.digital` 76 (delivery types and their hints, the code
+ * pool draft/counter/result line, the file field, the sync switch, the save and
+ * validation states, the product-card badges, the order card and the problem-code
+ * leaves) plus `buyer.digital` 19 (the delivered-items card, copy/download/resend
+ * and the buyer problem codes) ⇒ 43 + 95 = 138.
  */
 
 type Tree = Record<string, unknown>;
@@ -81,7 +86,7 @@ describe('v0.6.0 lazy copy', () => {
 
   it('carries the six switch strings and the F1b wishlist blocks', () => {
     const enLeaves = new Map(leaves(bundles.en));
-    expect(enLeaves.size, 'v060.en leaf count').toBe(43);
+    expect(enLeaves.size, 'v060.en leaf count').toBe(138);
     for (const key of [
       'a11y.palette.title',
       'a11y.palette.description',
