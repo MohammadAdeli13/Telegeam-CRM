@@ -122,6 +122,14 @@ function renderWithQuery(ui: React.ReactElement) {
   return render(<QueryClientProvider client={client}>{ui}</QueryClientProvider>);
 }
 
+/**
+ * §4.1/§4.3 — token and tag runs are wrapped in U+2068/U+2069 so the braces and the
+ * `#` never mirror; assertions read the text with those isolates removed.
+ */
+function stripIsolates(value: string): string {
+  return value.replace(/[\u2068\u2069]/g, '');
+}
+
 async function fillDraft(user: ReturnType<typeof userEvent.setup>) {
   await user.type(screen.getByLabelText('Message title'), 'Weekend sale');
   await user.type(screen.getByLabelText('Message text'), 'Hello {customer_name}, 20% off today.');
@@ -168,7 +176,9 @@ describe('campaign composer', () => {
     expect(screen.queryByText('Customer tag')).not.toBeInTheDocument();
 
     await user.click(screen.getByRole('radio', { name: 'By tag' }));
-    expect(await screen.findByText('#VIP')).toBeInTheDocument();
+    // §4.3 — the tag chips are FSI-isolated so `#` cannot mirror, so the text node
+    // carries U+2068/U+2069 around the label: match the substring, not the whole string.
+    expect(await screen.findByText(/#VIP/)).toBeInTheDocument();
     expect(screen.queryByLabelText('Days without an order')).not.toBeInTheDocument();
   });
 
@@ -184,8 +194,15 @@ describe('campaign composer', () => {
     expect(screen.getByTestId('campaign-body-counter')).toHaveTextContent('18');
     expect(screen.getByTestId('campaign-body-counter')).toHaveTextContent(/2,?000/);
 
-    // The preview resolves the token to the sample recipient, never to raw markup.
-    expect(screen.getByTestId('campaign-preview-body')).toHaveTextContent('Hi Dear customer');
+    // §4.1 — the preview must equal the outgoing text, so the token stays literal
+    // (never a fake «Dear customer») and the bubble keeps the 📢 the real message carries.
+    // The token itself is bidi-isolated, hence the isolate-stripping read.
+    const previewText = stripIsolates(
+      screen.getByTestId('campaign-preview-body').textContent ?? '',
+    );
+    expect(previewText).toBe('Hi {customer_name}');
+    expect(previewText).not.toContain('Dear customer');
+    expect(screen.getByText(/📢/)).toBeInTheDocument();
   });
 
   it('sends the server preview numbers and blocks a send with zero eligible customers', async () => {
@@ -278,9 +295,13 @@ describe('campaign history', () => {
 
     const progress = await screen.findByRole('progressbar', { name: 'Delivery progress' });
     expect(progress).toHaveAttribute('aria-valuenow', '40');
-    expect(screen.getByText(/12 \/ 30/)).toBeInTheDocument();
+    // §4.2 — «۱ از ۲ · ۵۰٪» shape: the sent count leads, the whole value is one
+    // bidi-safe run, and the percent carries the locale's own sign.
+    expect(screen.getByTestId('campaign-progress-text')).toHaveTextContent('12 of 30 · 40%');
     expect(screen.getByText('Sending')).toBeTruthy();
     expect(screen.getByText('Weekend sale')).toBeInTheDocument();
+    // §4.2 — «زمان ساخت» carries the clock time next to the date.
+    expect(screen.getByText(/\d{1,2}:\d{2}/)).toBeInTheDocument();
 
     await user.click(screen.getByRole('button', { name: 'Stop sending' }));
     const dialog = await screen.findByRole('dialog');
@@ -291,5 +312,42 @@ describe('campaign history', () => {
       expect(calls.some((call) => call.url.endsWith('/campaigns/c1/cancel'))).toBe(true),
     );
     expect(await screen.findByRole('status')).toHaveTextContent('Sending stopped.');
+  });
+});
+
+/**
+ * §4.2 — the counters and the history progress in the shipping language: Persian digits,
+ * an ASCII thousands separator, «از» between the two numbers, and one bidi-safe run.
+ */
+describe('v0.4.0 QA sweep — campaign counters and progress in Persian', () => {
+  it('reads «۰ از ۱۲۰» for the empty title and «۶۰ از ۲,۰۰۰» for the body', async () => {
+    setAppLanguage('fa');
+    const user = userEvent.setup();
+    renderWithQuery(<CampaignComposer tenantKey={TENANT_KEY} shopName="Nika" onCreated={() => {}} />);
+
+    expect(screen.getByTestId('campaign-title-counter')).toHaveTextContent('۰ از ۱۲۰');
+
+    await user.type(screen.getByLabelText('متن پیام'), 'x'.repeat(60));
+    expect(screen.getByTestId('campaign-body-counter')).toHaveTextContent('۶۰ از ۲,۰۰۰');
+  });
+
+  it('reads «۱ از ۲ · ۵۰٪» on the history card', async () => {
+    setAppLanguage('fa');
+    routes.set(
+      'GET /api/v1/merchant/campaigns?page=1&pageSize=20',
+      () =>
+        json({
+          items: [
+            campaign({ status: 'Completed', sentCount: 1, eligibleCount: 2, failedCount: 0 }),
+          ],
+          total: 1,
+        }),
+    );
+    renderWithQuery(<CampaignHistoryTab tenantKey={TENANT_KEY} />);
+
+    const progress = await screen.findByRole('progressbar', { name: 'روند ارسال' });
+    expect(progress).toHaveAttribute('aria-valuenow', '50');
+    expect(progress).toHaveAttribute('aria-valuetext', '۱ از ۲ · ۵۰٪');
+    expect(screen.getByTestId('campaign-progress-text')).toHaveTextContent('۱ از ۲ · ۵۰٪');
   });
 });

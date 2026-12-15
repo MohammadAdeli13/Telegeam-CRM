@@ -13,6 +13,7 @@ export function ModalDialog({
   onClose,
   children,
   className,
+  stickyHeader = false,
 }: {
   open: boolean;
   title: string;
@@ -20,6 +21,13 @@ export function ModalDialog({
   onClose: () => void;
   children: ReactNode;
   className?: string;
+  /**
+   * Opt-in (§8, channel-draft review): the sheet panel is the scroll container, so a
+   * long body would carry the title and × off-screen. With this flag the title row
+   * sticks to the panel's top edge — explicitly opted into, never the default, because
+   * most dialogs are short and should keep their natural flow.
+   */
+  stickyHeader?: boolean;
 }) {
   const { t } = useTranslation();
   // ADR-0004 §3.4 — scroll lock, Escape, BackButton and focus handling come from the
@@ -63,7 +71,16 @@ export function ModalDialog({
         {/* W8-10a — the title sits in its own 44 px centred row, exactly as tall as the
             × button's box, so their centre lines coincide even when a description sits
             below; no vertical padding on either side shifts the icon. */}
-        <div className="mb-4 flex items-start justify-between gap-3 border-b border-border pb-3">
+        <div
+          data-sticky-header={stickyHeader ? 'true' : undefined}
+          className={cn(
+            'mb-4 flex items-start justify-between gap-3 border-b border-border pb-3',
+            // `-mt-*` pulls the row into the panel's own padding so that, once stuck, it
+            // covers content scrolling underneath instead of leaving a sliver above it.
+            stickyHeader &&
+              'sticky -top-4 z-20 -mx-4 -mt-4 bg-card px-4 pt-4 sm:-top-5 sm:-mx-5 sm:-mt-5 sm:px-5 sm:pt-5',
+          )}
+        >
           <div className="min-w-0">
             {/* The 44 px title row matches the 44 px × button box, so the title's
                 centre and the icon's centre are the same horizontal line — also when

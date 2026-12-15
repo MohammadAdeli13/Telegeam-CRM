@@ -8,7 +8,6 @@ import {
   Download,
   Heart,
   Minus,
-  MoreHorizontal,
   Package,
   Plus,
   Send,
@@ -29,6 +28,8 @@ import { downloadImage, imageDownloadName } from '@/shared/lib/image-download';
 import '@/shared/lib/i18n-v035a';
 // v0.6.0 wishlist + back-in-stock copy — lazy bundle.
 import '@/shared/lib/i18n-v060';
+// v0.4.0 QA-sweep copy (gallery counter, out-of-stock bar, clear-cart confirm) — lazy bundle.
+import '@/shared/lib/i18n-v070-storefront';
 import { swipeDirection } from '@/shared/lib/swipe';
 import {
   canShareMessage,
@@ -203,21 +204,12 @@ export function StorefrontProductDetailPage() {
     return () => document.removeEventListener('visibilitychange', onVisibilityChange);
   }, [shopSlug, shareProductId]);
 
-  // The buy bar's height follows the copy (price row, quantity stepper, CTA, the out-of-stock
-  // note) and the locale, so the spec sheet's clearance is measured instead of hand-tuned: one
-  // fixed `pb-*` value cannot clear a two-line bar on a narrow phone.
+  // 3.2 — clearance for the fixed buy bar comes from `--sticky-bar-height`, which
+  // `StickyActionBar` publishes on the nearest scrolling ancestor (one ResizeObserver, so the
+  // value tracks the copy and the locale). The page keeps no copy of that number: a measured
+  // state here lagged a frame behind the bar and clipped the last badge, and a hand-picked
+  // `pb-*` could not clear a two-line bar on a narrow phone.
   const buyBarRef = useRef<HTMLDivElement | null>(null);
-  const [buyBarHeight, setBuyBarHeight] = useState(96);
-  useEffect(() => {
-    const node = buyBarRef.current;
-    if (!node || typeof ResizeObserver === 'undefined') return undefined;
-    const observer = new ResizeObserver(() => {
-      const height = Math.ceil(node.getBoundingClientRect().height);
-      setBuyBarHeight((previous) => (previous === height ? previous : height));
-    });
-    observer.observe(node);
-    return () => observer.disconnect();
-  }, []);
 
   /**
    * v0.6.0 §1–§5 — wishlist + back-in-stock. Hooks stay above the loading/error
@@ -290,6 +282,8 @@ export function StorefrontProductDetailPage() {
   const inCartQty = getQuantity(product.id);
   const remainingAddable = Math.max(0, stock - inCartQty);
   const outOfStock = stock <= 0;
+  /** 3.2 — a sold-out product's primary action is the notification toggle. */
+  const waitingForStock = backInStock.isWaiting(product.id);
   const atLineCap = inCartQty >= Math.min(stock, MAX_PER_LINE);
   const availabilityLabel = outOfStock
     ? t('storefront.outOfStock')
@@ -486,13 +480,21 @@ export function StorefrontProductDetailPage() {
     <div
       data-testid="pdp-scroll-content"
       className="space-y-4"
-      style={{ paddingBottom: `calc(${buyBarHeight}px + 3.5rem + var(--app-safe-bottom))` }}
+      style={{
+        // Bar height (published by `StickyActionBar`) + the 3.5rem storefront tab bar + the
+        // device safe area. Reading the variable keeps the clearance honest without a fixed
+        // offset that could overlap the bar.
+        paddingBottom: 'calc(var(--sticky-bar-height, 6rem) + 3.5rem + var(--app-safe-bottom))',
+      }}
     >
       <div className="flex items-center justify-between gap-2">
-        <Button asChild variant="ghost" size="sm" className="px-2">
-          <Link to={`/s/${shopSlug}`}>
+        {/* 3.2 — the third back affordance in the owner preview (native Telegram Back +
+            «بازگشت به پنل» banner + this chip) is now a compact icon-only link: it stays
+            reachable for a customer, whose only other path is the native button, but it no
+            longer stacks a second full-width chip next to the panel banner. */}
+        <Button asChild variant="ghost" size="icon" aria-label={t('storefront.backToCatalog')}>
+          <Link to={`/s/${shopSlug}`} data-testid="product-back-link">
             <BackIcon className="size-4" aria-hidden="true" />
-            <span>{t('storefront.backToCatalog')}</span>
           </Link>
         </Button>
 
@@ -515,7 +517,7 @@ export function StorefrontProductDetailPage() {
               }}
             >
               <Heart
-                className="size-4"
+                className={cn('size-4', favorites.isFavorite(product.id) && 'text-destructive')}
                 fill={favorites.isFavorite(product.id) ? 'currentColor' : 'none'}
                 aria-hidden="true"
               />
@@ -593,7 +595,16 @@ export function StorefrontProductDetailPage() {
                     data-testid="product-gallery-more"
                     className="relative grid aspect-square w-full shrink-0 place-items-center rounded-control border border-border bg-muted text-muted-foreground"
                   >
-                    <MoreHorizontal className="size-5" strokeWidth={1.75} aria-hidden="true" />
+                    {/* 3.2 — how many photos are hidden behind this tile. The three dots said
+                        «more» without saying how much; `dir="ltr"` keeps the sign in front of
+                        the Persian digits instead of letting bidi move it behind them. */}
+                    <span
+                      dir="ltr"
+                      className="text-caption font-medium tabular-nums"
+                      data-testid="product-gallery-more-count"
+                    >
+                      {`+${formatNumber(slides.length - 3, lang)}`}
+                    </span>
                   </button>
                 ) : null}
               </div>
@@ -658,7 +669,12 @@ export function StorefrontProductDetailPage() {
             aria-live="polite"
             className="text-center text-caption tabular-nums text-muted-foreground"
           >
-            {formatNumber(activeIndex + 1, lang)} / {formatNumber(slides.length, lang)}
+            {/* 3.2 — «۱ از ۴», not «۴ / ۱»: a separator makes bidi reorder the two runs in an
+                RTL paragraph; a word cannot be reordered. */}
+            {t('storefront.galleryCounter', {
+              current: formatNumber(activeIndex + 1, lang),
+              total: formatNumber(slides.length, lang),
+            })}
           </p>
         ) : null}
       </div>
@@ -723,7 +739,10 @@ export function StorefrontProductDetailPage() {
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <AvailabilityBadge available={!outOfStock} label={availabilityLabel} />
+          {/* 3.2 — «ناموجود» belongs in exactly one place. With the buy bar carrying the
+              back-in-stock CTA (or the disabled «ناموجود» button on public web), the badge
+              only speaks for the in-stock case; the note below owns the sold-out copy. */}
+          {outOfStock ? null : <AvailabilityBadge available label={availabilityLabel} />}
           {lowStock ? (
             <Badge
               variant="warning"
@@ -760,44 +779,16 @@ export function StorefrontProductDetailPage() {
         ) : null}
 
         {outOfStock ? (
-          <div className="space-y-3 rounded-card border border-border bg-muted p-4">
-            <div className="space-y-1">
-              <p className="text-card-title text-foreground">{t('storefront.outOfStock')}</p>
-              <p className="text-body text-muted-foreground">{t('storefront.outOfStockDesc')}</p>
-            </div>
-            {/* v0.6.0 §2 — «خبرم کن موجود شد» ⇄ «در صف اطلاع‌رسانی»; the second
-                tap cancels. Hidden in public web (no account to notify). */}
+          <div className="space-y-1 rounded-card border border-border bg-muted p-4">
+            <p className="text-card-title text-foreground">
+              {wishlistEnabled ? t('storefront.outOfStock') : t('storefront.outOfStockDesc')}
+            </p>
+            {/* One «ناموجود» per viewport: when the buy bar shows the disabled «ناموجود»
+                button (public web, no account to notify), the note drops its own title and
+                keeps only the explanation. The subscribe/revoke control and its rolled-back
+                error live in the bar now, next to the thumb that starts them. */}
             {wishlistEnabled ? (
-              <Button
-                type="button"
-                variant={backInStock.isWaiting(product.id) ? 'secondary' : 'outline'}
-                aria-pressed={backInStock.isWaiting(product.id)}
-                aria-label={
-                  backInStock.isWaiting(product.id)
-                    ? `${t('storefront.backInStock.cancel')} ${title}`
-                    : `${t('storefront.backInStock.cta')} ${title}`
-                }
-                onClick={() =>
-                  backInStock.toggle(product.id, !backInStock.isWaiting(product.id))
-                }
-                className="w-full"
-              >
-                {backInStock.isWaiting(product.id) ? (
-                  <Check className="size-4 shrink-0" aria-hidden="true" />
-                ) : (
-                  <Bell className="size-4 shrink-0" aria-hidden="true" />
-                )}
-                <span>
-                  {backInStock.isWaiting(product.id)
-                    ? t('storefront.backInStock.waiting')
-                    : t('storefront.backInStock.cta')}
-                </span>
-              </Button>
-            ) : null}
-            {backInStock.failure ? (
-              <p role="status" aria-live="polite" className="text-caption text-destructive">
-                {t(`storefront.backInStock.${backInStock.failure.message}`)}
-              </p>
+              <p className="text-body text-muted-foreground">{t('storefront.outOfStockDesc')}</p>
             ) : null}
           </div>
         ) : null}
@@ -904,49 +895,84 @@ export function StorefrontProductDetailPage() {
         className="bottom-[calc(3.5rem+var(--app-safe-bottom))] lg:bottom-0"
       >
         <div ref={buyBarRef} data-testid="product-buy-bar" className="flex w-full flex-col gap-2">
-          <div className="flex items-center justify-between gap-3">
-            <p className="min-w-0 truncate text-caption tabular-nums text-muted-foreground">
-              {formatMoney(price, shop.currency, lang)}
-            </p>
+          {/* 3.2 — one price per viewport when the item is sold out: the buy box above owns it,
+              and the bar carries only the notification action. */}
+          {outOfStock ? null : (
+            <div className="flex items-center justify-between gap-3">
+              <p className="min-w-0 truncate text-caption tabular-nums text-muted-foreground">
+                {formatMoney(price, shop.currency, lang)}
+              </p>
 
-            {outOfStock || webMode ? null : (
-              <div className="flex shrink-0 flex-row items-center rounded-full bg-muted">
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="icon"
-                  className="shrink-0"
-                  aria-label={t('storefront.increaseQty')}
-                  disabled={atLineCap || quantity >= Math.min(stock, MAX_PER_LINE)}
-                  onClick={() => handleStep(1)}
-                >
-                  <Plus className="size-4" aria-hidden="true" />
-                </Button>
-                <output
-                  aria-live="polite"
-                  className="min-w-6 text-center text-body font-bold tabular-nums text-foreground"
-                >
-                  {formatNumber(quantity, lang)}
-                </output>
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="icon"
-                  className="shrink-0"
-                  aria-label={t('storefront.decreaseQty')}
-                  disabled={quantity <= 1}
-                  onClick={() => handleStep(-1)}
-                >
-                  <Minus className="size-4" aria-hidden="true" />
-                </Button>
-              </div>
-            )}
-          </div>
+              {webMode ? null : (
+                <div className="flex shrink-0 flex-row items-center rounded-full bg-muted">
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon"
+                    className="shrink-0"
+                    aria-label={t('storefront.increaseQty')}
+                    disabled={atLineCap || quantity >= Math.min(stock, MAX_PER_LINE)}
+                    onClick={() => handleStep(1)}
+                  >
+                    <Plus className="size-4" aria-hidden="true" />
+                  </Button>
+                  <output
+                    aria-live="polite"
+                    className="min-w-6 text-center text-body font-bold tabular-nums text-foreground"
+                  >
+                    {formatNumber(quantity, lang)}
+                  </output>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon"
+                    className="shrink-0"
+                    aria-label={t('storefront.decreaseQty')}
+                    disabled={quantity <= 1}
+                    onClick={() => handleStep(-1)}
+                  >
+                    <Minus className="size-4" aria-hidden="true" />
+                  </Button>
+                </div>
+              )}
+            </div>
+          )}
 
           {outOfStock ? (
-            <Button type="button" variant="secondary" disabled className="w-full">
-              {t('storefront.outOfStockButton')}
-            </Button>
+            wishlistEnabled ? (
+              /* 3.2 — the primary action of a sold-out product is the notification, not a dead
+                 button: «خبرم کن موجود شد» ⇄ «در صف اطلاع‌رسانی — لغو» (second tap revokes,
+                 optimistic with rollback). Public web keeps the disabled «ناموجود» button
+                 because a browser visitor has no account to notify. */
+              <Button
+                type="button"
+                variant={waitingForStock ? 'secondary' : 'default'}
+                aria-pressed={waitingForStock}
+                aria-label={
+                  waitingForStock
+                    ? `${t('storefront.backInStock.cancel')} ${title}`
+                    : `${t('storefront.backInStock.cta')} ${title}`
+                }
+                onClick={() => backInStock.toggle(product.id, !waitingForStock)}
+                className="w-full"
+                data-testid="pdp-back-in-stock"
+              >
+                {waitingForStock ? (
+                  <Check className="size-4 shrink-0" aria-hidden="true" />
+                ) : (
+                  <Bell className="size-4 shrink-0" aria-hidden="true" />
+                )}
+                <span>
+                  {waitingForStock
+                    ? t('storefront.backInStock.waitingAction')
+                    : t('storefront.backInStock.cta')}
+                </span>
+              </Button>
+            ) : (
+              <Button type="button" variant="secondary" disabled className="w-full">
+                {t('storefront.outOfStockButton')}
+              </Button>
+            )
           ) : webMode ? (
             orderInTelegramHref ? (
               <Button asChild className="w-full">
@@ -985,6 +1011,13 @@ export function StorefrontProductDetailPage() {
               <span>{t('storefront.addToCart')}</span>
             </Button>
           )}
+          {/* The revoke that the server refused rolls back and says so where the merchant's
+              thumb is, not up in the buy box. */}
+          {outOfStock && backInStock.failure ? (
+            <p role="status" aria-live="polite" className="text-caption text-destructive">
+              {t(`storefront.backInStock.${backInStock.failure.message}`)}
+            </p>
+          ) : null}
         </div>
       </StickyActionBar>
 

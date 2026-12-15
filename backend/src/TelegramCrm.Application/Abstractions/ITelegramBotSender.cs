@@ -8,6 +8,38 @@ public interface ITelegramBotSender
 {
     Task SendMessageAsync(long chatId, string text, CancellationToken cancellationToken = default);
 
+    /// <summary>
+    /// Sends the single plain-text follow-up message that carries the overflow remainder of a channel post
+    /// (ADR-0020 D1) and returns its Bot API message id, which the caller stores on
+    /// <c>ChannelPost.FollowUpMessageId</c> so a later edit can reach it.
+    /// </summary>
+    /// <remarks>
+    /// No parse mode: the remainder is merchant text verbatim, exactly like the caption's plain-text twin.
+    /// </remarks>
+    /// <exception cref="Domain.Exceptions.DomainException">
+    /// <c>channel_permission_denied</c>, <c>channel_invalid</c> or <c>channel_send_failed</c>.
+    /// </exception>
+    Task<long> SendChannelFollowUpAsync(long chatId, string text, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Rewrites an already sent follow-up message in place. The Bot API's <c>400 message is not modified</c> is a
+    /// success: the message already shows the requested text, which is the state the caller wanted.
+    /// </summary>
+    /// <exception cref="Domain.Exceptions.DomainException">
+    /// <c>channel_permission_denied</c>, <c>channel_invalid</c> or <c>channel_send_failed</c>.
+    /// </exception>
+    Task EditChannelFollowUpAsync(long chatId, long messageId, string text, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Deletes one message from a chat. A follow-up the shop no longer has content for must disappear, otherwise the
+    /// channel keeps a stale remainder under a caption that already contains everything. The Bot API's
+    /// <c>400 message to delete not found</c> is a success — the wanted state is «gone».
+    /// </summary>
+    /// <exception cref="Domain.Exceptions.DomainException">
+    /// <c>channel_permission_denied</c>, <c>channel_invalid</c> or <c>channel_send_failed</c>.
+    /// </exception>
+    Task DeleteChannelMessageAsync(long chatId, long messageId, CancellationToken cancellationToken = default);
+
     Task<ChannelSendResult> SendChannelPostAsync(
         string chat,
         string captionHtml,

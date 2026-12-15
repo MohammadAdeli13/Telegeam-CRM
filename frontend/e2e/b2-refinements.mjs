@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
+import { hasDarkClass, selectThemeMode } from './theme-picker.mjs';
 
 const PNG_SIGNATURE = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
 
@@ -107,11 +108,11 @@ export async function runB2Refinements({ browser, baseUrl, botToken, stubTelegra
         await page.getByRole('button', { name: /تغییر زبان|Change language/ }).click();
       }
       assert.equal(await page.locator('html').getAttribute('lang'), language);
-      const isDark = await page.locator('html').evaluate((element) => element.classList.contains('dark'));
-      if (isDark !== (theme === 'dark')) {
-        await page.getByRole('button', { name: /تغییر پوسته روشن\/تیره|Toggle light\/dark theme/ }).click();
-      }
-      assert.equal(await page.locator('html').evaluate((element) => element.classList.contains('dark')), theme === 'dark');
+      // ADR-0020 D2: the sun/moon toggle became a three-mode picker *disclosure*, so
+      // reaching a mode now needs the panel's radio. The `.dark` class the Tailwind
+      // `dark:` variant keys on is still a projection of that mode and must follow it.
+      await selectThemeMode(page, theme, language);
+      assert.equal(await hasDarkClass(page), theme === 'dark', `${language}: the .dark projection must follow the ${theme} mode`);
       const cards = page.locator('ul.grid.grid-cols-2 > li > a > div');
       assert.equal(await cards.count(), 4, 'Dashboard must expose exactly four KPI cards');
       const result = await cards.evaluateAll((nodes) => nodes.map((card) => {

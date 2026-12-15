@@ -1,0 +1,29 @@
+{
+  "merchant": {
+    "campaigns": {
+      "charCounter": "{{used}} از {{max}}",
+      "historyProgress": "{{sent}} از {{eligible}} · {{percent}}٪",
+      "historyProgressEmpty": "بدون گیرندهٔ واجد شرایط",
+      "confirmRecipientsSummary": "خلاصهٔ گیرندگان این پیام:",
+      "audienceScrollHint": "برای دیدن همهٔ گزینه‌ها بکشید"
+    },
+    "orders": {
+      "bulkTrackingAction": "ثبت گروهی رهگیری",
+      "editTracking": "ویرایش رهگیری",
+      "trackingNotRequired": "ارسال آنی — رهگیری لازم نیست",
+      "moneySummary": "خلاصهٔ پرداخت",
+      "finalTotal": "مبلغ نهایی",
+      "confirmPaidLocked": "تا بررسی فیش پرداخت، تأیید سفارش قفل است.",
+      "instantDeliveryNote": "ارسال آنی است؛ باربری و رهگیری ثبت نمی‌شود.",
+      "reasonPlaceholder": "دلیل تغییر"
+    },
+    "print": {
+      "subtotalGoods": "جمع کالاها",
+      "free": "رایگان",
+      "orderCount": "{{count}} سفارش"
+    },
+    "dashboard": {
+      "viewAll": "مشاهده همه"
+    }
+  }
+}

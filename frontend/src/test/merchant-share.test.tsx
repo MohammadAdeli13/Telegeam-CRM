@@ -232,7 +232,9 @@ describe('ProductShareDialog', () => {
 
     const dialogText = (screen.getByRole('dialog').textContent ?? '').replace(/\s+/g, ' ');
     expect(dialogText.split('Ceramic mug').length - 1).toBe(1);
-    expect(dialogText.split(link).length - 1).toBe(1);
+    // §7.2.b — the URL is now the anchor's href, never a line of text in the preview.
+    expect(dialogText.split(link).length - 1).toBe(0);
+    expect(screen.getByTestId('channel-caption-link')).toHaveAttribute('href', link);
     expect(dialogText.split('A handcrafted mug').length - 1).toBe(1);
   });
 
@@ -240,5 +242,83 @@ describe('ProductShareDialog', () => {
     const user = userEvent.setup(); renderWithProviders(<ProductShareDialog product={product} onClose={() => {}} />);
     await waitForPreview(); await user.click(screen.getByRole('button', { name: 'Copy text' }));
     expect(telegramMocks.copyTextToClipboard).toHaveBeenCalledWith(channelPost.captionText);
+  });
+
+  /**
+   * §7.2.b — the preview is the post. The specification rows travel inside the caption
+   * the server composes, and the deep link is one labelled anchor («مشاهده و خرید
+   * محصول» / "View & buy product") instead of a bare URL wrapped over three lines.
+   */
+  it('renders the specifications and a labelled link, never a raw URL', async () => {
+    const link = 'https://t.me/audit_bot/noor-gallery?startapp=p-AbCdEfGhIjKlMnOpQrStUv';
+    const captionText = [
+      'Ceramic mug',
+      '245,000 Toman',
+      'Material: Ceramic',
+      'A handcrafted mug',
+      `View & buy product: ${link}`,
+    ].join(String.fromCharCode(10));
+    postMock.mockImplementation(async () => ({ data: { ...channelPost, captionText }, response: new Response() }) as never);
+
+    renderWithProviders(<ProductShareDialog product={product} onClose={() => {}} />);
+    const caption = await waitForPreview();
+
+    expect(caption).toHaveTextContent('Material: Ceramic');
+    expect(caption).toHaveTextContent('A handcrafted mug');
+    const anchor = screen.getByTestId('channel-caption-link');
+    expect(anchor).toHaveTextContent('View & buy product');
+    expect(anchor.textContent).not.toContain('t.me');
+    expect(anchor).toHaveAttribute('href', link);
+    // The URL is never rendered as text anywhere in the sheet.
+    expect((screen.getByRole('dialog').textContent ?? '').split(link).length - 1).toBe(0);
+  });
+
+  /**
+   * §7.2.a / review §M1 — a product with no media is not a media caption: the share
+   * URL and `sendMessage` have no 1024 budget, so the sheet must not invent the
+   * «پیام دوم» block for a long text-only post. The whole text stays in one preview.
+   */
+  it('renders one unsplit preview for a long text-only product (§M1)', async () => {
+    const link = 'https://t.me/audit_bot/noor-gallery?startapp=p-AbCdEfGhIjKlMnOpQrStUv';
+    const longDescription = 'دست‌ساز با لعاب سلادون و نقش دست‌کشیده. '.repeat(40);
+    const captionText = ['Ceramic mug', '245,000 Toman', longDescription, `View & buy product: ${link}`].join(
+      String.fromCharCode(10),
+    );
+    postMock.mockImplementation(
+      async () =>
+        ({ data: { ...channelPost, captionText, images: [], imageUrl: null, compareAtPriceLabel: null }, response: new Response() }) as never,
+    );
+
+    renderWithProviders(<ProductShareDialog product={product} onClose={() => {}} />);
+    const caption = await waitForPreview();
+
+    expect(caption).toHaveTextContent('245,000 Toman');
+    expect(caption).toHaveTextContent('سلادون');
+    expect(caption.textContent).toContain(longDescription.trim().slice(0, 60));
+    expect(screen.queryByTestId('channel-follow-up')).not.toBeInTheDocument();
+    expect(screen.getAllByTestId('channel-caption')).toHaveLength(1);
+  });
+
+  /**
+   * §7.2.b — a post *with* media rides on the 1024-unit caption budget: BE-1 never
+   * truncates, it moves the overflow to one follow-up message, and the merchant has to
+   * see both blocks before publishing. This half is unchanged by §M1.
+   */
+  it('shows the follow-up block when BE-1 has to compact a media caption', async () => {
+    const link = 'https://t.me/audit_bot/noor-gallery?startapp=p-AbCdEfGhIjKlMnOpQrStUv';
+    const longDescription = 'دست‌ساز با لعاب سلادون و نقش دست‌کشیده. '.repeat(40);
+    const captionText = ['Ceramic mug', '245,000 Toman', longDescription, `View & buy product: ${link}`].join(
+      String.fromCharCode(10),
+    );
+    postMock.mockImplementation(async () => ({ data: { ...channelPost, captionText, compareAtPriceLabel: null }, response: new Response() }) as never);
+
+    renderWithProviders(<ProductShareDialog product={product} onClose={() => {}} />);
+    const caption = await waitForPreview();
+
+    expect(caption).toHaveTextContent('245,000 Toman');
+    expect(caption).not.toHaveTextContent('سلادون');
+    const followUp = screen.getByTestId('channel-follow-up');
+    expect(followUp).toHaveTextContent('سلادون');
+    expect(followUp).toHaveTextContent('Second message');
   });
 });

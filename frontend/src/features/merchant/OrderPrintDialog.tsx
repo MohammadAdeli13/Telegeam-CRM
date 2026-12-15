@@ -3,6 +3,7 @@ import '@/shared/lib/i18n-v030c';
 import '@/shared/lib/i18n-v035a';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { useMemo, useState } from 'react';
+import '@/shared/lib/i18n-v070-merchant-a';
 import { useTranslation } from 'react-i18next';
 import { apiClient, problemMessage } from '@/shared/api/client';
 import { formatNumber } from '@/shared/lib/format';
@@ -134,6 +135,10 @@ export function OrderPrintDialog({
       shippingMethod: t('orders.print.shippingMethod'),
       trackingCode: t('orders.print.trackingCode'),
       subtotal: t('orders.print.subtotal'),
+      // §5.3 — «جمع کالاها» / «رایگان» ride the additive optional labels, so the
+      // builder keeps its old output for any caller that does not pass them.
+      subtotalGoods: t('merchant.print.subtotalGoods'),
+      free: t('merchant.print.free'),
       discount: t('orders.print.discount'),
       couponCode: t('orders.print.couponCode'),
       shipping: t('orders.print.shipping'),
@@ -283,8 +288,10 @@ export function OrderPrintDialog({
 
         {hasOrders && html ? (
           <div className="space-y-1.5">
-            <p className="text-caption tabular-nums text-muted-foreground">
-              {formatNumber(orderCount, lang)}
+            {/* A labelled count, not a bare «۱»: the naked number floated between the
+                paper chips and the sheet and read as a stray badge. */}
+            <p data-testid="print-order-count" className="text-caption tabular-nums text-muted-foreground">
+              {t('merchant.print.orderCount', { count: formatNumber(orderCount, lang) })}
             </p>
             <iframe
               title={t('orders.print.title')}

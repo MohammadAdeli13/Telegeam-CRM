@@ -192,6 +192,12 @@ namespace TelegramCrm.Infrastructure.Persistence.Migrations
                     b.Property<DateTimeOffset>("CreatedAt")
                         .HasColumnType("timestamp with time zone");
 
+                    b.Property<long?>("FollowUpMessageId")
+                        .HasColumnType("bigint");
+
+                    b.Property<bool>("HasMedia")
+                        .HasColumnType("boolean");
+
                     b.Property<string>("LastError")
                         .HasColumnType("text");
 

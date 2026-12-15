@@ -3,6 +3,7 @@ import type { CampaignPreviewDto } from '@/shared/api/campaigns';
 import { Button } from '@/shared/ui/button';
 import { ModalDialog } from '@/shared/ui/dialog';
 import { formatNumber } from '@/shared/lib/format';
+import '@/shared/lib/i18n-v070-merchant-a';
 
 /**
  * v0.6.0 F2b — the second step of the two-step send (§5.5).
@@ -67,22 +68,29 @@ export function CampaignConfirmDialog({
         ) : null}
 
         {preview ? (
-          <dl className="divide-y divide-border rounded-control border border-border">
-            {stats.map((stat) => (
-              <div
-                key={stat.key}
-                className="flex items-baseline justify-between gap-3 px-3 py-2 text-sm"
-              >
-                <dt className="text-muted-foreground">{stat.label}</dt>
-                <dd
-                  data-stat={stat.key}
-                  className="font-semibold tabular-nums text-foreground"
+          <div className="space-y-2">
+            {/* §4.1 — the numbers below are a recipients summary; saying so keeps the
+                dialog from reading as a quota report. */}
+            <p className="text-label text-foreground">
+              {t('merchant.campaigns.confirmRecipientsSummary')}
+            </p>
+            <dl className="divide-y divide-border rounded-control border border-border">
+              {stats.map((stat) => (
+                <div
+                  key={stat.key}
+                  className="flex items-baseline justify-between gap-3 px-3 py-2 text-sm"
                 >
-                  {formatNumber(stat.value, language)}
-                </dd>
-              </div>
-            ))}
-          </dl>
+                  <dt className="text-muted-foreground">{stat.label}</dt>
+                  <dd
+                    data-stat={stat.key}
+                    className="font-semibold tabular-nums text-foreground"
+                  >
+                    {formatNumber(stat.value, language)}
+                  </dd>
+                </div>
+              ))}
+            </dl>
+          </div>
         ) : null}
 
         {noEligible ? (

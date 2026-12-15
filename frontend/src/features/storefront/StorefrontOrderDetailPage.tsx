@@ -5,6 +5,7 @@ import {
   ArrowRight,
   Check,
   CheckCircle2,
+  ChevronDown,
   Copy,
   CreditCard,
   ExternalLink,
@@ -43,6 +44,7 @@ import {
   toNumber,
 } from '@/shared/lib/format';
 import { getDirection, normalizeLanguage } from '@/shared/lib/i18n';
+import '@/shared/lib/i18n-v070-storefront';
 import { copyTextToClipboard, triggerHaptic } from '@/shared/lib/telegram';
 import { Badge } from '@/shared/ui/badge';
 import { Button } from '@/shared/ui/button';
@@ -962,10 +964,19 @@ export function StorefrontOrderDetailPage() {
           <details className="group">
             <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-2">
               <h2 className="text-section-title text-start text-foreground">
-                {t('orders.historyTitle')}
+                {t('storefront.orderDetail.historyTitle')}
               </h2>
-              <span className="tabular-nums text-caption text-muted-foreground">
-                {formatNumber(order.statusHistory.length, lang)}
+              <span className="flex shrink-0 items-center gap-2">
+                <span className="tabular-nums text-caption text-muted-foreground">
+                  {formatNumber(order.statusHistory.length, lang)}
+                </span>
+                {/* 3.4 — same disclosure affordance as the merchant panel: the row is
+                    collapsible, and nothing said so. */}
+                <ChevronDown
+                  className="size-4 text-muted-foreground transition-transform duration-[250ms] ease-out group-open:rotate-180 motion-reduce:transition-none"
+                  strokeWidth={1.75}
+                  aria-hidden="true"
+                />
               </span>
             </summary>
 

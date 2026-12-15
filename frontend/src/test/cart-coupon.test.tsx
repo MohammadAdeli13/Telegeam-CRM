@@ -425,6 +425,26 @@ describe('cart coupon box (v0.3.0-b4 W3)', () => {
 
     await user.click(screen.getByRole('button', { name: 'خالی کردن سبد' }));
 
+    // 3.1 — the destructive button only asks; nothing leaves the cart until the dialog's
+    // confirm is pressed. Cancelling must be a complete no-op.
+    const clearDialog = await screen.findByRole('dialog', { name: 'سبد خرید پاک شود؟' });
+    expect(
+      within(clearDialog).getByText('همهٔ کالاهای این سبد حذف می‌شوند. این کار برگشت‌پذیر نیست.'),
+    ).toBeInTheDocument();
+    expect(screen.getByTestId('coupon-probe')).toHaveTextContent('NOWRUZ25');
+    expect(screen.queryByText('سبد خرید شما خالی است.')).toBeNull();
+
+    await user.click(within(clearDialog).getByRole('button', { name: 'انصراف' }));
+    expect(screen.queryByRole('dialog', { name: 'سبد خرید پاک شود؟' })).toBeNull();
+    expect(screen.getByTestId('coupon-probe')).toHaveTextContent('NOWRUZ25');
+
+    await user.click(screen.getByRole('button', { name: 'خالی کردن سبد' }));
+    await user.click(
+      within(await screen.findByRole('dialog', { name: 'سبد خرید پاک شود؟' })).getByRole('button', {
+        name: 'پاک کن',
+      }),
+    );
+
     expect(await screen.findByText('سبد خرید شما خالی است.')).toBeInTheDocument();
     expect(screen.getByTestId('coupon-probe')).toHaveTextContent('none');
   });

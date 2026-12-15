@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { isTextEntryField } from './lib/audit-input-font.mjs';
 import {
   evaluateTouchTarget,
   hasNoPaintBox,
@@ -143,5 +144,29 @@ describe('evaluateTouchTarget — the 44x44 minimum still bites', () => {
     expect(TOUCH_TARGET_MIN).toBe(44);
     expect(evaluateTouchTarget(button({ rect: rectOf(44, 44) })).verdict).toBe('pass');
     expect(evaluateTouchTarget(button({ rect: rectOf(43.9, 44) })).verdict).toBe('fail');
+  });
+});
+
+describe('isTextEntryField — the ≥16px ruler measures text-entry controls only', () => {
+  it('measures inputs that carry editable text', () => {
+    expect(isTextEntryField({ tagName: 'input', type: null })).toBe(true);
+    expect(isTextEntryField({ tagName: 'input', type: 'text' })).toBe(true);
+    expect(isTextEntryField({ tagName: 'input', type: 'TEXT' })).toBe(true);
+    expect(isTextEntryField({ tagName: 'input', type: 'search' })).toBe(true);
+    expect(isTextEntryField({ tagName: 'input', type: 'number' })).toBe(true);
+    expect(isTextEntryField({ tagName: 'input', type: 'tel' })).toBe(true);
+    expect(isTextEntryField({ tagName: 'select', type: null })).toBe(true);
+    expect(isTextEntryField({ tagName: 'textarea', type: null })).toBe(true);
+  });
+
+  it('skips controls that never show editable text (no iOS focus zoom)', () => {
+    for (const type of ['checkbox', 'radio', 'range', 'color', 'file', 'submit', 'button', 'reset', 'image', 'hidden']) {
+      expect(isTextEntryField({ tagName: 'input', type }), type).toBe(false);
+    }
+  });
+
+  it('skips non-field elements entirely', () => {
+    expect(isTextEntryField({ tagName: 'button', type: null })).toBe(false);
+    expect(isTextEntryField({ tagName: 'div', type: null })).toBe(false);
   });
 });

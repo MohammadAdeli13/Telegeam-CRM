@@ -7640,6 +7640,16 @@
               }
             }
           },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
           "404": {
             "description": "Not Found",
             "content": {
@@ -7662,6 +7672,16 @@
           },
           "429": {
             "description": "Too Many Requests",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -14093,6 +14113,10 @@
             "items": {
               "$ref": "#/components/schemas/ProductSpecificationDto"
             }
+          },
+          "isSubscribed": {
+            "type": "boolean",
+            "default": false
           }
         },
         "description": "Full product detail returned by `GET /storefront/{shopSlug}/products/{id}`."

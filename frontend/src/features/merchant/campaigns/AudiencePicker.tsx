@@ -1,4 +1,5 @@
 import { useTranslation } from 'react-i18next';
+import type { ReactNode } from 'react';
 import type { CampaignAudienceType } from '@/shared/api/campaigns';
 import { FilterChips } from '@/shared/ui/filter-chips';
 import { Input } from '@/shared/ui/input';
@@ -7,8 +8,28 @@ import {
   AUDIENCE_OPTIONS,
   INACTIVE_DAYS_MAX,
   INACTIVE_DAYS_MIN,
+  isolateBidi,
   isValidInactiveDays,
 } from './campaign-rules';
+
+/**
+ * The strip scrolls horizontally (the shared `FilterChips` contract) with the
+ * scrollbar hidden, so the fourth option was hard-cut at the edge and read as a
+ * truncated word. This wrapper adds the missing affordance: a background-to-
+ * transparent fade on the inline-end edge, which is invisible on empty background
+ * and fades whatever is still scrollable.
+ */
+function ScrollFade({ children }: { children: ReactNode }) {
+  return (
+    <div className="relative">
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-y-0 end-0 z-10 w-6 bg-gradient-to-l from-background to-transparent rtl:bg-gradient-to-r"
+      />
+      {children}
+    </div>
+  );
+}
 
 /**
  * v0.6.0 F2b — the audience half of the composer (§5.5).
@@ -50,30 +71,40 @@ export function AudiencePicker({
       <p id="campaign-audience-label" className="text-label text-foreground">
         {t('merchant.campaigns.audienceLabel')}
       </p>
-      <FilterChips
-        mode="single"
-        ariaLabel={t('merchant.campaigns.audienceLabel')}
-        showCheck
-        selected={[value]}
-        options={AUDIENCE_OPTIONS.map((option) => ({
-          value: option.value,
-          label: t(option.copyKey),
-        }))}
-        onToggle={(next) => onChange(next)}
-      />
+      <ScrollFade>
+        <FilterChips
+          mode="single"
+          ariaLabel={t('merchant.campaigns.audienceLabel')}
+          showCheck
+          selected={[value]}
+          options={AUDIENCE_OPTIONS.map((option) => ({
+            value: option.value,
+            label: t(option.copyKey),
+          }))}
+          onToggle={(next) => onChange(next)}
+        />
+      </ScrollFade>
 
       {value === 'ByTag' ? (
         <div className="space-y-2 pt-1">
           <p className="text-label text-foreground">{t('merchant.campaigns.tagLabel')}</p>
           {tags.length > 0 ? (
-            <FilterChips
-              mode="single"
-              ariaLabel={t('merchant.campaigns.tagLabel')}
-              showCheck
-              selected={tagId ? [tagId] : []}
-              onToggle={(next) => onTagChange(next)}
-              options={tags.map((tag) => ({ value: tag.id, label: `#${tag.name}` }))}
-            />
+            /* `#VIP`, never `VIP#`: the hashed tag is one LTR run inside the RTL chip,
+               so it is isolated at the string level (`FilterChips` takes a text label,
+               not a node) instead of being reordered by the bidi algorithm. */
+            <ScrollFade>
+              <FilterChips
+                mode="single"
+                ariaLabel={t('merchant.campaigns.tagLabel')}
+                showCheck
+                selected={tagId ? [tagId] : []}
+                onToggle={(next) => onTagChange(next)}
+                options={tags.map((tag) => ({
+                  value: tag.id,
+                  label: isolateBidi(`#${tag.name}`),
+                }))}
+              />
+            </ScrollFade>
           ) : (
             <p className="text-caption text-muted-foreground" aria-live="polite">
               {tagsLoading ? t('app.loading') : t('merchant.campaigns.tagEmpty')}

@@ -500,16 +500,17 @@ public sealed class V030bDiscountAndShareTests : IClassFixture<CrmApiFactory>
 
         var deepLink =
             $"https://t.me/jarasapp_bot/shop?startapp=shop_{merchant.Slug}__p_{MiniAppLinkBuilder.EncodeProductId(product.Id)}";
-        var priceLabel = "1,000 ریال";
+        var priceLabel = "۱,۰۰۰ ریال";
+        var linkLabel = "مشاهده و خرید محصول";
         var escapedName = WebUtility.HtmlEncode(rawName);
 
         Assert.Equal(rawName, post!.Title);
         Assert.Equal(priceLabel, post.PriceLabel);
         Assert.Equal(deepLink, post.DeepLink);
         Assert.Equal(
-            $"<b>{escapedName}</b>\n{WebUtility.HtmlEncode(priceLabel)}\n<a href=\"{WebUtility.HtmlEncode(deepLink)}\">لینک ورود مستقیم</a>",
+            $"<b>{escapedName}</b>\n{WebUtility.HtmlEncode(priceLabel)}\n<a href=\"{WebUtility.HtmlEncode(deepLink)}\">{linkLabel}</a>",
             post.CaptionHtml);
-        Assert.Equal($"{rawName}\n{priceLabel}\n{deepLink}", post.CaptionText);
+        Assert.Equal($"{rawName}\n{priceLabel}\n{linkLabel}: {deepLink}", post.CaptionText);
 
         // The image stays a relative same-origin path: the panel preview and the download control only.
         Assert.NotNull(post.ImageUrl);
@@ -651,18 +652,18 @@ public sealed class V030bDiscountAndShareTests : IClassFixture<CrmApiFactory>
             Assert.Equal(priceLabel, post.PriceLabel);
             Assert.Equal(deepLink, post.DeepLink);
 
-            Assert.Contains("Open in the app", post.CaptionHtml, StringComparison.Ordinal);
+            Assert.Contains("View &amp; buy product", post.CaptionHtml, StringComparison.Ordinal);
             Assert.DoesNotContain(MerchantShareService.DeepLinkLabel, post.CaptionHtml, StringComparison.Ordinal);
 
             // Escaping is the same as the Persian caption: encoded name and href, never the raw merchant text.
             Assert.Equal(
-                $"<b>{escapedName}</b>\n{WebUtility.HtmlEncode(priceLabel)}\n<a href=\"{WebUtility.HtmlEncode(deepLink)}\">Open in the app</a>",
+                $"<b>{escapedName}</b>\n{WebUtility.HtmlEncode(priceLabel)}\n<a href=\"{WebUtility.HtmlEncode(deepLink)}\">View &amp; buy product</a>",
                 post.CaptionHtml);
             Assert.DoesNotContain(rawName, post.CaptionHtml, StringComparison.Ordinal);
             Assert.Contains(escapedName, post.CaptionHtml, StringComparison.Ordinal);
 
-            // The plain-text twin carries no anchor label at all — the URL itself is the link.
-            Assert.Equal($"{rawName}\n{priceLabel}\n{deepLink}", post.CaptionText);
+            // The plain-text twin carries the same label as the caption, never a bare URL.
+            Assert.Equal($"{rawName}\n{priceLabel}\nView & buy product: {deepLink}", post.CaptionText);
         }
 
         // --- Persian shop (regression: the label the design spec requires) --------------------------------
@@ -677,7 +678,7 @@ public sealed class V030bDiscountAndShareTests : IClassFixture<CrmApiFactory>
             Assert.Equal(HttpStatusCode.OK, response.StatusCode);
             var post = (await response.Content.ReadFromJsonAsync<ChannelPostDto>(_json))!;
 
-            Assert.Contains("لینک ورود مستقیم", post.CaptionHtml, StringComparison.Ordinal);
+            Assert.Contains("مشاهده و خرید محصول", post.CaptionHtml, StringComparison.Ordinal);
             Assert.DoesNotContain(MerchantShareService.OpenLinkLabel, post.CaptionHtml, StringComparison.Ordinal);
             Assert.Contains(escapedName, post.CaptionHtml, StringComparison.Ordinal);
             Assert.DoesNotContain(rawName, post.CaptionHtml, StringComparison.Ordinal);

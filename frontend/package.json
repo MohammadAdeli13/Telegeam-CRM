@@ -13,6 +13,7 @@
     "tokens:check": "node scripts/check-design-tokens.mjs",
     "bundle:check": "node scripts/check-bundle-budget.mjs",
     "ui:audit": "node scripts/ui-visual-audit.mjs",
+    "audit:v040": "node scripts/ui-audit-v040.mjs",
     "gen:api": "openapi-typescript ../contracts/openapi.json -o src/types/api.d.ts",
     "preview": "vite preview"
   },

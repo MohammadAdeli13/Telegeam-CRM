@@ -112,12 +112,22 @@ export interface BuyerDigitalDeliveryDto {
   file?: BuyerDigitalDeliveryFileDto | null;
 }
 
-/** RFC 7807 problem body, narrowed to the fields the UI reads. */
+/**
+ * RFC 7807 problem body, narrowed to the fields the UI reads.
+ *
+ * `retryAfterSeconds` is the extension `DigitalResendLimiter` attaches to a 429
+ * `digital_resend_rate_limited` (`DigitalDeliveryService` also forwards the
+ * Telegram throttle's wait). The copy for the two 429 leaves is a wait-worded
+ * sentence with no interpolation slot, so nothing renders the number yet — it is
+ * typed here so a caller that wants a countdown reads it instead of re-parsing
+ * the body (ADR-0020 D3).
+ */
 export interface DigitalProblem {
   code?: string;
   detail?: string;
   title?: string;
   status?: number;
+  retryAfterSeconds?: number;
 }
 
 export interface DigitalResult<T> {
@@ -175,19 +185,36 @@ export function validateDigitalFile(file: File): 'file_too_large' | 'unsupported
  * The digital-only problem codes. Contract §11.2 hands the eager `errors.*`
  * entries to the wiring step, so until then these codes are translated from the
  * lazy v0.6.0 bundle under `merchant.digital.error*` / `buyer.digital.error*`.
+ *
+ * ADR-0020 D3 — the five resend outcomes the owner saw as «خطای نامشخص»:
+ * `digital_delivery_not_found` (404), `digital_delivery_not_retryable` (409),
+ * `digital_resend_rate_limited` (429), `robot_blocked` (403) and
+ * `telegram_unavailable` (503). The legacy `resend_rate_limited` stays mapped so
+ * records written before the split keep their copy.
  */
 const MERCHANT_PROBLEM_LEAVES: Record<string, string> = {
   digital_config_invalid: 'errorConfigInvalid',
   digital_codes_invalid: 'errorCodesInvalid',
   digital_code_claimed: 'errorCodeClaimed',
   digital_delivery_not_retryable: 'errorNotRetryable',
+  digital_delivery_not_found: 'errorDeliveryNotFound',
+  digital_resend_rate_limited: 'errorRateLimited',
+  // Pre-split writer: records and older responses still say `resend_rate_limited`.
+  resend_rate_limited: 'errorRateLimited',
+  robot_blocked: 'errorRobotBlocked',
+  telegram_unavailable: 'errorTelegramUnavailable',
 };
 
 const BUYER_PROBLEM_LEAVES: Record<string, string> = {
   resend_rate_limited: 'errorRateLimited',
+  digital_resend_rate_limited: 'errorRateLimited',
   digital_delivery_not_paid: 'errorNotPaid',
   digital_delivery_disabled: 'errorDeliveryDisabled',
   digital_download_not_found: 'errorDownloadNotFound',
+  digital_delivery_not_retryable: 'errorNotRetryable',
+  digital_delivery_not_found: 'errorDeliveryNotFound',
+  robot_blocked: 'errorRobotBlocked',
+  telegram_unavailable: 'errorTelegramUnavailable',
 };
 
 const ALLOWED_PROBLEM_CODES: Readonly<Record<string, string>> = PROBLEM_CODE_KEYS;

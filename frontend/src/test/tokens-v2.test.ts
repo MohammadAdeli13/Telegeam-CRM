@@ -582,108 +582,102 @@ describe('D-C5-10 — a hostile WebView cannot repaint the palette', () => {
   });
 });
 
-/* ── v0.6.0 §2 — colorblind-safe palette ─────────────────────────────────────
- * The override layer re-declares ONLY the semantic role rows (`--ring`, the
- * primary fill/ink pair, the three status inks and their soft tints). Every
- * surface, text, border and radius row stays on the Graphite-Petroleum maps
- * above, which is exactly why the default palette is byte-identical with the
- * switch off: the 26-row table still pins `:root` / `.dark` and this layer lives
- * behind an attribute selector that nothing matches until the shopper opts in.
+/* ── ADR-0020 §2 — the third theme mode: `contrast` ───────────────────────────
+ * v0.6.0 shipped the colorblind-safe palette as a *second* opt-in layer (a boolean
+ * `data-a11y-palette` switch on top of light/dark). ADR-0020 folded it into the
+ * theme itself: the mode union is `light | dark | contrast` and `data-theme` is the
+ * single attribute the stylesheet keys on. The Okabe-Ito hues survive; the block
+ * below owns **all 26** §2 rows instead of only the 16 semantic ones, because a
+ * high-contrast mode also has to control the surface ramp and the ink/border budget:
  *
- * Both blocks are read from `tokens.css` — never copied — so a value cannot drift
- * between the stylesheet and this contract. Ratios are measured through the same
- * helper the §2 table uses, resolving the colorblind declaration when the block
- * declares it and falling back to the base row when it does not (surfaces).
+ *   canvas #000000 · card #0A0A0A · popover #141414 · muted #1F1F1F
+ *   ink #FFFFFF · muted ink #E6E6E6 · borders and control boundaries #FFFFFF
+ *
+ * Every row is read from `tokens.css` — never copied — and the ratios below are
+ * measured with the same helper the §2 table uses (alpha rows composited over the
+ * surface they are painted on). `theme-mode.test.tsx` separately proves that
+ * `applyTheme` *removes* these inline properties while the mode is in force, which
+ * is what makes the stylesheet the single source of colour.
  */
-const CB_LIGHT = declarations(blockAfter(":root[data-a11y-palette='colorblind']"));
-const CB_DARK = declarations(blockAfter(".dark[data-a11y-palette='colorblind']"));
-const CB_MODES = [
-  ['light', CB_LIGHT],
-  ['dark', CB_DARK],
-] as const;
+const CONTRAST = declarations(blockAfter(":root[data-theme='contrast']"));
 
-/** The colorblind declaration when present, otherwise the untouched base row. */
-function declaredColorblind(mode: Mode, name: string): Rgba {
-  const raw = (mode === 'light' ? CB_LIGHT : CB_DARK).get(name) ?? blockFor(mode).get(name);
-  if (raw === undefined) throw new Error(`--${name} is not declared in ${mode} colorblind mode`);
-  return parseColour(raw, `colorblind ${mode}`, name);
+/** The contrast declaration when present — the layer must declare everything. */
+function declaredContrast(name: string): Rgba {
+  const raw = CONTRAST.get(name);
+  if (raw === undefined) throw new Error(`--${name} is not declared in the contrast layer`);
+  return parseColour(raw, 'contrast', name);
 }
 
-const cbResolve = (mode: Mode, spec: ColourSpec) => resolveSpec(mode, spec, declaredColorblind);
+/** The contrast layer resolves as the dark base scheme (same polarity, tighter budget). */
+const ctResolve = (spec: ColourSpec) =>
+  resolveSpec('dark', spec, (_mode, name) => declaredContrast(name));
 
-/** The request's §2 table, pinned literally per mode. */
-const CB_ROWS: TokenRow[] = [
-  { token: 'ring', light: '#005A9C', dark: '#56B4E9' },
-  { token: 'primary', light: '#005A9C', dark: '#56B4E9' },
-  { token: 'primary-foreground', light: '#FFFFFF', dark: '#0B1016' },
-  { token: 'primary-text', light: '#005A9C', dark: '#56B4E9' },
-  { token: 'primary-soft', light: 'rgba(0, 90, 156, 0.11)', dark: 'rgba(86, 180, 233, 0.14)' },
-  { token: 'primary-soft-foreground', light: '#005A9C', dark: '#56B4E9' },
-  { token: 'success-foreground', light: '#006B54', dark: '#33CFA8' },
-  { token: 'success-soft', light: '#E0F5F0', dark: 'rgba(51, 207, 168, 0.16)' },
-  { token: 'warning-foreground', light: '#9A4D00', dark: '#F0C419' },
-  { token: 'warning-soft', light: '#FFF0D6', dark: 'rgba(240, 196, 25, 0.15)' },
-  { token: 'info-foreground', light: '#005A9C', dark: '#56B4E9' },
-  { token: 'info-soft', light: '#E3F0F8', dark: 'rgba(86, 180, 233, 0.16)' },
-  { token: 'destructive', light: '#B33A00', dark: '#FF7A45' },
-  { token: 'destructive-foreground', light: '#FFFFFF', dark: '#0B1016' },
-  { token: 'destructive-soft', light: '#FDE8E0', dark: 'rgba(255, 122, 69, 0.15)' },
-  { token: 'destructive-soft-foreground', light: '#B33A00', dark: '#FF7A45' },
+/** The request's contrast table, pinned literally (one block, all 26 §2 rows). */
+const CONTRAST_ROWS: Array<[string, string]> = [
+  ['background', '#000000'],
+  ['foreground', '#FFFFFF'],
+  ['card', '#0A0A0A'],
+  ['card-foreground', '#FFFFFF'],
+  ['popover', '#141414'],
+  ['popover-foreground', '#FFFFFF'],
+  ['muted', '#1F1F1F'],
+  ['muted-foreground', '#E6E6E6'],
+  ['border', '#FFFFFF'],
+  ['input', '#FFFFFF'],
+  ['ring', '#56B4E9'],
+  ['primary', '#56B4E9'],
+  ['primary-foreground', '#0B1016'],
+  ['primary-text', '#56B4E9'],
+  ['primary-soft', 'rgba(86, 180, 233, 0.18)'],
+  ['primary-soft-foreground', '#56B4E9'],
+  ['success-foreground', '#33CFA8'],
+  ['success-soft', 'rgba(51, 207, 168, 0.18)'],
+  ['warning-foreground', '#F0C419'],
+  ['warning-soft', 'rgba(240, 196, 25, 0.18)'],
+  ['info-foreground', '#56B4E9'],
+  ['info-soft', 'rgba(86, 180, 233, 0.18)'],
+  ['destructive', '#FF7A45'],
+  ['destructive-foreground', '#0B1016'],
+  ['destructive-soft', 'rgba(255, 122, 69, 0.18)'],
+  ['destructive-soft-foreground', '#FF7A45'],
 ];
 
-describe('v0.6.0 §2 colorblind-safe palette (overrides only the semantic roles)', () => {
-  it('declares the 16 role rows in both override blocks, with the exact request values', () => {
-    expect(CB_ROWS).toHaveLength(16);
-    for (const [mode, block] of CB_MODES) {
-      for (const row of CB_ROWS) {
-        expect(block.get(row.token), `${mode} colorblind --${row.token}`).toBe(
-          mode === 'light' ? row.light : row.dark,
-        );
-      }
+describe('ADR-0020 §2 contrast mode (one attribute, all 26 rows)', () => {
+  it('declares the 26 §2 rows with the exact contrast values', () => {
+    expect(CONTRAST_ROWS).toHaveLength(TOKENS.length);
+    expect(TOKENS).toHaveLength(26);
+    for (const [name, value] of CONTRAST_ROWS) {
+      expect(CONTRAST.get(name), `contrast --${name}`).toBe(value);
     }
   });
 
-  it('never re-declares a surface, text or border row (they stay Graphite-Petroleum)', () => {
-    // A palette layer that also owned `--card`/`--background` could not keep the
-    // default theme byte-identical, and the engine would have to skip them too.
-    const surfaces = [
-      'background',
-      'foreground',
-      'card',
-      'card-foreground',
-      'popover',
-      'popover-foreground',
-      'muted',
-      'muted-foreground',
-      'border',
-      'input',
-    ];
-    for (const [mode, block] of CB_MODES) {
-      for (const name of surfaces) {
-        expect(block.has(name), `${mode} colorblind re-declared --${name}`).toBe(false);
-      }
-      // Nothing outside the 26-row §2 table may appear either.
-      const known = new Set(TOKENS.map((row) => row.token));
-      for (const name of block.keys()) {
-        expect(known.has(name), `${mode} colorblind declared an unknown --${name}`).toBe(true);
-      }
+  it('declares nothing outside the §2 table', () => {
+    // Unlike the v0.6.0 palette (which owned 16 semantic rows and left the surface
+    // ramp to Graphite-Petroleum), the contrast layer owns every row — but it still
+    // may not invent a token the engine and the §2 table do not know about.
+    const known = new Set(TOKENS.map((row) => row.token));
+    for (const name of CONTRAST.keys()) {
+      expect(known.has(name), `contrast declared an unknown --${name}`).toBe(true);
     }
   });
 
-  it('only applies behind the opt-in attribute (both selectors carry it)', () => {
-    expect(CSS).toContain(":root[data-a11y-palette='colorblind'] {");
-    expect(CSS).toContain(".dark[data-a11y-palette='colorblind'] {");
-    // The bare selectors must still be the default layer: exactly one `:root` and
-    // one `.dark` block, neither carrying the attribute.
+  it('is keyed on `data-theme`, and the boolean palette switch is gone', () => {
+    expect(CSS).toContain(":root[data-theme='contrast'] {");
+    // ADR-0020 §2 replaced the second attribute: nothing may still select on it.
+    expect(
+      CSS.includes("data-a11y-palette='colorblind'"),
+      'tokens.css still keys on data-a11y-palette',
+    ).toBe(false);
+    // One contrast layer, not a light/dark pair, and the bare layers stay bare.
+    expect(
+      CSS.match(/data-theme='contrast'\]\s*\{/g) ?? [],
+      'contrast must be a single block',
+    ).toHaveLength(1);
     expect(CSS.match(/(?:^|\n):root\s*\{/g) ?? [], 'more than one bare :root block').toHaveLength(1);
     expect(CSS.match(/(?:^|\n)\.dark\s*\{/g) ?? [], 'more than one bare .dark block').toHaveLength(1);
-    expect(LIGHT.get('primary'), 'the default light fill moved').toBe('#124559');
-    expect(DARK.get('primary'), 'the default dark fill moved').toBe('#19768A');
-    expect(LIGHT.get('destructive'), 'the default light destructive moved').toBe('#B91C1C');
-    expect(DARK.get('destructive'), 'the default dark destructive moved').toBe('#F87171');
   });
 
-  it('keeps the default 26 rows untouched (byte-identical palette with the switch off)', () => {
+  it('keeps the default 26 rows untouched (light and dark are byte-identical)', () => {
     for (const [mode, block] of MODES) {
       for (const row of TOKENS) {
         expect(block.get(row.token), `${mode} --${row.token}`).toBe(
@@ -691,68 +685,55 @@ describe('v0.6.0 §2 colorblind-safe palette (overrides only the semantic roles)
         );
       }
     }
+    expect(LIGHT.get('primary'), 'the default light fill moved').toBe('#124559');
+    expect(DARK.get('primary'), 'the default dark fill moved').toBe('#19768A');
+    expect(LIGHT.get('destructive'), 'the default light destructive moved').toBe('#B91C1C');
+    expect(DARK.get('destructive'), 'the default dark destructive moved').toBe('#F87171');
+  });
+
+  it('keeps the surface ramp climbing (elevation is legible without colour)', () => {
+    const rank = (name: string) => relativeLuminance(ctResolve(token(name)));
+    const background = rank('background');
+    const card = rank('card');
+    const popover = rank('popover');
+    expect(card, 'card must sit above the canvas').toBeGreaterThan(background);
+    expect(popover, 'popover must sit above the card').toBeGreaterThan(card);
+    const step = (a: number, b: number) => (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+    expect(step(card, background), 'card/canvas tier').toBeGreaterThanOrEqual(1.06);
+    expect(step(popover, card), 'popover/card tier').toBeGreaterThanOrEqual(1.04);
   });
 });
 
-/** Measured AA pairs for the colorblind layer (2 dp pinned, floor gates). */
-const CB_LIGHT_CASES: CaseRow[] = [
-  [token('primary-foreground'), token('primary'), 7.14, 4.5, 'primary-foreground / primary'],
-  [token('primary-text'), token('background'), 6.62, 4.5, 'primary-text / background'],
-  [token('primary-text'), token('card'), 7.14, 4.5, 'primary-text / card'],
-  [token('primary-text'), token('muted'), 6.09, 4.5, 'primary-text / muted'],
-  [token('primary-soft-foreground'), on('primary-soft', 'card'), 6.01, 4.5, 'primary-soft-foreground on primary-soft over card'],
-  [token('primary-soft-foreground'), on('primary-soft', 'background'), 5.6, 4.5, 'primary-soft-foreground on primary-soft over background'],
-  [token('success-foreground'), token('success-soft'), 5.72, 4.5, 'success-foreground / success-soft'],
-  [token('success-foreground'), token('card'), 6.5, 4.5, 'success-foreground / card'],
-  [token('warning-foreground'), token('warning-soft'), 5.44, 4.5, 'warning-foreground / warning-soft'],
-  [token('warning-foreground'), token('card'), 6.11, 4.5, 'warning-foreground / card'],
-  [token('info-foreground'), token('info-soft'), 6.15, 4.5, 'info-foreground / info-soft'],
-  [token('info-foreground'), token('card'), 7.14, 4.5, 'info-foreground / card'],
-  [token('destructive-foreground'), token('destructive'), 5.96, 4.5, 'destructive-foreground / destructive'],
-  [token('destructive-soft-foreground'), token('destructive-soft'), 5.05, 4.5, 'destructive-soft-foreground / destructive-soft'],
-  [token('destructive'), token('card'), 5.96, 4.5, 'destructive / card'],
-  [token('input'), token('card'), 4.13, 3.0, 'input boundary / card'],
-  [token('input'), token('background'), 3.83, 3.0, 'input boundary / background'],
-  [token('ring'), token('background'), 6.62, 3.0, 'ring / background'],
-  [token('ring'), token('card'), 7.14, 3.0, 'ring / card'],
-  [token('foreground'), token('background'), 17.16, 4.5, 'foreground / background'],
-  [token('muted-foreground'), token('card'), 6.57, 4.5, 'muted-foreground / card'],
-];
-
-const CB_DARK_CASES: CaseRow[] = [
+/** Measured WCAG pairs for the contrast layer (2 dp pinned, floor gates). */
+const CONTRAST_MODE_CASES: CaseRow[] = [
   [token('primary-foreground'), token('primary'), 8.27, 4.5, 'primary-foreground / primary'],
-  [token('primary-text'), token('background'), 8.26, 4.5, 'primary-text / background'],
-  [token('primary-text'), token('card'), 7.57, 4.5, 'primary-text / card'],
-  [token('primary-text'), token('popover'), 6.78, 4.5, 'primary-text / popover'],
-  [token('primary-text'), token('muted'), 6.29, 4.5, 'primary-text / muted'],
-  [token('primary-soft-foreground'), on('primary-soft', 'card'), 5.89, 4.5, 'primary-soft-foreground on primary-soft over card'],
-  [token('primary-soft-foreground'), on('primary-soft', 'background'), 6.63, 4.5, 'primary-soft-foreground on primary-soft over background'],
-  [token('success-foreground'), on('success-soft', 'card'), 6.46, 4.5, 'success-foreground on success-soft over card'],
-  [token('success-foreground'), on('success-soft', 'background'), 7.23, 4.5, 'success-foreground on success-soft over background'],
-  [token('warning-foreground'), on('warning-soft', 'card'), 7.56, 4.5, 'warning-foreground on warning-soft over card'],
-  [token('info-foreground'), on('info-soft', 'card'), 5.66, 4.5, 'info-foreground on info-soft over card'],
-  [token('info-foreground'), token('card'), 7.57, 4.5, 'info-foreground / card'],
+  [token('primary-text'), token('background'), 9.1, 4.5, 'primary-text / background'],
+  [token('primary-text'), token('card'), 8.58, 4.5, 'primary-text / card'],
+  [token('primary-text'), token('popover'), 7.98, 4.5, 'primary-text / popover'],
+  [token('primary-text'), token('muted'), 7.14, 4.5, 'primary-text / muted'],
+  [token('primary-soft-foreground'), on('primary-soft', 'card'), 6.49, 4.5, 'primary-soft-foreground on primary-soft over card'],
+  [token('primary-soft-foreground'), on('primary-soft', 'background'), 7.22, 4.5, 'primary-soft-foreground on primary-soft over background'],
+  [token('success-foreground'), on('success-soft', 'card'), 7.45, 4.5, 'success-foreground on success-soft over card'],
+  [token('success-foreground'), on('success-soft', 'background'), 8.21, 4.5, 'success-foreground on success-soft over background'],
+  [token('warning-foreground'), on('warning-soft', 'card'), 8.45, 4.5, 'warning-foreground on warning-soft over card'],
+  [token('info-foreground'), on('info-soft', 'card'), 6.49, 4.5, 'info-foreground on info-soft over card'],
+  [token('info-foreground'), token('card'), 8.58, 4.5, 'info-foreground / card'],
   [token('destructive-foreground'), token('destructive'), 7.38, 4.5, 'destructive-foreground / destructive'],
-  [token('destructive-soft-foreground'), on('destructive-soft', 'card'), 5.42, 4.5, 'destructive-soft-foreground on destructive-soft over card'],
-  [token('destructive'), token('card'), 6.76, 4.5, 'destructive / card'],
-  [token('input'), token('card'), 3.48, 3.0, 'input boundary / card'],
-  [token('input'), token('background'), 3.8, 3.0, 'input boundary / background'],
-  [token('input'), token('popover'), 3.12, 3.0, 'input boundary / popover'],
-  [token('ring'), token('background'), 8.26, 3.0, 'ring / background'],
-  [token('ring'), token('card'), 7.57, 3.0, 'ring / card'],
-  [token('foreground'), token('background'), 17.46, 4.5, 'foreground / background'],
-  [token('muted-foreground'), token('card'), 6.67, 4.5, 'muted-foreground / card'],
+  [token('destructive-soft-foreground'), on('destructive-soft', 'card'), 6.0, 4.5, 'destructive-soft-foreground on destructive-soft over card'],
+  [token('destructive'), token('card'), 7.66, 4.5, 'destructive / card'],
+  [token('input'), token('card'), 19.8, 3.0, 'input boundary / card'],
+  [token('input'), token('background'), 21.0, 3.0, 'input boundary / background'],
+  [token('ring'), token('background'), 9.1, 3.0, 'ring / background'],
+  [token('ring'), token('card'), 8.58, 3.0, 'ring / card'],
+  [token('foreground'), token('background'), 21.0, 7.0, 'foreground / background'],
+  [token('muted-foreground'), token('card'), 15.86, 7.0, 'muted-foreground / card'],
+  [token('muted-foreground'), token('muted'), 13.21, 7.0, 'muted-foreground / muted'],
 ];
 
-const CB_CASES: ContrastCase[] = [
-  ...casesFor('light', CB_LIGHT_CASES).map((row) => ({ ...row, mode: 'light' as Mode })),
-  ...casesFor('dark', CB_DARK_CASES).map((row) => ({ ...row, mode: 'dark' as Mode })),
-];
-
-describe('v0.6.0 §2 colorblind-safe palette — measured WCAG AA', () => {
-  it.each(CB_CASES)('colorblind $mode — $label', (testCase: ContrastCase) => {
-    const fg = cbResolve(testCase.mode, testCase.fg);
-    const bg = cbResolve(testCase.mode, testCase.bg);
+describe('ADR-0020 §2 contrast mode — measured WCAG AAA ink / AA boundaries', () => {
+  it.each(casesFor('dark', CONTRAST_MODE_CASES))('contrast — $label', (testCase: ContrastCase) => {
+    const fg = ctResolve(testCase.fg);
+    const bg = ctResolve(testCase.bg);
     const ratio = contrastRatio(fg, bg);
     expect(Number(ratio.toFixed(2)), `${testCase.label} (${fg} on ${bg})`).toBe(testCase.expected);
     expect(ratio, `${testCase.label} must clear the ${testCase.floor}:1 floor`).toBeGreaterThanOrEqual(
@@ -760,42 +741,38 @@ describe('v0.6.0 §2 colorblind-safe palette — measured WCAG AA', () => {
     );
   });
 
-  it('keeps the fill/ink split in colorblind dark mode (D-2 still holds)', () => {
-    const fill = cbResolve('dark', token('primary'));
-    const ink = cbResolve('dark', token('primary-text'));
+  it('keeps the fill/ink split in contrast mode (D-2 still holds)', () => {
+    const fill = ctResolve(token('primary'));
+    const ink = ctResolve(token('primary-text'));
     expect(fill).toBe(ink); // one Okabe-Ito blue serves both roles here
     expect(
-      contrastRatio(cbResolve('dark', token('primary-foreground')), fill),
-      'dark colorblind primary would not carry its label',
+      contrastRatio(ctResolve(token('primary-foreground')), fill),
+      'the contrast primary fill would not carry its label',
     ).toBeGreaterThanOrEqual(4.5);
     expect(
-      contrastRatio(ink, cbResolve('dark', token('card'))),
-      'dark colorblind ink would fail as text',
+      contrastRatio(ink, ctResolve(token('card'))),
+      'the contrast ink would fail as text',
     ).toBeGreaterThanOrEqual(4.5);
   });
 
   it('keeps the status inks distinguishable as colours (not just from their tints)', () => {
     // The icons carry the state in greyscale; the inks still have to be distinct
     // hues rather than three near-identical tones, or an order list turns into a
-    // wall of grey-red. Distance is measured in sRGB channels; the tightest pair
-    // is the light warning/destructive ink (31.4 — both deep oranges in the
-    // requested palette), which is exactly the pair the glyphs separate.
+    // wall of grey-red. Distance is measured in sRGB channels.
     const channels = (hex: string) => [1, 3, 5].map((offset) => Number.parseInt(hex.slice(offset, offset + 2), 16));
     const distance = (a: string, b: string) => {
       const [ar, ag, ab] = channels(a) as [number, number, number];
       const [br, bg, bb] = channels(b) as [number, number, number];
       return Math.hypot(ar - br, ag - bg, ab - bb);
     };
-    for (const mode of ['light', 'dark'] as const) {
-      const inks = ['success-foreground', 'warning-foreground', 'destructive', 'info-foreground'].map(
-        (name) => cbResolve(mode, token(name)),
-      );
-      for (let i = 0; i < inks.length; i += 1) {
-        for (let j = i + 1; j < inks.length; j += 1) {
-          const a = inks[i] as string;
-          const b = inks[j] as string;
-          expect(distance(a, b), `${mode} ${a} and ${b} collapse into one tone`).toBeGreaterThan(20);
-        }
+    const inks = ['success-foreground', 'warning-foreground', 'destructive', 'info-foreground'].map(
+      (name) => ctResolve(token(name)),
+    );
+    for (let i = 0; i < inks.length; i += 1) {
+      for (let j = i + 1; j < inks.length; j += 1) {
+        const a = inks[i] as string;
+        const b = inks[j] as string;
+        expect(distance(a, b), `contrast ${a} and ${b} collapse into one tone`).toBeGreaterThan(20);
       }
     }
   });

@@ -1,0 +1,66 @@
+{
+  "merchantB": {
+    "channel": {
+      "sectionDescription": "Connect a channel you administer: every album you post there turns into a product draft.",
+      "captionSyncOn": "Price, description and specification edits update the published channel post automatically.",
+      "captionSyncOff": "Caption sync is off: the published post keeps its current content until the next publish."
+    },
+    "digital": {
+      "save": "Save auto-delivery",
+      "saveHint": "Auto-delivery settings are saved separately from the product form; the save button at the bottom saves the product only.",
+      "codeDraftHelper": "Blank lines are ignored; up to {{max}} codes per import.",
+      "noteHelper": "Shown next to the delivered items.",
+      "staticHelper": "Up to {{max}} characters.",
+      "noteCounter": "{{count}} of {{max}}",
+      "deleteCodeHint": "Only unassigned codes can be deleted.",
+      "deleteCodeTitle": "Delete code “{{value}}”?",
+      "deleteCodeBody": "The code leaves the pool and will not be assigned to a new order."
+    },
+    "post": {
+      "updateAction": "Update channel post",
+      "queued": "Queued for publish at revision {{revision}}; the result shows up here in a moment.",
+      "buyLink": "View & buy product",
+      "followUpTitle": "Second message",
+      "followUpHint": "A long caption is posted as two messages: a short caption on the media and the rest in a follow-up message."
+    },
+    "drafts": {
+      "priceMissing": "No price",
+      "needsPrice": "Needs a price",
+      "needsPriceHint": "Until a price is set this draft cannot become ready and cannot be picked for a bulk completion.",
+      "remaining": "Time left: {{hours}} h {{minutes}} min",
+      "holdExpired": "Hold period over",
+      "trash": "Delete draft",
+      "trashTitle": "Delete “{{title}}”?",
+      "trashBody": "The draft leaves the list; the channel messages stay untouched.",
+      "saveChanges": "Save changes",
+      "openProduct": "Open product",
+      "viewProduct": "View product",
+      "selected": "Selected",
+      "selectedCount": "{{count}} drafts selected",
+      "clearSelection": "Clear selection",
+      "deleteDraft": "Delete draft",
+      "moreActions": "More actions",
+      "endSession": "End session",
+      "endSessionTitle": "End the channel session?",
+      "endSessionBody": "New drafts stop collecting and the hold period of open drafts ends now. Completed drafts stay untouched.",
+      "mediaIndex": "{{index}} of {{total}}",
+      "createdAt": "Created: {{when}}",
+      "keptUntil": "Kept until: {{when}}",
+      "convert": "Turn into a product",
+      "convertHint": "Converting builds a product from this draft; the channel media stay where they are.",
+      "convertDone": "“{{title}}” is now a product.",
+      "priceUnit": "Price ({{unit}})",
+      "captionTitle": "Channel caption",
+      "mergeTarget": "Merge with another draft",
+      "mergePlaceholder": "Pick the target draft",
+      "mergeHint": "This draft's media move into the target and the draft itself is removed.",
+      "filter": {
+        "ready": "Ready",
+        "collecting": "Collecting",
+        "completed": "Completed",
+        "discarded": "Discarded",
+        "expired": "Expired"
+      }
+    }
+  }
+}

@@ -64,6 +64,10 @@ const ORDER = {
   currency: 'IRT',
   carrierName: null as string | null,
   trackingCode: null as string | null,
+  // §5.1 — a delivery order: the row carries a destination snapshot, so the quick table
+  // keeps its «رهگیری» column (an instant-delivery row would hide it).
+  shippingAddressSnapshot: 'Valiasr St, No. 12',
+  shippingCity: 'Tehran',
   rowVersion: 3,
 };
 
@@ -317,6 +321,92 @@ describe('tracking import dialog', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Remove the chosen file' }));
     expect(screen.queryByText('tracking.csv')).not.toBeInTheDocument();
     expect(input).toHaveValue('');
+  });
+});
+
+/**
+ * v0.4.0 QA sweep §5.1 — the quick table's triaged structure: a status select that can
+ * hold «در انتظار تأیید», a pinned opaque order-number column that paints over the rows
+ * it scrolls past, and a tracking action that only exists for orders that actually ship.
+ */
+describe('quick order table structure (v0.4.0 QA sweep)', () => {
+  const DIGITAL = {
+    ...ORDER,
+    id: 'o2',
+    orderNumber: 102,
+    trackingCode: null as string | null,
+    carrierName: null as string | null,
+    shippingAddressSnapshot: null as string | null,
+    shippingCity: null as string | null,
+  };
+
+  function mockRows(rows: unknown[]) {
+    get.mockResolvedValue({
+      data: { items: rows, total: rows.length },
+      error: undefined,
+      response: { status: 200, headers: new Headers() },
+    } as never);
+  }
+
+  it('keeps the status select wide enough for its longest label and names it', async () => {
+    mockRows([ORDER]);
+    renderWithQuery(<QuickOrderTable tenantKey="tenant-1" query={QUICK_QUERY} />);
+
+    const select = await screen.findByRole('combobox', { name: 'Status' });
+    expect(select).toHaveClass('min-w-28', 'min-h-11');
+    expect(select.closest('td')).toHaveClass('min-w-28');
+  });
+
+  it('pins an opaque order-number column above the rows it scrolls past', async () => {
+    mockRows([ORDER]);
+    renderWithQuery(<QuickOrderTable tenantKey="tenant-1" query={QUICK_QUERY} />);
+
+    const header = await screen.findByRole('columnheader', { name: 'Order' });
+    expect(header).toHaveClass('sticky', 'start-0', 'z-30', 'bg-card');
+
+    const firstRow = screen.getAllByRole('row')[1] as HTMLElement;
+    const cell = within(firstRow).getAllByRole('cell')[0] as HTMLElement;
+    expect(cell).toHaveClass('sticky', 'start-0', 'z-10', 'bg-card');
+    expect(cell.className).toContain('border-e');
+    expect(within(cell).getByRole('button', { name: /#?\s*101/ })).toHaveTextContent('#101');
+
+    // `border-separate` is what lets the pinned background paint over its neighbour, and
+    // the bound height is what gives `sticky top-0` something to stick to.
+    const table = screen.getByRole('table', { name: 'Orders table' });
+    expect(table).toHaveClass('border-separate');
+    expect(table.parentElement).toHaveClass('overflow-auto');
+    expect(table.querySelector('thead')).toHaveClass('sticky', 'top-0', 'z-20', 'bg-card');
+  });
+
+  it('hides tracking for an instant-delivery row and offers an edit when a code exists', async () => {
+    mockRows([DIGITAL]);
+    const { unmount } = renderWithQuery(<QuickOrderTable tenantKey="tenant-1" query={QUICK_QUERY} />);
+
+    // No destination and no code anywhere ⇒ the whole column goes away.
+    expect(await screen.findByText('#102')).toBeInTheDocument();
+    expect(screen.queryByRole('columnheader', { name: 'Tracking' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Edit tracking/ })).not.toBeInTheDocument();
+    unmount();
+
+    mockRows([{ ...DIGITAL, trackingCode: 'TRK-1', carrierName: 'Post' }]);
+    renderWithQuery(<QuickOrderTable tenantKey="tenant-1" query={QUICK_QUERY} />);
+
+    expect(await screen.findByRole('columnheader', { name: 'Tracking' })).toBeInTheDocument();
+    const edit = await screen.findByRole('button', { name: /Edit tracking for order/ });
+    expect(edit).toHaveClass('min-h-11');
+    expect(edit).toHaveTextContent('Edit tracking');
+  });
+
+  it('keeps the column for a mixed list but says tracking is not required on the digital row', async () => {
+    mockRows([ORDER, DIGITAL]);
+    renderWithQuery(<QuickOrderTable tenantKey="tenant-1" query={QUICK_QUERY} />);
+
+    expect(await screen.findByRole('columnheader', { name: 'Tracking' })).toBeInTheDocument();
+    // One delivery row ⇒ the column stays; the instant row reports why it is empty.
+    expect(
+      screen.getByText('Instant delivery — no tracking'),
+    ).toBeInTheDocument();
+    expect(screen.getAllByRole('button', { name: /Edit tracking|^Tracking$/ }).length).toBeGreaterThan(0);
   });
 });
 

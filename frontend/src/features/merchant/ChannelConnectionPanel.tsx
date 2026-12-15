@@ -1,4 +1,5 @@
 import '@/shared/lib/i18n-v040';
+import '@/shared/lib/i18n-v070-merchant-b';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -6,6 +7,8 @@ import { Link } from 'react-router';
 import { useAuth } from '@/features/auth/auth-context';
 import { apiClient } from '@/shared/api/client';
 import { cn } from '@/shared/lib/cn';
+import { formatNumber } from '@/shared/lib/format';
+import { normalizeLanguage } from '@/shared/lib/i18n';
 import { Button } from '@/shared/ui/button';
 import { ConfirmDialog } from '@/shared/ui/confirm-dialog';
 import { Info, Send, ShieldAlert } from '@/shared/ui/icons';
@@ -31,7 +34,8 @@ type ChannelLink = components['schemas']['ChannelLinkDto'];
  * the panel never shows a green result next to a failed request.
  */
 export function ChannelConnectionPanel() {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
+  const lang = normalizeLanguage(i18n.language);
   const { session } = useAuth();
   const queryClient = useQueryClient();
   const tenantKey = session?.activeTenant?.id ?? 'none';
@@ -117,10 +121,6 @@ export function ChannelConnectionPanel() {
 
   return (
     <div className="space-y-4">
-      <div className="space-y-1">
-        <p className="text-body text-foreground">{t('channel.description')}</p>
-      </div>
-
       {statusQuery.isLoading ? <LoadingState rows={1} /> : null}
 
       {statusQuery.isError ? (
@@ -171,17 +171,20 @@ export function ChannelConnectionPanel() {
               <Link to="/merchant/channel/drafts">
                 <span>{t('channel.openDrafts')}</span>
                 {draftCount > 0 ? (
-                  <span className="tabular-nums rounded-badge bg-primary-soft px-2 text-caption text-primary-soft-foreground">
-                    {draftCount}
+                  <span
+                    data-testid="channel-drafts-badge"
+                    className="tabular-nums rounded-badge bg-primary-soft px-2 text-caption text-primary-soft-foreground"
+                  >
+                    {formatNumber(draftCount, lang)}
                   </span>
                 ) : null}
               </Link>
             </Button>
             <Button
               type="button"
-              variant="ghost"
+              variant="outline"
               size="sm"
-              className="min-h-11"
+              className="min-h-11 border-destructive-soft-foreground/40 text-destructive-soft-foreground hover:bg-destructive-soft"
               disabled={unlinkMutation.isPending}
               onClick={() => setUnlinkOpen(true)}
             >
@@ -246,7 +249,7 @@ export function ChannelConnectionPanel() {
       {publishingOn ? (
         <p className="flex items-start gap-2 rounded-control border border-border bg-muted px-3 py-2 text-caption text-muted-foreground">
           <ShieldAlert className="mt-0.5 size-4 shrink-0" strokeWidth={1.75} aria-hidden="true" />
-          <span>{captionSyncOn ? t('channel.dependency.captionSyncOn') : t('channel.dependency.captionSyncOff')}</span>
+          <span>{captionSyncOn ? t('merchantB.channel.captionSyncOn') : t('merchantB.channel.captionSyncOff')}</span>
         </p>
       ) : null}
 

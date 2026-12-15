@@ -379,12 +379,15 @@ describe('StorefrontOrderDetailPage (v0.2.5 Wave 2B)', () => {
 
     const historyTitle = await screen.findByRole('heading', {
       level: 2,
-      name: 'تاریخچه تغییر وضعیت',
+      name: 'تاریخچه وضعیت',
     });
     const disclosure = historyTitle.closest('details');
     expect(disclosure).not.toBeNull();
     const summary = (disclosure as HTMLElement).querySelector('summary');
     expect(summary).not.toBeNull();
+    // 3.4 — the row is a disclosure, so it now carries the same chevron as the merchant
+    // panel instead of hiding the affordance behind hover/instinct.
+    expect(summary?.querySelector('svg[aria-hidden="true"]')).not.toBeNull();
     await user.click(summary as HTMLElement);
 
     const rows = within(disclosure as HTMLElement).getAllByRole('listitem');

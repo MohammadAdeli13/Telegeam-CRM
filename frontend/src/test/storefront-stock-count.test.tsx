@@ -312,11 +312,12 @@ describe('StorefrontProductDetailPage stock badge grain', () => {
 
     await screen.findByRole('heading', { level: 1, name: 'قهوه اسپرسو' });
 
-    // Sold-out copy also appears in the notice block and the sticky CTA; the
-    // badge is the first occurrence and is the only one that could carry a count.
-    const badge = screen.getAllByText('ناموجود')[0] as HTMLElement;
-    expect(badge.tagName).toBe('SPAN');
-    expect(badge.textContent).not.toMatch(DIGITS);
+    // 3.2 — a sold-out product says «ناموجود» exactly once in the viewport (the notice
+    // block owns the copy; the hero badge and the sticky CTA no longer repeat it), and that
+    // one occurrence never carries a count even when the tenant opted into grain.
+    const soldOut = screen.getAllByText('ناموجود');
+    expect(soldOut).toHaveLength(1);
+    expect(soldOut[0]?.textContent).not.toMatch(DIGITS);
     expect(screen.queryByText(/موجود \(/)).toBeNull();
   });
 });

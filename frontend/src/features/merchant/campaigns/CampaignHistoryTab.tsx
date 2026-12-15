@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import '@/shared/lib/i18n-v070-merchant-a';
 import {
   campaignCreatedAt,
   campaignProblemKey,
@@ -9,7 +10,7 @@ import {
   listCampaigns,
   type CampaignDto,
 } from '@/shared/api/campaigns';
-import { formatDate, formatNumber } from '@/shared/lib/format';
+import { formatDateTime, formatNumber } from '@/shared/lib/format';
 import { normalizeLanguage } from '@/shared/lib/i18n';
 import { triggerHaptic } from '@/shared/lib/telegram';
 import { Badge } from '@/shared/ui/badge';
@@ -23,6 +24,7 @@ import {
   CAMPAIGN_PAGE_SIZE,
   CAMPAIGN_POLL_INTERVAL_MS,
   campaignProgressPercent,
+  campaignProgressSegments,
   campaignStatusBadgeVariant,
   campaignStatusCopyKey,
   campaignStatusIconKey,
@@ -193,13 +195,29 @@ function CampaignCard({
   const live = detailQuery.data ?? campaign;
   const percent = campaignProgressPercent(live.sentCount, live.eligibleCount);
   const createdAt = campaignCreatedAt(live);
+  // §4.2 — a finished campaign's bar is split into what was delivered and what was
+  // not, so a 50 % delivery rate reads as a complete outcome instead of a bar that
+  // stopped halfway.
+  const segments = active
+    ? null
+    : campaignProgressSegments(live.sentCount, live.blockedCount, live.failedCount, live.eligibleCount);
+  const progressText =
+    live.eligibleCount > 0
+      ? t('merchant.campaigns.historyProgress', {
+          sent: formatNumber(live.sentCount, language),
+          eligible: formatNumber(live.eligibleCount, language),
+          percent: formatNumber(percent, language),
+        })
+      : t('merchant.campaigns.historyProgressEmpty');
 
   return (
     <Card className="space-y-3">
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0 space-y-1">
           <h3 className="truncate text-body font-semibold text-foreground">{live.title}</h3>
-          <p className="line-clamp-2 text-caption text-muted-foreground">{live.messageBody}</p>
+          <p className="line-clamp-2 text-caption text-muted-foreground [unicode-bidi:plaintext]">
+            {live.messageBody}
+          </p>
         </div>
         <Badge variant={campaignStatusBadgeVariant(live.status)} className="shrink-0">
           <StatusIcon statusKey={campaignStatusIconKey(live.status)} className="size-3.5" />
@@ -210,23 +228,31 @@ function CampaignCard({
       <div className="space-y-1">
         <div className="flex items-baseline justify-between gap-2 text-caption text-muted-foreground">
           <span>{t('merchant.campaigns.progressLabel')}</span>
-          <span className="tabular-nums">
-            {formatNumber(percent, language)}% {'·'}{' '}
-            {formatNumber(live.sentCount, language)} / {formatNumber(live.eligibleCount, language)}
-          </span>
+          {/* «۱ از ۲ · ۵۰٪»: the delivered count leads, and the whole fraction is
+              isolated so the Persian digits/٪ never reorder inside the RTL line. */}
+          <bdi className="tabular-nums" data-testid="campaign-progress-text">
+            {progressText}
+          </bdi>
         </div>
         <div
           role="progressbar"
           aria-label={t('merchant.campaigns.progressLabel')}
           aria-valuenow={percent}
+          aria-valuetext={progressText}
           aria-valuemin={0}
           aria-valuemax={100}
-          className="h-2 w-full overflow-hidden rounded-full bg-muted"
+          className="flex h-2 w-full overflow-hidden rounded-full bg-muted"
         >
           <div
-            className="h-full rounded-full bg-primary transition-[width] duration-300 motion-reduce:transition-none"
-            style={{ width: `${percent}%` }}
+            className="h-full bg-primary transition-[width] duration-300 motion-reduce:transition-none"
+            style={{ width: `${segments ? segments.sent : percent}%` }}
           />
+          {segments && segments.blocked > 0 ? (
+            <div className="h-full bg-warning-foreground" style={{ width: `${segments.blocked}%` }} />
+          ) : null}
+          {segments && segments.failed > 0 ? (
+            <div className="h-full bg-destructive" style={{ width: `${segments.failed}%` }} />
+          ) : null}
         </div>
       </div>
 
@@ -261,9 +287,11 @@ function CampaignCard({
         <p className="text-caption text-muted-foreground">
           {t('merchant.campaigns.createdAt')}
           {': '}
-          <span className="tabular-nums">
-            {createdAt ? formatDate(createdAt, language) : '—'}
-          </span>
+          {/* «زمان ساخت» carries the clock time too: two campaigns sent the same day
+              were indistinguishable with a date only. */}
+          <bdi className="tabular-nums">
+            {createdAt ? formatDateTime(createdAt, language) : '—'}
+          </bdi>
         </p>
         {active ? (
           <Button type="button" variant="outline" size="sm" onClick={onCancel}>

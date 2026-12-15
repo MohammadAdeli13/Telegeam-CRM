@@ -10,10 +10,13 @@ import { useTheme } from '@/shared/lib/theme-context';
  * native chrome must follow the tokens that actually paint.
  *
  * jsdom does not resolve stylesheet custom properties, so `getComputedStyle`
- * returns nothing for `--card`/`--background` here and the DESIGN_SPEC v2
+ * returns nothing for `--primary`/`--background` here and the DESIGN_SPEC v2
  * pre-paint fallbacks are what `setHeaderColor`/`setBackgroundColor` receive. That
  * is exactly the first-paint path in a real WebView (before the stylesheet
  * applies), and the browser probe in the audit is what covers the resolved path.
+ * The header is the accent *fill* (`--primary`), never `--card`: a `--card` header
+ * is white in light mode and Telegram derives the Back/menu glyphs from it, which
+ * is the white-on-white trap ADR-0020 §2.1.4 removed.
  */
 const { setHeaderColor, setBackgroundColor, listeners } = vi.hoisted(() => ({
   setHeaderColor: vi.fn(),
@@ -85,7 +88,7 @@ describe('ThemeProvider chrome sync (D-C5-10)', () => {
 
     expect(screen.getByTestId('theme')).toHaveTextContent('light');
     expect(document.documentElement.classList.contains('dark')).toBe(false);
-    expect(setHeaderColor).toHaveBeenLastCalledWith('#FFFFFF');
+    expect(setHeaderColor).toHaveBeenLastCalledWith('#124559');
     expect(setBackgroundColor).toHaveBeenLastCalledWith('#F4F7F5');
   });
 
@@ -99,7 +102,7 @@ describe('ThemeProvider chrome sync (D-C5-10)', () => {
 
     expect(screen.getByTestId('theme')).toHaveTextContent('dark');
     expect(document.documentElement.classList.contains('dark')).toBe(true);
-    expect(setHeaderColor).toHaveBeenLastCalledWith('#151A21');
+    expect(setHeaderColor).toHaveBeenLastCalledWith('#19768A');
     expect(setBackgroundColor).toHaveBeenLastCalledWith('#0D1014');
   });
 
@@ -115,23 +118,23 @@ describe('ThemeProvider chrome sync (D-C5-10)', () => {
     // Automatic mode: the client may still flip the scheme.
     emitThemeChanged('dark');
     expect(await screen.findByText('dark')).toBeInTheDocument();
-    expect(setHeaderColor).toHaveBeenLastCalledWith('#151A21');
+    expect(setHeaderColor).toHaveBeenLastCalledWith('#19768A');
 
     // A manual toggle sets manualOverride and unsubscribes.
     await user.click(screen.getByRole('button', { name: 'toggle' }));
     expect(screen.getByTestId('theme')).toHaveTextContent('light');
-    expect(setHeaderColor).toHaveBeenLastCalledWith('#FFFFFF');
+    expect(setHeaderColor).toHaveBeenLastCalledWith('#124559');
     expect(setBackgroundColor).toHaveBeenLastCalledWith('#F4F7F5');
     expect(listeners.get('themeChanged') ?? []).toHaveLength(0);
 
     // The client's next theme_changed must not repaint anything.
     emitThemeChanged('dark');
     expect(screen.getByTestId('theme')).toHaveTextContent('light');
-    expect(setHeaderColor).toHaveBeenLastCalledWith('#FFFFFF');
+    expect(setHeaderColor).toHaveBeenLastCalledWith('#124559');
   });
 
   it('syncs the minified short-hex token value instead of the fallback', () => {
-    // qasec M-1: the built stylesheet emits `--card:#fff` in light mode, so a
+    // qasec M-1: the built stylesheet emits `--primary:#fff` in light mode, so a
     // strict six-digit test silently accepted the fallback literal. The bridge
     // needs `#RRGGBB`, so `#fff` must be expanded from the token, not replaced.
     installTelegram('light');
@@ -139,7 +142,7 @@ describe('ThemeProvider chrome sync (D-C5-10)', () => {
       (() =>
         ({
           getPropertyValue: (name: string) =>
-            name === '--card' ? '#fff' : name === '--background' ? '#f4f7f5' : '',
+            name === '--primary' ? '#fff' : name === '--background' ? '#f4f7f5' : '',
         }) as unknown as CSSStyleDeclaration) as unknown as typeof window.getComputedStyle,
     );
     try {
@@ -157,14 +160,15 @@ describe('ThemeProvider chrome sync (D-C5-10)', () => {
 });
 
 /**
- * L-4 — the manual override is persisted in `localStorage` so it survives the
- * WebView being closed. `manualOverride` is not part of the context API, so it is
- * observed the only way it behaves: in manual mode the provider never subscribes
- * to `themeChanged`, and flag/theme are the persisted pair.
+ * L-4 / ADR-0020 §2 — the manual override is persisted in `localStorage` so it
+ * survives the WebView being closed. One key (`theme_mode`) is the whole story: an
+ * explicit `light` is distinguishable from "auto" because the key does not exist in
+ * auto mode. `manualOverride` is not part of the context API, so it is observed the
+ * only way it behaves: in manual mode the provider never subscribes to
+ * `themeChanged`.
  */
 describe('ThemeProvider persisted manual override (L-4)', () => {
-  const THEME_KEY = 'telegram-crm:theme';
-  const MANUAL_KEY = 'telegram-crm:theme-manual';
+  const THEME_KEY = 'theme_mode';
 
   beforeEach(() => {
     window.localStorage.clear();
@@ -175,9 +179,8 @@ describe('ThemeProvider persisted manual override (L-4)', () => {
     document.documentElement.classList.remove('dark');
   });
 
-  it('stored theme + manual flag wins over the client scheme on mount', () => {
+  it('a stored mode wins over the client scheme on mount', () => {
     window.localStorage.setItem(THEME_KEY, 'dark');
-    window.localStorage.setItem(MANUAL_KEY, '1');
     installTelegram('light');
 
     render(
@@ -188,15 +191,16 @@ describe('ThemeProvider persisted manual override (L-4)', () => {
 
     expect(screen.getByTestId('theme')).toHaveTextContent('dark');
     expect(document.documentElement.classList.contains('dark')).toBe(true);
-    expect(setHeaderColor).toHaveBeenLastCalledWith('#151A21');
+    expect(setHeaderColor).toHaveBeenLastCalledWith('#19768A');
     // manualOverride === true: no `themeChanged` subscription at all.
     expect(listeners.get('themeChanged') ?? []).toHaveLength(0);
-    expect(window.localStorage.getItem(MANUAL_KEY)).toBe('1');
+    // The single key is not rewritten by the mount, and nothing else appears.
+    expect(window.localStorage.getItem(THEME_KEY)).toBe('dark');
+    expect(window.localStorage.length).toBe(1);
   });
 
   it('a later theme_changed never outvotes the persisted manual choice', () => {
     window.localStorage.setItem(THEME_KEY, 'dark');
-    window.localStorage.setItem(MANUAL_KEY, '1');
     installTelegram('light');
 
     render(
@@ -209,7 +213,7 @@ describe('ThemeProvider persisted manual override (L-4)', () => {
 
     expect(screen.getByTestId('theme')).toHaveTextContent('dark');
     expect(document.documentElement.classList.contains('dark')).toBe(true);
-    expect(setHeaderColor).toHaveBeenLastCalledWith('#151A21');
+    expect(setHeaderColor).toHaveBeenLastCalledWith('#19768A');
     expect(window.localStorage.getItem(THEME_KEY)).toBe('dark');
   });
 
@@ -234,7 +238,7 @@ describe('ThemeProvider persisted manual override (L-4)', () => {
     expect(window.localStorage.length).toBe(0);
   });
 
-  it('only a manual choice writes the pair, atomically', async () => {
+  it('only a manual choice writes the key, and it writes exactly one', async () => {
     const user = userEvent.setup();
     installTelegram('light');
 
@@ -249,7 +253,7 @@ describe('ThemeProvider persisted manual override (L-4)', () => {
 
     expect(screen.getByTestId('theme')).toHaveTextContent('dark');
     expect(window.localStorage.getItem(THEME_KEY)).toBe('dark');
-    expect(window.localStorage.getItem(MANUAL_KEY)).toBe('1');
+    expect(window.localStorage.length).toBe(1);
   });
 
   it('survives storage that throws on read and write', async () => {
@@ -275,7 +279,7 @@ describe('ThemeProvider persisted manual override (L-4)', () => {
 
       // Mount did not throw and the in-memory theme still applies.
       expect(screen.getByTestId('theme')).toHaveTextContent('light');
-      expect(setHeaderColor).toHaveBeenLastCalledWith('#FFFFFF');
+      expect(setHeaderColor).toHaveBeenLastCalledWith('#124559');
 
       await user.click(screen.getByRole('button', { name: 'toggle' }));
 

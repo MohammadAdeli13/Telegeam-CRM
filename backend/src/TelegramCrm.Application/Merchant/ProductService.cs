@@ -224,9 +224,10 @@ public sealed class ProductService : MerchantServiceBase
 
         EnsureValidCompareAtPrice(effectivePrice, effectiveCompareAtPrice);
 
-        // Channel-visible content before the patch (v0.4.0-contract §5.1): only a title, price, compare-at price or
-        // description change advances the channel revision — a category, SKU, image or visibility edit must not.
-        var channelContent = (product.Name, product.Description, product.Price, product.CompareAtPrice);
+        // Channel-visible content before the patch (v0.4.0-contract §5.1): only a title, price, compare-at price,
+        // specification line or description change advances the channel revision — a category, SKU, image or
+        // visibility edit must not.
+        var channelContent = (product.Name, product.Description, product.Price, product.CompareAtPrice, product.SpecificationsJson);
 
         if (request.CategoryId.HasValue && request.CategoryId.Value != product.CategoryId)
         {
@@ -307,7 +308,8 @@ public sealed class ProductService : MerchantServiceBase
             !string.Equals(channelContent.Name, product.Name, StringComparison.Ordinal) ||
             !string.Equals(channelContent.Description, product.Description, StringComparison.Ordinal) ||
             channelContent.Price != product.Price ||
-            channelContent.CompareAtPrice != product.CompareAtPrice;
+            channelContent.CompareAtPrice != product.CompareAtPrice ||
+            SpecificationsChanged(channelContent.SpecificationsJson, product.SpecificationsJson);
 
         if (channelContentChanged)
         {
@@ -759,6 +761,44 @@ public sealed class ProductService : MerchantServiceBase
 
     private static NotFoundException NotFound(Guid id) =>
         new("product_not_found", $"Product '{id}' was not found.");
+
+    /// <summary>
+    /// True when a specification edit is visible in the channel post (ADR-0020 D1 / triage 1.3.c).
+    /// </summary>
+    /// <remarks>
+    /// The caption renders the sheet in the merchant's stored order, so the comparison is on the rendered lines and
+    /// is order-sensitive: a reorder reorders the post and must advance the revision, while a whitespace-only or
+    /// re-encoded-but-identical sheet must not. Both sides start from a canonical <c>SpecificationsJson</c>
+    /// (<see cref="ProductSpecifications.Serialize"/> trims and drops empties), so normalisation happens before the
+    /// comparison rather than inside it.
+    /// </remarks>
+    private static bool SpecificationsChanged(string? beforeJson, string? afterJson)
+    {
+        if (string.Equals(beforeJson, afterJson, StringComparison.Ordinal))
+        {
+            return false;
+        }
+
+        var before = ProductSpecifications.Deserialize(beforeJson);
+        var after = ProductSpecifications.Deserialize(afterJson);
+        if (before.Count != after.Count)
+        {
+            return true;
+        }
+
+        for (var index = 0; index < before.Count; index++)
+        {
+            if (!string.Equals(
+                    ChannelPostCaption.SpecLine(before[index]),
+                    ChannelPostCaption.SpecLine(after[index]),
+                    StringComparison.Ordinal))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
 
     /// <summary>
     /// Enforces <c>CompareAtPrice &gt; Price</c> strictly when a compare-at price is present — the

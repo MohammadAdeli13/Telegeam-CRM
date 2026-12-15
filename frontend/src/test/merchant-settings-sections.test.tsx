@@ -111,7 +111,6 @@ const SECTION_IDS = [
   'checkout',
   'shipping',
   'details',
-  'appearance',
   'session',
 ] as const;
 
@@ -200,10 +199,10 @@ describe('merchant settings sections (W7-2)', () => {
     expect(screen.getByTestId('settings-section-details')).toHaveTextContent(
       'Support & storefront details',
     );
-    // v0.6.0 §3 — the device-only appearance section sits before the session one.
-    expect(screen.getByTestId('settings-section-appearance')).toHaveTextContent(
-      'Appearance & accessibility',
-    );
+    // ADR-0020 §2.1.1 — the device-only appearance section is gone: the theme is
+    // chosen from the chrome picker, so the settings page must not grow a
+    // replacement section (the ids above are the whole list).
+    expect(screen.queryByTestId('settings-section-appearance')).toBeNull();
     // No section starts dirty, so the chip is nowhere yet.
     expect(screen.queryByText('Unsaved changes')).toBeNull();
   });
@@ -275,8 +274,9 @@ describe('merchant settings sections (W7-2)', () => {
     renderSettings();
 
     const summary = await screen.findByTestId('settings-section-shipping');
-    // Wave 10 B-4 — the trailing live-status pill: «۳ روش فعال و ۲ پشتیبان» / "1 active, 1 backup".
-    await waitFor(() => expect(summary).toHaveTextContent('1 active, 1 backup'));
+    // §2.2.1 — the trailing live-status pill: «۲ روش فعال و ۰ غیرفعال» / "1 active, 1 inactive"
+    // (the second bucket is the *inactive* methods, not a «پشتیبان»/backup count).
+    await waitFor(() => expect(summary).toHaveTextContent('1 active, 1 inactive'));
     // The collapsed summary is the count, never the list itself.
     expect(summary).not.toHaveTextContent('Express post');
 
@@ -649,31 +649,18 @@ describe('multi-value contact channels (W7-1)', () => {
     expect(putMock).not.toHaveBeenCalled();
   });
 
-  it('v0.6.0 — the appearance section toggles the palette without saving anything', async () => {
-    const user = userEvent.setup();
+  it('v0.4.0 §2.1.1 — the appearance section is gone; the theme picker owns the setting', async () => {
     renderSettings();
-    await openSection(user, 'appearance');
+    await screen.findByTestId('settings-section-profile');
 
-    expect(
-      screen.getByText('Applies to this device only — nothing is saved to your shop or shown to customers.'),
-    ).toBeVisible();
+    // The setting now lives in the chrome theme picker (`ToolbarControls`): no
+    // section, no palette switch, and no replacement section either.
+    expect(screen.queryByTestId('settings-section-appearance')).toBeNull();
+    expect(screen.queryByText('Appearance & accessibility')).toBeNull();
+    expect(screen.queryByRole('switch', { name: 'Colorblind-safe palette' })).toBeNull();
 
-    const toggle = screen.getByRole('switch', { name: 'Colorblind-safe palette' });
-    expect(toggle).toHaveAttribute('aria-checked', 'false');
-
-    await user.click(toggle);
-    expect(toggle).toHaveAttribute('aria-checked', 'true');
-    expect(document.documentElement.dataset.a11yPalette).toBe('colorblind');
-    expect(window.localStorage.getItem('a11y_palette')).toBe('colorblind');
-    // A device preference, not a shop draft: nothing becomes dirty, Save stays
-    // disabled and no request is sent.
+    // Nothing about it was a draft: a clean visit stays clean and silent.
     expect(screen.queryByText('Unsaved changes')).toBeNull();
-    expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
-    expect(putMock).not.toHaveBeenCalled();
-
-    await user.click(toggle);
-    expect(toggle).toHaveAttribute('aria-checked', 'false');
-    expect(document.documentElement.hasAttribute('data-a11y-palette')).toBe(false);
     expect(putMock).not.toHaveBeenCalled();
   });
 });

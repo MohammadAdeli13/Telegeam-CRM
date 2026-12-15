@@ -11,6 +11,7 @@ import {
 } from '@/shared/api/digital';
 import { formatNumber } from '@/shared/lib/format';
 import '@/shared/lib/i18n-v060';
+import '@/shared/lib/i18n-v070-storefront';
 import { normalizeLanguage } from '@/shared/lib/i18n';
 import { copyTextToClipboard, triggerHaptic } from '@/shared/lib/telegram';
 import { Button } from '@/shared/ui/button';
@@ -108,7 +109,7 @@ export function DigitalDeliveryCard({
       return;
     }
     triggerHaptic('error');
-    setFailure('buyer.digital.copyFailed');
+    setFailure('storefront.digital.copyFailed');
   };
 
   return (
@@ -143,7 +144,7 @@ export function DigitalDeliveryCard({
                           variant="outline"
                           size="sm"
                           className="shrink-0"
-                          aria-label={t(copiedKey === key ? 'buyer.digital.copied' : 'buyer.digital.copy')}
+                          aria-label={t(copiedKey === key ? 'storefront.digital.copied' : 'storefront.digital.copy')}
                           onClick={() => void handleCopy(item.value, key)}
                         >
                           {copiedKey === key ? (
@@ -151,7 +152,7 @@ export function DigitalDeliveryCard({
                           ) : (
                             <Copy className="size-4" strokeWidth={1.75} aria-hidden="true" />
                           )}
-                          <span>{copiedKey === key ? t('buyer.digital.copied') : t('buyer.digital.copy')}</span>
+                          <span>{copiedKey === key ? t('storefront.digital.copied') : t('storefront.digital.copy')}</span>
                         </Button>
                       </div>
                     );

@@ -1,10 +1,11 @@
 import '@/shared/lib/i18n-v030c';
+import '@/shared/lib/i18n-v070-storefront';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { apiClient, extractProblemMessage, problemMessage } from '@/shared/api/client';
-import { couponCodeHasWhitespace } from '@/shared/lib/coupon-code';
-import { getCurrencyUnit } from '@/shared/lib/format';
+import { couponCodeHasWhitespace, normalizeCouponCode } from '@/shared/lib/coupon-code';
+import { formatNumber, getCurrencyUnit } from '@/shared/lib/format';
 import { normalizeLanguage } from '@/shared/lib/i18n';
 import { JALALI_CALENDAR_SUPPORTED } from '@/shared/lib/jalali';
 import { triggerHaptic } from '@/shared/lib/telegram';
@@ -204,13 +205,17 @@ export function CouponFormSheet({
       : null;
 
   return (
+    // 6.3 — one clear rule between the header the sheet keeps fixed and the body that
+    // scrolls. `shrink-0` is the other half of it: the header and the grip have no flex basis
+    // of their own, so under the height cap of `size="tall"` they used to compress and clip
+    // the title while the rule stayed put.
     <BottomSheet
       open={open}
       onClose={onClose}
       title={editing ? t('merchant.coupons.editTitle') : t('merchant.coupons.createTitle')}
       description={t('merchant.coupons.sheetHint')}
       size="tall"
-      headerClassName="border-b border-border"
+      headerClassName="shrink-0 rounded-t-card border-b border-border bg-card pb-3"
       footer={
         <Button
           type="button"
@@ -223,13 +228,19 @@ export function CouponFormSheet({
         </Button>
       }
     >
-      <div className="space-y-4">
+      {/* The body keeps a little air under the 6.3 divider so the first label does not touch it. */}
+      <div className="space-y-4 pt-3">
         <div className="space-y-1.5">
           <Label htmlFor="coupon-code">{t('merchant.coupons.codeLabel')}</Label>
           <Input
             id="coupon-code"
             dir="ltr"
-            className="text-start"
+            /* 6.4a — `dir="ltr"` isolates the code (contract: Latin, never case-folded) so the
+               placeholder «مثلاً NOWRUZ25» is not mirrored; `text-end` then puts both the hint
+               and the typed code against the right edge of the RTL form, where the label is.
+               Direction and alignment are two separate decisions and this is the only pairing
+               that keeps a Latin run literal *and* the field visually part of a Persian form. */
+            className="text-end"
             autoComplete="off"
             autoCapitalize="none"
             autoCorrect="off"
@@ -237,6 +248,16 @@ export function CouponFormSheet({
             maxLength={COUPON_CODE_MAX_LENGTH}
             value={form.code}
             onChange={(event) => patch({ code: event.target.value })}
+            onBlur={() => {
+              // 6.x — the API rejects any whitespace in a code, so the field cleans what was
+              // typed once the merchant leaves it (the inline error above still explains the
+              // problem while typing). `build*CouponPayload` normalises again, so a code can
+              // never reach the wire with a space even if the blur is skipped.
+              const normalized = normalizeCouponCode(form.code);
+              if (normalized !== form.code) {
+                patch({ code: normalized });
+              }
+            }}
             placeholder={t('merchant.coupons.codePlaceholder')}
             aria-invalid={
               codeHasWhitespace ||
@@ -281,7 +302,7 @@ export function CouponFormSheet({
               autoComplete="off"
               value={form.value}
               onChange={(event) => patch({ value: event.target.value })}
-              placeholder="25"
+              placeholder={formatNumber(25, lang)}
               aria-invalid={
                 validationKey === 'merchant.coupons.validation.percentRange' || undefined
               }
@@ -298,6 +319,7 @@ export function CouponFormSheet({
               currency={currency}
               value={form.value}
               onChange={(raw) => patch({ value: raw })}
+              placeholder={formatNumber(100_000, lang)}
               aria-invalid={
                 validationKey === 'merchant.coupons.validation.fixedPositive' || undefined
               }
@@ -317,6 +339,7 @@ export function CouponFormSheet({
             currency={currency}
             value={form.minOrderAmount}
             onChange={(raw) => patch({ minOrderAmount: raw })}
+            placeholder={formatNumber(500_000, lang)}
             aria-invalid={
               validationKey === 'merchant.coupons.validation.minOrderInvalid' || undefined
             }
@@ -336,6 +359,7 @@ export function CouponFormSheet({
               currency={currency}
               value={form.maxDiscountAmount}
               onChange={(raw) => patch({ maxDiscountAmount: raw })}
+              placeholder={formatNumber(50_000, lang)}
               aria-invalid={
                 validationKey === 'merchant.coupons.validation.maxDiscountInvalid' || undefined
               }
@@ -358,7 +382,7 @@ export function CouponFormSheet({
             autoComplete="off"
             value={form.usageLimit}
             onChange={(event) => patch({ usageLimit: event.target.value })}
-            placeholder="50"
+            placeholder={formatNumber(50, lang)}
             aria-invalid={
               validationKey === 'merchant.coupons.validation.usageLimitInvalid' || undefined
             }
@@ -385,11 +409,13 @@ export function CouponFormSheet({
                 testId="coupon-starts-at-input"
               />
             ) : (
-              <div className="relative">
+              /* 6.1 — same RTL inset fix as the Jalali field: the wrapper owns `dir` so the
+                 logical `end-*` icon and the `pe-*` inset reserve space on the same edge. */
+              <div className="relative" dir="ltr">
                 <Input
                   id="coupon-starts-at"
                   type="date"
-                  className="appearance-none tabular-nums pe-9 [&::-webkit-calendar-picker-indicator]:absolute [&::-webkit-calendar-picker-indicator]:inset-0 [&::-webkit-calendar-picker-indicator]:h-full [&::-webkit-calendar-picker-indicator]:w-full [&::-webkit-calendar-picker-indicator]:cursor-pointer [&::-webkit-calendar-picker-indicator]:opacity-0"
+                  className="appearance-none tabular-nums pe-10 [&::-webkit-calendar-picker-indicator]:absolute [&::-webkit-calendar-picker-indicator]:inset-0 [&::-webkit-calendar-picker-indicator]:h-full [&::-webkit-calendar-picker-indicator]:w-full [&::-webkit-calendar-picker-indicator]:cursor-pointer [&::-webkit-calendar-picker-indicator]:opacity-0"
                   value={form.startsAt}
                   onChange={(event) => patch({ startsAt: event.target.value })}
                   aria-describedby="coupon-dates-hint"
@@ -419,11 +445,11 @@ export function CouponFormSheet({
                 testId="coupon-expires-at-input"
               />
             ) : (
-              <div className="relative">
+              <div className="relative" dir="ltr">
                 <Input
                   id="coupon-expires-at"
                   type="date"
-                  className="appearance-none tabular-nums pe-9 [&::-webkit-calendar-picker-indicator]:absolute [&::-webkit-calendar-picker-indicator]:inset-0 [&::-webkit-calendar-picker-indicator]:h-full [&::-webkit-calendar-picker-indicator]:w-full [&::-webkit-calendar-picker-indicator]:cursor-pointer [&::-webkit-calendar-picker-indicator]:opacity-0"
+                  className="appearance-none tabular-nums pe-10 [&::-webkit-calendar-picker-indicator]:absolute [&::-webkit-calendar-picker-indicator]:inset-0 [&::-webkit-calendar-picker-indicator]:h-full [&::-webkit-calendar-picker-indicator]:w-full [&::-webkit-calendar-picker-indicator]:cursor-pointer [&::-webkit-calendar-picker-indicator]:opacity-0"
                   value={form.expiresAt}
                   onChange={(event) => patch({ expiresAt: event.target.value })}
                   aria-invalid={
@@ -445,7 +471,8 @@ export function CouponFormSheet({
           </div>
         </div>
         <p id="coupon-dates-hint" className="text-caption text-muted-foreground">
-          {t(jalaliDates ? 'merchant.coupons.jalaliHint' : 'merchant.coupons.dateHint')}
+          {/* The labels already say «(اختیاری)»; the hint repeats it no longer (6.x). */}
+          {t(jalaliDates ? 'merchant.coupons.jalaliHintPlain' : 'merchant.coupons.dateHintPlain')}
         </p>
 
         {/* §2.5 — advanced conditions. Both controls are optional refinements:

@@ -297,7 +297,7 @@ public sealed class StorefrontAndOrdersTests : IClassFixture<CrmApiFactory>
                  m.WebAppUrl is not null &&
                  m.WebAppUrl.EndsWith($"?startapp=shop_{merchant.Slug}", StringComparison.Ordinal));
         Assert.Contains(sent, m => m.ChatId == 91007);
-        Assert.Contains(sent, m => m.ChatId == 92008 && m.Text.Contains("تأیید شده", StringComparison.Ordinal));
+        Assert.Contains(sent, m => m.ChatId == 92008 && m.Text.Contains("تأیید‌شده", StringComparison.Ordinal));
     }
 
     private async Task<HttpClient> CreateCustomerClientAsync(long telegramUserId)

@@ -1,5 +1,5 @@
 {
-  "name": "v060-merchant-settings-appearance-colorblind",
+  "name": "v040-settings-channel",
   "session": {
     "accessToken": "audit-token-merchant-settings",
     "expiresAt": "2027-01-01T00:00:00.000Z",
@@ -36,7 +36,48 @@
       "miniAppUrl": "https://t.me/audit_bot/noor-gallery"
     }
   },
+  "storage": {
+    "sessionStorage": {},
+    "localStorage": {}
+  },
   "api": [
+    {
+      "method": "GET",
+      "path": "/api/v1/merchant/features",
+      "status": 200,
+      "json": {
+        "flags": {
+          "orders.quickTable": true,
+          "orders.bulkAtomic": true,
+          "orders.trackingImport": true,
+          "channel.ingestion": true,
+          "channel.publishing": true,
+          "channel.captionSync": true
+        }
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/merchant/channel",
+      "status": 200,
+      "json": {
+        "link": {
+          "chatId": -1001234567890,
+          "username": "noor_gallery",
+          "title": "نور گالری",
+          "isActive": true
+        },
+        "session": {
+          "status": "collecting",
+          "draftCount": 3
+        },
+        "flags": {
+          "ingestion": true,
+          "publishing": true,
+          "captionSync": true
+        }
+      }
+    },
     {
       "method": "GET",
       "path": "/api/v1/merchant/orders",
@@ -75,7 +116,8 @@
         "bankName": "بانک ملت",
         "createdAt": "2026-11-01T00:00:00.000Z",
         "updatedAt": "2026-11-29T09:30:00.000Z",
-        "miniAppUrl": "https://t.me/audit_bot/noor-gallery"
+        "miniAppUrl": "https://t.me/audit_bot/noor-gallery",
+        "lowStockThreshold": 3
       }
     },
     {
@@ -130,10 +172,6 @@
         {
           "key": "warranty",
           "value": "\"۷ روز ضمانت بازگشت\""
-        },
-        {
-          "key": "راهنمای سایز",
-          "value": "\"دور فنجان ۸ سانتی‌متر، ارتفاع ۹ سانتی‌متر\""
         }
       ]
     },
@@ -171,25 +209,10 @@
           "updatedAt": "2026-11-20T00:00:00.000Z"
         }
       ]
-    },
-    {
-      "method": "GET",
-      "path": "/api/v1/merchant/features",
-      "status": 200,
-      "json": {
-        "flags": {
-          "orders.quickTable": true,
-          "orders.bulkAtomic": true,
-          "orders.trackingImport": true,
-          "channel.ingestion": false,
-          "channel.publishing": false,
-          "channel.captionSync": false
-        }
-      }
     }
   ],
   "expect": {
-    "selector": "#appearance, [data-testid=\"settings-section-appearance\"]",
+    "selector": "[data-testid=\"channel-drafts-badge\"]",
     "min": 1,
     "url": null,
     "forbid": [
@@ -199,13 +222,8 @@
   },
   "interact": [
     {
-      "selector": "summary[data-testid=\"settings-section-appearance\"]",
-      "waitFor": "#a11y-palette"
+      "selector": "[data-testid=\"settings-section-channel\"]",
+      "waitFor": "[data-testid=\"channel-drafts-badge\"]"
     }
-  ],
-  "storage": {
-    "localStorage": {
-      "a11y_palette": "colorblind"
-    }
-  }
+  ]
 }

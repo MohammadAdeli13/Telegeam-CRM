@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
+import { currentThemeMode, selectThemeMode, themeModeLabel } from './theme-picker.mjs';
 
 // v0.6.0 — the whole wave, end to end against the real stack.
 //
@@ -7,8 +8,9 @@ import crypto from 'node:crypto';
 //   §8.1  wishlist: an optimistic heart that survives a reload, the per-shop favourites page
 //         (products + saved shops), and tenant isolation — a foreign/unknown product id is 404,
 //         never 200, and no other shop's rows leak into this buyer's lists.
-//   §8.4  the colorblind palette reaches <html data-a11y-palette="colorblind">, changes the
-//         primary token, survives a reload, and is fully removed when switched back.
+//   §8.4  the accessibility palette (the v0.6.0 colour-blind switch, promoted by ADR-0020 D2 to
+//         the third theme mode `contrast`) reaches <html data-theme="contrast">, changes the
+//         primary token, survives a reload, and is fully removed on a return to light.
 //   §8.2  digital delivery: a code pool raises stock when sync is on, each paid order claims
 //         exactly one distinct code, an empty pool leaves the order undelivered and the merchant
 //         retry completes it once a code is added.
@@ -36,7 +38,7 @@ const HEART_REMOVE = /حذف از/;
 const MENU_OPEN = /باز کردن منو/;
 const TAB_PRODUCTS = /محصولات این فروشگاه/;
 const TAB_SHOPS = /محبوب من/;
-const PALETTE_SWITCH = /تم مناسب کوررنگی/;
+const PALETTE_SWITCH = /تم مناسب کوررنگی/; // the pre-ADR-0020 switch; kept only for the drift guard below
 const DIGITAL_TYPE_CODE = /استخر کد/;
 const DIGITAL_SYNC = /تعداد کدها/;
 const DIGITAL_SAVE = /ذخیره تحویل خودکار/;
@@ -121,6 +123,20 @@ async function waitFor(read, predicate, { label, timeoutMs = 60_000, intervalMs 
     }
     await new Promise((resolve) => setTimeout(resolve, intervalMs));
   }
+}
+
+/**
+ * Bounded absence check for the "exactly once" half of a promise: polls `stillTrue` for a short window and
+ * fails on the first false. There is no server-side signal for "and then nothing happened", so the window is
+ * the observation itself — keep it short and state it in the report.
+ */
+async function observeQuietly(stillTrue, { windowMs, intervalMs = 500, label }) {
+  const deadline = Date.now() + windowMs;
+  do {
+    assert.equal(await stillTrue(), true, label);
+    await new Promise((resolve) => setTimeout(resolve, intervalMs));
+  } while (Date.now() < deadline);
+  assert.equal(await stillTrue(), true, label);
 }
 
 /**
@@ -447,50 +463,55 @@ export async function runV060({
   console.log('[E2E] v060 1 PASS: foreign ids are 404 on save and remove, and no other shop row leaks into this buyer.');
 
   // =============================================================================================
-  // 2. Colorblind palette: the attribute, the token, the persistence, the removal.
+  // 2. Accessibility palette — ADR-0020 D2 turned the boolean colour-blind switch into the third
+  //    theme mode. Same intent, new contract: the palette applies, changes --primary, survives a
+  //    reload because only an explicit pick writes `theme_mode`, and a return to light removes it.
   // =============================================================================================
-  step(2, 'colorblind: the menu switch sets data-a11y-palette, changes --primary, survives a reload and is removed on toggle-off');
+  step(2, 'contrast: the toolbar picker sets data-theme=contrast, changes --primary, survives a reload and is removed on a return to light');
   const a11y = await openApp({ browser, baseUrl, initData: buyerInit, stubTelegramBootstrap, attachErrorListeners }, `/s/${slug}`);
   try {
     const { page } = a11y;
     const primaryBefore = await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--primary').trim());
-    assert.equal(await page.evaluate(() => document.documentElement.dataset.a11yPalette ?? null), null, 'a fresh device must not carry the palette');
+    assert.equal(
+      await currentThemeMode(page),
+      'light',
+      'a fresh device must resolve to the client scheme (the stub reports light) with no explicit pick',
+    );
+    assert.equal(await page.evaluate(() => window.localStorage.getItem('theme_mode')), null, 'an automatic mount must not write theme storage');
+    assert.equal(
+      await page.getByRole('switch', { name: PALETTE_SWITCH }).count(),
+      0,
+      'ADR-0020 D2 removed the boolean colour-blind switch: the palette lives in the three-mode picker now',
+    );
 
-    await page.getByRole('button', { name: MENU_OPEN }).click();
-    const paletteSwitch = page.getByRole('switch', { name: PALETTE_SWITCH });
-    await paletteSwitch.waitFor({ state: 'visible', timeout: 15_000 });
-    await paletteSwitch.click();
-    await waitFor(
-      () => page.evaluate(() => document.documentElement.dataset.a11yPalette ?? null),
-      (value) => value === 'colorblind',
-      { label: 'data-a11y-palette must become colorblind' },
+    await selectThemeMode(page, 'contrast', 'fa');
+    assert.equal(await currentThemeMode(page), 'contrast');
+    assert.equal(
+      await page.evaluate(() => document.documentElement.classList.contains('dark')),
+      false,
+      'contrast is its own mode: the .dark projection must stay off and the stylesheet layer owns the palette',
     );
     const primaryAfter = await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--primary').trim());
-    assert.notEqual(primaryAfter, primaryBefore, `the palette must change --primary, both were "${primaryBefore}"`);
+    assert.notEqual(primaryAfter, primaryBefore, `the contrast palette must change --primary, both were "${primaryBefore}"`);
     await page.screenshot({ path: SCREENSHOT_PATH, fullPage: true });
 
     await page.reload({ waitUntil: 'networkidle' });
-    assert.equal(
-      await page.evaluate(() => document.documentElement.dataset.a11yPalette ?? null),
-      'colorblind',
-      'the palette must persist across a reload',
-    );
-    await page.getByRole('button', { name: MENU_OPEN }).click();
-    await waitFor(
-      () => page.getByRole('switch', { name: PALETTE_SWITCH }).getAttribute('aria-checked'),
-      (value) => value === 'true',
-      { label: 'the switch must come back checked' },
-    );
+    assert.equal(await currentThemeMode(page), 'contrast', 'an explicit pick must persist across a reload');
+    assert.equal(await page.evaluate(() => window.localStorage.getItem('theme_mode')), 'contrast', 'the one stored key must be theme_mode=contrast');
+    const trigger = page.locator('[data-theme-picker-trigger]');
+    await trigger.click();
+    const checked = await page
+      .getByRole('radiogroup')
+      .getByRole('radio', { name: themeModeLabel('contrast', 'fa'), exact: true })
+      .getAttribute('aria-checked');
+    assert.equal(checked, 'true', 'the picker must come back showing contrast as the checked mode');
+    await page.keyboard.press('Escape');
 
-    await page.getByRole('switch', { name: PALETTE_SWITCH }).click();
-    await waitFor(
-      () => page.evaluate(() => document.documentElement.dataset.a11yPalette ?? null),
-      (value) => value === null,
-      { label: 'toggling back must remove the attribute' },
-    );
+    await selectThemeMode(page, 'light', 'fa');
+    assert.equal(await currentThemeMode(page), 'light');
     const primaryRestored = await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--primary').trim());
-    assert.equal(primaryRestored, primaryBefore, 'turning the palette off must restore the original primary token');
-    console.log('[E2E] v060 2 PASS: palette applies, changes --primary, persists, and is removed cleanly.');
+    assert.equal(primaryRestored, primaryBefore, 'leaving contrast must restore the light primary token');
+    console.log('[E2E] v060 2 PASS: the contrast mode applies, changes --primary, persists, and is removed cleanly.');
   } finally {
     await a11y.context.close();
   }
@@ -700,6 +721,50 @@ export async function runV060({
   }
   console.log('[E2E] v060 3 PASS: pool, claim, out-of-stock, retry and no-leak all hold.');
 
+  // ---------------------------------------------------------------------------------------------
+  // 3d. «ارسال مجدد در تلگرام»: the DM is re-sent, then the quota of three per hour answers 429 with
+  //     the retry window in the body (ADR-0020 D3). No real Telegram — the mock records every DM.
+  // ---------------------------------------------------------------------------------------------
+  step(3, 'digital resend: one 200 re-sends the same code through the mock, the fourth call is 429 digital_resend_rate_limited with retryAfterSeconds');
+  const resendPath = `${API}/storefront/${slug}/orders/${orderOne.id}/digital-delivery/resend-telegram`;
+  const sendsWithCode = async () => (await readSends(mock)).filter((send) => send.body?.text?.includes(firstValues[0]));
+  const sentBeforeResend = (await sendsWithCode()).length;
+  assert.ok(sentBeforeResend >= 1, `the delivery must already have produced one DM with the code, got ${sentBeforeResend}`);
+
+  const firstResend = await checked(baseUrl, resendPath, { token: buyerToken, method: 'POST' }, 200);
+  assert.equal(firstResend.sent, true, `a resend must report sent: true, got ${JSON.stringify(firstResend)}`);
+  const afterFirstResend = await waitFor(
+    async () => (await sendsWithCode()).length,
+    (count) => count === sentBeforeResend + 1,
+    { label: 'the resend must add exactly one DM with the same code', timeoutMs: 60_000, intervalMs: 500 },
+  );
+  assert.equal(afterFirstResend, sentBeforeResend + 1);
+  const resentDm = (await sendsWithCode()).at(-1);
+  assert.equal(Number(resentDm.body.chat_id), buyerTelegramId, 'the resend must go to the buyer, not the merchant');
+
+  // Two more fit inside the three-per-hour quota; the fourth must be refused *and* must not send.
+  await checked(baseUrl, resendPath, { token: buyerToken, method: 'POST' }, 200);
+  await checked(baseUrl, resendPath, { token: buyerToken, method: 'POST' }, 200);
+  const withinQuota = await waitFor(
+    async () => (await sendsWithCode()).length,
+    (count) => count === sentBeforeResend + 3,
+    { label: 'three resends inside the quota must produce three DMs', timeoutMs: 60_000, intervalMs: 500 },
+  );
+
+  const denied = await request(baseUrl, resendPath, { token: buyerToken, method: 'POST' });
+  assert.equal(denied.status, 429, `the fourth resend in the hour must be refused, got ${denied.status} ${JSON.stringify(denied.body)?.slice(0, 300)}`);
+  assert.equal(denied.body?.code, 'digital_resend_rate_limited', 'the 429 must carry the ADR-0020 D3 code, not a generic error');
+  assert.ok(
+    Number.isInteger(denied.body?.retryAfterSeconds) && denied.body.retryAfterSeconds > 0 && denied.body.retryAfterSeconds <= 3_600,
+    `the 429 must carry a retry window in seconds (1..3600), got ${JSON.stringify(denied.body?.retryAfterSeconds)}`,
+  );
+  // The quota check happens before any Bot API call, so a refused resend must be invisible to Telegram.
+  await observeQuietly(
+    async () => (await sendsWithCode()).length === withinQuota,
+    { windowMs: 4_000, label: 'a refused resend must not reach the Bot API' },
+  );
+  console.log(`[E2E] v060 3d PASS: resend → DM, quota of 3 → 429 digital_resend_rate_limited (retryAfterSeconds=${denied.body.retryAfterSeconds}).`);
+
   // =============================================================================================
   // 4. Back-in-stock: the wait, the restock, the consumed subscription, the bot message.
   // =============================================================================================
@@ -772,6 +837,40 @@ export async function runV060({
   );
   assert.equal(Number(notify.body.chat_id), buyerTelegramId, 'the message must go to the waiting customer, not the merchant');
   console.log('[E2E] v060 4 PASS: wait recorded, restock consumed it, and the mock received one message with the product link.');
+
+  // ---------------------------------------------------------------------------------------------
+  // 4b. Exactly once: the wait was consumed by that notification, so a second restock of the same
+  //     product must notify nobody. The absence is observed for a bounded window.
+  // ---------------------------------------------------------------------------------------------
+  const restockDms = async () =>
+    (await readSends(mock)).filter(
+      (send) =>
+        send.body?.text?.includes(wishlistProductName) &&
+        JSON.stringify(send.body?.reply_markup ?? {}).includes(`shop_${slug}__p_`),
+    ).length;
+  const firstRestockDms = await restockDms();
+  assert.equal(firstRestockDms, 1, `the restock must notify exactly once, got ${firstRestockDms}`);
+
+  await checked(
+    baseUrl,
+    `${API}/merchant/products/${wishlistProduct.id}/stock-adjust`,
+    { token, method: 'POST', body: { delta: -5, reason: 'v060 e2e empty again' } },
+    200,
+  );
+  const restockedAgain = await checked(
+    baseUrl,
+    `${API}/merchant/products/${wishlistProduct.id}/stock-adjust`,
+    { token, method: 'POST', body: { delta: 5, reason: 'v060 e2e restock again' } },
+    200,
+  );
+  assert.equal(restockedAgain.stock, 5, 'the product must be back in stock a second time');
+  await observeQuietly(
+    async () => (await restockDms()) === firstRestockDms,
+    { windowMs: 10_000, label: 'a consumed wait must never notify twice' },
+  );
+  const stillConsumed = await checked(baseUrl, `${API}/storefront/${slug}/products/${wishlistProduct.id}/back-in-stock`, { token: buyerToken }, 200);
+  assert.equal(stillConsumed.subscribed, false, 'the subscription must stay consumed after the second restock');
+  console.log('[E2E] v060 4b PASS: a second restock produced no second DM and the wait stayed consumed.');
 
   // =============================================================================================
   // 5. Opt-out via the campaign button, then a campaign that must skip that customer.
@@ -888,6 +987,36 @@ export async function runV060({
     false,
     'the opted-out telegram id must be absent from the campaign send log',
   );
+
+  // ---------------------------------------------------------------------------------------------
+  // 5b. The broadcast keyboard on the wire: `reply_markup.inline_keyboard` with the shop CTA row on
+  //     top of the mandatory opt-out callback row (the wave's "inline keyboard was dropped" bug).
+  // ---------------------------------------------------------------------------------------------
+  const broadcast = campaignSends.find((send) => send.body?.text?.includes(campaignMarker));
+  const markup = broadcast?.body?.reply_markup;
+  assert.ok(
+    markup && Array.isArray(markup.inline_keyboard),
+    `the campaign send must carry reply_markup.inline_keyboard, got ${JSON.stringify(markup)}`,
+  );
+  const keyboardRows = markup.inline_keyboard;
+  assert.equal(keyboardRows.length, 2, `the keyboard must be two rows (CTA + opt-out), got ${keyboardRows.length}`);
+  assert.equal(keyboardRows[0].length, 1, 'the CTA row must hold exactly one button');
+  assert.equal(keyboardRows[1].length, 1, 'the opt-out row must hold exactly one button');
+  const [ctaButton] = keyboardRows[0];
+  const [actionButton] = keyboardRows[1];
+  assert.equal(typeof ctaButton.text, 'string', `the CTA button must carry a label, got ${JSON.stringify(ctaButton)}`);
+  assert.equal(ctaButton.callback_data, undefined, 'the CTA row must be a URL button, not a callback one');
+  assert.equal(typeof ctaButton.url, 'string', `the CTA row must carry url, got ${JSON.stringify(ctaButton)}`);
+  assert.equal(new URL(ctaButton.url).protocol, 'https:', `the CTA must be an absolute https Mini App link, got ${ctaButton.url}`);
+  assert.equal(ctaButton.url.includes(slug), true, `the CTA must open the sending shop, got ${ctaButton.url}`);
+  assert.equal(actionButton.url, undefined, 'the opt-out row must be a callback button, not a URL one');
+  assert.equal(
+    actionButton.callback_data,
+    `co:${String(shop.id).replace(/-/g, '')}`,
+    `the opt-out payload must be co:{tenantId:N}, got ${actionButton.callback_data}`,
+  );
+  assert.equal(typeof actionButton.text, 'string', 'the opt-out button must carry a label');
+  console.log('[E2E] v060 5b PASS: the wire keyboard carried both rows and the self-describing opt-out payload.');
   console.log('[E2E] v060 5 PASS: callback opt-out, preview −1, campaign skipped the opted-out id and reached the eligible one.');
-  console.log('[E2E] v060 ALL FIVE SCENARIOS PASSED');
+  console.log('[E2E] v060 ALL FIVE SCENARIOS PASSED (+3d resend quota, +4b notify-exactly-once, +5b wire keyboard)');
 }

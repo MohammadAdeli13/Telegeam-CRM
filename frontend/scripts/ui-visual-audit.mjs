@@ -17,10 +17,10 @@
  */
 
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
-import { pathToFileURL } from 'node:url';
+import { resolvePlaywright } from './lib/audit-playwright.mjs';
 import { evaluateTouchTarget, TOUCH_TARGET_MIN } from './lib/audit-touch-target.mjs';
+import { NON_TEXT_INPUT_TYPES } from './lib/audit-input-font.mjs';
 import {
   CANVAS_HUE_TOLERANCE,
   CANVAS_SATURATION_TOLERANCE,
@@ -35,6 +35,7 @@ import {
 const USAGE = `Usage:
   node scripts/ui-visual-audit.mjs --base-url <origin> --route <path> [--out-dir <dir>] [--mock-tma]
       [--fixtures <path> | --init-data <raw>] [--expect <selector>] [--expect-min <n>]
+      [--modes <list>] [--shot-suffix <s>]
       [--hostile-tg-theme] [--tg-theme <profile>] [--probe <selector>]...
 
 Flags:
@@ -44,17 +45,24 @@ Flags:
   --mock-tma            Optional. Inject a fake window.Telegram.WebApp (initData + themeParams).
   --fixtures <path>     Optional. JSON scenario: storage seeding, /api/** stubs, readback gate.
                         Every /api/** request that has no matching stub fails the mode (501).
+                        Optional keys: "interact" (role+name steps, "nth" to pick one row),
+                        "assets" (globs answered with a placeholder image, e.g. **/files/**).
   --init-data <raw>     Optional. Server-signed initData for a real stack (excludes --fixtures).
   --expect <selector>   Optional. Override the fixture's readback selector.
   --expect-min <n>      Optional. Override the fixture's minimum match count (default 1).
+  --modes <list>        Optional. Comma-separated subset of
+                        fa-light,fa-dark,en-light,en-dark,fa-contrast,en-contrast.
+                        Default: the four light/dark modes.
+  --shot-suffix <s>     Optional. Appended to each screenshot name (<mode><s>.png), e.g. --shot-suffix=-375.
   --tg-theme <profile>  Optional. Seeds a real Telegram client palette (green-amoled | white-blue |
                         light-green | hostile) into window.Telegram.WebApp.themeParams, forces the profile's
                         colorScheme, leaves the app in automatic (inherited) mode, and fails the mode
                         unless the resolved tokens clear the WCAG/hue/surface invariants.
   --hostile-tg-theme    Deprecated alias of --tg-theme hostile.
   --probe <selector>    Optional, repeatable. Record each match's rect top/height plus
-                        scrollWidth/clientWidth. A leaf text node that overflows, ellipsizes
-                        or wraps fails the mode (D-C5-2); a container node is geometry-only.
+                        scrollWidth/clientWidth and its computed colour/opacity fingerprint.
+                        A leaf text node that overflows, ellipsizes or wraps fails the mode
+                        (D-C5-2); a container node is geometry-only.
 `;
 
 const VIEWPORT = { width: 375, height: 812 };
@@ -84,13 +92,38 @@ const UNMATCHED_API_STATUS = 501;
  */
 const API_ROUTE_GLOB = '**/api/**';
 
-/** §4.3 — the four modes, one browser context each. */
-const MODES = [
+/**
+ * Fixture `assets` placeholder — one neutral 640×640 SVG for every glob a fixture
+ * declares (product media that `vite preview` cannot serve from a built `dist/`).
+ * Any non-zero intrinsic size satisfies the `direction-and-images` check; the audit
+ * judges layout, not pixels, so a single grey tile keeps modes byte-identical.
+ */
+const PLACEHOLDER_MEDIA_SVG =
+  '<svg xmlns="http://www.w3.org/2000/svg" width="640" height="640" viewBox="0 0 640 640">' +
+  '<rect width="640" height="640" fill="#e5e7eb"/>' +
+  '<path d="M0 640L640 0" stroke="#d1d5db" stroke-width="28"/></svg>';
+
+/**
+ * §4.3 — the theme/locale matrix, three modes per locale since v0.4.0
+ * (ADR-0020 Decision 2: one preference, three modes). `contrast` is a
+ * dark-base high-contrast layer, so it is seeded through the canonical
+ * `theme_mode` key rather than the light/dark legacy pair.
+ *
+ * The first four entries are the original matrix and remain the default so the
+ * existing 4-mode evidence stays reproducible; the two contrast entries are
+ * opted into with `--modes`.
+ */
+const THEME_MATRIX = [
   { name: 'fa-light', lang: 'fa', theme: 'light', dir: 'rtl' },
   { name: 'fa-dark', lang: 'fa', theme: 'dark', dir: 'rtl' },
   { name: 'en-light', lang: 'en', theme: 'light', dir: 'ltr' },
   { name: 'en-dark', lang: 'en', theme: 'dark', dir: 'ltr' },
+  { name: 'fa-contrast', lang: 'fa', theme: 'contrast', dir: 'rtl' },
+  { name: 'en-contrast', lang: 'en', theme: 'contrast', dir: 'ltr' },
 ];
+
+/** Backward-compatible default: the four light/dark modes. */
+const MODES = THEME_MATRIX.slice(0, 4);
 
 /**
  * Wave 9 — real Telegram client palettes. `themeParams` is what the client hands
@@ -189,16 +222,20 @@ const THEME_PROFILES = {
 /**
  * Under `--tg-theme` the client palette (not the manual toggle) owns the mode, so
  * the matrix collapses to one mode per language for that palette's scheme.
+ * Otherwise `--modes` selects a subset of the full matrix by name.
  */
 function modesFor(options) {
-  if (!options.tgTheme) {
-    return MODES;
+  if (options.tgTheme) {
+    const { scheme } = options.tgTheme;
+    return [
+      { name: `fa-${scheme}`, lang: 'fa', theme: scheme, dir: 'rtl' },
+      { name: `en-${scheme}`, lang: 'en', theme: scheme, dir: 'ltr' },
+    ];
   }
-  const { scheme } = options.tgTheme;
-  return [
-    { name: `fa-${scheme}`, lang: 'fa', theme: scheme, dir: 'rtl' },
-    { name: `en-${scheme}`, lang: 'en', theme: scheme, dir: 'ltr' },
-  ];
+  if (options.modes?.length) {
+    return options.modes.map((name) => THEME_MATRIX.find((mode) => mode.name === name));
+  }
+  return MODES;
 }
 
 /** §4.4 — these five keys, in this order, always present in `report.json`. */
@@ -264,6 +301,8 @@ function parseArgs(argv) {
     expectMin: null,
     hostileTgTheme: false,
     tgTheme: null,
+    modes: [],
+    shotSuffix: '',
     probes: [],
   };
   const known = new Set([
@@ -275,6 +314,8 @@ function parseArgs(argv) {
     'init-data',
     'expect',
     'expect-min',
+    'modes',
+    'shot-suffix',
     'hostile-tg-theme',
     'tg-theme',
     'probe',
@@ -320,6 +361,19 @@ function parseArgs(argv) {
     else if (name === 'fixtures') options.fixtures = value;
     else if (name === 'init-data') options.initData = value;
     else if (name === 'expect') options.expect = value;
+    else if (name === 'modes') {
+      for (const entry of value.split(',')) {
+        const modeName = entry.trim();
+        if (!modeName) continue;
+        if (!THEME_MATRIX.some((mode) => mode.name === modeName)) {
+          usageError(
+            `unknown --modes entry: ${modeName} (expected ${THEME_MATRIX.map((mode) => mode.name).join(' | ')})`,
+          );
+        }
+        if (!options.modes.includes(modeName)) options.modes.push(modeName);
+      }
+      if (options.modes.length === 0) usageError('--modes needs at least one mode name');
+    } else if (name === 'shot-suffix') options.shotSuffix = value;
     else if (name === 'probe') options.probes.push(value);
     else if (name === 'tg-theme') {
       const profile = THEME_PROFILES[value];
@@ -363,6 +417,8 @@ function parseArgs(argv) {
     expectMin,
     fixtures: options.fixtures ? path.resolve(options.fixtures) : null,
     tgTheme: options.tgTheme,
+    modes: options.modes,
+    shotSuffix: options.shotSuffix,
     probes: options.probes,
   };
 }
@@ -440,8 +496,13 @@ function loadFixture(fixturePath) {
   if (fixture.expect !== undefined && (!fixture.expect || typeof fixture.expect !== 'object' || Array.isArray(fixture.expect))) {
     usageError('--fixtures `expect` must be an object');
   }
-  if (fixture.interact !== undefined && !Array.isArray(fixture.interact)) {
-    usageError('--fixtures `interact` must be an array');
+  if (fixture.interact !== undefined && fixture.interact !== null && !Array.isArray(fixture.interact)) {
+    usageError('--fixtures `interact` must be an array (`null` means “no interactions”)');
+  }
+  if (fixture.assets !== undefined) {
+    if (!Array.isArray(fixture.assets) || fixture.assets.some((glob) => typeof glob !== 'string' || !glob.startsWith('**/'))) {
+      usageError('--fixtures `assets` must be an array of Playwright globs (`**/files/**`)');
+    }
   }
 
   return fixture;
@@ -570,7 +631,15 @@ async function runInteractions(page, fixture, mode) {
     if (!name) {
       throw new Error(`interact[${index}] has no accessible name for language "${mode.lang}"`);
     }
-    await page.getByRole(role, { name }).click();
+    // A list route repeats the same row action once per row («بررسی» / "Review"), so a
+    // role+name lookup is ambiguous by design. `nth` opts a step into picking one of
+    // them explicitly; without it the strict single-match contract stays (a silent
+    // `.first()` would hide a genuinely duplicated control).
+    const locator =
+      typeof step.nth === 'number'
+        ? page.getByRole(role, { name }).nth(step.nth)
+        : page.getByRole(role, { name });
+    await locator.click();
     if (typeof step.waitFor === 'string' && step.waitFor.length > 0) {
       await page.waitForSelector(step.waitFor, { state: 'visible', timeout: STATE_TIMEOUT_MS });
     }
@@ -579,84 +648,12 @@ async function runInteractions(page, fixture, mode) {
 
 /* ------------------------------------------------- Playwright resolution */
 
-function listDirectory(directory) {
-  try {
-    return fs.readdirSync(directory, { withFileTypes: true });
-  } catch {
-    return [];
-  }
-}
-
-function playwrightProbes() {
-  const probes = [];
-  const envModule = process.env.PLAYWRIGHT_MODULE;
-  if (envModule) {
-    const resolved =
-      fs.existsSync(envModule) && fs.statSync(envModule).isDirectory() ? path.join(envModule, 'index.mjs') : envModule;
-    probes.push({
-      label: `PLAYWRIGHT_MODULE -> ${resolved}`,
-      load: () => import(pathToFileURL(resolved).href),
-    });
-  }
-
-  probes.push({ label: "bare 'playwright'", load: () => import('playwright') });
-
-  const npxRoot = path.join(os.homedir(), '.npm', '_npx');
-  const npxCandidates = listDirectory(npxRoot)
-    .filter((entry) => entry.isDirectory())
-    .map((entry) => path.join(npxRoot, entry.name, 'node_modules', 'playwright', 'index.mjs'))
-    .filter((file) => fs.existsSync(file))
-    .sort();
-  for (const file of npxCandidates) {
-    probes.push({ label: file, load: () => import(pathToFileURL(file).href) });
-  }
-
-  const nvmRoot = '/usr/local/nvm/versions/node';
-  const nvmCandidates = listDirectory(nvmRoot)
-    .filter((entry) => entry.isDirectory())
-    .map((entry) => path.join(nvmRoot, entry.name, 'lib', 'node_modules', 'playwright', 'index.mjs'))
-    .filter((file) => fs.existsSync(file))
-    .sort();
-  for (const file of nvmCandidates) {
-    probes.push({ label: file, load: () => import(pathToFileURL(file).href) });
-  }
-
-  return probes;
-}
-
-/** §4.2 — first hit wins; returns `chromium` or null. */
-async function resolvePlaywright() {
-  process.env.PLAYWRIGHT_BROWSERS_PATH ??= path.join(os.homedir(), '.cache', 'ms-playwright');
-
-  const errors = [];
-  const probes = playwrightProbes();
-  for (const probe of probes) {
-    try {
-      const module = await probe.load();
-      const chromium = module.chromium ?? module.default?.chromium;
-      if (chromium) {
-        process.stdout.write(`Playwright: ${probe.label}\n`);
-        return chromium;
-      }
-      errors.push(`${probe.label}: module loaded without a chromium export`);
-    } catch (error) {
-      errors.push(`${probe.label}: ${error instanceof Error ? error.message : String(error)}`);
-    }
-  }
-
-  process.stderr.write(
-    [
-      'ui-visual-audit: no Playwright module found. Probed, in order:',
-      "  1. $PLAYWRIGHT_MODULE (path to the module dir or its index.mjs)",
-      "  2. bare 'playwright'",
-      '  3. ~/.npm/_npx/*/node_modules/playwright/index.mjs',
-      '  4. /usr/local/nvm/versions/node/*/lib/node_modules/playwright/index.mjs',
-      ...errors.map((entry) => `  - ${entry}`),
-      '',
-    ].join('\n'),
-  );
-  return null;
-}
+/*
+ * `resolvePlaywright()` and its probe order now live in
+ * `scripts/lib/audit-playwright.mjs`, imported at the top of this file: the v0.4.0
+ * sweep wrapper (`scripts/ui-audit-v040.mjs`) builds its contact sheets with the
+ * exact same browser, so the probe list must not exist twice. Behaviour unchanged.
+ */
 
 /* ------------------------------------------------------------- helpers */
 
@@ -927,25 +924,34 @@ async function checkTouchTargets(page) {
 }
 
 /** (c) Visible form fields use >= 16px type (DESIGN_SPEC §3, iOS auto-zoom). */
-async function checkInputFontSize(page) {
-  const result = await page.evaluate(() => {
+async function checkInputFontSize(page, nonTextTypes) {
+  const result = await page.evaluate((skipTypes) => {
     const helpers = window.__uiAudit;
-    const fields = [...document.querySelectorAll('input, select, textarea')].filter(
-      (element) => !(element.tagName.toLowerCase() === 'input' && element.getAttribute('type') === 'hidden'),
-    );
+    const skip = new Set(skipTypes);
+    const fields = [...document.querySelectorAll('input, select, textarea')].map((element) => ({
+      element,
+      tagName: element.tagName.toLowerCase(),
+      type: element.getAttribute('type'),
+    }));
 
     const measured = [];
     for (const field of fields) {
-      if (!helpers.isVisible(field)) continue;
-      const fontSize = Number.parseFloat(getComputedStyle(field).fontSize);
+      // §4.4(c) — only text-entry controls can trigger the iOS focus zoom; a
+      // native checkbox/radio keeps its 20x20 box and inherits the shell's
+      // 12px caption size without ever zooming the page (see lib/audit-input-font).
+      if (field.tagName === 'input' && skip.has(String(field.type ?? 'text').trim().toLowerCase() || 'text')) {
+        continue;
+      }
+      if (!helpers.isVisible(field.element)) continue;
+      const fontSize = Number.parseFloat(getComputedStyle(field.element).fontSize);
       measured.push({
-        selector: helpers.shortPath(field),
+        selector: helpers.shortPath(field.element),
         fontSize: Number.isFinite(fontSize) ? Math.round(fontSize * 10) / 10 : 0,
       });
     }
 
     return measured;
-  });
+  }, NON_TEXT_INPUT_TYPES);
 
   if (result.length === 0) {
     return { pass: true, detail: 'no visible fields', failures: [] };
@@ -1331,9 +1337,22 @@ async function checkProbe(page, selector) {
         textOverflow: style.textOverflow,
         whiteSpace: style.whiteSpace,
         top: Math.round(rect.top * 10) / 10,
+        right: Math.round(rect.right * 10) / 10,
+        bottom: Math.round(rect.bottom * 10) / 10,
+        left: Math.round(rect.left * 10) / 10,
+        width: Math.round(rect.width * 10) / 10,
         height: Math.round(rect.height * 10) / 10,
         lines: lineHeight > 0 ? Math.round(rect.height / lineHeight) : 1,
         container: node.children.length > 0 || (node.textContent ?? '').trim() === '',
+        // Colour fingerprint — the evidence a reviewer needs to judge "is the icon
+        // grey?" or "is the badge amber?" without eyeballing the PNG. Purely
+        // additive: it never changes the pass/fail rule above.
+        color: style.color,
+        backgroundColor: style.backgroundColor,
+        borderColor: style.borderColor,
+        opacity: style.opacity,
+        visibility: style.visibility,
+        fill: style.fill,
       };
     });
   }, selector);
@@ -1411,12 +1430,21 @@ async function auditMode(browser, options, mode) {
       ({ lang, theme, mockTelegram, initData, session, storage, tgTheme }) => {
         try {
           window.sessionStorage.setItem('telegram-crm:lang', lang);
-          // L-4 / Wave 9 — the persisted pair means "the user overrode the client".
-          // A `--tg-theme` run must stay in automatic (inherited) mode, so the pair
-          // is seeded only for the plain 4-mode matrix.
+          // ADR-0020 Decision 2 — the canonical 3-way preference is `theme_mode`;
+          // `contrast` exists only there (there is no legacy contrast value), so the
+          // seeded key is what makes the contrast pass real instead of a guess.
+          //
+          // L-4 / Wave 9 — a `--tg-theme` run must stay in automatic (inherited)
+          // mode: no manual preference is seeded, so the client palette owns the
+          // result. The light/dark legacy pair is still seeded alongside the new
+          // key (a pre-merge user who then picked a mode), which also proves the
+          // canonical key wins over the legacy pair on read.
           if (!tgTheme) {
-            window.localStorage.setItem('telegram-crm:theme', theme);
-            window.localStorage.setItem('telegram-crm:theme-manual', '1');
+            window.localStorage.setItem('theme_mode', theme);
+            if (theme === 'light' || theme === 'dark') {
+              window.localStorage.setItem('telegram-crm:theme', theme);
+              window.localStorage.setItem('telegram-crm:theme-manual', '1');
+            }
           }
 
           // §4.2(1) — the seeded session is what AuthProvider reads before bootstrap.
@@ -1430,8 +1458,8 @@ async function auditMode(browser, options, mode) {
               window.sessionStorage.setItem(key, typeof value === 'string' ? value : JSON.stringify(value));
             }
             for (const [key, value] of Object.entries(storage.localStorage ?? {})) {
-              // L-4 — the seeded mode owns the theme pair; a fixture must not clobber it.
-              if (key === 'telegram-crm:theme' || key === 'telegram-crm:theme-manual') continue;
+              // L-4 — the seeded mode owns the theme keys; a fixture must not clobber them.
+              if (key === 'theme_mode' || key === 'telegram-crm:theme' || key === 'telegram-crm:theme-manual') continue;
               window.localStorage.setItem(key, typeof value === 'string' ? value : JSON.stringify(value));
             }
           }
@@ -1504,6 +1532,17 @@ async function auditMode(browser, options, mode) {
       });
     }
 
+    // Fixture `assets` — media the page under audit renders (`/files/products/…`), which
+    // is not an `/api/**` call: a built `dist/` served by `vite preview` has no upload
+    // directory, so a fixture that stubs a product with an image would otherwise fail
+    // `direction-and-images` on a 404. Each glob is answered with one deterministic SVG
+    // placeholder, so the *layout* is real and the pixel content is not the subject.
+    for (const glob of fixture?.assets ?? []) {
+      await page.route(glob, (route) =>
+        route.fulfill({ status: 200, headers: { 'content-type': 'image/svg+xml' }, body: PLACEHOLDER_MEDIA_SVG }),
+      );
+    }
+
     const url = `${options.baseUrl}${options.route}`;
     try {
       // §4.3 — deterministic readiness, no `networkidle`: `load` fires once the
@@ -1535,6 +1574,11 @@ async function auditMode(browser, options, mode) {
         ({ lang, theme, dir }) => {
           const root = document.documentElement;
           if (root.getAttribute('lang') !== lang || root.getAttribute('dir') !== dir) return false;
+          // ADR-0020 — `data-theme` is the only attribute the stylesheet keys on, so
+          // it is what proves the 3-way mode actually applied. `.dark` is a
+          // projection of the mode (present for dark only), kept as the second half
+          // of the contract because Tailwind `dark:` variants key on it.
+          if (root.getAttribute('data-theme') !== theme) return false;
           if (root.classList.contains('dark') !== (theme === 'dark')) return false;
           const mount = document.getElementById('root');
           return Boolean(mount && mount.children.length > 0);
@@ -1632,7 +1676,7 @@ async function auditMode(browser, options, mode) {
 
     await page.evaluate(() => window.scrollTo(0, 0));
     await nextFrame(page);
-    await page.screenshot({ path: path.join(options.outDir, `${mode.name}.png`), fullPage: true });
+    await page.screenshot({ path: path.join(options.outDir, shotName(mode, options)), fullPage: true });
 
     const checksPass = CHECK_NAMES.every((name) => checks[name]?.pass === true);
     // The route gates are recorded in `failures` AND fold into `pass`: a gate that
@@ -1662,14 +1706,19 @@ async function auditMode(browser, options, mode) {
   }
 }
 
+/** §4.1 — screenshot file name for a mode, e.g. `fa-contrast-375.png`. */
+function shotName(mode, options) {
+  return `${mode.name}${options.shotSuffix ?? ''}.png`;
+}
+
 /** §4.5 — 2x2 contact sheet, built inside Playwright from base64 data URIs. */
-async function writeContactSheet(browser, outDir, modes) {
+async function writeContactSheet(browser, outDir, modes, shotSuffix) {
   const context = await browser.newContext({ viewport: { width: 810, height: 1200 } });
   const page = await context.newPage();
 
   try {
     const cells = modes.map((mode) => {
-      const file = path.join(outDir, `${mode.name}.png`);
+      const file = path.join(outDir, `${mode.name}${shotSuffix ?? ''}.png`);
       const base64 = fs.readFileSync(file).toString('base64');
       return { label: mode.name, src: `data:image/png;base64,${base64}` };
     });
@@ -1761,11 +1810,13 @@ async function main() {
     };
     fs.writeFileSync(path.join(options.outDir, 'report.json'), `${JSON.stringify(report, null, 2)}\n`, 'utf8');
 
-    await writeContactSheet(browser, options.outDir, auditModes);
+    await writeContactSheet(browser, options.outDir, auditModes, options.shotSuffix);
 
     const allPass = auditModes.every((mode) => modes[mode.name].pass === true);
     process.stdout.write(`report: ${path.join(options.outDir, 'report.json')}\n`);
-    process.stdout.write(`screenshots: ${auditModes.map((mode) => `${mode.name}.png`).join(', ')}, contact-sheet.png\n`);
+    process.stdout.write(
+      `screenshots: ${auditModes.map((mode) => shotName(mode, options)).join(', ')}, contact-sheet.png\n`,
+    );
     process.exitCode = allPass ? 0 : 1;
   } finally {
     if (browser) {

@@ -1,17 +1,5 @@
 {
-  "a11y": {
-    "palette": {
-      "title": "Colorblind-safe palette",
-      "description": "High-contrast colours keep order, payment and stock states apart.",
-      "enabled": "On",
-      "disabled": "Off"
-    }
-  },
   "merchant": {
-    "settings": {
-      "appearanceTitle": "Appearance & accessibility",
-      "appearanceDesc": "Applies to this device only — nothing is saved to your shop or shown to customers."
-    },
     "digital": {
       "title": "Automatic digital delivery",
       "hint": "Codes, a file or a fixed text go to the buyer as soon as the order is paid.",
@@ -87,7 +75,11 @@
       "errorConfigInvalid": "These settings were rejected: check the type, the text and the note.",
       "errorCodesInvalid": "The code list was rejected: check the line count and the characters.",
       "errorCodeClaimed": "This code is assigned to an order and cannot be deleted.",
-      "errorNotRetryable": "There is nothing left to retry for this order.",
+      "errorNotRetryable": "Every item in this order is already delivered — nothing left to retry.",
+      "errorDeliveryNotFound": "This order has no digital delivery, so there is nothing to resend.",
+      "errorRateLimited": "The resend limit for this order is used up — try again in a few minutes.",
+      "errorRobotBlocked": "The customer blocked the shop bot in Telegram; sending stays off until they unblock it.",
+      "errorTelegramUnavailable": "Telegram did not accept the send — try again in a few minutes.",
       "errorGeneric": "The change was not saved. Try again."
     },
     "campaigns": {
@@ -204,6 +196,10 @@
       "errorNotPaid": "Delivery happens once the payment is confirmed.",
       "errorDeliveryDisabled": "This delivery is no longer available.",
       "errorDownloadNotFound": "This file is no longer available.",
+      "errorNotRetryable": "Nothing from this order has been delivered yet, so there is nothing to resend.",
+      "errorDeliveryNotFound": "This order has no digital item to resend.",
+      "errorRobotBlocked": "Unblock the shop bot in Telegram to receive your items.",
+      "errorTelegramUnavailable": "Telegram is not reachable right now — try again in a few minutes.",
       "errorGeneric": "Something went wrong. Try again."
     },
     "notifications": {
@@ -240,7 +236,9 @@
       "subscribed": "You are on the list — we will tell you when it is back.",
       "cancelled": "The restock alert was cancelled.",
       "failed": "Could not save. Try again.",
-      "alreadyBack": "This product is back in stock — refresh the page."
+      "alreadyBack": "This product is back in stock — refresh the page.",
+      "productInStock": "This product is in stock — no alert needed. You can buy it now.",
+      "productNotAvailable": "This product is no longer sold here, so no restock alert can be set."
     },
     "favorites": {
       "title": "My wishlist",

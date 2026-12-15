@@ -258,7 +258,7 @@ public sealed class V060DigitalDeliveryTests
         var limited = await customer.PostAsync(resendUri, null);
         var limitedBody = await limited.Content.ReadAsStringAsync();
         Assert.Equal(HttpStatusCode.TooManyRequests, limited.StatusCode);
-        Assert.Contains("resend_rate_limited", limitedBody);
+        Assert.Contains("digital_resend_rate_limited", limitedBody);
         Assert.Contains("retryAfterSeconds", limitedBody);
     }
 

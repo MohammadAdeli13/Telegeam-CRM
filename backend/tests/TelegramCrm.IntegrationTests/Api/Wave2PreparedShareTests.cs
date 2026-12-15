@@ -105,7 +105,7 @@ public sealed class Wave2PreparedShareTests : IClassFixture<CrmApiFactory>
         Assert.Equal(productName, command.Title);
         Assert.Equal(
             $"<a href=\"{expectedUrl}\">{WebUtility.HtmlEncode(productName)}</a>\n" +
-            $"{WebUtility.HtmlEncode("1,250,000 ریال")}",
+            $"{WebUtility.HtmlEncode("۱,۲۵۰,۰۰۰ ریال")}",
             command.MessageTextHtml);
 
         // The message text cannot close the anchor: one opening tag, one closing tag, and the decoded
@@ -315,7 +315,7 @@ public sealed class Wave2PreparedShareTests : IClassFixture<CrmApiFactory>
         var command = factory.PreparedMessageSender.Commands[commandsBefore];
         var expectedMessageText =
             $"<a href=\"{expectedUrl}\">{WebUtility.HtmlEncode(productName)}</a>\n" +
-            $"{WebUtility.HtmlEncode("1,250,000 ریال")}";
+            $"{WebUtility.HtmlEncode("۱,۲۵۰,۰۰۰ ریال")}";
 
         Assert.Equal(expectedMessageText, command.MessageTextHtml);
 

@@ -3496,6 +3496,8 @@ export interface components {
             miniAppProductUrl: null | string;
             categoryPath: components["schemas"]["StorefrontCategoryDto"][];
             specifications: components["schemas"]["ProductSpecificationDto"][];
+            /** @default false */
+            isSubscribed: boolean;
         };
         /** @description Public image reference for a storefront product. */
         StorefrontProductImageDto: {
@@ -9009,6 +9011,15 @@ export interface operations {
                     "application/problem+json": components["schemas"]["ProblemDetails"];
                 };
             };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
             /** @description Not Found */
             404: {
                 headers: {
@@ -9029,6 +9040,15 @@ export interface operations {
             };
             /** @description Too Many Requests */
             429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
                 headers: {
                     [name: string]: unknown;
                 };

@@ -5,6 +5,7 @@ import { MemoryRouter, Outlet, Route, Routes } from 'react-router';
 import { AppProviders } from '@/app/providers';
 import { buildProductMiniAppLink, setMiniAppBaseLink } from '@/app/tma-entry';
 import { StorefrontProductDetailPage } from '@/features/storefront/StorefrontProductDetailPage';
+import { FavoriteHeart } from '@/features/storefront/FavoriteHeart';
 import { StorefrontCartProvider } from '@/features/storefront/StorefrontCartProvider';
 import { apiClient } from '@/shared/api/client';
 import { formatMoney } from '@/shared/lib/format';
@@ -87,6 +88,8 @@ const product = {
 };
 
 const getMock = vi.mocked(apiClient.GET);
+const postMock = vi.mocked(apiClient.POST);
+const deleteMock = vi.mocked(apiClient.DELETE);
 
 /**
  * jsdom ships no `PointerEvent` constructor, so `fireEvent.pointerDown` would drop the
@@ -109,6 +112,7 @@ function renderProductDetail(
   path = `/s/demo-shop/products/${product.id}`,
   shopOverrides: Partial<typeof shop> & {
     webMode?: boolean;
+    wishlistEnabled?: boolean;
     orderInTelegramHref?: string | null;
   } = {},
 ) {
@@ -195,7 +199,7 @@ describe('StorefrontProductDetailPage (v0.2.5 Wave 2B)', () => {
 
     expect(screen.queryByTestId('product-gallery-thumbnails')).toBeNull();
     expect(screen.queryByTestId('product-gallery-more')).toBeNull();
-    expect(screen.queryByText('۱ / ۱')).toBeNull();
+    expect(screen.queryByText('۱ از ۱')).toBeNull();
 
     const bar = screen.getByRole('group', { name: 'عملیات' });
     expect(within(bar).getByText(formatMoney(product.price, shop.currency, 'fa'))).toBeInTheDocument();
@@ -343,13 +347,13 @@ describe('StorefrontProductDetailPage (v0.2.5 Wave 2B)', () => {
       expect(thumb.querySelector('img')?.className).toContain('object-cover');
     }
     expect(within(track).getByRole('img')).toHaveAttribute('src', '/img/espresso-1.jpg');
-    expect(screen.getByText('۱ / ۳')).toBeInTheDocument();
+    expect(screen.getByText('۱ از ۳')).toBeInTheDocument();
 
     // Three images is still below the dots threshold.
     expect(screen.queryByTestId('product-gallery-more')).toBeNull();
   });
 
-  it('adds the dots opener only above three images', async () => {
+  it('shows the hidden-photo count on the gallery tile instead of a dots glyph', async () => {
     useImages(6);
     renderProductDetail();
 
@@ -357,8 +361,23 @@ describe('StorefrontProductDetailPage (v0.2.5 Wave 2B)', () => {
     expect(more).toHaveAccessibleName('نمایش همهٔ تصاویر');
     expect(more).toHaveClass('aspect-square');
     expect(more).toHaveClass('shrink-0');
-    expect(more.querySelector('svg')).not.toBeNull();
+    // 3.2 — the tile says how many photos are behind it («+۳» for six slides).
+    expect(within(more).getByTestId('product-gallery-more-count')).toHaveTextContent('+۳');
     expect(screen.getByTestId('product-gallery-thumbnails').lastElementChild).toBe(more);
+    expect(screen.getByText('۱ از ۶')).toBeInTheDocument();
+  });
+
+  it('keeps the hidden-photo count isolated from bidi reordering', async () => {
+    useImages(4);
+    renderProductDetail();
+
+    const more = await screen.findByTestId('product-gallery-more');
+    const count = within(more).getByTestId('product-gallery-more-count');
+    // `dir="ltr"` keeps the sign in front of the Persian digit instead of letting the
+    // RTL paragraph push «+» to the far side of «۱».
+    expect(count).toHaveAttribute('dir', 'ltr');
+    expect(count).toHaveTextContent('+۱');
+    expect(screen.getByText('۱ از ۴')).toBeInTheDocument();
   });
 
   it('swaps the primary image when a stacked thumbnail is tapped', async () => {
@@ -372,7 +391,7 @@ describe('StorefrontProductDetailPage (v0.2.5 Wave 2B)', () => {
     await user.click(screen.getByRole('button', { name: 'نمایش تصویر ۳' }));
 
     expect(within(track).getByRole('img')).toHaveAttribute('src', '/img/espresso-3.jpg');
-    expect(screen.getByText('۳ / ۳')).toBeInTheDocument();
+    expect(screen.getByText('۳ از ۳')).toBeInTheDocument();
     // The lightbox opener follows the swapped slide.
     expect(
       within(track).getByRole('button', { name: 'بزرگنمایی تصویر ۳' }),
@@ -465,11 +484,11 @@ describe('StorefrontProductDetailPage (v0.2.5 Wave 2B)', () => {
 
     // A vertical (scroll) gesture must never change the slide.
     swipe(track, { x: 100, y: 100 }, { x: 118, y: 260 });
-    expect(screen.getByText('۱ / ۲')).toBeInTheDocument();
+    expect(screen.getByText('۱ از ۲')).toBeInTheDocument();
 
     // In RTL the next image is the one reached by swiping toward larger x.
     swipe(track, { x: 100, y: 200 }, { x: 170, y: 206 });
-    expect(screen.getByText('۲ / ۲')).toBeInTheDocument();
+    expect(screen.getByText('۲ از ۲')).toBeInTheDocument();
     expect(
       within(track).getByRole('button', { name: 'بزرگنمایی تصویر ۲' }),
     ).toBeInTheDocument();
@@ -574,20 +593,121 @@ describe('StorefrontProductDetailPage (v0.2.5 Wave 2B)', () => {
     expect(screen.getByRole('button', { name: 'کاهش تعداد' })).toBeDisabled();
   });
 
-  it('disables the primary action when the product is out of stock', async () => {
+  it('makes the sold-out primary action a back-in-stock toggle that rolls back on failure', async () => {
     getMock.mockImplementation(
-      async () =>
+      async (path) =>
         ({
-          data: { ...product, stock: 0 },
+          data:
+            path === '/api/v1/storefront/{shopSlug}/products/{id}'
+              ? { ...product, stock: 0 }
+              : { ...shop, wishlistEnabled: true, webMode: false },
           response: new Response(),
         }) as never,
     );
 
-    renderProductDetail();
+    const user = userEvent.setup();
+    renderProductDetail(undefined, { wishlistEnabled: true, webMode: false });
 
-    const cta = await screen.findByRole('button', { name: 'ناموجود' });
-    expect(cta).toBeDisabled();
+    // 3.2 — a sold-out product's primary action is the notification, not a dead button.
+    const toggle = await screen.findByTestId('pdp-back-in-stock');
+    expect(toggle).toHaveAttribute('aria-pressed', 'false');
+    expect(toggle).toHaveTextContent('خبرم کن موجود شد');
     expect(screen.queryByRole('button', { name: 'افزودن به سبد' })).toBeNull();
+    // Exactly one «ناموجود» for the whole viewport: the notice block owns it.
+    expect(screen.getAllByText('ناموجود')).toHaveLength(1);
+
+    postMock.mockResolvedValueOnce(
+      ({
+        data: { subscribed: true },
+        response: new Response(JSON.stringify({ subscribed: true }), { status: 201 }),
+      }) as never,
+    );
+    await user.click(toggle);
+    const waiting = await screen.findByTestId('pdp-back-in-stock');
+    // Optimistic: the bar flips before the response is read.
+    expect(waiting).toHaveAttribute('aria-pressed', 'true');
+    expect(waiting).toHaveTextContent('در صف اطلاع‌رسانی — لغو');
+
+    deleteMock.mockResolvedValueOnce(
+      ({ data: { subscribed: false }, response: new Response('{}', { status: 200 }) }) as never,
+    );
+    await user.click(waiting);
+    expect(await screen.findByTestId('pdp-back-in-stock')).toHaveAttribute(
+      'aria-pressed',
+      'false',
+    );
+
+    // A refused write rolls the toggle back instead of leaving a lie on screen.
+    postMock.mockRejectedValueOnce(new Error('offline'));
+    await user.click(screen.getByTestId('pdp-back-in-stock'));
+    const rolledBack = await screen.findByTestId('pdp-back-in-stock');
+    expect(rolledBack).toHaveAttribute('aria-pressed', 'false');
+    expect(rolledBack).toHaveTextContent('خبرم کن موجود شد');
+    expect(await screen.findByRole('status')).toHaveTextContent('ثبت نشد؛ دوباره تلاش کنید.');
+  });
+
+  it('explains the two back-in-stock refusals with their own copy, not «failed»', async () => {
+    getMock.mockImplementation(
+      async (path) =>
+        ({
+          data:
+            path === '/api/v1/storefront/{shopSlug}/products/{id}'
+              ? { ...product, stock: 0 }
+              : { ...shop, wishlistEnabled: true, webMode: false },
+          response: new Response(),
+        }) as never,
+    );
+
+    const user = userEvent.setup();
+    renderProductDetail(undefined, { wishlistEnabled: true, webMode: false });
+    const toggle = await screen.findByTestId('pdp-back-in-stock');
+    expect(toggle).toHaveAttribute('aria-pressed', 'false');
+
+    // 409 `product_in_stock` — BackInStockService refuses a bell for a buyable product.
+    postMock.mockResolvedValueOnce(
+      ({
+        error: { code: 'product_in_stock', status: 409 },
+        response: new Response('{}', { status: 409 }),
+      }) as never,
+    );
+    await user.click(toggle);
+    expect(await screen.findByRole('status')).toHaveTextContent(
+      'این کالا موجود است؛ نیازی به اعلان نیست. همین حالا می‌توانید بخرید.',
+    );
+
+    // 422 `product_not_available` — withdrawn from sale, so no notification can fire.
+    postMock.mockResolvedValueOnce(
+      ({
+        error: { code: 'product_not_available', status: 422 },
+        response: new Response('{}', { status: 422 }),
+      }) as never,
+    );
+    await user.click(screen.getByTestId('pdp-back-in-stock'));
+    await waitFor(() =>
+      expect(screen.getByRole('status')).toHaveTextContent(
+        'این کالا دیگر برای فروش عرضه نمی‌شود؛ اعلان موجودی هم ثبت نمی‌شود.',
+      ),
+    );
+    // The toggle never claims a subscription the server refused.
+    expect(screen.getByTestId('pdp-back-in-stock')).toHaveAttribute('aria-pressed', 'false');
+  });
+
+  it('marks a saved product with the danger token, not a neutral heart', () => {
+    const { rerender } = render(
+      <FavoriteHeart pressed={false} label="افزودن به علاقه‌مندی‌ها" onToggle={() => {}} />,
+    );
+    const idle = screen.getByRole('button', { name: 'افزودن به علاقه‌مندی‌ها' });
+    // Light mode is the default test theme: unsaved is neutral, not tinted.
+    expect(idle).not.toHaveClass('text-destructive');
+    expect(idle.querySelector('svg')).toHaveAttribute('fill', 'none');
+
+    rerender(<FavoriteHeart pressed label="حذف از علاقه‌مندی‌ها" onToggle={() => {}} />);
+    const saved = screen.getByRole('button', { name: 'حذف از علاقه‌مندی‌ها' });
+    // 3.3 — the danger token is what makes «saved» readable without relying on the
+    // Telegram theme's accent, which several clients map to a near-invisible grey.
+    expect(saved).toHaveAttribute('aria-pressed', 'true');
+    expect(saved).toHaveClass('text-destructive');
+    expect(saved.querySelector('svg')).toHaveAttribute('fill', 'currentColor');
   });
 });
 

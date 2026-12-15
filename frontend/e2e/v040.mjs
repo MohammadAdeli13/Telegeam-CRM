@@ -42,7 +42,9 @@ const ALL_FLAGS_ON = Object.fromEntries(FEATURE_KEYS.map((key) => [key, true]));
 
 // Merchant order page controls that only exist behind a flag (verified live against the built app).
 const CONTROL_QUICK_TABLE = { role: 'radio', name: 'نمای جدول' };
-const CONTROL_TRACKING_IMPORT = { role: 'button', name: 'ورود رهگیری' };
+// v0.7.0 renamed the bulk-tracking entry point to «ثبت گروهی رهگیری» (copy key
+// merchant.orders.bulkTrackingAction); the old «ورود رهگیری» string no longer exists in the panel.
+const CONTROL_TRACKING_IMPORT = { role: 'button', name: 'ثبت گروهی رهگیری' };
 const CONTROL_BULK_SELECT = { role: 'button', name: 'انتخاب گروهی' };
 const CONTROL_PAGE_READY = { role: 'button', name: 'فیلترها' };
 
@@ -70,13 +72,32 @@ function signedInitData(user, botToken) {
  * with U+001F, hashed with SHA-256. Recomputing it here is what turns "the hash changed" into "the
  * channel now carries this price".
  */
-function captionHash(title, priceLabel, compareAtLabel = '') {
-  return crypto.createHash('sha256').update([title, priceLabel, compareAtLabel].join('\u001f')).digest('hex');
+function captionHash(title, priceLabel, compareAtLabel = '', specificationLines = [], description = '') {
+  // Mirrors ChannelPostCaption.Signature: title, price, compare-at, every rendered spec line, then the
+  // description — U+001F joined, order-sensitive. The description participates, which is what makes the
+  // "edit only the description" step observable at revision level.
+  return crypto
+    .createHash('sha256')
+    .update([title, priceLabel, compareAtLabel, ...specificationLines, description].join('\u001f'))
+    .digest('hex');
 }
 
-/** Mirrors CurrencyDisplay.FormatAmount for an integral currency (IRT/IRR) in Persian. */
+/** Mirrors ChannelPostCaption.SpecLine so the expected hash covers the sheet the channel shows. */
+function specLine(row) {
+  const values = Array.isArray(row.values) && row.values.length > 0 ? row.values.join('، ') : row.value;
+  return `${row.key}: ${values ?? ''}`;
+}
+
+/**
+ * Mirrors CurrencyDisplay.FormatAmount for an integral currency (IRT/IRR) in Persian: invariant grouping
+ * (ASCII `,` between groups) with the digits mapped to Persian (U+06F0..U+06F9) — the wave's §1 price shape,
+ * e.g. ۲۵۰,۰۰۰ تومان. Formatting with `en-US` alone was the drift that made the caption-hash assertion fail
+ * even though the channel carried the right price.
+ */
 function irtLabel(amount) {
-  return `${amount.toLocaleString('en-US')} ${CURRENCY_LABEL_IRT}`;
+  const grouped = amount.toLocaleString('en-US');
+  const persianDigits = grouped.replace(/\d/g, (digit) => String.fromCodePoint(0x06f0 + Number(digit)));
+  return `${persianDigits} ${CURRENCY_LABEL_IRT}`;
 }
 
 async function request(baseUrl, pathname, { token, method = 'GET', body, headers = {}, form } = {}) {
@@ -738,13 +759,54 @@ export async function runV040({
   // null is omitted from the JSON when there is no error, so "absent" and "null" are the same success state.
   assert.ok(livePost.lastError == null, `a delivered post must not carry an error, got ${livePost.lastError}`);
   const initialPriceLabel = irtLabel(250000);
+  // The fingerprint covers the whole rendered caption (title, price, compare-at, spec sheet, description), so the
+  // expectation has to carry the draft's own sheet and description. Leaving them out is exactly what let the
+  // "an edited description never reaches the post" bug stay invisible to this suite.
+  const specLines = (createdProduct.specifications ?? []).map(specLine);
+  const draftDescription = createdProduct.description ?? '';
   assert.equal(
     livePost.captionHash,
-    captionHash(captionTitle, initialPriceLabel),
-    `the stored caption hash must be the hash of title + "${initialPriceLabel}" — that is how the next assertion proves the caption body`,
+    captionHash(captionTitle, initialPriceLabel, '', specLines, draftDescription),
+    `the stored caption hash must be the hash of title + "${initialPriceLabel}" + spec lines + description — that is how the next assertions prove the caption body`,
   );
+  // The row the merchant sees must be a real post, not a placeholder: a 0001-01-01 timestamp is the signature of an
+  // entity written without a clock.
+  const publishedAt = Date.parse(livePost.updatedAt);
+  assert.ok(Number.isFinite(publishedAt), `the post must carry a parseable updatedAt, got ${livePost.updatedAt}`);
+  assert.ok(publishedAt > Date.parse('2024-01-01T00:00:00Z'), `the post timestamp must be real, got ${livePost.updatedAt}`);
+  assert.ok(Date.now() - publishedAt < 15 * 60_000, `the post timestamp must be this run's, got ${livePost.updatedAt}`);
 
-  const beforeEdit = livePost;
+  // ---------------------------------------------------------------------------------------------
+  // 6b. Description-only edit (the wave's caption fix): the description is part of the fingerprint, so
+  //     changing nothing else must produce exactly the next revision on the same message.
+  // ---------------------------------------------------------------------------------------------
+  const descriptionEdit = `توضیح ویرایش‌شده و۰٫۴ ${suffix} — پیشنهاد ویژه`;
+  const patched = await checked(
+    baseUrl,
+    `/api/v1/merchant/products/${createdProductId}`,
+    { token, method: 'PATCH', body: { description: descriptionEdit } },
+    200,
+  );
+  assert.equal(patched.description, descriptionEdit, 'the PATCH must be a description-only write');
+  assert.equal(patched.price, 250000, 'the description edit must not move the price');
+  assert.equal(patched.name, createdProduct.name, 'the description edit must not move the title');
+
+  const descriptionPost = await waitFor(
+    async () => readPost().then((result) => result.body),
+    (body) => (body?.publishedRevision ?? 0) === livePost.publishedRevision + 1,
+    { label: 'a description-only edit must produce exactly the next revision', timeoutMs: 120_000 },
+  );
+  assert.equal(descriptionPost.status, 'edited', `the description sync must edit the post, got ${descriptionPost.status}`);
+  assert.deepEqual(descriptionPost.messageIds, livePost.messageIds, 'the description edit must target the existing message');
+  assert.ok(descriptionPost.lastError == null, `the description edit must be accepted, got ${descriptionPost.lastError}`);
+  assert.equal(
+    descriptionPost.captionHash,
+    captionHash(captionTitle, initialPriceLabel, '', specLines, descriptionEdit),
+    'the stored fingerprint must now hash title + price + spec lines + the NEW description',
+  );
+  assert.notEqual(descriptionPost.captionHash, livePost.captionHash, 'the description must participate in the caption fingerprint');
+
+  const beforeEdit = descriptionPost;
   const newPrice = 275000;
   await checked(
     baseUrl,
@@ -756,7 +818,9 @@ export async function runV040({
         categoryId: createdProduct.categoryId,
         name: createdProduct.name,
         nameEn: createdProduct.nameEn ?? '',
-        description: createdProduct.description ?? '',
+        // Keep the description the previous step just wrote: sending the draft's old text here would silently
+        // revert it and make the hash assertion below pass for the wrong reason.
+        description: descriptionEdit,
         price: newPrice,
         isActive: true,
       },
@@ -778,8 +842,8 @@ export async function runV040({
   const newPriceLabel = irtLabel(newPrice);
   assert.equal(
     editedPost.captionHash,
-    captionHash(captionTitle, newPriceLabel),
-    `the caption must now carry "${newPriceLabel}": the stored hash is the hash of the title and the new price label`,
+    captionHash(captionTitle, newPriceLabel, '', specLines, descriptionEdit),
+    `the caption must now carry "${newPriceLabel}" on top of the edited description: the stored hash is the hash of the whole rendered body`,
   );
   assert.notEqual(editedPost.captionHash, beforeEdit.captionHash, 'the price change must change the caption fingerprint');
 

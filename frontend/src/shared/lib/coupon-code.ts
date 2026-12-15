@@ -13,6 +13,23 @@
 // eslint-disable-next-line no-control-regex
 const COUPON_WHITESPACE = /[\u0009-\u000d\u0020\u0085\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000]/u;
 
+// Same class, global, for the normaliser below. `replaceAll` needs the `g` flag and would
+// leave the first match behind without it.
+// eslint-disable-next-line no-control-regex
+const COUPON_WHITESPACE_ALL = /[\u0009-\u000d\u0020\u0085\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000]/gu;
+
 export function couponCodeHasWhitespace(code: string): boolean {
   return COUPON_WHITESPACE.test(code);
+}
+
+/**
+ * v0.4.0 QA-sweep 6.x — a discount code can never carry whitespace, so the input strips it
+ * as it is typed or pasted instead of letting the field accept a value the API will 422.
+ * "now ruz25" becomes "nowruz25"; a leading/trailing space disappears the same way.
+ * The predicate above stays the single source of the character class, and remains in place
+ * as the backstop for values that arrive from anywhere else (seeded form state, paste of a
+ * non-composing input).
+ */
+export function normalizeCouponCode(code: string): string {
+  return code.replace(COUPON_WHITESPACE_ALL, '');
 }

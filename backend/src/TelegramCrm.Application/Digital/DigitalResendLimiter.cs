@@ -29,9 +29,9 @@ public sealed class DigitalResendLimiter
     }
 
     /// <summary>
-    /// Records one resend and returns normally, or throws <c>resend_rate_limited</c> with <c>retryAfterSeconds</c> when the
-    /// caller has already used its three. The key always includes the tenant and the order, so a limit can never spill
-    /// across shops or orders.
+    /// Records one resend and returns normally, or throws <c>digital_resend_rate_limited</c> with <c>retryAfterSeconds</c>
+    /// when the caller has already used its three. The key always includes the tenant and the order, so a limit can never
+    /// spill across shops or orders.
     /// </summary>
     public void Record(Guid tenantId, Guid orderId, long telegramUserId)
     {
@@ -48,7 +48,7 @@ public sealed class DigitalResendLimiter
         {
             var retryAfter = (int)Math.Ceiling((Window - (now - stamps[0])).TotalSeconds);
             throw new DomainException(
-                "resend_rate_limited",
+                "digital_resend_rate_limited",
                 $"At most {MaxPerWindow} resends are allowed per hour for this order.",
                 new Dictionary<string, object?> { ["retryAfterSeconds"] = Math.Max(1, retryAfter) });
         }

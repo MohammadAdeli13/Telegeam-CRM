@@ -8,6 +8,8 @@ namespace TelegramCrm.Infrastructure.Persistence;
 /// <summary>
 /// The single EF Core context. Tenant isolation is enforced twice: a global query filter
 /// on every <see cref="ITenantOwned"/> entity, and the <see cref="TenantGuardInterceptor"/>.
+/// Every write is also folded into UTC by <see cref="UtcNormalization"/> before it is bound, so a
+/// non-zero-offset timestamp can never reach a <c>timestamp with time zone</c> column (BE-3's coupon 500).
 /// </summary>
 public class CrmDbContext : DbContext, IAppDbContext
 {
@@ -17,6 +19,22 @@ public class CrmDbContext : DbContext, IAppDbContext
         : base(options)
     {
         _tenantContext = tenantContext;
+    }
+
+    /// <inheritdoc />
+    public override int SaveChanges(bool acceptAllChangesOnSuccess)
+    {
+        UtcNormalization.NormalizeToUtc(this);
+        return base.SaveChanges(acceptAllChangesOnSuccess);
+    }
+
+    /// <inheritdoc />
+    public override Task<int> SaveChangesAsync(
+        bool acceptAllChangesOnSuccess,
+        CancellationToken cancellationToken = default)
+    {
+        UtcNormalization.NormalizeToUtc(this);
+        return base.SaveChangesAsync(acceptAllChangesOnSuccess, cancellationToken);
     }
 
     public DbSet<Tenant> Tenants => Set<Tenant>();

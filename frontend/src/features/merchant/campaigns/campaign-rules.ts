@@ -66,18 +66,40 @@ export interface PreviewValues {
   shopName: string;
 }
 
+/** U+2068/U+2069 — a first-strong isolate around a substituted value. */
+const FSI = '\u2068';
+const PDI = '\u2069';
+
 /**
- * The bubble text exactly as the buyer will read it: known tokens substituted
- * (escaped like the server does, then decoded for display), every unknown
- * `{token}` dropped, and the merchant's own line breaks preserved.
+ * Isolates a run so a brace or an ASCII word inside RTL text cannot mirror:
+ * `{customer_name}` renders literally on both sides of the token instead of
+ * `{customer_name{` / `}customer_name}`.
+ */
+export function isolateBidi(value: string): string {
+  return `${FSI}${value}${PDI}`;
+}
+
+/**
+ * The bubble text exactly as the buyer will read it: unknown `{token}`s dropped
+ * **first** (§5.5), then the known tokens substituted with an escaped-then-decoded
+ * value. Substituting first and stripping afterwards would eat the value itself
+ * when it *is* a token — the preview shows the literal `{customer_name}` so the
+ * merchant can see what the buyer will actually receive instead of a fake name.
  */
 export function composeCampaignPreview(body: string, values: PreviewValues): string {
-  let text = body;
+  const known = new Set<string>(KNOWN_TOKENS);
+  // Only *unknown* tokens are eaten; a known one has to survive so the loop below can
+  // substitute — or, for the preview, deliberately keep — it.
+  let text = body.replace(ANY_TOKEN, (match) => (known.has(match) ? match : ''));
   for (const token of KNOWN_TOKENS) {
     const value = token === TOKEN_CUSTOMER_NAME ? values.customerName : values.shopName;
-    text = text.split(token).join(decodeTelegramHtml(escapeTelegramHtml(value)));
+    if (value === '') {
+      text = text.split(token).join('');
+      continue;
+    }
+    text = text.split(token).join(isolateBidi(decodeTelegramHtml(escapeTelegramHtml(value))));
   }
-  return text.replace(ANY_TOKEN, '');
+  return text;
 }
 
 /**
@@ -170,6 +192,39 @@ export function campaignProgressPercent(sentCount: number, eligibleCount: number
     return 0;
   }
   return Math.max(0, Math.min(100, Math.round((sent / eligible) * 100)));
+}
+
+export interface CampaignProgressSegments {
+  sent: number;
+  blocked: number;
+  failed: number;
+}
+
+/**
+ * The finished campaign's bar as three widths that always sum to 100 %: a
+ * campaign that delivered to half its audience and was blocked for the other half
+ * reads as a *full* bar split two ways instead of a stuck-at-50 % progress bar.
+ * Each share is clamped to what is left of the bar, so rows the worker has not
+ * classified yet (a campaign polled mid-transition) can never exceed 100.
+ */
+export function campaignProgressSegments(
+  sentCount: number,
+  blockedCount: number,
+  failedCount: number,
+  eligibleCount: number,
+): CampaignProgressSegments | null {
+  const eligible = Number.isFinite(eligibleCount) && eligibleCount > 0 ? eligibleCount : 0;
+  if (eligible === 0) {
+    return null;
+  }
+  const share = (value: number): number => {
+    const safe = Number.isFinite(value) && value > 0 ? value : 0;
+    return Math.min(100, Math.round((safe / eligible) * 100));
+  };
+  const sent = share(sentCount);
+  const blocked = Math.min(100 - sent, share(blockedCount));
+  const failed = Math.min(100 - sent - blocked, share(failedCount));
+  return { sent, blocked, failed };
 }
 
 /** One shape per status, from the shared F1a map (§2 “beyond colour”, AC-8). */

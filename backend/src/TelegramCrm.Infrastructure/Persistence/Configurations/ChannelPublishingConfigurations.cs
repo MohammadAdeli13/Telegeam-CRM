@@ -16,6 +16,14 @@ public sealed class ChannelPostConfiguration : IEntityTypeConfiguration<ChannelP
         builder.Property(e => e.ChatId).IsRequired();
         builder.Property(e => e.MessageIds).HasColumnType("integer[]").IsRequired();
         builder.Property(e => e.MediaGroupId).HasMaxLength(64);
+
+        // Stored intent, never re-derived: a single photo carries no album id and one message id, so the only durable
+        // description of «this body is a caption» is the one written when the post was sent.
+        builder.Property(e => e.HasMedia).IsRequired();
+
+        // The overflow follow-up is one message, so one nullable id (ADR-0020 D1); bigint because Bot API ids grow
+        // past int over a channel's lifetime and the caption/send path already returns them as such.
+        builder.Property(e => e.FollowUpMessageId);
         builder.Property(e => e.PublishedRevision).IsRequired();
         builder.Property(e => e.CaptionHash).HasMaxLength(64).IsFixedLength().IsRequired();
         builder.Property(e => e.Status).HasMaxLength(16).IsRequired();

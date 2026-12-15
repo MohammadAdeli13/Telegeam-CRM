@@ -1,0 +1,30 @@
+{
+  "storefront": {
+    "galleryCounter": "{{current}} of {{total}}",
+    "clearCartTitle": "Empty the cart?",
+    "clearCartBody": "Every item in this cart will be removed. This cannot be undone.",
+    "clearCartConfirm": "Empty cart",
+    "backInStock": {
+      "waitingAction": "On the waiting list — cancel"
+    },
+    "digital": {
+      "copy": "Copy",
+      "copied": "Copied",
+      "copyFailed": "The copy did not go through. Select the value and copy it manually."
+    },
+    "orderDetail": {
+      "historyTitle": "Status history"
+    }
+  },
+  "merchant": {
+    "coupons": {
+      "dateHintPlain": "Pick the date from the calendar.",
+      "jalaliHintPlain": "Pick a Jalali date from the calendar or type it; for example 1405/09/21.",
+      "pickDate": "Pick a date",
+      "clearDate": "Clear date",
+      "prevMonth": "Previous month",
+      "nextMonth": "Next month",
+      "calendarLabel": "Jalali calendar"
+    }
+  }
+}

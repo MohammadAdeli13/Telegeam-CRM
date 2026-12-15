@@ -110,3 +110,8 @@ ui-audit-shots/
 # Hermes agent local state (plans, caches — never commit)
 # ---------------------------------------------------------------------------
 .hermes/
+
+# ---------------------------------------------------------------------------
+# Local evidence artefacts (screenshots / E2E transcripts — regenerable, not tracked)
+# ---------------------------------------------------------------------------
+docs/evidence/

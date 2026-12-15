@@ -36,6 +36,7 @@ import { normalizeLanguage } from '@/shared/lib/i18n';
 // rides the lazy `i18n-v030c` bundle so the entry chunk does not grow; this page is a lazy
 // route and already pulls that bundle through `CartCouponBox`.
 import '@/shared/lib/i18n-v030c';
+import '@/shared/lib/i18n-v070-storefront';
 import {
   canRequestContact,
   copyTextToClipboard,
@@ -289,6 +290,8 @@ export function StorefrontCartPage() {
     editing: CustomerAddressDto | null;
   }>({ open: false, editing: null });
   const [deletingAddress, setDeletingAddress] = useState<CustomerAddressDto | null>(null);
+  /** 3.1 — «خالی کردن سبد» is destructive and irreversible, so it asks first. */
+  const [confirmingClear, setConfirmingClear] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
   const [contactHint, setContactHint] = useState<string | null>(null);
   const [cardCopied, setCardCopied] = useState(false);
@@ -746,7 +749,7 @@ export function StorefrontCartPage() {
           size="sm"
           onClick={() => {
             triggerHaptic('warning');
-            clearCart();
+            setConfirmingClear(true);
           }}
           className="text-destructive hover:bg-destructive/10"
         >
@@ -1564,6 +1567,19 @@ export function StorefrontCartPage() {
           onClose={() => setAddressModal({ open: false, editing: null })}
         />
       ) : null}
+
+      <ConfirmDialog
+        open={confirmingClear}
+        variant="destructive"
+        title={t('storefront.clearCartTitle')}
+        description={t('storefront.clearCartBody')}
+        confirmLabel={t('storefront.clearCartConfirm')}
+        onCancel={() => setConfirmingClear(false)}
+        onConfirm={() => {
+          setConfirmingClear(false);
+          clearCart();
+        }}
+      />
 
       <ConfirmDialog
         open={deletingAddress !== null}

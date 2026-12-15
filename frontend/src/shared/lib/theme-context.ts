@@ -1,15 +1,20 @@
 import { createContext, useContext } from 'react';
-import type { A11yPalette } from './a11y-palette';
+import type { ThemeMode } from './theme-mode';
 
-export type ThemeMode = 'dark' | 'light';
+export type { ThemeMode };
 
+/**
+ * v0.4.0 QA sweep §2.1 — the theme API other lanes code against.
+ *
+ * `theme` was widened from `'light' | 'dark'` to the three-mode union, so every
+ * existing `theme === 'dark'` read keeps its meaning. `toggleTheme` survives as
+ * the light ⇄ dark shortcut for programmatic toggles (a persisted `contrast`
+ * choice toggles to `light`); the picker itself calls `setTheme`.
+ */
 export interface ThemeContextValue {
   theme: ThemeMode;
-  setTheme: (theme: ThemeMode) => void;
+  setTheme: (mode: ThemeMode) => void;
   toggleTheme: () => void;
-  /** v0.6.0 §2 — the opt-in colorblind-safe palette (a client-only preference). */
-  a11yPalette: A11yPalette;
-  setA11yPalette: (next: A11yPalette) => void;
 }
 
 export const ThemeContext = createContext<ThemeContextValue | null>(null);

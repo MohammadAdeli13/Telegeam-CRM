@@ -325,6 +325,14 @@ public sealed class StorefrontService
                 i.IsPrimary))
             .ToList();
 
+        var isSubscribed = _currentUser.UserId is { } currentUserId &&
+            await _db.BackInStockSubscriptions
+                .AsNoTracking()
+                .AnyAsync(
+                    row => row.ProductId == product.Id && row.UserId == currentUserId && row.NotifiedAtUtc == null,
+                    cancellationToken)
+                .ConfigureAwait(false);
+
         return new StorefrontProductDetailDto(
             product.Id,
             product.CategoryId,
@@ -338,7 +346,8 @@ public sealed class StorefrontService
             ProductShortId.Encode(product.Id),
             _miniAppLinks.BuildProductLink(slug, product.Id),
             BuildCategoryPath(product.Category),
-            ProductSpecifications.Deserialize(product.SpecificationsJson));
+            ProductSpecifications.Deserialize(product.SpecificationsJson),
+            isSubscribed);
     }
 
     private static decimal? EffectiveCompareAtPrice(Product product) =>

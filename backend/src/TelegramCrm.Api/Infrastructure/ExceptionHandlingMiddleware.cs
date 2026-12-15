@@ -135,8 +135,12 @@ public sealed partial class ExceptionHandlingMiddleware
 
         "not_a_tenant_member" or "forbidden_role" or "feature_disabled" => StatusCodes.Status403Forbidden,
 
-        // v0.6.0-contract §7.3: a reminder for an in-stock (or delisted) product conflicts with the product's
-        // current state rather than being malformed.
+        // v0.6.0-contract §7.3: a reminder for an in-stock product conflicts with the product's current state rather
+        // than being malformed. A delisted product is a different answer (`product_not_available`, 422) — the client
+        // must never render «موجود است» for something the shop has taken down. The 422 producers are
+        // BackInStockService.SubscribeAsync (delisted product) and the checkout availability lookup in
+        // StorefrontService.PlaceOrderAsync (a product filtered out by `IsActive`), so this mapping has both live
+        // paths and is covered by V060BackInStockTests.Subscribe_OfADelistedProduct_IsA422ProductNotAvailable.
         "product_in_stock" => StatusCodes.Status409Conflict,
 
         "user_not_found" => StatusCodes.Status401Unauthorized,
@@ -194,8 +198,16 @@ public sealed partial class ExceptionHandlingMiddleware
             or "digital_code_claimed" or "digital_delivery_not_configured"
             => StatusCodes.Status409Conflict,
 
-        // ADR-0011: a per-order resend quota is a 429; the body carries retryAfterSeconds.
-        "resend_rate_limited" or "channel_rate_limited" => StatusCodes.Status429TooManyRequests,
+        // ADR-0011: a per-order resend quota is a 429; the body carries retryAfterSeconds. ADR-0020 D3 names the
+        // resend quota `digital_resend_rate_limited` so it cannot be confused with the channel-publishing budget.
+        "digital_resend_rate_limited" or "resend_rate_limited" or "channel_rate_limited"
+            => StatusCodes.Status429TooManyRequests,
+
+        // ADR-0020 D3: the two conditions the buyer can act on. `robot_blocked` = Telegram refuses this chat (the
+        // customer blocked the bot); `telegram_unavailable` = the Bot API did not accept the send. Neither is a 5xx
+        // for our own sake — one is a client-side state, the other an upstream dependency outage.
+        "robot_blocked" => StatusCodes.Status403Forbidden,
+        "telegram_unavailable" => StatusCodes.Status503ServiceUnavailable,
 
         _ => StatusCodes.Status422UnprocessableEntity,
     };

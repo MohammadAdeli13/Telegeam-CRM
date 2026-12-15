@@ -150,7 +150,8 @@ public sealed record StorefrontProductDetailDto(
     string ShortId,
     string? MiniAppProductUrl,
     IReadOnlyList<StorefrontCategoryDto> CategoryPath,
-    IReadOnlyList<ProductSpecificationDto> Specifications);
+    IReadOnlyList<ProductSpecificationDto> Specifications,
+    bool IsSubscribed = false);
 
 /// <summary>One product/quantity line in a cart validation or checkout request.</summary>
 public sealed record CartLineRequest(Guid ProductId, int Quantity);

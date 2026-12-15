@@ -62,6 +62,31 @@ export function getNextOrderStatuses(currentStatus: string): readonly OrderStatu
   return [];
 }
 
+/** The address fields an order carries when its shipping method requires one. */
+export interface OrderDeliveryAddress {
+  shippingCity?: string | null;
+  shippingProvince?: string | null;
+  shippingAddressSnapshot?: string | null;
+  shippingPostalCode?: string | null;
+}
+
+/**
+ * Instant/digital delivery is the shipping method that never asked for an address
+ * (`ShippingMethod.RequiresAddress == false` server-side), so the snapshot is empty
+ * on every address field. The order DTOs do not carry the flag itself, so the empty
+ * snapshot is the signal: no destination ⇒ nothing to ship ⇒ carrier and tracking
+ * fields have no meaning and must not be offered (§5.1, §5.2).
+ */
+export function orderHasDeliveryAddress(order: OrderDeliveryAddress): boolean {
+  const values = [
+    order.shippingCity,
+    order.shippingProvince,
+    order.shippingAddressSnapshot,
+    order.shippingPostalCode,
+  ];
+  return values.some((value) => typeof value === 'string' && value.trim() !== '');
+}
+
 export function isValidJsonText(raw: string): boolean {
   if (!raw.trim()) {
     return false;

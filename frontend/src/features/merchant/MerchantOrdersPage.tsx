@@ -55,11 +55,13 @@ import {
   invalidateOrderCaches,
   MAX_CARRIER_LENGTH,
   ORDER_STATUS_LIST,
+  orderHasDeliveryAddress,
 } from './merchant-state';
 import { ReceiptReviewPanel } from './ReceiptReviewPanel';
 import type { AdvancedFilters, OrderFilterStatusOption } from './OrderFilterSheet';
 import { OrderBulkBar } from './OrderBulkBar';
 import '@/shared/lib/i18n-v040';
+import '@/shared/lib/i18n-v070-merchant-a';
 import { MERCHANT_FEATURE, useMerchantFeatures } from './useMerchantFeatures';
 
 /*
@@ -704,17 +706,6 @@ export function MerchantOrdersPage() {
         </Button>
       </div>
 
-      {/* v0.5.0 item 6 — single-line short copy instead of «<group> · <status>», which
-          wrapped onto two lines and read as two different filters. Each button still
-          sets exactly one axis and resets the other, back on page 1. */}
-      <div className="flex min-w-0 gap-2 overflow-x-auto overscroll-x-contain pb-1">
-        <Button type="button" variant="outline" size="sm" className="min-h-11 shrink-0 whitespace-nowrap" onClick={() => { setPaymentFilter('ReceiptSubmitted'); setStatusFilter(undefined); setPage(1); }}>
-          {t('orders.quick.pendingReceipt')}
-        </Button>
-        <Button type="button" variant="outline" size="sm" className="min-h-11 shrink-0 whitespace-nowrap" onClick={() => { setStatusFilter('Pending'); setPaymentFilter(undefined); setPage(1); }}>
-          {t('orders.quick.pendingApproval')}
-        </Button>
-      </div>
       {/* W6-6 — server-backed search, clear button 44 px, `ps-9`/`pe-11` keep the
           glyph and the ✕ off the text.
           W8-9 — no `dir="auto"`: an empty `dir="auto"` input resolves to LTR, which
@@ -798,36 +789,48 @@ export function MerchantOrdersPage() {
         }
       />
 
-      {/* v0.4.0 §2.5/§2.6 — the two flag-gated entries. With the flags off this row is
-          not rendered at all, so a shop on the old build sees the unchanged page. */}
-      {quickTableEnabled || importEnabled ? (
-        <div className="flex flex-wrap items-center gap-2">
-          {quickTableEnabled ? (
-            <SegmentedControl<'list' | 'table'>
-              ariaLabel={t('orders.quick.toggle')}
-              size="sm"
-              value={view}
-              onChange={setView}
-              options={[
-                { value: 'list', label: t('orders.quick.toggleList') },
-                { value: 'table', label: t('orders.quick.toggle') },
-              ]}
-            />
-          ) : null}
-          {importEnabled ? (
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              className="min-h-11 shrink-0"
-              onClick={() => setImportOpen(true)}
-            >
-              <Upload className="size-4" aria-hidden="true" />
-              <span>{t('orders.import.action')}</span>
-            </Button>
-          ) : null}
-        </div>
-      ) : null}
+      {/* §5.1 — one action row for the whole list view. The quick filters used to sit
+          above the search field and the view toggle/import buttons below the toolbar,
+          which put four stacked control bars between the page title and the first
+          order row on a 375 px screen. They now share a single wrapping row: quick
+          filters, then the view toggle, then the bulk-import entry. */}
+      <div className="flex flex-wrap items-center gap-2">
+        {/* Single-line short copy instead of «<group> · <status>», which wrapped onto
+            two lines and read as two different filters. Each button still sets exactly
+            one axis and resets the other, back on page 1. */}
+        <Button type="button" variant="outline" size="sm" className="min-h-11 shrink-0 whitespace-nowrap" onClick={() => { setPaymentFilter('ReceiptSubmitted'); setStatusFilter(undefined); setPage(1); }}>
+          {t('orders.quick.pendingReceipt')}
+        </Button>
+        <Button type="button" variant="outline" size="sm" className="min-h-11 shrink-0 whitespace-nowrap" onClick={() => { setStatusFilter('Pending'); setPaymentFilter(undefined); setPage(1); }}>
+          {t('orders.quick.pendingApproval')}
+        </Button>
+        {quickTableEnabled ? (
+          <SegmentedControl<'list' | 'table'>
+            ariaLabel={t('orders.quick.toggle')}
+            size="sm"
+            value={view}
+            onChange={setView}
+            options={[
+              { value: 'list', label: t('orders.quick.toggleList') },
+              { value: 'table', label: t('orders.quick.toggle') },
+            ]}
+          />
+        ) : null}
+        {importEnabled ? (
+          /* «ورود رهگیری» read as if it imported a single code; the button opens a
+             bulk CSV/XLSX picker, so it says so. */
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            className="min-h-11 shrink-0"
+            onClick={() => setImportOpen(true)}
+          >
+            <Upload className="size-4" aria-hidden="true" />
+            <span>{t('merchant.orders.bulkTrackingAction')}</span>
+          </Button>
+        ) : null}
+      </div>
 
       {advancedChips.length > 0 ? (
         <ul className="flex flex-wrap items-center gap-2" aria-label={t('orders.filters.title')}>
@@ -1323,7 +1326,18 @@ function OrderDetailRegion({
   }
 
   const nextStatuses = getNextOrderStatuses(order.status);
-  const canMoveToShipped = nextStatuses.includes('Shipped');
+  const needsShipping = orderHasDeliveryAddress(order);
+  // Carrier/tracking only mean something for a real shipment (§5.2).
+  const canMoveToShipped = nextStatuses.includes('Shipped') && needsShipping;
+  // §5.2 — «تغییر به تأییدشده» while the buyer's receipt is still under review would
+  // contradict «رد فیش», so the confirm transition is held until the payment is
+  // resolved. The server still owns the rule; this keeps the UI from offering it.
+  const confirmLocked = order.paymentStatus === 'ReceiptSubmitted';
+  // Ordinary transitions stay on top; «تغییر به ارسالشده» moves below its own fields
+  // and «لغو سفارش» below the reason field.
+  const upfrontTargets = nextStatuses.filter(
+    (target) => target !== 'Cancelled' && target !== 'Shipped',
+  ).map((target) => ({ target, locked: target === 'Confirmed' && confirmLocked }));
 
   const handleCopyTracking = async () => {
     if (!order.trackingCode) {
@@ -1359,8 +1373,10 @@ function OrderDetailRegion({
         </div>
       ) : null}
 
-      {/* Delivery, address snapshot and the cost breakdown it was priced with. */}
-      {order.shippingMethodNameSnapshot || order.shippingAddressSnapshot || order.couponCode ? (
+      {/* Delivery and the address snapshot. The money breakdown moved to its own card
+          below the items (§5.2) — it is not part of «اطلاعات ارسال» and the shipping
+          card stopped rendering when an instant order had no address to show. */}
+      {order.shippingMethodNameSnapshot || order.shippingAddressSnapshot ? (
         <div className="space-y-2 rounded-control border border-border bg-background p-3">
           <div className="flex items-center gap-2">
             <MapPin className="size-4 text-primary-text" aria-hidden="true" />
@@ -1396,39 +1412,6 @@ function OrderDetailRegion({
               </p>
             ) : null}
           </div>
-          {order.shippingMethodNameSnapshot || order.couponCode ? (
-            <div className="space-y-1 border-t border-border pt-2 text-xs">
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-muted-foreground">{t('orders.subtotal')}</span>
-                <span className="tabular-nums text-foreground">
-                  {formatMoney(order.subtotalAmount, order.currency, lang)}
-                </span>
-              </div>
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-muted-foreground">{t('orders.shippingCost')}</span>
-                <span className="tabular-nums text-foreground">
-                  {order.isShippingPayAtDestination
-                    ? t('orders.payAtDestination')
-                    : toNumber(order.shippingAmount) === 0
-                      ? t('orders.shippingFree')
-                      : formatMoney(order.shippingAmount, order.currency, lang)}
-                </span>
-              </div>
-              {order.couponCode ? (
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-muted-foreground">{t('orders.coupon')}</span>
-                  <span className="tabular-nums text-foreground">
-                    <bdi dir="ltr" className="font-medium [unicode-bidi:isolate]">
-                      {order.couponCode}
-                    </bdi>{' '}
-                    <bdi className="font-medium text-success-foreground">
-                      −{formatMoney(toNumber(order.couponDiscountAmount), order.currency, lang)}
-                    </bdi>
-                  </span>
-                </div>
-              ) : null}
-            </div>
-          ) : null}
         </div>
       ) : null}
 
@@ -1492,6 +1475,53 @@ function OrderDetailRegion({
         </div>
       </div>
 
+      {/* §5.2 — one money summary card with an explicit «مبلغ نهایی» row, instead of
+          the two rows that used to hang under «اطلاعات ارسال». */}
+      <div
+        data-testid="order-money-summary"
+        className="space-y-1 rounded-control border border-border bg-background p-3 text-xs"
+      >
+        <h3 className="mb-1 text-sm font-semibold text-foreground">
+          {t('merchant.orders.moneySummary')}
+        </h3>
+        <div className="flex items-center justify-between gap-2">
+          <span className="text-muted-foreground">{t('orders.subtotal')}</span>
+          <span className="tabular-nums text-foreground">
+            {formatMoney(order.subtotalAmount, order.currency, lang)}
+          </span>
+        </div>
+        <div className="flex items-center justify-between gap-2">
+          <span className="text-muted-foreground">{t('orders.shippingCost')}</span>
+          <span className="tabular-nums text-foreground">
+            {order.isShippingPayAtDestination
+              ? t('orders.payAtDestination')
+              : toNumber(order.shippingAmount) === 0
+                ? t('orders.shippingFree')
+                : formatMoney(order.shippingAmount, order.currency, lang)}
+          </span>
+        </div>
+        {order.couponCode ? (
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-muted-foreground">{t('orders.coupon')}</span>
+            <span className="tabular-nums text-foreground">
+              <bdi dir="ltr" className="font-medium [unicode-bidi:isolate]">
+                {order.couponCode}
+              </bdi>{' '}
+              <bdi className="font-medium text-success-foreground">
+                −{formatMoney(toNumber(order.couponDiscountAmount), order.currency, lang)}
+              </bdi>
+            </span>
+          </div>
+        ) : null}
+        <div className="mt-1 flex items-center justify-between gap-2 border-t border-border pt-2">
+          <span className="font-semibold text-foreground">{t('merchant.orders.finalTotal')}</span>
+          <bdi data-testid="order-final-total" className="tabular-nums font-semibold text-foreground">
+            {formatMoney(order.totalAmount, order.currency, lang)}
+          </bdi>
+        </div>
+      </div>
+
+
       {/* v0.6.0 F2a — the digital-delivery card sits right under the items: it names
           the digital lines, their pool headroom against the ordered quantity, and the
           one action the contract gives the merchant (retry the failed/short rows). */}
@@ -1519,95 +1549,93 @@ function OrderDetailRegion({
           <p className="text-xs text-muted-foreground">{t('orders.terminalHint')}</p>
         ) : (
           <>
-            {/* FR-4: transitions (including «لغو سفارش») sit above the carrier/reason fields. */}
             {confirmCancel ? null : (
               <div className="space-y-2">
-                {nextStatuses.filter((target) => target !== 'Cancelled').map((target) => (
+                {upfrontTargets.map(({ target, locked }) => (
                   <Button
                     key={target}
                     type="button"
                     size="sm"
                     className="min-h-11 w-full shrink-0"
-                    disabled={transitionMutation.isPending}
+                    disabled={transitionMutation.isPending || locked}
+                    aria-describedby={locked ? 'order-confirm-locked' : undefined}
                     onClick={() => transitionMutation.mutate(target)}
                   >
                     {t('orders.moveTo', { status: t(`orders.statuses.${target}`) })}
                   </Button>
                 ))}
-                {nextStatuses.includes('Cancelled') ? (
-                  <div className="border-t border-border pt-2">
-                    <Button
-                      type="button"
-                      size="sm"
-                      className="min-h-11 w-full shrink-0 text-destructive-soft-foreground"
-                      variant="outline"
-                      disabled={transitionMutation.isPending}
-                      onClick={() => {
-                        triggerHaptic('warning');
-                        setConfirmCancel(true);
-                      }}
-                    >
-                      {t('storefront.cancelOrderButton')}
-                    </Button>
-                  </div>
+                {/* §5.2 — the reason the confirm button is inert while the receipt is
+                    pending review, said once instead of left to guesswork. Plain text
+                    tied by `aria-describedby`: `role="status"` here would put a second
+                    live region on every order card and collide with the transition
+                    error banner below. */}
+                {confirmLocked ? (
+                  <p id="order-confirm-locked" className="text-xs text-muted-foreground">
+                    {t('merchant.orders.confirmPaidLocked')}
+                  </p>
                 ) : null}
               </div>
             )}
 
-            {confirmCancel ? (
-              <div className="space-y-2.5 rounded-control border border-destructive/40 bg-destructive/10 p-3">
-                <div className="flex items-start gap-2 text-xs text-destructive">
-                  <AlertTriangle className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
-                  <p>{t('orders.cancelConfirmWarning')}</p>
-                </div>
-                <div className="flex gap-2">
+            {/* §5.2 — carrier/tracking fields first, then the button that consumes
+                them. An instant/digital order has no destination, so the fields are
+                not rendered at all: the note explains why the move is still possible. */}
+            {nextStatuses.includes('Shipped') && !confirmCancel ? (
+              canMoveToShipped ? (
+                <div className="space-y-2 rounded-control border border-border p-2.5">
+                  <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                    <div className="space-y-1">
+                      <Label htmlFor="order-carrier">{t('orders.carrierLabel')}</Label>
+                      <Input
+                        id="order-carrier"
+                        maxLength={80}
+                        value={carrierName}
+                        onChange={(e) => setCarrierName(e.target.value)}
+                        placeholder={t('orders.carrierPlaceholder')}
+                      />
+                    </div>
+                    <div className="space-y-1">
+                      <Label htmlFor="order-tracking">{t('orders.trackingCodeLabel')}</Label>
+                      {/* `dir="ltr"` on the input mirrored the Persian placeholder in an
+                          RTL page; `[unicode-bidi:plaintext]` lets each run follow its
+                          own first strong character, and `text-start` keeps the caret
+                          where the label sits. */}
+                      <Input
+                        id="order-tracking"
+                        maxLength={100}
+                        value={trackingCode}
+                        className="text-start [unicode-bidi:plaintext]"
+                        onChange={(e) => setTrackingCode(e.target.value)}
+                        placeholder={t('orders.trackingCodePlaceholder')}
+                      />
+                    </div>
+                  </div>
                   <Button
                     type="button"
-                    variant="destructive"
                     size="sm"
-                    className="min-h-11"
+                    className="min-h-11 w-full shrink-0"
                     disabled={transitionMutation.isPending}
-                    onClick={() => transitionMutation.mutate('Cancelled')}
+                    onClick={() => transitionMutation.mutate('Shipped')}
                   >
-                    {t('common.confirm')}
+                    {t('orders.moveTo', { status: t('orders.statuses.Shipped') })}
                   </Button>
+                </div>
+              ) : (
+                <div className="space-y-2 rounded-control border border-border p-2.5">
+                  <p className="text-xs text-muted-foreground">
+                    {t('merchant.orders.instantDeliveryNote')}
+                  </p>
                   <Button
                     type="button"
-                    variant="outline"
                     size="sm"
-                    className="min-h-11"
-                    onClick={() => setConfirmCancel(false)}
+                    className="min-h-11 w-full shrink-0"
+                    disabled={transitionMutation.isPending}
+                    onClick={() => transitionMutation.mutate('Shipped')}
                   >
-                    {t('common.cancel')}
+                    {t('orders.moveTo', { status: t('orders.statuses.Shipped') })}
                   </Button>
                 </div>
-              </div>
-            ) : null}
-
-            {canMoveToShipped ? (
-              <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
-                <div className="space-y-1">
-                  <Label htmlFor="order-carrier">{t('orders.carrierLabel')}</Label>
-                  <Input
-                    id="order-carrier"
-                    maxLength={80}
-                    value={carrierName}
-                    onChange={(e) => setCarrierName(e.target.value)}
-                    placeholder={t('orders.carrierPlaceholder')}
-                  />
-                </div>
-                <div className="space-y-1">
-                  <Label htmlFor="order-tracking">{t('orders.trackingCodeLabel')}</Label>
-                  <Input
-                    id="order-tracking"
-                    dir="ltr"
-                    maxLength={100}
-                    value={trackingCode}
-                    onChange={(e) => setTrackingCode(e.target.value)}
-                    placeholder={t('orders.trackingCodePlaceholder')}
-                  />
-                </div>
-              </div>
+              )
             ) : null}
 
             <div className="space-y-1.5">
@@ -1617,9 +1645,60 @@ function OrderDetailRegion({
                 maxLength={500}
                 value={reason}
                 onChange={(e) => setReason(e.target.value)}
-                placeholder={t('orders.reasonPlaceholder')}
+                placeholder={t('merchant.orders.reasonPlaceholder')}
               />
             </div>
+
+            {/* §5.2 — «لغو سفارش» sits below the reason field it consumes, and the
+                destructive confirmation replaces the panel for the two buttons it
+                guards instead of stacking above them. */}
+            {nextStatuses.includes('Cancelled') ? (
+              confirmCancel ? (
+                <div className="space-y-2.5 rounded-control border border-destructive/40 bg-destructive/10 p-3">
+                  <div className="flex items-start gap-2 text-xs text-destructive">
+                    <AlertTriangle className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+                    <p>{t('orders.cancelConfirmWarning')}</p>
+                  </div>
+                  <div className="flex gap-2">
+                    <Button
+                      type="button"
+                      variant="destructive"
+                      size="sm"
+                      className="min-h-11"
+                      disabled={transitionMutation.isPending}
+                      onClick={() => transitionMutation.mutate('Cancelled')}
+                    >
+                      {t('common.confirm')}
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      className="min-h-11"
+                      onClick={() => setConfirmCancel(false)}
+                    >
+                      {t('common.cancel')}
+                    </Button>
+                  </div>
+                </div>
+              ) : (
+                <div className="border-t border-border pt-2">
+                  <Button
+                    type="button"
+                    size="sm"
+                    className="min-h-11 w-full shrink-0 text-destructive-soft-foreground"
+                    variant="outline"
+                    disabled={transitionMutation.isPending}
+                    onClick={() => {
+                      triggerHaptic('warning');
+                      setConfirmCancel(true);
+                    }}
+                  >
+                    {t('storefront.cancelOrderButton')}
+                  </Button>
+                </div>
+              )
+            ) : null}
           </>
         )}
 

@@ -4,13 +4,15 @@ namespace TelegramCrm.UnitTests.Telegram;
 
 public sealed class OutboxProcessorTests
 {
+    // Persian copy joins a past-participle to its auxiliary with the zero-width non-joiner (U+200C), the way
+    // «تحویل‌شده» is written; the escapes below make that character visible in review instead of invisible in the diff.
     [Theory]
     [InlineData("Pending", "در انتظار تأیید")]
-    [InlineData("Confirmed", "تأیید شده")]
+    [InlineData("Confirmed", "تأیید\u200cشده")]
     [InlineData("Preparing", "در حال آماده‌سازی")]
-    [InlineData("Shipped", "ارسال شده")]
-    [InlineData("Delivered", "تحویل شده")]
-    [InlineData("Cancelled", "لغو شده")]
+    [InlineData("Shipped", "ارسال\u200cشده")]
+    [InlineData("Delivered", "تحویل\u200cشده")]
+    [InlineData("Cancelled", "لغو\u200cشده")]
     public void FormatOrderStatus_InPersian_TranslatesAllOrderStatuses(string status, string expected)
     {
         var label = OutboxProcessor.FormatOrderStatus(status, isPersian: true);
@@ -24,15 +26,17 @@ public sealed class OutboxProcessorTests
         Assert.Equal("Confirmed", OutboxProcessor.FormatOrderStatus("Confirmed", isPersian: false));
     }
 
+    // A Persian message renders Persian digits (U+06F0..U+06F9) while keeping the ASCII grouping and decimal
+    // separators the Mini App uses; an English message keeps ASCII digits.
     [Theory]
-    [InlineData(150000, "IRT", true, "150,000 تومان")]
-    [InlineData(150000, "IRR", true, "150,000 ریال")]
-    [InlineData(49.5, "USD", true, "49.50 دلار")]
+    [InlineData(150000, "IRT", true, "۱۵۰,۰۰۰ تومان")]
+    [InlineData(150000, "IRR", true, "۱۵۰,۰۰۰ ریال")]
+    [InlineData(49.5, "USD", true, "۴۹.۵۰ دلار")]
     [InlineData(150000, "IRT", false, "150,000 Toman")]
     [InlineData(49.5, "USD", false, "49.50 Dollar")]
     [InlineData(150000, "IRR", false, "150,000 Rial")]
     [InlineData(49.5, "EUR", false, "49.50 Euro")]
-    [InlineData(49.5, "EUR", true, "49.50 یورو")]
+    [InlineData(49.5, "EUR", true, "۴۹.۵۰ یورو")]
     public void FormatAmount_FormatsTomanRialAndForeignCurrencies(
         decimal amount,
         string currency,

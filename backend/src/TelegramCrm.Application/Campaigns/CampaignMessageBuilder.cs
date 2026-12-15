@@ -36,6 +36,15 @@ public sealed partial class CampaignMessageBuilder
     /// <summary>The complete placeholder vocabulary; anything else is a validation error and is stripped at render time.</summary>
     public static readonly IReadOnlyList<string> KnownTokens = new[] { CustomerNameToken, ShopNameToken };
 
+    /// <summary>U+2067 FIRST STRONG ISOLATE: starts a bidi isolate around one substituted value.</summary>
+    public const char RtlIsolate = '\u2067';
+
+    /// <summary>U+2069 POP DIRECTIONAL ISOLATE: closes the isolate opened by <see cref="RtlIsolate"/>.</summary>
+    public const char IsolatePop = '\u2069';
+
+    /// <summary>U+200F RIGHT-TO-LEFT MARK: pins the paragraph direction of a Persian message.</summary>
+    public const char RtlMark = '\u200F';
+
     private readonly MiniAppLinkBuilder _links;
 
     public CampaignMessageBuilder(MiniAppLinkBuilder links)
@@ -68,9 +77,10 @@ public sealed partial class CampaignMessageBuilder
 
     /// <summary>
     /// Renders a template into Bot API HTML: literal runs and substituted values are both HTML-encoded, unknown tokens
-    /// disappear.
+    /// disappear, and — in Persian — every substituted value is wrapped in a bidi isolate so a Latin customer or shop
+    /// name cannot reorder the surrounding sentence (ADR-0020 D4 / §1.3.2 of the sweep).
     /// </summary>
-    public static string RenderBody(string template, string customerName, string shopName)
+    public static string RenderBody(string template, string customerName, string shopName, bool persian)
     {
         ArgumentNullException.ThrowIfNull(template);
 
@@ -82,8 +92,8 @@ public sealed partial class CampaignMessageBuilder
             builder.Append(WebUtility.HtmlEncode(template[cursor..match.Index]));
             builder.Append(match.Value switch
             {
-                CustomerNameToken => WebUtility.HtmlEncode(customerName),
-                ShopNameToken => WebUtility.HtmlEncode(shopName),
+                CustomerNameToken => Isolate(WebUtility.HtmlEncode(customerName), persian),
+                ShopNameToken => Isolate(WebUtility.HtmlEncode(shopName), persian),
                 _ => string.Empty,
             });
             cursor = match.Index + match.Length;
@@ -93,9 +103,17 @@ public sealed partial class CampaignMessageBuilder
         return builder.ToString();
     }
 
+    /// <summary>
+    /// Wraps one substituted value in U+2067 … U+2069 for Persian output; English output is returned untouched so it
+    /// stays LTR-clean (a stray RLM in an English message is a visible artifact in some clients).
+    /// </summary>
+    public static string Isolate(string value, bool persian) => persian
+        ? string.Concat(RtlIsolate, value, IsolatePop)
+        : value;
+
     /// <summary>Builds the header line, e.g. <c>📢 پیام از فروشگاه «نان بربری»</c>.</summary>
     public static string BuildHeader(string shopName, bool persian) => persian
-        ? $"📢 پیام از فروشگاه «{WebUtility.HtmlEncode(shopName)}»"
+        ? $"📢 پیام از فروشگاه «{Isolate(WebUtility.HtmlEncode(shopName), persian: true)}»"
         : $"📢 Message from {WebUtility.HtmlEncode(shopName)}";
 
     /// <summary>
@@ -118,7 +136,14 @@ public sealed partial class CampaignMessageBuilder
             ? (persian ? "مشتری عزیز" : "valued customer")
             : customerName.Trim();
 
-        var text = BuildHeader(shop.Name, persian) + "\n\n" + RenderBody(messageBody, name, shop.Name);
+        var text = BuildHeader(shop.Name, persian) + "\n\n" + RenderBody(messageBody, name, shop.Name, persian);
+
+        // A Persian message is pinned RTL: without the leading mark, a body that starts with a Latin customer name (or a
+        // body that begins with the substituted value) can flip the paragraph direction in Telegram's renderer.
+        if (persian)
+        {
+            text = string.Concat(RtlMark, text);
+        }
 
         var ctaUrl = ctaType switch
         {

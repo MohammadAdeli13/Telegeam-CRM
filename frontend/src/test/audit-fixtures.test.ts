@@ -24,7 +24,7 @@ const CHUNK_1_FIXTURES = [
   'root-redirect.json',
 ];
 
-const ALLOWED_KEYS = new Set(['name', 'session', 'storage', 'api', 'expect', 'interact']);
+const ALLOWED_KEYS = new Set(['name', 'session', 'storage', 'api', 'expect', 'interact', 'assets']);
 const ALLOWED_EXPECT_KEYS = new Set(['selector', 'min', 'url', 'forbid']);
 
 const UUID_V4 = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -35,7 +35,8 @@ interface Fixture {
   storage?: { sessionStorage?: Record<string, unknown>; localStorage?: Record<string, unknown> };
   api: Array<{ method?: string; path: string; status?: number; json?: unknown; query?: Record<string, unknown> }>;
   expect: { selector: string; min?: number; url?: string | null; forbid?: string[] };
-  interact?: Array<{ role?: string; name: string | Record<string, string>; waitFor?: string }>;
+  interact?: Array<{ role?: string; name: string | Record<string, string>; nth?: number; waitFor?: string }> | null;
+  assets?: string[];
 }
 
 const files = fs

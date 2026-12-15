@@ -1,0 +1,29 @@
+{
+  "merchant": {
+    "campaigns": {
+      "charCounter": "{{used}} of {{max}}",
+      "historyProgress": "{{sent}} of {{eligible}} · {{percent}}%",
+      "historyProgressEmpty": "No eligible recipients",
+      "confirmRecipientsSummary": "Recipients of this message:",
+      "audienceScrollHint": "Scroll for more options"
+    },
+    "orders": {
+      "bulkTrackingAction": "Bulk tracking entry",
+      "editTracking": "Edit tracking",
+      "trackingNotRequired": "Instant delivery — no tracking",
+      "moneySummary": "Payment summary",
+      "finalTotal": "Final total",
+      "confirmPaidLocked": "Confirming is locked while the payment receipt is under review.",
+      "instantDeliveryNote": "Instant delivery; no carrier or tracking is recorded.",
+      "reasonPlaceholder": "Reason for the change"
+    },
+    "print": {
+      "subtotalGoods": "Items subtotal",
+      "free": "Free",
+      "orderCount": "{{count}} orders"
+    },
+    "dashboard": {
+      "viewAll": "View all"
+    }
+  }
+}

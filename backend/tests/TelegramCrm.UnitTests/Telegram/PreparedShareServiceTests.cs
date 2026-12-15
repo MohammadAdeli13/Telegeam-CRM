@@ -50,7 +50,7 @@ public sealed class PreparedShareServiceTests
 
         // The exact serialized message_text: the builder's link, the escaped name, then «price currency».
         var expected = $"<a href=\"{bed.ExpectedProductUrl}\">{WebUtility.HtmlEncode(_hostileName)}</a>\n" +
-            $"{WebUtility.HtmlEncode("1,250,000 ریال")}";
+            $"{WebUtility.HtmlEncode("۱,۲۵۰,۰۰۰ ریال")}";
         Assert.Equal(expected, command.MessageTextHtml);
     }
 
@@ -306,7 +306,7 @@ public sealed class PreparedShareServiceTests
         Assert.Equal(bed.Sender.PreparedMessageId, prepared.PreparedMessageId);
 
         var expected = $"<a href=\"{expectedUrl}\">{WebUtility.HtmlEncode("کیف چرمی")}</a>\n" +
-            $"{WebUtility.HtmlEncode("1,250,000 ریال")}";
+            $"{WebUtility.HtmlEncode("۱,۲۵۰,۰۰۰ ریال")}";
         Assert.Equal(expected, command.MessageTextHtml);
 
         // One anchor, and the second line is the price only — never a raw URL.
@@ -326,11 +326,13 @@ public sealed class PreparedShareServiceTests
         Assert.Empty(bed.Sender.Commands);
     }
 
+    // The `fa` rows carry Persian digits with the ASCII separators the Mini App uses (backend matches
+    // frontend/src/shared/lib/format.ts); the `en` rows stay ASCII.
     [Theory]
-    [InlineData("IRT", "fa", "1,235 تومان")]
-    [InlineData("IRR", "fa", "1,235 ریال")]
-    [InlineData("USD", "fa", "1,234.56 دلار")]
-    [InlineData("EUR", "fa", "1,234.56 یورو")]
+    [InlineData("IRT", "fa", "۱,۲۳۵ تومان")]
+    [InlineData("IRR", "fa", "۱,۲۳۵ ریال")]
+    [InlineData("USD", "fa", "۱,۲۳۴.۵۶ دلار")]
+    [InlineData("EUR", "fa", "۱,۲۳۴.۵۶ یورو")]
     [InlineData("IRT", "en", "1,235 Toman")]
     [InlineData("IRR", "en", "1,235 Rial")]
     [InlineData("USD", "en", "1,234.56 Dollar")]
