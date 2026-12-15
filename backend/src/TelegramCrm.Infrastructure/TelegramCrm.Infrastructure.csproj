@@ -21,6 +21,12 @@
   </ItemGroup>
 
   <ItemGroup>
+    <!-- The direct-message error codes are part of the outbox contract and are tested from both suites. -->
+    <InternalsVisibleTo Include="TelegramCrm.UnitTests" />
+    <InternalsVisibleTo Include="TelegramCrm.IntegrationTests" />
+  </ItemGroup>
+
+  <ItemGroup>
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
   </ItemGroup>
 

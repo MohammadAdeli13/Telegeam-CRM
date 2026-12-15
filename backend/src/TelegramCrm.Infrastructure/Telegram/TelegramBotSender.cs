@@ -72,9 +72,35 @@ public sealed partial class TelegramBotSender : ITelegramBotSender
 
     public async Task SendMessageAsync(long chatId, string text, CancellationToken cancellationToken = default)
     {
-        await _client.Value
-            .SendMessage(chatId: chatId, text: text, cancellationToken: cancellationToken)
-            .ConfigureAwait(false);
+        // Every direct message leaves through the same sanitized gate as the channel sends: the Bot API exception
+        // carries the request URL (which contains the bot token) and an upstream body that must never reach a log or
+        // an outbox row. Callers get a stable code instead (v0.6.1 §3: structured 403/429/400 handling).
+        try
+        {
+            await _client.Value
+                .SendMessage(chatId: chatId, text: text, cancellationToken: cancellationToken)
+                .ConfigureAwait(false);
+        }
+        catch (ApiRequestException exception)
+        {
+            throw TelegramDirectMessageErrors.MapApiFailure(exception);
+        }
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+        {
+            throw TelegramDirectMessageErrors.Transient();
+        }
+        catch (RequestException)
+        {
+            throw TelegramDirectMessageErrors.Transient();
+        }
+        catch (HttpRequestException)
+        {
+            throw TelegramDirectMessageErrors.Transient();
+        }
+        catch (InvalidOperationException)
+        {
+            throw TelegramDirectMessageErrors.Transient();
+        }
     }
 
     /// <inheritdoc />
@@ -536,13 +562,37 @@ public sealed partial class TelegramBotSender : ITelegramBotSender
         var button = InlineKeyboardButton.WithWebApp(buttonText, new WebAppInfo { Url = webAppUrl });
         var markup = new InlineKeyboardMarkup(button);
 
-        await _client.Value
-            .SendMessage(
-                chatId: chatId,
-                text: text,
-                replyMarkup: markup,
-                cancellationToken: cancellationToken)
-            .ConfigureAwait(false);
+        // Same sanitized gate as SendMessageAsync — this is the path every «موجود شد» reminder rides on.
+        try
+        {
+            await _client.Value
+                .SendMessage(
+                    chatId: chatId,
+                    text: text,
+                    replyMarkup: markup,
+                    cancellationToken: cancellationToken)
+                .ConfigureAwait(false);
+        }
+        catch (ApiRequestException exception)
+        {
+            throw TelegramDirectMessageErrors.MapApiFailure(exception);
+        }
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+        {
+            throw TelegramDirectMessageErrors.Transient();
+        }
+        catch (RequestException)
+        {
+            throw TelegramDirectMessageErrors.Transient();
+        }
+        catch (HttpRequestException)
+        {
+            throw TelegramDirectMessageErrors.Transient();
+        }
+        catch (InvalidOperationException)
+        {
+            throw TelegramDirectMessageErrors.Transient();
+        }
     }
 
     /// <inheritdoc />
@@ -715,4 +765,67 @@ public sealed partial class TelegramBotSender : ITelegramBotSender
         Level = LogLevel.Debug,
         Message = "Caption of message {MessageId} in chat {ChatId} already showed the requested body; nothing to edit.")]
     private partial void LogCaptionAlreadyCurrent(int messageId, long chatId);
+}
+
+/// <summary>
+/// Stable failure codes for direct-message sends (orders, receipts, «موجود شد» reminders, stock alerts, bot replies).
+/// The outbox records the code — never a raw Bot API message, whose request URL contains the bot token — and treats
+/// the permanent ones as terminal instead of burning the retry budget on a chat that cannot receive anything.
+/// </summary>
+internal static class TelegramDirectMessageErrors
+{
+    /// <summary>403: the user blocked the bot or never started it — no retry can succeed.</summary>
+    public const string Forbidden = "telegram_forbidden";
+
+    /// <summary>429: Telegram asked the bot to slow down — transient, retried with backoff.</summary>
+    public const string RateLimited = "telegram_rate_limited";
+
+    /// <summary>400: the Bot API refused the message itself (bad chat reference, bad button URL, empty text).</summary>
+    public const string BadRequest = "telegram_bad_request";
+
+    /// <summary>Network failure or Bot API 5xx — transient, retried with backoff.</summary>
+    public const string SendFailed = "telegram_send_failed";
+
+    /// <summary>True when a message carrying this code can never be delivered, however often it is retried.</summary>
+    public static bool IsPermanent(string code) => code is Forbidden or BadRequest;
+
+    public static DomainException MapApiFailure(ApiRequestException exception)
+    {
+        // Never propagate or log the upstream exception: its request URL contains the bot token.
+        if (exception.ErrorCode == 403)
+        {
+            return new DomainException(Forbidden, "The bot cannot message this chat: the user blocked the bot or has not started it.");
+        }
+
+        if (exception.ErrorCode == 429)
+        {
+            // The wait Telegram named travels with the exception: the outbox obeys it rather than retrying on its own
+            // (shorter) exponential step and burning the retry budget while the chat is still rate limited.
+            return new TelegramRateLimitedException(exception.Parameters?.RetryAfter ?? 0);
+        }
+
+        if (exception.ErrorCode == 400)
+        {
+            return new DomainException(BadRequest, "The Bot API refused this message.");
+        }
+
+        return Transient();
+    }
+
+    public static DomainException Transient() =>
+        new(SendFailed, "The message could not be delivered to Telegram.");
+}
+
+/// <summary>
+/// A 429 from the Bot API. The wait Telegram named is carried on the exception so the outbox can sleep exactly that
+/// long — retrying earlier just earns another 429 and spends one of the five attempts for nothing.
+/// </summary>
+internal sealed class TelegramRateLimitedException : DomainException
+{
+    public TelegramRateLimitedException(int retryAfterSeconds)
+        : base(TelegramDirectMessageErrors.RateLimited, "Telegram is rate limiting the bot; the message will be retried.")
+        => RetryAfterSeconds = retryAfterSeconds;
+
+    /// <summary>Seconds Telegram asked the bot to wait; 0 when the response carried no <c>retry_after</c>.</summary>
+    public int RetryAfterSeconds { get; }
 }

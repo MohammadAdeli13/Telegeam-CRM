@@ -114,6 +114,29 @@ public sealed partial class StockLifecycleService : IStockLifecycleService
             return;
         }
 
+        // The buyer's name comes from the shop's customer record, the same source the order reminders use, so a
+        // «موجود شد» DM reads «سلام سارا عزیز» instead of addressing the customer by nothing at all. One query for
+        // the whole waiting list: a per-waiter lookup would be an N+1 inside the merchant's stock transaction.
+        var chatIds = waiters
+            .Select(waiter => waiter.TelegramUserId)
+            .Where(chatId => chatId > 0)
+            .Distinct()
+            .ToList();
+
+        var displayNamesByChatId = chatIds.Count == 0
+            ? new Dictionary<long, string?>()
+            : (await _db.Customers
+                .AsNoTracking()
+                .Where(customer => customer.TenantId == product.TenantId
+                    && chatIds.Contains(customer.TelegramUserId))
+                .Select(customer => new { customer.TelegramUserId, customer.DisplayName })
+                .ToListAsync(cancellationToken)
+                .ConfigureAwait(false))
+                .GroupBy(row => row.TelegramUserId)
+                .ToDictionary(
+                    group => group.Key,
+                    group => group.Select(row => row.DisplayName).FirstOrDefault(name => !string.IsNullOrWhiteSpace(name)));
+
         foreach (var waiter in waiters)
         {
             // The row is claimed here, in the producing transaction, so a second restock before the DM is delivered
@@ -134,6 +157,7 @@ public sealed partial class StockLifecycleService : IStockLifecycleService
                 tenant.Currency,
                 product.Price,
                 waiter.TelegramUserId,
+                displayNamesByChatId.TryGetValue(waiter.TelegramUserId, out var displayName) ? displayName : null,
                 now,
                 waiter.Id);
 

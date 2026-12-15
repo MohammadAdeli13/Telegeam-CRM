@@ -143,6 +143,9 @@ public sealed record BackInStockAvailableOutboxPayload(
     string Currency,
     decimal Price,
     long CustomerTelegramUserId,
+    // Optional so a row queued by a previous deployment still deserializes: the dispatcher falls back to a
+    // greeting without a name, exactly like the order-placed reminder does.
+    string? CustomerDisplayName,
     DateTimeOffset OccurredAt,
     Guid SubscriptionId = default);
 

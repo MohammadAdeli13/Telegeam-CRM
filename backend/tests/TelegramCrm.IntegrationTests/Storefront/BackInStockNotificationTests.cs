@@ -505,6 +505,373 @@ public sealed class BackInStockNotificationTests
         Assert.False(await IsSubscribedAsync(merchant.Client, merchant.Slug, productId));
     }
 
+    /// <summary>
+    /// Brief §4 (the message itself): the reminder has to name the customer, name the product and the shop, carry the
+    /// price and open the product page. It is also the plain-text contract — <c>sendMessage</c>/<c>sendWebAppButton</c>
+    /// go out with no <c>parse_mode</c>, so a product called «پاوربانک &lt;Pro&gt; &amp; Co» must reach the customer
+    /// verbatim instead of arriving as <c>&amp;lt;Pro&amp;gt;</c>.
+    /// </summary>
+    [PostgresFact]
+    public async Task Reminder_AddressesTheBuyerByName_KeepsTheProductNameRaw_AndLinksToTheProductPage()
+    {
+        await using var factory = new CrmApiFactory();
+        var merchant = await MerchantTestClient.CreateAsync(factory, 950201);
+        const string productName = "پاوربانک <Pro> & Co";
+        var productId = await V040TestSupport.SeedProductAsync(factory, merchant.TenantId, productName, stock: 0, price: 185_000m);
+        using var customer = await CreateCustomerAsync(factory, 950202);
+        await SeedCustomerRecordAsync(factory, merchant.TenantId, 950202, "سارا احمدی");
+
+        using (var subscribe = await SubscribeAsync(customer, merchant.Slug, productId))
+        {
+            Assert.Equal(HttpStatusCode.OK, subscribe.StatusCode);
+        }
+
+        using (var restock = await AdjustStockAsync(merchant, productId, delta: 5))
+        {
+            Assert.Equal(HttpStatusCode.OK, restock.StatusCode);
+        }
+
+        // The name is resolved in the producing transaction — not by the poller, which has no tenant context.
+        var reminder = Assert.Single(await QueuedRemindersAsync(factory, merchant.TenantId));
+        Assert.Equal("سارا احمدی", reminder.CustomerDisplayName);
+
+        await DrainOutboxAsync(factory);
+
+        var message = Assert.Single(factory.TelegramSender.Messages, item => item.ChatId == 950202);
+        Assert.Contains("سلام سارا احمدی عزیز", message.Text, StringComparison.Ordinal);
+        Assert.Contains("دوباره موجود شد", message.Text, StringComparison.Ordinal);
+        Assert.Contains(productName, message.Text, StringComparison.Ordinal);
+
+        // Plain text, end to end: no HTML entity ever reaches the buyer.
+        Assert.DoesNotContain("&lt;", message.Text, StringComparison.Ordinal);
+        Assert.DoesNotContain("&amp;", message.Text, StringComparison.Ordinal);
+        Assert.DoesNotContain("&gt;", message.Text, StringComparison.Ordinal);
+
+        // §4 «direct product link»: the DM is a Web App button into this buyer's product page, not a bare text line.
+        Assert.Equal("مشاهده محصول", message.ButtonText);
+        Assert.NotNull(message.WebAppUrl);
+        Assert.Contains($"?startapp=shop_{merchant.Slug}__p_", message.WebAppUrl, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// Brief §1: after being notified, the customer is no longer waiting — so the bell must be tappable again when the
+    /// product sells out, and the second restock must notify again. The partial unique index allows a new pending row
+    /// next to the notified one; this test pins that behaviour so a future index change cannot silently break the
+    /// «خبرم کن» button into a no-op.
+    /// </summary>
+    [PostgresFact]
+    public async Task ReSubscribeAfterBeingNotified_IsEligibleAgain_AndEachRestockNotifiesExactlyOnce()
+    {
+        await using var factory = new CrmApiFactory();
+        var merchant = await MerchantTestClient.CreateAsync(factory, 950211);
+        var productId = await V040TestSupport.SeedProductAsync(factory, merchant.TenantId, "ساعت مچی", stock: 0);
+        using var customer = await CreateCustomerAsync(factory, 950212);
+
+        using (var subscribe = await SubscribeAsync(customer, merchant.Slug, productId))
+        {
+            Assert.Equal(HttpStatusCode.OK, subscribe.StatusCode);
+        }
+
+        using (var restock = await AdjustStockAsync(merchant, productId, delta: 4))
+        {
+            Assert.Equal(HttpStatusCode.OK, restock.StatusCode);
+        }
+
+        await DrainOutboxAsync(factory);
+        Assert.Equal(1, await NotifiedSubscriptionCountAsync(factory, merchant.TenantId, productId));
+        Assert.Equal(0, await PendingSubscriptionCountAsync(factory, merchant.TenantId, productId));
+
+        // The bell is available again for a customer who was already told «موجود شد» but missed it.
+        Assert.False(await IsSubscribedAsync(customer, merchant.Slug, productId));
+
+        using (var drain = await AdjustStockAsync(merchant, productId, delta: -4))
+        {
+            Assert.Equal(HttpStatusCode.OK, drain.StatusCode);
+        }
+
+        using (var resubscribe = await SubscribeAsync(customer, merchant.Slug, productId))
+        {
+            Assert.Equal(HttpStatusCode.OK, resubscribe.StatusCode);
+            Assert.True((await V040TestSupport.ReadJsonAsync(resubscribe)).GetProperty("subscribed").GetBoolean());
+        }
+
+        Assert.Equal(1, await PendingSubscriptionCountAsync(factory, merchant.TenantId, productId));
+
+        using (var raise = await AdjustStockAsync(merchant, productId, delta: 4))
+        {
+            Assert.Equal(HttpStatusCode.OK, raise.StatusCode);
+        }
+
+        // Two restocks, two reminders — one per transition, never two for one transition.
+        var reminders = await QueuedRemindersAsync(factory, merchant.TenantId);
+        Assert.Equal(2, reminders.Count);
+        Assert.Equal(2, reminders.Select(item => item.SubscriptionId).Distinct().Count());
+
+        await DrainOutboxAsync(factory);
+        Assert.Equal(2, factory.TelegramSender.Messages.Count(message => message.ChatId == 950212));
+    }
+
+    /// <summary>
+    /// The claim-release regression this lane found: a reminder whose DM keeps failing is abandoned after
+    /// <c>OutboxMaxAttempts</c>, and the processor then hands <c>NotifiedAtUtc</c> back. If the customer re-subscribed
+    /// in the meantime, that UPDATE would create a second *pending* row, the partial unique index would reject it, and
+    /// the exception — raised inside the processor's catch block — escaped <c>ProcessBatchAsync</c> before its
+    /// <c>SaveChanges</c>, so the whole batch (and the attempt counters of every other message) went with it.
+    /// </summary>
+    [PostgresFact]
+    public async Task AbandonedReminder_DoesNotCreateASecondPendingRow_AndNeverBreaksThePoller()
+    {
+        await using var factory = new CrmApiFactory();
+        var merchant = await MerchantTestClient.CreateAsync(factory, 950221);
+        var productId = await V040TestSupport.SeedProductAsync(factory, merchant.TenantId, "کیف چرم", stock: 0);
+        using var customer = await CreateCustomerAsync(factory, 950222);
+
+        using (var subscribe = await SubscribeAsync(customer, merchant.Slug, productId))
+        {
+            Assert.Equal(HttpStatusCode.OK, subscribe.StatusCode);
+        }
+
+        using (var restock = await AdjustStockAsync(merchant, productId, delta: 3))
+        {
+            Assert.Equal(HttpStatusCode.OK, restock.StatusCode);
+        }
+
+        // The buyer blocked the bot half an hour ago: every DM to this chat fails.
+        factory.TelegramSender.DirectMessageFailure = _ => new DomainException(
+            "channel_send_failed",
+            "Forbidden: bot was blocked by the user");
+
+        // Sold out again, and the buyer asks to be told a second time — a new pending row next to the stamped one.
+        using (var drain = await AdjustStockAsync(merchant, productId, delta: -3))
+        {
+            Assert.Equal(HttpStatusCode.OK, drain.StatusCode);
+        }
+
+        using (var resubscribe = await SubscribeAsync(customer, merchant.Slug, productId))
+        {
+            Assert.Equal(HttpStatusCode.OK, resubscribe.StatusCode);
+        }
+
+        Assert.Equal(1, await PendingSubscriptionCountAsync(factory, merchant.TenantId, productId));
+
+        // Burning the retry budget must not throw: the release is recovery, not part of the delivery contract.
+        await BurnOutboxAsync(factory);
+
+        // Still exactly one pending row — the newer claim carries the customer's wish, so the old one stays stamped.
+        Assert.Equal(1, await PendingSubscriptionCountAsync(factory, merchant.TenantId, productId));
+
+        // The reminder is abandoned by its attempt budget (that is how a non-channel event type gives up: no
+        // ProcessedAt, Attempts at the cap), and the reason is on the row for support to read.
+        var row = await SingleReminderRowAsync(factory, merchant.TenantId);
+        Assert.NotNull(row.LastError);
+        Assert.True(row.Attempts >= 2, $"the reminder must have been retried, attempts={row.Attempts}");
+
+        // And the customer is not lost: the next restock reaches the new pending row.
+        factory.TelegramSender.DirectMessageFailure = null;
+        using (var raise = await AdjustStockAsync(merchant, productId, delta: 3))
+        {
+            Assert.Equal(HttpStatusCode.OK, raise.StatusCode);
+        }
+
+        await DrainOutboxAsync(factory);
+        Assert.Contains(
+            factory.TelegramSender.Messages,
+            message => message.ChatId == 950222 && message.Text.Contains("دوباره موجود شد", StringComparison.Ordinal));
+    }
+
+    /// <summary>
+    /// §3/§4 of the brief: 403 (bot blocked / user never started the bot) can never succeed, so the reminder is
+    /// abandoned on the <em>first</em> refusal — five Bot API round trips and a burned claim accomplish nothing — the
+    /// structured code lands on the row instead of a raw Bot API message, and the customer is left pending again so a
+    /// later /start + re-subscribe can reach them.
+    /// </summary>
+    [PostgresFact]
+    public async Task BlockedBotReminder_IsAbandonedOnTheFirst403_AndLeavesTheCustomerPending()
+    {
+        await using var factory = new CrmApiFactory();
+        var merchant = await MerchantTestClient.CreateAsync(factory, 950241);
+        var productId = await V040TestSupport.SeedProductAsync(factory, merchant.TenantId, "شارژر گان‌متری", stock: 0);
+        using var customer = await CreateCustomerAsync(factory, 950242);
+
+        using (var subscribe = await SubscribeAsync(customer, merchant.Slug, productId))
+        {
+            Assert.Equal(HttpStatusCode.OK, subscribe.StatusCode);
+        }
+
+        // The real sender maps a Bot API 403 to this code; the fake raises it directly.
+        factory.TelegramSender.DirectMessageFailure = _ => new DomainException(
+            TelegramDirectMessageErrors.Forbidden,
+            "The bot cannot message this chat: the user blocked the bot or has not started it.");
+
+        using (var restock = await AdjustStockAsync(merchant, productId, delta: 5))
+        {
+            Assert.Equal(HttpStatusCode.OK, restock.StatusCode);
+        }
+
+        await DrainOutboxAsync(factory);
+
+        var row = await SingleReminderRowAsync(factory, merchant.TenantId);
+        Assert.Equal(TelegramDirectMessageErrors.Forbidden, row.LastError);
+        Assert.NotNull(row.ProcessedAt);
+        Assert.Equal(1, row.Attempts);
+        Assert.Empty(factory.TelegramSender.Messages);
+
+        // The claim is back with the customer: they are waiting again — the payload reports «در صف اطلاع‌رسانی» —
+        // and the next restock can try again.
+        Assert.Equal(0, await NotifiedSubscriptionCountAsync(factory, merchant.TenantId, productId));
+        Assert.Equal(1, await PendingSubscriptionCountAsync(factory, merchant.TenantId, productId));
+        Assert.True(await IsSubscribedAsync(customer, merchant.Slug, productId));
+
+        // The bot comes back (the user unblocked / started it): the next raise delivers for real.
+        factory.TelegramSender.DirectMessageFailure = null;
+        using (var drain = await AdjustStockAsync(merchant, productId, delta: -5))
+        {
+            Assert.Equal(HttpStatusCode.OK, drain.StatusCode);
+        }
+
+        using (var raise = await AdjustStockAsync(merchant, productId, delta: 5))
+        {
+            Assert.Equal(HttpStatusCode.OK, raise.StatusCode);
+        }
+
+        await DrainOutboxAsync(factory);
+        Assert.Contains(
+            factory.TelegramSender.Messages,
+            message => message.ChatId == 950242 && message.Text.Contains("دوباره موجود شد", StringComparison.Ordinal));
+    }
+
+    /// <summary>
+    /// §3 of the brief, 429 half: Telegram's rate limit must <em>park</em> the reminder for exactly the wait it named
+    /// — not retry on the next poll (five attempts gone in one window), and not abandon it. The claim stays with the
+    /// row, so the customer is still going to be told once the window passes.
+    /// </summary>
+    [PostgresFact]
+    public async Task RateLimitedReminder_IsParkedForTheWaitTelegramNamed_AndKeepsItsClaim()
+    {
+        await using var factory = new CrmApiFactory();
+        var merchant = await MerchantTestClient.CreateAsync(factory, 950251);
+        var productId = await V040TestSupport.SeedProductAsync(factory, merchant.TenantId, "کیف چرم دست‌دوز", stock: 0);
+        using var customer = await CreateCustomerAsync(factory, 950252);
+
+        using (var subscribe = await SubscribeAsync(customer, merchant.Slug, productId))
+        {
+            Assert.Equal(HttpStatusCode.OK, subscribe.StatusCode);
+        }
+
+        factory.TelegramSender.DirectMessageFailure = _ => new TelegramRateLimitedException(30);
+
+        using (var restock = await AdjustStockAsync(merchant, productId, delta: 3))
+        {
+            Assert.Equal(HttpStatusCode.OK, restock.StatusCode);
+        }
+
+        var before = DateTimeOffset.UtcNow;
+        await DrainOutboxAsync(factory);
+
+        var row = await SingleReminderRowAsync(factory, merchant.TenantId);
+        Assert.Equal(TelegramDirectMessageErrors.RateLimited, row.LastError);
+        Assert.Equal(1, row.Attempts);
+        Assert.Null(row.ProcessedAt);
+        Assert.Empty(factory.TelegramSender.Messages);
+
+        // Parked for the window Telegram named, not for the next poll (the test host has backoff switched off).
+        Assert.InRange(row.NextAttemptAt, before.AddSeconds(25), before.AddSeconds(35));
+
+        // The claim is still held: a second restock inside the window must not queue a duplicate DM for the same wait.
+        using (var drain = await AdjustStockAsync(merchant, productId, delta: -3))
+        {
+            Assert.Equal(HttpStatusCode.OK, drain.StatusCode);
+        }
+
+        using (var raise = await AdjustStockAsync(merchant, productId, delta: 3))
+        {
+            Assert.Equal(HttpStatusCode.OK, raise.StatusCode);
+        }
+
+        await DrainOutboxAsync(factory);
+        Assert.Single(await QueuedRemindersAsync(factory, merchant.TenantId));
+        Assert.Equal(1, await NotifiedSubscriptionCountAsync(factory, merchant.TenantId, productId));
+
+        // The window passes: the parked row is picked up and the customer finally gets the one DM they asked for.
+        await MakeRemindersDueAsync(factory, merchant.TenantId);
+        factory.TelegramSender.DirectMessageFailure = null;
+        await DrainOutboxAsync(factory);
+
+        var delivered = await SingleReminderRowAsync(factory, merchant.TenantId);
+        Assert.Null(delivered.LastError);
+        Assert.NotNull(delivered.ProcessedAt);
+        Assert.Contains(
+            factory.TelegramSender.Messages,
+            message => message.ChatId == 950252 && message.Text.Contains("دوباره موجود شد", StringComparison.Ordinal));
+    }
+
+    /// <summary>
+    /// Brief §2, pinned as a test: the merchant edit form cannot move stock, so there is no second restock path that
+    /// could skip <c>IStockLifecycleService</c>. Sending a <c>stock</c> field to PATCH is ignored by the contract, and
+    /// the only route that raises the number is <c>POST /stock-adjust</c> — which fires the trigger.
+    /// </summary>
+    [PostgresFact]
+    public async Task FullProductEdit_CannotMoveStock_SoEveryRestockGoesThroughTheTrackedPath()
+    {
+        await using var factory = new CrmApiFactory();
+        var merchant = await MerchantTestClient.CreateAsync(factory, 950231);
+        var productId = await V040TestSupport.SeedProductAsync(factory, merchant.TenantId, "دفتر طرح‌دار", stock: 0);
+        using var customer = await CreateCustomerAsync(factory, 950232);
+
+        using (var subscribe = await SubscribeAsync(customer, merchant.Slug, productId))
+        {
+            Assert.Equal(HttpStatusCode.OK, subscribe.StatusCode);
+        }
+
+        using (var edited = await merchant.Client.PatchAsJsonAsync(
+                   new Uri($"/api/v1/merchant/products/{productId}", UriKind.Relative),
+                   new { name = "دفتر طرح‌دار (ویرایش)", price = 88_000m, stock = 7 }))
+        {
+            Assert.Equal(HttpStatusCode.OK, edited.StatusCode);
+        }
+
+        // The edit landed, the stock did not move, and nothing was queued: a product save is not a restock.
+        Assert.Equal(0, await V040TestSupport.StockOfAsync(merchant, productId));
+        Assert.Empty(await QueuedRemindersAsync(factory, merchant.TenantId));
+        Assert.Equal(1, await PendingSubscriptionCountAsync(factory, merchant.TenantId, productId));
+
+        using (var restock = await AdjustStockAsync(merchant, productId, delta: 7))
+        {
+            Assert.Equal(HttpStatusCode.OK, restock.StatusCode);
+        }
+
+        Assert.Equal(7, await V040TestSupport.StockOfAsync(merchant, productId));
+        var reminder = Assert.Single(await QueuedRemindersAsync(factory, merchant.TenantId));
+
+        await DrainOutboxAsync(factory);
+        var message = Assert.Single(factory.TelegramSender.Messages, item => item.ChatId == 950232);
+        Assert.Contains("دفتر طرح‌دار (ویرایش)", message.Text, StringComparison.Ordinal);
+        Assert.Equal(1, await NotifiedSubscriptionCountAsync(factory, merchant.TenantId, productId));
+        Assert.Equal(productId, reminder.ProductId);
+    }
+
+    /// <summary>Seeds the shop's customer record — the source of the name the reminder greets the buyer by.</summary>
+    private static async Task SeedCustomerRecordAsync(
+        CrmApiFactory factory,
+        Guid tenantId,
+        long telegramUserId,
+        string displayName)
+    {
+        using var scope = factory.Services.CreateScope();
+        scope.ServiceProvider.GetRequiredService<ISystemTenantSetter>().SetSystemTenant(tenantId);
+        var db = scope.ServiceProvider.GetRequiredService<CrmDbContext>();
+        var now = DateTimeOffset.UtcNow;
+        db.Customers.Add(new TelegramCrm.Domain.Entities.Customer
+        {
+            TenantId = tenantId,
+            TelegramUserId = telegramUserId,
+            DisplayName = displayName,
+            CreatedAt = now,
+            UpdatedAt = now,
+        });
+        await db.SaveChangesAsync();
+    }
+
     private static async Task<bool> IsWaitingAsync(HttpClient customer, string shopSlug, Guid productId)
     {
         using var response = await customer.GetAsync(
@@ -581,7 +948,11 @@ public sealed class BackInStockNotificationTests
         return await db.OutboxMessages
             .Where(message => message.Type == OutboxEventTypes.BackInStockAvailable)
             .OrderBy(message => message.OccurredAt)
-            .Select(message => new OutboxRow(message.Attempts, message.LastError, message.ProcessedAt))
+            .Select(message => new OutboxRow(
+                message.Attempts,
+                message.LastError,
+                message.ProcessedAt,
+                message.NextAttemptAt))
             .FirstAsync();
     }
 
@@ -606,7 +977,26 @@ public sealed class BackInStockNotificationTests
         await db.SaveChangesAsync();
     }
 
-    private sealed record OutboxRow(int Attempts, string? LastError, DateTimeOffset? ProcessedAt);
+    private sealed record OutboxRow(
+        int Attempts,
+        string? LastError,
+        DateTimeOffset? ProcessedAt,
+        DateTimeOffset NextAttemptAt);
+
+    /// <summary>
+    /// Brings a parked reminder back into the poll window without touching the wall clock: the processor reads
+    /// <c>NextAttemptAt</c> from the row, so making the row due is the same thing the passing of the 429 window does.
+    /// </summary>
+    private static async Task MakeRemindersDueAsync(CrmApiFactory factory, Guid tenantId)
+    {
+        using var scope = factory.Services.CreateScope();
+        scope.ServiceProvider.GetRequiredService<ISystemTenantSetter>().SetSystemTenant(tenantId);
+        var db = scope.ServiceProvider.GetRequiredService<CrmDbContext>();
+        var due = DateTimeOffset.UtcNow;
+        await db.OutboxMessages
+            .Where(message => message.Type == OutboxEventTypes.BackInStockAvailable)
+            .ExecuteUpdateAsync(setters => setters.SetProperty(message => message.NextAttemptAt, due));
+    }
 
     private static Task<HttpResponseMessage> SubscribeAsync(HttpClient customer, string shopSlug, Guid productId) =>
         customer.PostAsync(

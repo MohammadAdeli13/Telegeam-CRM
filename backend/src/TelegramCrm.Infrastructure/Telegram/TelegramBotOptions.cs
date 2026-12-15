@@ -37,5 +37,13 @@ public sealed class TelegramBotOptions
 
     public int OutboxMaxAttempts { get; set; } = 5;
 
+    /// <summary>
+    /// Base backoff between direct-message delivery retries (30 s, 60 s, 120 s, 240 s …). A zero value keeps the
+    /// historical retry-on-every-poll behaviour — the test host drives the queue by hand — but production keeps the
+    /// default, so a transient Telegram outage no longer burns the whole retry budget (and the claimed «موجود شد»
+    /// reminder riding on it) inside one poll window.
+    /// </summary>
+    public int OutboxRetryBaseDelaySeconds { get; set; } = 30;
+
     public bool EnableOutboxWorker { get; set; } = true;
 }

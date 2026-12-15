@@ -30,6 +30,9 @@ public sealed partial class OutboxProcessor
     /// </summary>
     private const string _backInStockNoChatError = "back_in_stock_no_chat";
 
+    /// <summary>Upper bound for the direct-message retry backoff (the schedule doubles from the base).</summary>
+    private const double _maxDirectRetryDelaySeconds = 900;
+
     private static readonly JsonSerializerOptions _json = new(JsonSerializerDefaults.Web);
 
     private readonly IServiceScopeFactory _scopeFactory;
@@ -114,18 +117,49 @@ public sealed partial class OutboxProcessor
             catch (Exception ex)
 #pragma warning restore CA1031
             {
-                // A channel failure is recorded as its stable code (what the merchant sees through GET posts), never as
-                // a raw Bot API message; every other event type keeps recording the exception message as before.
-                message.LastError = IsChannelDelivery(message.Type) && ex is DomainException domain
-                    ? domain.Code
-                    : Truncate(ex.Message, 2000);
+                // A channel or direct-message failure is recorded as its stable code (what the merchant sees through
+                // GET posts / the outbox row), never as a raw Bot API message — the upstream exception carries the
+                // request URL, which contains the bot token. Anything else keeps recording the exception message.
+                var domainError = ex as DomainException;
+                message.LastError = domainError?.Code ?? Truncate(ex.Message, 2000);
                 LogOutboxDeliveryFailed(ex, message.Id, message.Type, message.Attempts);
 
-                // Only the channel deliveries back off; every other event type keeps its immediate-retry semantics.
-                if (IsChannelDelivery(message.Type) &&
-                    ChannelPublishRules.RetryDelayAfter(message.Attempts) is { } delay)
+                // A permanent Bot API refusal (bot blocked / chat invalid) can never succeed: abandoning on the first
+                // one stops the poller from spending the whole retry budget — and five Bot API round trips — on a
+                // send Telegram will refuse again, and hands the «موجود شد» claim straight back (ADR-0020 D4).
+                if (domainError is not null && TelegramDirectMessageErrors.IsPermanent(domainError.Code))
                 {
-                    message.NextAttemptAt = _clock.UtcNow + delay;
+                    message.ProcessedAt = _clock.UtcNow;
+                    LogOutboxDeliveryAbandoned(message.Id, message.Type, domainError.Code);
+                    await ReleaseBackInStockWaiterAsync(db, message, domainError.Code, cancellationToken)
+                        .ConfigureAwait(false);
+                    continue;
+                }
+
+                // Only the channel deliveries used to back off; every other event type retried on the very next poll,
+                // so its five attempts were gone within one poll window — a brief Telegram outage or a 429 burst
+                // burned the whole budget and, with it, the claimed reminder. Direct messages back off too now.
+                if (IsChannelDelivery(message.Type) &&
+                    ChannelPublishRules.RetryDelayAfter(message.Attempts) is { } channelDelay)
+                {
+                    message.NextAttemptAt = _clock.UtcNow + channelDelay;
+                }
+                else if (!IsChannelDelivery(message.Type) &&
+                         DirectMessageRetryDelayAfter(message.Attempts) is { } directDelay)
+                {
+                    message.NextAttemptAt = _clock.UtcNow + directDelay;
+                }
+
+                // Telegram's own 429 answer wins over our exponential guess: honouring retry_after is the difference
+                // between one lost poll and five attempts spent on a chat that is still rate limited.
+                if (ex is TelegramRateLimitedException { RetryAfterSeconds: > 0 } rateLimited)
+                {
+                    var wait = TimeSpan.FromSeconds(Math.Min(rateLimited.RetryAfterSeconds, (int)_maxDirectRetryDelaySeconds));
+                    var earliest = _clock.UtcNow + wait;
+                    if (message.NextAttemptAt < earliest)
+                    {
+                        message.NextAttemptAt = earliest;
+                    }
                 }
 
                 // The retry budget is gone: the row will never be picked up again, so the waiter it was holding has
@@ -218,6 +252,24 @@ public sealed partial class OutboxProcessor
 
     private static string Truncate(string value, int maxLength) =>
         value.Length > maxLength ? value[..maxLength] : value;
+
+    /// <summary>
+    /// Backoff between direct-message retries: base, 2×base, 4×base, 8×base … capped at 15 minutes. Direct messages
+    /// used to retry on the very next poll, so the five-attempt budget — and the claimed «موجود شد» reminder riding on
+    /// it — was burned inside ~25 s whenever Telegram had a brief outage or a 429 burst. A zero base disables the
+    /// backoff (the test host drives the queue by hand).
+    /// </summary>
+    private TimeSpan? DirectMessageRetryDelayAfter(int attempts)
+    {
+        var baseSeconds = Math.Max(0, _options.OutboxRetryBaseDelaySeconds);
+        if (baseSeconds == 0 || attempts < 1)
+        {
+            return null;
+        }
+
+        var seconds = Math.Min(baseSeconds * Math.Pow(2, attempts - 1), _maxDirectRetryDelaySeconds);
+        return TimeSpan.FromSeconds(seconds);
+    }
 
     /// <summary>Finalises a channel draft; the consumer is tenant-blind, so the draft carries its tenant.</summary>
     private static async Task DispatchChannelIngestAsync(
@@ -493,13 +545,23 @@ public sealed partial class OutboxProcessor
         var isPersian = string.Equals(payload.ShopLanguage, "fa", StringComparison.OrdinalIgnoreCase);
         var formattedPrice = FormatAmount(payload.Price, payload.Currency, isPersian);
 
+        // ADR-0020: the customer asked for this exact product, so the DM addresses them by name and then says the one
+        // thing they are waiting for. A missing name (a legacy row, or a buyer with no customer record) drops the
+        // greeting instead of shipping «سلام  عزیز».
+        var customerName = payload.CustomerDisplayName?.Trim();
+        var greeting = string.IsNullOrEmpty(customerName)
+            ? string.Empty
+            : isPersian
+                ? $"سلام {customerName} عزیز،\n"
+                : $"Hi {customerName},\n";
+
         // Plain text only (no parse_mode), exactly like every other DM dispatcher: shop and product names are
         // interpolated raw, so HTML-escaping them would surface `&amp;` to the customer.
-        var text = isPersian
-            ? $"«{payload.ProductName}» در {payload.ShopName} دوباره موجود شد.\n" +
+        var text = greeting + (isPersian
+            ? $"محصول «{payload.ProductName}» در فروشگاه «{payload.ShopName}» که منتظرش بودی دوباره موجود شد!\n" +
               $"قیمت: {formattedPrice}"
-            : $"\"{payload.ProductName}\" is back in stock at {payload.ShopName}.\n" +
-              $"Price: {formattedPrice}";
+            : $"\"{payload.ProductName}\" is back in stock at \"{payload.ShopName}\" — the one you were waiting for!\n" +
+              $"Price: {formattedPrice}");
 
         var productLink = _miniAppLinks.BuildProductLink(payload.ShopSlug, payload.ProductId);
         if (!string.IsNullOrWhiteSpace(productLink))
@@ -558,17 +620,66 @@ public sealed partial class OutboxProcessor
         }
 
         var now = _clock.UtcNow;
-        var released = await db.BackInStockSubscriptions
+
+        // The producer's claim can only be handed back while the customer is not waiting on something else. A
+        // re-subscribe after the reminder was queued inserts a *new* pending row for the same
+        // (tenant, product, user); clearing the old claim then would create two pending rows and the partial unique
+        // index `UX_BackInStockSubscriptions_Tenant_Product_User_Pending` would reject the UPDATE — inside the
+        // processor's catch block, which is exactly how a single poisoned row used to take the whole batch (and its
+        // SaveChanges) down. The newer row already carries the customer's wish, so keeping the old claim is correct.
+        var claim = await db.BackInStockSubscriptions
             .IgnoreQueryFilters()
-            .Where(row => row.Id == payload.SubscriptionId && row.NotifiedAtUtc != null)
-            .ExecuteUpdateAsync(
-                setters => setters
-                    .SetProperty(row => row.NotifiedAtUtc, (DateTimeOffset?)null)
-                    .SetProperty(row => row.UpdatedAt, now),
+            .AsNoTracking()
+            .Where(row => row.Id == payload.SubscriptionId)
+            .Select(row => new { row.Id, row.TenantId, row.ProductId, row.UserId })
+            .FirstOrDefaultAsync(cancellationToken)
+            .ConfigureAwait(false);
+
+        if (claim is null)
+        {
+            LogBackInStockWaiterNotReleased(message.Id, reason);
+            return;
+        }
+
+        var alreadyWaiting = await db.BackInStockSubscriptions
+            .IgnoreQueryFilters()
+            .AnyAsync(
+                row => row.Id != claim.Id
+                    && row.TenantId == claim.TenantId
+                    && row.ProductId == claim.ProductId
+                    && row.UserId == claim.UserId
+                    && row.NotifiedAtUtc == null,
                 cancellationToken)
             .ConfigureAwait(false);
 
-        LogBackInStockWaiterReleased(payload.SubscriptionId, released, reason);
+        if (alreadyWaiting)
+        {
+            LogBackInStockWaiterSuperseded(payload.SubscriptionId, reason);
+            return;
+        }
+
+        try
+        {
+            var released = await db.BackInStockSubscriptions
+                .IgnoreQueryFilters()
+                .Where(row => row.Id == payload.SubscriptionId && row.NotifiedAtUtc != null)
+                .ExecuteUpdateAsync(
+                    setters => setters
+                        .SetProperty(row => row.NotifiedAtUtc, (DateTimeOffset?)null)
+                        .SetProperty(row => row.UpdatedAt, now),
+                    cancellationToken)
+                .ConfigureAwait(false);
+
+            LogBackInStockWaiterReleased(payload.SubscriptionId, released, reason);
+        }
+#pragma warning disable CA1031
+        catch (Exception ex)
+#pragma warning restore CA1031
+        {
+            // Releasing is best-effort recovery; a failure here must never abort the batch before its SaveChanges, or
+            // every other queued reminder would re-enter the queue on the next poll.
+            LogBackInStockReleaseFailed(ex, payload.SubscriptionId, reason);
+        }
     }
 
     /// <summary>
@@ -805,6 +916,18 @@ public sealed partial class OutboxProcessor
         Level = LogLevel.Warning,
         Message = "Could not release the back-in-stock subscription held by outbox message {MessageId} ({Reason}).")]
     private partial void LogBackInStockWaiterNotReleased(Guid messageId, string reason);
+
+    [LoggerMessage(
+        EventId = 2009,
+        Level = LogLevel.Information,
+        Message = "Kept the claim on back-in-stock subscription {SubscriptionId} ({Reason}): the customer already holds a newer pending subscription for the same product.")]
+    private partial void LogBackInStockWaiterSuperseded(Guid subscriptionId, string reason);
+
+    [LoggerMessage(
+        EventId = 2010,
+        Level = LogLevel.Error,
+        Message = "Releasing back-in-stock subscription {SubscriptionId} failed ({Reason}); the batch continues so the other queued reminders are not blocked.")]
+    private partial void LogBackInStockReleaseFailed(Exception exception, Guid subscriptionId, string reason);
 }
 
 /// <summary>Hosted background worker polling <see cref="OutboxProcessor"/>.</summary>
@@ -826,12 +949,16 @@ public sealed partial class OutboxWorker : BackgroundService
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
+        // A deployment with the worker off delivers nothing at all — no reminder, no order DM — and until now it said
+        // nothing about it, so «the bot is quiet» looked identical to «there is nothing to send». Say it out loud.
         if (!_options.EnableOutboxWorker)
         {
+            LogWorkerDisabled();
             return;
         }
 
         var interval = TimeSpan.FromSeconds(Math.Max(1, _options.OutboxPollingIntervalSeconds));
+        LogWorkerStarted(interval.TotalSeconds, _options.OutboxMaxAttempts);
         using var timer = new PeriodicTimer(interval);
 
         while (await timer.WaitForNextTickAsync(stoppingToken).ConfigureAwait(false))
@@ -855,4 +982,16 @@ public sealed partial class OutboxWorker : BackgroundService
 
     [LoggerMessage(EventId = 2003, Level = LogLevel.Error, Message = "Outbox worker polling iteration failed.")]
     private partial void LogWorkerIterationFailed(Exception exception);
+
+    [LoggerMessage(
+        EventId = 2011,
+        Level = LogLevel.Information,
+        Message = "Outbox worker started (poll every {IntervalSeconds}s, {MaxAttempts} attempts per message).")]
+    private partial void LogWorkerStarted(double intervalSeconds, int maxAttempts);
+
+    [LoggerMessage(
+        EventId = 2012,
+        Level = LogLevel.Warning,
+        Message = "Outbox worker is DISABLED (Telegram:EnableOutboxWorker=false): no queued Telegram message — order notifications, «موجود شد» reminders, seller stock alerts — will ever be delivered by this instance.")]
+    private partial void LogWorkerDisabled();
 }

@@ -74,6 +74,10 @@ public class CrmApiFactory : WebApplicationFactory<Program>
                 ["TELEGRAM_WEBHOOK_SECRET"] = WebhookSecret,
                 ["Telegram:MiniAppBaseUrl"] = "https://miniapp.test.local",
                 ["Telegram:EnableOutboxWorker"] = "false",
+                // The tests drive the queue by hand (BurnOutboxAsync/DrainOutboxAsync); retry backoff would silently
+                // park a failing row between passes, so the host runs with the same retry-on-every-poll the code
+                // had before the direct-message backoff existed.
+                ["Telegram:OutboxRetryBaseDelaySeconds"] = "0",
                 ["ChannelIngestion:EnableSweeperWorker"] = "false",
                 ["Orders:EnableExpiryWorker"] = "false",
 
