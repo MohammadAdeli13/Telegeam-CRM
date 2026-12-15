@@ -1286,7 +1286,14 @@ export function MerchantProductsPage() {
         <StockPanel
           tenantKey={tenantKey}
           product={stockProduct}
-          onHistory={() => setHistoryProduct(stockProduct)}
+          onHistory={() => {
+            // The stock panel is a z-50 Dialog while StockHistorySheet is a
+            // z-40 BottomSheet, so leaving the panel mounted buries the
+            // history sheet underneath it (elementFromPoint hits the panel).
+            // Swap sheets instead of stacking them.
+            setStockProduct(null);
+            setHistoryProduct(stockProduct);
+          }}
           onClose={() => setStockProduct(null)}
         />
       ) : null}

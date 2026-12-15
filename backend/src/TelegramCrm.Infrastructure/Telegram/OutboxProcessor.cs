@@ -481,7 +481,7 @@ public sealed partial class OutboxProcessor
         if (!string.IsNullOrWhiteSpace(shopLink))
         {
             await _sender
-                .SendWebAppButtonAsync(
+                .SendUrlButtonAsync(
                     payload.CustomerTelegramUserId,
                     text,
                     isPersian ? "ارسال فیش" : "Upload receipt",
@@ -506,7 +506,7 @@ public sealed partial class OutboxProcessor
         if (!string.IsNullOrWhiteSpace(payload.ButtonText) && !string.IsNullOrWhiteSpace(payload.WebAppUrl))
         {
             await _sender
-                .SendWebAppButtonAsync(
+                .SendUrlButtonAsync(
                     payload.ChatId,
                     payload.Text,
                     payload.ButtonText,
@@ -567,7 +567,7 @@ public sealed partial class OutboxProcessor
         if (!string.IsNullOrWhiteSpace(productLink))
         {
             await _sender
-                .SendWebAppButtonAsync(
+                .SendUrlButtonAsync(
                     payload.CustomerTelegramUserId,
                     text,
                     isPersian ? "مشاهده محصول" : "View product",
@@ -728,7 +728,7 @@ public sealed partial class OutboxProcessor
             if (!string.IsNullOrWhiteSpace(shopLink))
             {
                 await _sender
-                    .SendWebAppButtonAsync(
+                    .SendUrlButtonAsync(
                         ownerTelegramUserId,
                         text,
                         isPersian ? "مدیریت محصول" : "Manage product",
@@ -809,7 +809,7 @@ public sealed partial class OutboxProcessor
             if (!string.IsNullOrWhiteSpace(shopLink))
             {
                 await _sender
-                    .SendWebAppButtonAsync(
+                    .SendUrlButtonAsync(
                         ownerTelegramUserId,
                         text,
                         isPersian ? "مدیریت سفارش" : "Manage order",

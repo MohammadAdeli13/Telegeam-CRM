@@ -296,13 +296,13 @@ public sealed class ChannelPostWorkerTests
             CancellationToken cancellationToken = default) =>
             throw new NotSupportedException("The worker sends media posts through SendChannelPostMediaAsync.");
 
-        public Task SendWebAppButtonAsync(
+        public Task SendUrlButtonAsync(
             long chatId,
             string text,
             string buttonText,
-            string webAppUrl,
+            string url,
             CancellationToken cancellationToken = default) =>
-            throw new NotSupportedException("The worker never sends web-app buttons.");
+            throw new NotSupportedException("The worker never sends buttons to a buyer.");
 
         public Task SendMessageWithMarkupAsync(
             long chatId,

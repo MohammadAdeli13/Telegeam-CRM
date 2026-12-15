@@ -120,6 +120,16 @@ public sealed partial class MiniAppLinkBuilder
     public static bool TryDecodeProductId(string? token, out Guid productId) =>
         ProductShortId.TryDecode(token, out productId);
 
+    /// <summary>
+    /// A slug is legal when its normalized form is 3..40 characters of <c>[a-z0-9_-]</c>.
+    /// </summary>
+    /// <remarks>
+    /// The length rule mirrors the storefront route; the charset rule mirrors the DB check constraint
+    /// <c>CK_Tenants_Slug</c> (<c>^[a-z0-9-]{3,40}$</c>). Checking it here as well is deliberate defence in depth: the
+    /// <c>startapp</c> value travels inside a URL query, so a slug carrying <c>?</c>, <c>&amp;</c>, <c>#</c>, a space or a
+    /// slash would silently produce a mangled deep link — and a mangled link is exactly the class of bug that shipped a
+    /// <c>web_app</c> button the Bot API refused. No link is better than a broken one.
+    /// </remarks>
     internal static bool IsValidSlug(string? slug)
     {
         if (string.IsNullOrWhiteSpace(slug))
@@ -127,8 +137,21 @@ public sealed partial class MiniAppLinkBuilder
             return false;
         }
 
-        var length = slug.Length;
-        return length is >= 3 and <= 40;
+        var normalized = slug.Trim().ToLowerInvariant();
+        if (normalized.Length is < 3 or > 40)
+        {
+            return false;
+        }
+
+        foreach (var c in normalized)
+        {
+            if (!char.IsAsciiLetterOrDigit(c) && c != '-' && c != '_')
+            {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     private static bool IsValidBotUsername(string? value)

@@ -109,7 +109,15 @@ public sealed record OrderPaymentReminderOutboxPayload(
     long CustomerTelegramUserId,
     DateTimeOffset OccurredAt);
 
-/// <summary>Outbox payload queued by the Telegram webhook for asynchronous reply delivery.</summary>
+/// <summary>
+/// Outbox payload queued by the Telegram webhook for asynchronous reply delivery.
+/// <para>
+/// <c>WebAppUrl</c> is the target of the reply's single inline button (a <c>https://t.me/{bot}/{short}?startapp=…</c>
+/// Mini App deep link or any <c>https</c> link) and is sent as a <c>url</c> button, never <c>web_app</c> (v0.6.2 §1).
+/// The member name is kept verbatim because it is a <em>persisted</em> payload key: renaming it would silently drop the
+/// link from every row already queued in <c>OutboxMessages</c>.
+/// </para>
+/// </summary>
 public sealed record BotReplyOutboxPayload(
     long ChatId,
     string Text,

@@ -2,7 +2,9 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 using TelegramCrm.Domain.Enums;
+using TelegramCrm.Infrastructure.Telegram;
 using TelegramCrm.IntegrationTests.Support;
 using static TelegramCrm.IntegrationTests.Support.V060DigitalTestSupport;
 
@@ -88,6 +90,18 @@ public sealed class V060DigitalDeliveryTests
             .Where(o => o.TenantId == merchant.TenantId && o.Type == "digital.delivery.ready")
             .CountAsync());
         Assert.Equal(1, ready);
+
+        // v0.6.2 §1 — the queue is where production lost this DM: the notifier wrapped the t.me shop link in a web_app
+        // button, the Bot API answered «400 BUTTON_URL_INVALID», and the buyer never got the codes. Drain it and read
+        // the recorded wire call: one inline *url* button opening the shop Mini App.
+        await DrainOutboxAsync(_factory);
+        var deliveryDm = Assert.Single(
+            _factory.TelegramSender.Messages,
+            message => message.ChatId == 94001 && message.Text.Contains("تحویل خودکار", StringComparison.Ordinal));
+        Assert.Equal("مشاهده سفارش", deliveryDm.ButtonText);
+        Assert.NotNull(deliveryDm.ButtonUrl);
+        Assert.StartsWith("https://t.me/", deliveryDm.ButtonUrl, StringComparison.Ordinal);
+        Assert.EndsWith($"?startapp=shop_{merchant.Slug}", deliveryDm.ButtonUrl, StringComparison.Ordinal);
 
         var buyerView = await GetBuyerOrderAsync(customer, merchant.Slug, placed.Id);
         var card = Assert.Single(buyerView.DigitalDeliveries!);
@@ -319,4 +333,13 @@ public sealed class V060DigitalDeliveryTests
     }
 
     private sealed record ResendDto(bool Sent);
+
+    private static async Task DrainOutboxAsync(CrmApiFactory factory)
+    {
+        var processor = factory.Services.GetRequiredService<OutboxProcessor>();
+        int batch;
+        while ((batch = await processor.ProcessBatchAsync()) > 0)
+        {
+        }
+    }
 }

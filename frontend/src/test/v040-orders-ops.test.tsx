@@ -353,8 +353,14 @@ describe('quick order table structure (v0.4.0 QA sweep)', () => {
     renderWithQuery(<QuickOrderTable tenantKey="tenant-1" query={QUICK_QUERY} />);
 
     const select = await screen.findByRole('combobox', { name: 'Status' });
-    expect(select).toHaveClass('min-w-28', 'min-h-11');
-    expect(select.closest('td')).toHaveClass('min-w-28');
+    expect(select).toHaveClass('min-w-28', 'min-h-11', 'whitespace-nowrap');
+    // The cell no longer declares its own min-width: the fixed-layout colgroup
+    // owns column widths (status is the 8rem third column), so no single cell
+    // can stretch its column and squeeze the neighbours.
+    expect(select.closest('td')).not.toHaveClass('min-w-28');
+    const tableEl = screen.getByRole('table', { name: 'Orders table' });
+    expect(tableEl).toHaveClass('table-fixed');
+    expect(tableEl.querySelectorAll('col')[2]).toHaveClass('w-32');
   });
 
   it('pins an opaque order-number column above the rows it scrolls past', async () => {
@@ -374,8 +380,15 @@ describe('quick order table structure (v0.4.0 QA sweep)', () => {
     // the bound height is what gives `sticky top-0` something to stick to.
     const table = screen.getByRole('table', { name: 'Orders table' });
     expect(table).toHaveClass('border-separate');
-    expect(table.parentElement).toHaveClass('overflow-auto');
+    expect(table.parentElement).toHaveClass('overflow-auto', 'overflow-x-auto', 'w-full', 'max-w-full', 'min-w-0');
     expect(table.querySelector('thead')).toHaveClass('sticky', 'top-0', 'z-20', 'bg-card');
+
+    // Horizontal scroll is confined to the table box: every ancestor up to the
+    // page root is width-bounded and clips on x, so the document itself can
+    // never scroll sideways (RTL or LTR) and take the whole page with it.
+    const section = table.closest('section') as HTMLElement;
+    expect(section).toHaveClass('w-full', 'max-w-full', 'min-w-0', 'overflow-x-clip');
+    expect(firstRow).toHaveClass('align-middle');
   });
 
   it('hides tracking for an instant-delivery row and offers an edit when a code exists', async () => {

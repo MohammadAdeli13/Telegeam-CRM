@@ -168,7 +168,7 @@ export function ProductCardV2({
     <article
       aria-disabled={disabled || undefined}
       className={cn(
-        'isolate relative flex h-full flex-col overflow-hidden rounded-card border border-border bg-card text-foreground',
+        'isolate relative flex h-full min-w-0 flex-col overflow-hidden rounded-card border border-border bg-card text-foreground',
         disabled && 'opacity-60',
       )}
     >
@@ -198,12 +198,13 @@ export function ProductCardV2({
 
         {showStockChip ? (
           <span
-            className="pointer-events-none absolute start-2 top-2 z-10 inline-flex"
+            className="pointer-events-none absolute start-2 top-2 z-10 inline-flex max-w-[calc(100%-3.75rem)]"
             data-testid="product-stock-badge"
           >
-            <Badge variant={outOfStock ? 'destructive' : 'warning'} className="whitespace-nowrap">
+            <Badge variant={outOfStock ? 'destructive' : 'warning'} className="min-w-0 max-w-full whitespace-nowrap">
               <StatusIcon statusKey={outOfStock ? 'stock.out_of_stock' : 'stock.low'} />
-              <span className="tabular-nums">{availabilityLabel}</span>
+              {/* `min-w-0` lets the truncate actually engage inside the flex Badge. */}
+              <span className="truncate tabular-nums min-w-0">{availabilityLabel}</span>
             </Badge>
           </span>
         ) : null}
@@ -253,7 +254,7 @@ export function ProductCardV2({
             morphs into a full-width stepper. qty 1 ends in a trash (remove) control,
             qty >= 2 ends in `−`; a sold-out card keeps the same height so a row of
             cards stays aligned. */}
-        <div className="relative z-20 flex h-11 min-w-11 items-center">
+        <div className="relative z-20 flex min-h-11 min-w-11 items-center">
           {orderHref !== undefined ? (
             // ADR-0015 §4 — web mode: the buy action leaves the browser.
             orderHref ? (
@@ -280,11 +281,15 @@ export function ProductCardV2({
               </Button>
             )
           ) : outOfStock ? (
-            <div className="flex h-11 w-full items-center gap-1.5">
+            <div className="flex min-h-11 w-full min-w-0 items-center gap-1.5">
+              {/* `flex-1 min-w-0`, never `w-full shrink-0`: beside the notify bell
+                  a full-width shrink-proof button pushes the bell ~50px past the
+                  card edge, where the article's `overflow-hidden` clips it into a
+                  stray fragment (the out-of-stock card clipping defect). */}
               <Button
                 type="button"
                 variant="secondary"
-                className="w-full shrink-0"
+                className="min-w-0 flex-1"
                 disabled
                 aria-label={`${t('storefront.outOfStockButton')} ${product.name}`}
               >

@@ -381,6 +381,15 @@ describe('ProductCardV2 layering contract', () => {
       name: `${OUT_OF_STOCK_LABEL} ${imageProduct.name}`,
     });
     expect(soldOutButton).toBeDisabled();
+    // Regression guard for the clipped-fragment defect: beside the notify bell
+    // the disabled button must be allowed to shrink (`flex-1 min-w-0`) — a
+    // `w-full shrink-0` button pushed the bell past the card edge, where the
+    // article's `overflow-hidden` sliced it into a stray fragment.
+    expect(soldOutButton).toHaveClass('flex-1', 'min-w-0');
+    expect(soldOutButton).not.toHaveClass('w-full');
+    expect(soldOutButton).not.toHaveClass('shrink-0');
+    // The corner stock chip is capped so it can never run into the heart button.
+    expect(screen.getByTestId('product-stock-badge')).toHaveClass('max-w-[calc(100%-3.75rem)]');
   });
 
   it('quick-add and the stepper fire their handlers without navigating', async () => {

@@ -291,11 +291,14 @@ public sealed class StorefrontAndOrdersTests : IClassFixture<CrmApiFactory>
         Assert.True(delivered >= 3);
 
         var sent = _factory.TelegramSender.Messages;
+        // v0.6.2 §1: the button is an inline `url` button, so the stored target is exactly the deep link Telegram will
+        // open — and it must stay the https://t.me Mini App link, never a web_app URL.
         Assert.Contains(
             sent,
             m => m.ChatId == 92008 &&
-                 m.WebAppUrl is not null &&
-                 m.WebAppUrl.EndsWith($"?startapp=shop_{merchant.Slug}", StringComparison.Ordinal));
+                 m.ButtonUrl is not null &&
+                 m.ButtonUrl.StartsWith("https://t.me/", StringComparison.Ordinal) &&
+                 m.ButtonUrl.EndsWith($"?startapp=shop_{merchant.Slug}", StringComparison.Ordinal));
         Assert.Contains(sent, m => m.ChatId == 91007);
         Assert.Contains(sent, m => m.ChatId == 92008 && m.Text.Contains("تأیید‌شده", StringComparison.Ordinal));
     }

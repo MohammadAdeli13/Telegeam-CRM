@@ -54,6 +54,23 @@ public sealed class MiniAppLinkBuilderTests
     }
 
     [Theory]
+    [InlineData("ali shop")] // a space would end the URL at the space
+    [InlineData("ali?x=1")] // a query break would rewrite the payload
+    [InlineData("ali&x=1")]
+    [InlineData("ali#frag")]
+    [InlineData("ali/shop")] // a slash would invent a path segment
+    [InlineData("فروشگاه")] // non-ASCII is not in Telegram's [A-Za-z0-9_-] startapp alphabet
+    public void DeepLinks_RefuseAUrlBreakingSlug_InsteadOfShippingAMangledLink(string slug)
+    {
+        var builder = CreateBuilder();
+
+        // v0.6.2 §1: the builder must never hand a caller a URL that the Bot API (or Telegram's own router) would
+        // mis-parse — «no link» degrades the message, a mangled link fails the send.
+        Assert.Null(builder.BuildShopLink(slug));
+        Assert.Null(builder.BuildProductLink(slug, Guid.NewGuid()));
+    }
+
+    [Theory]
     [InlineData(41)] // first length past the 3..40 legal range
     [InlineData(50)]
     public void ProductLink_BeyondTheLegalSlugRange_IsNull_EvenThoughThePayloadWouldFit(int slugLength)

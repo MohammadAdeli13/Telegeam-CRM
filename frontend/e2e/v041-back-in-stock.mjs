@@ -325,7 +325,19 @@ export async function runV041BackInStock({
     });
     assert.equal(delivered.length, 1, `the restock must notify exactly once, got ${delivered.length}`);
     assert.match(delivered[0].body.text, /دوباره موجود شد/, 'the DM must be the back-in-stock message');
-    log(`E3 PASS: one DM to chat ${buyerTelegramId} — ${JSON.stringify(delivered[0].body.text).slice(0, 120)}`);
+
+    // v0.6.2 §1 — the wire payload, not the intent: the DM must carry an inline `url` button that opens the
+    // https://t.me Mini App deep link. Wrapping that link in `web_app.url` is what production (and now the
+    // mock guard) rejects with «400 BUTTON_URL_INVALID», so a regression here fails before the assertion below.
+    const button = delivered[0].body?.reply_markup?.inline_keyboard?.[0]?.[0];
+    assert.ok(button, `the back-in-stock DM must carry an inline button, got ${JSON.stringify(delivered[0].body.reply_markup)}`);
+    assert.equal(button.web_app, undefined, `a t.me deep link must never be a web_app button, got ${JSON.stringify(button)}`);
+    assert.match(
+      button.url ?? '',
+      /^https:\/\/t\.me\/[^/]+\/[^?]+\?startapp=shop_/,
+      `the button must open the https://t.me Mini App deep link, got ${JSON.stringify(button)}`,
+    );
+    log(`E3 PASS: one DM to chat ${buyerTelegramId} with a url button → ${button.url}`);
 
     // The next visit: in stock, so the bell is gone and the product is buyable again.
     const third = await openApp({ browser, baseUrl, initData: buyerInit }, firstContextPath);

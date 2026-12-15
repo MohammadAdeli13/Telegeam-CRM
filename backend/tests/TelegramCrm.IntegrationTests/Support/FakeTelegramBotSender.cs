@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using System.Globalization;
 using TelegramCrm.Application.Abstractions;
 using TelegramCrm.Application.Merchant;
+using TelegramCrm.Domain.Exceptions;
 
 namespace TelegramCrm.IntegrationTests.Support;
 
@@ -272,25 +273,33 @@ public sealed class FakeTelegramBotSender : ITelegramBotSender
         return Task.CompletedTask;
     }
 
-    public Task SendWebAppButtonAsync(
+    public Task SendUrlButtonAsync(
         long chatId,
         string text,
         string buttonText,
-        string webAppUrl,
+        string url,
         CancellationToken cancellationToken = default)
     {
+        // The real Bot API refuses a button whose url is not an absolute https URL (and warns «BUTTON_URL_INVALID»
+        // when a Telegram-owned domain reaches web_app.url). Mirroring that here means an integration test fails at the
+        // delivery seam instead of weeks later in production, where the outbox had already marked the row as sent.
+        if (!Uri.TryCreate(url, UriKind.Absolute, out var parsed) || parsed.Scheme != Uri.UriSchemeHttps)
+        {
+            throw new DomainException("telegram_bad_request", "The Bot API refused this button URL.");
+        }
+
         var failure = DirectMessageFailure?.Invoke(chatId);
         if (failure is not null)
         {
             throw failure;
         }
 
-        _messages.Enqueue(new SentTelegramMessage(chatId, text, buttonText, webAppUrl));
+        _messages.Enqueue(new SentTelegramMessage(chatId, text, buttonText, url));
         return Task.CompletedTask;
     }
 
     /// <summary>
-    /// Failure the next plain DM (<c>sendMessage</c>, <c>sendWebAppButton</c>, <c>sendDocument</c>) should raise, keyed by
+    /// Failure the next plain DM (<c>sendMessage</c>, <c>sendUrlButton</c>, <c>sendDocument</c>) should raise, keyed by
     /// chat id; <c>null</c> means «deliver normally». Separate from <see cref="MessageFailure"/> so a campaign test and
     /// a delivery/reminder test cannot mask each other.
     /// </summary>
@@ -406,8 +415,13 @@ public sealed record SentChannelFollowUpEdit(long ChatId, long MessageId, string
 public sealed record DeletedChannelMessage(long ChatId, long MessageId);
 
 /// <summary>Recorded outbound Telegram message.</summary>
+/// <remarks>
+/// <see cref="ButtonUrl"/> is the target of the single inline <c>url</c> button — never a <c>web_app</c> one: the Bot
+/// API refuses Telegram-owned domains inside <c>web_app.url</c>, and every Mini App deep link is a <c>t.me</c> URL
+/// (v0.6.2 §1). Integration assertions therefore read the link the buyer's button actually opens.
+/// </remarks>
 public sealed record SentTelegramMessage(
     long ChatId,
     string Text,
     string? ButtonText,
-    string? WebAppUrl);
+    string? ButtonUrl);

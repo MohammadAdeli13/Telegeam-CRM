@@ -108,8 +108,9 @@ export function StockHistorySheet({
       title={t('merchant.catalog.stockHistoryTitle')}
       description={product.name}
       size="tall"
+      headerClassName="border-b border-border pb-3"
     >
-      <div className="space-y-3 pb-2">
+      <div className="space-y-3 pt-3 pb-2">
         <FilterChips
           options={filterOptions}
           selected={[filter]}
@@ -138,6 +139,19 @@ export function StockHistorySheet({
                 const before = toNumber(item.stockBefore);
                 const after = toNumber(item.stockAfter);
                 const sourceKey = SOURCE_KEYS[item.source];
+                // Shop wording for a manual adjustment follows its sign: stock
+                // went up (restock) or down (reduction); a zero delta stays the
+                // undifferentiated «اصلاح موجودی» / Stock adjustment.
+                const sourceLabel =
+                  item.source === 'ManualAdjustment' && delta !== 0
+                    ? t(
+                        delta > 0
+                          ? 'merchant.catalog.stockHistorySourceManualIncrease'
+                          : 'merchant.catalog.stockHistorySourceManualDecrease',
+                      )
+                    : sourceKey
+                      ? t(sourceKey)
+                      : item.source;
                 return (
                   <li
                     key={item.id}
@@ -176,7 +190,7 @@ export function StockHistorySheet({
                       <span className="text-muted-foreground" aria-hidden="true">
                         ·
                       </span>
-                      <span>{sourceKey ? t(sourceKey) : item.source}</span>
+                      <span>{sourceLabel}</span>
                       {item.orderNumber != null ? (
                         <bdi dir="ltr" className="tabular-nums">
                           #{formatNumber(toNumber(item.orderNumber), lang, { useGrouping: false })}

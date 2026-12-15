@@ -692,7 +692,7 @@ export function MerchantOrdersPage() {
     view === 'list' && !ordersQuery.isLoading && !ordersQuery.isError && items.length > 0;
 
   return (
-    <div className="space-y-4">
+    <div className="w-full max-w-full min-w-0 space-y-4 overflow-x-clip">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h1 className="text-section-title text-foreground">{t('orders.title')}</h1>
         <Button
@@ -854,7 +854,7 @@ export function MerchantOrdersPage() {
         </ul>
       ) : null}
 
-      <div className="space-y-3">
+      <div className="w-full max-w-full min-w-0 space-y-3 overflow-x-clip">
         {view === 'table' && quickTableEnabled ? (
           <Suspense fallback={<SkeletonGroup variant="row" count={4} />}>
             <QuickOrderTable

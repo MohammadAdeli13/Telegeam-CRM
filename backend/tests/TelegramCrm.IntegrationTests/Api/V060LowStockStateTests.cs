@@ -8,6 +8,7 @@ using TelegramCrm.Application.Common;
 using TelegramCrm.Application.Telegram;
 using TelegramCrm.Domain.Enums;
 using TelegramCrm.Infrastructure.Persistence;
+using TelegramCrm.Infrastructure.Telegram;
 using TelegramCrm.IntegrationTests.Support;
 
 namespace TelegramCrm.IntegrationTests.Api;
@@ -127,6 +128,54 @@ public sealed class V060LowStockStateTests
         Assert.Equal(
             ProductLowStockAlertState.None,
             await AlertStateAsync(factory, merchant.TenantId, productId));
+    }
+
+    [PostgresFact]
+    public async Task OutOfStockAlert_ReachesTheOwnerAsAUrlButton_AndTheRowIsDrained()
+    {
+        await using var factory = new CrmApiFactory();
+        var merchant = await MerchantTestClient.CreateAsync(factory, 910804);
+        await SetThresholdAsync(factory, merchant.TenantId, threshold: 2);
+        var productId = await V040TestSupport.SeedProductAsync(factory, merchant.TenantId, "هدفون", stock: 2);
+
+        await AdjustAsync(merchant, productId, delta: -2);
+        Assert.Equal(1, await OutboxCountAsync(factory, merchant.TenantId, OutboxEventTypes.OutOfStockAlert));
+
+        // v0.6.2 §1 — production dropped exactly this DM: the owner alert wrapped the shop deep link in web_app.url and
+        // the Bot API answered «400 BUTTON_URL_INVALID», so the outbox row burned its budget and the seller never heard
+        // about the sold-out product. The fake rejects a non-https button the way the wire does, so a regression throws
+        // here instead of silently marking the row sent.
+        await DrainOutboxAsync(factory);
+
+        var ownerMessages = factory.TelegramSender.Messages.Where(message => message.ChatId == 910804).ToArray();
+        Assert.NotEmpty(ownerMessages);
+        Assert.All(
+            ownerMessages,
+            message =>
+            {
+                Assert.Equal("مدیریت محصول", message.ButtonText);
+                Assert.NotNull(message.ButtonUrl);
+                Assert.StartsWith("https://t.me/", message.ButtonUrl, StringComparison.Ordinal);
+                Assert.EndsWith($"?startapp=shop_{merchant.Slug}", message.ButtonUrl, StringComparison.Ordinal);
+            });
+
+        var outOfStockDm = Assert.Single(
+            ownerMessages,
+            message => message.Text.Contains("ناموجود", StringComparison.Ordinal));
+        Assert.Contains("هدفون", outOfStockDm.Text, StringComparison.Ordinal);
+    }
+
+    private static async Task<int> DrainOutboxAsync(CrmApiFactory factory)
+    {
+        var processor = factory.Services.GetRequiredService<OutboxProcessor>();
+        var delivered = 0;
+        int batch;
+        while ((batch = await processor.ProcessBatchAsync()) > 0)
+        {
+            delivered += batch;
+        }
+
+        return delivered;
     }
 
     private static async Task<int> PendingWaiterCountAsync(CrmApiFactory factory, Guid tenantId, Guid productId)

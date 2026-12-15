@@ -547,10 +547,12 @@ public sealed class BackInStockNotificationTests
         Assert.DoesNotContain("&amp;", message.Text, StringComparison.Ordinal);
         Assert.DoesNotContain("&gt;", message.Text, StringComparison.Ordinal);
 
-        // §4 «direct product link»: the DM is a Web App button into this buyer's product page, not a bare text line.
+        // §4 «direct product link»: the DM carries one inline `url` button into this buyer's product page (v0.6.2 §1:
+        // a https://t.me deep link is never a web_app button — the Bot API refuses that with BUTTON_URL_INVALID).
         Assert.Equal("مشاهده محصول", message.ButtonText);
-        Assert.NotNull(message.WebAppUrl);
-        Assert.Contains($"?startapp=shop_{merchant.Slug}__p_", message.WebAppUrl, StringComparison.Ordinal);
+        Assert.NotNull(message.ButtonUrl);
+        Assert.StartsWith("https://t.me/", message.ButtonUrl, StringComparison.Ordinal);
+        Assert.Contains($"?startapp=shop_{merchant.Slug}__p_", message.ButtonUrl, StringComparison.Ordinal);
     }
 
     /// <summary>
