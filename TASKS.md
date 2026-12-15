@@ -966,4 +966,4 @@ cd frontend && pnpm typecheck && pnpm lint && pnpm tokens:check && pnpm test && 
 
 | Wave | Owner | Gate result | total JS / entry / CSS gzip | Date (UTC) | Note |
 |---|---|---|---|---|---|
-| v0.4.1 | `default` (lead) | 899 unit + 560 integration backend; 137 files / 2,305 frontend tests; full-stack E2E exit 0 (twice); contract byte-identical | 447,491 / 127,165 / 10,842 B | 2026-12-15 | PR OPEN, no merge/tag/deploy. Ledger filled only from observed command output. |
+| v0.4.1 | `default` (lead) | 899 unit + 560 integration backend; 137 files / 2,305 frontend tests; full-stack E2E exit 0 (twice, one database); contract byte-identical; PR #57 OPEN (`ab75d0e`), CI 7/7 green | 447,491 / 127,165 / 10,842 B | 2026-12-15 | No merge, no tag, no deploy. Ledger filled only from observed command output. |
