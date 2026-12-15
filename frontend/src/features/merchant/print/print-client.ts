@@ -1,4 +1,5 @@
 import type { PrintPalette } from './print-document';
+import { apiClient } from '@/shared/api/client';
 
 /**
  * Print colours, resolved for the standalone document.
@@ -111,18 +112,37 @@ export function downloadPrintFile(html: string, fileName: string): boolean {
   }
 }
 
-/** Body of `POST /api/v1/merchant/orders/print-document` (v0.3.5-a F1-6). */
+/** The renderer the server should use for this request (v0.4.1 §C.2). */
+export type PrintDocumentFormat = 'pdf' | 'html';
+
+/**
+ * Descriptor of `POST /api/v1/merchant/orders/print-document`.
+ *
+ * v0.4.1 — `format` selects the server renderer and travels as the **query**
+ * parameter (`?format=pdf|html`); the JSON body is byte-for-byte the pre-wave body,
+ * because the endpoint's default is still `html` and an older client must keep
+ * working. `postPrintDocument` is the only place that splits the two.
+ */
 export interface PrintDocumentRequest {
   readonly orderIds: readonly string[];
   readonly docType: 'invoice' | 'label' | 'both';
   readonly paperSize: 'a4' | 'thermal';
   readonly lang: 'fa' | 'en';
+  readonly format: PrintDocumentFormat;
 }
 
 /** The file the server rendered: a signed URL plus the name to save it under. */
 export interface PrintDocumentFile {
   readonly downloadUrl: string;
   readonly fileName: string;
+}
+
+/** The signed URL is single-use and short-lived; an expired link is its own message. */
+export class PrintFileExpiredError extends Error {
+  constructor(message = 'print file expired') {
+    super(message);
+    this.name = 'PrintFileExpiredError';
+  }
 }
 
 /**
@@ -148,6 +168,75 @@ export function readPrintDocumentFile(payload: unknown): PrintDocumentFile | nul
     downloadUrl,
     fileName: typeof rawName === 'string' && rawName.length > 0 ? rawName : 'print-file',
   };
+}
+
+/**
+ * Turns the request descriptor into the one call the endpoint understands: the four
+ * body fields exactly as they were before v0.4.1, plus `format` as a query parameter.
+ * The generated client — not a hand-written URL — owns the path, the auth header and
+ * the problem parsing, so the `format` string can never drift out of the contract.
+ */
+export async function postPrintDocument(
+  request: PrintDocumentRequest,
+): Promise<PrintDocumentFile> {
+  const { format, orderIds, docType, paperSize, lang } = request;
+  const { data, error, response } = await apiClient.POST(
+    '/api/v1/merchant/orders/print-document',
+    {
+      params: { query: { format } },
+      body: { orderIds: [...orderIds], docType, paperSize, lang },
+    },
+  );
+  if (response.status === 410) {
+    throw new PrintFileExpiredError();
+  }
+  if (error) {
+    throw error;
+  }
+  const file = readPrintDocumentFile(data);
+  if (!file) {
+    throw new Error('print-document returned no download url');
+  }
+  return file;
+}
+
+/**
+ * The extension to save a rendered document under.
+ *
+ * The server names the file (`invoice-1009.pdf`, `label-1009.html`, …) and that name
+ * is authoritative, so it is what the save ladder writes. This only answers "which
+ * extension did the server actually produce": a proxy that strips the extension, or a
+ * future response without one, must not leave the merchant with an extension-less file
+ * that no viewer opens — the requested format is the fallback.
+ */
+export function printFileExtension(
+  fileName: string,
+  requested: PrintDocumentFormat,
+): PrintDocumentFormat {
+  const name = fileName.trim().split(/[?#]/)[0] ?? '';
+  const dot = name.lastIndexOf('.');
+  if (dot > 0) {
+    const ext = name.slice(dot + 1).toLowerCase();
+    if (ext === 'pdf') {
+      return 'pdf';
+    }
+    if (ext === 'html' || ext === 'htm') {
+      return 'html';
+    }
+  }
+  return requested;
+}
+
+/** The file name handed to `<a download>` / the Bot API downloader. */
+export function savedPrintFileName(
+  fileName: string,
+  requested: PrintDocumentFormat,
+): string {
+  const name = fileName.trim().split(/[?#]/)[0] ?? '';
+  const extension = printFileExtension(name, requested);
+  const dot = name.lastIndexOf('.');
+  const base = dot > 0 ? name.slice(0, dot) : name;
+  return `${base || 'print-file'}.${extension}`;
 }
 
 /**

@@ -66,6 +66,13 @@ export interface StorefrontWebContext {
    * catalogue's own tests do exactly that) must not throw.
    */
   wishlistEnabled: boolean;
+  /**
+   * v0.4.1 §D-BIS-2 — `true` only while an in-Telegram session is still resolving
+   * (`status === 'bootstrapping'`, no session yet). The PDP turns this into a
+   * *disabled bell with an explanation* instead of a tap that silently no-ops, and
+   * it stays a distinct state from public web (no account, no notification target).
+   */
+  wishlistPending?: boolean;
 }
 
 /**
@@ -150,7 +157,7 @@ function StorefrontShell({ shopSlug }: { shopSlug: string }) {
   const { t, i18n } = useTranslation();
   const location = useLocation();
   const navigate = useNavigate();
-  const { session } = useAuth();
+  const { session, status: authStatus } = useAuth();
   const { totalCount } = useStorefrontCart();
   const lang = normalizeLanguage(i18n.language);
 
@@ -230,6 +237,13 @@ function StorefrontShell({ shopSlug }: { shopSlug: string }) {
   const favoriteShop = useFavoriteShop(shopSlug, Boolean(session) && !webMode);
   /** The menu row exists only where the write is legal. */
   const showShopSave = Boolean(session) && !webMode;
+  /**
+   * v0.4.1 §D-BIS-2 — in Telegram, not web mode, and the initData sign-in has not
+   * answered yet. Distinct from both `showShopSave` (write legal) and web mode (no
+   * account at all): the PDP shows a disabled bell plus its reason, never a control
+   * whose tap is swallowed by the `enabled` guard.
+   */
+  const wishlistPending = insideTelegram && !webMode && !session && authStatus === 'bootstrapping';
 
   /**
    * Deep links are deployment configuration, never a literal: `/public/config` is
@@ -506,6 +520,7 @@ function StorefrontShell({ shopSlug }: { shopSlug: string }) {
                 webMode,
                 orderInTelegramHref,
                 wishlistEnabled: showShopSave,
+                wishlistPending,
               } satisfies StorefrontShop & StorefrontWebContext
             }
           />
@@ -616,11 +631,11 @@ function StorefrontShell({ shopSlug }: { shopSlug: string }) {
         </nav>
 
         {/*
-          ADR-0020 §2 §2.1.1 — the palette switch is gone from this menu: high
-          contrast is a third *theme mode*, chosen in the chrome picker that
+          ADR-0020 §2 §2.1.1 / v0.4.1 §B — no palette or theme entry lives in this
+          sheet. The theme affordance is the single light ⇄ dark toggle that
           `ToolbarControls` renders in this header (and in the merchant panel), so
           it applies to every screen instead of only the screens a shopper opens
-          this sheet on.
+          this sheet on. The retired `contrast` mode is unreachable from the UI.
         */}
 
         {/*

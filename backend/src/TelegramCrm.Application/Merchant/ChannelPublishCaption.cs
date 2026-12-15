@@ -6,35 +6,52 @@ using TelegramCrm.Domain.Entities;
 
 namespace TelegramCrm.Application.Merchant;
 
-/// <summary>Caption body and its stable hash, as stored on <see cref="ChannelPost"/>.</summary>
+/// <summary>Caption body, its follow-up and the stable hash, as stored on <see cref="ChannelPost"/>.</summary>
 /// <param name="Html">
 /// Escaped Telegram HTML actually sent as the caption (or as the message body of a text post). When
-/// <paramref name="FollowUpText"/> is set this is the compact card, because the complete body did not fit the limit.
+/// <paramref name="FollowUpHtml"/> is not empty this is the caption that fits the ceiling, because the complete body
+/// did not.
 /// </param>
-/// <param name="Text">The complete plain-text twin of the post — every line, never truncated.</param>
-/// <param name="FollowUpText">
-/// Plain text of the content the compact card had to drop (specification lines and description), sent as exactly one
-/// follow-up message; <c>null</c> when the complete body fitted.
+/// <param name="Text">
+/// The complete plain-text twin of the post in reading order — header, every specification, the whole description and
+/// the CTA line last — every line, never truncated, and the same string whether or not the post needed a follow-up.
 /// </param>
-/// <param name="Hash">Lowercase SHA-256 hex of the rendered content — the value persisted in <c>CaptionHash</c>.</param>
-public sealed record ChannelPublishCaption(string Html, string Text, string? FollowUpText, string Hash);
+/// <param name="FollowUpHtml">
+/// Escaped Telegram HTML of the content the caption had to drop (the remaining specification bullets and/or the
+/// description), sent as exactly one follow-up message with <c>parse_mode=HTML</c>; empty when the complete body fitted.
+/// </param>
+/// <param name="FollowUpText">Plain-text twin of <paramref name="FollowUpHtml"/>.</param>
+/// <param name="VisibleLength">Post-parse length of <paramref name="Html"/> in UTF-16 code units, as Telegram counts it.</param>
+/// <param name="Hash">Lowercase SHA-256 hex of the content model (§A.7) — persisted in <c>CaptionHash</c>.</param>
+/// <param name="FormatVersion">Version of the content model the caption was rendered with.</param>
+public sealed record ChannelPublishCaption(
+    string Html,
+    string Text,
+    string FollowUpHtml,
+    string FollowUpText,
+    int VisibleLength,
+    string Hash,
+    int FormatVersion)
+{
+    /// <summary>True when the post needs a second message to carry everything the caption could not.</summary>
+    public bool HasFollowUp => FollowUpHtml.Length > 0;
+}
 
 /// <summary>
 /// Builds the caption of a published product and the hash that makes delivery idempotent
-/// (v0.4.0-contract §5.2).
+/// (v0.4.0-contract §5.2, v0.4.1-contract §A).
 /// </summary>
 /// <remarks>
 /// <para>
-/// A single photo, an album and a text-only post all carry the same complete card (title, money, specifications,
-/// description, labelled deep link) — see <see cref="ChannelPostCaption.BuildBody"/>, which is the only place a post
-/// body is composed. The album variant puts that caption on the <em>first</em> item only (ADR-0017 D6), so the single
-/// and album captions are byte-identical, which is what lets the worker compare hashes instead of guessing.
+/// A single photo, an album and a text-only post all carry the same composed body — see
+/// <see cref="ChannelPostCaption.Compose"/>, which is the only place a post body is composed. The album variant puts
+/// that caption on the <em>first</em> item only (ADR-0017 D6), so the single and album captions are byte-identical,
+/// which is what lets the worker compare hashes instead of guessing.
 /// </para>
 /// <para>
-/// The hash covers exactly the rendered content — title, price, compare-at price, specification lines and description
-/// — and never the deep link, so any presentation change the merchant can see in the channel (price formatting,
-/// discount strike-through, a new specification line, an edited description) changes the hash and a rotating link or a
-/// change that cannot be seen (SKU, category, stock) does not.
+/// The hash covers exactly the content model — format version, title, price, compare-at price, specification rows and
+/// description, plus the deep link — and never the rendered HTML, so any presentation change the merchant can see in
+/// the channel changes the hash while a change that cannot be seen (SKU, category) does not.
 /// </para>
 /// </remarks>
 public static class ChannelPublishCaptionBuilder
@@ -49,17 +66,24 @@ public static class ChannelPublishCaptionBuilder
     public static string Hash(string caption) =>
         Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(caption)));
 
+    /// <summary>True when the product cannot be bought right now, so the caption says «ناموجود» instead of a price.</summary>
+    public static bool IsSoldOut(Product product)
+    {
+        ArgumentNullException.ThrowIfNull(product);
+        return product.Stock <= 0;
+    }
+
     /// <summary>
-    /// Builds the caption of <paramref name="product"/> exactly the way the merchant share surface does: the
-    /// effective strike-through price is the bulk-discount base (or the legacy compare-at price) while it is
-    /// genuinely above the selling price, money is formatted in the shop currency and language, and the
-    /// specification sheet is rendered in the merchant's own stored order — the order the storefront and the product
-    /// page use.
+    /// The canonical content of <paramref name="product"/>'s post, exactly as the merchant share surface sees it: the
+    /// effective strike-through price is the bulk-discount base (or the legacy compare-at price) while it is genuinely
+    /// above the selling price, money is formatted in the shop currency and language, and the specification sheet is
+    /// rendered in the merchant's own stored order — the order the storefront and the product page use.
     /// </summary>
-    public static ChannelPublishCaption Build(Product product, Tenant shop, string deepLink, bool hasMedia)
+    public static ProductCaptionInput Describe(Product product, Tenant shop, string deepLink)
     {
         ArgumentNullException.ThrowIfNull(product);
         ArgumentNullException.ThrowIfNull(shop);
+        ArgumentNullException.ThrowIfNull(deepLink);
 
         var isPersian = string.Equals(shop.DefaultLanguage, "fa", StringComparison.OrdinalIgnoreCase);
         var priceLabel = CurrencyDisplay.FormatAmount(product.Price, shop.Currency, isPersian);
@@ -70,18 +94,22 @@ public static class ChannelPublishCaptionBuilder
             ? CurrencyDisplay.FormatAmount(compareAt.Value, shop.Currency, isPersian)
             : null;
 
-        var linkLabel = isPersian ? MerchantShareService.DeepLinkLabel : MerchantShareService.OpenLinkLabel;
-
-        return ChannelPostCaption.BuildBody(
+        return new ProductCaptionInput(
             product.Name,
             priceLabel,
             compareAtLabel,
+            IsSoldOut(product),
             ProductSpecifications.Deserialize(product.SpecificationsJson),
             product.Description,
             deepLink,
-            linkLabel,
-            hasMedia ? MaxMediaCaptionLength : MaxTextCaptionLength);
+            ChannelCaptionLabels.For(isPersian));
     }
+
+    /// <summary>Builds the caption of <paramref name="product"/> for a media post or for a text post.</summary>
+    public static ChannelPublishCaption Build(Product product, Tenant shop, string deepLink, bool hasMedia) =>
+        ChannelPostCaption.Compose(
+            Describe(product, shop, deepLink),
+            hasMedia ? MaxMediaCaptionLength : MaxTextCaptionLength);
 }
 
 /// <summary>

@@ -119,6 +119,7 @@ public static class DependencyInjection
         services.AddScoped<IOrderTrackingWriter>(sp => sp.GetRequiredService<OrderService>());
         services.AddScoped<OrderBulkStatusService>();
         services.AddScoped<OrderPrintDataService>();
+        services.AddSingleton<IOrderPrintDocumentPdfRenderer, OrderPrintDocumentPdfRenderer>();
         services.AddScoped<OrderPrintDocumentService>();
         services.AddScoped<TrackingImportService>();
 

@@ -9,6 +9,7 @@ using TelegramCrm.Application.Inventory;
 using TelegramCrm.Application.Telegram;
 using TelegramCrm.Domain.Enums;
 using TelegramCrm.Domain.Exceptions;
+using TelegramCrm.Infrastructure.Orders;
 using TelegramCrm.Infrastructure.Persistence;
 using TelegramCrm.Infrastructure.Telegram;
 using TelegramCrm.IntegrationTests.Support;
@@ -317,6 +318,237 @@ public sealed class BackInStockNotificationTests
 
         Assert.False(await IsSubscribedAsync(waitress, merchant.Slug, productId));
         Assert.Equal(0, await PendingSubscriptionCountAsync(factory, merchant.TenantId, productId));
+    }
+
+    /// <summary>
+    /// §D.7 T5 — the fifth write path. An unpaid order that expires hands its reserved unit back, and that restore is a
+    /// 0 -> N transition like any other; before this test the expiry path was only proven to restore stock, never to
+    /// queue the reminder for someone already waiting.
+    /// </summary>
+    [PostgresFact]
+    public async Task OrderExpiry_RestoreFromZero_QueuesTheReminder_AndDeliversIt()
+    {
+        await using var factory = new CrmApiFactory();
+        var merchant = await MerchantTestClient.CreateAsync(factory, 950161);
+        await V060DigitalTestSupport.EnableCardToCardAsync(merchant);
+        var productId = await V060DigitalTestSupport.CreateProductAsync(merchant, "کوله پشتی", 210_000m, stock: 1);
+
+        using var buyer = await CreateCustomerAsync(factory, 950162);
+        var order = await V060DigitalTestSupport.PlaceCardToCardOrderAsync(buyer, merchant.Slug, productId, quantity: 1);
+        Assert.Equal(0, await V040TestSupport.StockOfAsync(merchant, productId));
+
+        using var waiter = await CreateCustomerAsync(factory, 950163);
+        using (var subscribe = await SubscribeAsync(waiter, merchant.Slug, productId))
+        {
+            Assert.Equal(HttpStatusCode.OK, subscribe.StatusCode);
+        }
+
+        await SetPaymentExpiredAsync(factory, merchant.TenantId, order.Id);
+
+        var processor = factory.Services.GetRequiredService<OrderExpiryProcessor>();
+        Assert.Equal(1, await processor.ProcessExpiredOrdersAsync());
+        Assert.Equal(1, await V040TestSupport.StockOfAsync(merchant, productId));
+
+        var reminder = Assert.Single(await QueuedRemindersAsync(factory, merchant.TenantId));
+        Assert.Equal(950163, reminder.CustomerTelegramUserId);
+
+        await DrainOutboxAsync(factory);
+        Assert.Contains(
+            factory.TelegramSender.Messages,
+            message => message.ChatId == 950163 && message.Text.Contains("دوباره موجود شد", StringComparison.Ordinal));
+        Assert.Equal(1, await NotifiedSubscriptionCountAsync(factory, merchant.TenantId, productId));
+    }
+
+    /// <summary>
+    /// §D.7 T9 / contract D-BIS-5: a restock of a product the seller has taken down must stay silent — a draft must never
+    /// page the waiting list — but the waiter must not be burned either: the claim is not stamped, so the reminder still
+    /// fires once the product is published again.
+    /// </summary>
+    [PostgresFact]
+    public async Task RestockOfADeactivatedProduct_QueuesNothing_AndKeepsTheWaiterPending()
+    {
+        await using var factory = new CrmApiFactory();
+        var merchant = await MerchantTestClient.CreateAsync(factory, 950171);
+        var productId = await V040TestSupport.SeedProductAsync(factory, merchant.TenantId, "ساک دستی", stock: 0);
+        using var customer = await CreateCustomerAsync(factory, 950172);
+
+        using (var subscribe = await SubscribeAsync(customer, merchant.Slug, productId))
+        {
+            Assert.Equal(HttpStatusCode.OK, subscribe.StatusCode);
+        }
+
+        await SetProductActiveAsync(factory, merchant.TenantId, productId, isActive: false);
+
+        using (var scope = factory.Services.CreateScope())
+        {
+            scope.ServiceProvider.GetRequiredService<ISystemTenantSetter>().SetSystemTenant(merchant.TenantId);
+            var db = scope.ServiceProvider.GetRequiredService<CrmDbContext>();
+            var product = await db.Products.SingleAsync(row => row.Id == productId);
+            product.Stock = 3;
+            await scope.ServiceProvider
+                .GetRequiredService<IStockLifecycleService>()
+                .TrackChangeAsync(productId, 0, 3, StockMovementSource.ManualAdjustment, CancellationToken.None);
+            await db.SaveChangesAsync();
+        }
+
+        Assert.Empty(await QueuedRemindersAsync(factory, merchant.TenantId));
+        Assert.Equal(1, await PendingSubscriptionCountAsync(factory, merchant.TenantId, productId));
+
+        // Publish again and drop to zero so the next raise is a real 0 -> N transition.
+        await SetProductActiveAsync(factory, merchant.TenantId, productId, isActive: true);
+        using (var drain = await AdjustStockAsync(merchant, productId, delta: -3))
+        {
+            Assert.Equal(HttpStatusCode.OK, drain.StatusCode);
+        }
+
+        using (var raise = await AdjustStockAsync(merchant, productId, delta: 3))
+        {
+            Assert.Equal(HttpStatusCode.OK, raise.StatusCode);
+        }
+
+        Assert.Single(await QueuedRemindersAsync(factory, merchant.TenantId));
+        await DrainOutboxAsync(factory);
+        Assert.Contains(factory.TelegramSender.Messages, message => message.ChatId == 950172);
+    }
+
+    /// <summary>
+    /// §D.7 T10 — the identity matrix, spelled out request by request: the product payload, the route-6 status endpoint and
+    /// the revoke all have to agree on <c>ICurrentUser.UserId</c>. A reload is exactly "ask the product payload again", so
+    /// this is the server half of E2 (the bell must still read «در صف اطلاع‌رسانی» after a full reload).
+    /// </summary>
+    [PostgresFact]
+    public async Task IdentityMatrix_SubscribeReloadRevoke_IsAnsweredByTheProductPayload_ForTheSameUser()
+    {
+        await using var factory = new CrmApiFactory();
+        var merchant = await MerchantTestClient.CreateAsync(factory, 950181);
+        var productId = await V040TestSupport.SeedProductAsync(factory, merchant.TenantId, "زعفران", stock: 0);
+        using var customer = await CreateCustomerAsync(factory, 950182);
+
+        Assert.False(await IsSubscribedAsync(customer, merchant.Slug, productId));
+        Assert.False(await IsWaitingAsync(customer, merchant.Slug, productId));
+
+        using (var subscribe = await SubscribeAsync(customer, merchant.Slug, productId))
+        {
+            Assert.Equal(HttpStatusCode.OK, subscribe.StatusCode);
+            var body = await V040TestSupport.ReadJsonAsync(subscribe);
+            Assert.True(body.GetProperty("subscribed").GetBoolean());
+        }
+
+        // The reload: same token, no client state, two independent reads of the server's answer.
+        Assert.True(await IsSubscribedAsync(customer, merchant.Slug, productId));
+        Assert.True(await IsWaitingAsync(customer, merchant.Slug, productId));
+
+        using (var revoke = await customer.DeleteAsync(
+                   new Uri($"/api/v1/storefront/{merchant.Slug}/products/{productId}/back-in-stock", UriKind.Relative)))
+        {
+            Assert.Equal(HttpStatusCode.NoContent, revoke.StatusCode);
+        }
+
+        Assert.False(await IsSubscribedAsync(customer, merchant.Slug, productId));
+        Assert.False(await IsWaitingAsync(customer, merchant.Slug, productId));
+        Assert.Equal(0, await PendingSubscriptionCountAsync(factory, merchant.TenantId, productId));
+
+        // Revoking is not a ban: the partial unique index allows one *pending* row, so asking again is legal.
+        using (var resubscribe = await SubscribeAsync(customer, merchant.Slug, productId))
+        {
+            Assert.Equal(HttpStatusCode.OK, resubscribe.StatusCode);
+        }
+
+        Assert.True(await IsSubscribedAsync(customer, merchant.Slug, productId));
+        Assert.Equal(1, await PendingSubscriptionCountAsync(factory, merchant.TenantId, productId));
+    }
+
+    /// <summary>
+    /// The report's second scenario, which the §D.7 matrix did not cover at all: the merchant taps «مشاهده ویترین» and
+    /// waits on their own product. That session is a <em>tenant-scoped switch-tenant token</em> hitting an anonymous
+    /// storefront route, so the tenant of the row, the <c>UserId</c> the storefront predicate compares and the chat id the
+    /// outbox addresses all have to line up — and the DM has to go to the owner's own chat, not to the shop.
+    /// </summary>
+    [PostgresFact]
+    public async Task OwnerInOwnShop_SubscribingOnTheOwnStorefront_Persists_AndNotifiesTheOwnerChat()
+    {
+        await using var factory = new CrmApiFactory();
+        var merchant = await MerchantTestClient.CreateAsync(factory, 950191);
+        var productId = await V040TestSupport.SeedProductAsync(factory, merchant.TenantId, "قالیچه", stock: 0);
+
+        Assert.False(await IsSubscribedAsync(merchant.Client, merchant.Slug, productId));
+
+        using (var subscribe = await SubscribeAsync(merchant.Client, merchant.Slug, productId))
+        {
+            Assert.Equal(HttpStatusCode.OK, subscribe.StatusCode);
+            Assert.True((await V040TestSupport.ReadJsonAsync(subscribe)).GetProperty("subscribed").GetBoolean());
+        }
+
+        // The reload, as the owner: the same product payload has to answer for the merchant's own identity.
+        Assert.True(await IsSubscribedAsync(merchant.Client, merchant.Slug, productId));
+
+        var row = await SinglePendingSubscriptionAsync(factory, merchant.TenantId, productId);
+        Assert.Equal(merchant.TenantId, row.TenantId);
+        Assert.Equal(950191, row.TelegramUserId);
+
+        using (var restock = await AdjustStockAsync(merchant, productId, delta: 4))
+        {
+            Assert.Equal(HttpStatusCode.OK, restock.StatusCode);
+        }
+
+        var reminder = Assert.Single(await QueuedRemindersAsync(factory, merchant.TenantId));
+        Assert.Equal(950191, reminder.CustomerTelegramUserId);
+        Assert.Equal(merchant.TenantId, reminder.TenantId);
+
+        await DrainOutboxAsync(factory);
+        var message = Assert.Single(factory.TelegramSender.Messages);
+        Assert.Equal(950191, message.ChatId);
+        Assert.Contains("دوباره موجود شد", message.Text, StringComparison.Ordinal);
+
+        Assert.Equal(1, await NotifiedSubscriptionCountAsync(factory, merchant.TenantId, productId));
+        Assert.Equal(0, await PendingSubscriptionCountAsync(factory, merchant.TenantId, productId));
+        Assert.False(await IsSubscribedAsync(merchant.Client, merchant.Slug, productId));
+    }
+
+    private static async Task<bool> IsWaitingAsync(HttpClient customer, string shopSlug, Guid productId)
+    {
+        using var response = await customer.GetAsync(
+            new Uri($"/api/v1/storefront/{shopSlug}/products/{productId}/back-in-stock", UriKind.Relative));
+        response.EnsureSuccessStatusCode();
+        var body = await response.Content.ReadFromJsonAsync<JsonElement>(_json);
+        return body.GetProperty("subscribed").GetBoolean();
+    }
+
+    private static async Task SetPaymentExpiredAsync(CrmApiFactory factory, Guid tenantId, Guid orderId)
+    {
+        using var scope = factory.Services.CreateScope();
+        scope.ServiceProvider.GetRequiredService<ISystemTenantSetter>().SetSystemTenant(tenantId);
+        var db = scope.ServiceProvider.GetRequiredService<CrmDbContext>();
+        var order = await db.Orders.SingleAsync(row => row.Id == orderId);
+        order.PaymentExpiresAt = DateTimeOffset.UtcNow.AddMinutes(-5);
+        await db.SaveChangesAsync();
+    }
+
+    private static async Task SetProductActiveAsync(CrmApiFactory factory, Guid tenantId, Guid productId, bool isActive)
+    {
+        using var scope = factory.Services.CreateScope();
+        scope.ServiceProvider.GetRequiredService<ISystemTenantSetter>().SetSystemTenant(tenantId);
+        var db = scope.ServiceProvider.GetRequiredService<CrmDbContext>();
+        var product = await db.Products.SingleAsync(row => row.Id == productId);
+        product.IsActive = isActive;
+        await db.SaveChangesAsync();
+    }
+
+    private sealed record PendingSubscriptionRow(Guid TenantId, long TelegramUserId);
+
+    private static async Task<PendingSubscriptionRow> SinglePendingSubscriptionAsync(
+        CrmApiFactory factory,
+        Guid tenantId,
+        Guid productId)
+    {
+        using var scope = factory.Services.CreateScope();
+        scope.ServiceProvider.GetRequiredService<ISystemTenantSetter>().SetSystemTenant(tenantId);
+        var db = scope.ServiceProvider.GetRequiredService<CrmDbContext>();
+        var row = await db.BackInStockSubscriptions
+            .Where(subscription => subscription.ProductId == productId && subscription.NotifiedAtUtc == null)
+            .Select(subscription => new PendingSubscriptionRow(subscription.TenantId, subscription.TelegramUserId))
+            .SingleAsync();
+        return row;
     }
 
     private static async Task<bool> IsSubscribedAsync(HttpClient customer, string shopSlug, Guid productId)

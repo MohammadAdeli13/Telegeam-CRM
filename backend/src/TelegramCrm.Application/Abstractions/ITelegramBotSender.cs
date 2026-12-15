@@ -9,17 +9,23 @@ public interface ITelegramBotSender
     Task SendMessageAsync(long chatId, string text, CancellationToken cancellationToken = default);
 
     /// <summary>
-    /// Sends the single plain-text follow-up message that carries the overflow remainder of a channel post
-    /// (ADR-0020 D1) and returns its Bot API message id, which the caller stores on
-    /// <c>ChannelPost.FollowUpMessageId</c> so a later edit can reach it.
+    /// Sends the single follow-up message that carries the overflow of a channel post (ADR-0020 D1) and returns its
+    /// Bot API message id, which the caller stores on <c>ChannelPost.FollowUpMessageId</c> so a later edit can reach it.
     /// </summary>
     /// <remarks>
-    /// No parse mode: the remainder is merchant text verbatim, exactly like the caption's plain-text twin.
+    /// The overflow is composed by the same block composer as the caption (v0.4.1-contract §A.6), so it is HTML and the
+    /// default parse mode is <see cref="TelegramParseMode.Html"/>. A caller that has plain text to send must say
+    /// <see cref="TelegramParseMode.None"/> explicitly: the Bot API renders an entity-bearing string literally, which is
+    /// ugly, but it never rejects a caption for markup it was told not to parse.
     /// </remarks>
     /// <exception cref="Domain.Exceptions.DomainException">
     /// <c>channel_permission_denied</c>, <c>channel_invalid</c> or <c>channel_send_failed</c>.
     /// </exception>
-    Task<long> SendChannelFollowUpAsync(long chatId, string text, CancellationToken cancellationToken = default);
+    Task<long> SendChannelFollowUpAsync(
+        long chatId,
+        string text,
+        TelegramParseMode parseMode = TelegramParseMode.Html,
+        CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Rewrites an already sent follow-up message in place. The Bot API's <c>400 message is not modified</c> is a
@@ -28,7 +34,12 @@ public interface ITelegramBotSender
     /// <exception cref="Domain.Exceptions.DomainException">
     /// <c>channel_permission_denied</c>, <c>channel_invalid</c> or <c>channel_send_failed</c>.
     /// </exception>
-    Task EditChannelFollowUpAsync(long chatId, long messageId, string text, CancellationToken cancellationToken = default);
+    Task EditChannelFollowUpAsync(
+        long chatId,
+        long messageId,
+        string text,
+        TelegramParseMode parseMode = TelegramParseMode.Html,
+        CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Deletes one message from a chat. A follow-up the shop no longer has content for must disappear, otherwise the
@@ -40,11 +51,26 @@ public interface ITelegramBotSender
     /// </exception>
     Task DeleteChannelMessageAsync(long chatId, long messageId, CancellationToken cancellationToken = default);
 
+    /// <summary>
+    /// Publishes one product post to a channel: the caption rides on the photo/album, or becomes the message body when
+    /// the product has no readable image, and <paramref name="followUpHtml"/> carries whatever the caption could not
+    /// (v0.4.1-contract §A.6). Both strings are Bot API HTML and are sent with <c>parse_mode=HTML</c>; both are already
+    /// inside their own limit, because the composer measured them.
+    /// </summary>
+    /// <param name="chat">Channel username (<c>@name</c>) or numeric id.</param>
+    /// <param name="captionHtml">The composed caption — the complete body, or the card that fits.</param>
+    /// <param name="followUpHtml">The overflow as one message, or <c>null</c> when the caption already says everything.</param>
+    /// <param name="photos">Zero or more photos; more than ten are trimmed to the Bot API album limit.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <exception cref="Domain.Exceptions.DomainException">
+    /// <c>channel_permission_denied</c>, <c>channel_invalid</c>, <c>channel_send_failed</c>, or
+    /// <c>channel_partial_send_failed</c> when the post is live but the overflow could not be delivered — that error is
+    /// terminal and must never be retried as a whole post, which would duplicate the media message.
+    /// </exception>
     Task<ChannelSendResult> SendChannelPostAsync(
         string chat,
         string captionHtml,
-        string fullText,
-        bool includeFullTextFollowUp,
+        string? followUpHtml,
         IReadOnlyList<ChannelPhoto> photos,
         CancellationToken cancellationToken = default);
 

@@ -42,12 +42,15 @@
     "print_document_lang_invalid": "The selected document language is not supported.",
     "print_document_too_large": "The print file is too large. Select fewer orders.",
     "print_document_nothing_to_render": "The selected document has nothing to print.",
-    "print_download_not_found": "That print file was not found or has expired. Build it again."
+    "print_download_not_found": "That print file was not found or has expired. Build it again.",
+    "print_pdf_unavailable": "The PDF could not be created right now. Download the HTML file instead.",
+    "print_document_invalid_format": "Choose a valid file format: PDF or HTML."
   },
   "orders": {
     "print": {
       "downloadFile": {
-        "button": "Download print file",
+        "pdf": "Download PDF",
+        "html": "Download HTML",
         "preparing": "Preparing the file…",
         "started": "Download started",
         "cancelled": "Download cancelled",
@@ -73,13 +76,7 @@
     "webMode": {
       "banner": "You are browsing this shop's web catalog. Open the app in Telegram to place an order.",
       "orderInTelegram": "Order in Telegram",
-      "openInTelegram": "Open in Telegram",
-      "catalogOnlyHint": "The web version only shows products.",
-      "cartNeedsTelegram": "Open the app in Telegram to build a cart.",
-      "ordersNeedTelegram": "Open the app in Telegram to see your orders.",
-      "aboutShop": "About the shop",
-      "browseCatalog": "Browse catalog",
-      "deepLinkUnavailable": "Telegram could not be opened. Make sure it is installed on this device."
+      "openInTelegram": "Open in Telegram"
     }
   }
 }

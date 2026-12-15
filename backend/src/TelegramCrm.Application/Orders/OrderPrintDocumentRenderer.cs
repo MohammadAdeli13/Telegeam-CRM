@@ -20,23 +20,14 @@ namespace TelegramCrm.Application.Orders;
 /// Output is deterministic for a given input: no timestamps, no random ids, invariant formatting — which
 /// is what makes the committed golden fixture meaningful.
 /// </para>
+/// <para>
+/// The wording and the order of the fields live in <see cref="PrintDocumentText"/>, which the PDF renderer
+/// (<see cref="OrderPrintDocumentPdfRenderer"/>) consumes as well, so the two formats cannot drift apart
+/// (v0.4.1-contract §C.4).
+/// </para>
 /// </remarks>
 public static class OrderPrintDocumentRenderer
 {
-    /// <summary>Tehran is a fixed +03:30 offset since 2022 (Iran abolished DST); dates are printed in it.</summary>
-    private static readonly TimeSpan _iranOffset = TimeSpan.FromMinutes(210);
-
-    private static readonly string[] _persianMonths =
-    [
-        "فروردین", "اردیبهشت", "خرداد", "تیر", "مرداد", "شهریور",
-        "مهر", "آبان", "آذر", "دی", "بهمن", "اسفند",
-    ];
-
-    private static readonly string[] _englishMonths =
-    [
-        "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
-    ];
-
     /// <summary>
     /// Renders the document. <paramref name="docType"/>, <paramref name="paperSize"/> and
     /// <paramref name="lang"/> must already be validated and normalised by the caller
@@ -149,7 +140,7 @@ public static class OrderPrintDocumentRenderer
             AppendTotalRow(html, caption, FormatMoney(order.DiscountAmount, order.Currency, isPersian), false);
         }
 
-        AppendTotalRow(html, labels.Shipping, FormatMoney(order.ShippingAmount, order.Currency, isPersian), false);
+        AppendTotalRow(html, labels.Shipping, FormatMoneyOrFree(order.ShippingAmount, order.Currency, isPersian), false);
         AppendTotalRow(html, labels.Total, FormatMoney(order.TotalAmount, order.Currency, isPersian), true);
         html.Append("</div>\n");
 
@@ -417,184 +408,28 @@ public static class OrderPrintDocumentRenderer
             ? PrintDocumentOptions.PaperThermal
             : PrintDocumentOptions.PaperA4;
 
-    /// <summary>Money is always bidi-isolated and carries its currency, e.g. <c>‎1,250,000 IRR</c>.</summary>
+    /// <summary>Money is always bidi-isolated and carries its currency, e.g. <c>1,250,000 IRR</c>.</summary>
     private static string FormatMoney(decimal amount, string? currency, bool isPersian)
     {
-        var direction = isPersian ? '\u200f' : '\u200e';
         var code = string.IsNullOrWhiteSpace(currency) ? "IRR" : currency!;
-        return $"{direction}<bdi>{FormatNumber(amount, isPersian)} {Escape(code)}</bdi>";
-    }
-
-    /// <summary>Up to two decimals, no trailing zeros, Persian digits and separators when <paramref name="isPersian"/>.</summary>
-    private static string FormatNumber(decimal value, bool isPersian)
-    {
-        var text = decimal.Round(value, 2, MidpointRounding.AwayFromZero).ToString("#,##0.##", CultureInfo.InvariantCulture);
-
-        if (!isPersian)
-        {
-            return text;
-        }
-
-        var builder = new StringBuilder(text.Length);
-        foreach (var c in text)
-        {
-            builder.Append(c switch
-            {
-                >= '0' and <= '9' => (char)('\u06f0' + (c - '0')),
-                ',' => '\u066c',
-                '.' => '\u066b',
-                _ => c,
-            });
-        }
-
-        return builder.ToString();
-    }
-
-    /// <summary>Medium date in the shop's calendar: <c>11 Dec 2026</c> / <c>۲۰ آذر ۱۴۰۵</c>.</summary>
-    private static string FormatDate(DateTimeOffset value, bool isPersian)
-    {
-        var local = value.ToOffset(_iranOffset);
-
-        if (!isPersian)
-        {
-            return $"{local.Day.ToString(CultureInfo.InvariantCulture)} {_englishMonths[local.Month - 1]} {local.Year.ToString(CultureInfo.InvariantCulture)}";
-        }
-
-        var persian = new PersianCalendar();
-        var date = local.DateTime;
-        var day = persian.GetDayOfMonth(date).ToString(CultureInfo.InvariantCulture);
-        var year = persian.GetYear(date).ToString(CultureInfo.InvariantCulture);
-        return ToPersianDigits($"{day} {_persianMonths[persian.GetMonth(date) - 1]} {year}");
-    }
-
-    private static string ToPersianDigits(string text)
-    {
-        var builder = new StringBuilder(text.Length);
-        foreach (var c in text)
-        {
-            builder.Append(c is >= '0' and <= '9' ? (char)('\u06f0' + (c - '0')) : c);
-        }
-
-        return builder.ToString();
+        return $"{Direction(isPersian)}<bdi>{PrintDocumentText.Number(amount, isPersian)} {Escape(code)}</bdi>";
     }
 
     /// <summary>
-    /// Minimal, UTF-8 preserving escape set: <c>&amp; &lt; &gt; " '</c>. Deliberately not
-    /// <c>HtmlEncoder.Default</c>, which would turn every Persian character into a numeric entity.
+    /// A waived amount reads «رایگان» / «Free» instead of a zero — the PDF renderer renders exactly the
+    /// same wording through <see cref="PrintDocumentText.MoneyOrFree"/> (v0.4.1-contract ambiguity A2).
     /// </summary>
-    private static string Escape(string? value)
-    {
-        if (string.IsNullOrEmpty(value))
-        {
-            return string.Empty;
-        }
+    private static string FormatMoneyOrFree(decimal amount, string? currency, bool isPersian) =>
+        amount == 0m
+            ? $"{Direction(isPersian)}<bdi>{Escape(PrintDocumentText.MoneyOrFree(amount, currency, isPersian))}</bdi>"
+            : FormatMoney(amount, currency, isPersian);
 
-        var builder = new StringBuilder(value.Length + 8);
-        foreach (var c in value)
-        {
-            switch (c)
-            {
-                case '&':
-                    builder.Append("&amp;");
-                    break;
-                case '<':
-                    builder.Append("&lt;");
-                    break;
-                case '>':
-                    builder.Append("&gt;");
-                    break;
-                case '"':
-                    builder.Append("&quot;");
-                    break;
-                case '\'':
-                    builder.Append("&#39;");
-                    break;
-                default:
-                    builder.Append(c);
-                    break;
-            }
-        }
+    /// <summary>Left-to-right mark for the English document, right-to-left mark for the Persian one.</summary>
+    private static char Direction(bool isPersian) => isPersian ? '\u200f' : '\u200e';
 
-        return builder.ToString();
-    }
-}
+    private static string FormatNumber(decimal value, bool isPersian) => PrintDocumentText.Number(value, isPersian);
 
-/// <summary>The two label sets a print document can be rendered in (mirrors the app's <c>v030c</c> locale keys).</summary>
-internal sealed record PrintDocumentLabels(
-    string Print,
-    string Invoice,
-    string ShippingLabel,
-    string Seller,
-    string Buyer,
-    string Recipient,
-    string From,
-    string To,
-    string OrderNumber,
-    string OrderDate,
-    string PaymentMethod,
-    string PaymentStatus,
-    string Product,
-    string Quantity,
-    string UnitPrice,
-    string LineTotal,
-    string Subtotal,
-    string Discount,
-    string Shipping,
-    string Total,
-    string CustomerNote,
-    string PostalCode,
-    string TrackingCode,
-    string ShippingMethod)
-{
-    public static readonly PrintDocumentLabels Persian = new(
-        Print: "چاپ",
-        Invoice: "فاکتور فروش",
-        ShippingLabel: "برچسب ارسال",
-        Seller: "فروشنده",
-        Buyer: "خریدار",
-        Recipient: "گیرنده",
-        From: "فرستنده",
-        To: "گیرنده",
-        OrderNumber: "شماره سفارش",
-        OrderDate: "تاریخ سفارش",
-        PaymentMethod: "روش پرداخت",
-        PaymentStatus: "وضعیت پرداخت",
-        Product: "کالا",
-        Quantity: "تعداد",
-        UnitPrice: "قیمت واحد",
-        LineTotal: "جمع",
-        Subtotal: "جمع کل کالاها",
-        Discount: "تخفیف",
-        Shipping: "هزینه ارسال",
-        Total: "مبلغ قابل پرداخت",
-        CustomerNote: "یادداشت مشتری",
-        PostalCode: "کد پستی",
-        TrackingCode: "کد رهگیری",
-        ShippingMethod: "روش ارسال");
+    private static string FormatDate(DateTimeOffset value, bool isPersian) => PrintDocumentText.Date(value, isPersian);
 
-    public static readonly PrintDocumentLabels English = new(
-        Print: "Print",
-        Invoice: "Sales invoice",
-        ShippingLabel: "Shipping label",
-        Seller: "Seller",
-        Buyer: "Buyer",
-        Recipient: "Recipient",
-        From: "From",
-        To: "To",
-        OrderNumber: "Order number",
-        OrderDate: "Order date",
-        PaymentMethod: "Payment method",
-        PaymentStatus: "Payment status",
-        Product: "Product",
-        Quantity: "Qty",
-        UnitPrice: "Unit price",
-        LineTotal: "Line total",
-        Subtotal: "Subtotal",
-        Discount: "Discount",
-        Shipping: "Shipping",
-        Total: "Total",
-        CustomerNote: "Customer note",
-        PostalCode: "Postal code",
-        TrackingCode: "Tracking code",
-        ShippingMethod: "Shipping method");
+    private static string Escape(string? value) => PrintDocumentText.HtmlEscape(value);
 }

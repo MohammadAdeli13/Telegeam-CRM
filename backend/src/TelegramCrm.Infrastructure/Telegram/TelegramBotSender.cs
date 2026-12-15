@@ -81,12 +81,17 @@ public sealed partial class TelegramBotSender : ITelegramBotSender
     public async Task<long> SendChannelFollowUpAsync(
         long chatId,
         string text,
+        TelegramParseMode parseMode = TelegramParseMode.Html,
         CancellationToken cancellationToken = default)
     {
         try
         {
             var sent = await _client.Value
-                .SendMessage(chatId: chatId, text: text, cancellationToken: cancellationToken)
+                .SendMessage(
+                    chatId: chatId,
+                    text: text,
+                    parseMode: ToApiParseMode(parseMode),
+                    cancellationToken: cancellationToken)
                 .ConfigureAwait(false);
             return sent.Id;
         }
@@ -117,12 +122,18 @@ public sealed partial class TelegramBotSender : ITelegramBotSender
         long chatId,
         long messageId,
         string text,
+        TelegramParseMode parseMode = TelegramParseMode.Html,
         CancellationToken cancellationToken = default)
     {
         try
         {
             await _client.Value
-                .EditMessageText(chatId: chatId, messageId: (int)messageId, text: text, cancellationToken: cancellationToken)
+                .EditMessageText(
+                    chatId: chatId,
+                    messageId: (int)messageId,
+                    text: text,
+                    parseMode: ToApiParseMode(parseMode),
+                    cancellationToken: cancellationToken)
                 .ConfigureAwait(false);
         }
         catch (ApiRequestException exception) when (IsNotModified(exception))
@@ -229,8 +240,9 @@ public sealed partial class TelegramBotSender : ITelegramBotSender
     }
 
     public async Task<ChannelSendResult> SendChannelPostAsync(
-        string chat, string captionHtml, string fullText, bool includeFullTextFollowUp, IReadOnlyList<ChannelPhoto> photos, CancellationToken cancellationToken = default)
+        string chat, string captionHtml, string? followUpHtml, IReadOnlyList<ChannelPhoto> photos, CancellationToken cancellationToken = default)
     {
+        ArgumentNullException.ThrowIfNull(captionHtml);
         var canonicalChat = TelegramCrm.Application.Merchant.TelegramChannelSetting.Normalize(chat)
             ?? throw new DomainException("channel_invalid", "The Telegram channel identifier is invalid.");
         ChatId chatId = canonicalChat[0] == '@' ? new ChatId(canonicalChat)
@@ -257,8 +269,12 @@ public sealed partial class TelegramBotSender : ITelegramBotSender
             }
             else
             {
-                var chunks = SplitText(fullText, 4096);
-                first = await _client.Value.SendMessage(chatId, chunks[0], cancellationToken: cancellationToken)
+                // No readable image: the caption becomes the message body and keeps the same HTML parse mode, so one
+                // hash describes the live content in both shapes (v0.4.1-contract §A.6). No chunking happens here any
+                // more — the composer measured the body, and a body that needed splitting is a compact card plus a
+                // follow-up, which is what the follow-up branch below sends.
+                first = await _client.Value
+                    .SendMessage(chatId, captionHtml, parseMode: ParseMode.Html, cancellationToken: cancellationToken)
                     .ConfigureAwait(false);
             }
         }
@@ -283,31 +299,23 @@ public sealed partial class TelegramBotSender : ITelegramBotSender
             throw SendFailed();
         }
 
-        if (selected.Length == 0)
+        if (!string.IsNullOrEmpty(followUpHtml))
         {
-            await SendTextRemainderAsync(chatId, SplitText(fullText, 4096), startIndex: 1, cancellationToken)
-                .ConfigureAwait(false);
-        }
-        else if (includeFullTextFollowUp)
-        {
-            // The photo/album is committed. Follow-up failures are explicitly partial and must not be retried
-            // as a whole post, which would duplicate the media post.
-            await SendTextRemainderAsync(chatId, SplitText(fullText, 4096), startIndex: 0, cancellationToken)
-                .ConfigureAwait(false);
+            // The post is committed. Follow-up failures are explicitly partial and must not be retried as a whole post,
+            // which would duplicate the media message.
+            await SendChannelOverflowAsync(chatId, followUpHtml, cancellationToken).ConfigureAwait(false);
         }
 
         return new ChannelSendResult(first.Id, first.Chat.Title, selected.Length);
     }
 
-    private async Task SendTextRemainderAsync(ChatId chatId, List<string> chunks, int startIndex, CancellationToken cancellationToken)
+    private async Task SendChannelOverflowAsync(ChatId chatId, string html, CancellationToken cancellationToken)
     {
         try
         {
-            for (var index = startIndex; index < chunks.Count; index++)
-            {
-                await _client.Value.SendMessage(chatId, chunks[index], cancellationToken: cancellationToken)
-                    .ConfigureAwait(false);
-            }
+            await _client.Value
+                .SendMessage(chatId, html, parseMode: ParseMode.Html, cancellationToken: cancellationToken)
+                .ConfigureAwait(false);
         }
         catch (Exception exception) when (exception is RequestException or HttpRequestException or InvalidOperationException ||
                                            exception is OperationCanceledException && !cancellationToken.IsCancellationRequested)
@@ -316,6 +324,16 @@ public sealed partial class TelegramBotSender : ITelegramBotSender
                 "The channel post was published, but some full-content messages could not be sent. Do not retry the post.");
         }
     }
+
+    /// <summary>
+    /// Maps the application's parse-mode contract onto the Bot API. <see cref="TelegramParseMode.None"/> becomes
+    /// <see cref="ParseMode.None"/>, which the client omits from the request entirely.
+    /// </summary>
+    private static ParseMode ToApiParseMode(TelegramParseMode parseMode) => parseMode switch
+    {
+        TelegramParseMode.Html => ParseMode.Html,
+        _ => ParseMode.None,
+    };
 
     private static DomainException MapApiFailure(ApiRequestException exception)
     {
@@ -331,29 +349,6 @@ public sealed partial class TelegramBotSender : ITelegramBotSender
             return new DomainException("channel_invalid", "The Telegram channel identifier is invalid.");
         }
         return SendFailed();
-    }
-
-    private static List<string> SplitText(string text, int maxScalars)
-    {
-        var chunks = new List<string>();
-        var chunk = new System.Text.StringBuilder();
-        var count = 0;
-        foreach (var rune in text.EnumerateRunes())
-        {
-            if (count == maxScalars)
-            {
-                chunks.Add(chunk.ToString());
-                chunk.Clear();
-                count = 0;
-            }
-            chunk.Append(rune.ToString());
-            count++;
-        }
-        if (chunk.Length > 0 || chunks.Count == 0)
-        {
-            chunks.Add(chunk.ToString());
-        }
-        return chunks;
     }
 
     private static DomainException SendFailed() => new("channel_send_failed", "Telegram could not publish the post. Try again later.");

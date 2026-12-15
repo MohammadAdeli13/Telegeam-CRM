@@ -120,11 +120,17 @@ public sealed class V030b2ChannelAndPublicQrTests : IClassFixture<CrmApiFactory>
 
         var published = Assert.Single(_factory.TelegramSender.ChannelPosts.Skip(before));
         Assert.Equal("@my_shop_channel", published.Chat);
-        Assert.Contains("<b>Cast iron pan</b>", published.CaptionHtml, StringComparison.Ordinal);
-        Assert.Contains("Material: Cast iron", published.CaptionHtml, StringComparison.Ordinal);
-        Assert.Contains("Finish: Matte black", published.CaptionHtml, StringComparison.Ordinal);
-        Assert.Contains("A &lt;durable&gt; pan &amp; oven safe.", published.CaptionHtml, StringComparison.Ordinal);
-        Assert.Contains("startapp=shop_", published.CaptionHtml, StringComparison.Ordinal);
+
+        // §A grammar: bold title, every specification as one quoted bullet, the description in its own quote and the
+        // CTA outside all of them. LRMs are stripped before matching: the composer isolates latin values inside a
+        // Persian post on purpose, and that bidi control character is not what this test is about.
+        var caption = published.CaptionHtml.Replace("\u200E", string.Empty, StringComparison.Ordinal);
+        Assert.Contains("<b>Cast iron pan</b>", caption, StringComparison.Ordinal);
+        Assert.Contains("• <b>Material:</b> Cast iron", caption, StringComparison.Ordinal);
+        Assert.Contains("• <b>Finish:</b> Matte black", caption, StringComparison.Ordinal);
+        Assert.Contains("A &lt;durable&gt; pan &amp; oven safe.", caption, StringComparison.Ordinal);
+        Assert.Contains("startapp=shop_", caption, StringComparison.Ordinal);
+        Assert.EndsWith("</a>", caption, StringComparison.Ordinal);
         Assert.Equal(2, published.Photos.Count);
         Assert.All(published.Photos, bytes => Assert.NotEmpty(bytes));
         Assert.All(published.Photos, bytes => Assert.True(bytes.AsSpan(0, 8).SequenceEqual(new byte[] { 137, 80, 78, 71, 13, 10, 26, 10 })));

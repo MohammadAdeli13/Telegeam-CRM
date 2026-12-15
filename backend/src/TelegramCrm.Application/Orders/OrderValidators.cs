@@ -194,6 +194,30 @@ public static class PrintDocumentValidator
 
     /// <summary>Trims and lowercases a wire enum; anything unusable is returned verbatim so the caller rejects it.</summary>
     private static string NormalizeAlias(string? value) => value?.Trim().ToLowerInvariant() ?? string.Empty;
+
+    /// <summary>
+    /// Validates the <c>?format=</c> query selector (v0.4.1-contract §C.3). Unlike the body enums this one is
+    /// case-sensitive and is never trimmed: the format decides how a legally meaningful document is
+    /// delivered, so the client says exactly what it means. Absent (or empty) means <c>html</c>, i.e. the
+    /// pre-v0.4.1 behaviour.
+    /// </summary>
+    /// <exception cref="DomainException">422 <c>print_document_invalid_format</c> for any other value.</exception>
+    public static string ValidateFormat(string? format)
+    {
+        if (string.IsNullOrEmpty(format))
+        {
+            return PrintDocumentOptions.FormatHtml;
+        }
+
+        return format switch
+        {
+            PrintDocumentOptions.FormatHtml => PrintDocumentOptions.FormatHtml,
+            PrintDocumentOptions.FormatPdf => PrintDocumentOptions.FormatPdf,
+            _ => throw new DomainException(
+                "print_document_invalid_format",
+                "Format must be 'html' or 'pdf' (case-sensitive)."),
+        };
+    }
 }
 
 /// <summary>The validated, normalised shape of <see cref="PrintDocumentRequest"/>.</summary>

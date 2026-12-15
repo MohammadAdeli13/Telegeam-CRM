@@ -60,18 +60,12 @@
       "cardNoCodesHint": "The code pool is empty — new orders cannot be delivered.",
       "orderTitle": "Order digital delivery",
       "orderStatusPending": "Waiting for payment",
-      "orderStatusDelivered": "Delivered",
-      "orderStatusOutOfStock": "Out of stock",
-      "orderStatusFailed": "Failed",
-      "orderDeliveredLabel": "codes delivered",
       "orderRetry": "Complete or resend delivery",
       "orderRetrying": "Sending…",
       "orderRetryDelivered": "Delivered",
       "orderRetryOutOfStock": "Still out of stock",
       "orderRetryNothing": "Nothing was left to retry.",
-      "orderPoolShort": "Not enough codes for this order.",
       "orderAwaitingPayment": "Delivery starts once the payment is confirmed.",
-      "orderLoadFailed": "The digital delivery state could not be read.",
       "errorConfigInvalid": "These settings were rejected: check the type, the text and the note.",
       "errorCodesInvalid": "The code list was rejected: check the line count and the characters.",
       "errorCodeClaimed": "This code is assigned to an order and cannot be deleted.",
@@ -119,7 +113,6 @@
       "previewLabel": "Preview",
       "previewHint": "This is how the message looks in Telegram.",
       "previewHeader": "Message from the shop",
-      "previewSampleName": "Dear customer",
       "previewOptOut": "Stop promotional messages",
       "testSend": "Send a test to myself",
       "testSending": "Sending the test…",
@@ -155,7 +148,6 @@
       "cancelBody": "The remaining customers will not receive it. Messages already delivered stay.",
       "cancelConfirm": "Stop",
       "cancelled": "Sending stopped.",
-      "cancelFailed": "Sending could not be stopped. Try again.",
       "createdAt": "Created",
       "errorTitleRequired": "Write a title for the message.",
       "errorTitleTooLong": "The title is longer than the allowed length.",
@@ -238,7 +230,8 @@
       "failed": "Could not save. Try again.",
       "alreadyBack": "This product is back in stock — refresh the page.",
       "productInStock": "This product is in stock — no alert needed. You can buy it now.",
-      "productNotAvailable": "This product is no longer sold here, so no restock alert can be set."
+      "productNotAvailable": "This product is no longer sold here, so no restock alert can be set.",
+      "sessionPending": "Checking your Telegram account — you can set the restock alert in a moment."
     },
     "favorites": {
       "title": "My wishlist",
@@ -251,8 +244,7 @@
       "emptyShopsBody": "Save a shop from its menu to keep it one tap away.",
       "backToShop": "Back to the shop",
       "remove": "Remove",
-      "loadFailed": "Your wishlist could not be loaded.",
-      "openShop": "Open the shop"
+      "loadFailed": "Your wishlist could not be loaded."
     },
     "shopSave": {
       "add": "Save this shop",

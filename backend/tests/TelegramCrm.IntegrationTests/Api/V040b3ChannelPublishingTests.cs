@@ -537,7 +537,10 @@ public sealed class V040b3ChannelPublishingTests : IClassFixture<CrmApiFactory>
 
     private const int _channelSendAttempts = 6;
 
-    /// <summary>Unique, well-formed Telegram chat id per test (<c>ChannelLinks.ChatId</c> is globally unique).</summary>
+    /// <summary>
+    /// Unique, well-formed Telegram chat id per test (only one shop may hold a chat as an <em>active</em> link, and
+    /// the fixture database is shared by the class).
+    /// </summary>
     private static long ChatIdFor(long seed) => -2_000_000_000_000L - seed;
 
     private static string Key() => $"b3-{Guid.NewGuid():N}";

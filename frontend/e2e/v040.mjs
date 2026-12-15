@@ -5,6 +5,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 
+import { captionSignature } from './caption-signature.mjs';
+
 // v0.4.0-f3 — order operations and the channel loop, end to end against the real stack.
 //
 // What this proves (contract v0.4.0 §2.1, §2.4, §2.5, §4.2, §4.4):
@@ -67,28 +69,6 @@ function signedInitData(user, botToken) {
 }
 
 /**
- * The caption fingerprint the API stores on a channel post. Re-implemented from
- * ChannelPublishCaptionBuilder.Build: `title`, visible price label and strike-through label, joined
- * with U+001F, hashed with SHA-256. Recomputing it here is what turns "the hash changed" into "the
- * channel now carries this price".
- */
-function captionHash(title, priceLabel, compareAtLabel = '', specificationLines = [], description = '') {
-  // Mirrors ChannelPostCaption.Signature: title, price, compare-at, every rendered spec line, then the
-  // description — U+001F joined, order-sensitive. The description participates, which is what makes the
-  // "edit only the description" step observable at revision level.
-  return crypto
-    .createHash('sha256')
-    .update([title, priceLabel, compareAtLabel, ...specificationLines, description].join('\u001f'))
-    .digest('hex');
-}
-
-/** Mirrors ChannelPostCaption.SpecLine so the expected hash covers the sheet the channel shows. */
-function specLine(row) {
-  const values = Array.isArray(row.values) && row.values.length > 0 ? row.values.join('، ') : row.value;
-  return `${row.key}: ${values ?? ''}`;
-}
-
-/**
  * Mirrors CurrencyDisplay.FormatAmount for an integral currency (IRT/IRR) in Persian: invariant grouping
  * (ASCII `,` between groups) with the digits mapped to Persian (U+06F0..U+06F9) — the wave's §1 price shape,
  * e.g. ۲۵۰,۰۰۰ تومان. Formatting with `en-US` alone was the drift that made the caption-hash assertion fail
@@ -128,6 +108,58 @@ async function checked(baseUrl, pathname, options, expectedStatus) {
     `${options?.method ?? 'GET'} ${pathname}: expected ${expectedStatus}, got ${result.status} ${JSON.stringify(result.body)?.slice(0, 400)}`,
   );
   return result.body;
+}
+
+/**
+ * Releases the mock channel link this phase owns, so `v040` can run again against the same database.
+ *
+ * v040 links the fixed mock chat on purpose — phases 5–7 ingest, publish into and isolate a real channel post —
+ * but the row used to stay active, and because the mock always answers `getChat` with one chat id a second run
+ * died `409 channel_already_linked` and the whole full-stack suite was single-shot per database. The contract
+ * already exposes the right tool: `DELETE /api/v1/merchant/channel/link` is tenant-scoped, idempotent (204 even
+ * when nothing is linked) and soft — it sets `IsActive = false` and keeps the audit row (ChannelDraftService
+ * .UnlinkAsync), so nothing is destroyed and no row is deleted.
+ *
+ * `strict` is passed only when the phase itself succeeded: a failed run must surface its own error, not a
+ * cleanup error, so the same non-204 answer is a warning there and a hard failure otherwise.
+ */
+async function releaseChannelLink({ token, baseUrl }, { strict }) {
+  if (!token) {
+    if (strict) {
+      throw new Error('v040 cleanup: no tenant token, so the channel link cannot be released.');
+    }
+
+    return;
+  }
+
+  let result;
+  try {
+    result = await request(baseUrl, '/api/v1/merchant/channel/link', { token, method: 'DELETE' });
+  } catch (error) {
+    const detail = `DELETE /api/v1/merchant/channel/link threw ${error?.message ?? error}`;
+    if (strict) {
+      throw new Error(`v040 cleanup failed: ${detail}. The next run would hit 409 channel_already_linked.`);
+    }
+
+    console.warn(`[E2E] v040 cleanup WARN: ${detail}; the mock chat may still be linked.`);
+    return;
+  }
+
+  if (result.status === 204) {
+    console.log(
+      '[E2E] v040 cleanup: channel link released (204 — soft: the row is kept, IsActive = false, audit trail intact).',
+    );
+    return;
+  }
+
+  // 403 feature_disabled is the expected answer when the run died before the flags were restored; anything else
+  // means the phase cannot be repeated, which is a failure of the phase's own contract.
+  const detail = `DELETE /api/v1/merchant/channel/link → ${result.status} ${JSON.stringify(result.body ?? null)}`;
+  if (strict) {
+    throw new Error(`v040 cleanup failed: ${detail}. The next run would hit 409 channel_already_linked.`);
+  }
+
+  console.warn(`[E2E] v040 cleanup WARN: ${detail}; the mock chat may still be linked.`);
 }
 
 function csvForm(rows) {
@@ -172,7 +204,25 @@ async function controlCount(page, control) {
   return page.getByRole(control.role, { name: control.name }).count();
 }
 
-export async function runV040({
+/**
+ * v0.4.0 §4.1 — the phase links the mock channel and needs it active through publish and tenant isolation, so the
+ * release happens here, in a `finally`, instead of at the end of the body: a mid-run throw must not leave the row
+ * active behind a failed suite.
+ */
+export async function runV040(options) {
+  const scope = { token: null, baseUrl: options.baseUrl };
+  let phaseFailed = false;
+  try {
+    await runV040Phases(options, scope);
+  } catch (error) {
+    phaseFailed = true;
+    throw error;
+  } finally {
+    await releaseChannelLink(scope, { strict: !phaseFailed });
+  }
+}
+
+async function runV040Phases({
   browser,
   baseUrl,
   botToken,
@@ -180,7 +230,7 @@ export async function runV040({
   attachErrorListeners,
   sameOriginConsoleErrors,
   scratchDir,
-}) {
+}, scope) {
   assert.ok(botToken, 'v040 needs TELEGRAM_BOT_TOKEN to sign Mini App initData');
   const scratch = scratchDir ?? process.env.HERMES_AGENT_WORKSPACE ?? process.env.TMPDIR ?? os.tmpdir();
   await fs.mkdir(scratch, { recursive: true });
@@ -199,6 +249,7 @@ export async function runV040({
     201,
   );
   token = await checked(baseUrl, '/api/v1/auth/switch-tenant', { token, method: 'POST', body: { tenantId: shop.id } }, 200).then((body) => body.accessToken);
+  scope.token = token; // the wrapper's `finally` releases this tenant's channel link
   const buyerToken = await checked(baseUrl, '/api/v1/auth/telegram', { method: 'POST', body: { initData: buyerInit } }, 200).then((body) => body.accessToken);
 
   // ---------------------------------------------------------------------------------------------
@@ -594,9 +645,14 @@ export async function runV040({
     const result = await request(baseUrl, '/api/v1/merchant/channel/connect', { token, method: 'POST', body });
     if (result.status === 409 && result.body?.code === 'channel_already_linked') {
       assert.fail(
-        'the telegram-mock chat id is already linked to another shop on this stack (a previous v040 run). ' +
-          'The mock always answers getChat with one fixed chat id, so the channel can be linked once per database: ' +
-          'recreate the stack (docker compose down -v && up) before running this spec.',
+        'the telegram-mock chat id is owned by the shop of an earlier v040 run on this database. ' +
+          'This phase releases its own link in a finally block (DELETE /api/v1/merchant/channel/link → 204), ' +
+          'but that endpoint is soft by design — it keeps the row and only clears IsActive — and ' +
+          'ChannelDraftService.ConnectAsync looks the row up with IgnoreQueryFilters and throws ' +
+          'channel_already_linked whenever it belongs to ANOTHER tenant, inactive or not. So one chat id can ' +
+          'be bound by exactly one tenant for the life of the database: use a fresh database, or park the stale ' +
+          'row with UPDATE "ChannelLinks" SET "ChatId" = <an unused id>, "IsActive" = false ' +
+          'WHERE "ChatId" = -1001234567890;',
       );
     }
     assert.equal(
@@ -759,15 +815,32 @@ export async function runV040({
   // null is omitted from the JSON when there is no error, so "absent" and "null" are the same success state.
   assert.ok(livePost.lastError == null, `a delivered post must not carry an error, got ${livePost.lastError}`);
   const initialPriceLabel = irtLabel(250000);
-  // The fingerprint covers the whole rendered caption (title, price, compare-at, spec sheet, description), so the
-  // expectation has to carry the draft's own sheet and description. Leaving them out is exactly what let the
-  // "an edited description never reaches the post" bug stay invisible to this suite.
-  const specLines = (createdProduct.specifications ?? []).map(specLine);
+  // The fingerprint covers the whole rendered caption — format version, title, price, compare-at, sold-out
+  // label, every spec row, the description and the CTA — so the expectation has to be built from the same
+  // inputs the server hashes. The recipe itself (field order, U+001F join, labels, SHA-256) lives in exactly
+  // one place, frontend/e2e/caption-signature.mjs, because a second hand-written copy is what drifted when
+  // v0.4.1 changed ChannelPostCaption.Signature. Never inline it here again.
+  const expectedCaptionHash = (price, priceLabel, descriptionText) => {
+    // ChannelPublishCaption.Describe: compare-at is `DiscountBasePrice ?? CompareAtPrice`, and only counts
+    // when it is strictly above the selling price.
+    const compareBase = createdProduct.discountBasePrice ?? createdProduct.compareAtPrice;
+    return captionSignature({
+      title: captionTitle,
+      priceLabel,
+      compareAtLabel: compareBase != null && compareBase > price ? irtLabel(compareBase) : '',
+      // ChannelPublishCaption.IsSoldOut — a product with no stock shows «ناموجود» instead of a price line,
+      // and that label participates in the fingerprint.
+      isSoldOut: (createdProduct.stock ?? 0) <= 0,
+      specifications: createdProduct.specifications ?? [],
+      description: descriptionText,
+      isPersian: shop.defaultLanguage === 'fa',
+    });
+  };
   const draftDescription = createdProduct.description ?? '';
   assert.equal(
     livePost.captionHash,
-    captionHash(captionTitle, initialPriceLabel, '', specLines, draftDescription),
-    `the stored caption hash must be the hash of title + "${initialPriceLabel}" + spec lines + description — that is how the next assertions prove the caption body`,
+    expectedCaptionHash(createdProduct.price, initialPriceLabel, draftDescription),
+    `the stored caption hash must be the hash of title + "${initialPriceLabel}" + the sold-out/spec/description/CTA fields — that is how the next assertions prove the caption body`,
   );
   // The row the merchant sees must be a real post, not a placeholder: a 0001-01-01 timestamp is the signature of an
   // entity written without a clock.
@@ -801,8 +874,8 @@ export async function runV040({
   assert.ok(descriptionPost.lastError == null, `the description edit must be accepted, got ${descriptionPost.lastError}`);
   assert.equal(
     descriptionPost.captionHash,
-    captionHash(captionTitle, initialPriceLabel, '', specLines, descriptionEdit),
-    'the stored fingerprint must now hash title + price + spec lines + the NEW description',
+    expectedCaptionHash(createdProduct.price, initialPriceLabel, descriptionEdit),
+    'the stored fingerprint must now hash title + price + spec rows + the NEW description',
   );
   assert.notEqual(descriptionPost.captionHash, livePost.captionHash, 'the description must participate in the caption fingerprint');
 
@@ -842,7 +915,7 @@ export async function runV040({
   const newPriceLabel = irtLabel(newPrice);
   assert.equal(
     editedPost.captionHash,
-    captionHash(captionTitle, newPriceLabel, '', specLines, descriptionEdit),
+    expectedCaptionHash(newPrice, newPriceLabel, descriptionEdit),
     `the caption must now carry "${newPriceLabel}" on top of the edited description: the stored hash is the hash of the whole rendered body`,
   );
   assert.notEqual(editedPost.captionHash, beforeEdit.captionHash, 'the price change must change the caption fingerprint');

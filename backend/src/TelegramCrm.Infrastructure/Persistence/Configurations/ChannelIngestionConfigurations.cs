@@ -18,8 +18,12 @@ internal sealed class ChannelLinkConfiguration : IEntityTypeConfiguration<Channe
         builder.Property(e => e.IsActive).IsRequired();
         builder.Property(e => e.LinkedByTelegramUserId);
 
-        // One chat belongs to exactly one tenant — the DB is the final guard, the endpoint masks the race.
-        builder.HasIndex(e => e.ChatId).IsUnique();
+        // One chat may be active for exactly one tenant — the DB is the final guard, the endpoint masks the race.
+        // Historical (deactivated) rows are kept per tenant as the ingestion audit trail, so uniqueness only holds
+        // among active links: two shops may each keep an inactive row for the same chat, but never an active one.
+        builder.HasIndex(e => e.ChatId)
+            .IsUnique()
+            .HasFilter("\"IsActive\" = true");
         builder.HasIndex(e => new { e.TenantId, e.IsActive });
     }
 }

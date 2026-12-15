@@ -934,3 +934,36 @@ wave.
 | Wave | Owner | Gate result | total JS / entry / CSS gzip | Date (UTC) | Note |
 |---|---|---|---|---|---|
 | v0.4.0 QA sweep | `architect` (triage) | triage + ADR-0020 written, no code | baseline 402,612 / 129,633 / 9,910 (branch head, same as v0.6.0) | 2026-12-14 | 77 decisions triaged from the tree, not from the request: 3 already shipped (sticky `thead`, coupon whitespace, stock-history separator), 36 real defects located by `file:line`, 23 need one screenshot each; root causes: caption hash excludes description/specs (`ChannelPublishCaption.cs:102`), `Specifications` missing from the change detector (`ProductService.cs:306-310`), no audit stamps on `ChannelPost` inserts (`ChannelPostWorker.cs:143,364`), `NotifiedAtUtc` set before delivery (`StockLifecycleService.cs:119`); `PublishedAt` named by the request has never existed; no contract regeneration expected |
+
+---
+
+# Wave v0.4.1 — channel-post quotes, theme revert, PDF documents, back-in-stock
+
+- **Design input:** `docs/requests/2026-12-15-v0.4.1-channel-pdf-bis-theme.md`, `docs/architecture/v0.4.1-contract.md`, `docs/decisions/ADR-0022-server-side-pdf-documents.md`
+- **Base:** `origin/main` @ `28892cc` · **Branch:** `feat/v0.4.1-channel-pdf-bis-theme`
+- **Hard limits:** no merge to `main`, no tag/release, no production deploy. PR stays OPEN.
+
+| # | Phase | Owner | Gate (real output required) |
+|---|---|---|---|
+| 1 | Design | `architect` | request + contract + ADR-0022 with QuestPDF spike evidence ✅ |
+| 2 | Channel caption composer (deliverable 1) | `backend` | golden fa/en fixtures, escaping fuzz, tag-balanced truncation, follow-up/EditAsync state table green ✅ |
+| 3 | Theme revert (deliverable 2) | `frontend` | two-state toggle in both headers, `contrast` → `dark` migration test, `tokens:check` + `bundle:check` green ✅ |
+| 4 | PDF documents (deliverable 3) | `backend` then `frontend` | real PDF bytes for A4 + 80 mm (`%PDF-`, font/text present), `format=pdf\|html` backward compatible, openapi + api.d.ts byte-identical ✅ |
+| 5 | Back-in-stock root cause (deliverable 4) | `backend` + `frontend` | integration on real PostgreSQL (T1–T11) and full-stack E2E E1–E4 green, D.6 probe transcript ✅ |
+| 6 | Verification | `qasec` | 0 BLOCKING, 0 MEDIUM; every gate command below re-run from a clean tree ✅ |
+| 7 | Delivery | `devops` | branch pushed, PR to `main` OPEN, CI 7/7, `STATUS.md` updated |
+
+Gate commands (exact, run from the repo root):
+
+```bash
+cd backend && dotnet build -warnaserror && dotnet test
+cd frontend && pnpm typecheck && pnpm lint && pnpm tokens:check && pnpm test && pnpm build && pnpm bundle:check
+# contract: regenerate then `git diff --exit-code contracts/openapi.json frontend/src/types/api.d.ts`
+# PDF: file header + pdffonts/pdftotext assertions for invoice-*.pdf / label-*.pdf at A4 and 80 mm
+# E2E: . /tmp/e2e.env && PROXY_HTTP_PORT=8090 docker compose --env-file /tmp/e2e.env up -d --build
+# ui:audit: 375 px × {fa,en} × {light,dark}; artefacts under an ignored path
+```
+
+| Wave | Owner | Gate result | total JS / entry / CSS gzip | Date (UTC) | Note |
+|---|---|---|---|---|---|
+| v0.4.1 | `default` (lead) | 899 unit + 560 integration backend; 137 files / 2,305 frontend tests; full-stack E2E exit 0 (twice); contract byte-identical | 447,491 / 127,165 / 10,842 B | 2026-12-15 | PR OPEN, no merge/tag/deploy. Ledger filled only from observed command output. |

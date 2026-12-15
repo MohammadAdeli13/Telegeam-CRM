@@ -6,10 +6,12 @@ namespace TelegramCrm.Domain.Entities;
 /// The merchant's Telegram channel, attributed to exactly one shop (v0.4.0-contract §4.1).
 /// </summary>
 /// <remarks>
-/// <see cref="ChatId"/> is globally unique: a channel belongs to one shop and one shop only, so a second
-/// tenant can never link a chat that is already taken (the database enforces it, the endpoint masks the
-/// conflict as <c>409 channel_already_linked</c>). <see cref="Username"/> is the bare handle without a
-/// leading <c>@</c>; <see cref="Title"/> is the Bot API display title.
+/// <see cref="ChatId"/> is unique among <em>active</em> links: at most one shop may have a channel linked at a
+/// time, so a second tenant can never activate a chat that is already taken (the database enforces it with a
+/// filtered unique index, the endpoint masks the conflict as <c>409 channel_already_linked</c>). A shop that
+/// unlinks keeps its row as history, so several shops may each hold an inactive row for the same chat; those
+/// must neither block another shop's link nor be reactivated on its behalf. <see cref="Username"/> is the bare
+/// handle without a leading <c>@</c>; <see cref="Title"/> is the Bot API display title.
 /// </remarks>
 public class ChannelLink : Entity, ITenantOwned
 {

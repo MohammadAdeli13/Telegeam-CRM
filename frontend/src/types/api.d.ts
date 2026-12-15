@@ -2300,6 +2300,14 @@ export interface components {
             captionHtml: string;
             /** @description The same caption as plain text, for «کپی متن پست». */
             captionText: string;
+            /**
+             * @description The overflow the caption had to drop — the specification bullets and/or the description — exactly as the worker
+             *     sends it as the second message with `parse_mode = HTML`; `null` when the complete body fitted in one
+             *     message (v0.4.1-contract §A.6).
+             */
+            followUpHtml: null | string;
+            /** @description Plain-text twin of FollowUpHtml; `null` whenever it is. */
+            followUpText: null | string;
             /** @description True when the Bot API returned a single-use prepared message id. */
             prepared: boolean;
             /** @description Id to hand to `WebApp.shareMessage`; `null` when Prepared is false. */
@@ -6385,7 +6393,9 @@ export interface operations {
     };
     Merchant_Orders_PrintDocument: {
         parameters: {
-            query?: never;
+            query?: {
+                format?: string;
+            };
             header?: never;
             path?: never;
             cookie?: never;

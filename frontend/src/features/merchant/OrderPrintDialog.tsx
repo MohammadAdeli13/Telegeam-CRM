@@ -21,32 +21,32 @@ import {
   type PrintPaper,
 } from './print/print-document';
 import {
+  postPrintDocument,
   printHtmlDocument,
-  readPrintDocumentFile,
+  PrintFileExpiredError,
   resolvePrintPalette,
+  savedPrintFileName,
   saveRemotePrintFile,
   type PrintDocumentFile,
-  type PrintDocumentRequest,
+  type PrintDocumentFormat,
 } from './print/print-client';
 
 type PrintData = components['schemas']['OrderPrintDataDto'];
 
-/**
- * `POST /api/v1/merchant/orders/print-document` is authored by the backend lane inside
- * this same wave and is not in `contracts/openapi.json` yet, so the generated client has
- * no path for it. Narrowing the one call (instead of casting each argument) keeps the
- * rest of the file fully typed; drop this shim once `gen:api` picks the endpoint up.
- */
-type PrintDocumentPost = (
-  path: string,
-  init: { body: PrintDocumentRequest },
-) => Promise<{ data?: unknown; error?: unknown; response: Response }>;
-const postPrintDocument = apiClient.POST as unknown as PrintDocumentPost;
-
-/** The signed URL is single-use and short-lived; an expired link is its own message. */
-class PrintFileExpiredError extends Error {}
-
 type DownloadState = 'idle' | 'preparing' | 'started' | 'cancelled' | 'failed' | 'expired';
+
+/** One format's own busy/verdict state — never shared with the other download. */
+interface DownloadSlot {
+  readonly state: DownloadState;
+  readonly file: PrintDocumentFile | null;
+  /** The sentence under the buttons; `null` while idle or preparing. */
+  readonly message: string | null;
+}
+
+const IDLE_DOWNLOAD: DownloadSlot = { state: 'idle', file: null, message: null };
+
+/** The two explicit downloads the preview offers beside «چاپ» (v0.4.1 §3). */
+const DOWNLOAD_FORMATS: readonly PrintDocumentFormat[] = ['pdf', 'html'];
 
 export interface OrderPrintDialogProps {
   open: boolean;
@@ -80,8 +80,19 @@ export function OrderPrintDialog({
   const [paper, setPaper] = useState<PrintPaper>('a4');
   const [busy, setBusy] = useState(false);
   const [printFailed, setPrintFailed] = useState(false);
-  const [downloadState, setDownloadState] = useState<DownloadState>('idle');
-  const [downloadFile, setDownloadFile] = useState<PrintDocumentFile | null>(null);
+  /**
+   * v0.4.1 §C.7 — two downloads (PDF, HTML) run beside the print action, so the busy
+   * and error state is per format: a failed PDF never disables or overwrites the HTML
+   * button's own verdict, and each button announces only its own result.
+   */
+  const [downloads, setDownloads] = useState<Record<PrintDocumentFormat, DownloadSlot>>({
+    pdf: IDLE_DOWNLOAD,
+    html: IDLE_DOWNLOAD,
+  });
+
+  const patchDownload = (format: PrintDocumentFormat, patch: Partial<DownloadSlot>): void => {
+    setDownloads((current) => ({ ...current, [format]: { ...current[format], ...patch } }));
+  };
 
   const idsKey = useMemo(() => [...orderIds].sort().join(','), [orderIds]);
 
@@ -176,80 +187,101 @@ export function OrderPrintDialog({
    *   3. a plain `<a download>` in a normal browser.
    * The Blob path is gone from the primary flow: the server renders the file, so nothing
    * is fabricated locally, and a failure is reported instead of silently doing nothing.
+   *
+   * v0.4.1 — the only difference between the two downloads is the `format` query
+   * parameter; order ids, document type, paper and language are shared, and each
+   * format keeps its own busy/verdict slot.
    */
   const downloadMutation = useMutation({
-    mutationFn: async (): Promise<PrintDocumentFile> => {
-      const { data, error, response } = await postPrintDocument(
-        '/api/v1/merchant/orders/print-document',
-        {
-          body: {
-            orderIds: [...orderIds],
-            docType,
-            paperSize: paper,
-            lang,
-          },
-        },
-      );
-      if (response.status === 410) {
-        throw new PrintFileExpiredError('print file expired');
-      }
-      if (error) {
-        throw error;
-      }
-      const file = readPrintDocumentFile(data);
-      if (!file) {
-        throw new Error('print-document returned no download url');
-      }
-      return file;
-    },
+    mutationFn: (format: PrintDocumentFormat): Promise<PrintDocumentFile> =>
+      postPrintDocument({
+        orderIds: [...orderIds],
+        docType,
+        paperSize: paper,
+        lang,
+        format,
+      }),
     retry: false,
   });
 
-  const handleDownload = (): void => {
-    if (!html || orderIds.length === 0 || downloadState === 'preparing') {
+  const handleDownload = (format: PrintDocumentFormat): void => {
+    if (!html || orderIds.length === 0 || downloads[format].state === 'preparing') {
       return;
     }
-    setDownloadState('preparing');
-    setDownloadFile(null);
-    downloadMutation.mutate(undefined, {
+    patchDownload(format, { state: 'preparing', file: null, message: null });
+    downloadMutation.mutate(format, {
       onSuccess: (file) => {
-        setDownloadFile(file);
+        patchDownload(format, { file });
+        // The saved name keeps the extension the server actually produced.
+        const fileName = savedPrintFileName(file.fileName, format);
         // Step 1 is a Telegram surface (Bot API 8.0 `downloadFile`): outside the Mini
         // App the call can only no-op, so the ladder starts at the browser anchor and
         // never touches the bridge or the in-app browser.
         if (!isInsideTelegram()) {
-          setDownloadState(
-            saveRemotePrintFile(file.downloadUrl, file.fileName) ? 'started' : 'failed',
-          );
+          const saved = saveRemotePrintFile(file.downloadUrl, fileName);
+          patchDownload(format, {
+            state: saved ? 'started' : 'failed',
+            message: t(
+              saved ? 'orders.print.downloadFile.started' : 'orders.print.downloadFile.failed',
+            ),
+          });
           return;
         }
-        const bridged = downloadFileViaBridge(file.downloadUrl, file.fileName, (accepted) => {
+        const bridged = downloadFileViaBridge(file.downloadUrl, fileName, (accepted) => {
           // The verdict arrives after the tap: a refusal keeps the dialog open with the
           // manual link instead of navigating without a gesture.
-          setDownloadState(accepted ? 'started' : 'cancelled');
+          patchDownload(format, {
+            state: accepted ? 'started' : 'cancelled',
+            message: t(
+              accepted
+                ? 'orders.print.downloadFile.started'
+                : 'orders.print.downloadFile.cancelled',
+            ),
+          });
         });
         if (bridged) {
           // A client that never answers must not leave the button stuck on "preparing".
           window.setTimeout(() => {
-            setDownloadState((current) => (current === 'preparing' ? 'cancelled' : current));
+            setDownloads((current) =>
+              current[format].state === 'preparing'
+                ? {
+                    ...current,
+                    [format]: {
+                      state: 'cancelled',
+                      file: current[format].file,
+                      message: t('orders.print.downloadFile.cancelled'),
+                    },
+                  }
+                : current,
+            );
           }, 15_000);
           return;
         }
         openTelegramLink(file.downloadUrl);
-        setDownloadState('started');
+        patchDownload(format, {
+          state: 'started',
+          message: t('orders.print.downloadFile.started'),
+        });
       },
       onError: (error) => {
-        setDownloadState(error instanceof PrintFileExpiredError ? 'expired' : 'failed');
+        if (error instanceof PrintFileExpiredError) {
+          patchDownload(format, {
+            state: 'expired',
+            message: t('orders.print.downloadFile.expired'),
+          });
+          return;
+        }
+        // A structured 422 (`print_pdf_unavailable`, `print_document_invalid_format`, …)
+        // resolves to its own allow-listed sentence; anything else stays the shared
+        // "could not be prepared" copy, never a raw server detail.
+        patchDownload(format, {
+          state: 'failed',
+          message: problemMessage(error, t, 'orders.print.downloadFile.failed'),
+        });
       },
     });
   };
 
-  const downloadMessages: Record<Exclude<DownloadState, 'idle' | 'preparing'>, string> = {
-    started: t('orders.print.downloadFile.started'),
-    cancelled: t('orders.print.downloadFile.cancelled'),
-    failed: t('orders.print.downloadFile.failed'),
-    expired: t('orders.print.downloadFile.expired'),
-  };
 
   const orderCount = printQuery.data?.orders.length ?? 0;
   const hasOrders = orderCount > 0;
@@ -308,47 +340,62 @@ export function OrderPrintDialog({
           </p>
         ) : null}
 
-        {downloadState !== 'idle' && downloadState !== 'preparing' ? (
-          <div role="status" aria-live="polite" className="space-y-1">
-            <p
-              className={
-                downloadState === 'started'
-                  ? 'text-caption text-muted-foreground'
-                  : 'text-caption text-destructive'
-              }
-            >
-              {downloadMessages[downloadState]}
-            </p>
-            {downloadFile && downloadState !== 'started' ? (
-              <a
-                href={downloadFile.downloadUrl}
-                download={downloadFile.fileName}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="text-caption text-primary underline underline-offset-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-              >
-                {t('orders.print.downloadFile.openFallback')}
-              </a>
-            ) : null}
-          </div>
-        ) : null}
-
-        <div className="flex items-center gap-2">
-          <Button
-            type="button"
-            variant="outline"
-            className="min-h-11 flex-1 shrink-0"
-            disabled={!html || downloadState === 'preparing'}
-            aria-busy={downloadState === 'preparing'}
-            onClick={handleDownload}
-          >
-            {downloadState === 'preparing'
+        {/*
+          One status region per download: a PDF verdict ("The PDF could not be
+          prepared…") must never overwrite, disable, or speak for the HTML button.
+        */}
+        {DOWNLOAD_FORMATS.map((format) => {
+          const slot = downloads[format];
+          const message =
+            slot.state === 'preparing'
               ? t('orders.print.downloadFile.preparing')
-              : t('orders.print.downloadFile.button')}
-          </Button>
+              : slot.message;
+          if (!message) {
+            return null;
+          }
+          return (
+            <div
+              key={format}
+              role="status"
+              aria-live="polite"
+              aria-label={t(`orders.print.downloadFile.${format}`)}
+              className="space-y-1"
+            >
+              <p
+                className={
+                  slot.state === 'started'
+                    ? 'text-caption text-muted-foreground'
+                    : slot.state === 'preparing'
+                      ? 'text-caption text-muted-foreground'
+                      : 'text-caption text-destructive'
+                }
+              >
+                {message}
+              </p>
+              {slot.file && slot.state !== 'started' ? (
+                <a
+                  href={slot.file.downloadUrl}
+                  download={savedPrintFileName(slot.file.fileName, format)}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="text-caption text-primary underline underline-offset-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                >
+                  {t('orders.print.downloadFile.openFallback')}
+                </a>
+              ) : null}
+            </div>
+          );
+        })}
+
+        {/*
+          Three touch targets at 375 px: `basis-36` (144 px) + `flex-1` keeps two per
+          row when the dialog is wide enough and drops the third onto its own row, each
+          still ≥ 44 × 44 px (`min-h-11 min-w-11`) — never a cramped icon row.
+        */}
+        <div className="flex flex-wrap items-stretch gap-2">
           <Button
             type="button"
-            className="min-h-11 flex-1 shrink-0"
+            className="min-h-11 min-w-11 flex-1 basis-36 px-3"
             disabled={!html || busy}
             onClick={() => {
               void handlePrint();
@@ -356,6 +403,24 @@ export function OrderPrintDialog({
           >
             {t('orders.print.print')}
           </Button>
+          {DOWNLOAD_FORMATS.map((format) => {
+            const preparing = downloads[format].state === 'preparing';
+            return (
+              <Button
+                key={format}
+                type="button"
+                variant="outline"
+                className="min-h-11 min-w-11 flex-1 basis-36 px-3"
+                disabled={!html || preparing}
+                aria-busy={preparing}
+                onClick={() => {
+                  handleDownload(format);
+                }}
+              >
+                {t(`orders.print.downloadFile.${format}`)}
+              </Button>
+            );
+          })}
         </div>
       </div>
     </ModalDialog>

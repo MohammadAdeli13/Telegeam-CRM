@@ -250,6 +250,7 @@ public sealed class ChannelPostWorkerTests
         public Task<long> SendChannelFollowUpAsync(
             long chatId,
             string text,
+            TelegramParseMode parseMode = TelegramParseMode.Html,
             CancellationToken cancellationToken = default)
         {
             FollowUps.Add(text);
@@ -260,6 +261,7 @@ public sealed class ChannelPostWorkerTests
             long chatId,
             long messageId,
             string text,
+            TelegramParseMode parseMode = TelegramParseMode.Html,
             CancellationToken cancellationToken = default) =>
             throw new NotSupportedException("The in-memory provider cannot reach the edit path; see ChannelPublishFlowTests.");
 
@@ -289,8 +291,7 @@ public sealed class ChannelPostWorkerTests
         public Task<ChannelSendResult> SendChannelPostAsync(
             string chat,
             string captionHtml,
-            string fullText,
-            bool includeFullTextFollowUp,
+            string? followUpHtml,
             IReadOnlyList<ChannelPhoto> photos,
             CancellationToken cancellationToken = default) =>
             throw new NotSupportedException("The worker sends media posts through SendChannelPostMediaAsync.");

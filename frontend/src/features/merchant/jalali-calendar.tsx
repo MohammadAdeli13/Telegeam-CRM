@@ -31,7 +31,7 @@ import '@/shared/lib/i18n-v070-storefront';
  * also dismiss the sheet.
  *
  * Colours come from the semantic tokens only (`bg-card`, `border-border`, `bg-primary`),
- * so the three themes and the high-contrast palette need no extra branch. Direction is
+ * so both themes need no extra branch. Direction is
  * inherited from the page: the grid runs RTL in `fa`, and «previous» points towards the
  * start of the line because the calendar is read in that direction. No date library: all
  * maths is in `jalali-grid.ts`.

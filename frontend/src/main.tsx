@@ -8,11 +8,13 @@ import { apiClient } from '@/shared/api/client';
 import { initTelegramEnvironment } from '@/shared/lib/telegram';
 import { bootstrapThemeMode } from '@/shared/lib/theme-mode';
 
-// ADR-0020 §2 — pre-paint theme bootstrap. Production CSP has no `unsafe-inline`,
-// so an inline script in index.html is blocked; this is the earliest JS the
-// document runs. It sets `data-theme` (and the `.dark` projection) before React
-// paints, so a stored `light`/`contrast` choice never flashes the dark default, and
-// it only ever *reads* storage — an automatic session writes nothing.
+// ADR-0020 §2 / v0.4.1 §B — pre-paint theme bootstrap. Production CSP has no
+// `unsafe-inline`, so an inline script in index.html is blocked; this is the
+// earliest JS the document runs. It sets `data-theme` (and the `.dark`
+// projection) before React paints, so a stored `light` choice never flashes the
+// dark default. It only ever *reads* storage: an automatic session writes nothing
+// — the one exception is the §B.3 repair of a persisted, retired `contrast`
+// value, which is rewritten as `dark` so it can never be applied again.
 bootstrapThemeMode();
 
 const telegram = initTelegramEnvironment();

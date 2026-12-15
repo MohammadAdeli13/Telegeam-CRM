@@ -441,9 +441,9 @@ export function syncTelegramBackButton(visible: boolean, onBack: () => void): ()
  *
  * The header is the **accent fill** (`--primary`) together with the
  * `--primary-foreground` label the engine measures against it — the one pair in
- * the palette that is guaranteed ≥ 4.5:1 in every mode (measured label ratios:
- * light 10.39:1, dark 5.25:1, contrast 8.27:1; the bar also clears the 1.4.11
- * non-text floor against its canvas in all three). It is never `--card`: a
+ * the palette that is guaranteed ≥ 4.5:1 in both shipped modes (measured label
+ * ratios: light 10.39:1, dark 5.25:1; the bar also clears the 1.4.11
+ * non-text floor against its canvas in both). It is never `--card`: a
  * `--card` header is white in light mode, and Telegram derives the Back/menu
  * glyph colour from the header it paints, so a pure-white header over a white app
  * bar is a white-on-white trap (a client still holding its dark scheme can leave
@@ -455,7 +455,6 @@ export function syncTelegramBackButton(visible: boolean, onBack: () => void): ()
 const CHROME_FALLBACKS: Record<ThemeMode, { header: string; background: string }> = {
   dark: { header: '#19768A', background: '#0D1014' }, /* design-tokens-allow: setHeaderColor()/setBackgroundColor() take a hex string, not a CSS var — pre-paint fallback only */
   light: { header: '#124559', background: '#F4F7F5' }, /* design-tokens-allow: setHeaderColor()/setBackgroundColor() take a hex string, not a CSS var — pre-paint fallback only */
-  contrast: { header: '#56B4E9', background: '#000000' }, /* design-tokens-allow: setHeaderColor()/setBackgroundColor() take a hex string, not a CSS var — pre-paint fallback only */
 };
 
 const HEX_COLOR = /^#(?:[0-9a-f]{3}|[0-9a-f]{6}|[0-9a-f]{8})$/i;

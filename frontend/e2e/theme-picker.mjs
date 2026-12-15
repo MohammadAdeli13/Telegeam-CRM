@@ -1,31 +1,36 @@
 import assert from 'node:assert/strict';
 
 /**
- * ADR-0020 Decision 2 — the sun/moon toggle and the v0.6.0 boolean colour-blind
- * switch are gone: the toolbar control is now a *disclosure* that opens a
- * three-mode `radiogroup` (`light | dark | contrast`). Old specs clicked the
- * trigger and expected the mode to change, which is why they have to go through
- * this helper instead.
+ * v0.4.1 §B — the toolbar theme control is a two-state toggle again.
  *
- * The contract it drives (all server/UI code already implements it):
- *   - trigger  `[data-theme-picker-trigger]`, `aria-expanded`, keeps the eager
- *              `app.themeToggle` label in both locales;
- *   - panel    `role="radiogroup"`, three `role="radio"` buttons labelled
- *              `theme.mode.<mode>` from the lazy v070 copy bundle;
- *   - effect   `<html data-theme="<mode>">` plus the `.dark` projection
- *              (dark ⇒ class present, light/contrast ⇒ absent);
- *   - storage  only an explicit pick writes `theme_mode`.
+ * History, because the specs kept changing shape with it: v0.6.0 had a sun/moon
+ * button plus a boolean colour-blind switch; ADR-0020 replaced both with a
+ * *disclosure* that opened a three-mode `radiogroup` (`light | dark | contrast`);
+ * v0.4.1 §B retired the third mode and the panel, so one click on the toggle flips
+ * the mode. Nothing to open, nothing to expand, no radio to check.
+ *
+ * The contract these helpers drive:
+ *   - control  `[data-theme-toggle]`, a real `<button>` whose accessible name is the
+ *              eager `app.themeToggle` label in both locales, with `aria-pressed`
+ *              reporting "dark is in force" (never `aria-expanded`);
+ *   - effect   `<html data-theme="light|dark">` plus the `.dark` projection
+ *              (dark ⇒ class present, light ⇒ absent);
+ *   - storage  one key, `theme_mode`, written by an explicit click only — an
+ *              automatic mount writes nothing;
+ *   - retired  no `[data-theme-picker-trigger]`, no `radiogroup`, and no way to reach
+ *              `data-theme="contrast"` from the UI.
  */
-const LABELS = {
-  fa: { light: 'روشن', dark: 'تیره', contrast: 'کنتراست بالا' },
-  en: { light: 'Light', dark: 'Dark', contrast: 'High contrast' },
+const TOGGLE_LABELS = {
+  fa: 'تغییر پوسته روشن/تیره',
+  en: 'Toggle light/dark theme',
 };
 
-/** Accessible name of a mode option, tolerant of the active locale. */
-export function themeModeLabel(mode, language = 'fa') {
-  const label = LABELS[language]?.[mode] ?? LABELS.fa[mode];
-  assert.ok(label, `unknown theme mode "${mode}"`);
-  return label;
+/** The modes the UI can reach, in click order. */
+export const REACHABLE_MODES = ['light', 'dark'];
+
+/** Accessible name of the toggle, tolerant of the active locale. */
+export function themeToggleLabel(language = 'fa') {
+  return TOGGLE_LABELS[language] ?? TOGGLE_LABELS.fa;
 }
 
 /** The mode in force, read from the contract attribute (never from storage). */
@@ -33,47 +38,58 @@ export function currentThemeMode(page) {
   return page.evaluate(() => document.documentElement.dataset.theme ?? null);
 }
 
+/** The toggle itself, located by its contract hook rather than by icon or text. */
+export function themeToggle(page) {
+  return page.locator('[data-theme-toggle]');
+}
+
 /**
- * Picks `mode` through the real picker. Idempotent: a page already in `mode`
- * costs one evaluate and no click, so a loop over modes does not depend on the
- * panel being closed by the previous iteration.
+ * Puts the page in `mode` by clicking the real toggle. Idempotent: a page already
+ * in `mode` costs one evaluate and no click, so a loop over modes does not depend
+ * on the state the previous iteration left behind.
+ *
+ * Two clicks is the hard bound — a control that needs three is not a two-state
+ * toggle, and a mode other than light/dark is not reachable at all any more.
  */
 export async function selectThemeMode(page, mode, language = 'fa') {
+  assert.ok(
+    REACHABLE_MODES.includes(mode),
+    `"${mode}" is not a reachable theme mode (expected one of ${REACHABLE_MODES.join(', ')})`,
+  );
   if ((await currentThemeMode(page)) === mode) return;
 
-  const trigger = page.locator('[data-theme-picker-trigger]');
-  await trigger.waitFor({ state: 'visible', timeout: 15_000 });
-  if ((await trigger.getAttribute('aria-expanded')) !== 'true') {
-    await trigger.click();
-  }
+  const control = themeToggle(page);
+  await control.waitFor({ state: 'visible', timeout: 15_000 });
+  assert.equal(
+    await control.getAttribute('aria-label'),
+    themeToggleLabel(language),
+    `the toggle must keep the eager app.themeToggle label in "${language}"`,
+  );
+  assert.equal(
+    await control.getAttribute('aria-expanded'),
+    null,
+    'the control is a toggle, not a disclosure: it must not expose aria-expanded',
+  );
 
-  const group = page.getByRole('radiogroup');
-  await group.waitFor({ state: 'visible', timeout: 15_000 });
-
-  // The panel is lazy-loaded and its copy bundle arrives with it; accept either
-  // locale's option name so a mid-run language switch cannot strand the selector,
-  // but click exactly one option (an exact accessible name, never a substring).
-  const candidates = [themeModeLabel(mode, language), themeModeLabel(mode, language === 'fa' ? 'en' : 'fa')];
-  let clicked = false;
-  for (const label of candidates) {
-    const option = group.getByRole('radio', { name: label, exact: true });
-    if (await option.count()) {
-      await option.first().click();
-      clicked = true;
-      break;
-    }
+  for (let click = 0; click < REACHABLE_MODES.length; click += 1) {
+    await control.click();
+    if ((await currentThemeMode(page)) === mode) break;
   }
-  assert.ok(clicked, `the picker must expose "${mode}" as a radio (tried: ${candidates.join(', ')})`);
 
   await page.waitForFunction(
     (expected) => document.documentElement.dataset.theme === expected,
     mode,
     { timeout: 10_000 },
   );
-  assert.equal(await currentThemeMode(page), mode, `the picker must put <html> in "${mode}"`);
+  assert.equal(await currentThemeMode(page), mode, `the toggle must put <html> in "${mode}"`);
 }
 
 /** The `.dark` projection the stylesheet's `dark:` variant keys on. */
 export function hasDarkClass(page) {
   return page.evaluate(() => document.documentElement.classList.contains('dark'));
+}
+
+/** `aria-pressed` of the toggle — the state a screen reader hears. */
+export async function togglePressed(page) {
+  return (await themeToggle(page).getAttribute('aria-pressed')) === 'true';
 }

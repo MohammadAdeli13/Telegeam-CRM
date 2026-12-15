@@ -5,13 +5,19 @@ namespace TelegramCrm.Application.Orders;
 /// </summary>
 /// <param name="Token">Minted capability token (43 base64url chars) — the caller's only handle.</param>
 /// <param name="FileName">Server-generated ASCII file name used for <c>Content-Disposition</c>.</param>
-/// <param name="Content">Standalone HTML bytes, capped at <see cref="PrintDocumentOptions.MaxDocumentBytes"/>.</param>
+/// <param name="ContentType">Either <see cref="PrintDocumentOptions.ContentTypeHtml"/> or <see cref="PrintDocumentOptions.ContentTypePdf"/>; it decides the response headers, never the request.</param>
+/// <param name="Content">Standalone document bytes, capped at <see cref="PrintDocumentOptions.MaxDocumentBytes"/>.</param>
 /// <param name="ExpiresAt">Absolute expiry of the capability (never sliding).</param>
 public sealed record StoredPrintDocument(
     string Token,
     string FileName,
+    string ContentType,
     byte[] Content,
-    DateTimeOffset ExpiresAt);
+    DateTimeOffset ExpiresAt)
+{
+    /// <summary>True when the stored artefact is the HTML document (it — and only it — carries a CSP).</summary>
+    public bool IsHtml => string.Equals(ContentType, PrintDocumentOptions.ContentTypeHtml, StringComparison.Ordinal);
+}
 
 /// <summary>
 /// The capability-URL store for server-rendered print documents (ADR-0015 §2.2). The endpoint never
@@ -28,10 +34,19 @@ public interface IPrintDocumentStore
     /// Stores an immutable copy of <paramref name="content"/> for the calling tenant and returns the
     /// minted capability. A sixth live document for the same tenant evicts that tenant's oldest.
     /// </summary>
-    StoredPrintDocument Add(Guid tenantId, string fileName, ReadOnlySpan<byte> content, DateTimeOffset nowUtc);
+    StoredPrintDocument Add(
+        Guid tenantId,
+        string fileName,
+        string contentType,
+        ReadOnlySpan<byte> content,
+        DateTimeOffset nowUtc);
 
-    /// <summary>Returns the live document for <paramref name="token"/>, or <c>null</c> when missing/expired.</summary>
-    StoredPrintDocument? Find(string token);
+    /// <summary>
+    /// Consumes the live document for <paramref name="token"/> and returns it, or <c>null</c> when the
+    /// token is missing, expired or already spent. A capability URL is single-use (v0.4.1-contract §C.5):
+    /// the first successful download removes the entry, so a leaked URL cannot be replayed.
+    /// </summary>
+    StoredPrintDocument? Take(string token);
 }
 
 /// <summary>

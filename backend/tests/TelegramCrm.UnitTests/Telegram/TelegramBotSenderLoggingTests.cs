@@ -46,7 +46,7 @@ public sealed class TelegramBotSenderLoggingTests
         using (client)
         {
             var error = await Assert.ThrowsAsync<DomainException>(() =>
-                sender.SendChannelPostAsync("@channel", "caption", "text", followupFailure, photos));
+                sender.SendChannelPostAsync("@channel", "caption", followupFailure ? "overflow" : string.Empty, photos));
 
             Assert.Equal(followupFailure ? "channel_partial_send_failed" : "channel_send_failed", error.Code);
             Assert.Null(error.InnerException);
@@ -72,7 +72,7 @@ public sealed class TelegramBotSenderLoggingTests
         var sender = provider.GetRequiredService<ITelegramBotSender>();
 
         await Assert.ThrowsAsync<DomainException>(() =>
-            sender.SendChannelPostAsync("@channel", "caption", "text", false, []));
+            sender.SendChannelPostAsync("@channel", "caption", string.Empty, []));
 
         Assert.Equal(1, filter.BuildCount);
         Assert.Contains(recorder.Messages, message => message.Contains(_token, StringComparison.Ordinal));

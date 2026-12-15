@@ -8,6 +8,7 @@ using Microsoft.Extensions.Options;
 using TelegramCrm.Api.Endpoints;
 using TelegramCrm.Api.Infrastructure;
 using TelegramCrm.Application.Digital;
+using TelegramCrm.Application.Print;
 using TelegramCrm.Infrastructure;
 using TelegramCrm.Infrastructure.Auth;
 using TelegramCrm.Infrastructure.Campaigns;
@@ -32,6 +33,12 @@ builder.Services.AddProblemDetails();
 // expressed in bytes, so every entry must call SetSize or the write throws (ADR-0015 §2.2, plan R5).
 builder.Services.AddMemoryCache(options => options.SizeLimit = 64L * 1024 * 1024);
 builder.Services.AddScoped<PublicCatalogGate>();
+
+// QuestPDF licence (ADR-0022 §3). The Community licence permits use by organisations with less than
+// USD 1M annual gross revenue; this deployment is a single-merchant MVPP operated below that threshold.
+// If that ever stops being true the licence must be purchased before the next release — the setting is
+// the one place that decision lives.
+QuestPDF.Settings.License = QuestPDF.Infrastructure.LicenseType.Community;
 
 builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddCrmOpenApi();
@@ -82,6 +89,14 @@ builder.Services.AddRateLimiter(options =>
 
 var app = builder.Build();
 var openApiOutputPath = OpenApiExporter.GetOutputPath(args);
+
+// Embedded Vazirmatn (ADR-0022 §3): registered once per process, before the first PDF is requested. A
+// runtime image without the QuestPDF native libraries still boots — HTML documents keep working and
+// `?format=pdf` answers 422 print_pdf_unavailable (contract §C.3) — but the operator hears about it here.
+if (!PrintFonts.Register())
+{
+    app.Logger.PrintPdfNativeUnavailable(PrintFonts.Failure!);
+}
 
 app.UseMiddleware<ExceptionHandlingMiddleware>();
 
@@ -203,3 +218,13 @@ app.Run();
 
 /// <summary>Entry point marker so <c>WebApplicationFactory</c> can bind to the assembly.</summary>
 public partial class Program;
+
+/// <summary>Startup-only log messages (the PDF native stack probe at boot, contract §C.3).</summary>
+internal static partial class StartupLog
+{
+    [LoggerMessage(
+        EventId = 1020,
+        Level = LogLevel.Warning,
+        Message = "print_pdf_native_unavailable — the QuestPDF native stack could not be loaded; format=pdf will answer 422 print_pdf_unavailable.")]
+    public static partial void PrintPdfNativeUnavailable(this ILogger logger, Exception exception);
+}

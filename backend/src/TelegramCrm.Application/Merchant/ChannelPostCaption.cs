@@ -1,237 +1,521 @@
-using System.Net;
+using System.Globalization;
 using System.Text;
 using TelegramCrm.Application.Common;
+using TelegramCrm.Domain.Exceptions;
 
 namespace TelegramCrm.Application.Merchant;
 
 /// <summary>
-/// The one composer of a channel post body (ADR-0020 decision 1): title, price, strike-through price, one line per
-/// specification, the description and a labelled deep link.
+/// The canonical content of one channel post, before any rendering (v0.4.1-contract §A.2): everything a reader can
+/// see, and nothing else. The publish path, the caption-sync path and the manual «پست آماده برای کانال» path all
+/// build this record, which is what makes the three of them byte-identical.
+/// </summary>
+/// <param name="Title">Product name, as the merchant typed it. Rendered bold on the first line.</param>
+/// <param name="PriceLabel">Formatted selling price, e.g. <c>۵۰۰٬۰۰۰ تومان</c>.</param>
+/// <param name="CompareAtLabel">Formatted previous price, or <c>null</c> when there is none to show.</param>
+/// <param name="IsSoldOut">When true the price line is replaced by the sold-out label (§A.2 G4).</param>
+/// <param name="Specifications">Specification rows in the order they must render.</param>
+/// <param name="Description">Free-form description; trimmed, and skipped when empty.</param>
+/// <param name="DeepLink">Product Mini App link. Rendered in the CTA, and hashed — never used for layout.</param>
+/// <param name="Labels">The copy and the line direction of the shop's default language.</param>
+public sealed record ProductCaptionInput(
+    string Title,
+    string PriceLabel,
+    string? CompareAtLabel,
+    bool IsSoldOut,
+    IReadOnlyList<ProductSpecificationDto> Specifications,
+    string? Description,
+    string DeepLink,
+    ChannelCaptionLabels Labels);
+
+/// <summary>
+/// Raised when even the compact card — title, price and the CTA — cannot fit the ceiling (§A.5 rule 3), i.e. the
+/// merchant's title alone is longer than a whole caption. Nothing sensible can be rendered, so the post is refused with
+/// <c>channel_caption_too_long</c> (a deterministic 422 through the standard domain-error mapping) instead of being
+/// published truncated.
+/// </summary>
+public sealed class ChannelCaptionTooLongException : DomainException
+{
+    public ChannelCaptionTooLongException(int requiredLength, int ceiling)
+        : base(
+            ChannelPublishRules.CaptionTooLongErrorCode,
+            $"The product title is too long to publish: the compact card needs {requiredLength} visible characters " +
+            $"and the caption allows {ceiling}.")
+    {
+        RequiredLength = requiredLength;
+        Ceiling = ceiling;
+    }
+
+    /// <summary>Visible characters the compact card needs.</summary>
+    public int RequiredLength { get; }
+
+    /// <summary>Visible characters the caption allows.</summary>
+    public int Ceiling { get; }
+}
+
+/// <summary>
+/// The one composer of a channel post (ADR-0020 decision 1, v0.4.1-contract §A): a bold title line, a bold price line
+/// and an optional struck-through compare-at line as the header — all outside every quote — then a blockquote of
+/// specifications, a separate blockquote of description, and the CTA link outside every quote.
 /// </summary>
 /// <remarks>
+/// <para>The layout, in the fixed order HEADER (title + price) → SPECS → DESC → CTA, with exactly one blank line
+/// between blocks and never a blank line inside one:</para>
+/// <code>
+/// &lt;b&gt;{title}&lt;/b&gt;
+/// &lt;b&gt;قیمت: {money}&lt;/b&gt;
+/// &lt;s&gt;قیمت پیشین: {money}&lt;/s&gt;
+///
+/// &lt;blockquote&gt;&lt;b&gt;مشخصات&lt;/b&gt;
+/// • &lt;b&gt;جنس:&lt;/b&gt; ‎cotton 100%‎
+/// • &lt;b&gt;رنگ:&lt;/b&gt; سفید، کرم&lt;/blockquote&gt;
+///
+/// &lt;blockquote expandable&gt;&lt;b&gt;توضیحات&lt;/b&gt;
+/// {description}&lt;/blockquote&gt;
+///
+/// &lt;a href="{deepLink}"&gt;&lt;b&gt;مشاهده و خرید محصول&lt;/b&gt;&lt;/a&gt;
+/// </code>
 /// <para>
-/// The publish path (<see cref="ChannelPublishCaptionBuilder.Build"/>), the caption-sync path and the manual share
-/// path (<see cref="MerchantShareService"/>) all call <see cref="BuildBody"/>, so a post that is published and the
-/// same post prepared for a manual send are byte-identical. Nothing here reads the database: the caller decides
-/// the specification order, the shop language and the currency label.
+/// The three header lines are adjacent — one newline, no blank line — so the channel's first-line preview still starts
+/// with the product name and the price reads as part of the header rather than as a quote. Everything is measured
+/// post-parse (<see cref="ChannelCaptionMarkup.VisibleLength"/>), so a ceiling of 1024 (media) or 4096 (text) is a real
+/// ceiling. Fitting only ever happens between blocks or between whole lines: the description block is atomic in the
+/// caption, bullets are atomic, and no tag is ever sliced. That is why an overflowing post is a compact card plus ONE
+/// follow-up message (ADR-0020 D1) instead of an ellipsis.
 /// </para>
 /// <para>
-/// Length is measured the way the Bot API measures it: the <em>visible</em> text with the parse-mode tags removed and
-/// the HTML entities decoded, counted in UTF-16 code units (a character outside the BMP therefore costs two). Raw
-/// markup length is never used, because <c>&amp;</c> is five bytes on the wire and one character in the message.
-/// </para>
-/// <para>
-/// The overflow policy is the ADR's: a body that fits the limit is sent whole; a body that does not is sent as the
-/// compact card (title, money, link) plus the remainder — specification lines and description — as ONE plain-text
-/// follow-up message. Nothing is ever truncated with an ellipsis, so no content is silently lost.
+/// Nothing here reads the database or knows about Telegram: the caller decides the specification order, the shop
+/// language, the currency label and the ceiling.
 /// </para>
 /// </remarks>
 public static class ChannelPostCaption
 {
-    /// <summary>ASCII unit separator: it cannot occur in merchant-entered text, so it is a safe signature separator.</summary>
+    /// <summary>
+    /// Version of the content model the hash is taken over (§A.2, §A.7). Bump it whenever a rendering rule changes what
+    /// a reader sees for identical merchant data, so every live post is re-edited exactly once instead of never.
+    /// </summary>
+    public const int FormatVersion = 3;
+
+    /// <summary>
+    /// A description longer than this many visible characters is rendered in an <c>expandable</c> blockquote
+    /// (§A.2 G6), so a long description does not push the CTA off the first screen.
+    /// </summary>
+    public const int ExpandableDescriptionThreshold = 280;
+
+    /// <summary>ASCII unit separator: it cannot occur in merchant text, so it is a safe hash-field separator.</summary>
     private const char _signatureSeparator = '\u001f';
 
-    /// <summary>
-    /// Composes the body of one channel post and the hash that makes delivery idempotent.
-    /// </summary>
-    /// <param name="title">Product name, as the merchant typed it.</param>
-    /// <param name="priceLabel">Formatted selling price, e.g. <c>۵۰,۰۰۰ تومان</c>.</param>
-    /// <param name="compareAtLabel">Formatted strike-through price, or <c>null</c> when there is none.</param>
-    /// <param name="specifications">Specification rows in the order they must render.</param>
-    /// <param name="description">Free-form description; trimmed, and skipped when empty.</param>
-    /// <param name="deepLink">Product Mini App link — rendered, but never hashed.</param>
-    /// <param name="linkLabel">Anchor text of <paramref name="deepLink"/>, also used by the plain-text twin.</param>
-    /// <param name="maxLength">
-    /// Visible-character budget of the caption: <see cref="ChannelPublishCaptionBuilder.MaxMediaCaptionLength"/> for a
+    /// <summary>Composes the caption and its follow-up, both guaranteed to fit their ceilings.</summary>
+    /// <param name="input">The canonical content of the post.</param>
+    /// <param name="maxVisibleLength">
+    /// Visible-character ceiling of the caption: <see cref="ChannelPublishCaptionBuilder.MaxMediaCaptionLength"/> for a
     /// photo or album post, <see cref="ChannelPublishCaptionBuilder.MaxTextCaptionLength"/> for a text post.
     /// </param>
-    /// <exception cref="ArgumentNullException"><paramref name="specifications"/> is <c>null</c>.</exception>
-    public static ChannelPublishCaption BuildBody(
-        string title,
-        string priceLabel,
-        string? compareAtLabel,
-        IReadOnlyList<ProductSpecificationDto> specifications,
-        string? description,
-        string deepLink,
-        string linkLabel,
-        int maxLength)
+    /// <exception cref="ArgumentNullException"><paramref name="input"/> or its specifications are <c>null</c>.</exception>
+    /// <exception cref="ChannelCaptionTooLongException">Even the compact card exceeds the ceiling.</exception>
+    public static ChannelPublishCaption Compose(ProductCaptionInput input, int maxVisibleLength)
     {
-        ArgumentNullException.ThrowIfNull(specifications);
-        ArgumentOutOfRangeException.ThrowIfLessThan(maxLength, 1);
+        ArgumentNullException.ThrowIfNull(input);
+        ArgumentNullException.ThrowIfNull(input.Specifications);
+        ArgumentNullException.ThrowIfNull(input.Labels);
+        ArgumentOutOfRangeException.ThrowIfLessThan(maxVisibleLength, 1);
 
-        var descriptionText = description?.Trim();
-        var specificationLines = specifications.Select(SpecLine).ToArray();
+        var labels = input.Labels;
+        var title = ChannelCaptionMarkup.CollapseToSingleLine(input.Title);
+        var description = ChannelCaptionMarkup.CollapseToSingleLine(input.Description);
 
-        // --- Complete HTML body -------------------------------------------------------------------------------
-        var html = new List<string>(specificationLines.Length + 5)
+        var header = BuildHeader(input, title);
+        var callToAction = BuildCallToAction(input, labels);
+
+        // --- Rule 3: the compact card is the floor. If it does not fit, nothing legal can be published. -----------
+        var compact = LengthOf(header, callToAction);
+        if (compact > maxVisibleLength)
         {
-            $"<b>{Encode(title)}</b>",
-            Encode(priceLabel),
-        };
-        if (compareAtLabel is not null)
-        {
-            html.Add($"<s>{Encode(compareAtLabel)}</s>");
+            throw new ChannelCaptionTooLongException(compact, maxVisibleLength);
         }
 
-        html.AddRange(specificationLines.Select(Encode));
-        if (descriptionText is { Length: > 0 })
+        var captionBlocks = new List<RenderedBlock>(4) { header };
+
+        // --- SPECS: the whole block when it fits, otherwise as many whole bullets as fit (rules 4 and 5) ---------
+        var bullets = BuildBullets(input.Specifications, labels.IsRightToLeft);
+        var remaining = new List<Bullet>(bullets);
+        if (bullets.Count > 0)
         {
-            html.Add(Encode(descriptionText));
+            var whole = Quote(labels.SpecificationsHeading, bullets, expandable: false);
+            if (LengthOf(captionBlocks, whole, callToAction) <= maxVisibleLength)
+            {
+                captionBlocks.Add(whole);
+                remaining.Clear();
+            }
+            else
+            {
+                var packed = new List<Bullet>(bullets.Count);
+                foreach (var bullet in bullets)
+                {
+                    packed.Add(bullet);
+                    if (LengthOf(captionBlocks, Quote(labels.SpecificationsHeading, packed, expandable: false), callToAction) >
+                        maxVisibleLength)
+                    {
+                        packed.RemoveAt(packed.Count - 1);
+                        break;
+                    }
+                }
+
+                if (packed.Count > 0)
+                {
+                    captionBlocks.Add(Quote(labels.SpecificationsHeading, packed, expandable: false));
+                }
+
+                remaining = bullets.Skip(packed.Count).ToList();
+            }
         }
 
-        html.Add(Anchor(deepLink, linkLabel));
-        var completeHtml = string.Join('\n', html);
-
-        // --- Plain-text twin ----------------------------------------------------------------------------------
-        // Same content and the same labelled link as the HTML caption: the prepared-post preview shows this string
-        // (ProductShareDialog), so it has to read like the real post rather than like a bare URL.
-        var text = new List<string>(specificationLines.Length + 4) { title, priceLabel };
-        if (compareAtLabel is not null)
+        // --- DESC is atomic in the caption (rule 6): it moves whole to the follow-up rather than being halved -----
+        var descriptionBlock = description.Length == 0
+            ? null
+            : BuildDescriptionBlock(labels.DescriptionHeading, description);
+        var descriptionPlaced = false;
+        if (descriptionBlock is not null && LengthOf(captionBlocks, descriptionBlock, callToAction) <= maxVisibleLength)
         {
-            text.Add(compareAtLabel);
+            captionBlocks.Add(descriptionBlock);
+            descriptionPlaced = true;
         }
 
-        text.AddRange(specificationLines);
-        if (descriptionText is { Length: > 0 })
+        captionBlocks.Add(callToAction);
+
+        // --- Follow-up: the dropped bullets and/or the description, one message, same block grammar (rule 7) ------
+        var followUpBlocks = new List<RenderedBlock>(2);
+        var followUpCeiling = ChannelPublishCaptionBuilder.MaxTextCaptionLength;
+
+        if (remaining.Count > 0)
         {
-            text.Add(descriptionText);
+            var fitting = new List<Bullet>(remaining);
+            while (fitting.Count > 0)
+            {
+                var candidate = Quote(labels.SpecificationsHeading, fitting, expandable: false);
+                if (LengthOf(followUpBlocks, candidate) <= followUpCeiling)
+                {
+                    followUpBlocks.Add(candidate);
+                    break;
+                }
+
+                fitting.RemoveAt(fitting.Count - 1);
+            }
         }
 
-        text.Add($"{linkLabel}: {deepLink}");
-        var plainText = string.Join('\n', text);
-
-        // --- Fit or compact + one follow-up -------------------------------------------------------------------
-        if (VisibleLength(completeHtml) <= maxLength)
+        if (descriptionBlock is not null && !descriptionPlaced)
         {
-            return new ChannelPublishCaption(completeHtml, plainText, FollowUpText: null, Signature(
-                title, priceLabel, compareAtLabel, specificationLines, descriptionText));
+            var separator = followUpBlocks.Count > 0 ? 2 : 0;
+            var budget = followUpCeiling - LengthOf(followUpBlocks) - separator;
+            var fitted = FitDescription(labels.DescriptionHeading, description, budget);
+            if (fitted is not null)
+            {
+                followUpBlocks.Add(fitted);
+            }
         }
 
-        var remainder = Remainder(specificationLines, descriptionText);
+        // The plain-text twin is the post in reading order — header, every specification, the whole description, then
+        // the CTA line — regardless of which of those blocks had to move into the follow-up message. A consumer that
+        // cannot render Telegram HTML therefore always sees the same text, in the same order, with the link last.
+        var logicalBlocks = new List<RenderedBlock>(4) { header };
+        if (bullets.Count > 0)
+        {
+            logicalBlocks.Add(Quote(labels.SpecificationsHeading, bullets, expandable: false));
+        }
+
+        if (descriptionBlock is not null)
+        {
+            logicalBlocks.Add(descriptionBlock);
+        }
+
+        logicalBlocks.Add(callToAction);
+
+        var captionHtml = Join(captionBlocks, [], block => block.Html);
+        var completeText = Join(logicalBlocks, [], block => block.Text);
+        var followUpHtml = followUpBlocks.Count == 0 ? string.Empty : Join(followUpBlocks, [], block => block.Html);
+        var followUpText = followUpBlocks.Count == 0 ? string.Empty : Join(followUpBlocks, [], block => block.Text);
+        var visibleLength = ChannelCaptionMarkup.VisibleLength(captionHtml);
+
+        ChannelCaptionMarkup.AssertWellFormed(captionHtml, maxVisibleLength);
+        if (followUpHtml.Length > 0)
+        {
+            ChannelCaptionMarkup.AssertWellFormed(followUpHtml, followUpCeiling);
+        }
+
         return new ChannelPublishCaption(
-            CompactHtml(title, priceLabel, compareAtLabel, deepLink, linkLabel, maxLength),
-            plainText,
-            remainder,
-            Signature(title, priceLabel, compareAtLabel, specificationLines, descriptionText));
+            captionHtml,
+            completeText,
+            followUpHtml,
+            followUpText,
+            visibleLength,
+            Signature(input, title, description),
+            FormatVersion);
+    }
+
+    /// <summary>One rendered specification line in plain text: <c>key: value</c>, or the options joined.</summary>
+    public static string SpecLine(ProductSpecificationDto row) => $"{row.Key}: {SpecValue(row, rightToLeft: true)}";
+
+    /// <summary>
+    /// Length of <paramref name="html"/> as Telegram counts it: tags removed, entities decoded, UTF-16 code units.
+    /// </summary>
+    public static int VisibleLength(string html) => ChannelCaptionMarkup.VisibleLength(html);
+
+    /// <summary>
+    /// The value of a specification row: its selected options joined with the list separator of the shop's language, or
+    /// its free-form value. A Persian shop must not print an English comma inside an RTL sentence, and vice versa.
+    /// </summary>
+    private static string SpecValue(ProductSpecificationDto row, bool rightToLeft) =>
+        row.Values is { Count: > 0 }
+            ? string.Join(rightToLeft ? "، " : ", ", row.Values)
+            : row.Value;
+
+    /// <summary>
+    /// The header (§A.2 G3, G4): the bold title, then the bold price line, then the struck-through compare-at line —
+    /// three <em>adjacent</em> lines outside every quote, no blank line inside the header. The header is one block, so
+    /// it is separated from the specification quote by exactly one blank line (G2), and the channel preview still opens
+    /// with the product name.
+    /// </summary>
+    private static RenderedBlock BuildHeader(ProductCaptionInput input, string title)
+    {
+        var html = new StringBuilder();
+        html.Append("<b>").Append(ChannelCaptionMarkup.Escape(title)).Append("</b>");
+        var text = new StringBuilder(title);
+
+        if (input.IsSoldOut)
+        {
+            html.Append('\n').Append("<b>").Append(ChannelCaptionMarkup.Escape(input.Labels.SoldOutLabel)).Append("</b>");
+            text.Append('\n').Append(input.Labels.SoldOutLabel);
+        }
+        else
+        {
+            html
+                .Append('\n')
+                .Append("<b>")
+                .Append(ChannelCaptionMarkup.Escape(input.Labels.PriceHeading))
+                .Append(": ")
+                .Append(ChannelCaptionMarkup.Escape(input.PriceLabel))
+                .Append("</b>");
+            text.Append('\n').Append(input.Labels.PriceHeading).Append(": ").Append(input.PriceLabel);
+        }
+
+        // The strike-through survives «ناموجود»: it explains why the product is not worth buying right now.
+        if (!string.IsNullOrEmpty(input.CompareAtLabel))
+        {
+            html
+                .Append('\n')
+                .Append("<s>")
+                .Append(ChannelCaptionMarkup.Escape(input.Labels.CompareAtHeading))
+                .Append(": ")
+                .Append(ChannelCaptionMarkup.Escape(input.CompareAtLabel))
+                .Append("</s>");
+            text.Append('\n').Append(input.Labels.CompareAtHeading).Append(": ").Append(input.CompareAtLabel);
+        }
+
+        return new RenderedBlock(html.ToString(), text.ToString());
+    }
+
+    /// <summary>The CTA (§A.2 G7): one line outside every quote, in bold, with an attribute-escaped URL.</summary>
+    private static RenderedBlock BuildCallToAction(ProductCaptionInput input, ChannelCaptionLabels labels)
+    {
+        var label = ChannelCaptionMarkup.Escape(labels.CallToAction);
+        return new RenderedBlock(
+            $"<a href=\"{ChannelCaptionMarkup.Escape(input.DeepLink)}\"><b>{label}</b></a>",
+            $"{labels.CallToAction}: {input.DeepLink}");
+    }
+
+    private static RenderedBlock BuildDescriptionBlock(string heading, string description)
+    {
+        var escaped = ChannelCaptionMarkup.Escape(description);
+        var expandable = ChannelCaptionMarkup.VisibleLength(escaped) > ExpandableDescriptionThreshold;
+        return Quote(heading, [escaped], [description], expandable);
     }
 
     /// <summary>
-    /// Length of the text as Telegram counts it: parse-mode tags removed, HTML entities decoded, UTF-16 code units
-    /// of the remaining visible characters. Block-level parsing is unnecessary here — the composer only ever emits
-    /// <c>&lt;b&gt;</c>, <c>&lt;s&gt;</c> and <c>&lt;a href="…"&gt;</c>.
+    /// The description rendered so that the block around it fits <paramref name="budget"/> visible characters, split at a
+    /// sentence boundary, then a word boundary, then a code point (§A.5 rule 2) — never inside a tag and never with an
+    /// ellipsis. Returns <c>null</c> when not even the heading plus one word fits.
     /// </summary>
-    public static int VisibleLength(string html)
+    private static RenderedBlock? FitDescription(string heading, string description, int budget)
     {
-        ArgumentNullException.ThrowIfNull(html);
-
-        var visible = new StringBuilder(html.Length);
-        var insideTag = false;
-        foreach (var character in html)
+        var headingLength = ChannelCaptionMarkup.VisibleLength($"<b>{ChannelCaptionMarkup.Escape(heading)}</b>");
+        var bodyBudget = budget - headingLength - 1; // heading, newline, body
+        if (bodyBudget <= 0)
         {
-            if (character == '<')
+            return null;
+        }
+
+        var fitted = FitText(description, bodyBudget);
+        return fitted.Length == 0 ? null : BuildDescriptionBlock(heading, fitted);
+    }
+
+    /// <summary>Longest prefix of <paramref name="text"/> that fits <paramref name="budget"/>, cut on a boundary.</summary>
+    private static string FitText(string text, int budget)
+    {
+        foreach (var units in new[]
+                 {
+                     ChannelCaptionMarkup.SplitSentences(text),
+                     ChannelCaptionMarkup.SplitWords(text),
+                     ChannelCaptionMarkup.SplitCodePoints(text),
+                 })
+        {
+            var used = 0;
+            var builder = new StringBuilder(Math.Min(text.Length, Math.Max(budget, 1)));
+            foreach (var unit in units)
             {
-                insideTag = true;
-                continue;
+                var width = ChannelCaptionMarkup.VisibleLength(ChannelCaptionMarkup.Escape(unit));
+                if (used + width > budget)
+                {
+                    break;
+                }
+
+                used += width;
+                builder.Append(unit);
             }
 
-            if (character == '>')
+            var packed = builder.ToString().TrimEnd();
+            if (packed.Length > 0)
             {
-                insideTag = false;
-                continue;
-            }
-
-            if (!insideTag)
-            {
-                visible.Append(character);
+                return packed;
             }
         }
 
-        return WebUtility.HtmlDecode(visible.ToString()).Length;
+        return string.Empty;
     }
 
-    /// <summary>One rendered specification line: <c>key: value</c>, or the selected options joined as the value.</summary>
-    public static string SpecLine(ProductSpecificationDto row) =>
-        $"{row.Key}: {(row.Values is { Count: > 0 } ? string.Join("، ", row.Values) : row.Value)}";
-
-    /// <summary>The compact card: title (trimmed to the budget), money and the labelled link.</summary>
-    private static string CompactHtml(
-        string title,
-        string priceLabel,
-        string? compareAtLabel,
-        string deepLink,
-        string linkLabel,
-        int maxLength)
+    private static List<Bullet> BuildBullets(IReadOnlyList<ProductSpecificationDto> rows, bool rightToLeft)
     {
-        var anchor = Anchor(deepLink, linkLabel);
-        var money = Encode(priceLabel) +
-            (compareAtLabel is null ? string.Empty : $"\n<s>{Encode(compareAtLabel)}</s>");
-
-        // Two hard line breaks surround the money line; whatever is left belongs to the title.
-        var titleBudget = Math.Max(0, maxLength - VisibleLength(anchor) - VisibleLength(money) - 2);
-        return $"<b>{EncodeWithin(title, titleBudget)}</b>\n{money}\n{anchor}";
-    }
-
-    /// <summary>The overflow remainder as plain text, or <c>null</c> when the compact card already says everything.</summary>
-    private static string? Remainder(string[] specificationLines, string? descriptionText)
-    {
-        var lines = new List<string>(specificationLines.Length + 1);
-        lines.AddRange(specificationLines);
-        if (descriptionText is { Length: > 0 })
+        var bullets = new List<Bullet>(rows.Count);
+        foreach (var row in rows)
         {
-            lines.Add(descriptionText);
+            if (row is null)
+            {
+                continue;
+            }
+
+            var label = ChannelCaptionMarkup.CollapseToSingleLine(row.Key);
+            var value = ChannelCaptionMarkup.CollapseToSingleLine(SpecValue(row, rightToLeft));
+
+            // §A.3: an LTR token inside an RTL line is wrapped in LRM marks, or the reader sees «i7 Core P1150».
+            var displayed = rightToLeft ? ChannelCaptionMarkup.IsolateLtr(value) : value;
+            var escaped = ChannelCaptionMarkup.Escape(displayed);
+
+            var html = label.Length == 0
+                ? $"• {escaped}"
+                : $"• <b>{ChannelCaptionMarkup.Escape(label)}:</b> {escaped}";
+            var text = label.Length == 0 ? $"• {value}" : $"• {label}: {value}";
+
+            bullets.Add(new Bullet(html, text));
         }
 
-        return lines.Count == 0 ? null : string.Join('\n', lines);
+        return bullets;
     }
+
+    private static RenderedBlock Quote(string heading, string[] htmlLines, string[] textLines, bool expandable)
+    {
+        var lines = new List<string>(htmlLines.Length + 1);
+        if (heading.Length > 0)
+        {
+            lines.Add($"<b>{ChannelCaptionMarkup.Escape(heading)}</b>");
+        }
+
+        lines.AddRange(htmlLines);
+
+        var open = expandable ? "<blockquote expandable>" : "<blockquote>";
+        var html = new StringBuilder();
+        html.Append(open).Append(string.Join('\n', lines)).Append("</blockquote>");
+
+        var text = string.Join('\n', heading.Length == 0
+            ? textLines
+            : textLines.Prepend(heading));
+
+        return new RenderedBlock(html.ToString(), text);
+    }
+
+    private static RenderedBlock Quote(string heading, IReadOnlyList<Bullet> bullets, bool expandable) =>
+        Quote(
+            heading,
+            bullets.Select(bullet => bullet.Html).ToArray(),
+            bullets.Select(bullet => bullet.Text).ToArray(),
+            expandable);
+
+    private static string Join(
+        IReadOnlyList<RenderedBlock> head,
+        IReadOnlyList<RenderedBlock> tail,
+        Func<RenderedBlock, string> selector)
+    {
+        var parts = head.Select(selector).ToList();
+        parts.AddRange(tail.Select(selector));
+        return string.Join("\n\n", parts);
+    }
+
+    private static int LengthOf(IReadOnlyList<RenderedBlock> blocks)
+    {
+        if (blocks.Count == 0)
+        {
+            return 0;
+        }
+
+        var total = 0;
+        foreach (var block in blocks)
+        {
+            total += block.VisibleLength;
+        }
+
+        return total + 2 * (blocks.Count - 1);
+    }
+
+    private static int LengthOf(IReadOnlyList<RenderedBlock> head, RenderedBlock middle, RenderedBlock tail) =>
+        LengthOf([.. head, middle, tail]);
+
+    private static int LengthOf(IReadOnlyList<RenderedBlock> head, RenderedBlock tail) =>
+        LengthOf([.. head, tail]);
+
+    private static int LengthOf(params RenderedBlock[] blocks) => LengthOf((IReadOnlyList<RenderedBlock>)blocks);
 
     /// <summary>
-    /// Content signature of the post: everything a reader can see, in the order it is rendered, and deliberately
-    /// <em>not</em> the deep link — the link is signed with a rotating token, so including it would make every queued
-    /// update believe the post had changed and edit it forever. Order-sensitive on purpose: reordering the sheet
-    /// reorders the rendered lines, which is a visible change.
+    /// Content signature of the post (§A.7, ADR-0020 D1): the format version, then every field a reader can see in
+    /// render order, then the CTA label. Order-sensitive on purpose — reordering the sheet reorders the bullets.
+    /// The <em>rendered HTML is never hashed</em>, so a presentation change does not make every channel post edit
+    /// itself, and the <em>deep link is never hashed</em> because it is signed per publish: hashing it would turn
+    /// every publish into a revision. Content changes (title, price, compare-at, sold-out, a spec, the description)
+    /// do change the hash.
     /// </summary>
-    private static string Signature(
-        string title,
-        string priceLabel,
-        string? compareAtLabel,
-        string[] specificationLines,
-        string? descriptionText)
+    private static string Signature(ProductCaptionInput input, string title, string description)
     {
-        var fields = new List<string>(specificationLines.Length + 4)
+        var labels = input.Labels;
+        var fields = new List<string>(10 + input.Specifications.Count * 2)
         {
+            FormatVersion.ToString(CultureInfo.InvariantCulture),
             title,
-            priceLabel,
-            compareAtLabel ?? string.Empty,
+            input.PriceLabel ?? string.Empty,
+            input.CompareAtLabel ?? string.Empty,
+            input.IsSoldOut ? labels.SoldOutLabel : string.Empty,
         };
 
-        fields.AddRange(specificationLines);
-        fields.Add(descriptionText ?? string.Empty);
+        foreach (var row in input.Specifications)
+        {
+            if (row is null)
+            {
+                continue;
+            }
+
+            fields.Add(row.Key ?? string.Empty);
+            fields.Add(SpecValue(row, labels.IsRightToLeft));
+        }
+
+        fields.Add(description);
+        fields.Add(labels.CallToAction);
 
         return ChannelPublishCaptionBuilder.Hash(string.Join(_signatureSeparator, fields));
     }
 
-    private static string Anchor(string deepLink, string linkLabel) =>
-        $"<a href=\"{Encode(deepLink)}\">{Encode(linkLabel)}</a>";
-
-    private static string Encode(string value) => WebUtility.HtmlEncode(value);
-
-    /// <summary>Encodes <paramref name="value"/> keeping the visible length within <paramref name="budget"/>.</summary>
-    private static string EncodeWithin(string value, int budget)
+    /// <summary>A rendered block: its HTML, its plain-text twin, and the length Telegram will count.</summary>
+    private sealed record RenderedBlock(string Html, string Text)
     {
-        var encoded = new StringBuilder(budget);
-        var used = 0;
-        foreach (var rune in value.EnumerateRunes())
-        {
-            // The decoded rune is what the reader sees; escaping only widens the wire form.
-            if (used + rune.Utf16SequenceLength > budget)
-            {
-                break;
-            }
-
-            encoded.Append(Encode(rune.ToString()));
-            used += rune.Utf16SequenceLength;
-        }
-
-        return encoded.ToString();
+        /// <summary>Visible characters of the rendered block, its own newlines included.</summary>
+        public int VisibleLength { get; } = ChannelCaptionMarkup.VisibleLength(Html);
     }
+
+    /// <summary>One rendered specification bullet.</summary>
+    private sealed record Bullet(string Html, string Text);
 }

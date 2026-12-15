@@ -3667,6 +3667,15 @@
         ],
         "summary": "Render an invoice / shipping-label document and return a short-lived download URL.",
         "operationId": "Merchant_Orders_PrintDocument",
+        "parameters": [
+          {
+            "name": "format",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
         "requestBody": {
           "content": {
             "application/json": {
@@ -9709,6 +9718,8 @@
           "deepLink",
           "captionHtml",
           "captionText",
+          "followUpHtml",
+          "followUpText",
           "prepared",
           "preparedMessageId",
           "expiresAt",
@@ -9747,6 +9758,20 @@
           "captionText": {
             "type": "string",
             "description": "The same caption as plain text, for «کپی متن پست»."
+          },
+          "followUpHtml": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "The overflow the caption had to drop — the specification bullets and/or the description — exactly as the worker\nsends it as the second message with `parse_mode = HTML`; `null` when the complete body fitted in one\nmessage (v0.4.1-contract §A.6)."
+          },
+          "followUpText": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "Plain-text twin of FollowUpHtml; `null` whenever it is."
           },
           "prepared": {
             "type": "boolean",

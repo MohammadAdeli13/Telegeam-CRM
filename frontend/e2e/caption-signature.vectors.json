@@ -1,0 +1,190 @@
+{
+  "$comment": "The one golden for the channel-caption fingerprint (v0.4.1-contract §A.7). Both sides read THIS file: backend/tests/TelegramCrm.UnitTests/Merchant/ChannelCaptionSignatureVectorsTests.cs recomputes every expectedSignature with the live ChannelPostCaption.Signature, and frontend/e2e/caption-signature.mjs (imported by v040.mjs) recomputes it with the JavaScript mirror. Editing a vector by hand without regenerating it from the C# implementation therefore turns a gate red on both sides instead of silently rotting the third grammar copy. Each vector is the full content model the composer consumes: formatVersion, title, priceLabel, compareAtLabel, isSoldOut + the shop's soldOutLabel, the ordered spec rows (key plus either value or values), description, ctaLabel and rightToLeft (which only decides the separator of an option list: «، » for fa, «, » for en).",
+  "vectors": [
+    {
+      "id": "plain-post",
+      "formatVersion": 3,
+      "title": "کتان سفید",
+      "priceLabel": "۵۰۰,۰۰۰ تومان",
+      "compareAtLabel": "",
+      "isSoldOut": false,
+      "soldOutLabel": "ناموجود",
+      "specifications": [
+        {
+          "key": "جنس",
+          "value": "کتان"
+        },
+        {
+          "key": "رنگ",
+          "value": "",
+          "values": [
+            "سفید",
+            "کرم"
+          ]
+        }
+      ],
+      "description": "دوخت دستی",
+      "ctaLabel": "مشاهده و خرید محصول",
+      "rightToLeft": true,
+      "expectedSignature": "161d68edfb6ae797d133ef80045a59064f212c7e84c40a2dd829f3b10d7f06dd"
+    },
+    {
+      "id": "collapsed-overlong-description",
+      "formatVersion": 3,
+      "title": "پاوربانک  ۲۰٬۰۰۰\nمیلی‌آمپر",
+      "priceLabel": "۱,۲۵۰,۰۰۰ تومان",
+      "compareAtLabel": "",
+      "isSoldOut": false,
+      "soldOutLabel": "ناموجود",
+      "specifications": [],
+      "description": "  خط اول توضیحات\t که با \n\n سه خط و فاصله‌های   تکراری  آمده است. این متن عمداً بلند است تا از آستانهٔ بلوک نقل‌قول بازشو بگذرد و ثابت کند جمع‌شدن فاصله‌ها و خطوط در امضای محتوا روی هر دو پیاده‌سازی یکسان است: هر دنبالهٔ فاصله یک فاصلهٔ ساده می‌شود و ابتدا و انتهای متن بریده می‌شود، بی‌آنکه معنی یا ترتیب کلمات تغییر کند.  ",
+      "ctaLabel": "مشاهده و خرید محصول",
+      "rightToLeft": true,
+      "expectedSignature": "e2476a20c38084486345558e4fed6102af4cf854bac98868e70d3e372b1d6d88"
+    },
+    {
+      "id": "sold-out",
+      "formatVersion": 3,
+      "title": "کفش ورزشی",
+      "priceLabel": "۹۸۰,۰۰۰ تومان",
+      "compareAtLabel": "",
+      "isSoldOut": true,
+      "soldOutLabel": "ناموجود",
+      "specifications": [
+        {
+          "key": "سایز",
+          "value": "۴۲"
+        }
+      ],
+      "description": "",
+      "ctaLabel": "مشاهده و خرید محصول",
+      "rightToLeft": true,
+      "expectedSignature": "d1b9f899da6b3ccc8ed3e5a85080ea39349bfaddcd8f8a64777ad39ff7a37b5c"
+    },
+    {
+      "id": "compare-at-price",
+      "formatVersion": 3,
+      "title": "هدفون بی‌سیم",
+      "priceLabel": "۲,۴۰۰,۰۰۰ تومان",
+      "compareAtLabel": "۲,۹۰۰,۰۰۰ تومان",
+      "isSoldOut": false,
+      "soldOutLabel": "ناموجود",
+      "specifications": [
+        {
+          "key": "گارانتی",
+          "value": "۱۸ ماه"
+        }
+      ],
+      "description": "کیفیت صدا و عایق صوتی خوب",
+      "ctaLabel": "مشاهده و خرید محصول",
+      "rightToLeft": true,
+      "expectedSignature": "75a3cc6dcc58c43c169162f0597403d42c006db7c67123677a29b9dff645ef5f"
+    },
+    {
+      "id": "many-spec-rows",
+      "formatVersion": 3,
+      "title": "لپ‌تاپ حرفه‌ای",
+      "priceLabel": "۴۵,۰۰۰,۰۰۰ تومان",
+      "compareAtLabel": "",
+      "isSoldOut": false,
+      "soldOutLabel": "ناموجود",
+      "specifications": [
+        {
+          "key": "پردازنده",
+          "value": "Core i7 1360P"
+        },
+        {
+          "key": "حافظه",
+          "value": "۱۶ گیگابایت"
+        },
+        {
+          "key": "ذخیره‌سازی",
+          "value": "۵۱۲ گیگابایت SSD"
+        },
+        {
+          "key": "نمایشگر",
+          "value": "۱۴ اینچ"
+        },
+        {
+          "key": "رنگ",
+          "value": "",
+          "values": [
+            "نقره‌ای",
+            "خاکستری",
+            "مشکی"
+          ]
+        },
+        {
+          "key": "پورت",
+          "value": "",
+          "values": [
+            "USB-C",
+            "USB-A",
+            "HDMI"
+          ]
+        },
+        {
+          "key": "سیستم‌عامل",
+          "value": "Windows 11"
+        },
+        {
+          "key": "وزن",
+          "value": "۱٫۳ کیلوگرم"
+        },
+        {
+          "key": "باتری",
+          "value": "۷۰ وات‌ساعت"
+        },
+        {
+          "key": "گارانتی",
+          "value": "۲۴ ماه"
+        }
+      ],
+      "description": "مناسب کار سنگین و برنامه‌نویسی",
+      "ctaLabel": "مشاهده و خرید محصول",
+      "rightToLeft": true,
+      "expectedSignature": "9a7fdc75ef34c20a03ab36d2bbf8f697618b8846f2f0acf9595c92dfcbc8090f"
+    },
+    {
+      "id": "no-specs-no-description",
+      "formatVersion": 3,
+      "title": "دفتر یادداشت",
+      "priceLabel": "۱۲۰,۰۰۰ تومان",
+      "compareAtLabel": "",
+      "isSoldOut": false,
+      "soldOutLabel": "ناموجود",
+      "specifications": [],
+      "description": "",
+      "ctaLabel": "مشاهده و خرید محصول",
+      "rightToLeft": true,
+      "expectedSignature": "147f2bbfab1172032e00e5a38ac24706e4646acb8dd32795d0d329166a4022ec"
+    },
+    {
+      "id": "english-ltr-option-list",
+      "formatVersion": 3,
+      "title": "Wireless Headphones",
+      "priceLabel": "IRR 2,400,000",
+      "compareAtLabel": "",
+      "isSoldOut": false,
+      "soldOutLabel": "Sold out",
+      "specifications": [
+        {
+          "key": "Colour",
+          "value": "",
+          "values": [
+            "red",
+            "blue"
+          ]
+        },
+        {
+          "key": "Weight",
+          "value": "250 g"
+        }
+      ],
+      "description": "Over-ear, 30 h battery",
+      "ctaLabel": "View and buy product",
+      "rightToLeft": false,
+      "expectedSignature": "4934d20233895a8efbd0ad0a28754299a86cbef69c1a4806bcac997bbf2700c0"
+    }
+  ]
+}
