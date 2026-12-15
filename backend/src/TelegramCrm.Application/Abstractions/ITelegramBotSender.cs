@@ -74,18 +74,42 @@ public interface ITelegramBotSender
         IReadOnlyList<ChannelPhoto> photos,
         CancellationToken cancellationToken = default);
 
-    Task SendWebAppButtonAsync(
+    /// <summary>
+    /// Sends one plain-text message carrying a single inline <em>URL</em> button (v0.6.2 §1).
+    /// </summary>
+    /// <remarks>
+    /// Every Mini App deep link this product builds is <c>https://t.me/{bot}/{short}?startapp=…</c>, and the Bot API
+    /// refuses a Telegram-owned domain (<c>t.me</c>, <c>telegram.me</c>) inside <c>web_app.url</c> with
+    /// <c>400 Bad Request: BUTTON_URL_INVALID</c>. That refusal is exactly how the «موجود شد» reminder, every stock
+    /// alert and every digital-delivery DM were dropped in production, so a <c>t.me</c> link is <em>always</em> an
+    /// <c>url</c> button here.
+    /// <para>
+    /// There is deliberately no <c>web_app</c> button method on this interface: a real Mini App button would need its
+    /// own API that validates a non-Telegram https domain, so no caller can put a <c>t.me</c> link into
+    /// <c>WebAppInfo</c> by accident. Adding one is a contract change, not a caller's convenience.
+    /// </para>
+    /// </remarks>
+    /// <param name="chatId">Recipient's Telegram user id.</param>
+    /// <param name="text">Plain text; no <c>parse_mode</c> is set on this path.</param>
+    /// <param name="buttonText">Button label.</param>
+    /// <param name="url">Absolute <c>https</c> link the button opens (a Mini App deep link or a web URL).</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <exception cref="Telegram.TelegramRateLimitException">429 — the caller must release its claim and pause.</exception>
+    /// <exception cref="Domain.Exceptions.DomainException">
+    /// <c>telegram_forbidden</c> (bot blocked), <c>telegram_bad_request</c> (the Bot API refused the message) or
+    /// <c>telegram_send_failed</c> (transport/5xx).
+    /// </exception>
+    Task SendUrlButtonAsync(
         long chatId,
         string text,
         string buttonText,
-        string webAppUrl,
+        string url,
         CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Sends one HTML message with an arbitrary inline keyboard (v0.6.0 §5.5): a campaign needs a link button
-    /// <em>and</em> the mandatory opt-out button in the same message, which <see cref="SendWebAppButtonAsync"/>
-    /// (single <c>web_app</c> button) cannot express and <see cref="SendMessageAsync"/> (no keyboard at all) cannot
-    /// either.
+    /// <em>and</em> the mandatory opt-out button in the same message, which <see cref="SendUrlButtonAsync"/>
+    /// (a single button) cannot express and <see cref="SendMessageAsync"/> (no keyboard at all) cannot either.
     /// </summary>
     /// <param name="chatId">Buyer's Telegram user id.</param>
     /// <param name="text">Bot API HTML; already fully encoded by the caller.</param>

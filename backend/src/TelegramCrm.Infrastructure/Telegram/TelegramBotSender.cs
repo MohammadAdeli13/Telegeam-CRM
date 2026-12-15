@@ -83,6 +83,7 @@ public sealed partial class TelegramBotSender : ITelegramBotSender
         }
         catch (ApiRequestException exception)
         {
+            LogApiRequestRejected(chatId, exception.ErrorCode, TelegramErrorSummary.Sanitize(exception.Message));
             throw TelegramDirectMessageErrors.MapApiFailure(exception);
         }
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
@@ -253,7 +254,7 @@ public sealed partial class TelegramBotSender : ITelegramBotSender
         {
             // A campaign send must surface 429 as a pause signal, not as a plain failure: the worker's whole reason for
             // existing is to stop on Telegram's advice instead of losing recipients.
-            throw MapDigitalApiFailure(exception);
+            throw MapDigitalApiFailure(exception, chatId);
         }
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
         {
@@ -550,16 +551,28 @@ public sealed partial class TelegramBotSender : ITelegramBotSender
         exception.Message.Contains("not a media message", StringComparison.OrdinalIgnoreCase) ||
         exception.Message.Contains("no caption", StringComparison.OrdinalIgnoreCase);
 
-
-
-    public async Task SendWebAppButtonAsync(
+    /// <inheritdoc />
+    public async Task SendUrlButtonAsync(
         long chatId,
         string text,
         string buttonText,
-        string webAppUrl,
+        string url,
         CancellationToken cancellationToken = default)
     {
-        var button = InlineKeyboardButton.WithWebApp(buttonText, new WebAppInfo { Url = webAppUrl });
+        // A defensive gate, not a feature: the Bot API answers 400 to a button whose url is not an absolute https URL,
+        // and 400 is terminal here (telegram_bad_request), so the row would never be retried even though the text is
+        // perfectly deliverable. The message still reaches the customer, without a dead button.
+        if (!IsAbsoluteHttpsUrl(url))
+        {
+            LogUnusableButtonUrl(chatId);
+            await SendMessageAsync(chatId, text, cancellationToken).ConfigureAwait(false);
+            return;
+        }
+
+        // `url` — never `web_app`. Telegram refuses its own domains (t.me, telegram.me) inside `web_app.url` with
+        // «400 Bad Request: BUTTON_URL_INVALID», which is what silently dropped every reminder, stock alert and
+        // digital-delivery DM in production, while the very same link is a valid `url` button.
+        var button = InlineKeyboardButton.WithUrl(buttonText, url);
         var markup = new InlineKeyboardMarkup(button);
 
         // Same sanitized gate as SendMessageAsync — this is the path every «موجود شد» reminder rides on.
@@ -575,6 +588,10 @@ public sealed partial class TelegramBotSender : ITelegramBotSender
         }
         catch (ApiRequestException exception)
         {
+            // The reason a 400 carried was invisible in production — the outbox only ever recorded the stable code.
+            // The summary is token-free by construction: the Bot API description names the cause (BUTTON_URL_INVALID,
+            // chat not found, …), and TelegramErrorSummary strips anything URL- or token-shaped before it is logged.
+            LogApiRequestRejected(chatId, exception.ErrorCode, TelegramErrorSummary.Sanitize(exception.Message));
             throw TelegramDirectMessageErrors.MapApiFailure(exception);
         }
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
@@ -594,6 +611,10 @@ public sealed partial class TelegramBotSender : ITelegramBotSender
             throw TelegramDirectMessageErrors.Transient();
         }
     }
+
+    /// <summary>True when the value is an absolute <c>https</c> URL the Bot API will accept as a button target.</summary>
+    internal static bool IsAbsoluteHttpsUrl(string? value) =>
+        Uri.TryCreate(value, UriKind.Absolute, out var uri) && uri.Scheme == Uri.UriSchemeHttps;
 
     /// <inheritdoc />
     public async Task SendDocumentAsync(
@@ -620,7 +641,7 @@ public sealed partial class TelegramBotSender : ITelegramBotSender
         }
         catch (ApiRequestException exception)
         {
-            throw MapDigitalApiFailure(exception);
+            throw MapDigitalApiFailure(exception, chatId);
         }
         catch (HttpRequestException)
         {
@@ -672,7 +693,7 @@ public sealed partial class TelegramBotSender : ITelegramBotSender
         }
         catch (ApiRequestException exception)
         {
-            throw MapDigitalApiFailure(exception);
+            throw MapDigitalApiFailure(exception, chatId);
         }
     }
 
@@ -680,8 +701,16 @@ public sealed partial class TelegramBotSender : ITelegramBotSender
     /// Failure translation for the digital-delivery calls: a 429 becomes <see cref="TelegramRateLimitException"/> with the
     /// Bot API's <c>retry_after</c>, everything else keeps the pre-existing channel mapping.
     /// </summary>
-    private static DomainException MapDigitalApiFailure(ApiRequestException exception)
+    /// <remarks>
+    /// Every refusal is logged here, once, with a sanitized reason: this helper is the single funnel for the document,
+    /// keyboard and callback paths, so logging at the call sites would either miss one or repeat the reasoning. Without
+    /// it a production 400 showed up only as <c>telegram_bad_request</c> — the cause (e.g. <c>BUTTON_URL_INVALID</c>)
+    /// was never recorded anywhere.
+    /// </remarks>
+    private DomainException MapDigitalApiFailure(ApiRequestException exception, long chatId = 0)
     {
+        LogApiRequestRejected(chatId, exception.ErrorCode, TelegramErrorSummary.Sanitize(exception.Message));
+
         if (exception.ErrorCode == 429)
         {
             return new TelegramRateLimitException(
@@ -765,6 +794,18 @@ public sealed partial class TelegramBotSender : ITelegramBotSender
         Level = LogLevel.Debug,
         Message = "Caption of message {MessageId} in chat {ChatId} already showed the requested body; nothing to edit.")]
     private partial void LogCaptionAlreadyCurrent(int messageId, long chatId);
+
+    [LoggerMessage(
+        EventId = 2112,
+        Level = LogLevel.Warning,
+        Message = "The Bot API refused a direct message to chat {ChatId} (error {ErrorCode}): {Reason}")]
+    private partial void LogApiRequestRejected(long chatId, int errorCode, string reason);
+
+    [LoggerMessage(
+        EventId = 2113,
+        Level = LogLevel.Warning,
+        Message = "A button message to chat {ChatId} carried no absolute https URL; it was sent as plain text instead.")]
+    private partial void LogUnusableButtonUrl(long chatId);
 }
 
 /// <summary>

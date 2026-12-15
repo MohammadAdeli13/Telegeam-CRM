@@ -330,7 +330,7 @@ export function StorefrontCatalogPage() {
   };
 
   return (
-    <div className="space-y-3 pb-2">
+    <div className="w-full max-w-full min-w-0 space-y-3 overflow-x-clip pb-2">
       {/* The shop name is carried by the header brand; a screen-reader h1 keeps the
           route's document outline intact without re-introducing the removed title. */}
       <h1 className="sr-only">{shop.name}</h1>
@@ -539,7 +539,7 @@ export function StorefrontCatalogPage() {
         </section>
       ) : (
         <>
-          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
+          <div className="grid w-full max-w-full min-w-0 grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
             {visibleItems.map((product) => {
               const title = lang === 'en' && product.nameEn ? product.nameEn : product.name;
               const stock = toNumber(product.stock);

@@ -291,7 +291,7 @@ public sealed class V030bReminderAndStatsTests : IClassFixture<CrmApiFactory>
         Assert.Equal("ارسال فیش", faMessage.ButtonText);
         Assert.Equal(
             $"https://t.me/crm_test_bot/shop?startapp=shop_{faShop.Slug}",
-            faMessage.WebAppUrl);
+            faMessage.ButtonUrl);
 
         var enMessage = Assert.Single(factory.TelegramSender.Messages, m => m.ChatId == 88_312);
         Assert.Contains("The receipt window for order #", enMessage.Text, StringComparison.Ordinal);
@@ -300,7 +300,7 @@ public sealed class V030bReminderAndStatsTests : IClassFixture<CrmApiFactory>
         Assert.Equal("Upload receipt", enMessage.ButtonText);
         Assert.Equal(
             $"https://t.me/crm_test_bot/shop?startapp=shop_{enShop.Slug}",
-            enMessage.WebAppUrl);
+            enMessage.ButtonUrl);
 
         // The bot token / webhook secret must never leak into the copy.
         Assert.DoesNotContain(InitDataBuilder.BotToken, faMessage.Text, StringComparison.Ordinal);

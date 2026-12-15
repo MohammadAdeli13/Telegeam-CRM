@@ -151,8 +151,9 @@ public sealed class DigitalDeliveryNotifier
 
     /// <summary>
     /// File assets are delivered as the document itself (<c>sendDocument</c>, v0.6.0 §5.7) with the assembled text as
-    /// caption; codes and static text go out as a Web App message. A file that cannot be read from storage falls back to
-    /// the text message, so the buyer still gets the shop link instead of nothing.
+    /// caption; codes and static text go out as a plain message with one Mini App <em>url</em> button. A file that
+    /// cannot be read from storage falls back to the text message, so the buyer still gets the shop link instead of
+    /// nothing.
     /// </summary>
     private async Task SendAsync(
         long telegramUserId,
@@ -201,7 +202,7 @@ public sealed class DigitalDeliveryNotifier
         }
 
         await _sender
-            .SendWebAppButtonAsync(telegramUserId, message.Text, message.ButtonText, message.ButtonUrl, cancellationToken)
+            .SendUrlButtonAsync(telegramUserId, message.Text, message.ButtonText, message.ButtonUrl, cancellationToken)
             .ConfigureAwait(false);
     }
 }

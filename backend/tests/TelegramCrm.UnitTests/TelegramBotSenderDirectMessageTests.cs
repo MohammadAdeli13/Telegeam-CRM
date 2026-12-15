@@ -40,7 +40,7 @@ public sealed class TelegramBotSenderDirectMessageTests
         Assert.DoesNotContain(description, sendMessageError.Message, StringComparison.Ordinal);
 
         var buttonError = await Assert.ThrowsAnyAsync<DomainException>(() =>
-            sender.SendWebAppButtonAsync(950202, "سلام", "مشاهده محصول", "https://t.me/jarasapp_bot/shop?startapp=shop_a__p_1"));
+            sender.SendUrlButtonAsync(950202, "سلام", "مشاهده محصول", "https://t.me/jarasapp_bot/shop?startapp=shop_a__p_1"));
         Assert.Equal(expectedCode, buttonError.Code);
         Assert.DoesNotContain(_token, buttonError.Message, StringComparison.Ordinal);
         Assert.DoesNotContain(description, buttonError.Message, StringComparison.Ordinal);
@@ -81,7 +81,7 @@ public sealed class TelegramBotSenderDirectMessageTests
         var sender = CreateSender(handler);
 
         await sender.SendMessageAsync(950202, "plain text");
-        await sender.SendWebAppButtonAsync(950202, "plain text", "مشاهده محصول", "https://t.me/jarasapp_bot/shop?startapp=shop_a__p_1");
+        await sender.SendUrlButtonAsync(950202, "plain text", "مشاهده محصول", "https://t.me/jarasapp_bot/shop?startapp=shop_a__p_1");
 
         Assert.Equal(["sendMessage", "sendMessage"], handler.Requests.Select(request => request.Method));
         using var button = JsonDocument.Parse(handler.Requests[1].Body);

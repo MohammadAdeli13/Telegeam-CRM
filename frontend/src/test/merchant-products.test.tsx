@@ -223,8 +223,19 @@ beforeEach(() => {
         orderId: null,
         orderNumber: null,
       },
+      {
+        id: 'mv-3',
+        createdAtUtc: '2026-11-29T09:00:00Z',
+        delta: 7,
+        stockBefore: 3,
+        stockAfter: 10,
+        source: 'ManualAdjustment',
+        reason: 'Supplier delivery',
+        orderId: null,
+        orderNumber: null,
+      },
     ],
-    total: 2,
+    total: 3,
     page: 1,
     pageSize: 20,
   };
@@ -320,7 +331,7 @@ describe('stock history sheet (§2.5)', () => {
     const expectedTime = `${new Intl.DateTimeFormat('en-US', { dateStyle: 'short' }).format(placedAt)} · ${new Intl.DateTimeFormat('en-US', { timeStyle: 'short' }).format(placedAt)}`;
 
     const rows = within(sheet).getAllByRole('listitem');
-    expect(rows).toHaveLength(2);
+    expect(rows).toHaveLength(3);
 
     const placed = rows[0] as HTMLElement;
     expect(within(placed).getByText(expectedTime)).toBeInTheDocument();
@@ -333,8 +344,16 @@ describe('stock history sheet (§2.5)', () => {
 
     const manual = rows[1] as HTMLElement;
     expect(manual).toHaveTextContent('−2');
-    expect(manual).toHaveTextContent('Manual');
+    // Shop wording follows the sign: a negative manual delta is a reduction,
+    // never the raw «دستی»/Manual source name.
+    expect(manual).toHaveTextContent('Stock reduction');
+    expect(manual).not.toHaveTextContent('Manual');
     expect(within(manual).getByText('Reason: Cycle count')).toBeInTheDocument();
+
+    const restock = rows[2] as HTMLElement;
+    expect(restock).toHaveTextContent('+7');
+    expect(restock).toHaveTextContent('Restock');
+    expect(within(restock).getByText('Reason: Supplier delivery')).toBeInTheDocument();
   });
 
   it('filters through the API with filter=manual|orders and shows the clean empty state', async () => {
@@ -346,7 +365,7 @@ describe('stock history sheet (§2.5)', () => {
     const sheet = await screen.findByRole('dialog', { name: 'Stock movement history' });
     await within(sheet).findByText('+5');
 
-    await user.click(within(sheet).getByRole('radio', { name: 'Manual' }));
+    await user.click(within(sheet).getByRole('radio', { name: 'Stock adjustments' }));
     await waitFor(() => expect(historyFilterCalls()).toContain('manual'));
     await waitFor(() => expect(within(sheet).getAllByRole('listitem')).toHaveLength(1));
     expect(within(sheet).getByText('Reason: Cycle count')).toBeInTheDocument();
@@ -355,6 +374,32 @@ describe('stock history sheet (§2.5)', () => {
     await user.click(within(sheet).getByRole('radio', { name: 'Orders' }));
     expect(await within(sheet).findByText('No stock movements yet.')).toBeInTheDocument();
     expect(historyFilterCalls()).toContain('orders');
+  });
+
+  it('uses natural shop wording in fa: filters and sign-aware manual labels', async () => {
+    setAppLanguage('fa');
+    const user = userEvent.setup();
+    renderPage();
+
+    await user.click(within(await productCard()).getByRole('button', { name: 'بیشتر: Handmade mug' }));
+    await user.click(await screen.findByRole('button', { name: 'تاریخچه موجودی' }));
+    const sheet = await screen.findByRole('dialog', { name: 'تاریخچه تغییرات موجودی' });
+    await within(sheet).findByText('+۵');
+
+    // Filter chips carry the shop wording, not the raw source names.
+    expect(within(sheet).getByRole('radio', { name: 'همه' })).toBeInTheDocument();
+    expect(within(sheet).getByRole('radio', { name: 'اصلاح موجودی' })).toBeInTheDocument();
+    expect(within(sheet).getByRole('radio', { name: 'سفارش‌ها' })).toBeInTheDocument();
+    expect(within(sheet).queryByRole('radio', { name: 'ورود و خروج دستی' })).toBeNull();
+    expect(within(sheet).queryByRole('radio', { name: 'فروش و برگشت' })).toBeNull();
+
+    const rows = within(sheet).getAllByRole('listitem');
+    expect(rows[0]).toHaveTextContent('ثبت سفارش');
+    expect(rows[1]).toHaveTextContent('کاهش موجودی');
+    expect(rows[2]).toHaveTextContent('افزایش موجودی');
+    for (const row of rows) {
+      expect(row).not.toHaveTextContent('دستی');
+    }
   });
 
   it('offers a quick-access button inside the stock sheet', async () => {
@@ -368,6 +413,9 @@ describe('stock history sheet (§2.5)', () => {
     expect(
       await screen.findByRole('dialog', { name: 'Stock movement history' }),
     ).toBeInTheDocument();
+    // Sheet-swap, not stacking: the z-50 stock Dialog would otherwise bury
+    // the z-40 history BottomSheet; opening history must unmount it.
+    expect(screen.queryByRole('dialog', { name: 'Adjust inventory stock' })).not.toBeInTheDocument();
   });
 });
 

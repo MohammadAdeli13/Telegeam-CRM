@@ -177,7 +177,7 @@ export function QuickOrderTable({ tenantKey, query, onOpenOrder }: QuickOrderTab
   };
 
   return (
-    <section className="space-y-2" aria-label={t('orders.quick.table')}>
+    <section className="w-full max-w-full min-w-0 space-y-2 overflow-x-clip" aria-label={t('orders.quick.table')}>
       {notice ? (
         <p
           role={notice.tone === 'error' ? 'alert' : 'status'}
@@ -216,7 +216,7 @@ export function QuickOrderTable({ tenantKey, query, onOpenOrder }: QuickOrderTab
           {t('orders.empty')}
         </p>
       ) : (
-        <div className="max-h-[70dvh] overflow-auto overscroll-contain rounded-control border border-border">
+        <div className="max-h-[70dvh] w-full max-w-full min-w-0 overflow-auto overflow-x-auto overscroll-contain rounded-control border border-border">
           {/*
             v0.5.0 item 6 + v0.4.0 QA §5.1 — two sticky axes on one `<table>`:
               · the header row pins to the block start (`sticky top-0`, z-20);
@@ -232,15 +232,34 @@ export function QuickOrderTable({ tenantKey, query, onOpenOrder }: QuickOrderTab
             top-0` had nothing to stick to and the header scrolled away.
             `start-0`/`border-e` are logical: RTL pins right, LTR pins left.
           */}
-          <table className="w-full min-w-[48rem] border-separate border-spacing-0 text-caption">
+          <table className="w-full min-w-[45rem] table-fixed border-separate border-spacing-0 text-caption">
             <caption className="sr-only">{t('orders.quick.table')}</caption>
+            {/*
+              Fixed column widths (the <col> elements own them, cells must not
+              re-declare min-widths): the auto layout let the widest cell in a
+              column — a long customer name, the widest status label — stretch
+              that column and squeeze its neighbours, which is how rows grew
+              uneven heights and the status select was sliced at the fold.
+              Status now sits third, ahead of Date, so Order+Customer+Status
+              (64+88+128px) always fit the 375px viewport's inner width and the
+              actionable column is never the one peeking from the scroll edge.
+            */}
+            <colgroup>
+              <col className="w-16" />
+              <col className="w-[5.5rem]" />
+              <col className="w-32" />
+              <col className="w-24" />
+              <col className="w-28" />
+              <col className="w-[6.5rem]" />
+              {showTrackingColumn ? <col className="w-44" /> : null}
+            </colgroup>
             <thead className="sticky top-0 z-20 bg-card">
               <tr className="text-label text-muted-foreground">
                 <th scope="col" className="sticky start-0 z-30 border-b border-e border-border bg-card px-2 py-2 text-start">{t('orders.quick.colOrder')}</th>
                 <th scope="col" className="border-b border-border px-2 py-2 text-start">{t('orders.quick.colCustomer')}</th>
+                <th scope="col" className="border-b border-border px-2 py-2 text-start">{t('orders.quick.colStatus')}</th>
                 <th scope="col" className="border-b border-border px-2 py-2 text-start">{t('orders.quick.colDate')}</th>
-                <th scope="col" className="min-w-28 border-b border-border px-2 py-2 text-start">{t('orders.quick.colStatus')}</th>
-                <th scope="col" className="min-w-32 border-b border-border px-2 py-2 text-start">{t('orders.quick.colPayment')}</th>
+                <th scope="col" className="border-b border-border px-2 py-2 text-start">{t('orders.quick.colPayment')}</th>
                 <th scope="col" className="border-b border-border px-2 py-2 text-start">{t('orders.quick.colTotal')}</th>
                 {showTrackingColumn ? (
                   <th scope="col" className="border-b border-border px-2 py-2 text-start">{t('orders.quick.colTracking')}</th>
@@ -256,28 +275,28 @@ export function QuickOrderTable({ tenantKey, query, onOpenOrder }: QuickOrderTab
                 const trackable =
                   orderHasDeliveryAddress(row) || Boolean(row.trackingCode || row.carrierName);
                 return (
-                  <tr key={row.id} className="align-top">
+                  <tr key={row.id} className="align-middle">
                     <td className="sticky start-0 z-10 border-t border-e border-border bg-card px-2 py-2">
                       <button
                         type="button"
-                        className="inline-flex min-h-11 min-w-11 items-center justify-start tabular-nums font-semibold text-primary-text underline-offset-2 hover:underline"
+                        className="inline-flex min-h-11 min-w-11 items-center justify-start whitespace-nowrap tabular-nums font-semibold text-primary-text underline-offset-2 hover:underline"
                         onClick={() => onOpenOrder?.(row.id)}
                       >
                         <bdi dir="ltr">#{formatOrderCode(row.id, row.orderNumber, lang)}</bdi>
                       </button>
                     </td>
-                    <td className="max-w-40 truncate border-t border-border px-2 py-2">{row.customerDisplayName ?? t('orders.guestCustomer')}</td>
-                    <td className="whitespace-nowrap border-t border-border px-2 py-2 tabular-nums">{formatDate(row.placedAt, lang)}</td>
-                    <td className="min-w-28 border-t border-border px-2 py-2">
+                    <td className="min-w-0 truncate border-t border-border px-2 py-2">{row.customerDisplayName ?? t('orders.guestCustomer')}</td>
+                    <td className="whitespace-nowrap border-t border-border px-2 py-2">
                       <Label className="sr-only" htmlFor={`quick-status-${row.id}`}>
                         {t('orders.quick.colStatus')}
                       </Label>
-                      {/* `min-w-28` on the cell + the select keeps the longest label
-                          («در انتظار تأیید») readable instead of collapsing to «د ⌄». */}
+                      {/* The fixed 8rem status column (see the colgroup) + this
+                          select's `min-w-28` keep the longest label («در انتظار
+                          تأیید») on one readable line instead of collapsing to «د ⌄». */}
                       <select
                         id={`quick-status-${row.id}`}
                         className={cn(
-                          'min-h-11 w-full min-w-28 rounded-control border ps-2 pe-1 text-base',
+                          'min-h-11 w-full min-w-28 whitespace-nowrap rounded-control border ps-2 pe-1 text-base',
                           STATUS_CONTROL_TONE[(row.status in STATUS_CONTROL_TONE ? row.status : 'Pending') as OrderStatusValue],
                         )}
                         value={row.status}
@@ -298,10 +317,11 @@ export function QuickOrderTable({ tenantKey, query, onOpenOrder }: QuickOrderTab
                         ))}
                       </select>
                     </td>
-                    <td className="min-w-32 whitespace-nowrap border-t border-border px-2 py-2">
-                      <div className="flex flex-col gap-0.5">
-                        <span>{t(`orders.paymentMethods.${row.paymentMethod}`)}</span>
-                        <span className="text-muted-foreground">
+                    <td className="whitespace-nowrap border-t border-border px-2 py-2 tabular-nums">{formatDate(row.placedAt, lang)}</td>
+                    <td className="overflow-hidden border-t border-border px-2 py-2">
+                      <div className="flex min-w-0 flex-col gap-0.5">
+                        <span className="block truncate">{t(`orders.paymentMethods.${row.paymentMethod}`)}</span>
+                        <span className="block truncate text-muted-foreground">
                           {t(`orders.paymentStatuses.${row.paymentStatus}`)}
                         </span>
                       </div>
@@ -318,7 +338,7 @@ export function QuickOrderTable({ tenantKey, query, onOpenOrder }: QuickOrderTab
                           </span>
                         ) : isEditing ? (
                           <form
-                            className="flex min-w-52 flex-col gap-2"
+                            className="flex w-full min-w-0 flex-col gap-2"
                             onSubmit={(event) => {
                               event.preventDefault();
                               trackingMutation.mutate({
@@ -371,12 +391,15 @@ export function QuickOrderTable({ tenantKey, query, onOpenOrder }: QuickOrderTab
                             </div>
                           </form>
                         ) : (
-                          <div className="flex flex-col items-start gap-1">
+                          // One line, never a stack: button + code/carrier side by
+                          // side keeps this row the same height as every other
+                          // row (the stacked layout made coded rows ~2x taller).
+                          <div className="flex min-w-0 items-center gap-2">
                             {row.trackingCode || row.carrierName ? (
-                              <span className="tabular-nums">
-                                <bdi dir="ltr">{row.trackingCode ?? '—'}</bdi>
+                              <span className="min-w-0 flex-1 tabular-nums" title={row.trackingCode ?? undefined}>
+                                <bdi dir="ltr" className="block truncate">{row.trackingCode ?? '—'}</bdi>
                                 {row.carrierName ? (
-                                  <span className="block text-muted-foreground">{row.carrierName}</span>
+                                  <span className="block truncate text-muted-foreground">{row.carrierName}</span>
                                 ) : null}
                               </span>
                             ) : null}
@@ -384,7 +407,7 @@ export function QuickOrderTable({ tenantKey, query, onOpenOrder }: QuickOrderTab
                               type="button"
                               variant="outline"
                               size="sm"
-                              className="min-h-11 shrink-0"
+                              className="min-h-11 shrink-0 px-2"
                               aria-label={t('orders.quick.editTracking', {
                                 number: `#${formatOrderCode(row.id, row.orderNumber, lang)}`,
                               })}
