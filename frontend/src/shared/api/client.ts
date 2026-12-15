@@ -233,6 +233,10 @@ const PROBLEM_CODE_KEYS = {
   print_document_too_large: 'errors.print_document_too_large',
   print_document_nothing_to_render: 'errors.print_document_nothing_to_render',
   print_download_not_found: 'errors.print_download_not_found',
+  // v0.4.1 — the two new 422s of the `?format=` renderer: PDF could not be produced
+  // (no text layer / renderer unavailable) and an unknown format token.
+  print_pdf_unavailable: 'errors.print_pdf_unavailable',
+  print_document_invalid_format: 'errors.print_document_invalid_format',
 } as const satisfies Record<string, string>;
 
 /** The sole allow-list; exported only so the all-code audit can iterate it. */

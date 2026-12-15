@@ -306,9 +306,13 @@ export function ChannelDraftSheet({
 
             <section className="space-y-1">
               <h3 className="text-label text-muted-foreground">{t('merchantB.drafts.captionTitle')}</h3>
-              <p className="whitespace-pre-wrap break-words rounded-control border border-border bg-background p-3 text-caption text-foreground">
-                {draft.caption}
-              </p>
+              {/* The draft caption is the raw text the merchant wrote in the channel,
+                  so it has no markup to parse: one `<p>` per caption, same tokens. */}
+              <div className="rounded-control border border-border bg-background p-3">
+                <p data-testid="channel-draft-caption" className="whitespace-pre-wrap break-words text-body text-foreground">
+                  {draft.caption}
+                </p>
+              </div>
             </section>
 
             <section className="space-y-1">

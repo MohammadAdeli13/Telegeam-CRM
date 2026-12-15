@@ -23,8 +23,8 @@ namespace TelegramCrm.IntegrationTests.Api;
 /// <remarks>
 /// Every assertion is taken over HTTP or from PostgreSQL through <see cref="CrmDbContext"/>; the Bot API is
 /// replaced by <see cref="FakeTelegramChatLookup"/> and <see cref="FakeTelegramMediaFetcher"/> so media bytes
-/// and channel permissions are deterministic. Channel ids are derived from the test's Telegram user id because
-/// <c>ChannelLinks.ChatId</c> is globally unique and the fixture database is shared by the class.
+/// and channel permissions are deterministic. Channel ids are derived from the test's Telegram user id because the
+/// fixture database is shared by the class and a chat may hold only one active link.
 /// </remarks>
 public sealed class V040b2ChannelIngestionTests : IClassFixture<CrmApiFactory>
 {
@@ -161,11 +161,177 @@ public sealed class V040b2ChannelIngestionTests : IClassFixture<CrmApiFactory>
         Assert.True(relinked.Link.IsActive);
     }
 
+    /// <summary>
+    /// A shop that unlinks its channel must not burn the chat id: another shop may link it, the unlinked row stays
+    /// behind as that shop's own audit trail, and only an <em>active</em> link keeps the 409.
+    /// </summary>
+    /// <remarks>
+    /// The bug this pins down: the connect lookup matched any historical row for the chat id and the plain unique
+    /// index on <c>ChatId</c> made a second row impossible, so a chat was bindable exactly once per database for
+    /// ever. Steps: (a) A links, (b) A unlinks, (c) B links the same chat, (d) A is refused while B holds it,
+    /// (e) B unlinks and reconnects into its <em>same</em> row.
+    /// </remarks>
+    [PostgresFact]
+    public async Task UnlinkedChat_IsFreeForAnotherShop_AndOnlyAnActiveLinkConflicts()
+    {
+        var chatId = ChatIdFor(94050);
+        var first = await SetupMerchantAsync(94050);
+
+        // (a) shop A links the chat.
+        using (var connect = await first.Client.PostAsJsonAsync(
+                   new Uri("/api/v1/merchant/channel/connect", UriKind.Relative),
+                   new { chatId }))
+        {
+            Assert.True(
+                connect.StatusCode == HttpStatusCode.OK,
+                $"A could not link its own chat: {await V040TestSupport.DescribeAsync(connect)}");
+        }
+
+        var firstLink = Assert.Single(await ReadLinksAsync(first.TenantId, chatId));
+        Assert.True(firstLink.IsActive);
+
+        // (b) shop A unlinks: the row is deactivated, never deleted — drafts, sessions and posts reference it.
+        using (var unlink = await first.Client.DeleteAsync(new Uri("/api/v1/merchant/channel/link", UriKind.Relative)))
+        {
+            Assert.Equal(HttpStatusCode.NoContent, unlink.StatusCode);
+        }
+
+        Assert.False(Assert.Single(await ReadLinksAsync(first.TenantId, chatId)).IsActive);
+
+        // (c) shop B links the same chat id — the exact case that used to answer 409 for ever.
+        var second = await SetupMerchantAsync(94051);
+        _factory.ChatLookup.ChannelInfo = new TelegramChannelInfo(chatId, "demo_channel", "Demo Channel", true);
+
+        using (var connect = await second.Client.PostAsJsonAsync(
+                   new Uri("/api/v1/merchant/channel/connect", UriKind.Relative),
+                   new { chatId }))
+        {
+            Assert.True(
+                connect.StatusCode == HttpStatusCode.OK,
+                $"B could not link a chat A had unlinked: {await V040TestSupport.DescribeAsync(connect)}");
+
+            var link = await connect.Content.ReadFromJsonAsync<ChannelLinkDto>(_json);
+            Assert.Equal(chatId, link!.ChatId);
+            Assert.True(link.IsActive);
+        }
+
+        var secondLink = Assert.Single(
+            await ReadLinksAsync(second.TenantId, chatId),
+            row => row.TenantId == second.TenantId);
+        Assert.True(secondLink.IsActive);
+        Assert.NotEqual(firstLink.Id, secondLink.Id);
+
+        // A's historical row is not touched by B's link: same id, same owner, still inactive.
+        var firstRow = await ReadLinkAsync(first.TenantId, firstLink.Id);
+        Assert.NotNull(firstRow);
+        Assert.Equal(first.TenantId, firstRow!.TenantId);
+        Assert.False(firstRow.IsActive);
+
+        // (d) while B holds the chat, A is the shop that gets the conflict.
+        using (var conflict = await first.Client.PostAsJsonAsync(
+                   new Uri("/api/v1/merchant/channel/connect", UriKind.Relative),
+                   new { chatId }))
+        {
+            Assert.Equal(HttpStatusCode.Conflict, conflict.StatusCode);
+            Assert.Contains("channel_already_linked", await conflict.Content.ReadAsStringAsync(), StringComparison.Ordinal);
+        }
+
+        var whileBActive = await ReadLinksAsync(first.TenantId, chatId);
+        Assert.Equal(2, whileBActive.Count);
+        Assert.Equal(secondLink.Id, Assert.Single(whileBActive, row => row.IsActive).Id);
+
+        // (e) B unlinks and reconnects the same chat: its own row is reactivated, not duplicated.
+        using (var unlink = await second.Client.DeleteAsync(new Uri("/api/v1/merchant/channel/link", UriKind.Relative)))
+        {
+            Assert.Equal(HttpStatusCode.NoContent, unlink.StatusCode);
+        }
+
+        using (var relink = await second.Client.PostAsJsonAsync(
+                   new Uri("/api/v1/merchant/channel/connect", UriKind.Relative),
+                   new { chatId }))
+        {
+            Assert.True(
+                relink.StatusCode == HttpStatusCode.OK,
+                $"B could not relink after its own unlink: {await V040TestSupport.DescribeAsync(relink)}");
+        }
+
+        var afterRelink = await ReadLinksAsync(first.TenantId, chatId);
+        Assert.Equal(2, afterRelink.Count);
+        var reactivated = Assert.Single(afterRelink, row => row.IsActive);
+        Assert.Equal(secondLink.Id, reactivated.Id);
+        Assert.Equal(second.TenantId, reactivated.TenantId);
+        Assert.Equal(firstLink.Id, afterRelink.Single(row => !row.IsActive).Id);
+    }
+
+    /// <summary>
+    /// Two shops activating the same chat at the same time: the filtered unique index decides, exactly one wins and
+    /// the loser gets the contract's <c>409 channel_already_linked</c> instead of a 500 from a raw constraint
+    /// violation — and writes nothing at all.
+    /// </summary>
+    [PostgresFact]
+    public async Task TwoShopsRacingForTheSameChat_OneWinsTheOtherConflicts()
+    {
+        var chatId = ChatIdFor(94052);
+        var first = await SetupMerchantAsync(94052);
+        var second = await SetupMerchantAsync(94053);
+        _factory.ChatLookup.ChannelInfo = new TelegramChannelInfo(chatId, "race_channel", "Race Channel", true);
+
+        var responses = await Task.WhenAll(
+            first.Client.PostAsJsonAsync(
+                new Uri("/api/v1/merchant/channel/connect", UriKind.Relative),
+                new { chatId }),
+            second.Client.PostAsJsonAsync(
+                new Uri("/api/v1/merchant/channel/connect", UriKind.Relative),
+                new { chatId }));
+
+        try
+        {
+            var statuses = string.Join(", ", responses.Select(response => (int)response.StatusCode));
+            var winners = Enumerable.Range(0, responses.Length)
+                .Where(index => responses[index].StatusCode == HttpStatusCode.OK)
+                .ToList();
+            var losers = Enumerable.Range(0, responses.Length)
+                .Where(index => responses[index].StatusCode == HttpStatusCode.Conflict)
+                .ToList();
+
+            Assert.True(
+                winners.Count == 1 && losers.Count == 1,
+                $"expected exactly one 200 and one 409, got [{statuses}]");
+
+            Assert.Contains(
+                "channel_already_linked",
+                await responses[losers[0]].Content.ReadAsStringAsync(),
+                StringComparison.Ordinal);
+
+            var rows = await ReadLinksAsync(first.TenantId, chatId);
+            Assert.True(rows.Count == 1, $"exactly one row for the chat should exist, found {rows.Count}");
+            Assert.True(rows[0].IsActive);
+
+            var winnerTenantId = winners[0] == 0 ? first.TenantId : second.TenantId;
+            var loserTenantId = losers[0] == 0 ? first.TenantId : second.TenantId;
+            Assert.Equal(winnerTenantId, rows[0].TenantId);
+
+            // The loser's unit of work rolled back whole: no half-active link and no mirrored Tenant.TelegramChannel.
+            var loserChannel = await WithDbAsync(loserTenantId, db => db.Tenants
+                .Where(tenant => tenant.Id == loserTenantId)
+                .Select(tenant => tenant.TelegramChannel)
+                .FirstAsync());
+            Assert.Null(loserChannel);
+        }
+        finally
+        {
+            foreach (var response in responses)
+            {
+                response.Dispose();
+            }
+        }
+    }
+
     [PostgresFact]
     public async Task Connect_AcceptsEveryHandleShape_AndBothChatIdTypes()
     {
-        // Each shape gets its own shop. A chat that has ever been linked stays registered, so reusing one chat would
-        // test the 409 path instead of the parsing this is about.
+        // Each shape gets its own shop. The fixture database is shared by the class and an active link blocks a
+        // second one, so reusing a chat would test the 409 path instead of the parsing this is about.
         var seed = 94030;
         foreach (var handle in new[]
                  {
@@ -597,7 +763,7 @@ public sealed class V040b2ChannelIngestionTests : IClassFixture<CrmApiFactory>
         Assert.Equal(0, secondResult.ClosedSessions);
     }
 
-    /// <summary>Unique, well-formed Telegram chat id per test (ChannelLinks.ChatId is globally unique).</summary>
+    /// <summary>Unique, well-formed Telegram chat id per test (only one shop may hold a chat as an active link).</summary>
     private static long ChatIdFor(long seed) => -1_000_000_000_000L - seed;
 
     private static object AlbumUpdate(int messageId, string groupId, long chatId) => new
@@ -691,6 +857,22 @@ public sealed class V040b2ChannelIngestionTests : IClassFixture<CrmApiFactory>
         WithDbAsync(tenantId, db => db.ProductDrafts
             .IgnoreQueryFilters()
             .FirstOrDefaultAsync(draft => draft.Id == id && draft.TenantId == tenantId));
+
+    /// <summary>
+    /// Every link row for one chat, across tenants: the audit rows of shops that unlinked included. The system
+    /// tenant only satisfies the guard, so <c>IgnoreQueryFilters()</c> is what makes the rows visible here.
+    /// </summary>
+    private Task<List<ChannelLink>> ReadLinksAsync(Guid tenantId, long chatId) =>
+        WithDbAsync(tenantId, db => db.ChannelLinks
+            .IgnoreQueryFilters()
+            .Where(link => link.ChatId == chatId)
+            .OrderBy(link => link.CreatedAt)
+            .ToListAsync());
+
+    private Task<ChannelLink?> ReadLinkAsync(Guid tenantId, Guid id) =>
+        WithDbAsync(tenantId, db => db.ChannelLinks
+            .IgnoreQueryFilters()
+            .FirstOrDefaultAsync(link => link.Id == id));
 
     private Task<List<OutboxMessage>> ReadIngestOutboxAsync(Guid tenantId) =>
         WithDbAsync(tenantId, db => db.OutboxMessages

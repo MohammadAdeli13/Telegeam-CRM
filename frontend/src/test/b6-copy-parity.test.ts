@@ -101,16 +101,18 @@ describe('v0.3.0-b7 locale copy contract', () => {
   it('keeps every recursive leaf key in both locales', () => {
     expect([...persian.keys()].sort()).toEqual([...english.keys()].sort());
     // The merged tree is base + v0.3.0-c + v0.3.5-a and no bundle repeats a path, so the
-    // arithmetic is plain addition: 964 (base, after v0.5.0 item 2 removed the two
-    // `settingsChannelLabel`/`settingsChannelInvalid` leaves and the now-unreachable
-    // `shareSendChannel` copy) + 77 (v0.3.0-c: order filters/bulk/print, coupon
-    // tag/discounted copy, five error codes, plus the v0.5.0 Jalali date field's
-    // placeholder + invalid-date message) + 57 (v0.3.5-a: filter pickers, print-file
-    // download, public-web-catalog toggle, web-mode storefront, eight print-document
-    // error leaves) = 1095.
+    // arithmetic is plain addition: 920 (base) + 78 (v0.3.0-c: order filters/bulk/print,
+    // coupon tag/discounted copy, five error codes, plus the v0.5.0 Jalali date field's
+    // placeholder + invalid-date message) + 54 (v0.3.5-a: filter pickers, the two
+    // `?format=` download actions, public-web-catalog toggle, web-mode storefront, ten
+    // print-document error leaves) = 1052.
+    // v0.4.1 §3 deleted 37 base / 3 / 6 / 7 / 9 leaves per language that no source file
+    // can reach (retired spec-editor rows, the pre-wave single download button, the
+    // shortened web-mode banner) and added the two `?format=` actions plus their two 422
+    // sentences to the lazy bundle (57 → 60 before the sweep, 54 after it).
     // The total is pinned so a one-sided edit in any of the three files still fails here.
-    expect(english.size).toBe(1095);
-    expect(persian.size).toBe(1095);
+    expect(english.size).toBe(1052);
+    expect(persian.size).toBe(1052);
   });
 
   it('pins each bundle size so a leaf can only move by editing both sides', () => {
@@ -119,15 +121,15 @@ describe('v0.3.0-b7 locale copy contract', () => {
     // bundle (49 → 57); the merged total did not move. Pinning the split as well as the
     // sum makes a future "just move it back" edit visible as a test diff instead of an
     // unexplained bundle number.
-    expect(leaves(BASE_TREE_EN)).toHaveLength(957);
-    expect(leaves(BASE_TREE_FA)).toHaveLength(957);
-    expect(leaves(V030C_TREE_EN)).toHaveLength(81);
+    expect(leaves(BASE_TREE_EN)).toHaveLength(920);
+    expect(leaves(BASE_TREE_FA)).toHaveLength(920);
+    expect(leaves(V030C_TREE_EN)).toHaveLength(78);
     // `fa` is one higher on purpose: the Persian sheet's Jalali field needs its own
     // `dateHint` wording ("enter the Jalali date"), which overrides the base
     // "pick the date from the calendar" string that the English native picker keeps.
-    expect(leaves(V030C_TREE_FA)).toHaveLength(81);
-    expect(leaves(V035A_TREE_EN)).toHaveLength(57);
-    expect(leaves(V035A_TREE_FA)).toHaveLength(57);
+    expect(leaves(V030C_TREE_FA)).toHaveLength(78);
+    expect(leaves(V035A_TREE_EN)).toHaveLength(54);
+    expect(leaves(V035A_TREE_FA)).toHaveLength(54);
   });
 
   it('preserves interpolation names and occurrence counts for every key', () => {

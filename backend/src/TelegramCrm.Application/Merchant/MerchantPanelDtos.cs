@@ -372,6 +372,12 @@ public static class BulkDiscountLimits
 /// <param name="DeepLink">Product Mini App link; also the <c>href</c> of the caption anchor.</param>
 /// <param name="CaptionHtml">HTML caption for <c>parse_mode = HTML</c>; every interpolated value is encoded.</param>
 /// <param name="CaptionText">The same caption as plain text, for «کپی متن پست».</param>
+/// <param name="FollowUpHtml">
+/// The overflow the caption had to drop — the specification bullets and/or the description — exactly as the worker
+/// sends it as the second message with <c>parse_mode = HTML</c>; <c>null</c> when the complete body fitted in one
+/// message (v0.4.1-contract §A.6).
+/// </param>
+/// <param name="FollowUpText">Plain-text twin of <paramref name="FollowUpHtml"/>; <c>null</c> whenever it is.</param>
 /// <param name="Prepared">True when the Bot API returned a single-use prepared message id.</param>
 /// <param name="PreparedMessageId">Id to hand to <c>WebApp.shareMessage</c>; <c>null</c> when <paramref name="Prepared"/> is false.</param>
 /// <param name="ExpiresAt">Informational expiry of the prepared id, when Telegram returned one.</param>
@@ -388,6 +394,8 @@ public sealed record ChannelPostDto(
     string DeepLink,
     string CaptionHtml,
     string CaptionText,
+    string? FollowUpHtml,
+    string? FollowUpText,
     bool Prepared,
     string? PreparedMessageId,
     DateTimeOffset? ExpiresAt,

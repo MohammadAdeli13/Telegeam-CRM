@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
-import { currentThemeMode, selectThemeMode, themeModeLabel } from './theme-picker.mjs';
+import { currentThemeMode, selectThemeMode, themeToggle, togglePressed } from './theme-picker.mjs';
 
 // v0.6.0 — the whole wave, end to end against the real stack.
 //
@@ -463,11 +463,12 @@ export async function runV060({
   console.log('[E2E] v060 1 PASS: foreign ids are 404 on save and remove, and no other shop row leaks into this buyer.');
 
   // =============================================================================================
-  // 2. Accessibility palette — ADR-0020 D2 turned the boolean colour-blind switch into the third
-  //    theme mode. Same intent, new contract: the palette applies, changes --primary, survives a
-  //    reload because only an explicit pick writes `theme_mode`, and a return to light removes it.
+  // 2. Theme control — ADR-0020 D2 made the boolean colour-blind switch a third theme mode behind
+  //    a picker; v0.4.1 §B retired the third mode and the panel. Same intent (the palette applies,
+  //    survives a reload, and is cleanly removable), new contract: one click on the header toggle
+  //    flips light ⇄ dark, and nothing in the UI can reach a third state.
   // =============================================================================================
-  step(2, 'contrast: the toolbar picker sets data-theme=contrast, changes --primary, survives a reload and is removed on a return to light');
+  step(2, 'theme: the header toggle flips light<->dark, changes --primary, survives a reload, and no third mode is reachable');
   const a11y = await openApp({ browser, baseUrl, initData: buyerInit, stubTelegramBootstrap, attachErrorListeners }, `/s/${slug}`);
   try {
     const { page } = a11y;
@@ -481,37 +482,38 @@ export async function runV060({
     assert.equal(
       await page.getByRole('switch', { name: PALETTE_SWITCH }).count(),
       0,
-      'ADR-0020 D2 removed the boolean colour-blind switch: the palette lives in the three-mode picker now',
+      'ADR-0020 D2 removed the boolean colour-blind switch and v0.4.1 §B removed its replacement',
     );
+    // The retired three-state control must be gone: a toggle, not a disclosure.
+    assert.equal(await page.locator('[data-theme-picker-trigger]').count(), 0, 'the three-state picker trigger must not come back');
+    assert.equal(await page.getByRole('radio', { name: /کنتراست|contrast/i }).count(), 0, 'no contrast option may be reachable');
+    assert.equal(await togglePressed(page), false, 'light is in force, so the toggle is not pressed');
 
-    await selectThemeMode(page, 'contrast', 'fa');
-    assert.equal(await currentThemeMode(page), 'contrast');
+    await selectThemeMode(page, 'dark', 'fa');
+    assert.equal(await currentThemeMode(page), 'dark');
     assert.equal(
       await page.evaluate(() => document.documentElement.classList.contains('dark')),
-      false,
-      'contrast is its own mode: the .dark projection must stay off and the stylesheet layer owns the palette',
+      true,
+      'the .dark projection must follow the explicit dark pick',
     );
+    assert.equal(await togglePressed(page), true, 'aria-pressed must report "dark is in force"');
+    assert.equal(await page.evaluate(() => window.localStorage.getItem('theme_mode')), 'dark', 'the one stored key must be theme_mode=dark');
     const primaryAfter = await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--primary').trim());
-    assert.notEqual(primaryAfter, primaryBefore, `the contrast palette must change --primary, both were "${primaryBefore}"`);
+    assert.notEqual(primaryAfter, primaryBefore, `the dark palette must change --primary, both were "${primaryBefore}"`);
+    assert.equal(await page.getByRole('radiogroup').count(), 0, 'the picker panel must not exist any more');
     await page.screenshot({ path: SCREENSHOT_PATH, fullPage: true });
 
     await page.reload({ waitUntil: 'networkidle' });
-    assert.equal(await currentThemeMode(page), 'contrast', 'an explicit pick must persist across a reload');
-    assert.equal(await page.evaluate(() => window.localStorage.getItem('theme_mode')), 'contrast', 'the one stored key must be theme_mode=contrast');
-    const trigger = page.locator('[data-theme-picker-trigger]');
-    await trigger.click();
-    const checked = await page
-      .getByRole('radiogroup')
-      .getByRole('radio', { name: themeModeLabel('contrast', 'fa'), exact: true })
-      .getAttribute('aria-checked');
-    assert.equal(checked, 'true', 'the picker must come back showing contrast as the checked mode');
-    await page.keyboard.press('Escape');
+    assert.equal(await currentThemeMode(page), 'dark', 'an explicit pick must persist across a reload');
+    assert.equal(await page.evaluate(() => window.localStorage.getItem('theme_mode')), 'dark', 'the one stored key must survive the reload');
+    assert.equal(await togglePressed(page), true, 'the toggle must come back pressed in dark');
 
     await selectThemeMode(page, 'light', 'fa');
     assert.equal(await currentThemeMode(page), 'light');
+    assert.equal(await togglePressed(page), false);
     const primaryRestored = await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--primary').trim());
-    assert.equal(primaryRestored, primaryBefore, 'leaving contrast must restore the light primary token');
-    console.log('[E2E] v060 2 PASS: the contrast mode applies, changes --primary, persists, and is removed cleanly.');
+    assert.equal(primaryRestored, primaryBefore, 'leaving dark must restore the light primary token');
+    console.log('[E2E] v060 2 PASS: the two-state toggle applies, changes --primary, persists and reverses cleanly; no third mode is reachable.');
   } finally {
     await a11y.context.close();
   }

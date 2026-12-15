@@ -2,13 +2,7 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using System.Text.RegularExpressions;
-using Microsoft.Extensions.Caching.Memory;
-using Microsoft.Extensions.DependencyInjection;
-using TelegramCrm.Application.Common;
 using TelegramCrm.Application.Orders;
-using TelegramCrm.Domain.Entities;
-using TelegramCrm.Domain.Enums;
-using TelegramCrm.Infrastructure.Persistence;
 using TelegramCrm.Infrastructure.Storage;
 using TelegramCrm.IntegrationTests.Support;
 
@@ -122,7 +116,7 @@ public sealed class V035aPrintDocumentTests : IClassFixture<PrintDocumentApiFact
     }
 
     [PostgresFact]
-    public async Task Download_AfterTheEntryIsGone_Is404()
+    public async Task Download_IsSingleUse_TheSecondGetOfTheSameCapabilityIs404()
     {
         var merchant = await MerchantTestClient.CreateAsync(_factory, telegramUserId: 9_100_002);
         var (orderId, _) = await SeedOrderAsync(merchant.TenantId, orderNumber: 5_002);
@@ -137,15 +131,14 @@ public sealed class V035aPrintDocumentTests : IClassFixture<PrintDocumentApiFact
 
         var path = new Uri(downloadUrl).AbsolutePath;
         using var client = _factory.CreateClient();
+
         Assert.Equal(HttpStatusCode.OK, (await client.GetAsync(new Uri(path, UriKind.Relative))).StatusCode);
 
-        // Five minutes of real time is not testable; reaching the same 404 the expiry sweep produces is.
-        var cache = _factory.Services.GetRequiredService<IMemoryCache>();
-        cache.Remove(path[_downloadPrefix.Length..]);
-
-        var afterExpiry = await client.GetAsync(new Uri(path, UriKind.Relative));
-        Assert.Equal(HttpStatusCode.NotFound, afterExpiry.StatusCode);
-        Assert.Equal("print_download_not_found", await ReadCodeAsync(afterExpiry));
+        // v0.4.1-contract §C.5: the read consumes the capability, so a refresh — or a forwarded link — gets
+        // the same masked 404 as a token that was never minted. This holds for HTML and PDF alike.
+        var second = await client.GetAsync(new Uri(path, UriKind.Relative));
+        Assert.Equal(HttpStatusCode.NotFound, second.StatusCode);
+        Assert.Equal("print_download_not_found", await ReadCodeAsync(second));
     }
 
     [PostgresFact]
@@ -263,95 +256,10 @@ public sealed class V035aPrintDocumentTests : IClassFixture<PrintDocumentApiFact
         return problem.GetProperty("code").GetString()!;
     }
 
-    private async Task<(Guid OrderId, string ProductName)> SeedOrderAsync(
+    private Task<(Guid OrderId, string ProductName)> SeedOrderAsync(
         Guid tenantId,
         int orderNumber,
         int lines = 1,
-        string? productName = null)
-    {
-        using var scope = _factory.Services.CreateScope();
-        scope.ServiceProvider.GetRequiredService<ISystemTenantSetter>().SetSystemTenant(tenantId);
-        var db = scope.ServiceProvider.GetRequiredService<CrmDbContext>();
-
-        var now = DateTimeOffset.UtcNow;
-        var category = new Category
-        {
-            TenantId = tenantId,
-            Name = "دسته آزمایشی",
-            Slug = $"cat-{Guid.NewGuid():N}"[..16],
-            CreatedAt = now,
-            UpdatedAt = now,
-        };
-        db.Categories.Add(category);
-
-        var name = productName ?? "کالای آزمایشی";
-        var product = new Product
-        {
-            TenantId = tenantId,
-            CategoryId = category.Id,
-            Name = "کالای چاپ",
-            Price = 250_000m,
-            Stock = 1_000,
-            CreatedAt = now,
-            UpdatedAt = now,
-        };
-        db.Products.Add(product);
-
-        var customer = new Customer
-        {
-            TenantId = tenantId,
-            TelegramUserId = 9_500_000 + orderNumber,
-            DisplayName = "مشتری آزمایشی",
-            Phone = "0912****0001",
-            CreatedAt = now,
-            UpdatedAt = now,
-        };
-        db.Customers.Add(customer);
-
-        var subtotal = 250_000m * lines;
-        var order = new Order
-        {
-            TenantId = tenantId,
-            CustomerId = customer.Id,
-            OrderNumber = orderNumber,
-            SubtotalAmount = subtotal,
-            CouponDiscountAmount = 0m,
-            ShippingAmount = 0m,
-            TotalAmount = subtotal,
-            Currency = "IRR",
-            PaymentMethod = PaymentMethod.CardToCard,
-            PaymentStatus = PaymentStatus.NotRequired,
-            RecipientName = "سارا احمدی",
-            RecipientPhone = "09123456789",
-            ShippingProvince = "تهران",
-            ShippingCity = "تهران",
-            ShippingAddressSnapshot = "خیابان انقلاب، پلاک ۵",
-            ShippingPostalCode = "1234567890",
-            ShippingMethodNameSnapshot = "پست پیشتاز",
-            Note = null,
-            PlacedAt = now,
-            CreatedAt = now,
-            UpdatedAt = now,
-        };
-        order.TransitionTo(OrderStatus.Confirmed);
-        db.Orders.Add(order);
-
-        for (var i = 0; i < lines; i++)
-        {
-            db.OrderItems.Add(new OrderItem
-            {
-                TenantId = tenantId,
-                OrderId = order.Id,
-                ProductId = product.Id,
-                ProductNameSnapshot = name,
-                UnitPrice = 250_000m,
-                Quantity = 1,
-                CreatedAt = now,
-                UpdatedAt = now,
-            });
-        }
-
-        await db.SaveChangesAsync();
-        return (order.Id, name);
-    }
+        string? productName = null) =>
+        _factory.SeedPrintableOrderAsync(tenantId, orderNumber, lines, productName);
 }

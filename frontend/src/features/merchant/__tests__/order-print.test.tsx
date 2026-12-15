@@ -15,7 +15,11 @@ import {
   type PrintPalette,
   type PrintShop,
 } from '@/features/merchant/print/print-document';
-import { downloadPrintFile } from '@/features/merchant/print/print-client';
+import {
+  downloadPrintFile,
+  printFileExtension,
+  savedPrintFileName,
+} from '@/features/merchant/print/print-client';
 import { clearSession, setSession, type StoredSession } from '@/shared/api/session';
 import '@/shared/lib/i18n';
 import { setAppLanguage } from '@/shared/lib/i18n';
@@ -32,15 +36,25 @@ import { setAppLanguage } from '@/shared/lib/i18n';
  */
 
 const harness = vi.hoisted(() => ({
-  posts: [] as Array<{ path: string; body: Record<string, unknown> }>,
+  posts: [] as Array<{
+    path: string;
+    body: Record<string, unknown>;
+    query: Record<string, unknown>;
+  }>,
   printData: null as unknown,
   printHtml: vi.fn<(html: string) => Promise<boolean>>(),
   // F1-6 — the `print-document` response and the Telegram surface the dialog probes.
-  printDocument: { status: 200, data: { downloadUrl: '', fileName: '' } } as {
+  // v0.4.1 — `code` is the structured problem code the 422 body carries (`code` is what
+  // `extractProblemCode` reads), so a test can drive the allow-list copy path.
+  printDocument: { status: 200, data: { downloadUrl: '', fileName: '' }, code: '' } as {
     status: number;
     data: { downloadUrl: string; fileName: string } | null;
+    code: string;
   },
   inTelegram: false,
+  // v0.4.1 — an unresolved gate lets a test observe the per-button "preparing" state
+  // before the POST settles.
+  printGate: null as Promise<void> | null,
   bridge: vi.fn<(url: string, fileName: string, onResult?: (accepted: boolean) => void) => boolean>(),
   openTelegramLink: vi.fn<(url: string) => boolean>(),
 }));
@@ -73,9 +87,16 @@ vi.mock('@/shared/api/client', async (importOriginal) => {
       POST: vi.fn(
         async (
           path: string,
-          options?: { body?: { orderIds?: string[] } & Record<string, unknown> },
+          options?: {
+            body?: { orderIds?: string[] } & Record<string, unknown>;
+            params?: { query?: Record<string, unknown> };
+          },
         ) => {
-          harness.posts.push({ path, body: (options?.body ?? {}) as Record<string, unknown> });
+          harness.posts.push({
+            path,
+            body: (options?.body ?? {}) as Record<string, unknown>,
+            query: options?.params?.query ?? {},
+          });
           if (path === '/api/v1/merchant/orders/print-data') {
             const requested = options?.body?.orderIds ?? [];
             const data = harness.printData as { shop: PrintShop; orders: PrintOrder[] };
@@ -88,10 +109,16 @@ vi.mock('@/shared/api/client', async (importOriginal) => {
             };
           }
           if (path === '/api/v1/merchant/orders/print-document') {
-            const { status, data } = harness.printDocument;
+            if (harness.printGate) {
+              await harness.printGate;
+            }
+            const { status, data, code } = harness.printDocument;
             return {
               data: status < 400 ? data : null,
-              error: status < 400 ? undefined : { title: 'print-document failed' },
+              error:
+                status < 400
+                  ? undefined
+                  : { title: 'print-document failed', code: code || undefined },
               response: new Response(null, { status }),
             };
           }
@@ -312,8 +339,10 @@ beforeEach(() => {
   harness.printDocument = {
     status: 200,
     data: { downloadUrl: 'https://files.test/print/invoice-1.pdf', fileName: 'invoice-1.pdf' },
+    code: '',
   };
   harness.inTelegram = false;
+  harness.printGate = null;
   harness.bridge = vi.fn<
     (url: string, fileName: string, onResult?: (accepted: boolean) => void) => boolean
   >(() => false);
@@ -540,6 +569,7 @@ describe('print dialog', () => {
     expect(harness.posts[0]).toEqual({
       path: '/api/v1/merchant/orders/print-data',
       body: { orderIds: [FIRST_ID, SECOND_ID] },
+      query: {},
     });
 
     const preview = parseDocument(previewHtml(dialog));
@@ -620,7 +650,7 @@ describe('print dialog', () => {
 
     expect(
       await within(dialog).findByText(
-        'The print dialog could not open; use “Download print file”.',
+        'The print dialog could not open; download the PDF or HTML file instead.',
       ),
     ).toBeInTheDocument();
   });
@@ -636,7 +666,7 @@ describe('print download (F1-6)', () => {
     const clickSpy = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
     const { user, dialog } = await openPrintDialog([FIRST_ID, SECOND_ID]);
 
-    await user.click(within(dialog).getByRole('button', { name: 'Download print file' }));
+    await user.click(within(dialog).getByRole('button', { name: 'Download PDF' }));
 
     await within(dialog).findByText('Download started');
 
@@ -644,6 +674,8 @@ describe('print download (F1-6)', () => {
       (post) => post.path === '/api/v1/merchant/orders/print-document',
     );
     expect(calls).toHaveLength(1);
+    // v0.4.1 — `format` rides the query string; the body is the pre-wave body verbatim.
+    expect(calls[0]?.query).toEqual({ format: 'pdf' });
     expect(calls[0]?.body).toEqual({
       orderIds: [FIRST_ID, SECOND_ID],
       docType: 'invoice',
@@ -664,7 +696,7 @@ describe('print download (F1-6)', () => {
 
     await user.click(within(dialog).getByRole('radio', { name: 'Shipping label' }));
     await user.click(within(dialog).getByRole('radio', { name: 'Thermal (80 mm)' }));
-    await user.click(within(dialog).getByRole('button', { name: 'Download print file' }));
+    await user.click(within(dialog).getByRole('button', { name: 'Download PDF' }));
 
     await waitFor(() => {
       const call = harness.posts.find(
@@ -687,7 +719,7 @@ describe('print download (F1-6)', () => {
     );
 
     const { user, dialog } = await openPrintDialog([FIRST_ID]);
-    await user.click(within(dialog).getByRole('button', { name: 'Download print file' }));
+    await user.click(within(dialog).getByRole('button', { name: 'Download PDF' }));
 
     await within(dialog).findByText('Download started');
     expect(harness.bridge).toHaveBeenCalledWith(
@@ -707,7 +739,7 @@ describe('print download (F1-6)', () => {
     harness.bridge = vi.fn(() => false);
 
     const { user, dialog } = await openPrintDialog([FIRST_ID]);
-    await user.click(within(dialog).getByRole('button', { name: 'Download print file' }));
+    await user.click(within(dialog).getByRole('button', { name: 'Download PDF' }));
 
     await within(dialog).findByText('Download started');
     expect(harness.openTelegramLink).toHaveBeenCalledWith('https://files.test/print/invoice-1.pdf');
@@ -723,7 +755,7 @@ describe('print download (F1-6)', () => {
     );
 
     const { user, dialog } = await openPrintDialog([FIRST_ID]);
-    await user.click(within(dialog).getByRole('button', { name: 'Download print file' }));
+    await user.click(within(dialog).getByRole('button', { name: 'Download PDF' }));
 
     await within(dialog).findByText('Download cancelled');
     const fallback = within(dialog).getByRole('link', {
@@ -734,24 +766,129 @@ describe('print download (F1-6)', () => {
   });
 
   it('reports an expired link as expired instead of a generic failure', async () => {
-    harness.printDocument = { status: 410, data: null };
+    harness.printDocument = { status: 410, data: null, code: '' };
 
     const { user, dialog } = await openPrintDialog([FIRST_ID]);
-    await user.click(within(dialog).getByRole('button', { name: 'Download print file' }));
+    await user.click(within(dialog).getByRole('button', { name: 'Download PDF' }));
 
     await within(dialog).findByText('This file has expired. Build it again.');
   });
 
   it('reports a failed request and keeps the inline preview untouched', async () => {
-    harness.printDocument = { status: 500, data: null };
+    harness.printDocument = { status: 500, data: null, code: '' };
 
     const { user, dialog } = await openPrintDialog([FIRST_ID]);
-    await user.click(within(dialog).getByRole('button', { name: 'Download print file' }));
+    await user.click(within(dialog).getByRole('button', { name: 'Download PDF' }));
 
     await within(
       dialog,
     ).findByText('The print file could not be prepared. Please try again.');
     expect(parseDocument(previewHtml(dialog)).querySelector('.doc-head')).not.toBeNull();
+  });
+
+  /**
+   * v0.4.1 §3 — the two explicit downloads. Only the query string may differ between
+   * them: the body (ids, document set, paper, language) is shared with the print action.
+   */
+  it('sends format=html for the HTML download and keeps the body identical', async () => {
+    const clickSpy = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+    harness.printDocument = {
+      status: 200,
+      data: {
+        downloadUrl: 'https://files.test/print/invoice-1.html',
+        fileName: 'invoice-1.html',
+      },
+      code: '',
+    };
+
+    const { user, dialog } = await openPrintDialog([FIRST_ID]);
+    await user.click(within(dialog).getByRole('button', { name: 'Download HTML' }));
+
+    await within(dialog).findByText('Download started');
+    const calls = harness.posts.filter(
+      (post) => post.path === '/api/v1/merchant/orders/print-document',
+    );
+    expect(calls).toHaveLength(1);
+    expect(calls[0]?.query).toEqual({ format: 'html' });
+    expect(calls[0]?.body).toEqual({
+      orderIds: [FIRST_ID],
+      docType: 'invoice',
+      paperSize: 'a4',
+      lang: 'en',
+    });
+
+    clickSpy.mockRestore();
+  });
+
+  it('offers print, PDF and HTML as three wrapping, ≥44 px touch targets', async () => {
+    const { dialog } = await openPrintDialog([FIRST_ID]);
+    const print = within(dialog).getByRole('button', { name: 'Print' });
+    const pdf = within(dialog).getByRole('button', { name: 'Download PDF' });
+    const htmlButton = within(dialog).getByRole('button', { name: 'Download HTML' });
+
+    expect(pdf).toBeEnabled();
+    expect(htmlButton).toBeEnabled();
+    // jsdom does no layout: `min-h-11 min-w-11` (44 px) + `basis-36` inside a
+    // `flex-wrap` row is the static guarantee; the pixel proof is the 375 px audit.
+    for (const button of [print, pdf, htmlButton]) {
+      expect(button.className).toContain('min-h-11');
+      expect(button.className).toContain('min-w-11');
+      expect(button.className).toContain('basis-36');
+    }
+    expect(pdf.parentElement?.className).toContain('flex-wrap');
+  });
+
+  it('keeps the two downloads independent: one preparing, the other still usable', async () => {
+    let release = (): void => {};
+    harness.printGate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+
+    const { user, dialog } = await openPrintDialog([FIRST_ID]);
+    const pdf = within(dialog).getByRole('button', { name: 'Download PDF' });
+    const htmlButton = within(dialog).getByRole('button', { name: 'Download HTML' });
+
+    await user.click(pdf);
+
+    await waitFor(() => expect(pdf).toHaveAttribute('aria-busy', 'true'));
+    expect(pdf).toBeDisabled();
+    // The other download is untouched: independent busy state, not a shared flag.
+    expect(htmlButton).toBeEnabled();
+    expect(htmlButton).not.toHaveAttribute('aria-busy', 'true');
+    // The "preparing" sentence belongs to the PDF's own status region only.
+    expect(within(dialog).getByRole('status', { name: 'Download PDF' })).toHaveTextContent(
+      'Preparing the file…',
+    );
+    expect(within(dialog).queryByRole('status', { name: 'Download HTML' })).toBeNull();
+    // One request, and it is the PDF one.
+    expect(harness.posts.filter((post) => post.path.endsWith('print-document'))).toHaveLength(1);
+
+    harness.printGate = null;
+    release();
+
+    await within(dialog).findByText('Download started');
+    expect(pdf).toBeEnabled();
+    expect(pdf).not.toHaveAttribute('aria-busy', 'true');
+  });
+
+  it.each([
+    [
+      'print_pdf_unavailable',
+      'The PDF could not be created right now. Download the HTML file instead.',
+    ],
+    ['print_document_invalid_format', 'Choose a valid file format: PDF or HTML.'],
+  ])('renders the %s 422 copy on the button that failed', async (code, copy) => {
+    harness.printDocument = { status: 422, data: null, code };
+
+    const { user, dialog } = await openPrintDialog([FIRST_ID]);
+    await user.click(within(dialog).getByRole('button', { name: 'Download PDF' }));
+
+    expect((
+      await within(dialog).findByRole('status', { name: 'Download PDF' })
+    )).toHaveTextContent(copy);
+    // A failed PDF never disables or speaks for the HTML download.
+    expect(within(dialog).getByRole('button', { name: 'Download HTML' })).toBeEnabled();
+    expect(within(dialog).queryByRole('status', { name: 'Download HTML' })).toBeNull();
   });
 });
 
@@ -869,5 +1006,35 @@ describe('print document — shipping copy, title and narrow screens (§5.3)', (
     expect(thermal).toMatch(/@media screen\s*\{\s*body\s*\{[^}]*max-width:\s*74mm/);
     expect(thermal).toMatch(/@media screen\s*\{\s*body\s*\{[^}]*overflow-wrap:\s*anywhere/);
     expect(a4).toMatch(/@media screen\s*\{\s*body\s*\{[^}]*max-width:\s*none/);
+  });
+});
+
+/**
+ * v0.4.1 §3 — the saved file keeps the extension the server rendered (`invoice-1009.pdf`)
+ * and falls back to the requested format only when the name carries none, so a stripped
+ * or proxied name can never produce an extension-less file.
+ */
+describe('print file extension (v0.4.1)', () => {
+  it('trusts the extension the server wrote into the file name', () => {
+    expect(printFileExtension('invoice-1009.pdf', 'html')).toBe('pdf');
+    expect(printFileExtension('label-1009.html', 'pdf')).toBe('html');
+    expect(printFileExtension('invoice-label-1009-plus3.htm', 'pdf')).toBe('html');
+    expect(printFileExtension('INVOICE-1009.PDF', 'html')).toBe('pdf');
+  });
+
+  it('falls back to the requested format when the name carries no known extension', () => {
+    expect(printFileExtension('invoice-1009', 'pdf')).toBe('pdf');
+    expect(printFileExtension('invoice-1009', 'html')).toBe('html');
+    expect(printFileExtension('', 'html')).toBe('html');
+    // A dot inside the name is not an extension.
+    expect(printFileExtension('print.1009', 'html')).toBe('html');
+  });
+
+  it('saves a name that is already correct, and repairs the ones that are not', () => {
+    expect(savedPrintFileName('invoice-1009.pdf', 'pdf')).toBe('invoice-1009.pdf');
+    expect(savedPrintFileName('label-1009.html', 'pdf')).toBe('label-1009.html');
+    expect(savedPrintFileName('invoice-1009', 'pdf')).toBe('invoice-1009.pdf');
+    expect(savedPrintFileName('label-1009?token=abc', 'html')).toBe('label-1009.html');
+    expect(savedPrintFileName('', 'pdf')).toBe('print-file.pdf');
   });
 });

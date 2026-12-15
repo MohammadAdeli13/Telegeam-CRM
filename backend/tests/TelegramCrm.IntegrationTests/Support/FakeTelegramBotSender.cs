@@ -22,6 +22,7 @@ public sealed class FakeTelegramBotSender : ITelegramBotSender
     private readonly ConcurrentQueue<SentChannelFollowUp> _channelFollowUps = new();
     private readonly ConcurrentQueue<SentChannelFollowUpEdit> _channelFollowUpEdits = new();
     private readonly ConcurrentQueue<DeletedChannelMessage> _channelDeletes = new();
+    private readonly ConcurrentQueue<string> _callLog = new();
     private long _followUpId;
     private readonly ConcurrentQueue<SentDocument> _documents = new();
     private readonly ConcurrentQueue<SentCallbackQueryAnswer> _callbackAnswers = new();
@@ -46,6 +47,13 @@ public sealed class FakeTelegramBotSender : ITelegramBotSender
 
     /// <summary>Every message the worker deleted from a channel, oldest first.</summary>
     public IReadOnlyList<DeletedChannelMessage> ChannelDeletes => _channelDeletes.ToArray();
+
+    /// <summary>
+    /// The channel calls in the order the worker issued them (<c>post</c>, <c>caption-edit</c>, <c>follow-up-send</c>,
+    /// <c>follow-up-edit</c>, <c>delete</c>). §A.6 requires the caption to be edited <em>before</em> its follow-up, so
+    /// the order — not just the set of calls — is part of the contract.
+    /// </summary>
+    public IReadOnlyList<string> CallLog => _callLog.ToArray();
 
     /// <summary>
     /// Follow-up messages still live on Telegram: sent and never deleted. Asserting this — rather than counting sends —
@@ -97,6 +105,7 @@ public sealed class FakeTelegramBotSender : ITelegramBotSender
 
         _channelPostSends.Enqueue(
             new SentChannelPostMedia(chatId, captionHtml, photos.Select(photo => photo.FileName).ToArray()));
+        _callLog.Enqueue("post");
 
         // Ids are handed out in send order, one per photo (a text post is a single message), so a test can assert
         // that the stored array really is the Bot API order and that the caption rides on the first item.
@@ -138,6 +147,7 @@ public sealed class FakeTelegramBotSender : ITelegramBotSender
         EnsureCaptionFits(chatId, messageId, captionHtml, _mediaMessageIds.ContainsKey(messageId));
 
         _channelEdits.Enqueue(new SentChannelEdit(chatId, messageId, captionHtml));
+        _callLog.Enqueue("caption-edit");
         return Task.CompletedTask;
     }
 
@@ -167,22 +177,10 @@ public sealed class FakeTelegramBotSender : ITelegramBotSender
 
 
     /// <summary>Sends an overflow follow-up and hands out a monotonic id, the way the Bot API would.</summary>
-    public Task<long> SendChannelFollowUpAsync(long chatId, string text, CancellationToken cancellationToken = default)
-    {
-        if (ChannelFailure is not null)
-        {
-            throw ChannelFailure;
-        }
-
-        var messageId = Interlocked.Increment(ref _followUpId) + 19_999;
-        _channelFollowUps.Enqueue(new SentChannelFollowUp(chatId, messageId, text));
-        return Task.FromResult(messageId);
-    }
-
-    public Task EditChannelFollowUpAsync(
+    public Task<long> SendChannelFollowUpAsync(
         long chatId,
-        long messageId,
         string text,
+        TelegramParseMode parseMode = TelegramParseMode.Html,
         CancellationToken cancellationToken = default)
     {
         if (ChannelFailure is not null)
@@ -190,7 +188,26 @@ public sealed class FakeTelegramBotSender : ITelegramBotSender
             throw ChannelFailure;
         }
 
-        _channelFollowUpEdits.Enqueue(new SentChannelFollowUpEdit(chatId, messageId, text));
+        var messageId = Interlocked.Increment(ref _followUpId) + 19_999;
+        _channelFollowUps.Enqueue(new SentChannelFollowUp(chatId, messageId, text, parseMode));
+        _callLog.Enqueue("follow-up-send");
+        return Task.FromResult(messageId);
+    }
+
+    public Task EditChannelFollowUpAsync(
+        long chatId,
+        long messageId,
+        string text,
+        TelegramParseMode parseMode = TelegramParseMode.Html,
+        CancellationToken cancellationToken = default)
+    {
+        if (ChannelFailure is not null)
+        {
+            throw ChannelFailure;
+        }
+
+        _channelFollowUpEdits.Enqueue(new SentChannelFollowUpEdit(chatId, messageId, text, parseMode));
+        _callLog.Enqueue("follow-up-edit");
         return Task.CompletedTask;
     }
 
@@ -202,11 +219,12 @@ public sealed class FakeTelegramBotSender : ITelegramBotSender
         }
 
         _channelDeletes.Enqueue(new DeletedChannelMessage(chatId, messageId));
+        _callLog.Enqueue("delete");
         return Task.CompletedTask;
     }
 
     public async Task<ChannelSendResult> SendChannelPostAsync(
-        string chat, string captionHtml, string fullText, bool includeFullTextFollowUp, IReadOnlyList<ChannelPhoto> photos, CancellationToken cancellationToken = default)
+        string chat, string captionHtml, string? followUpHtml, IReadOnlyList<ChannelPhoto> photos, CancellationToken cancellationToken = default)
     {
         if (ChannelFailure is not null)
         {
@@ -219,9 +237,19 @@ public sealed class FakeTelegramBotSender : ITelegramBotSender
             await photo.Content.CopyToAsync(buffer, cancellationToken);
             bytes.Add(buffer.ToArray());
         }
-        _channelPosts.Enqueue(new SentChannelPost(chat, captionHtml, photos.Select(p => p.FileName).ToArray(), bytes));
+        _channelPosts.Enqueue(new SentChannelPost(
+            chat, captionHtml, followUpHtml, photos.Select(p => p.FileName).ToArray(), bytes));
+        if (!string.IsNullOrEmpty(followUpHtml))
+        {
+            var messageId = Interlocked.Increment(ref _followUpId) + 19_999;
+            _channelFollowUps.Enqueue(new SentChannelFollowUp(ParseChatId(chat), messageId, followUpHtml, TelegramParseMode.Html));
+        }
         return new ChannelSendResult(12345, "Test channel", photos.Count);
     }
+
+    /// <summary>Numeric channel id of a recorded chat handle, so the spy can key follow-ups the way the wire does.</summary>
+    private static long ParseChatId(string chat) =>
+        long.TryParse(chat, NumberStyles.Integer, CultureInfo.InvariantCulture, out var id) ? id : 0;
 
     public IReadOnlyList<SentTelegramMessage> Messages => _messages.ToArray();
 
@@ -355,7 +383,12 @@ public sealed record SentReplyMarkupEdit(long ChatId, long MessageId, string? Re
 /// <summary>Recorded campaign message: HTML text plus the inline keyboard JSON it was sent with.</summary>
 public sealed record SentMarkupMessage(long ChatId, string Text, string ReplyMarkupJson);
 
-public sealed record SentChannelPost(string Chat, string CaptionHtml, IReadOnlyList<string> FileNames, IReadOnlyList<byte[]> Photos);
+public sealed record SentChannelPost(
+    string Chat,
+    string CaptionHtml,
+    string? FollowUpHtml,
+    IReadOnlyList<string> FileNames,
+    IReadOnlyList<byte[]> Photos);
 
 /// <summary>Recorded channel publish (single photo, album or text post).</summary>
 public sealed record SentChannelPostMedia(long ChatId, string CaptionHtml, IReadOnlyList<string> FileNames);
@@ -363,11 +396,11 @@ public sealed record SentChannelPostMedia(long ChatId, string CaptionHtml, IRead
 /// <summary>Recorded in-place caption edit of a published post.</summary>
 public sealed record SentChannelEdit(long ChatId, int MessageId, string CaptionHtml);
 
-/// <summary>Recorded overflow follow-up message (the plain-text remainder of an oversize post).</summary>
-public sealed record SentChannelFollowUp(long ChatId, long MessageId, string Text);
+/// <summary>Recorded overflow follow-up message: the HTML the composer produced and the parse mode it went out with.</summary>
+public sealed record SentChannelFollowUp(long ChatId, long MessageId, string Text, TelegramParseMode ParseMode);
 
 /// <summary>Recorded in-place rewrite of an overflow follow-up message.</summary>
-public sealed record SentChannelFollowUpEdit(long ChatId, long MessageId, string Text);
+public sealed record SentChannelFollowUpEdit(long ChatId, long MessageId, string Text, TelegramParseMode ParseMode);
 
 /// <summary>Recorded deletion of a channel message.</summary>
 public sealed record DeletedChannelMessage(long ChatId, long MessageId);

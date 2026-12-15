@@ -6,7 +6,9 @@ import { openTelegramLink, copyTextToClipboard, triggerHaptic } from '@/shared/l
 import { Button } from '@/shared/ui/button';
 import { ModalDialog } from '@/shared/ui/dialog';
 import type { components } from '@/types/api';
-import { NO_CAPTION_LIMIT, splitCaptionForPreview, VISIBLE_CAPTION_LIMIT } from './channel-post-preview';
+import { buildChannelPostPreview, isAllowedLinkHref, readComposedFollowUp } from './channel-post-preview';
+import type { PreviewAnchor } from './channel-post-preview';
+import { ChannelPostMessage } from './ChannelPostMessage';
 import { ChannelPublishPanel } from './ChannelPublishPanel';
 import { refinementMessage } from './refinement-messages';
 import '@/shared/lib/i18n-v070-merchant-b';
@@ -32,21 +34,24 @@ export function ProductShareDialog({ product, onClose }: { product: ProductDto |
   const [copied, setCopied] = useState(false);
   const productId = product?.id ?? null;
   const language = i18n.language;
-  // §7.2.a — the preview is the message that will actually be sent, so the media
-  // caption budget only applies when the post carries media. A text-only product goes
-  // out as a plain message (no 1024 captions cap), and `t.me/share/url?text=…` has no
-  // cap at all: applying `VISIBLE_CAPTION_LIMIT` there invented a «پیام دوم» split
-  // (QA review 2026-12-14 §M1).
-  const captionLimit = post && post.images.length > 0 ? VISIBLE_CAPTION_LIMIT : NO_CAPTION_LIMIT;
+  // §A.8 — the preview is the *parsed* payload, not a re-composition of it: the
+  // split between caption and follow-up is decided by the server (media caption
+  // ceiling vs. plain 4096), and the client only reads what came back. The old
+  // `VISIBLE_CAPTION_LIMIT` arithmetic invented a «پیام دوم» for text-only products
+  // (QA review 2026-12-14 §M1); it is gone, so `t.me/share/url?text=…` and the
+  // preview can no longer disagree.
   const preview = post
-    ? splitCaptionForPreview(
-        {
-          captionText: post.captionText,
-          deepLink: post.deepLink,
-          compareAtPriceLabel: post.compareAtPriceLabel ?? null,
-        },
-        captionLimit,
-      )
+    ? buildChannelPostPreview({
+        captionHtml: post.captionHtml,
+        captionText: post.captionText,
+        ...readComposedFollowUp(post),
+      })
+    : null;
+  // The deep link is our own API field, but it still has to survive a payload
+  // that lost its `<a>` block: the same allowlist that guards markup anchors
+  // guards this one, so a broken link can never become a live `href`.
+  const ctaFallback: PreviewAnchor | null = post && isAllowedLinkHref(post.deepLink)
+    ? { href: post.deepLink, label: t('merchantB.post.buyLink') }
     : null;
 
   useEffect(() => {
@@ -82,31 +87,28 @@ export function ProductShareDialog({ product, onClose }: { product: ProductDto |
       {loading ? <p role="status" className="text-caption text-muted-foreground">{t('common.loading')}</p> : null}
       {error ? <p role="alert" className="text-caption text-destructive-soft-foreground">{error}</p> : null}
       {post && preview ? <article className="max-h-[55dvh] space-y-3 overflow-y-auto rounded-control border border-border bg-background p-3">
-        {/* F3 — one source of truth: images + the text Telegram receives. §7.2.b — the
-            caption renders as the real post does (bold title, Persian-digit money, the
-            specification lines and the description), and the deep link is one labelled
-            anchor instead of a bare URL wrapped over three lines. */}
+        {/* F3 — one source of truth: images + the text Telegram receives. §A.8 — the
+            body is parsed from `captionHtml` (quote boxes included), so the box the
+            merchant approves is the box the channel gets. */}
         {post.images.length ? <div className="flex gap-2 overflow-x-auto" aria-label={refinementMessage('shareImagesLabel', language)}>{post.images.map((image, index) => <img key={`${image}-${index}`} src={image} alt={`${post.title} ${index + 1}`} className="size-24 shrink-0 rounded-control object-cover" />)}</div> : null}
-        <p data-testid="channel-caption" className="whitespace-pre-wrap break-words text-body text-foreground">
-          <strong className="font-semibold">{preview.captionLines[0]}</strong>
-          {preview.captionLines.length > 1 ? `\n${preview.captionLines.slice(1).join('\n')}` : null}
-        </p>
-        <a
-          data-testid="channel-caption-link"
-          href={post.deepLink}
-          onClick={(event) => { event.preventDefault(); openTelegramLink(post.deepLink); }}
-          className="inline-flex min-h-11 items-center break-all rounded-control text-body font-medium text-primary underline underline-offset-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
-        >
-          {preview.linkLabel || t('merchantB.post.buyLink')}
-        </a>
+        <ChannelPostMessage
+          message={preview.caption}
+          testId="channel-caption"
+          ctaFallback={ctaFallback}
+          onActivateLink={openTelegramLink}
+        />
       </article> : null}
-      {preview?.hasFollowUp ? <section
+      {preview?.followUp ? <section
         data-testid="channel-follow-up"
         aria-label={t('merchantB.post.followUpTitle')}
-        className="space-y-1 rounded-control border border-dashed border-border bg-muted px-3 py-2"
+        className="space-y-2 rounded-control border border-dashed border-border bg-background px-3 py-2"
       >
         <h4 className="text-caption font-semibold text-foreground">{t('merchantB.post.followUpTitle')}</h4>
-        <p className="whitespace-pre-wrap break-words text-body text-foreground">{preview.followUpLines.join('\n')}</p>
+        <ChannelPostMessage
+          message={preview.followUp}
+          testId="channel-follow-up-body"
+          onActivateLink={openTelegramLink}
+        />
         <p className="text-caption text-muted-foreground">{t('merchantB.post.followUpHint')}</p>
       </section> : null}
       {post && productId ? <ChannelPublishPanel productId={productId} /> : null}

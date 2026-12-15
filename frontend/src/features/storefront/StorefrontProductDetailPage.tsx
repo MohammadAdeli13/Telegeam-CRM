@@ -52,6 +52,7 @@ import type { StorefrontWebContext } from './StorefrontLayout';
 import { useStorefrontCart } from './cart-context';
 import { consumePreparedShareId, warmPreparedShare } from './prepared-share-cache';
 import {
+  storefrontProductKey,
   useBackInStock,
   useBackInStockStatus,
   useFavoriteProducts,
@@ -149,7 +150,7 @@ export function StorefrontProductDetailPage() {
   const BackIcon = isRtl ? ArrowRight : ArrowLeft;
 
   const productQuery = useQuery({
-    queryKey: ['storefront-product', shopSlug, productId],
+    queryKey: storefrontProductKey(shopSlug, productId),
     enabled: Boolean(shopSlug && productId),
     queryFn: async () => {
       const { data, error, response } = await apiClient.GET(
@@ -215,14 +216,27 @@ export function StorefrontProductDetailPage() {
    * v0.6.0 §1–§5 — wishlist + back-in-stock. Hooks stay above the loading/error
    * returns so the hook order never changes; `enabled` collapses every request in
    * public web mode and for a signed-out browser (zero `/favorites` traffic there).
+   *
+   * v0.4.1 §D-BIS-2 — `wishlistPending` is the shell's honest third state: in
+   * Telegram, not web mode, and the initData sign-in still in flight. The bell is
+   * then shown *disabled with an explanation* instead of a control whose tap is a
+   * silent no-op, and no unauthenticated request is issued.
    */
   /** The shell owns the session; the page reads the resolved capability. */
   const wishlistEnabled = shop.wishlistEnabled === true && shop.webMode !== true;
+  const wishlistPending = shop.wishlistPending === true;
   const favorites = useFavoriteProducts(shopSlug, wishlistEnabled);
-  const backInStock = useBackInStock(shopSlug, wishlistEnabled);
   const wishlistProductId = productQuery.data?.id ?? '';
-  // Route 6 fires on mount only for an authenticated in-Telegram session looking
-  // at a sold-out product; the result seeds the shared waiting list.
+  // v0.4.1 §D-BIS-1 — the product payload already answers «is this customer on the
+  // list?» (`isSubscribed`, §D.4 F2). It seeds the mirror, so a reload paints the
+  // truth without waiting for route 6 — and a route 6 that 401s/404s can no longer
+  // erase it (the hook maps «no answer» to `null`, see `useBackInStockStatus`).
+  const backInStock = useBackInStock(shopSlug, wishlistEnabled, {
+    productId: wishlistProductId,
+    isSubscribed: productQuery.data?.isSubscribed,
+  });
+  // Route 6 stays as the refresh: it fires on mount only for an authenticated
+  // in-Telegram session looking at a sold-out product.
   useBackInStockStatus(
     shopSlug,
     wishlistProductId,
@@ -968,6 +982,33 @@ export function StorefrontProductDetailPage() {
                     : t('storefront.backInStock.cta')}
                 </span>
               </Button>
+            ) : wishlistPending ? (
+              /* v0.4.1 §D-BIS-2 — in Telegram, but the initData sign-in has not
+                 answered yet. The bell is *shown* (never a silent no-op tap, never a
+                 request without a token) but inert, and it points at the explanation
+                 below it through `aria-describedby`, so a screen-reader user hears the
+                 reason instead of a disabled button with no context. */
+              <>
+                <Button
+                  type="button"
+                  variant="secondary"
+                  className="w-full"
+                  disabled
+                  aria-disabled="true"
+                  aria-describedby="pdp-back-in-stock-pending-hint"
+                  aria-label={`${t('storefront.backInStock.cta')} ${title}`}
+                  data-testid="pdp-back-in-stock-pending"
+                >
+                  <Bell className="size-4 shrink-0" aria-hidden="true" />
+                  <span>{t('storefront.backInStock.cta')}</span>
+                </Button>
+                <p
+                  id="pdp-back-in-stock-pending-hint"
+                  className="text-caption text-muted-foreground"
+                >
+                  {t('storefront.backInStock.sessionPending')}
+                </p>
+              </>
             ) : (
               <Button type="button" variant="secondary" disabled className="w-full">
                 {t('storefront.outOfStockButton')}

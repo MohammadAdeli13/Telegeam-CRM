@@ -81,6 +81,12 @@ public static class PublicEndpoints
     /// token is answered before the store is consulted, so a wrong-length or non-base64url guess costs a
     /// string comparison and never a cache lookup.
     /// </summary>
+    /// <remarks>
+    /// The capability is consumed on the way out (v0.4.1-contract §C.5): the second GET of the same token —
+    /// HTML or PDF alike — is the same masked 404 as a token that never existed. The CSP is attached to the
+    /// HTML artefact only; a PDF is not a document the browser renders, so its headers are
+    /// <c>application/pdf</c>, <c>attachment</c>, <c>nosniff</c>, <c>no-store</c>.
+    /// </remarks>
     private static IResult GetPrintDownload(
         string token,
         IPrintDocumentStore store,
@@ -91,7 +97,7 @@ public static class PublicEndpoints
             return PrintDownloadNotFound(httpContext);
         }
 
-        var document = store.Find(token);
+        var document = store.Take(token);
         if (document is null)
         {
             return PrintDownloadNotFound(httpContext);
@@ -101,13 +107,18 @@ public static class PublicEndpoints
         var encodedName = Uri.EscapeDataString(document.FileName);
         headers["Content-Disposition"] =
             $"attachment; filename=\"{document.FileName}\"; filename*=UTF-8''{encodedName}";
-        headers["Content-Security-Policy"] =
-            "sandbox; default-src 'none'; img-src https: data:; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'";
+
+        if (document.IsHtml)
+        {
+            headers["Content-Security-Policy"] =
+                "sandbox; default-src 'none'; img-src https: data:; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'";
+        }
+
         headers["Cache-Control"] = "no-store, max-age=0";
         headers["X-Content-Type-Options"] = "nosniff";
         headers["Referrer-Policy"] = "no-referrer";
 
-        return TypedResults.Bytes(document.Content, "text/html; charset=utf-8");
+        return TypedResults.Bytes(document.Content, document.ContentType);
     }
 
     private static ProblemHttpResult PrintDownloadNotFound(HttpContext httpContext) =>

@@ -1,7 +1,6 @@
 #!/usr/bin/env node
 /**
- * ui-audit-v040 — the v0.4.0 audit gate: every `v040-*` fixture × fa|en × light|dark,
- * plus one high-contrast pass on the routes that own a theme surface.
+ * ui-audit-v040 — the v0.4.0 audit gate: every `v040-*` fixture × fa|en × light|dark.
  *
  * Why a wrapper instead of eight hand-typed commands: the seven `audit-fixtures/v040-*.json`
  * scenarios shipped in the v0.4.0 wave with no documented command and no `package.json`
@@ -40,21 +39,20 @@ const FIXTURE_DIR = path.join(HERE, 'audit-fixtures');
 const DEFAULT_OUT = path.resolve(FRONTEND_ROOT, '..', 'docs', 'evidence', 'v040-audit');
 const DEFAULT_PORT = 4179;
 
-/** Every mode the 375 px gate judges. `contrast` is the third theme mode (ADR-0020). */
+/**
+ * Every mode the 375 px gate judges — the two shipped modes, both locales
+ * (v0.4.1 §B: the third mode is retired, so there is no high-contrast pass).
+ */
 const BASE_MODES = ['fa-light', 'fa-dark', 'en-light', 'en-dark'];
-const CONTRAST_MODES = ['fa-contrast', 'en-contrast'];
 
 /**
  * Fixture → route → page group.
  *
  * A fixture file carries the session/api scenario and the readback anchor, never the
  * route (the harness takes `--route` on the command line), so the mapping lives here.
- * `contrast: true` adds the fa/en `contrast` pass — the routes whose palette the owner
- * reviewed by hand: shop settings (the theme picker renders in the chrome toolbar on
- * this route, so the contrast frames include it) and the PDP.
  */
 const FIXTURES = [
-  { file: 'v040-settings-channel.json', route: '/merchant/settings', group: 'merchant-channel', contrast: true },
+  { file: 'v040-settings-channel.json', route: '/merchant/settings', group: 'merchant-channel' },
   { file: 'v040-channel-drafts.json', route: '/merchant/channel/drafts', group: 'merchant-channel' },
   { file: 'v040-channel-draft-review.json', route: '/merchant/channel/drafts', group: 'merchant-channel' },
   { file: 'v040-prepared-post.json', route: '/merchant/products', group: 'merchant-channel' },
@@ -65,7 +63,6 @@ const FIXTURES = [
     file: 'v040-pdp-out-of-stock.json',
     route: '/s/noor-gallery/products/33333333-3333-4333-8333-333333333333',
     group: 'storefront',
-    contrast: true,
   },
 ];
 
@@ -167,8 +164,10 @@ async function findServer(options) {
 
 /* ------------------------------------------------------------ audit */
 
-function modesFor(fixture) {
-  return fixture.contrast ? [...BASE_MODES, ...CONTRAST_MODES] : [...BASE_MODES];
+function modesFor() {
+  // v0.4.1 §B.2 — two modes only: the retired third mode is not a valid audit target
+  // (and the harness refuses to seed a `theme_mode` value the app no longer accepts).
+  return [...BASE_MODES];
 }
 
 function runFixture(fixture, index, total, options, origin) {

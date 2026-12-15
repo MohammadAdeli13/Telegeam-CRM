@@ -328,23 +328,23 @@ public sealed partial class ChannelPostWorker
         }
 
         // The follow-up message is part of the live post, exactly like the caption: an edit maintains it with the
-        // rules the publish path used to create it. Remainder present → exactly one follow-up, edited in place or
-        // sent and stamped; remainder gone → the message is deleted and the id cleared, so the channel never shows a
+        // rules the publish path used to create it. Overflow present → exactly one follow-up, edited in place or
+        // sent and stamped; overflow gone → the message is deleted and the id cleared, so the channel never shows a
         // stale remainder under a caption that already contains everything.
         var followUpId = post.FollowUpMessageId;
         var sentFollowUp = false;
-        if (caption.FollowUpText is { Length: > 0 } remainder)
+        if (caption.FollowUpHtml is { Length: > 0 } overflow)
         {
             if (followUpId is { } existingFollowUpId)
             {
                 await _sender
-                    .EditChannelFollowUpAsync(post.ChatId, existingFollowUpId, remainder, cancellationToken)
+                    .EditChannelFollowUpAsync(post.ChatId, existingFollowUpId, overflow, TelegramParseMode.Html, cancellationToken)
                     .ConfigureAwait(false);
             }
             else
             {
                 followUpId = await _sender
-                    .SendChannelFollowUpAsync(post.ChatId, remainder, cancellationToken)
+                    .SendChannelFollowUpAsync(post.ChatId, overflow, TelegramParseMode.Html, cancellationToken)
                     .ConfigureAwait(false);
                 sentFollowUp = true;
             }
@@ -415,7 +415,7 @@ public sealed partial class ChannelPostWorker
         Guid productId,
         CancellationToken cancellationToken)
     {
-        if (caption.FollowUpText is not { Length: > 0 } text)
+        if (caption.FollowUpHtml is not { Length: > 0 } overflow)
         {
             return null;
         }
@@ -423,7 +423,7 @@ public sealed partial class ChannelPostWorker
         try
         {
             return await _sender
-                .SendChannelFollowUpAsync(chatId, text, cancellationToken)
+                .SendChannelFollowUpAsync(chatId, overflow, TelegramParseMode.Html, cancellationToken)
                 .ConfigureAwait(false);
         }
         catch (Exception exception) when (!cancellationToken.IsCancellationRequested)

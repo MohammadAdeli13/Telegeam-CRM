@@ -167,31 +167,28 @@ describe('StorefrontLayout brand header (Chunk 2)', () => {
     expect(headerCart).toHaveClass('lg:flex');
     expect(headerCart).toHaveAttribute('href', '/s/noor-gallery/cart');
 
-    // The two 44 px controls sit in the bar itself, not behind the menu.
+    // The two ~44 px controls sit in the bar itself, not behind the menu.
     const languageToggle = within(header).getByRole('button', { name: 'تغییر زبان' });
-    const themeTrigger = within(header).getByRole('button', { name: 'تغییر پوسته روشن/تیره' });
+    const themeToggle = within(header).getByRole('button', { name: 'تغییر پوسته روشن/تیره' });
     expect(languageToggle.textContent).toBe('EN');
-    expect(themeTrigger).toHaveAttribute('data-theme-picker-trigger');
-    expect(themeTrigger).toHaveAttribute('aria-expanded', 'false');
+    // v0.4.1 §B.1 — a toggle, not a disclosure: no trigger hook, no aria-expanded.
+    expect(themeToggle).toHaveAttribute('data-theme-toggle');
+    expect(themeToggle).not.toHaveAttribute('aria-expanded');
+    expect(themeToggle).toHaveAttribute('aria-pressed', 'true');
 
     await user.click(languageToggle);
     expect(document.documentElement.dir).toBe('ltr');
     expect(within(header).getByRole('button', { name: 'Switch language' }).textContent).toBe('فا');
 
-    // ADR-0020 §2 — the sun/moon toggle became a three-mode picker: the trigger
-    // opens a radiogroup, and the pick is what changes the mode.
+    // One click is the whole interaction now: the mode flips, the `.dark`
+    // projection follows it, and nothing opens.
     expect(document.documentElement.classList.contains('dark')).toBe(true);
-    await user.click(themeTrigger);
-    const group = await screen.findByRole('radiogroup', { name: 'Theme' });
-    expect(within(group).getAllByRole('radio')).toHaveLength(3);
-    expect(within(group).getByRole('radio', { name: 'Dark' })).toHaveAttribute('aria-checked', 'true');
-
-    await user.click(within(group).getByRole('radio', { name: 'Light' }));
+    await user.click(themeToggle);
     expect(document.documentElement.classList.contains('dark')).toBe(false);
     expect(document.documentElement.dataset.theme).toBe('light');
-    // The panel closed itself and focus is back on the trigger.
+    expect(themeToggle).toHaveAttribute('aria-pressed', 'false');
     expect(screen.queryByRole('radiogroup')).toBeNull();
-    expect(themeTrigger).toHaveFocus();
+    expect(themeToggle).toHaveFocus();
   });
 
   it('keeps the cart reachable from the desktop row and from the menu sheet', async () => {
@@ -246,8 +243,8 @@ describe('StorefrontLayout brand header (Chunk 2)', () => {
     const menu = await screen.findByRole('dialog', { name: 'منو' });
 
     // v0.6.0 put a boolean "colorblind-safe palette" switch in this sheet. ADR-0020
-    // turned the palette into the third theme mode, which the header picker owns, so
-    // the sheet is purely a navigation list again: no switch, no extra control rows.
+    // moved the palette out of the sheet; v0.4.1 §B retired it altogether, so the
+    // sheet is purely a navigation list again: no switch, no extra control rows.
     const linkCount = within(menu).getAllByRole('link').length;
     expect(within(menu).queryByRole('switch')).toBeNull();
     expect(menu.textContent).not.toContain('تم مناسب کوررنگی');
@@ -255,21 +252,59 @@ describe('StorefrontLayout brand header (Chunk 2)', () => {
     expect(within(menu).getAllByRole('link')).toHaveLength(linkCount);
   });
 
-  it('ADR-0020 §2 — the header picker reaches the contrast mode without leaving the page', async () => {
+  it('v0.4.1 §B.1 — the header toggle flips light ⇄ dark and persists the pick', async () => {
+    window.localStorage.clear();
+    delete document.documentElement.dataset.theme;
+    document.documentElement.classList.remove('dark');
     const user = userEvent.setup();
     renderLayout();
     await screen.findByText('catalog-stub');
 
-    await user.click(screen.getByRole('button', { name: 'تغییر پوسته روشن/تیره' }));
-    const group = await screen.findByRole('radiogroup', { name: 'پوسته' });
-    expect(within(group).getAllByRole('radio')).toHaveLength(3);
-    await user.click(within(group).getByRole('radio', { name: 'کنتراست بالا' }));
+    const header = screen.getByRole('banner');
+    const toggle = within(header).getByRole('button', { name: 'تغییر پوسته روشن/تیره' });
 
-    expect(document.documentElement.dataset.theme).toBe('contrast');
-    // Tailwind's `dark:` variant must not fire in the contrast layer.
+    // Exactly two states, expressed on the button itself: no disclosure, no panel,
+    // no third option. `aria-pressed` reports "dark is in force".
+    expect(toggle).toHaveAttribute('aria-pressed', 'true');
+    expect(toggle).not.toHaveAttribute('aria-expanded');
+    expect(header.querySelector('[data-theme-picker-trigger]')).toBeNull();
+    expect(document.documentElement.dataset.theme).toBe('dark');
+
+    await user.click(toggle);
+    expect(document.documentElement.dataset.theme).toBe('light');
     expect(document.documentElement.classList.contains('dark')).toBe(false);
-    expect(window.localStorage.getItem('theme_mode')).toBe('contrast');
+    expect(toggle).toHaveAttribute('aria-pressed', 'false');
+    expect(window.localStorage.getItem('theme_mode')).toBe('light');
+
+    await user.click(toggle);
+    expect(document.documentElement.dataset.theme).toBe('dark');
+    expect(document.documentElement.classList.contains('dark')).toBe(true);
+    expect(toggle).toHaveAttribute('aria-pressed', 'true');
+    expect(window.localStorage.getItem('theme_mode')).toBe('dark');
+
+    // Nothing in the page can reach a third mode any more.
+    expect(screen.queryByRole('radiogroup')).toBeNull();
+    expect(screen.queryByRole('radio', { name: 'کنتراست بالا' })).toBeNull();
+    expect(screen.queryByText('کنتراست بالا')).toBeNull();
     // The tab bar is untouched: no new destination appears anywhere.
     expect(screen.getAllByRole('link', { name: 'سبد خرید' }).length).toBeGreaterThanOrEqual(2);
+  });
+
+  it('v0.4.1 §B.3 — a persisted contrast value boots as dark, never as contrast', async () => {
+    window.localStorage.clear();
+    window.localStorage.setItem('theme_mode', 'contrast');
+    delete document.documentElement.dataset.theme;
+    document.documentElement.classList.remove('dark');
+    renderLayout();
+    await screen.findByText('catalog-stub');
+
+    expect(document.documentElement.dataset.theme).toBe('dark');
+    expect(document.documentElement.dataset.theme).not.toBe('contrast');
+    expect(document.documentElement.classList.contains('dark')).toBe(true);
+    // The migration is written back, so the retired value cannot come back.
+    expect(window.localStorage.getItem('theme_mode')).toBe('dark');
+    expect(
+      within(screen.getByRole('banner')).getByRole('button', { name: 'تغییر پوسته روشن/تیره' }),
+    ).toHaveAttribute('aria-pressed', 'true');
   });
 });

@@ -6,6 +6,7 @@ import { runV030b4 } from './v030b4.mjs';
 import { runV030b5 } from './v030b5.mjs';
 import { runV030b7 } from './v030b7.mjs';
 import { runV040 } from './v040.mjs';
+import { runV041BackInStock } from './v041-back-in-stock.mjs';
 import { runV060 } from './v060.mjs';
 import { runCouponJalali } from './coupon-jalali.mjs';
 
@@ -983,6 +984,15 @@ async function run() {
       sameOriginConsoleErrors,
       mockUrl: process.env.E2E_MOCK_URL || `http://localhost:${process.env.MOCK_HTTP_PORT || 8091}`,
       webhookSecret: WEBHOOK_SECRET,
+    });
+
+    // v0.4.1 §4 / contract §D.8 — the reported regression: the bell survives a full reload and a
+    // brand-new context, the restock DM reaches the waiting chat exactly once (buyer *and* owner).
+    await runV041BackInStock({
+      browser,
+      baseUrl: BASE_URL,
+      botToken: BOT_TOKEN,
+      mockUrl: process.env.E2E_MOCK_URL || `http://localhost:${process.env.MOCK_HTTP_PORT || 8091}`,
     });
 
     // v0.4.0 QA sweep — coupons end to end: a Jalali-shaped window is stored as the instants the

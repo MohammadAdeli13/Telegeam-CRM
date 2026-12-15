@@ -108,9 +108,9 @@ export async function runB2Refinements({ browser, baseUrl, botToken, stubTelegra
         await page.getByRole('button', { name: /تغییر زبان|Change language/ }).click();
       }
       assert.equal(await page.locator('html').getAttribute('lang'), language);
-      // ADR-0020 D2: the sun/moon toggle became a three-mode picker *disclosure*, so
-      // reaching a mode now needs the panel's radio. The `.dark` class the Tailwind
-      // `dark:` variant keys on is still a projection of that mode and must follow it.
+      // v0.4.1 §B: the header control is a two-state toggle again (light ⇄ dark), so
+      // reaching a mode is one click. The `.dark` class the Tailwind `dark:` variant
+      // keys on is still a projection of that mode and must follow it.
       await selectThemeMode(page, theme, language);
       assert.equal(await hasDarkClass(page), theme === 'dark', `${language}: the .dark projection must follow the ${theme} mode`);
       const cards = page.locator('ul.grid.grid-cols-2 > li > a > div');

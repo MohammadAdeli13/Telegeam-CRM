@@ -374,12 +374,13 @@ export function applyTheme(
 ): void {
   const target = root ?? (typeof document === 'undefined' ? null : document.documentElement);
   if (!target || Object.keys(theme.tokens).length === 0) return;
-  // ADR-0020 §2 — while the `contrast` mode is in force, every semantic row
-  // belongs to the stylesheet block (`[data-theme='contrast']`), and an inline
-  // custom property would beat it. The property is REMOVED rather than skipped, so
-  // leaving contrast restores the engine's own value instead of leaving a stale
-  // one behind. Every other mode owns no tokens, so the loop writes exactly what
-  // it always wrote.
+  // v0.4.1 §B — the retained high-contrast stylesheet layer (`data-theme='contrast'`)
+  // is no longer reachable from the UI, so this removal path is dormant in the app;
+  // it is kept because the layer is still measured by unit tests and because the
+  // contract is right: an inline custom property would beat the stylesheet block, so
+  // a token the layer owns must be REMOVED (not skipped) to let the layer paint.
+  // Every reachable mode owns no tokens, so the loop writes exactly what it always
+  // wrote.
   const skip = options?.skip ?? themeOwnedTokens(target);
   for (const [name, value] of Object.entries(theme.tokens)) {
     const property = `--${name}`;

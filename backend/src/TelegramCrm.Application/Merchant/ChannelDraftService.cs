@@ -80,6 +80,12 @@ public sealed partial class ChannelDraftService : MerchantServiceBase
     // ---------------------------------------------------------------- channel link
 
     /// <summary>Resolves the channel through the Bot API and links it to the caller's shop.</summary>
+    /// <remarks>
+    /// The link is resolved against the ACTIVE row for the chat id: another shop's active row is a conflict, this
+    /// shop's own active row is updated, and only in absence of an active row is this shop's own historical row
+    /// reactivated (or a new one created). A deactivated row owned by another shop is never read for the decision
+    /// beyond that, and never mutated.
+    /// </remarks>
     public async Task<ChannelLinkDto> ConnectAsync(ConnectChannelRequest request, CancellationToken cancellationToken = default)
     {
         if (request.ChatId.HasValue == (!string.IsNullOrWhiteSpace(request.Handle)))
@@ -108,19 +114,32 @@ public sealed partial class ChannelDraftService : MerchantServiceBase
         var info = await _chatLookup.GetChannelInfoAsync(reference, cancellationToken).ConfigureAwait(false);
         var channel = RequireResolvedChannel(info, reference);
 
+        // The chat id is unique among ACTIVE links only (filtered unique index IX_ChannelLinks_ChatId), so an
+        // active link is either another shop's (a real conflict) or this shop's own (update in place). A
+        // deactivated row owned by another tenant is that shop's audit trail: it neither blocks this link nor may
+        // be touched.
         var existing = await Db.ChannelLinks
             .IgnoreQueryFilters()
-            .FirstOrDefaultAsync(l => l.ChatId == channel.ChatId, cancellationToken)
+            .FirstOrDefaultAsync(l => l.ChatId == channel.ChatId && l.IsActive, cancellationToken)
             .ConfigureAwait(false);
+
+        if (existing is null)
+        {
+            // Only this shop's own historical row may be reactivated; the audit trail still references it, so
+            // reconnecting the same channel must not insert a second row for this shop.
+            existing = await Db.ChannelLinks
+                .IgnoreQueryFilters()
+                .Where(l => l.ChatId == channel.ChatId && l.TenantId == TenantId && !l.IsActive)
+                .OrderByDescending(l => l.UpdatedAt)
+                .FirstOrDefaultAsync(cancellationToken)
+                .ConfigureAwait(false);
+        }
 
         var now = Clock.UtcNow;
         ChannelLink link;
 
         if (existing is not null)
         {
-            // A shop that unlinked its channel keeps the historical row (the ingestion audit trail references it),
-            // so reconnecting the same channel must reactivate that row instead of colliding with itself. Anything
-            // owned by another tenant is still a conflict.
             if (existing.TenantId != TenantId)
             {
                 throw new DomainException("channel_already_linked", "This channel is already linked to a shop.");

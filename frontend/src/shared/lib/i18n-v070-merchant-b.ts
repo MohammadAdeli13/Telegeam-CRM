@@ -6,7 +6,7 @@ import copyFa from '@/locales/v070-merchant-b.fa.json';
  * v0.4.0 §2.2 / §7.1 / §7.2 / §8 copy for the storefront channel surfaces
  * (LANE FE-D), loaded outside the entry chunk.
  *
- * Same contract as `i18n-v070-theme.ts`: the strings merge into the running
+ * Same contract as `i18n-v070-storefront.ts`: the strings merge into the running
  * i18next instance the moment a module that renders them is evaluated, so they
  * travel with the route chunk that needs them and never enter the entry bundle.
  * Every file that reads a `merchantB.*` key imports this for its side effect.

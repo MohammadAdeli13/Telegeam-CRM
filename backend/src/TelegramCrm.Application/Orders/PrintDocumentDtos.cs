@@ -30,7 +30,7 @@ public sealed record PrintDocumentResult(
     string FileName,
     DateTimeOffset ExpiresAt);
 
-/// <summary>Wire values accepted by <see cref="PrintDocumentRequest"/> (appendix A.1).</summary>
+/// <summary>Wire values accepted by <see cref="PrintDocumentRequest"/> (appendix A.1) and the v0.4.1 additions.</summary>
 public static class PrintDocumentOptions
 {
     public const string DocTypeInvoice = "invoice";
@@ -43,9 +43,26 @@ public static class PrintDocumentOptions
     public const string LangFa = "fa";
     public const string LangEn = "en";
 
+    /// <summary>
+    /// <c>?format=</c> selectors (v0.4.1-contract §C.3). <c>html</c> is the pre-v0.4.1 behaviour and stays
+    /// byte-for-byte identical; any value outside this pair — including the wrong case — is
+    /// <c>422 print_document_invalid_format</c>, deliberately <em>not</em> coerced: the format picks how a
+    /// legally meaningful document is delivered, so the client has to say what it means.
+    /// </summary>
+    public const string FormatHtml = "html";
+
+    /// <summary>Second artefact of the same document (ADR-0022): same content, PDF rendering.</summary>
+    public const string FormatPdf = "pdf";
+
+    /// <summary>The one content type an HTML document is served with (ADR-0015 appendix A.2).</summary>
+    public const string ContentTypeHtml = "text/html; charset=utf-8";
+
+    /// <summary>The one content type a PDF document is served with.</summary>
+    public const string ContentTypePdf = "application/pdf";
+
     /// <summary>Upper bound of distinct order ids per request (appendix A.1).</summary>
     public const int MaxOrderIds = 50;
 
-    /// <summary>Hard cap of one rendered document: 1,048,576 B UTF-8 → <c>422 print_document_too_large</c>.</summary>
+    /// <summary>Hard cap of one rendered document: 1,048,576 B → <c>422 print_document_too_large</c>.</summary>
     public const int MaxDocumentBytes = 1_048_576;
 }

@@ -23,17 +23,12 @@ public sealed class V040b3ChannelPublishRulesTests
         const string link = "https://t.me/app?startapp=p1";
 
         var built = ChannelPublishCaptionBuilder.Build(product, shop, link, hasMedia: true);
-        var composed = ChannelPostCaption.BuildBody(
-            product.Name,
-            CurrencyDisplay.FormatAmount(product.Price, shop.Currency, isPersian: true),
-            compareAtLabel: null,
-            ProductSpecifications.Deserialize(product.SpecificationsJson),
-            product.Description,
-            link,
-            MerchantShareService.DeepLinkLabel,
+        var composed = ChannelPostCaption.Compose(
+            ChannelPublishCaptionBuilder.Describe(product, shop, link),
             ChannelPublishCaptionBuilder.MaxMediaCaptionLength);
 
-        // ADR-0020 D1: exactly one place composes a post body. The publish path may not grow a private renderer.
+        // ADR-0020 D1: exactly one place composes a post body. The publish path may not grow a private renderer, and
+        // the manual share path may not describe a product differently (§A.1).
         Assert.Equal(composed, built);
     }
 
@@ -44,14 +39,16 @@ public sealed class V040b3ChannelPublishRulesTests
         var second = Card();
         var rotated = Card(link: "https://t.me/x?startapp=shop_a__p_c2lnbmVk");
 
-        // The deep link is signed per call, so a fresh token must not look like new content: an unchanged card keeps
-        // its hash and the worker never edits it again.
+        // ADR-0020 D1: the deep link is signed per call, so a fresh token must not look like new content — an unchanged
+        // card keeps its hash and the worker never re-edits the post.
         Assert.Equal(first.Hash, second.Hash);
         Assert.Equal(first.Hash, rotated.Hash);
         Assert.NotEqual(first.Html, rotated.Html);
         Assert.Equal(64, first.Hash.Length);
         Assert.Equal(first.Hash.ToLowerInvariant(), first.Hash);
         Assert.Matches("^[0-9a-f]{64}$", first.Hash);
+
+        // The hash is over fields, never over the rendered HTML: a presentation tweak must not edit every live post.
         Assert.NotEqual(ChannelPublishCaptionBuilder.Hash(first.Html), first.Hash);
     }
 
@@ -149,18 +146,21 @@ public sealed class V040b3ChannelPublishRulesTests
         string price = "۵۰۰٬۰۰۰ تومان",
         string? compareAt = null,
         string link = "https://t.me/x",
-        string label = MerchantShareService.DeepLinkLabel,
+        ChannelCaptionLabels? labels = null,
         int maxLength = ChannelPublishCaptionBuilder.MaxMediaCaptionLength,
         IReadOnlyList<ProductSpecificationDto>? specifications = null,
-        string? description = null) =>
-        ChannelPostCaption.BuildBody(
-            title,
-            price,
-            compareAt,
-            specifications ?? [],
-            description,
-            link,
-            label,
+        string? description = null,
+        bool soldOut = false) =>
+        ChannelPostCaption.Compose(
+            new ProductCaptionInput(
+                title,
+                price,
+                compareAt,
+                soldOut,
+                specifications ?? [],
+                description,
+                link,
+                labels ?? ChannelCaptionLabels.Persian),
             maxLength);
 
     private static Product Product(decimal price) => new()

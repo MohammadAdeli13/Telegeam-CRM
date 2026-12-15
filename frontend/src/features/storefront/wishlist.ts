@@ -15,7 +15,8 @@ import type { components } from '@/types/api';
  *  - `failure` is the only local state: a boolean latch that renders the
  *    `role="status"` line (the repo has no toast primitive, and an inline live
  *    region is what every other storefront surface uses);
- *  - the back-in-stock waiting list is a *session mirror*: the PDP seeds it from
+ *  - the back-in-stock waiting list is a *session mirror*: the PDP seeds it from the
+ *    product payload's `isSubscribed` (v0.4.1 §D.4 F2) and refreshes it from
  *    `GET …/back-in-stock`, cards only write to it, so a grid of sold-out tiles
  *    costs one request, not one per card.
  *
@@ -107,6 +108,21 @@ export const backInStockKey = (shopSlug: string) => ['storefront-back-in-stock',
 export const backInStockStatusKey = (shopSlug: string, productId: string) =>
   ['storefront-back-in-stock-status', shopSlug, productId] as const;
 
+/**
+ * The product detail query (`GET /storefront/{slug}/products/{id}`).
+ *
+ * v0.4.1 §D.4 F2 — this payload already carries the server's own `isSubscribed`
+ * answer (computed from the same `UserId` the write route uses, §D.3). The key
+ * lives here because the back-in-stock write is now a *second* writer of that
+ * field: on a successful subscribe/revoke the mutation moves the cached product
+ * with the flag, so the PDP can never paint a stale `isSubscribed` after a
+ * navigation or a refetch inside the stale window.
+ */
+export const storefrontProductKey = (shopSlug: string, productId: string) =>
+  ['storefront-product', shopSlug, productId] as const;
+
+type StorefrontProductDetail = components['schemas']['StorefrontProductDetailDto'];
+
 function shopPath(shopSlug: string, suffix: string): string {
   return `/api/v1/storefront/${encodeURIComponent(shopSlug)}/${suffix}`;
 }
@@ -165,6 +181,24 @@ export function backInStockFailure(error: unknown): BackInStockFailure {
 /** One written list → `Set` for O(1) lookups in a grid of cards. */
 function toIdList(value: unknown): string[] {
   return Array.isArray(value) ? (value as string[]) : [];
+}
+
+/**
+ * The single writer of a shop's waiting list. Three callers feed it — the product
+ * payload seed, the route-6 refresh and the optimistic toggle — so they all go
+ * through one idempotent write instead of three copies of the same reducer.
+ */
+function setWaiting(
+  queryClient: QueryClient,
+  shopSlug: string,
+  productId: string,
+  waiting: boolean,
+): void {
+  queryClient.setQueryData<string[]>(backInStockKey(shopSlug), (current) => {
+    const list = toIdList(current);
+    if (waiting) return list.includes(productId) ? list : [productId, ...list];
+    return list.filter((id) => id !== productId);
+  });
 }
 
 /**
@@ -498,7 +532,15 @@ export function useFavoriteShops(enabled: boolean) {
 
 /**
  * «خبرم کن موجود شد» toggle. A waiting list lives in one cache entry per shop,
- * seeded by the PDP (`GET …/back-in-stock`) and written by every bell.
+ * seeded by the PDP and written by every bell.
+ *
+ * v0.4.1 §D-BIS-1 — a registered subscription used to be known to the client only
+ * through route 6 (`GET …/products/{id}/back-in-stock`), a *second* request that
+ * could 401/404/dead-network while the product payload itself already answered
+ * (`isSubscribed`, §D.4 F2). The list therefore starts empty, the badge renders
+ * unselected, and the shopper cannot tell «never registered» from «registered but
+ * the read failed» — the reported «the bell reverts after a reload» defect.
+ * The payload now seeds the list and a failed route 6 is a no-answer, not a `false`.
  *
  * The four failure leaves are distinct messages, not four ways to say «failed»:
  *  - `failed` — the write genuinely failed (transport, 5xx, rate limit);
@@ -510,13 +552,22 @@ export function useFavoriteShops(enabled: boolean) {
  * `BackInStockService.SubscribeAsync` is the only writer of those two codes, so the
  * code — not the status — decides the message: a 409 can be either of the first two.
  */
-export function useBackInStock(shopSlug: string, enabled: boolean) {
+export function useBackInStock(
+  shopSlug: string,
+  enabled: boolean,
+  /**
+   * The product payload's own answer (`StorefrontProductDetailDto.isSubscribed`).
+   * `isSubscribed: undefined` (payload still loading, or a product route that did
+   * not answer) leaves the list untouched; `false` is an explicit «not subscribed».
+   */
+  authoritative?: { productId: string; isSubscribed: boolean | undefined },
+) {
   const queryClient = useQueryClient();
   const [failure, setFailure] = useState<{ message: BackInStockFailure } | null>(null);
 
   const waitingQuery = useQuery({
     queryKey: backInStockKey(shopSlug),
-    // Never fetched: the PDP seeds it from the per-product route, the cards only
+    // Never fetched: the PDP seeds it from the per-product payload, the cards only
     // read/write it. `enabled: false` keeps the catalogue at one request.
     enabled: false,
     initialData: [] as string[],
@@ -526,14 +577,19 @@ export function useBackInStock(shopSlug: string, enabled: boolean) {
 
   const writeWaiting = useCallback(
     (productId: string, waiting: boolean) => {
-      queryClient.setQueryData<string[]>(backInStockKey(shopSlug), (current) => {
-        const list = toIdList(current);
-        if (waiting) return list.includes(productId) ? list : [productId, ...list];
-        return list.filter((id) => id !== productId);
-      });
+      setWaiting(queryClient, shopSlug, productId, waiting);
     },
     [queryClient, shopSlug],
   );
+
+  const authoritativeProductId = authoritative?.productId ?? '';
+  const authoritativeSubscribed = authoritative?.isSubscribed;
+
+  useEffect(() => {
+    if (!shopSlug || !authoritativeProductId) return;
+    if (typeof authoritativeSubscribed !== 'boolean') return;
+    setWaiting(queryClient, shopSlug, authoritativeProductId, authoritativeSubscribed);
+  }, [authoritativeProductId, authoritativeSubscribed, queryClient, shopSlug]);
 
   const mutation = useMutation({
     mutationFn: async ({ productId, next }: { productId: string; next: boolean }) => {
@@ -552,13 +608,41 @@ export function useBackInStock(shopSlug: string, enabled: boolean) {
       setFailure(null);
       return { previous };
     },
+    /**
+     * v0.4.1 §D-BIS-4 — a successful write moves the cached product and the cached
+     * route-6 answer with it. Without this the PDP could re-seed `false` from a
+     * pre-write payload (remount) or from a stale route-6 entry (unsubscribe wrote
+     * the list, but the 60 s status cache still said `subscribed: true`) and the
+     * bell would silently revert.
+     */
+    onSuccess: (subscribed, { productId }) => {
+      const productKey = storefrontProductKey(shopSlug, productId);
+      const cachedProduct = queryClient.getQueryData<StorefrontProductDetail | null>(productKey);
+      if (cachedProduct) {
+        queryClient.setQueryData<StorefrontProductDetail>(productKey, {
+          ...cachedProduct,
+          isSubscribed: subscribed,
+        });
+      }
+      queryClient.setQueryData<{ subscribed: boolean }>(
+        backInStockStatusKey(shopSlug, productId),
+        { subscribed },
+      );
+    },
     onError: (error, _variables, context) => {
       queryClient.setQueryData(backInStockKey(shopSlug), context?.previous ?? []);
       triggerHaptic('error');
       setFailure({ message: backInStockFailure(error) });
     },
-    onSettled: () => {
+    onSettled: (_data, _error, { productId }) => {
       queryClient.invalidateQueries({ queryKey: favoriteProductsKey(shopSlug), refetchType: 'none' });
+      // Mark stale without refetching: the cached flag is already correct after
+      // onSuccess (and rolled back after onError); the next mount/refetch of the
+      // PDP reconciles against the server instead of resurrecting the old value.
+      queryClient.invalidateQueries({
+        queryKey: storefrontProductKey(shopSlug, productId),
+        refetchType: 'none',
+      });
     },
   });
 
@@ -592,29 +676,42 @@ export function useBackInStock(shopSlug: string, enabled: boolean) {
   };
 }
 
-/** The PDP's own read of `GET …/back-in-stock` (route 6), seeded into the list. */
+/**
+ * The PDP's refresh read of `GET …/products/{id}/back-in-stock` (route 6).
+ *
+ * v0.4.1 §D.4 F2/F4 — this route is a *refresh*, never the source of truth: the
+ * product payload already carries `isSubscribed`. A 401 (session still resolving,
+ * or a token the write route would reject anyway), a 404 for a stale short id, or
+ * a transport failure therefore resolves to `null` — «no answer» — instead of
+ * throwing, surfacing an error state, or latching `false` over a payload seed.
+ * Only an explicit `subscribed: false` clears the waiting list.
+ */
 export function useBackInStockStatus(shopSlug: string, productId: string, enabled: boolean) {
   const queryClient = useQueryClient();
   const statusQuery = useQuery({
     queryKey: backInStockStatusKey(shopSlug, productId),
     enabled: Boolean(shopSlug && productId) && enabled,
     staleTime: 60_000,
-    queryFn: async () => {
-      const data = await readJson<{ subscribed?: boolean } | null>(
-        wishlistClient.GET(shopPath(shopSlug, `products/${encodeURIComponent(productId)}/back-in-stock`)),
-      );
-      return Boolean(data?.subscribed);
+    retry: false,
+    queryFn: async (): Promise<{ subscribed: boolean } | null> => {
+      try {
+        const data = await readJson<{ subscribed?: boolean } | null>(
+          wishlistClient.GET(shopPath(shopSlug, `products/${encodeURIComponent(productId)}/back-in-stock`)),
+        );
+        return { subscribed: Boolean(data?.subscribed) };
+      } catch {
+        // Non-fatal by contract: no answer means «keep the payload seed».
+        return null;
+      }
     },
   });
 
+  const answer = statusQuery.data;
+
   useEffect(() => {
-    if (statusQuery.data === undefined) return;
-    queryClient.setQueryData<string[]>(backInStockKey(shopSlug), (current) => {
-      const list = toIdList(current);
-      if (statusQuery.data) return list.includes(productId) ? list : [productId, ...list];
-      return list.filter((id) => id !== productId);
-    });
-  }, [productId, queryClient, shopSlug, statusQuery.data]);
+    if (!answer) return;
+    setWaiting(queryClient, shopSlug, productId, answer.subscribed);
+  }, [answer, productId, queryClient, shopSlug]);
 
   return statusQuery;
 }

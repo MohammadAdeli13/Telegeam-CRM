@@ -80,6 +80,8 @@ public sealed partial class ChannelIngestionService
             return false;
         }
 
+        // At most one row per chat can be active (filtered unique index IX_ChannelLinks_ChatId), so this resolves
+        // the shop that owns the chat right now; a shop that unlinked it keeps its inactive row as history.
         var link = await _db.ChannelLinks
             .IgnoreQueryFilters()
             .AsNoTracking()

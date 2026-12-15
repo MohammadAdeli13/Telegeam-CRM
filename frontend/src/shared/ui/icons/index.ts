@@ -10,7 +10,6 @@ export { ChevronDown } from './chevron-down';
 export { ChevronLeft } from './chevron-left';
 export { ChevronRight } from './chevron-right';
 export { Clock } from './clock';
-export { Contrast } from './contrast';
 export { Copy } from './copy';
 export { CreditCard } from './credit-card';
 export { Download } from './download';

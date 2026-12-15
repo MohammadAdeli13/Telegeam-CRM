@@ -76,7 +76,11 @@ public static class MerchantOrderEndpoints
             .ProducesValidationProblem()
             .ProducesProblem(StatusCodes.Status404NotFound);
 
-        // Server-rendered document + capability URL (v0.3.5-a A.1). Declared before «/{id:guid}».
+        // Server-rendered document + capability URL (v0.3.5-a A.1, ADR-0022). Declared before «/{id:guid}».
+        // `?format=html` (default) keeps the pre-wave document, except that the zero-shipping row now reads
+        // «رایگان»/Free so the HTML and PDF twins agree (v0.4.1-contract §C.5); `?format=pdf` is the v0.4.1 one.
+        // The operation summary is left untouched so the regenerated contract differs by exactly one
+        // optional query parameter (v0.4.1-contract §C.6).
         group.MapPost("/print-document", CreatePrintDocumentAsync)
             .WithName("Merchant_Orders_PrintDocument")
             .WithSummary("Render an invoice / shipping-label document and return a short-lived download URL.")
@@ -475,6 +479,7 @@ public static class MerchantOrderEndpoints
 
     private static async Task<Created<PrintDocumentResult>> CreatePrintDocumentAsync(
         PrintDocumentRequest request,
+        string? format,
         OrderPrintDocumentService service,
         HttpContext httpContext,
         IConfiguration configuration,
@@ -485,7 +490,7 @@ public static class MerchantOrderEndpoints
         var publicBaseUrl = Infrastructure.PublicBaseUrlResolver.Resolve(httpContext, configuration);
 
         var result = await service
-            .CreateAsync(request, publicBaseUrl, cancellationToken)
+            .CreateAsync(request, format, publicBaseUrl, cancellationToken)
             .ConfigureAwait(false);
 
         return TypedResults.Created(result.DownloadUrl, result);

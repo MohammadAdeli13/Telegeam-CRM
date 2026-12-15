@@ -16,15 +16,17 @@ import { syncTelegramChromeColors } from './telegram';
 import { ThemeContext } from './theme-context';
 
 /**
- * Wave 9 §1.2 / ADR-0020 §2 — the provider owns the guarded-inheritance lifecycle.
+ * Wave 9 §1.2 / ADR-0020 §2 / v0.4.1 §B — the provider owns the guarded-inheritance
+ * lifecycle.
  *
  * Colour is inherited from the client through `telegram-theme-engine` and applied
  * as inline custom properties; font, type scale, spacing, radius and shadows never
  * leave `tokens.css`. Automatic mode re-resolves on `themeChanged`; an explicit
  * choice resolves the same accent hue against a neutral ramp in the requested
- * mode. `contrast` resolves the light ramp and then discards every token the
- * stylesheet's contrast layer owns (`applyTheme` removes them from `<html>`), so
- * the high-contrast palette is exactly what `tokens.css` declares.
+ * mode. Two modes ship (v0.4.1 §B.1): `light` and `dark`. The retired `contrast`
+ * mode's stylesheet layer stays parked in `tokens.css` and is still skipped by
+ * `applyTheme` if its attribute is ever present, but no provider state can reach
+ * it.
  *
  * Precedence on mount, in one direction only (`readInitialThemeMode`):
  *   1. a stored explicit mode      → that mode, manual;
@@ -32,9 +34,10 @@ import { ThemeContext } from './theme-context';
  *   3. otherwise `dark`.
  * A `theme_changed` event can never outvote (1): manual mode never subscribes.
  *
- * Storage: automatic mode writes NOTHING (the app-wide no-storage invariant — the
- * storefront e2e asserts `localStorage.length === 0`). One key, `theme_mode`, is
- * written when the user picks, and only then.
+ * Storage: an automatic mount creates NO key (the app-wide no-storage invariant —
+ * the storefront e2e asserts `localStorage.length === 0`). One key, `theme_mode`,
+ * is written when the user picks, and only then; the sole other write is the
+ * §B.3 repair of a persisted retired value, which happens on read.
  */
 export function ThemeProvider({
   initialTheme,
@@ -62,7 +65,7 @@ export function ThemeProvider({
     // `--primary`/`--background` that were just written, not the static map.
     const resolved = resolveTheme(
       readTelegramThemeInput(),
-      manualOverride || theme === 'contrast' ? { mode: baseScheme(theme) } : undefined,
+      manualOverride ? { mode: baseScheme(theme) } : undefined,
     );
     applyTheme(resolved, root);
     syncTelegramChromeColors(theme);

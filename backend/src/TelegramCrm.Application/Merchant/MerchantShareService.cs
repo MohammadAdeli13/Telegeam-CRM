@@ -125,22 +125,7 @@ public sealed partial class MerchantShareService : MerchantServiceBase
                 cancellationToken)
             .ConfigureAwait(false);
 
-        return new ChannelPostDto(
-            post.Title,
-            post.PriceLabel,
-            post.ImageUrl,
-            post.DeepLink,
-            post.CaptionHtml,
-            post.CaptionText,
-            prepared,
-            preparedMessageId,
-            expiresAt,
-            post.Description,
-            post.Images.Select(image => image.Url).ToArray(),
-            post.Specifications,
-            post.CompareAtPriceLabel,
-            post.DiscountPercent,
-            post.MiniAppProductUrl);
+        return ChannelPostMapper.ToDto(post, prepared, preparedMessageId, expiresAt);
     }
 
     /// <summary>
@@ -193,14 +178,10 @@ public sealed partial class MerchantShareService : MerchantServiceBase
 
             // The body is composed once, in ChannelPostCaption, so the post published from here and the post the
             // worker publishes are the same string. A photo post carries the caption; when the complete body does not
-            // fit the media limit, it carries the compact card and the remainder follows as ONE plain-text message.
-            // A text post has no media, so the complete plain text is the message body (the sender splits it at 4096).
-            var hasPhotos = photos.Count > 0;
-            var followUp = hasPhotos ? post.FollowUpText : null;
-            var text = hasPhotos ? followUp ?? post.CaptionText : post.CaptionText;
-
+            // fit the media limit, it carries the caption that fits and the overflow follows as ONE message with the
+            // same HTML grammar (v0.4.1 §A.6). A text post has no media, so the caption becomes the message body.
             var result = await _channelSender
-                .SendChannelPostAsync(channel, post.CaptionHtml, text, followUp is not null, photos, cancellationToken)
+                .SendChannelPostAsync(channel, post.CaptionHtml, post.FollowUpHtml, photos, cancellationToken)
                 .ConfigureAwait(false);
 
             LogChannelSent(productId, result.MediaCount);
@@ -273,14 +254,20 @@ public sealed partial class MerchantShareService : MerchantServiceBase
         // page use — so the prepared preview and the published post cannot disagree (triage 7.2.a). The DTO's own
         // `specifications` array keeps the category-template order that the share dialog lists; the two orders only
         // differ when the category template disagrees with the sheet the merchant authored.
-        var caption = ChannelPostCaption.BuildBody(
-            product.Name,
-            priceLabel,
-            compareAtLabel,
-            ProductSpecifications.Deserialize(product.SpecificationsJson),
-            description,
-            deepLink,
-            linkLabel,
+        //
+        // v0.4.1 §A: the content goes through the one block composer, so the post prepared here and the post the
+        // worker publishes are the same string — header, quoted specifications, quoted description, CTA outside the
+        // quotes, and the same follow-up when the body overflows the media caption ceiling.
+        var caption = ChannelPostCaption.Compose(
+            new ProductCaptionInput(
+                product.Name,
+                priceLabel,
+                compareAtLabel,
+                ChannelPublishCaptionBuilder.IsSoldOut(product),
+                ProductSpecifications.Deserialize(product.SpecificationsJson),
+                description,
+                deepLink,
+                ChannelCaptionLabels.For(isPersian)),
             MaxMediaCaptionLength);
 
         var imageUrl = images.FirstOrDefault()?.Url
@@ -295,6 +282,7 @@ public sealed partial class MerchantShareService : MerchantServiceBase
             deepLink,
             caption.Html,
             caption.Text,
+            caption.FollowUpHtml,
             caption.FollowUpText,
             description,
             images,
@@ -442,6 +430,7 @@ internal sealed record PreparedProductPost(
     string DeepLink,
     string CaptionHtml,
     string CaptionText,
+    string? FollowUpHtml,
     string? FollowUpText,
     string? Description,
     IReadOnlyList<PostImage> Images,

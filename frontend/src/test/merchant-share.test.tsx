@@ -12,6 +12,7 @@ import { clearSession, setSession, type StoredSession } from '@/shared/api/sessi
 import '@/shared/lib/i18n';
 import { setAppLanguage } from '@/shared/lib/i18n';
 import type { components } from '@/types/api';
+import { EN_DEEP_LINK, EN_FIXTURE, composePost } from './channel-post-fixtures';
 
 type ProductDto = components['schemas']['ProductDto'];
 const telegramMocks = vi.hoisted(() => ({ copyTextToClipboard: vi.fn(async () => true), openTelegramLink: vi.fn() }));
@@ -26,18 +27,15 @@ const PRODUCT_ID = '55555555-5555-4555-8555-555555555501';
 const activeTenant = { id: '00000000-0000-0000-0000-000000000002', slug: 'noor-gallery', name: 'Noor Gallery', role: 'MerchantOwner', defaultLanguage: 'en', currency: 'IRT', logoUrl: null, defaultProductImageUrl: null, miniAppUrl: null };
 const session = { accessToken: 'header.payload.signature-for-tests', expiresAt: '2099-01-01T00:00:00Z', user: { id: '00000000-0000-0000-0000-000000000001', telegramUserId: 1001, username: 'noor', firstName: 'Noor', lastName: null, languageCode: 'en' }, tenants: [activeTenant], activeTenant } as unknown as StoredSession;
 const product = { id: PRODUCT_ID, categoryId: '66666666-6666-4666-8666-666666666601', name: 'Ceramic mug', nameEn: 'Ceramic mug', description: null, price: 245000, compareAtPrice: null, stock: 5, isActive: true, primaryImageUrl: null, createdAt: '2026-11-01T00:00:00Z', updatedAt: '2026-11-01T00:00:00Z', shortId: 'AbCdEfGhIjKlMnOpQrStUv', miniAppProductUrl: null, sku: null, costPrice: null, specifications: [] } as unknown as ProductDto;
-const channelPost = { title: 'Ceramic mug', priceLabel: '245,000 Toman', imageUrl: '/files/products/front.png', images: ['/files/products/front.png', '/files/products/side.png'], description: 'A handcrafted mug', specifications: [{ key: 'Material', value: 'Ceramic', values: ['Ceramic'] }], compareAtPriceLabel: '300,000 Toman', discountPercent: 18, miniAppProductUrl: 'https://t.me/audit_bot/noor-gallery?startapp=p-AbCdEfGhIjKlMnOpQrStUv', deepLink: 'https://t.me/audit_bot/noor-gallery?startapp=p-AbCdEfGhIjKlMnOpQrStUv', captionHtml: '<b>Ceramic mug</b>', captionText: 'Ceramic mug\n245,000 Toman', prepared: true, preparedMessageId: 'pm-1', expiresAt: null };
+/** The composed post the sheet previews — same grammar the v0.4.1 composer emits. */
+const composedPost = composePost(EN_FIXTURE);
+const channelPost = { title: 'Ceramic mug', priceLabel: 'Price: 245,000 Toman', imageUrl: '/files/products/front.png', images: ['/files/products/front.png', '/files/products/side.png'], description: 'A handcrafted mug with a celadon glaze.', specifications: [{ key: 'Material', value: 'Ceramic', values: ['Ceramic'] }], compareAtPriceLabel: 'Was: 300,000 Toman', discountPercent: 18, miniAppProductUrl: EN_DEEP_LINK, deepLink: EN_DEEP_LINK, captionHtml: composedPost.captionHtml, captionText: composedPost.captionText, prepared: true, preparedMessageId: 'pm-1', expiresAt: null };
 const postMock = vi.mocked(apiClient.POST);
 const getMock = vi.mocked(apiClient.GET);
 const telegramEnv = { inTelegram: false, initDataRaw: null, startParam: null, colorScheme: 'dark' as const, userLanguageCode: null };
 function renderWithProviders(node: ReactElement) { return render(<AppProviders telegram={telegramEnv}><MemoryRouter>{node}</MemoryRouter></AppProviders>); }
 /** F3 — the preview's own anchor: the caption Telegram receives, rendered once. */
 function waitForPreview() { return screen.findByTestId('channel-caption'); }
-/** How many rendered elements carry exactly this string (whitespace-normalised). */
-function occurrences(needle: string): number {
-  const normalized = needle.replace(/\s+/g, ' ').trim();
-  return screen.queryAllByText((_content, element) => (element?.textContent ?? '').replace(/\s+/g, ' ').trim() === normalized).length;
-}
 beforeEach(() => {
   clearSession(); setSession(session); setAppLanguage('en', { explicit: false });
   telegramMocks.copyTextToClipboard.mockReset().mockResolvedValue(true); telegramMocks.openTelegramLink.mockReset(); downloadMocks.downloadImage.mockReset(); getMock.mockReset(); postMock.mockReset();
@@ -202,21 +200,38 @@ describe('ProductShareDialog', () => {
 
   /**
    * F3 regression — the preview used to print the description paragraph, the
-   * caption AND a price/spec block, so the same string appeared twice. Now the
-   * outgoing message is the only source: description is gone, caption appears once.
+   * caption AND a price/spec block, so the same string appeared twice. §A.8 — it
+   * now renders the *composed* markup, so every block appears exactly once and the
+   * quote boxes the channel receives are the quote boxes the merchant approves.
    */
-  it('never shows a string twice in the preview', async () => {
+  it('never shows a string twice and keeps the server quote boxes', async () => {
     renderWithProviders(<ProductShareDialog product={product} onClose={() => {}} />);
-    await waitForPreview();
+    const caption = await waitForPreview();
 
-    expect(occurrences(channelPost.description)).toBe(0);
-    expect(screen.getByTestId('channel-caption').textContent).toContain(channelPost.captionText);
-    // The removed price/spec block: neither the compare-at label nor the spec rows.
-    expect(occurrences(channelPost.compareAtPriceLabel)).toBe(0);
-    expect(occurrences('Material')).toBe(0);
-    expect(occurrences('A handcrafted mug')).toBe(0);
-    // …and the caption itself is never split into a second copy.
+    // The header (title, price, compare-at) stays outside the boxes; the specs and
+    // the description each get one quote box — two, as in Telegram.
+    const quotes = caption.querySelectorAll('blockquote');
+    expect(quotes).toHaveLength(2);
+    expect(quotes[0]).toHaveTextContent('Specifications');
+    expect(quotes[0]?.querySelectorAll('p')).toHaveLength(2);
+    expect(quotes[1]).toHaveTextContent('Description');
+    // The price line is a header line, not a box.
+    expect(caption.querySelector('strong')?.textContent).toBe('Ceramic mug');
+    expect(Array.from(caption.querySelectorAll(':scope > p')).map((line) => line.textContent)).toContain(
+      'Price: 245,000 Toman',
+    );
+
+    // Every block appears exactly once: the description inside its quote box, each
+    // spec row inside the specs box. (Counted by shared-string split, because a
+    // nested wrapper element legitimately repeats its child's textContent.)
+    const captionText = (caption.textContent ?? '').replace(/\s+/g, ' ');
+    expect(captionText.split(channelPost.description).length - 1).toBe(1);
+    expect(captionText.split('Material: Ceramic').length - 1).toBe(1);
+    expect(captionText.split('Ceramic mug').length - 1).toBe(1);
+    // The bare URL never becomes a line of text.
+    expect((screen.getByRole('dialog').textContent ?? '').split(EN_DEEP_LINK).length - 1).toBe(0);
     expect(screen.getAllByTestId('channel-caption')).toHaveLength(1);
+    expect(screen.queryByTestId('channel-follow-up')).not.toBeInTheDocument();
   });
 
   /**
@@ -224,17 +239,14 @@ describe('ProductShareDialog', () => {
    * and ends with the deep link. The preview must not print either of them again.
    */
   it('prints the title and the deep link exactly once', async () => {
-    const link = 'https://t.me/audit_bot/noor-gallery?startapp=p-AbCdEfGhIjKlMnOpQrStUv';
-    const captionText = ['Ceramic mug', '245,000 Toman', 'Material: Ceramic', 'A handcrafted mug', link].join(String.fromCharCode(10));
-    postMock.mockImplementation(async () => ({ data: { ...channelPost, captionText }, response: new Response() }) as never);
     renderWithProviders(<ProductShareDialog product={product} onClose={() => {}} />);
     await waitForPreview();
 
     const dialogText = (screen.getByRole('dialog').textContent ?? '').replace(/\s+/g, ' ');
     expect(dialogText.split('Ceramic mug').length - 1).toBe(1);
-    // §7.2.b — the URL is now the anchor's href, never a line of text in the preview.
-    expect(dialogText.split(link).length - 1).toBe(0);
-    expect(screen.getByTestId('channel-caption-link')).toHaveAttribute('href', link);
+    // §7.2.b — the URL is the anchor's href, never a line of text in the preview.
+    expect(dialogText.split(EN_DEEP_LINK).length - 1).toBe(0);
+    expect(screen.getByTestId('channel-caption-link')).toHaveAttribute('href', EN_DEEP_LINK);
     expect(dialogText.split('A handcrafted mug').length - 1).toBe(1);
   });
 
@@ -245,48 +257,45 @@ describe('ProductShareDialog', () => {
   });
 
   /**
-   * §7.2.b — the preview is the post. The specification rows travel inside the caption
-   * the server composes, and the deep link is one labelled anchor («مشاهده و خرید
-   * محصول» / "View & buy product") instead of a bare URL wrapped over three lines.
+   * §7.2.b / §A.8 — the preview is the post. The specification rows travel inside the
+   * quote box the server composes, with a bold `label:` per row, and the deep link is
+   * one labelled anchor outside every box instead of a bare URL wrapped over three lines.
    */
-  it('renders the specifications and a labelled link, never a raw URL', async () => {
-    const link = 'https://t.me/audit_bot/noor-gallery?startapp=p-AbCdEfGhIjKlMnOpQrStUv';
-    const captionText = [
-      'Ceramic mug',
-      '245,000 Toman',
-      'Material: Ceramic',
-      'A handcrafted mug',
-      `View & buy product: ${link}`,
-    ].join(String.fromCharCode(10));
-    postMock.mockImplementation(async () => ({ data: { ...channelPost, captionText }, response: new Response() }) as never);
-
+  it('renders the specifications in a quote box and a labelled link, never a raw URL', async () => {
     renderWithProviders(<ProductShareDialog product={product} onClose={() => {}} />);
     const caption = await waitForPreview();
 
     expect(caption).toHaveTextContent('Material: Ceramic');
     expect(caption).toHaveTextContent('A handcrafted mug');
+    const quote = caption.querySelectorAll('blockquote')[0];
+    expect(quote).toHaveTextContent('Specifications');
+    expect(Array.from(quote?.querySelectorAll('p') ?? []).map((line) => line.textContent)).toContain(
+      '• Material: Ceramic',
+    );
+
     const anchor = screen.getByTestId('channel-caption-link');
     expect(anchor).toHaveTextContent('View & buy product');
     expect(anchor.textContent).not.toContain('t.me');
-    expect(anchor).toHaveAttribute('href', link);
+    expect(anchor).toHaveAttribute('href', EN_DEEP_LINK);
+    expect(anchor).toHaveAttribute('rel', 'noopener noreferrer');
+    expect(anchor.closest('blockquote')).toBeNull();
     // The URL is never rendered as text anywhere in the sheet.
-    expect((screen.getByRole('dialog').textContent ?? '').split(link).length - 1).toBe(0);
+    expect((screen.getByRole('dialog').textContent ?? '').split(EN_DEEP_LINK).length - 1).toBe(0);
   });
 
   /**
    * §7.2.a / review §M1 — a product with no media is not a media caption: the share
    * URL and `sendMessage` have no 1024 budget, so the sheet must not invent the
-   * «پیام دوم» block for a long text-only post. The whole text stays in one preview.
+   * «پیام دوم» block for a long text-only post. The whole text stays in one preview,
+   * because the *server* decided not to compact it — the client no longer re-does that
+   * arithmetic (§A.8).
    */
   it('renders one unsplit preview for a long text-only product (§M1)', async () => {
-    const link = 'https://t.me/audit_bot/noor-gallery?startapp=p-AbCdEfGhIjKlMnOpQrStUv';
     const longDescription = 'دست‌ساز با لعاب سلادون و نقش دست‌کشیده. '.repeat(40);
-    const captionText = ['Ceramic mug', '245,000 Toman', longDescription, `View & buy product: ${link}`].join(
-      String.fromCharCode(10),
-    );
+    const composed = composePost({ ...EN_FIXTURE, description: longDescription, descriptionExpandable: true });
     postMock.mockImplementation(
       async () =>
-        ({ data: { ...channelPost, captionText, images: [], imageUrl: null, compareAtPriceLabel: null }, response: new Response() }) as never,
+        ({ data: { ...channelPost, ...composed, images: [], imageUrl: null, compareAtPriceLabel: null }, response: new Response() }) as never,
     );
 
     renderWithProviders(<ProductShareDialog product={product} onClose={() => {}} />);
@@ -295,30 +304,57 @@ describe('ProductShareDialog', () => {
     expect(caption).toHaveTextContent('245,000 Toman');
     expect(caption).toHaveTextContent('سلادون');
     expect(caption.textContent).toContain(longDescription.trim().slice(0, 60));
+    // The long description is one expandable quote box, not a second message.
+    expect(caption.querySelector('blockquote[data-expandable="true"]')).not.toBeNull();
     expect(screen.queryByTestId('channel-follow-up')).not.toBeInTheDocument();
     expect(screen.getAllByTestId('channel-caption')).toHaveLength(1);
   });
 
   /**
-   * §7.2.b — a post *with* media rides on the 1024-unit caption budget: BE-1 never
-   * truncates, it moves the overflow to one follow-up message, and the merchant has to
-   * see both blocks before publishing. This half is unchanged by §M1.
+   * §A.5 — a post *with* media rides on the 1024-unit caption budget: the composer
+   * never truncates, it moves the overflow to one follow-up message, and the merchant
+   * has to see both messages before publishing. The follow-up is a separate card with
+   * its own quote boxes, and the caption keeps the CTA.
    */
-  it('shows the follow-up block when BE-1 has to compact a media caption', async () => {
-    const link = 'https://t.me/audit_bot/noor-gallery?startapp=p-AbCdEfGhIjKlMnOpQrStUv';
-    const longDescription = 'دست‌ساز با لعاب سلادون و نقش دست‌کشیده. '.repeat(40);
-    const captionText = ['Ceramic mug', '245,000 Toman', longDescription, `View & buy product: ${link}`].join(
-      String.fromCharCode(10),
-    );
-    postMock.mockImplementation(async () => ({ data: { ...channelPost, captionText, compareAtPriceLabel: null }, response: new Response() }) as never);
+  it('shows the follow-up message when the composer had to compact a media caption', async () => {
+    const composed = composePost({ ...EN_FIXTURE, compact: true });
+    postMock.mockImplementation(async () => ({ data: { ...channelPost, ...composed }, response: new Response() }) as never);
 
     renderWithProviders(<ProductShareDialog product={product} onClose={() => {}} />);
     const caption = await waitForPreview();
 
+    // The caption keeps the header and the link…
     expect(caption).toHaveTextContent('245,000 Toman');
-    expect(caption).not.toHaveTextContent('سلادون');
+    expect(screen.getByTestId('channel-caption-link')).toHaveAttribute('href', EN_DEEP_LINK);
+    // …and the body moved out, so the caption no longer claims to contain it.
+    expect(caption).not.toHaveTextContent('Specifications');
+
     const followUp = screen.getByTestId('channel-follow-up');
-    expect(followUp).toHaveTextContent('سلادون');
     expect(followUp).toHaveTextContent('Second message');
+    expect(followUp).toHaveTextContent('Specifications');
+    expect(followUp).toHaveTextContent('Material: Ceramic');
+    expect(followUp).toHaveTextContent('A handcrafted mug');
+    expect(followUp.querySelectorAll('blockquote')).toHaveLength(2);
+  });
+
+  /**
+   * §A.8 / review §M1 — the message boundary is the server's. A backend that sends a
+   * compacted `captionHtml` with no `followUpHtml` must render exactly one card: the
+   * sheet may not re-derive a split from the plain twin, or it would promise the
+   * merchant a second message Telegram never sends.
+   */
+  it('never invents a second message when the payload carries no follow-up', async () => {
+    const composed = composePost({ ...EN_FIXTURE, compact: true });
+    postMock.mockImplementation(
+      async () =>
+        ({ data: { ...channelPost, captionHtml: composed.captionHtml, captionText: composed.captionText }, response: new Response() }) as never,
+    );
+
+    renderWithProviders(<ProductShareDialog product={product} onClose={() => {}} />);
+    const caption = await waitForPreview();
+
+    expect(caption).not.toHaveTextContent('Specifications');
+    expect(screen.queryByTestId('channel-follow-up')).not.toBeInTheDocument();
+    expect(screen.getAllByTestId('channel-caption')).toHaveLength(1);
   });
 });

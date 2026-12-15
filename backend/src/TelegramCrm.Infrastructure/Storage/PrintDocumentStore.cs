@@ -19,6 +19,10 @@ namespace TelegramCrm.Infrastructure.Storage;
 /// holds the newest link. Expiry is absolute (five minutes) and is enforced twice — by the cache itself
 /// and by a lazy sweep of the index on every add — so an expired token id never counts against a cap.
 /// </para>
+/// <para>
+/// Reads consume: <see cref="Take"/> drops the entry as it returns it, which is what makes a capability
+/// URL single-use for both the HTML and the PDF artefact (v0.4.1-contract §C.5).
+/// </para>
 /// </remarks>
 public sealed class PrintDocumentStore : IPrintDocumentStore
 {
@@ -45,7 +49,12 @@ public sealed class PrintDocumentStore : IPrintDocumentStore
     }
 
     /// <inheritdoc />
-    public StoredPrintDocument Add(Guid tenantId, string fileName, ReadOnlySpan<byte> content, DateTimeOffset nowUtc)
+    public StoredPrintDocument Add(
+        Guid tenantId,
+        string fileName,
+        string contentType,
+        ReadOnlySpan<byte> content,
+        DateTimeOffset nowUtc)
     {
         if (content.Length > PrintDocumentOptions.MaxDocumentBytes)
         {
@@ -70,7 +79,7 @@ public sealed class PrintDocumentStore : IPrintDocumentStore
             }
             while (_index.ContainsKey(token));
 
-            var document = new StoredPrintDocument(token, fileName, bytes, expiresAt);
+            var document = new StoredPrintDocument(token, fileName, contentType, bytes, expiresAt);
 
             _cache.Set(token, document, new MemoryCacheEntryOptions
             {
@@ -94,7 +103,7 @@ public sealed class PrintDocumentStore : IPrintDocumentStore
     }
 
     /// <inheritdoc />
-    public StoredPrintDocument? Find(string token)
+    public StoredPrintDocument? Take(string token)
     {
         lock (_gate)
         {
@@ -109,14 +118,13 @@ public sealed class PrintDocumentStore : IPrintDocumentStore
                 return null;
             }
 
-            if (_cache.TryGetValue<StoredPrintDocument>(token, out var document) && document is not null)
-            {
-                return document;
-            }
+            _cache.TryGetValue<StoredPrintDocument>(token, out var document);
 
-            // The cache dropped it before the sweep saw the expiry (size pressure): it is gone either way.
+            // Single-use (v0.4.1-contract §C.5): the entry is gone whether or not the bytes were still in
+            // the cache, so a replayed capability URL is a plain 404 from the second request onwards.
             RemoveLocked(token);
-            return null;
+
+            return document;
         }
     }
 

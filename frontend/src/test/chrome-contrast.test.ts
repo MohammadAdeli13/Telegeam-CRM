@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { THEME_MODES, type ThemeMode } from '@/shared/lib/theme-mode';
 
 /**
- * ADR-0020 §2.1.4 — the Telegram chrome must be legible in all three modes.
+ * ADR-0020 §2.1.4 / v0.4.1 §B — the Telegram chrome must be legible in both modes.
  *
  * `syncTelegramChromeColors` pushes two hex strings to the WebView: the header
  * (`setHeaderColor`) and the canvas (`setBackgroundColor`). Telegram paints its own
@@ -21,6 +21,10 @@ import { THEME_MODES, type ThemeMode } from '@/shared/lib/theme-mode';
  *      between the bar and the canvas, and it carries its mode's `--primary-foreground`
  *      ink at the 4.5:1 text floor (the pair the design tokens promise);
  *   3. the light header is *not* white — the specific trap this change removes.
+ *
+ * v0.4.1 §B.2 retired the third mode, so the map lost its `contrast` entry: the app
+ * can never again hand Telegram the `#56B4E9` / `#000000` chrome pair. The stylesheet
+ * rows it read from stay parked and are still measured by `tokens-v2.test.ts`.
  */
 
 const CSS = readFileSync(path.join(process.cwd(), 'src', 'styles', 'tokens.css'), 'utf8');
@@ -46,7 +50,6 @@ function pairFromSource(mode: ThemeMode): { header: string; background: string }
 const CHROME_FALLBACKS: Record<ThemeMode, { header: string; background: string }> = {
   light: pairFromSource('light'),
   dark: pairFromSource('dark'),
-  contrast: pairFromSource('contrast'),
 };
 
 function block(selector: string): string {
@@ -65,13 +68,11 @@ function declared(selector: string, property: string): string {
 
 const LIGHT = ':root';
 const DARK = '.dark';
-const CONTRAST = ":root[data-theme='contrast']";
 
 /** The selector each mode's tokens live in. */
 const SELECTOR: Record<ThemeMode, string> = {
   light: LIGHT,
   dark: DARK,
-  contrast: CONTRAST,
 };
 
 function rgb(value: string): [number, number, number] {
@@ -130,14 +131,14 @@ describe('ADR-0020 §2.1.4 — Telegram chrome legibility in all three modes', (
   });
 
   it('pins the measured header/canvas pairs (2 dp, from tokens.css)', () => {
-    // light #124559 on #F4F7F5, dark #19768A on #0D1014, contrast #56B4E9 on #000000.
+    // light #124559 on #F4F7F5, dark #19768A on #0D1014.
     const measured = Object.fromEntries(
       THEME_MODES.map((mode) => [
         mode,
         Number(ratio(CHROME_FALLBACKS[mode].header, CHROME_FALLBACKS[mode].background).toFixed(2)),
       ]),
     );
-    expect(measured).toEqual({ light: 9.63, dark: 3.63, contrast: 9.1 });
+    expect(measured).toEqual({ light: 9.63, dark: 3.63 });
   });
 
   it.each(THEME_MODES)('%s — the header carries its designed label ink', (mode: ThemeMode) => {
@@ -155,7 +156,7 @@ describe('ADR-0020 §2.1.4 — Telegram chrome legibility in all three modes', (
         Number(ratio(declared(SELECTOR[mode], 'primary-foreground'), CHROME_FALLBACKS[mode].header).toFixed(2)),
       ]),
     );
-    expect(measured).toEqual({ light: 10.39, dark: 5.25, contrast: 8.27 });
+    expect(measured).toEqual({ light: 10.39, dark: 5.25 });
   });
 
   it('light mode: the header is not white (the white-on-white trap is gone)', () => {
@@ -167,8 +168,10 @@ describe('ADR-0020 §2.1.4 — Telegram chrome legibility in all three modes', (
     expect(background.toUpperCase()).toBe('#F4F7F5');
   });
 
-  it('contrast mode: the header is the high-contrast accent on a pure-black canvas', () => {
-    expect(CHROME_FALLBACKS.contrast.background).toBe('#000000');
-    expect(ratio(CHROME_FALLBACKS.contrast.header, '#000000')).toBeGreaterThanOrEqual(4.5);
+  it('no retired chrome pair survives in the map (§B.2)', () => {
+    // The retired mode's accent/canvas literals are gone from `telegram.ts`, so the
+    // app cannot push a high-contrast chrome to the WebView even by accident.
+    expect(TELEGRAM_SRC).not.toContain('#56B4E9');
+    expect(Object.keys(CHROME_FALLBACKS).sort()).toEqual(['dark', 'light']);
   });
 });

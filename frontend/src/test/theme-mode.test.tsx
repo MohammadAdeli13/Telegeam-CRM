@@ -16,16 +16,19 @@ import { ThemeProvider } from '@/shared/lib/ThemeProvider';
 import { useTheme } from '@/shared/lib/theme-context';
 
 /**
- * ADR-0020 §2 — one theme preference, three modes (`light | dark | contrast`).
+ * v0.4.1 §B — one theme preference, two modes (`light | dark`).
  *
- * Covers the four contracts the browser hits, in order:
+ * Covers the contracts the browser hits, in order:
  *   1. the pre-paint bootstrap sets the attribute (and the `.dark` projection) and
- *      never writes storage;
- *   2. an explicit pick is the only writer, and one key is the whole story —
+ *      creates no key;
+ *   2. a retired `contrast` value is migrated to `dark` AND written back, so the
+ *      third mode can never be applied again — and `applyThemeMode` refuses the
+ *      retired value even if a caller reaches it with one (§B.1/§B.3);
+ *   3. an explicit pick is the only other writer, and one key is the whole story —
  *      including the read-only migration of the two pre-merge spellings;
- *   3. `applyTheme` stops inlining the 26 rows the contrast layer owns while
- *      `data-theme='contrast'` is set, and restores them when the mode leaves;
- *   4. the provider exposes the three-mode API to the two call sites that read it.
+ *   4. the parked `contrast` stylesheet layer is still measured: `applyTheme`
+ *      removes the 26 rows it owns while that attribute is set, and restores them
+ *      on exit (§B.4 — the layer is quarantined, not deleted).
  */
 const html = () => document.documentElement;
 
@@ -36,7 +39,7 @@ function theme(tokens: Record<string, string>): ResolvedTheme {
     tokens,
     report: {
       accentHue: null,
-      hueDistance: { success: null, info: null, warning: null, destructive: null },
+      hueDistance: { success: null, info: null, destructive: null, warning: null },
       contrast: {},
       shiftedRoles: [],
     },
@@ -51,25 +54,25 @@ beforeEach(() => {
   html().classList.remove('dark');
 });
 
-describe('bootstrapThemeMode (pre-paint, read-only)', () => {
+describe('bootstrapThemeMode (pre-paint, no key created)', () => {
   it('applies the stored mode and its `.dark` projection without re-writing it', () => {
     window.localStorage.setItem(THEME_KEY, 'light');
     expect(bootstrapThemeMode()).toBe('light');
     expect(html().dataset.theme).toBe('light');
     expect(html().classList.contains('dark')).toBe(false);
     expect(window.localStorage.getItem(THEME_KEY)).toBe('light');
+    expect(window.localStorage.length).toBe(1);
   });
 
-  it('keeps the `.dark` class for the dark mode and drops it for contrast', () => {
+  it('keeps the `.dark` class for dark and drops it for light', () => {
     window.localStorage.setItem(THEME_KEY, 'dark');
     bootstrapThemeMode();
     expect(html().classList.contains('dark')).toBe(true);
 
-    applyThemeMode('contrast');
-    expect(html().dataset.theme).toBe('contrast');
-    // Tailwind's `dark:` variant must not fire in the contrast layer.
+    applyThemeMode('light');
+    expect(html().dataset.theme).toBe('light');
     expect(html().classList.contains('dark')).toBe(false);
-    expect(readThemeMode()).toBe('contrast');
+    expect(readThemeMode()).toBe('light');
   });
 
   it('writes nothing when no explicit choice is stored (no-storage invariant)', () => {
@@ -88,19 +91,14 @@ describe('bootstrapThemeMode (pre-paint, read-only)', () => {
     expect(window.localStorage.getItem('telegram-crm:theme')).toBe('light');
   });
 
-  it('migrates the v0.6.0 colorblind flag to the contrast mode', () => {
-    window.localStorage.setItem('a11y_palette', 'colorblind');
-    expect(readStoredThemeMode()).toBe('contrast');
-    bootstrapThemeMode();
-    expect(html().dataset.theme).toBe('contrast');
-  });
-
-  it('ignores values that are not a mode', () => {
+  it('ignores values that are not a mode, including the retired spelling', () => {
     for (const stored of ['CONTRAST', 'high-contrast', '', 'auto']) {
       window.localStorage.setItem(THEME_KEY, stored);
       expect(isThemeMode(stored), `stored value "${stored}"`).toBe(false);
       expect(readStoredThemeMode()).toBeNull();
     }
+    window.localStorage.clear();
+    expect(isThemeMode('contrast'), 'the retired mode is not a ThemeMode').toBe(false);
   });
 
   it('survives a storage that throws (private mode / disabled storage)', () => {
@@ -116,7 +114,56 @@ describe('bootstrapThemeMode (pre-paint, read-only)', () => {
   });
 });
 
-describe('applyTheme × contrast mode', () => {
+describe('retired `contrast` mode (v0.4.1 §B.2/B.3)', () => {
+  it('migrates a persisted contrast value to dark and writes it back', () => {
+    window.localStorage.setItem(THEME_KEY, 'contrast');
+
+    expect(readStoredThemeMode(), 'a retired value normalizes on read').toBe('dark');
+    expect(window.localStorage.getItem(THEME_KEY), 'the migration is written back').toBe('dark');
+
+    expect(bootstrapThemeMode()).toBe('dark');
+    expect(html().dataset.theme).toBe('dark');
+    expect(html().dataset.theme).not.toBe('contrast');
+    expect(html().classList.contains('dark')).toBe(true);
+    // One key, one value: the repair never leaves a second key behind.
+    expect(window.localStorage.length).toBe(1);
+  });
+
+  it('is idempotent — a second read/boot sees the rewritten value', () => {
+    window.localStorage.setItem(THEME_KEY, 'contrast');
+    readStoredThemeMode();
+    expect(readStoredThemeMode()).toBe('dark');
+    bootstrapThemeMode();
+    expect(readStoredThemeMode()).toBe('dark');
+    expect(window.localStorage.getItem(THEME_KEY)).toBe('dark');
+    expect(window.localStorage.length).toBe(1);
+  });
+
+  it('never applies the retired value, even when a caller passes it', () => {
+    applyThemeMode('light');
+    // The type makes this unreachable; the runtime guard is what a stale persisted
+    // payload or an untyped fixture would hit, so pin it with an explicit cast.
+    applyThemeMode('contrast' as never);
+    expect(html().dataset.theme).toBe('light');
+    expect(html().classList.contains('dark')).toBe(false);
+    expect(themeOwnedTokens()).toEqual([]);
+    // …and storage is untouched by a refused mode.
+    expect(window.localStorage.length).toBe(0);
+  });
+
+  it('migrates the v0.6.0 colorblind flag to dark, replacing the legacy key', () => {
+    window.localStorage.setItem('a11y_palette', 'colorblind');
+
+    expect(readStoredThemeMode()).toBe('dark');
+    bootstrapThemeMode();
+    expect(html().dataset.theme).toBe('dark');
+    expect(html().classList.contains('dark')).toBe(true);
+    expect(window.localStorage.getItem(THEME_KEY)).toBe('dark');
+    expect(window.localStorage.getItem('a11y_palette'), 'the retired flag is gone').toBeNull();
+  });
+});
+
+describe('applyTheme × the parked contrast layer', () => {
   const TOKENS = {
     card: '#0A0A0A',
     background: '#000000',
@@ -141,8 +188,10 @@ describe('applyTheme × contrast mode', () => {
     }
   });
 
-  it('removes every CSS-owned row while the contrast mode is in force', () => {
-    applyThemeMode('contrast');
+  it('removes every CSS-owned row while the parked contrast attribute is set', () => {
+    // The UI can no longer set this attribute; the audit fixture and the parked
+    // stylesheet layer can, so the engine contract stays pinned.
+    html().dataset.theme = 'contrast';
     expect(themeOwnedTokens()).toEqual(CONTRAST_OWNED_TOKENS);
     applyTheme(theme(TOKENS), html());
 
@@ -151,8 +200,8 @@ describe('applyTheme × contrast mode', () => {
     }
   });
 
-  it('restores the engine values when the mode leaves contrast', () => {
-    applyThemeMode('contrast');
+  it('restores the engine values when the attribute leaves contrast', () => {
+    html().dataset.theme = 'contrast';
     applyTheme(theme(TOKENS), html());
     applyThemeMode('dark');
     applyTheme(theme(TOKENS), html());
@@ -172,21 +221,24 @@ describe('applyTheme × contrast mode', () => {
 });
 
 function ModeProbe() {
-  const { theme: mode, setTheme } = useTheme();
+  const { theme: mode, setTheme, toggleTheme } = useTheme();
   return (
     <div>
       <p data-testid="mode">{mode}</p>
       <button type="button" onClick={() => setTheme('light')}>
         light
       </button>
-      <button type="button" onClick={() => setTheme('contrast')}>
-        contrast
+      <button type="button" onClick={() => setTheme('dark')}>
+        dark
+      </button>
+      <button type="button" onClick={toggleTheme}>
+        toggle
       </button>
     </div>
   );
 }
 
-describe('ThemeProvider × three modes', () => {
+describe('ThemeProvider × two modes', () => {
   it('writes nothing on an automatic mount (no-storage invariant)', () => {
     render(
       <ThemeProvider initialTheme={null}>
@@ -219,29 +271,66 @@ describe('ThemeProvider × three modes', () => {
       </ThemeProvider>,
     );
 
-    await user.click(screen.getByRole('button', { name: 'contrast' }));
-    expect(screen.getByTestId('mode')).toHaveTextContent('contrast');
-    expect(html().dataset.theme).toBe('contrast');
-    expect(window.localStorage.getItem(THEME_KEY)).toBe('contrast');
-
     await user.click(screen.getByRole('button', { name: 'light' }));
-    expect(window.localStorage.getItem(THEME_KEY)).toBe('light');
+    expect(screen.getByTestId('mode')).toHaveTextContent('light');
     expect(html().dataset.theme).toBe('light');
+    expect(window.localStorage.getItem(THEME_KEY)).toBe('light');
+
+    await user.click(screen.getByRole('button', { name: 'dark' }));
+    expect(window.localStorage.getItem(THEME_KEY)).toBe('dark');
+    expect(html().dataset.theme).toBe('dark');
     // Exactly one key ever exists: the legacy pair is cleared by the explicit pick.
     expect(window.localStorage.length).toBe(1);
   });
 
-  it('normalizes a migrated pre-merge choice into the single key', () => {
+  it('flips light ⇄ dark from `toggleTheme` and persists the result', async () => {
+    const user = userEvent.setup();
+    window.localStorage.setItem(THEME_KEY, 'light');
+    render(
+      <ThemeProvider initialTheme={null}>
+        <ModeProbe />
+      </ThemeProvider>,
+    );
+    expect(screen.getByTestId('mode')).toHaveTextContent('light');
+
+    await user.click(screen.getByRole('button', { name: 'toggle' }));
+    expect(screen.getByTestId('mode')).toHaveTextContent('dark');
+    expect(html().dataset.theme).toBe('dark');
+    expect(window.localStorage.getItem(THEME_KEY)).toBe('dark');
+
+    await user.click(screen.getByRole('button', { name: 'toggle' }));
+    expect(screen.getByTestId('mode')).toHaveTextContent('light');
+    expect(window.localStorage.getItem(THEME_KEY)).toBe('light');
+    expect(window.localStorage.length).toBe(1);
+  });
+
+  it('normalizes a migrated retired choice into the single key as dark', () => {
     window.localStorage.setItem('a11y_palette', 'colorblind');
     render(
       <ThemeProvider initialTheme={null}>
         <ModeProbe />
       </ThemeProvider>,
     );
-    expect(screen.getByTestId('mode')).toHaveTextContent('contrast');
-    expect(html().dataset.theme).toBe('contrast');
-    // A legacy choice was explicit, so the mount normalizes it into the one key the
-    // app reads from now on. Auto mode (no legacy value, no key) writes nothing.
-    expect(window.localStorage.getItem(THEME_KEY)).toBe('contrast');
+    expect(screen.getByTestId('mode')).toHaveTextContent('dark');
+    expect(html().dataset.theme).toBe('dark');
+    expect(html().dataset.theme).not.toBe('contrast');
+    // A legacy value described an explicit choice, so the mount normalizes it into
+    // the one key the app reads from now on. Auto mode (no legacy value, no key)
+    // writes nothing.
+    expect(window.localStorage.getItem(THEME_KEY)).toBe('dark');
+    expect(window.localStorage.getItem('a11y_palette')).toBeNull();
+  });
+
+  it('applies a migrated contrast value on mount without ever writing the attribute', () => {
+    window.localStorage.setItem(THEME_KEY, 'contrast');
+    render(
+      <ThemeProvider initialTheme={null}>
+        <ModeProbe />
+      </ThemeProvider>,
+    );
+    expect(screen.getByTestId('mode')).toHaveTextContent('dark');
+    expect(html().dataset.theme).toBe('dark');
+    expect(html().classList.contains('dark')).toBe(true);
+    expect(window.localStorage.getItem(THEME_KEY)).toBe('dark');
   });
 });

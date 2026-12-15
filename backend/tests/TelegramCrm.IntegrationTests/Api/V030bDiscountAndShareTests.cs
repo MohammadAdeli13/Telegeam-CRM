@@ -507,10 +507,16 @@ public sealed class V030bDiscountAndShareTests : IClassFixture<CrmApiFactory>
         Assert.Equal(rawName, post!.Title);
         Assert.Equal(priceLabel, post.PriceLabel);
         Assert.Equal(deepLink, post.DeepLink);
+
+        // §A grammar for a product with no sheet and no description: a two-line HEADER (title, price — no quote around
+        // the price), one blank line, then the CTA outside every quote. The title, the price and the href are escaped;
+        // the CTA label is the contract literal.
         Assert.Equal(
-            $"<b>{escapedName}</b>\n{WebUtility.HtmlEncode(priceLabel)}\n<a href=\"{WebUtility.HtmlEncode(deepLink)}\">{linkLabel}</a>",
+            $"<b>{escapedName}</b>\n<b>قیمت: {WebUtility.HtmlEncode(priceLabel)}</b>\n\n" +
+            $"<a href=\"{WebUtility.HtmlEncode(deepLink)}\"><b>{linkLabel}</b></a>",
             post.CaptionHtml);
-        Assert.Equal($"{rawName}\n{priceLabel}\n{linkLabel}: {deepLink}", post.CaptionText);
+        Assert.Equal($"{rawName}\nقیمت: {priceLabel}\n\n{linkLabel}: {deepLink}", post.CaptionText);
+        Assert.DoesNotContain(rawName, post.CaptionHtml, StringComparison.Ordinal);
 
         // The image stays a relative same-origin path: the panel preview and the download control only.
         Assert.NotNull(post.ImageUrl);
@@ -652,18 +658,27 @@ public sealed class V030bDiscountAndShareTests : IClassFixture<CrmApiFactory>
             Assert.Equal(priceLabel, post.PriceLabel);
             Assert.Equal(deepLink, post.DeepLink);
 
-            Assert.Contains("View &amp; buy product", post.CaptionHtml, StringComparison.Ordinal);
+            // §A.2 G7: the English CTA is «View and buy product» (the contract's literal, no ampersand) and it is the
+            // only anchor in the caption.
+            Assert.Contains("<b>View and buy product</b></a>", post.CaptionHtml, StringComparison.Ordinal);
             Assert.DoesNotContain(MerchantShareService.DeepLinkLabel, post.CaptionHtml, StringComparison.Ordinal);
+            Assert.DoesNotContain(MerchantShareService.OpenLinkLabel, post.CaptionHtml, StringComparison.Ordinal);
 
-            // Escaping is the same as the Persian caption: encoded name and href, never the raw merchant text.
-            Assert.Equal(
-                $"<b>{escapedName}</b>\n{WebUtility.HtmlEncode(priceLabel)}\n<a href=\"{WebUtility.HtmlEncode(deepLink)}\">View &amp; buy product</a>",
-                post.CaptionHtml);
+            // Escaping is the same as the Persian caption: encoded name, encoded price and an escaped href — the raw
+            // merchant text never reaches the markup.
+            Assert.StartsWith($"<b>{escapedName}</b>\n<b>Price: ", post.CaptionHtml, StringComparison.Ordinal);
+            Assert.Contains($"{WebUtility.HtmlEncode(priceLabel)}</b>\n", post.CaptionHtml, StringComparison.Ordinal);
+            Assert.EndsWith(
+                $"<a href=\"{WebUtility.HtmlEncode(deepLink)}\"><b>View and buy product</b></a>",
+                post.CaptionHtml,
+                StringComparison.Ordinal);
             Assert.DoesNotContain(rawName, post.CaptionHtml, StringComparison.Ordinal);
             Assert.Contains(escapedName, post.CaptionHtml, StringComparison.Ordinal);
 
             // The plain-text twin carries the same label as the caption, never a bare URL.
-            Assert.Equal($"{rawName}\n{priceLabel}\nView & buy product: {deepLink}", post.CaptionText);
+            Assert.Equal(
+                $"{rawName}\nPrice: {priceLabel}\n\nView and buy product: {deepLink}",
+                post.CaptionText);
         }
 
         // --- Persian shop (regression: the label the design spec requires) --------------------------------
@@ -683,6 +698,90 @@ public sealed class V030bDiscountAndShareTests : IClassFixture<CrmApiFactory>
             Assert.Contains(escapedName, post.CaptionHtml, StringComparison.Ordinal);
             Assert.DoesNotContain(rawName, post.CaptionHtml, StringComparison.Ordinal);
         }
+    }
+
+    /// <summary>
+    /// v0.4.1-contract §A.6: a post whose body does not fit carries the overflow as a second message, and the preview
+    /// endpoint has to publish it — the merchant cannot check a bubble the API never returned.
+    /// </summary>
+    [PostgresFact]
+    public async Task ChannelPost_ExposesTheFollowUpMessage_WhenTheDescriptionOverflows()
+    {
+        var merchant = await MerchantTestClient.CreateAsync(_factory, 96340);
+        var category = await CreateCategoryAsync(merchant.Client, "Follow-up ready");
+
+        // ~2,000 visible characters: twice the 1,024 media-caption ceiling, so «توضیحات» cannot fit the caption.
+        var description = string.Concat(Enumerable.Repeat("این یک توضیح بلند است. ", 85));
+        var product = await CreateProductWithDescriptionAsync(
+            merchant.Client,
+            category.Id,
+            "کتان سفید",
+            1_000m,
+            description);
+
+        using var response = await merchant.Client.PostAsync(
+            new Uri($"/api/v1/merchant/products/{product.Id}/channel-post", UriKind.Relative),
+            content: null);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+
+        var json = await response.Content.ReadAsStringAsync();
+        var post = JsonSerializer.Deserialize<ChannelPostDto>(json, _json)!;
+
+        // The keys the preview parser branches on must be on the wire, not just in the CLR object.
+        Assert.Contains("\"followUpHtml\":", json, StringComparison.Ordinal);
+        Assert.Contains("\"followUpText\":", json, StringComparison.Ordinal);
+        Assert.DoesNotContain("\"followUpHtml\":null", json, StringComparison.Ordinal);
+
+        Assert.NotNull(post.FollowUpHtml);
+        Assert.NotNull(post.FollowUpText);
+
+        // Byte-for-byte what the worker sends with parse_mode = HTML: an expandable quote, balanced tags.
+        Assert.StartsWith("<blockquote", post.FollowUpHtml, StringComparison.Ordinal);
+        Assert.Contains("</blockquote>", post.FollowUpHtml, StringComparison.Ordinal);
+        Assert.True(ChannelCaptionMarkup.BalancedTags(post.FollowUpHtml));
+        Assert.Contains("توضیحات", post.FollowUpHtml, StringComparison.Ordinal);
+
+        // …and the plain twin carries the same content with no markup at all.
+        Assert.DoesNotContain("<", post.FollowUpText, StringComparison.Ordinal);
+        Assert.Contains(description.Trim(), post.FollowUpText, StringComparison.Ordinal);
+
+        // Caption semantics are untouched: the caption is still the compact card made of title, price and the CTA.
+        Assert.StartsWith("<b>کتان سفید</b>", post.CaptionHtml, StringComparison.Ordinal);
+        Assert.DoesNotContain("توضیحات", post.CaptionHtml, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// The other half of §A.6: a post that fits in one message exposes no follow-up. The fields are null in the DTO and,
+    /// because the API serialises with <c>WhenWritingNull</c>, absent from the JSON — the preview parser reads
+    /// <c>post.followUpHtml ?? null</c>, so both spellings mean "one message only".
+    /// </summary>
+    [PostgresFact]
+    public async Task ChannelPost_OmitsTheFollowUpMessage_WhenTheWholePostFits()
+    {
+        var merchant = await MerchantTestClient.CreateAsync(_factory, 96341);
+        var category = await CreateCategoryAsync(merchant.Client, "Single message");
+        var product = await CreateProductWithDescriptionAsync(
+            merchant.Client,
+            category.Id,
+            "کتان سفید",
+            1_000m,
+            "دوخت دستی");
+
+        using var response = await merchant.Client.PostAsync(
+            new Uri($"/api/v1/merchant/products/{product.Id}/channel-post", UriKind.Relative),
+            content: null);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+
+        var json = await response.Content.ReadAsStringAsync();
+        var post = JsonSerializer.Deserialize<ChannelPostDto>(json, _json)!;
+
+        Assert.Null(post.FollowUpHtml);
+        Assert.Null(post.FollowUpText);
+        Assert.DoesNotContain("\"followUpHtml\":\"", json, StringComparison.Ordinal);
+
+        // The whole post is in the caption, description included.
+        Assert.Contains("توضیحات", post.CaptionHtml, StringComparison.Ordinal);
+        Assert.Contains("دوخت دستی", post.CaptionHtml, StringComparison.Ordinal);
     }
 
     // -----------------------------------------------------------------------
@@ -732,6 +831,21 @@ public sealed class V030bDiscountAndShareTests : IClassFixture<CrmApiFactory>
         var response = await client.PostAsJsonAsync(
             new Uri("/api/v1/merchant/products", UriKind.Relative),
             new { categoryId, name, price, stock = 5 });
+
+        response.EnsureSuccessStatusCode();
+        return (await response.Content.ReadFromJsonAsync<ProductDto>(_json))!;
+    }
+
+    private static async Task<ProductDto> CreateProductWithDescriptionAsync(
+        HttpClient client,
+        Guid categoryId,
+        string name,
+        decimal price,
+        string description)
+    {
+        var response = await client.PostAsJsonAsync(
+            new Uri("/api/v1/merchant/products", UriKind.Relative),
+            new { categoryId, name, price, stock = 5, description });
 
         response.EnsureSuccessStatusCode();
         return (await response.Content.ReadFromJsonAsync<ProductDto>(_json))!;

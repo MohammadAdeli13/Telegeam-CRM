@@ -50,9 +50,8 @@ Flags:
   --init-data <raw>     Optional. Server-signed initData for a real stack (excludes --fixtures).
   --expect <selector>   Optional. Override the fixture's readback selector.
   --expect-min <n>      Optional. Override the fixture's minimum match count (default 1).
-  --modes <list>        Optional. Comma-separated subset of
-                        fa-light,fa-dark,en-light,en-dark,fa-contrast,en-contrast.
-                        Default: the four light/dark modes.
+  --modes <list>        Optional. Comma-separated subset of fa-light,fa-dark,en-light,en-dark.
+                        Default: all four (two modes x two locales).
   --shot-suffix <s>     Optional. Appended to each screenshot name (<mode><s>.png), e.g. --shot-suffix=-375.
   --tg-theme <profile>  Optional. Seeds a real Telegram client palette (green-amoled | white-blue |
                         light-green | hostile) into window.Telegram.WebApp.themeParams, forces the profile's
@@ -104,26 +103,22 @@ const PLACEHOLDER_MEDIA_SVG =
   '<path d="M0 640L640 0" stroke="#d1d5db" stroke-width="28"/></svg>';
 
 /**
- * §4.3 — the theme/locale matrix, three modes per locale since v0.4.0
- * (ADR-0020 Decision 2: one preference, three modes). `contrast` is a
- * dark-base high-contrast layer, so it is seeded through the canonical
- * `theme_mode` key rather than the light/dark legacy pair.
+ * §4.3 — the theme/locale matrix: the two shipped modes per locale.
  *
- * The first four entries are the original matrix and remain the default so the
- * existing 4-mode evidence stays reproducible; the two contrast entries are
- * opted into with `--modes`.
+ * v0.4.1 §B retired the third mode, so the matrix is back to four entries and there
+ * is nothing to opt into with `--modes` beyond them. The seeded key is the canonical
+ * `theme_mode`; the retired mode's stylesheet layer stays parked in `tokens.css` and
+ * is still measured by unit tests, not by a browser pass.
  */
 const THEME_MATRIX = [
   { name: 'fa-light', lang: 'fa', theme: 'light', dir: 'rtl' },
   { name: 'fa-dark', lang: 'fa', theme: 'dark', dir: 'rtl' },
   { name: 'en-light', lang: 'en', theme: 'light', dir: 'ltr' },
   { name: 'en-dark', lang: 'en', theme: 'dark', dir: 'ltr' },
-  { name: 'fa-contrast', lang: 'fa', theme: 'contrast', dir: 'rtl' },
-  { name: 'en-contrast', lang: 'en', theme: 'contrast', dir: 'ltr' },
 ];
 
-/** Backward-compatible default: the four light/dark modes. */
-const MODES = THEME_MATRIX.slice(0, 4);
+/** The matrix is the default: light and dark, both locales. */
+const MODES = THEME_MATRIX;
 
 /**
  * Wave 9 — real Telegram client palettes. `themeParams` is what the client hands
@@ -1430,9 +1425,9 @@ async function auditMode(browser, options, mode) {
       ({ lang, theme, mockTelegram, initData, session, storage, tgTheme }) => {
         try {
           window.sessionStorage.setItem('telegram-crm:lang', lang);
-          // ADR-0020 Decision 2 — the canonical 3-way preference is `theme_mode`;
-          // `contrast` exists only there (there is no legacy contrast value), so the
-          // seeded key is what makes the contrast pass real instead of a guess.
+          // ADR-0020 Decision 2 / v0.4.1 §B — the canonical preference is `theme_mode`
+          // and it only ever holds `light` or `dark`; seeding it is what makes each
+          // matrix entry a real explicit choice rather than a guess.
           //
           // L-4 / Wave 9 — a `--tg-theme` run must stay in automatic (inherited)
           // mode: no manual preference is seeded, so the client palette owns the
@@ -1706,7 +1701,7 @@ async function auditMode(browser, options, mode) {
   }
 }
 
-/** §4.1 — screenshot file name for a mode, e.g. `fa-contrast-375.png`. */
+/** §4.1 — screenshot file name for a mode, e.g. `fa-dark-375.png`. */
 function shotName(mode, options) {
   return `${mode.name}${options.shotSuffix ?? ''}.png`;
 }

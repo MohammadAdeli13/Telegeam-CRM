@@ -41,7 +41,6 @@
         "rowsTitle": "Per-order outcome",
         "stockTitle": "Stock effect",
         "stockLine": "{{name}}: {{delta}}",
-        "noStock": "No stock change",
         "blocked": "All-or-nothing is blocked while any order cannot change.",
         "failed": "The preview could not be loaded."
       },
@@ -66,9 +65,7 @@
       "code": "Tracking code",
       "save": "Save",
       "saved": "Saved.",
-      "conflict": "This order changed meanwhile; the row was refreshed.",
-      "trackingNotEditable": "Tracking can be edited only while preparing or shipped.",
-      "invalidCode": "The tracking code must be 2–64 letters, digits, dots, dashes or underscores."
+      "conflict": "This order changed meanwhile; the row was refreshed."
     },
     "import": {
       "action": "Import tracking",
@@ -107,7 +104,6 @@
     "description": "Link a channel you manage. Every album you post there becomes a draft you can review, complete and publish.",
     "loadFailed": "The channel link could not be loaded.",
     "openDrafts": "Open drafts",
-    "filterAll": "All statuses",
     "connect": {
       "label": "Channel handle or id",
       "placeholder": "@my_channel or -1001234567890",
@@ -137,8 +133,6 @@
     },
     "session": {
       "end": "End session",
-      "endTitle": "End the collecting session?",
-      "endBody": "Drafts finished so far are kept. Any album still being collected is closed and its media stays in the channel untouched.",
       "ended": "Session ended with {{count}} drafts kept."
     },
     "statuses": {
@@ -165,7 +159,6 @@
       "completeCompleted": "{{count}} completed into products",
       "completeFailed": "{{count}} could not be completed",
       "openProduct": "Open product",
-      "ttl": "Kept for {{time}}",
       "mediaCount": "{{count}} media files",
       "duplicate": "Already a product",
       "collectingHint": "Still collecting: the album is not finished, so it cannot be completed yet.",

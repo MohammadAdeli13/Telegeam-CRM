@@ -11,10 +11,7 @@
       "toDate": "To date",
       "apply": "Apply filters",
       "clear": "Clear filters",
-      "allProvinces": "All provinces",
       "allCities": "All cities",
-      "allCategories": "All categories",
-      "allProducts": "All products",
       "noFacets": "No order has a saved province or city yet.",
       "invalidRange": "The start date must be before the end date.",
       "activeCount": "{{count}} filters active",
@@ -72,7 +69,7 @@
       "buyer": "Buyer",
       "address": "Address",
       "empty": "No order selected for printing",
-      "printFailed": "The print dialog could not open; use “Download print file”."
+      "printFailed": "The print dialog could not open; download the PDF or HTML file instead."
     }
   },
   "merchant": {

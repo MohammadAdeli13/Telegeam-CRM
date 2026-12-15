@@ -63,6 +63,8 @@ const LAZY_PRINT_CODES: readonly string[] = [
   'print_document_too_large',
   'print_document_nothing_to_render',
   'print_download_not_found',
+  'print_pdf_unavailable',
+  'print_document_invalid_format',
 ];
 
 /**
@@ -331,6 +333,16 @@ const ALLOWED: Array<[string, string, string]> = [
     'That print file was not found or has expired. Build it again.',
     'این فایل چاپی پیدا نشد یا منقضی شده است؛ آن را دوباره بسازید.',
   ],
+  [
+    'print_pdf_unavailable',
+    'The PDF could not be created right now. Download the HTML file instead.',
+    'ساخت فایل PDF در این لحظه ممکن نیست؛ فایل HTML را دانلود کنید.',
+  ],
+  [
+    'print_document_invalid_format',
+    'Choose a valid file format: PDF or HTML.',
+    'قالب فایل انتخاب‌شده معتبر نیست؛ PDF یا HTML را انتخاب کنید.',
+  ],
 ];
 
 describe('problemMessage — allow-listed codes only', () => {
@@ -352,7 +364,7 @@ describe('problemMessage — allow-listed codes only', () => {
       expect(key).toBe(`errors.${code}`);
     }
     const expectedErrors = Object.keys(domainCodes).sort();
-    // Every code except the eight print-document ones resolves from the base bundle alone:
+    // Every code except the ten print-document ones resolves from the base bundle alone:
     // no pre-existing error copy is allowed to depend on a lazy chunk, or a surface that
     // never loads that chunk prints a raw key path.
     const baseOnly = expectedErrors.filter((code) => !LAZY_PRINT_CODES.includes(code));

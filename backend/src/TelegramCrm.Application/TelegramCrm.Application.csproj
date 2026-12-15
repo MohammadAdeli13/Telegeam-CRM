@@ -11,10 +11,21 @@
     <PackageReference Include="FluentValidation" />
     <PackageReference Include="FluentValidation.DependencyInjectionExtensions" />
     <PackageReference Include="Net.Codecrete.QrCodeGenerator" />
+    <PackageReference Include="QuestPDF" />
   </ItemGroup>
 
   <ItemGroup>
     <ProjectReference Include="..\TelegramCrm.Domain\TelegramCrm.Domain.csproj" />
+  </ItemGroup>
+
+  <!--
+    ADR-0022 §3 — the PDF typeface travels inside the assembly: no host font dependency, no temp files,
+    no working-directory path resolution. The SIL OFL 1.1 licence rides along with the faces it covers.
+  -->
+  <ItemGroup>
+    <EmbeddedResource Include="Print\Resources\Vazirmatn-Regular.ttf" />
+    <EmbeddedResource Include="Print\Resources\Vazirmatn-Bold.ttf" />
+    <EmbeddedResource Include="Print\Resources\OFL-Vazirmatn.txt" />
   </ItemGroup>
 
   <ItemGroup>

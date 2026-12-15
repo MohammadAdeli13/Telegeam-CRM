@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import en from '@/locales/en.json';
@@ -11,8 +11,6 @@ import v040En from '@/locales/v040.en.json';
 import v040Fa from '@/locales/v040.fa.json';
 import v060En from '@/locales/v060.en.json';
 import v060Fa from '@/locales/v060.fa.json';
-import v070ThemeEn from '@/locales/v070-theme.en.json';
-import v070ThemeFa from '@/locales/v070-theme.fa.json';
 import v070StorefrontEn from '@/locales/v070-storefront.en.json';
 import v070StorefrontFa from '@/locales/v070-storefront.fa.json';
 import v070MerchantAEn from '@/locales/v070-merchant-a.en.json';
@@ -22,14 +20,13 @@ import v070MerchantBFa from '@/locales/v070-merchant-b.fa.json';
 import i18n from '@/shared/lib/i18n';
 // Side effect under test: the bundles merge into the running instance.
 import '@/shared/lib/i18n-v060';
-import '@/shared/lib/i18n-v070-theme';
 import '@/shared/lib/i18n-v070-storefront';
 import '@/shared/lib/i18n-v070-merchant-a';
 import '@/shared/lib/i18n-v070-merchant-b';
 
 /**
- * The gate for every lazy copy bundle: v0.6.0 `v060` plus the four v0.4.0 QA-sweep
- * bundles (`v070-theme`, `v070-storefront`, `v070-merchant-a`, `v070-merchant-b`).
+ * The gate for every lazy copy bundle: v0.6.0 `v060` plus the three remaining
+ * v0.4.0 QA-sweep bundles (`v070-storefront`, `v070-merchant-a`, `v070-merchant-b`).
  *
  * A lazy bundle is merged by `addResourceBundle(lng, 'translation', copy, true, true)`
  * when its surface loads, so it obeys rules the eager files do not need:
@@ -45,13 +42,19 @@ import '@/shared/lib/i18n-v070-merchant-b';
  * adding a string to a bundle means editing one number and one list, not two.
  *
  * Key arithmetic (leaves per language, on disk):
- *   eager 957 + v030c 81 + v035a 57 + v040 217 + v060 240 = 1,552
- *   + v070-theme 4 + v070-storefront 16 + v070-merchant-a 17 + v070-merchant-b 52 = 1,641
+ *   eager 957 + v030c 81 + v035a 57 + v040 217 + v060 241 = 1,553
+ *   + v070-storefront 16 + v070-merchant-a 17 + v070-merchant-b 52 = 1,638
  *
- * v060 was 236 and is now 240: the a11y palette and its settings section were
- * retired (−6: `a11y.palette.*`, `merchant.settings.appearance*`) and the ADR-0020
+ * v060 was 236 and is now 241: the a11y palette and its settings section were
+ * retired (−6: `a11y.palette.*`, `merchant.settings.appearance*`), the ADR-0020
  * problem-code wiring added ten (the merchant/buyer resend outcomes and the two
- * back-in-stock refusals).
+ * back-in-stock refusals), and v0.4.1 §D-BIS-2 added the in-Telegram
+ * «session still resolving» explanation (`storefront.backInStock.sessionPending`).
+ *
+ * v0.4.1 §B retired the fourth bundle: `v070-theme` carried the three-mode picker's
+ * four labels, and the picker is gone (the header control is a two-state toggle that
+ * reuses the eager `app.themeToggle` string), so 1,641 became 1,637 — and 1,638
+ * after the v0.4.1 §D-BIS-2 pending-session string.
  */
 
 type Tree = Record<string, unknown>;
@@ -124,28 +127,13 @@ interface LazyBundleSpec {
 }
 
 /**
- * v0.4.0 §2.1 — the theme picker's copy. Four leaves, loaded only by the lazily
- * imported picker panel: the picker is chrome and the entry chunk has no room.
+ * v0.4.0 §2.1 — the theme picker's copy bundle… retired by v0.4.1 §B.
+ *
+ * The three-mode picker panel was the only consumer: the header control is a
+ * two-state toggle again, so the picker, its chunk and this bundle all went. The
+ * four `theme.mode.*` leaves must not reappear in any bundle (asserted at the end
+ * of the describe block), and the two files are gone from disk.
  */
-const THEME_SPEC: LazyBundleSpec = {
-  name: 'v070-theme',
-  en: v070ThemeEn as Tree,
-  fa: v070ThemeFa as Tree,
-  total: 4,
-  keys: ['theme.mode.group', 'theme.mode.light', 'theme.mode.dark', 'theme.mode.contrast'],
-  faProbes: [
-    ['theme.mode.group', undefined, 'پوسته'],
-    ['theme.mode.contrast', undefined, 'کنتراست بالا'],
-  ],
-  enProbes: [
-    ['theme.mode.group', undefined, 'Theme'],
-    ['theme.mode.light', undefined, 'Light'],
-    ['theme.mode.dark', undefined, 'Dark'],
-    ['theme.mode.contrast', undefined, 'High contrast'],
-  ],
-  eagerMarkers: ['"theme"', 'theme.mode'],
-  earlier: ['en', 'fa', 'v030c.en', 'v030c.fa', 'v035a.en', 'v035a.fa', 'v040.en', 'v040.fa', 'v060.en', 'v060.fa'],
-};
 
 /**
  * v0.4.0 QA-sweep — the storefront fixes' copy: the cart's empty-confirm, the
@@ -178,7 +166,7 @@ const STOREFRONT_SPEC: LazyBundleSpec = {
     ['merchant.coupons.clearDate', undefined, 'پاک کردن تاریخ'],
   ],
   eagerMarkers: ['galleryCounter', 'jalaliHintPlain', 'clearCartConfirm'],
-  earlier: EAGER_AND_V060.concat(['v070-theme.en', 'v070-theme.fa']),
+  earlier: EAGER_AND_V060,
 };
 
 /** v0.4.0 §2.1 — the campaigns composer/history, orders list/detail, print and dashboard. */
@@ -218,12 +206,7 @@ const MERCHANT_A_SPEC: LazyBundleSpec = {
     ['merchant.print.orderCount', { count: '3' }, '3 orders'],
   ],
   eagerMarkers: ['charCounter', 'finalTotal', 'subtotalGoods'],
-  earlier: EAGER_AND_V060.concat([
-    'v070-theme.en',
-    'v070-theme.fa',
-    'v070-storefront.en',
-    'v070-storefront.fa',
-  ]),
+  earlier: EAGER_AND_V060.concat(['v070-storefront.en', 'v070-storefront.fa']),
 };
 
 /**
@@ -271,8 +254,6 @@ const MERCHANT_B_SPEC: LazyBundleSpec = {
     'merchantB.settings.shippingSummary',
   ],
   earlier: EAGER_AND_V060.concat([
-    'v070-theme.en',
-    'v070-theme.fa',
     'v070-storefront.en',
     'v070-storefront.fa',
     'v070-merchant-a.en',
@@ -280,9 +261,9 @@ const MERCHANT_B_SPEC: LazyBundleSpec = {
   ]),
 };
 
-const LAZY_V070: LazyBundleSpec[] = [THEME_SPEC, STOREFRONT_SPEC, MERCHANT_A_SPEC, MERCHANT_B_SPEC];
+const LAZY_V070: LazyBundleSpec[] = [STOREFRONT_SPEC, MERCHANT_A_SPEC, MERCHANT_B_SPEC];
 
-describe('v0.4.0 QA-sweep lazy copy — the four v070 bundles', () => {
+describe('v0.4.0 QA-sweep lazy copy — the three remaining v070 bundles', () => {
   for (const spec of LAZY_V070) {
     describe(spec.name, () => {
       it('defines exactly the same keys in Persian and English', () => {
@@ -372,15 +353,15 @@ describe('v0.4.0 QA-sweep lazy copy — the four v070 bundles', () => {
     });
   }
 
-  it('adds 89 leaves in total, one bundle at a time, without duplicating a path', () => {
-    // The single aggregate figure: the four bundles together are 89 leaves, so the
+  it('adds 85 leaves in total, one bundle at a time, without duplicating a path', () => {
+    // The single aggregate figure: the three bundles together are 85 leaves, so the
     // flattened tree is the eager stack plus the v060 block plus exactly this much.
     const perBundle = LAZY_V070.map((spec) => new Map(leaves(spec.en)).size);
-    expect(perBundle.reduce((sum, count) => sum + count, 0)).toBe(89);
+    expect(perBundle.reduce((sum, count) => sum + count, 0)).toBe(85);
 
     const everyKey = LAZY_V070.flatMap((spec) => [...leaves(spec.en), ...leaves(spec.fa)].map(([key]) => key));
-    expect(everyKey.length, 'two languages per bundle').toBe(178);
-    expect(new Set(everyKey).size, 'a key must be defined at most once per language').toBe(89);
+    expect(everyKey.length, 'two languages per bundle').toBe(170);
+    expect(new Set(everyKey).size, 'a key must be defined at most once per language').toBe(85);
 
     const v060Leaves = new Set(leaves(v060En as Tree).map(([key]) => key));
     expect(
@@ -390,7 +371,7 @@ describe('v0.4.0 QA-sweep lazy copy — the four v070 bundles', () => {
   });
 
   it('keeps the eager siblings of every merged namespace', () => {
-    // Four bundles merge into three namespaces the eager file already owns. A
+    // Three bundles merge into three namespaces the eager file already owns. A
     // shallow merge (or a bundle that replaced a subtree) would blank the page
     // around them, so assert a surviving sibling of each.
     for (const [key, lng] of [
@@ -401,6 +382,28 @@ describe('v0.4.0 QA-sweep lazy copy — the four v070 bundles', () => {
       ['merchant.campaigns.entryLink', 'fa'],
     ] as const) {
       expect(i18n.t(key, { lng }), `${key} was dropped by a lazy merge`).not.toBe(key);
+    }
+  });
+
+  it('retires the theme picker bundle (§B.3 — no menu copy left in either locale)', () => {
+    // The three-mode picker was the bundle's only consumer. Its four labels must not
+    // survive in any bundle (eager or lazy), and the files themselves are gone, so a
+    // future edit cannot resurrect a third-state menu by importing them again.
+    for (const tree of [en, fa, v060En, v060Fa, v070StorefrontEn, v070StorefrontFa]) {
+      for (const [key] of leaves(tree as Tree)) {
+        expect(key.startsWith('theme.mode.'), `a retired picker leaf survived: ${key}`).toBe(false);
+      }
+    }
+    for (const file of ['v070-theme.en.json', 'v070-theme.fa.json']) {
+      expect(
+        existsSync(path.join(process.cwd(), 'src', 'locales', file)),
+        `${file} is back on disk`,
+      ).toBe(false);
+    }
+    // The two-state toggle keeps using the eager label both locales already carried,
+    // so no new key had to be added to either file.
+    for (const lng of ['fa', 'en'] as const) {
+      expect(i18n.t('app.themeToggle', { lng })).not.toBe('app.themeToggle');
     }
   });
 });
@@ -414,7 +417,7 @@ describe('v0.6.0 lazy copy', () => {
 
   it('carries the F1b/F2a/F2b blocks and the ADR-0020 problem-code leaves', () => {
     const enLeaves = new Map(leaves(bundles.en));
-    expect(enLeaves.size, 'v060.en leaf count').toBe(240);
+    expect(enLeaves.size, 'v060.en leaf count').toBe(232);
     for (const key of [
       // The two new refusals of `BackInStockService.SubscribeAsync`.
       'storefront.backInStock.productInStock',
