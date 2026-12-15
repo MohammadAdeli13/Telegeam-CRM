@@ -29,9 +29,11 @@ public static class PublicDigitalEndpoints
             .RequireAuthorization()
             .Produces<ResendDigitalDeliveryResult>(StatusCodes.Status200OK)
             .ProducesProblem(StatusCodes.Status401Unauthorized)
+            .ProducesProblem(StatusCodes.Status403Forbidden)
             .ProducesProblem(StatusCodes.Status404NotFound)
             .ProducesProblem(StatusCodes.Status409Conflict)
-            .ProducesProblem(StatusCodes.Status429TooManyRequests);
+            .ProducesProblem(StatusCodes.Status429TooManyRequests)
+            .ProducesProblem(StatusCodes.Status503ServiceUnavailable);
 
         shop.MapPost("/orders/{orderId:guid}/digital-delivery/{deliveryId:guid}/download-token", MintDownloadTokenAsync)
             .WithName("Storefront_DigitalDelivery_DownloadToken")

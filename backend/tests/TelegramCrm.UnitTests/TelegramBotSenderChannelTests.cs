@@ -26,8 +26,15 @@ public sealed class TelegramBotSenderChannelTests
                 $"Spec {i}", "", [$"selected 🧪 <& option {i}"]))
             .ToArray();
         var longDescription = string.Concat(Enumerable.Repeat("Long description 🛠️ <&. ", 300));
-        var expected = TelegramCrm.Application.Merchant.ChannelPostCaption.BuildText(
-            "Complete title", "1000", null, specifications, longDescription, "https://example.test/product");
+        var expected = TelegramCrm.Application.Merchant.ChannelPostCaption.BuildBody(
+            "Complete title",
+            "1000",
+            compareAtLabel: null,
+            specifications,
+            longDescription,
+            "https://example.test/product",
+            "open",
+            TelegramCrm.Application.Merchant.ChannelPublishCaptionBuilder.MaxTextCaptionLength).Text;
         var photos = new[] { Photo("one.png", [1, 2, 3, 4]), Photo("two.png", [5, 6, 7]) };
 
         var result = await sender.SendChannelPostAsync("@channel", _caption, expected, true, photos);

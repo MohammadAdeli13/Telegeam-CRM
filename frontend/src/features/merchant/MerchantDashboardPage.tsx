@@ -14,6 +14,7 @@ import {
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router';
+import '@/shared/lib/i18n-v070-merchant-a';
 import { useAuth } from '@/features/auth/auth-context';
 import { apiClient } from '@/shared/api/client';
 import { cn } from '@/shared/lib/cn';
@@ -78,7 +79,10 @@ const ORDER_ROW_CLASS =
 /** Wave 10 B-3 — `• وضعیت`: the badge primitives' soft variants plus a leading dot. */
 const PAYMENT_PILL_VARIANT = {
   AwaitingReceipt: 'warning',
-  ReceiptSubmitted: 'default',
+  // §5.4.1 — a receipt waiting for review is the merchant's queue, not a settled
+  // payment: it sits in the amber family with the card that carries it, never in the
+  // success green that means "verified" one row below.
+  ReceiptSubmitted: 'warning',
   Verified: 'success',
   Rejected: 'destructive',
 } as const;
@@ -443,11 +447,26 @@ export function MerchantDashboardPage() {
                 <h2 className="text-section-title text-foreground">
                   {t('merchant.dashboard.urgentTitle')}
                 </h2>
-                <p className="text-caption tabular-nums text-muted-foreground">
-                  {t('merchant.dashboard.urgentCount', {
-                    count: formatNumber(urgentRows, lang),
-                  })}
-                </p>
+                <div className="flex items-center gap-2">
+                  <p className="text-caption tabular-nums text-muted-foreground">
+                    {t('merchant.dashboard.urgentCount', {
+                      count: formatNumber(urgentRows, lang),
+                    })}
+                  </p>
+                  {/* §5.4.1 — the urgent card only ever shows a slice of the pending
+                      queue, so it needs its own way out to the full list. */}
+                  <Link
+                    to="/merchant/orders"
+                    className="min-h-11 inline-flex items-center gap-1 text-caption font-medium text-primary-text underline-offset-2 hover:underline"
+                  >
+                    <span>{t('merchant.dashboard.viewAll')}</span>
+                    <ChevronRight
+                      className="size-4 shrink-0 rtl:rotate-180"
+                      strokeWidth={1.75}
+                      aria-hidden="true"
+                    />
+                  </Link>
+                </div>
               </div>
 
               <div className="divide-y divide-border">

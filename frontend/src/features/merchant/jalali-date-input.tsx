@@ -7,8 +7,10 @@ import {
   parseJalaliDateInput,
 } from '@/shared/lib/jalali';
 import { normalizeLanguage } from '@/shared/lib/i18n';
+import { Button } from '@/shared/ui/button';
 import { Calendar } from '@/shared/ui/icons';
 import { Input } from '@/shared/ui/input';
+import { JalaliCalendar } from './jalali-calendar';
 
 /**
  * v0.5.0 item 7 — the Persian half of the coupon date fields.
@@ -52,6 +54,10 @@ export function JalaliDateInput({
   const [draft, setDraft] = useState(() => isoDateToJalaliInput(value, lang));
   /** The last ISO value this field emitted — a re-render from it must not reformat the text. */
   const emitted = useRef<string | null>(null);
+  /** 6.2 — the month grid is an inline disclosure under this field. */
+  const [calendarOpen, setCalendarOpen] = useState(false);
+  const triggerId = `${id}-calendar-trigger`;
+  const calendarId = `${id}-calendar`;
 
   useEffect(() => {
     if (value === emitted.current) {
@@ -88,13 +94,17 @@ export function JalaliDateInput({
 
   return (
     <div className="space-y-1">
-      <div className="relative">
+      {/* `dir="ltr"` on the WRAPPER, not just the input: the icon is placed with the logical
+          `end-*` inset, which resolves against the element's own direction. With the wrapper
+          inheriting the RTL page, `end` landed on the left while `pe-9` reserved space on the
+          right — the calendar button sat on top of the «۱۴» of the placeholder (6.1). */}
+      <div className="relative" dir="ltr">
         <Input
           id={id}
           dir="ltr"
           inputMode="numeric"
           autoComplete="off"
-          className="text-start tabular-nums pe-9"
+          className="text-start tabular-nums pe-12"
           placeholder={t('merchant.coupons.datePlaceholder')}
           value={draft}
           onChange={(event) => handleChange(event.target.value)}
@@ -109,11 +119,39 @@ export function JalaliDateInput({
           aria-describedby={[unparseable ? errorId : null, describedBy].filter(Boolean).join(' ') || undefined}
           data-testid={testId}
         />
-        <Calendar
-          className="pointer-events-none absolute end-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground"
-          aria-hidden="true"
-        />
+        <Button
+          id={triggerId}
+          type="button"
+          variant="ghost"
+          size="icon"
+          className="absolute end-1 top-1/2 size-9 -translate-y-1/2 text-muted-foreground hover:text-foreground"
+          aria-label={t('merchant.coupons.pickDate')}
+          aria-expanded={calendarOpen}
+          aria-controls={calendarId}
+          onClick={() => setCalendarOpen((current) => !current)}
+          data-testid={testId ? `${testId}-calendar-trigger` : undefined}
+        >
+          <Calendar className="size-4" aria-hidden="true" />
+        </Button>
       </div>
+      {calendarOpen ? (
+        <JalaliCalendar
+          id={calendarId}
+          language={lang}
+          value={value}
+          onSelect={(isoDate) => {
+            setDraft(isoDateToJalaliInput(isoDate, lang));
+            emitted.current = isoDate;
+            onChange(isoDate);
+          }}
+          onClose={() => {
+            setCalendarOpen(false);
+            // Return focus to the control that opened the grid, so the keyboard flow
+            // continues where the user left it.
+            document.getElementById(triggerId)?.focus({ preventScroll: true });
+          }}
+        />
+      ) : null}
       {unparseable ? (
         <p
           id={errorId}

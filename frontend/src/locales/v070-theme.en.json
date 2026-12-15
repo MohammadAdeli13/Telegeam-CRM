@@ -1,0 +1,10 @@
+{
+  "theme": {
+    "mode": {
+      "group": "Theme",
+      "light": "Light",
+      "dark": "Dark",
+      "contrast": "High contrast"
+    }
+  }
+}

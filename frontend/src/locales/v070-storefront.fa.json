@@ -1,0 +1,30 @@
+{
+  "storefront": {
+    "galleryCounter": "{{current}} از {{total}}",
+    "clearCartTitle": "سبد خرید پاک شود؟",
+    "clearCartBody": "همهٔ کالاهای این سبد حذف می‌شوند. این کار برگشت‌پذیر نیست.",
+    "clearCartConfirm": "پاک کن",
+    "backInStock": {
+      "waitingAction": "در صف اطلاع‌رسانی — لغو"
+    },
+    "digital": {
+      "copy": "کپی",
+      "copied": "کپی شد",
+      "copyFailed": "کپی انجام نشد؛ مقدار را دستی انتخاب و کپی کنید."
+    },
+    "orderDetail": {
+      "historyTitle": "تاریخچه وضعیت"
+    }
+  },
+  "merchant": {
+    "coupons": {
+      "dateHintPlain": "تاریخ را از تقویم انتخاب کنید.",
+      "jalaliHintPlain": "تاریخ شمسی را از تقویم انتخاب کنید یا دستی بنویسید؛ نمونه: ۱۴۰۵/۰۹/۲۱.",
+      "pickDate": "انتخاب تاریخ",
+      "clearDate": "پاک کردن تاریخ",
+      "prevMonth": "ماه قبل",
+      "nextMonth": "ماه بعد",
+      "calendarLabel": "تقویم شمسی"
+    }
+  }
+}

@@ -1,6 +1,6 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
 import { useCallback, useEffect, useState } from 'react';
-import { apiClient } from '@/shared/api/client';
+import { apiClient, extractProblemCode } from '@/shared/api/client';
 import { triggerHaptic } from '@/shared/lib/telegram';
 import type { components } from '@/types/api';
 
@@ -54,6 +54,28 @@ interface FavoriteSummary {
 }
 
 /**
+ * 3.3 — the tab badge («علاقه‌مندی‌های من») and the favourites page must always read the same
+ * number. The badge comes from `/favorites/summary` while the list comes from
+ * `/favorites/products`, so a product toggle used to leave the badge stale until some later
+ * mount. Every product write now moves the cached summary by one in the same tick, and the
+ * server's own count replaces it when the invalidated query refetches.
+ */
+function shiftFavoriteCount(queryClient: QueryClient, shopSlug: string, delta: number): void {
+  if (delta === 0) {
+    return;
+  }
+  const key = favoriteSummaryKey(shopSlug);
+  const current = queryClient.getQueryData<FavoriteSummary>(key);
+  if (!current) {
+    return;
+  }
+  queryClient.setQueryData<FavoriteSummary>(key, {
+    ...current,
+    favoriteProductCount: Math.max(0, current.favoriteProductCount + delta),
+  });
+}
+
+/**
  * The v0.6.0 wishlist routes are not in `src/types/api.d.ts` yet — LANE B
  * regenerates `contracts/openapi.json`, so this wave types them through the same
  * client instance (the bridge `StorefrontLayout` already uses for
@@ -89,15 +111,17 @@ function shopPath(shopSlug: string, suffix: string): string {
   return `/api/v1/storefront/${encodeURIComponent(shopSlug)}/${suffix}`;
 }
 
-function requestFailed(status: number): Error {
-  return Object.assign(new Error(`wishlist_request_failed_${status}`), { status });
+function requestFailed(status: number, code?: string): Error {
+  return Object.assign(new Error(`wishlist_request_failed_${status}`), { status, code });
 }
 
 /** Unwraps one route call; any non-2xx (or a transport error) throws with its status. */
 async function readJson<T>(call: Promise<WishlistRouteResult>): Promise<T> {
   const { data, error, response } = await call;
   if (error || !response?.ok) {
-    throw requestFailed(response?.status ?? 0);
+    // The problem body carries the code that tells the two 409/422 refusals apart;
+    // a transport failure has neither, so both stay `undefined`.
+    throw requestFailed(response?.status ?? 0, extractProblemCode(error) ?? undefined);
   }
   return data as T;
 }
@@ -106,6 +130,36 @@ function statusOf(error: unknown): number {
   return error && typeof error === 'object' && 'status' in error
     ? Number((error as { status?: number }).status ?? 0)
     : 0;
+}
+
+function codeOf(error: unknown): string | null {
+  return error && typeof error === 'object' && 'code' in error
+    ? ((error as { code?: unknown }).code as string | undefined) ?? null
+    : null;
+}
+
+/** The four `storefront.backInStock.*` failure leaves (v0.4.0 §7.3). */
+export type BackInStockFailure =
+  | 'failed'
+  | 'alreadyBack'
+  | 'productInStock'
+  | 'productNotAvailable';
+
+/**
+ * Maps one refused subscribe/revoke to its copy leaf. The code wins over the
+ * status: `product_in_stock` (409) and `product_not_available` (422) are the two
+ * refusals the server actually explains, and a 409 with no code is the legacy
+ * "the product came back, refresh" answer.
+ */
+export function backInStockFailure(error: unknown): BackInStockFailure {
+  switch (codeOf(error)) {
+    case 'product_in_stock':
+      return 'productInStock';
+    case 'product_not_available':
+      return 'productNotAvailable';
+    default:
+      return statusOf(error) === 409 ? 'alreadyBack' : 'failed';
+  }
 }
 
 /** One written list → `Set` for O(1) lookups in a grid of cards. */
@@ -149,25 +203,32 @@ export function useFavoriteProducts(shopSlug: string, enabled: boolean) {
     onMutate: async ({ productId, next }) => {
       await queryClient.cancelQueries({ queryKey: favoriteIdsKey(shopSlug) });
       const previous = toIdList(queryClient.getQueryData(favoriteIdsKey(shopSlug)));
+      const alreadySaved = previous.includes(productId);
       const optimistic = next
-        ? previous.includes(productId)
+        ? alreadySaved
           ? previous
           : [productId, ...previous]
         : previous.filter((id) => id !== productId);
       queryClient.setQueryData(favoriteIdsKey(shopSlug), optimistic);
+      // 3.3 — the badge moves with the list, in the same tick.
+      const countDelta = next === alreadySaved ? 0 : next ? 1 : -1;
+      shiftFavoriteCount(queryClient, shopSlug, countDelta);
       setFailure(false);
-      return { previous };
+      return { previous, countDelta };
     },
     onError: (_error, _variables, context) => {
       queryClient.setQueryData(favoriteIdsKey(shopSlug), context?.previous ?? []);
+      shiftFavoriteCount(queryClient, shopSlug, -(context?.countDelta ?? 0));
       triggerHaptic('error');
       setFailure(true);
     },
     onSettled: () => {
       // Mark the aggregate readers stale without a network call: they refetch the
-      // next time the favourites page or the header mounts.
+      // next time the favourites page or the header mounts. The summary keeps its cached
+      // number (invalidating never blanks data) and reconciles against the server while the
+      // tab bar is on screen, so the badge cannot drift from the list it labels.
       queryClient.invalidateQueries({ queryKey: favoriteProductsKey(shopSlug), refetchType: 'none' });
-      queryClient.invalidateQueries({ queryKey: favoriteSummaryKey(shopSlug), refetchType: 'none' });
+      queryClient.invalidateQueries({ queryKey: favoriteSummaryKey(shopSlug), refetchType: 'active' });
     },
   });
 
@@ -322,8 +383,11 @@ export function useFavoriteProductList(shopSlug: string, enabled: boolean) {
         favoriteIdsKey(shopSlug),
         previousIds.filter((id) => id !== productId),
       );
+      // 3.3 — the badge follows the removed row instead of waiting for a refetch.
+      const countDelta = previousIds.includes(productId) ? -1 : 0;
+      shiftFavoriteCount(queryClient, shopSlug, countDelta);
       setFailure(false);
-      return { previousList, previousIds };
+      return { previousList, previousIds, countDelta };
     },
     onError: (_error, _productId, context) => {
       if (context?.previousList) {
@@ -332,11 +396,12 @@ export function useFavoriteProductList(shopSlug: string, enabled: boolean) {
       if (context?.previousIds) {
         queryClient.setQueryData(favoriteIdsKey(shopSlug), context.previousIds);
       }
+      shiftFavoriteCount(queryClient, shopSlug, -(context?.countDelta ?? 0));
       triggerHaptic('error');
       setFailure(true);
     },
     onSettled: () => {
-      queryClient.invalidateQueries({ queryKey: favoriteSummaryKey(shopSlug), refetchType: 'none' });
+      queryClient.invalidateQueries({ queryKey: favoriteSummaryKey(shopSlug), refetchType: 'active' });
     },
   });
 
@@ -434,10 +499,20 @@ export function useFavoriteShops(enabled: boolean) {
 /**
  * «خبرم کن موجود شد» toggle. A waiting list lives in one cache entry per shop,
  * seeded by the PDP (`GET …/back-in-stock`) and written by every bell.
+ *
+ * The four failure leaves are distinct messages, not four ways to say «failed»:
+ *  - `failed` — the write genuinely failed (transport, 5xx, rate limit);
+ *  - `alreadyBack` — an uncoded 409: the legacy "this product is back, refresh" row;
+ *  - `productInStock` — 409 `product_in_stock`: the product is buyable right now,
+ *    so the copy points at the buy button instead of the bell;
+ *  - `productNotAvailable` — 422 `product_not_available`: the product was withdrawn
+ *    from sale, so a notification would never fire.
+ * `BackInStockService.SubscribeAsync` is the only writer of those two codes, so the
+ * code — not the status — decides the message: a 409 can be either of the first two.
  */
 export function useBackInStock(shopSlug: string, enabled: boolean) {
   const queryClient = useQueryClient();
-  const [failure, setFailure] = useState<{ message: 'failed' | 'alreadyBack' } | null>(null);
+  const [failure, setFailure] = useState<{ message: BackInStockFailure } | null>(null);
 
   const waitingQuery = useQuery({
     queryKey: backInStockKey(shopSlug),
@@ -480,7 +555,7 @@ export function useBackInStock(shopSlug: string, enabled: boolean) {
     onError: (error, _variables, context) => {
       queryClient.setQueryData(backInStockKey(shopSlug), context?.previous ?? []);
       triggerHaptic('error');
-      setFailure({ message: statusOf(error) === 409 ? 'alreadyBack' : 'failed' });
+      setFailure({ message: backInStockFailure(error) });
     },
     onSettled: () => {
       queryClient.invalidateQueries({ queryKey: favoriteProductsKey(shopSlug), refetchType: 'none' });

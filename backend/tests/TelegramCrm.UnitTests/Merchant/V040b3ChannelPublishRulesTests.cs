@@ -1,3 +1,4 @@
+using TelegramCrm.Application.Common;
 using TelegramCrm.Application.Merchant;
 using TelegramCrm.Domain.Entities;
 
@@ -15,35 +16,36 @@ namespace TelegramCrm.UnitTests.Merchant;
 public sealed class V040b3ChannelPublishRulesTests
 {
     [Fact]
-    public void Single_Album_And_Text_Share_One_Caption_For_The_Same_Product()
+    public void The_Publish_Path_Delegates_To_The_One_Composer()
     {
-        var single = ChannelPublishCaptionBuilder.BuildSingle("کتان سفید", "۱٬۲۰۰٬۰۰۰ تومان", null, "https://t.me/app?startapp=p1", "ورود");
-        var album = ChannelPublishCaptionBuilder.BuildAlbum("کتان سفید", "۱٬۲۰۰٬۰۰۰ تومان", null, "https://t.me/app?startapp=p1", "ورود");
-        var text = ChannelPublishCaptionBuilder.BuildText("کتان سفید", "۱٬۲۰۰٬۰۰۰ تومان", null, "https://t.me/app?startapp=p1", "ورود");
+        var product = Product(price: 1_200_000m);
+        var shop = Shop();
+        const string link = "https://t.me/app?startapp=p1";
 
-        // An album carries the caption on its first item only, and a text post carries it as the body: all three
-        // shapes must produce the same HTML so that one stored hash describes whatever was published.
-        Assert.Equal(single.Html, album.Html);
-        Assert.Equal(single.Hash, album.Hash);
-        Assert.Equal(single.Html, text.Html);
-        Assert.Equal(single.Hash, text.Hash);
+        var built = ChannelPublishCaptionBuilder.Build(product, shop, link, hasMedia: true);
+        var composed = ChannelPostCaption.BuildBody(
+            product.Name,
+            CurrencyDisplay.FormatAmount(product.Price, shop.Currency, isPersian: true),
+            compareAtLabel: null,
+            ProductSpecifications.Deserialize(product.SpecificationsJson),
+            product.Description,
+            link,
+            MerchantShareService.DeepLinkLabel,
+            ChannelPublishCaptionBuilder.MaxMediaCaptionLength);
+
+        // ADR-0020 D1: exactly one place composes a post body. The publish path may not grow a private renderer.
+        Assert.Equal(composed, built);
     }
 
     [Fact]
     public void Caption_Hash_Is_Stable_Lowercase_Sha256_Hex_That_Ignores_The_Rotating_Deep_Link()
     {
-        var first = ChannelPublishCaptionBuilder.BuildSingle("کتان سفید", "۵۰۰٬۰۰۰ تومان", null, "https://t.me/x", "ورود");
-        var second = ChannelPublishCaptionBuilder.BuildSingle("کتان سفید", "۵۰۰٬۰۰۰ تومان", null, "https://t.me/x", "ورود");
+        var first = Card();
+        var second = Card();
+        var rotated = Card(link: "https://t.me/x?startapp=shop_a__p_c2lnbmVk");
 
         // The deep link is signed per call, so a fresh token must not look like new content: an unchanged card keeps
         // its hash and the worker never edits it again.
-        var rotated = ChannelPublishCaptionBuilder.BuildSingle(
-            "کتان سفید",
-            "۵۰۰٬۰۰۰ تومان",
-            null,
-            "https://t.me/x?startapp=shop_a__p_c2lnbmVk",
-            "ورود");
-
         Assert.Equal(first.Hash, second.Hash);
         Assert.Equal(first.Hash, rotated.Hash);
         Assert.NotEqual(first.Html, rotated.Html);
@@ -56,15 +58,18 @@ public sealed class V040b3ChannelPublishRulesTests
     [Fact]
     public void Any_Channel_Visible_Field_Change_Changes_The_Hash()
     {
-        var baseline = ChannelPublishCaptionBuilder.BuildSingle("کتان سفید", "۵۰۰٬۰۰۰ تومان", null, "https://t.me/x", "ورود");
-
-        var renamed = ChannelPublishCaptionBuilder.BuildSingle("کتان کرم", "۵۰۰٬۰۰۰ تومان", null, "https://t.me/x", "ورود");
-        var repriced = ChannelPublishCaptionBuilder.BuildSingle("کتان سفید", "۶۵۰٬۰۰۰ تومان", null, "https://t.me/x", "ورود");
-        var discounted = ChannelPublishCaptionBuilder.BuildSingle("کتان سفید", "۵۰۰٬۰۰۰ تومان", "۷۰۰٬۰۰۰ تومان", "https://t.me/x", "ورود");
+        var baseline = Card();
+        var renamed = Card(title: "کتان کرم");
+        var repriced = Card(price: "۶۵۰٬۰۰۰ تومان");
+        var discounted = Card(compareAt: "۷۰۰٬۰۰۰ تومان");
+        var respecified = Card(specifications: [new ProductSpecificationDto("جنس", "کتان", null)]);
+        var redescribed = Card(description: "لبه‌های دوخته‌شده");
 
         Assert.NotEqual(baseline.Hash, renamed.Hash);
         Assert.NotEqual(baseline.Hash, repriced.Hash);
         Assert.NotEqual(baseline.Hash, discounted.Hash);
+        Assert.NotEqual(baseline.Hash, respecified.Hash);
+        Assert.NotEqual(baseline.Hash, redescribed.Hash);
     }
 
     [Fact]
@@ -138,6 +143,25 @@ public sealed class V040b3ChannelPublishRulesTests
         Assert.Null(ChannelPublishRules.RetryDelayAfter(0));
         Assert.Equal(6, ChannelPublishRules.MaxAttempts);
     }
+
+    private static ChannelPublishCaption Card(
+        string title = "کتان سفید",
+        string price = "۵۰۰٬۰۰۰ تومان",
+        string? compareAt = null,
+        string link = "https://t.me/x",
+        string label = MerchantShareService.DeepLinkLabel,
+        int maxLength = ChannelPublishCaptionBuilder.MaxMediaCaptionLength,
+        IReadOnlyList<ProductSpecificationDto>? specifications = null,
+        string? description = null) =>
+        ChannelPostCaption.BuildBody(
+            title,
+            price,
+            compareAt,
+            specifications ?? [],
+            description,
+            link,
+            label,
+            maxLength);
 
     private static Product Product(decimal price) => new()
     {

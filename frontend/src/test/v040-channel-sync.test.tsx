@@ -276,7 +276,8 @@ describe('channel drafts inbox', () => {
     const collectingCard = nth(cards, 1);
 
     expect(within(readyCard).getByText('Ready')).toBeInTheDocument();
-    expect(within(readyCard).getByText(/Kept for/)).toBeInTheDocument();
+    // §8 — the hold window is spelled in duration words, not a bare timestamp.
+    expect(within(readyCard).getByTestId('draft-timer')).toHaveTextContent(/Time left: .* h .* min/);
     expect(within(readyCard).getByText(/4 media files/)).toBeInTheDocument();
 
     // A collecting draft cannot be completed and says why.
@@ -297,10 +298,160 @@ describe('channel drafts inbox', () => {
     routes.get[DRAFTS] = { data: { items: [expiredDraft], nextCursor: null } };
     renderPage();
 
-    const ttl = await screen.findByText(/Kept for/);
-    expect(ttl.className).toContain('text-destructive');
+    // §8 — an expired draft is no longer «در حال نگهداری»: no timer, no delete action,
+    // no checkbox; the status chip carries the verdict instead of a counting clock.
+    expect(await screen.findByText('Expired')).toBeInTheDocument();
+    expect(screen.queryByTestId('draft-timer')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('draft-trash')).not.toBeInTheDocument();
     expect(screen.queryByRole('checkbox')).not.toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Discard' })).toBeDisabled();
+  });
+
+  it('shows «قیمت ثبت نشده» for a priceless draft and refuses to select or complete it', async () => {
+    // §8 — the bug was a raw `undefined` in the price slot. The DTO allows `price` to be
+    // absent on a ready draft, so the render has to treat `undefined` like `null`.
+    const priceless = { ...readyDraft, id: 'draft-priceless-0005', title: 'Unpriced scarf' } as
+      unknown as components['schemas']['ChannelDraftListItemDto'];
+    (priceless as { price?: number | null }).price = undefined;
+    routes.get[DRAFTS] = { data: { items: [priceless], nextCursor: null } };
+
+    renderPage();
+
+    expect(await screen.findByText('Unpriced scarf')).toBeInTheDocument();
+    expect(screen.getByTestId('draft-price')).toHaveTextContent('No price');
+    expect(screen.getByTestId('draft-price')).not.toHaveTextContent('undefined');
+    expect(screen.getByText('Needs a price')).toBeInTheDocument();
+    expect(screen.queryByRole('checkbox')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Turn into a product' })).not.toBeInTheDocument();
+  });
+
+  it('keeps «پایان نشست» out of the page top and behind the ⋯ menu', async () => {
+    // ADR-0020 Q4 — ending the session is a lifecycle control, not a page action, so it
+    // only exists inside the overflow menu (and still asks before it runs).
+    routes.get[DRAFTS] = { data: { items: [readyDraft], nextCursor: null } };
+    const user = userEvent.setup();
+    renderPage();
+
+    await screen.findByText('Ceramic mug set');
+    expect(screen.queryByRole('button', { name: 'End session' })).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'More actions' }));
+    expect(screen.getByRole('menu')).toBeInTheDocument();
+    await user.click(screen.getByRole('menuitem', { name: 'End session' }));
+
+    const confirm = await findConfirmDialog('End the channel session?');
+    expect(within(confirm).getByText(/Completed drafts stay untouched\./)).toBeInTheDocument();
+  });
+
+  it('names the draft in the delete confirmation instead of its id', async () => {
+    routes.get[DRAFTS] = { data: { items: [readyDraft], nextCursor: null } };
+    const user = userEvent.setup();
+    renderPage();
+
+    await user.click(await screen.findByTestId('draft-trash'));
+    const confirm = await findConfirmDialog('Delete “Ceramic mug set”?');
+    expect(within(confirm).getByText(/channel messages stay untouched/)).toBeInTheDocument();
+  });
+
+  /**
+   * §8 — the review sheet's title row (and its ×) is pinned while the body scrolls,
+   * the two instants in that row carry a label each, and «تبدیل به محصول» is a direct
+   * action instead of a detour through the list's bulk bar.
+   */
+  it('pins the review header, labels both timestamps and offers a direct convert action', async () => {
+    routes.get[DRAFTS] = { data: { items: [readyDraft], nextCursor: null } };
+    routes.get[DRAFT] = {
+      data: {
+        id: readyDraft.id,
+        sessionId: 'session-1',
+        status: 'ready',
+        mediaGroupId: null,
+        sourceChatId: '-1001234567890',
+        sourceMessageIds: [41],
+        caption: 'Handmade stoneware, six pieces.',
+        title: 'Ceramic mug set',
+        price: 250000,
+        description: null,
+        categoryId: null,
+        media: [
+          { kind: 'photo', position: 0, stored: true, error: null },
+          { kind: 'photo', position: 1, stored: true, error: null },
+        ],
+        duplicateOfProductId: null,
+        duplicateOfDraftId: null,
+        productId: null,
+        createdAt: '2026-12-01T10:00:00Z',
+        expiresAt: FUTURE,
+      },
+    };
+    routes.get[CATEGORIES] = { data: { items: [] } };
+    const user = userEvent.setup();
+    renderPage();
+
+    await user.click(await screen.findByRole('button', { name: 'Review' }));
+    const dialog = await screen.findByRole('dialog');
+
+    const header = dialog.querySelector('[data-sticky-header="true"]');
+    expect(header).not.toBeNull();
+    expect(header?.className).toContain('sticky');
+    expect(within(dialog).getByText(/Created: /)).toBeInTheDocument();
+    expect(within(dialog).getByText(/Kept until: /)).toBeInTheDocument();
+    expect(within(dialog).getByRole('button', { name: 'Turn into a product' })).toBeEnabled();
+    // §8 — the media rows carry their position instead of four identical rows.
+    expect(within(dialog).getByText('1 of 2')).toBeInTheDocument();
+    expect(within(dialog).getByText('2 of 2')).toBeInTheDocument();
+  });
+
+  it('converts a draft from the sheet and names the new product in the banner', async () => {
+    routes.get[DRAFTS] = { data: { items: [readyDraft], nextCursor: null } };
+    routes.get[DRAFT] = {
+      data: {
+        id: readyDraft.id,
+        sessionId: 'session-1',
+        status: 'ready',
+        mediaGroupId: null,
+        sourceChatId: '-1001234567890',
+        sourceMessageIds: [41],
+        caption: 'Handmade stoneware, six pieces.',
+        title: 'Ceramic mug set',
+        price: 250000,
+        description: null,
+        categoryId: null,
+        media: [{ kind: 'photo', position: 0, stored: true, error: null }],
+        duplicateOfProductId: null,
+        duplicateOfDraftId: null,
+        productId: null,
+        createdAt: '2026-12-01T10:00:00Z',
+        expiresAt: FUTURE,
+      },
+    };
+    routes.get[CATEGORIES] = { data: { items: [] } };
+    routes.post[COMPLETE] = {
+      data: { completed: [{ draftId: readyDraft.id, productId: 'product-0009' }], failed: [] },
+    };
+    const user = userEvent.setup();
+    renderPage();
+
+    await user.click(await screen.findByRole('button', { name: 'Review' }));
+    const dialog = await screen.findByRole('dialog');
+    await user.click(within(dialog).getByRole('button', { name: 'Turn into a product' }));
+
+    await waitFor(() =>
+      expect(calls.post.find(([path]) => path === COMPLETE)?.[1]).toMatchObject({
+        body: { ids: [readyDraft.id] },
+      }),
+    );
+
+    const banner = await screen.findByTestId('draft-completion-banner');
+    // The real product name, never the draft id.
+    expect(banner).toHaveTextContent('“Ceramic mug set” is now a product.');
+    expect(banner).not.toHaveTextContent(readyDraft.id);
+    expect(within(banner).getByRole('link', { name: 'Open product' })).toHaveAttribute(
+      'href',
+      '/merchant/products?product=product-0009',
+    );
+
+    await user.click(within(banner).getByRole('button', { name: 'Close' }));
+    expect(screen.queryByTestId('draft-completion-banner')).not.toBeInTheDocument();
   });
 
   it('asks the API for the status filter that lives in the URL', async () => {
@@ -324,7 +475,7 @@ describe('channel drafts inbox', () => {
     renderPage();
 
     await user.click(await screen.findByRole('checkbox'));
-    await user.click(screen.getByRole('button', { name: 'Complete selected' }));
+    await user.click(screen.getByRole('button', { name: 'Turn into a product' }));
 
     await waitFor(() => expect(calls.post.some(([path]) => path === COMPLETE)).toBe(true));
     const call = calls.post.find(([path]) => path === COMPLETE);
@@ -381,7 +532,7 @@ describe('channel drafts inbox', () => {
     await user.click(nth(await screen.findAllByRole('button', { name: 'Review' }), 0));
     const dialog = nth(await screen.findAllByRole('dialog'), 0);
 
-    await user.selectOptions(within(dialog).getByLabelText('Merge into'), collectingDraft.id);
+    await user.selectOptions(within(dialog).getByLabelText('Merge with another draft'), collectingDraft.id);
     await user.click(within(dialog).getByRole('button', { name: 'Merge drafts' }));
     const confirm = await findConfirmDialog('Merge these two drafts?');
     await user.click(within(confirm).getByRole('button', { name: 'Merge drafts' }));
@@ -486,6 +637,22 @@ describe('channel connection panel', () => {
     );
   });
 
+  it('shows the draft count in the badge, formatted for the active language', async () => {
+    // §2.2 — the count used to be interpolated raw; in Persian it must be «۲», not «2».
+    setAppLanguage('fa');
+    routes.get[CHANNEL] = {
+      data: {
+        link: { chatId: '-1001234567890', username: 'noor_gallery', title: 'Noor Gallery', isActive: true },
+        session: { id: 'session-1', draftCount: 2, startedAt: '2026-12-01T10:00:00Z', expiresAt: FUTURE },
+        flags: { ingestion: true, publishing: true, captionSync: true },
+      },
+    };
+    renderSettingsPanel();
+
+    const badge = await screen.findByTestId('channel-drafts-badge');
+    expect(badge).toHaveTextContent('۲');
+  });
+
   it('shows the publishing dependency as a read-only hint when publishing is off', async () => {
     routes.get[CHANNEL] = {
       data: { link: null, session: null, flags: { ingestion: true, publishing: false, captionSync: false } },
@@ -517,9 +684,16 @@ describe('publish and caption sync', () => {
     renderPublishPanel();
 
     expect(await screen.findByText('Published')).toBeInTheDocument();
-    expect(screen.getByText('2 messages')).toBeInTheDocument();
+    // §7.2.c — messages and revision share one line with a separator, not two badges.
+    expect(
+      screen.getByText(
+        (_content, element) =>
+          element?.tagName === 'SPAN' &&
+          (element.textContent ?? '').replace(/\s+/g, ' ').trim() === '2 messages · revision 3',
+      ),
+    ).toBeInTheDocument();
 
-    await user.click(screen.getByRole('button', { name: 'Publish to channel' }));
+    await user.click(screen.getByRole('button', { name: 'Update channel post' }));
 
     await waitFor(() => expect(calls.post.some(([path]) => path === PUBLISH)).toBe(true));
     const call = calls.post.find(([path]) => path === PUBLISH);
@@ -528,7 +702,7 @@ describe('publish and caption sync', () => {
     expect(options.headers['Idempotency-Key']).toEqual(expect.any(String));
 
     expect(
-      await screen.findByText(/Queued at revision 4\. The status below shows what the bot has saved so far\./),
+      await screen.findByText(/Queued for publish at revision 4; the result shows up here in a moment\./),
     ).toBeInTheDocument();
   });
 

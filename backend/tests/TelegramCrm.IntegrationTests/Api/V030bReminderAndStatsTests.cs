@@ -286,7 +286,7 @@ public sealed class V030bReminderAndStatsTests : IClassFixture<CrmApiFactory>
 
         var faMessage = Assert.Single(factory.TelegramSender.Messages, m => m.ChatId == 88_311);
         Assert.Contains(_reminderMarker, faMessage.Text, StringComparison.Ordinal);
-        Assert.Contains("250,000 ریال", faMessage.Text, StringComparison.Ordinal);
+        Assert.Contains("۲۵۰,۰۰۰ ریال", faMessage.Text, StringComparison.Ordinal);
         Assert.Contains("دقیقه دیگر به پایان می‌رسد", faMessage.Text, StringComparison.Ordinal);
         Assert.Equal("ارسال فیش", faMessage.ButtonText);
         Assert.Equal(

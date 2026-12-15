@@ -5,6 +5,7 @@ using TelegramCrm.Application.Common;
 using TelegramCrm.Application.Features;
 using TelegramCrm.Application.Telegram;
 using TelegramCrm.Domain.Entities;
+using TelegramCrm.Domain.Exceptions;
 
 namespace TelegramCrm.Application.Merchant;
 
@@ -130,7 +131,12 @@ public sealed partial class ChannelPostWorker
         try
         {
             var photos = await LoadPhotosAsync(product, streams, cancellationToken).ConfigureAwait(false);
-            var caption = ChannelPublishCaptionBuilder.Build(product, tenant!, deepLink, photos.Count > 0);
+
+            // The wire shape is decided here, once: the photos we actually loaded. It is stored on the row because a
+            // single photo leaves no trace in the Bot API answer (no album id, one message id), so re-deriving it from
+            // the ids at edit time cannot distinguish a photo caption from a text message.
+            var hasMedia = photos.Count > 0;
+            var caption = ChannelPublishCaptionBuilder.Build(product, tenant!, deepLink, hasMedia);
 
             var existing = await FindPostAsync(product.TenantId, product.Id, link.ChatId, cancellationToken)
                 .ConfigureAwait(false);
@@ -140,6 +146,14 @@ public sealed partial class ChannelPostWorker
                     .SendChannelPostMediaAsync(link.ChatId, caption.Html, photos, cancellationToken)
                     .ConfigureAwait(false);
 
+                // A body that does not fit the media limit is published as the compact card plus ONE follow-up
+                // message carrying the specifications and description (ADR-0020 D1) — never truncated.
+                var followUpId = await SendFollowUpAsync(link.ChatId, caption, product.Id, cancellationToken)
+                    .ConfigureAwait(false);
+
+                // Entity has no default and no interceptor, so an insert that forgets these two columns stores
+                // 0001-01-01 and the merchant card renders «۱۱ دی -۶۲۱»: the stamps are part of the contract.
+                var now = _clock.UtcNow;
                 _db.ChannelPosts.Add(new ChannelPost
                 {
                     TenantId = product.TenantId,
@@ -147,10 +161,14 @@ public sealed partial class ChannelPostWorker
                     ChatId = link.ChatId,
                     MessageIds = sent.MessageIds.ToArray(),
                     MediaGroupId = sent.MediaGroupId,
+                    HasMedia = hasMedia,
+                    FollowUpMessageId = followUpId,
                     PublishedRevision = revision,
                     CaptionHash = caption.Hash,
                     Status = ChannelPost.StatusPublished,
                     LastError = null,
+                    CreatedAt = now,
+                    UpdatedAt = now,
                 });
 
                 await _db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
@@ -159,9 +177,15 @@ public sealed partial class ChannelPostWorker
             }
 
             // A post already exists for this product: republishing means editing it, never posting a duplicate, and
-            // never touching an unchanged card (the revision or hash guard decides).
+            // never touching an unchanged card (the revision or hash guard decides). The budget follows the stored
+            // shape of the live message — not today's photo list — because an edit never re-sends the media: a photo
+            // post whose images were all removed is still a photo message, and a text post that gained images stays
+            // text until it is actually sent again.
+            var editCompose = ComposeBody(product, tenant!, deepLink);
+            var editHasMedia = existing.HasMedia;
+            var editCaption = editCompose(editHasMedia);
             if (!ChannelPublishRules.ShouldEditCaption(
-                    revision, existing.PublishedRevision, caption.Hash, existing.CaptionHash))
+                    revision, existing.PublishedRevision, editCaption.Hash, existing.CaptionHash))
             {
                 LogCaptionSkipped(product.Id, revision);
                 return ChannelDispatchResult.Done();
@@ -170,7 +194,9 @@ public sealed partial class ChannelPostWorker
             return await EditAsync(
                     product,
                     existing,
-                    caption,
+                    editCaption,
+                    editHasMedia,
+                    editCompose,
                     revision,
                     cancellationToken)
                 .ConfigureAwait(false);
@@ -239,19 +265,41 @@ public sealed partial class ChannelPostWorker
             return ChannelDispatchResult.Done();
         }
 
-        var hasMedia = post.MediaGroupId is not null || post.MessageIds.Length > 1;
-        var caption = ChannelPublishCaptionBuilder.Build(product, tenant, deepLink, hasMedia);
-        return await EditAsync(product, post, caption, revision, cancellationToken).ConfigureAwait(false);
+        // The budget follows the message that is actually live, not today's photo list and not a guess from the ids:
+        // a single photo is sent with sendPhoto and comes back with no album id and one message id. `HasMedia` was
+        // stamped when the post was sent, which is the only place that fact was ever known (QA sweep §7.4).
+        var compose = ComposeBody(product, tenant, deepLink);
+        var caption = compose(post.HasMedia);
+        return await EditAsync(product, post, caption, post.HasMedia, compose, revision, cancellationToken)
+            .ConfigureAwait(false);
     }
+
+    /// <summary>
+    /// Composes the post body for a message shape: <c>true</c> for a caption (1024 characters), <c>false</c> for a
+    /// text body (4096). Passed into <see cref="EditAsync"/> so the recovery path can rebuild the same content inside
+    /// the media budget without the caller having to hand over the shop and the link again.
+    /// </summary>
+    private static Func<bool, ChannelPublishCaption> ComposeBody(Product product, Tenant tenant, string deepLink) =>
+        hasMedia => ChannelPublishCaptionBuilder.Build(product, tenant, deepLink, hasMedia);
 
     /// <summary>
     /// Edits the live message in place and records the revision with a conditional UPDATE, so a delayed event can
     /// never overwrite a newer one even when two workers run concurrently.
     /// </summary>
+    /// <remarks>
+    /// When the Bot API answers «message caption is too long» although the row says the post is text, the row is
+    /// wrong about the wire: the message is a photo/album and its caption limit is 1024. Rather than retrying a body
+    /// that will always be refused (six attempts, then a post marked failed for a content change that is perfectly
+    /// legal), the body is rebuilt inside the media budget — compact card plus the follow-up message, exactly the
+    /// publish shape — and the row's <see cref="ChannelPost.HasMedia"/> is corrected so the next edit needs no
+    /// recovery at all.
+    /// </remarks>
     private async Task<ChannelDispatchResult> EditAsync(
         Product product,
         ChannelPost post,
         ChannelPublishCaption caption,
+        bool hasMedia,
+        Func<bool, ChannelPublishCaption> compose,
         long revision,
         CancellationToken cancellationToken)
     {
@@ -263,9 +311,51 @@ public sealed partial class ChannelPostWorker
             return ChannelDispatchResult.Done();
         }
 
-        await _sender
-            .EditChannelPostAsync(post.ChatId, messageId, caption.Html, cancellationToken)
-            .ConfigureAwait(false);
+        try
+        {
+            await _sender
+                .EditChannelPostAsync(post.ChatId, messageId, caption.Html, cancellationToken)
+                .ConfigureAwait(false);
+        }
+        catch (Exception exception) when (!hasMedia && IsCaptionTooLong(exception))
+        {
+            LogCaptionTooLong(product.Id, post.Id, messageId);
+            hasMedia = true;
+            caption = compose(hasMedia);
+            await _sender
+                .EditChannelPostAsync(post.ChatId, messageId, caption.Html, cancellationToken)
+                .ConfigureAwait(false);
+        }
+
+        // The follow-up message is part of the live post, exactly like the caption: an edit maintains it with the
+        // rules the publish path used to create it. Remainder present → exactly one follow-up, edited in place or
+        // sent and stamped; remainder gone → the message is deleted and the id cleared, so the channel never shows a
+        // stale remainder under a caption that already contains everything.
+        var followUpId = post.FollowUpMessageId;
+        var sentFollowUp = false;
+        if (caption.FollowUpText is { Length: > 0 } remainder)
+        {
+            if (followUpId is { } existingFollowUpId)
+            {
+                await _sender
+                    .EditChannelFollowUpAsync(post.ChatId, existingFollowUpId, remainder, cancellationToken)
+                    .ConfigureAwait(false);
+            }
+            else
+            {
+                followUpId = await _sender
+                    .SendChannelFollowUpAsync(post.ChatId, remainder, cancellationToken)
+                    .ConfigureAwait(false);
+                sentFollowUp = true;
+            }
+        }
+        else if (followUpId is { } staleFollowUpId)
+        {
+            await _sender
+                .DeleteChannelMessageAsync(post.ChatId, staleFollowUpId, cancellationToken)
+                .ConfigureAwait(false);
+            followUpId = null;
+        }
 
         var now = _clock.UtcNow;
         var affected = await _db.ChannelPosts
@@ -278,6 +368,10 @@ public sealed partial class ChannelPostWorker
                     .SetProperty(row => row.PublishedRevision, revision)
                     .SetProperty(row => row.Status, ChannelPost.StatusEdited)
                     .SetProperty(row => row.CaptionHash, caption.Hash)
+                    .SetProperty(row => row.FollowUpMessageId, followUpId)
+                    // Self-healing: a recovered post now carries the shape the Bot API proved it has, so the next
+                    // edit composes straight into the media budget instead of hitting the recovery path again.
+                    .SetProperty(row => row.HasMedia, hasMedia)
                     .SetProperty(row => row.LastError, (string?)null)
                     .SetProperty(row => row.UpdatedAt, now),
                 cancellationToken)
@@ -289,12 +383,81 @@ public sealed partial class ChannelPostWorker
             // from the current product, so nothing is wrong on Telegram's side — only the stored revision is left
             // to the winner of that race.
             LogCaptionRaceLost(product.Id, revision);
+            if (sentFollowUp && followUpId is { } untracked)
+            {
+                // Nobody will ever edit or delete this message: it carries text the winning revision has already
+                // replaced, so drop it instead of leaving an untracked duplicate under the post.
+                await DeleteQuietlyAsync(post.ChatId, untracked, product.Id, cancellationToken)
+                    .ConfigureAwait(false);
+            }
+
             return ChannelDispatchResult.Done();
         }
 
         LogEdited(post.Id, product.Id, revision);
         return ChannelDispatchResult.Done();
     }
+
+    /// <summary>
+    /// Sends the overflow remainder of a post as exactly one plain-text message and returns its id, or <c>null</c>
+    /// when there is no remainder or the send did not go through.
+    /// </summary>
+    /// <remarks>
+    /// The invariant this method upholds: <c>ChannelPost.FollowUpMessageId</c> is the live remainder message, and it is
+    /// written in the same commit as the caption hash. A <c>null</c> id with a non-empty remainder therefore means
+    /// «not on Telegram yet», not «content lost» — the next edit retries the send. That is why a failure here is
+    /// best-effort: the media post, and with it the product, is already live, so failing the outbox attempt would
+    /// republish the product a second time. The warning is the signal that the channel is missing part of a post.
+    /// </remarks>
+    private async Task<long?> SendFollowUpAsync(
+        long chatId,
+        ChannelPublishCaption caption,
+        Guid productId,
+        CancellationToken cancellationToken)
+    {
+        if (caption.FollowUpText is not { Length: > 0 } text)
+        {
+            return null;
+        }
+
+        try
+        {
+            return await _sender
+                .SendChannelFollowUpAsync(chatId, text, cancellationToken)
+                .ConfigureAwait(false);
+        }
+        catch (Exception exception) when (!cancellationToken.IsCancellationRequested)
+        {
+            LogFollowUpFailed(productId, chatId, exception.GetType().Name, exception.Message);
+            return null;
+        }
+    }
+
+    /// <summary>Removes a message whose id was never committed, without letting the cleanup fail the dispatch.</summary>
+    private async Task DeleteQuietlyAsync(long chatId, long messageId, Guid productId, CancellationToken cancellationToken)
+    {
+        try
+        {
+            await _sender.DeleteChannelMessageAsync(chatId, messageId, cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception exception) when (!cancellationToken.IsCancellationRequested)
+        {
+            LogFollowUpFailed(productId, chatId, exception.GetType().Name, exception.Message);
+        }
+    }
+
+    /// <summary>
+    /// True when the failure was the Bot API refusing the body as longer than the caption limit of a media message —
+    /// the one signal that the live message's shape is media while the stored row says text.
+    /// </summary>
+    /// <remarks>
+    /// The sender maps that refusal to <see cref="DomainException"/> with
+    /// <see cref="ChannelPublishRules.CaptionTooLongErrorCode"/>; the raw client description is matched as well so a
+    /// different transport, or a fake in a test, cannot quietly lose the recovery by phrasing it its own way.
+    /// </remarks>
+    private static bool IsCaptionTooLong(Exception exception) =>
+        exception is DomainException { Code: ChannelPublishRules.CaptionTooLongErrorCode } ||
+        exception.Message.Contains("caption is too long", StringComparison.OrdinalIgnoreCase);
 
     private async Task MarkFailedAsync(
         Guid tenantId,
@@ -372,6 +535,8 @@ public sealed partial class ChannelPostWorker
             CaptionHash = ChannelPublishCaptionBuilder.Hash(string.Empty),
             Status = ChannelPost.StatusFailed,
             LastError = errorCode,
+            CreatedAt = now,
+            UpdatedAt = now,
         });
         await _db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
     }
@@ -489,4 +654,18 @@ public sealed partial class ChannelPostWorker
         Level = LogLevel.Information,
         Message = "Edited channel post {PostId} of product {ProductId} to revision {Revision}.")]
     private partial void LogEdited(Guid postId, Guid productId, long revision);
+
+    [LoggerMessage(
+        EventId = 2107,
+        Level = LogLevel.Warning,
+        Message = "The follow-up message for product {ProductId} in chat {ChatId} was not delivered ({ErrorType}): {Reason}")]
+    private partial void LogFollowUpFailed(Guid productId, long chatId, string errorType, string reason);
+
+    [LoggerMessage(
+        EventId = 2112,
+        Level = LogLevel.Warning,
+        Message = "The Bot API refused the caption of channel post {PostId} of product {ProductId} (message {MessageId}) as too long: " +
+            "the live message is a media message although the post is stored as text. Rebuilding it inside the media " +
+            "caption limit as the compact card plus its follow-up message.")]
+    private partial void LogCaptionTooLong(Guid productId, Guid postId, int messageId);
 }

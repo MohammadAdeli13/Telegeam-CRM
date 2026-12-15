@@ -115,6 +115,10 @@ const ORDER = {
   currency: 'IRT',
   carrierName: null as string | null,
   trackingCode: null as string | null,
+  // §5.1 — a delivery order (destination snapshot present) so the quick table renders
+  // its «رهگیری» column; an instant-delivery row hides it.
+  shippingAddressSnapshot: 'Valiasr St, No. 12',
+  shippingCity: 'Tehran',
   rowVersion: 3,
 };
 
@@ -170,7 +174,7 @@ describe('page-level flag gating', () => {
     expect(await screen.findByRole('heading', { level: 1 })).toBeInTheDocument();
     expect(await screen.findByText('Sara')).toBeInTheDocument();
     expect(screen.queryByRole('radiogroup', { name: 'Table view' })).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: /Import tracking/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Bulk tracking entry/ })).not.toBeInTheDocument();
   });
 
   it('puts the same controls back on the page when the flags are on', async () => {
@@ -186,7 +190,7 @@ describe('page-level flag gating', () => {
     renderPage(<MerchantOrdersPage />);
 
     expect(await screen.findByRole('heading', { level: 1 })).toBeInTheDocument();
-    expect(await screen.findByRole('button', { name: /Import tracking/ })).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: /Bulk tracking entry/ })).toBeInTheDocument();
     expect(await screen.findByRole('radiogroup', { name: 'Table view' })).toBeInTheDocument();
   });
 });

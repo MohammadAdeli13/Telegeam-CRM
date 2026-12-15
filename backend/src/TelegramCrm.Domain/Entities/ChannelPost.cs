@@ -49,6 +49,29 @@ public class ChannelPost : Entity, ITenantOwned
     /// <summary>Telegram album id of a media-group post; null for single media and text posts.</summary>
     public string? MediaGroupId { get; set; }
 
+    /// <summary>
+    /// Whether the live post is a media post (one photo or an album), i.e. whether its body is a <em>caption</em> and
+    /// therefore bound by the 1024-character Bot API media limit rather than the 4096-character text limit.
+    /// </summary>
+    /// <remarks>
+    /// Stamped at publish time from the fact that decided the shape (<c>photos.Count &gt; 0</c>), not derived at edit
+    /// time. Deriving it from <see cref="MediaGroupId"/> and <see cref="MessageIds"/> cannot work: a single photo is
+    /// sent with <c>sendPhoto</c>, which returns no album id and exactly one message id, so the heuristic read
+    /// «text post» and applied 4096 characters to a photo caption — the QA sweep's §7.4 defect.
+    /// </remarks>
+    public bool HasMedia { get; set; }
+
+    /// <summary>
+    /// Bot API message id of the single follow-up message that carries the overflow remainder when the body did not
+    /// fit the caption limit (ADR-0020 D1), or <c>null</c> when the complete body fits one message.
+    /// </summary>
+    /// <remarks>
+    /// Stored, not derived: an edit has no other way to reach that message. <c>null</c> plus a non-empty remainder
+    /// means «not sent yet» — the sender may have failed, and the next edit sends it; an id with an empty remainder
+    /// is a follow-up that must be deleted, so the channel never keeps content the product no longer has.
+    /// </remarks>
+    public long? FollowUpMessageId { get; set; }
+
     /// <summary><c>Products.ChannelRevision</c> at the moment the caption was last written.</summary>
     public long PublishedRevision { get; set; }
 

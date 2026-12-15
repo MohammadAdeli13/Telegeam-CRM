@@ -29,6 +29,9 @@ import { useForm } from 'react-hook-form';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router';
 import { z } from 'zod';
+// The hashed-tag isolate lives with the campaign rules that already own the
+// bidi helpers (§4.3) — importing the module does not pull the composer in.
+import { isolateBidi } from './campaigns/campaign-rules';
 // v0.6.0-f2b — the campaigns entry button borrows the lazy v060 copy bundle, so the
 // label stays out of the entry chunk (ADR-0019 §11.1).
 import '@/shared/lib/i18n-v060';
@@ -542,10 +545,16 @@ export function MerchantCustomersPage() {
       </div>
 
       {tags.length > 0 ? (
+        /* `#VIP`, never `VIP#`: `#` is Neutral and jumps to the wrong side of the run
+           inside an RTL chip. Isolating the hashed tag keeps the order without string
+           surgery (§4.3). */
         <FilterChips<string>
           mode="single"
           ariaLabel={t('merchant.customers.filterTagLabel')}
-          options={tags.map((tag) => ({ value: tag.id, label: `#${tag.name}` }))}
+          options={tags.map((tag) => ({
+            value: tag.id,
+            label: isolateBidi(`#${tag.name}`),
+          }))}
           selected={selectedTagId ? [selectedTagId] : []}
           onClear={() => {
             if (selectedTagId) {
@@ -643,7 +652,14 @@ export function MerchantCustomersPage() {
                   {customerTags.length > 0 ? (
                     <div className="flex flex-wrap gap-1.5">
                       {customerTags.map((tag) => (
-                        <Badge key={tag.id} variant="secondary">
+                        /* `dir="ltr"` + isolate: the badge is a single hashed tag, so
+                           `#VIP` must not render as `VIP#` in an RTL list. */
+                        <Badge
+                          key={tag.id}
+                          variant="secondary"
+                          dir="ltr"
+                          className="[unicode-bidi:isolate]"
+                        >
                           #{tag.name}
                         </Badge>
                       ))}

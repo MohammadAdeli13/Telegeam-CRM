@@ -110,6 +110,34 @@ public sealed class V060BackInStockTests
         Assert.Equal(2, await OutboxCountAsync(factory, merchant.TenantId, OutboxEventTypes.BackInStockAvailable));
     }
 
+    /// <summary>
+    /// ADR-0020 D4 / §7.3: a delisted product is refused as <c>422 product_not_available</c>, never as the 409
+    /// <c>product_in_stock</c>. «It is in stock» and «the shop took it down» are different answers — reading the
+    /// delisting as a stock conflict would make the client render «موجود است» for something nobody can buy.
+    /// </summary>
+    [PostgresFact]
+    public async Task Subscribe_OfADelistedProduct_IsA422ProductNotAvailable()
+    {
+        await using var factory = new CrmApiFactory();
+        var merchant = await MerchantTestClient.CreateAsync(factory, 910707);
+        var productId = await V040TestSupport.SeedProductAsync(factory, merchant.TenantId, "کیف چرم", stock: 0);
+        var customer = await CreateCustomerClientAsync(factory, 920707);
+
+        using (var delist = await merchant.Client.PatchAsJsonAsync(
+                   new Uri($"/api/v1/merchant/products/{productId}", UriKind.Relative),
+                   new { isActive = false }))
+        {
+            Assert.Equal(HttpStatusCode.OK, delist.StatusCode);
+        }
+
+        using var post = await SubscribeAsync(customer, merchant.Slug, productId);
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, post.StatusCode);
+        Assert.Equal(
+            "product_not_available",
+            (await V040TestSupport.ReadJsonAsync(post)).GetProperty("code").GetString());
+        Assert.Equal(0, await PendingSubscriptionCountAsync(factory, merchant.TenantId, productId));
+    }
+
     [PostgresFact]
     public async Task Unsubscribe_RemovesThePendingRow_AndStaysASuccess()
     {

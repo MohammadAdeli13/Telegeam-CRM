@@ -79,8 +79,8 @@ public sealed class CouponService
             MinOrderAmount = request.MinOrderAmount,
             MaxDiscountAmount = request.MaxDiscountAmount,
             UsageLimit = request.UsageLimit,
-            StartsAt = request.StartsAt,
-            ExpiresAt = request.ExpiresAt,
+            StartsAt = CouponWindow.ToUtc(request.StartsAt),
+            ExpiresAt = CouponWindow.ToUtc(request.ExpiresAt),
             IsActive = request.IsActive,
             ApplicableTagId = request.ApplicableTagId is { } tagId && tagId != Guid.Empty ? tagId : null,
             AllowOnDiscountedProducts = request.AllowOnDiscountedProducts,
@@ -130,12 +130,12 @@ public sealed class CouponService
 
         if (request.StartsAt.HasValue)
         {
-            coupon.StartsAt = request.StartsAt;
+            coupon.StartsAt = CouponWindow.ToUtc(request.StartsAt);
         }
 
         if (request.ExpiresAt.HasValue)
         {
-            coupon.ExpiresAt = request.ExpiresAt;
+            coupon.ExpiresAt = CouponWindow.ToUtc(request.ExpiresAt);
         }
 
         if (request.IsActive.HasValue)

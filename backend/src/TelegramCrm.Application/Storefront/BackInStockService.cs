@@ -73,9 +73,17 @@ public sealed partial class BackInStockService
         var userId = RequireUserId();
         var telegramUserId = RequireTelegramUserId();
 
-        // Inactive counts as «not buyable right now» (§7.3): the reminder is equally pointless, and answering
-        // 404 would make a delisted-but-waitable product indistinguishable from a foreign id.
-        if (!product.IsActive || product.Stock > 0)
+        // Inactive counts as «not buyable right now» (§7.3): the reminder is equally pointless, but it is not the same
+        // situation as «it is in stock», and ADR-0020 D4 keeps the two codes apart — a client that shows «موجود است»
+        // for a delisted product is lying to the customer.
+        if (!product.IsActive)
+        {
+            throw new DomainException(
+                "product_not_available",
+                "This product is not available for a back-in-stock reminder.");
+        }
+
+        if (product.Stock > 0)
         {
             throw new DomainException("product_in_stock", "This product is in stock; no reminder is needed.");
         }

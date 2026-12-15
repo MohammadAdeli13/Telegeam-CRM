@@ -17,8 +17,9 @@ import { Input } from '@/shared/ui/input';
 import { Label } from '@/shared/ui/label';
 import type { OrderStatusValue } from '@/shared/ui/status-badge';
 import type { components, operations } from '@/types/api';
-import { getNextOrderStatuses, invalidateOrderCaches } from './merchant-state';
+import { getNextOrderStatuses, invalidateOrderCaches, orderHasDeliveryAddress } from './merchant-state';
 import { orderOpsProblem } from './order-ops-copy';
+import '@/shared/lib/i18n-v070-merchant-a';
 
 type OrderRow = components['schemas']['OrderSummaryDto'];
 type OrdersListQuery = NonNullable<operations['Merchant_Orders_List']['parameters']['query']>;
@@ -161,6 +162,12 @@ export function QuickOrderTable({ tenantKey, query, onOpenOrder }: QuickOrderTab
 
   const items = listQuery.data?.items ?? [];
   const busy = statusMutation.isPending || trackingMutation.isPending;
+  // §5.1 — «رهگیری» is a delivery-only column. Rendered only when at least one row
+  // ships: the address snapshot proves it, and an existing code proves it too (the DTO
+  // does not always carry the address), so instant/digital orders never see the column.
+  const showTrackingColumn = items.some(
+    (row) => orderHasDeliveryAddress(row) || Boolean(row.trackingCode),
+  );
 
   const openTracking = (row: OrderRow) => {
     setEditingId(row.id);
@@ -209,54 +216,68 @@ export function QuickOrderTable({ tenantKey, query, onOpenOrder }: QuickOrderTab
           {t('orders.empty')}
         </p>
       ) : (
-        <div className="overflow-x-auto overscroll-x-contain rounded-control border border-border">
+        <div className="max-h-[70dvh] overflow-auto overscroll-contain rounded-control border border-border">
           {/*
-            v0.5.0 item 6 — two sticky axes on one `<table>`:
-              · the header row pins to the block start (`sticky top-0`);
-              · the order-identity column pins to the inline start (`sticky start-0`).
-            The corner cell gets the highest z-index so it stays above both the body
-            cells that scroll under it and the header cells that scroll past it, and
-            every pinned surface is opaque `bg-card` so rows never show through.
-            `start-0` is logical: RTL pins right, LTR pins left.
+            v0.5.0 item 6 + v0.4.0 QA §5.1 — two sticky axes on one `<table>`:
+              · the header row pins to the block start (`sticky top-0`, z-20);
+              · the order-identity column pins to the inline start (`sticky start-0`,
+                z-10 on body cells, z-30 on the corner cell).
+            `border-separate` (instead of `collapse`) is what makes the pinning
+            actually paint: with a collapsed border the browser is free to paint the
+            row's background *after* the sticky cell, which let the neighbouring
+            «سیفارش» text bleed through the order column while scrolling sideways.
+            Every pinned surface is opaque `bg-card` and carries its own rules, and the
+            container itself scrolls (`max-h-[70dvh]`) — an `overflow-x`-only box is
+            still a scroll container on both axes, so without a bound height `sticky
+            top-0` had nothing to stick to and the header scrolled away.
+            `start-0`/`border-e` are logical: RTL pins right, LTR pins left.
           */}
-          <table className="w-full min-w-[44rem] border-collapse text-caption">
+          <table className="w-full min-w-[48rem] border-separate border-spacing-0 text-caption">
             <caption className="sr-only">{t('orders.quick.table')}</caption>
             <thead className="sticky top-0 z-20 bg-card">
               <tr className="text-label text-muted-foreground">
-                <th scope="col" className="sticky start-0 z-30 bg-card px-2 py-2 text-start">{t('orders.quick.colOrder')}</th>
-                <th scope="col" className="px-2 py-2 text-start">{t('orders.quick.colCustomer')}</th>
-                <th scope="col" className="px-2 py-2 text-start">{t('orders.quick.colDate')}</th>
-                <th scope="col" className="px-2 py-2 text-start">{t('orders.quick.colStatus')}</th>
-                <th scope="col" className="px-2 py-2 text-start">{t('orders.quick.colPayment')}</th>
-                <th scope="col" className="px-2 py-2 text-start">{t('orders.quick.colTotal')}</th>
-                <th scope="col" className="px-2 py-2 text-start">{t('orders.quick.colTracking')}</th>
+                <th scope="col" className="sticky start-0 z-30 border-b border-e border-border bg-card px-2 py-2 text-start">{t('orders.quick.colOrder')}</th>
+                <th scope="col" className="border-b border-border px-2 py-2 text-start">{t('orders.quick.colCustomer')}</th>
+                <th scope="col" className="border-b border-border px-2 py-2 text-start">{t('orders.quick.colDate')}</th>
+                <th scope="col" className="min-w-28 border-b border-border px-2 py-2 text-start">{t('orders.quick.colStatus')}</th>
+                <th scope="col" className="min-w-32 border-b border-border px-2 py-2 text-start">{t('orders.quick.colPayment')}</th>
+                <th scope="col" className="border-b border-border px-2 py-2 text-start">{t('orders.quick.colTotal')}</th>
+                {showTrackingColumn ? (
+                  <th scope="col" className="border-b border-border px-2 py-2 text-start">{t('orders.quick.colTracking')}</th>
+                ) : null}
               </tr>
             </thead>
             <tbody>
               {items.map((row) => {
                 const next = getNextOrderStatuses(row.status);
                 const isEditing = editingId === row.id;
+                // §5.1 — a row is trackable when it has a destination *or* already carries
+                // a code: without either, there is nothing to track and the cell says so.
+                const trackable =
+                  orderHasDeliveryAddress(row) || Boolean(row.trackingCode || row.carrierName);
                 return (
-                  <tr key={row.id} className="border-t border-border align-top">
-                    <td className="sticky start-0 z-10 bg-card px-2 py-2">
+                  <tr key={row.id} className="align-top">
+                    <td className="sticky start-0 z-10 border-t border-e border-border bg-card px-2 py-2">
                       <button
                         type="button"
-                        className="min-h-11 tabular-nums font-semibold text-primary-text underline-offset-2 hover:underline"
+                        className="inline-flex min-h-11 min-w-11 items-center justify-start tabular-nums font-semibold text-primary-text underline-offset-2 hover:underline"
                         onClick={() => onOpenOrder?.(row.id)}
                       >
                         <bdi dir="ltr">#{formatOrderCode(row.id, row.orderNumber, lang)}</bdi>
                       </button>
                     </td>
-                    <td className="max-w-40 truncate px-2 py-2">{row.customerDisplayName ?? t('orders.guestCustomer')}</td>
-                    <td className="whitespace-nowrap px-2 py-2 tabular-nums">{formatDate(row.placedAt, lang)}</td>
-                    <td className="px-2 py-2">
+                    <td className="max-w-40 truncate border-t border-border px-2 py-2">{row.customerDisplayName ?? t('orders.guestCustomer')}</td>
+                    <td className="whitespace-nowrap border-t border-border px-2 py-2 tabular-nums">{formatDate(row.placedAt, lang)}</td>
+                    <td className="min-w-28 border-t border-border px-2 py-2">
                       <Label className="sr-only" htmlFor={`quick-status-${row.id}`}>
                         {t('orders.quick.colStatus')}
                       </Label>
+                      {/* `min-w-28` on the cell + the select keeps the longest label
+                          («در انتظار تأیید») readable instead of collapsing to «د ⌄». */}
                       <select
                         id={`quick-status-${row.id}`}
                         className={cn(
-                          'min-h-11 w-full rounded-control border ps-2 pe-1 text-base',
+                          'min-h-11 w-full min-w-28 rounded-control border ps-2 pe-1 text-base',
                           STATUS_CONTROL_TONE[(row.status in STATUS_CONTROL_TONE ? row.status : 'Pending') as OrderStatusValue],
                         )}
                         value={row.status}
@@ -277,7 +298,7 @@ export function QuickOrderTable({ tenantKey, query, onOpenOrder }: QuickOrderTab
                         ))}
                       </select>
                     </td>
-                    <td className="px-2 py-2">
+                    <td className="min-w-32 whitespace-nowrap border-t border-border px-2 py-2">
                       <div className="flex flex-col gap-0.5">
                         <span>{t(`orders.paymentMethods.${row.paymentMethod}`)}</span>
                         <span className="text-muted-foreground">
@@ -285,89 +306,99 @@ export function QuickOrderTable({ tenantKey, query, onOpenOrder }: QuickOrderTab
                         </span>
                       </div>
                     </td>
-                    <td className="whitespace-nowrap px-2 py-2 tabular-nums">
+                    <td className="whitespace-nowrap border-t border-border px-2 py-2 tabular-nums">
                       <bdi>{formatMoney(row.totalAmount, row.currency, lang)}</bdi>
                     </td>
-                    <td className="px-2 py-2">
-                      {isEditing ? (
-                        <form
-                          className="flex min-w-52 flex-col gap-2"
-                          onSubmit={(event) => {
-                            event.preventDefault();
-                            trackingMutation.mutate({
-                              orderId: row.id,
-                              carrierName: carrier.trim() || null,
-                              trackingCode: trackingCode.trim() || null,
-                              rowVersion: row.rowVersion,
-                            });
-                          }}
-                          onKeyDown={(event) => {
-                            if (event.key === 'Escape') {
+                    {showTrackingColumn ? (
+                      <td className="border-t border-border px-2 py-2">
+                        {!trackable ? (
+                          <span className="text-muted-foreground">
+                            —
+                            <span className="sr-only">{t('merchant.orders.trackingNotRequired')}</span>
+                          </span>
+                        ) : isEditing ? (
+                          <form
+                            className="flex min-w-52 flex-col gap-2"
+                            onSubmit={(event) => {
                               event.preventDefault();
-                              setEditingId(null);
-                            }
-                          }}
-                        >
-                          <Label className="text-caption" htmlFor={`quick-carrier-${row.id}`}>
-                            {t('orders.quick.carrier')}
-                          </Label>
-                          <Input
-                            id={`quick-carrier-${row.id}`}
-                            value={carrier}
-                            maxLength={64}
-                            className="min-h-11"
-                            onChange={(event) => setCarrier(event.target.value)}
-                          />
-                          <Label className="text-caption" htmlFor={`quick-code-${row.id}`}>
-                            {t('orders.quick.code')}
-                          </Label>
-                          <Input
-                            id={`quick-code-${row.id}`}
-                            value={trackingCode}
-                            maxLength={64}
-                            className="min-h-11"
-                            onChange={(event) => setTrackingCode(event.target.value)}
-                          />
-                          <div className="flex items-center gap-2">
-                            <Button type="submit" size="sm" className="min-h-11 shrink-0" disabled={busy}>
-                              {t('orders.quick.save')}
-                            </Button>
+                              trackingMutation.mutate({
+                                orderId: row.id,
+                                carrierName: carrier.trim() || null,
+                                trackingCode: trackingCode.trim() || null,
+                                rowVersion: row.rowVersion,
+                              });
+                            }}
+                            onKeyDown={(event) => {
+                              if (event.key === 'Escape') {
+                                event.preventDefault();
+                                setEditingId(null);
+                              }
+                            }}
+                          >
+                            <Label className="text-caption" htmlFor={`quick-carrier-${row.id}`}>
+                              {t('orders.quick.carrier')}
+                            </Label>
+                            <Input
+                              id={`quick-carrier-${row.id}`}
+                              value={carrier}
+                              maxLength={64}
+                              className="min-h-11"
+                              onChange={(event) => setCarrier(event.target.value)}
+                            />
+                            <Label className="text-caption" htmlFor={`quick-code-${row.id}`}>
+                              {t('orders.quick.code')}
+                            </Label>
+                            <Input
+                              id={`quick-code-${row.id}`}
+                              value={trackingCode}
+                              maxLength={64}
+                              className="min-h-11"
+                              onChange={(event) => setTrackingCode(event.target.value)}
+                            />
+                            <div className="flex items-center gap-2">
+                              <Button type="submit" size="sm" className="min-h-11 shrink-0" disabled={busy}>
+                                {t('orders.quick.save')}
+                              </Button>
+                              <Button
+                                type="button"
+                                variant="ghost"
+                                size="sm"
+                                className="min-h-11 shrink-0"
+                                onClick={() => setEditingId(null)}
+                              >
+                                {t('common.cancel')}
+                              </Button>
+                            </div>
+                          </form>
+                        ) : (
+                          <div className="flex flex-col items-start gap-1">
+                            {row.trackingCode || row.carrierName ? (
+                              <span className="tabular-nums">
+                                <bdi dir="ltr">{row.trackingCode ?? '—'}</bdi>
+                                {row.carrierName ? (
+                                  <span className="block text-muted-foreground">{row.carrierName}</span>
+                                ) : null}
+                              </span>
+                            ) : null}
                             <Button
                               type="button"
-                              variant="ghost"
+                              variant="outline"
                               size="sm"
                               className="min-h-11 shrink-0"
-                              onClick={() => setEditingId(null)}
+                              aria-label={t('orders.quick.editTracking', {
+                                number: `#${formatOrderCode(row.id, row.orderNumber, lang)}`,
+                              })}
+                              onClick={() => openTracking(row)}
                             >
-                              {t('common.cancel')}
+                              {/* With a code on file the button edits it; a blank row adds one. */}
+                              {row.trackingCode || row.carrierName
+                                ? t('merchant.orders.editTracking')
+                                : t('orders.quick.colTracking')}
                             </Button>
                           </div>
-                        </form>
-                      ) : (
-                        <div className="flex flex-col items-start gap-1">
-                          {row.trackingCode || row.carrierName ? (
-                            <span className="tabular-nums">
-                              <bdi dir="ltr">{row.trackingCode ?? '—'}</bdi>
-                              {row.carrierName ? (
-                                <span className="block text-muted-foreground">{row.carrierName}</span>
-                              ) : null}
-                            </span>
-                          ) : null}
-                          <Button
-                            type="button"
-                            variant="outline"
-                            size="sm"
-                            className="min-h-11 shrink-0"
-                            aria-label={t('orders.quick.editTracking', {
-                              number: `#${formatOrderCode(row.id, row.orderNumber, lang)}`,
-                            })}
-                            onClick={() => openTracking(row)}
-                          >
-                            {t('orders.quick.colTracking')}
-                          </Button>
-                        </div>
-                      )}
-                    </td>
+                        )}
+                      </td>
+                    ) : null}
                   </tr>
                 );
               })}

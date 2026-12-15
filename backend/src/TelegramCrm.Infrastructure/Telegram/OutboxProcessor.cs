@@ -25,6 +25,11 @@ namespace TelegramCrm.Infrastructure.Telegram;
 /// </summary>
 public sealed partial class OutboxProcessor
 {
+    /// <summary>
+    /// Terminal error code recorded on a «موجود شد» reminder whose payload carries no usable chat id (ADR-0020 D4).
+    /// </summary>
+    private const string _backInStockNoChatError = "back_in_stock_no_chat";
+
     private static readonly JsonSerializerOptions _json = new(JsonSerializerDefaults.Web);
 
     private readonly IServiceScopeFactory _scopeFactory;
@@ -93,6 +98,11 @@ public sealed partial class OutboxProcessor
                     message.ProcessedAt = _clock.UtcNow;
                     message.LastError = terminalError;
                     LogOutboxDeliveryAbandoned(message.Id, message.Type, terminalError);
+
+                    // ADR-0020 D4: a customer who never got the DM must not stay «notified» forever — the claim the
+                    // producer took is handed back so the next restock (or a fresh subscribe) can try again.
+                    await ReleaseBackInStockWaiterAsync(db, message, terminalError, cancellationToken)
+                        .ConfigureAwait(false);
                     continue;
                 }
 
@@ -117,6 +127,14 @@ public sealed partial class OutboxProcessor
                 {
                     message.NextAttemptAt = _clock.UtcNow + delay;
                 }
+
+                // The retry budget is gone: the row will never be picked up again, so the waiter it was holding has
+                // to be released here — nothing else runs for this message afterwards.
+                if (!IsChannelDelivery(message.Type) && message.Attempts >= _options.OutboxMaxAttempts)
+                {
+                    await ReleaseBackInStockWaiterAsync(db, message, message.LastError!, cancellationToken)
+                        .ConfigureAwait(false);
+                }
             }
         }
 
@@ -136,7 +154,7 @@ public sealed partial class OutboxProcessor
             OutboxEventTypes.ChannelIngest => AsDelivered(DispatchChannelIngestAsync(services, message.Payload, cancellationToken)),
             OutboxEventTypes.ChannelPostPublish => DispatchChannelPostPublishAsync(services, message, cancellationToken),
             OutboxEventTypes.ChannelPostUpdate => DispatchChannelPostUpdateAsync(services, message, cancellationToken),
-            OutboxEventTypes.BackInStockAvailable => AsDelivered(DispatchBackInStockAvailableAsync(message.Payload, cancellationToken)),
+            OutboxEventTypes.BackInStockAvailable => DispatchBackInStockAvailableAsync(message.Payload, cancellationToken),
             OutboxEventTypes.LowStockAlert => AsDelivered(DispatchStockAlertAsync(message.Payload, isOutOfStock: false, cancellationToken)),
             OutboxEventTypes.OutOfStockAlert => AsDelivered(DispatchStockAlertAsync(message.Payload, isOutOfStock: true, cancellationToken)),
             DigitalOutboxEvents.Ready => AsDelivered(DispatchDigitalReadyAsync(services, message.Payload, cancellationToken)),
@@ -325,13 +343,14 @@ public sealed partial class OutboxProcessor
 
         var isPersian = string.Equals(payload.ShopLanguage, "fa", StringComparison.OrdinalIgnoreCase);
         var orderLabel = FormatOrderLabel(payload.OrderId, payload.OrderNumber);
+        var confirmedLabel = FormatOrderStatus("Confirmed", isPersian);
 
         string text;
         if (payload.Approved)
         {
             text = isPersian
                 ? payload.AutoConfirmed
-                    ? $"پرداخت سفارش #{orderLabel} در {payload.ShopName} تأیید شد و سفارش شما وارد مرحله تأیید شده گردید."
+                    ? $"پرداخت سفارش #{orderLabel} در {payload.ShopName} تأیید شد؛ وضعیت سفارش شما اکنون «{confirmedLabel}» است."
                     : $"پرداخت سفارش #{orderLabel} در {payload.ShopName} تأیید شد."
                 : payload.AutoConfirmed
                     ? $"Payment for order #{orderLabel} in {payload.ShopName} was verified and your order is now Confirmed."
@@ -452,18 +471,23 @@ public sealed partial class OutboxProcessor
     }
 
     /// <summary>
-    /// «موجود شد» reminder for one waiting customer (v0.6.0 §4, AC-13). The subscription was already marked
-    /// notified in the producing transaction, so a retry of this message cannot duplicate the DM beyond Telegram's
-    /// own re-send; nothing is re-read here and no secret ever reaches the log.
+    /// «موجود شد» reminder for one waiting customer (v0.6.0 §4, AC-13). The subscription was already claimed in the
+    /// producing transaction, so a retry of this message cannot duplicate the DM beyond Telegram's own re-send;
+    /// nothing is re-read here and no secret ever reaches the log.
     /// </summary>
-    private async Task DispatchBackInStockAvailableAsync(string rawPayload, CancellationToken cancellationToken)
+    /// <returns>
+    /// <c>null</c> once the DM is on its way, or the terminal error code when the payload can never be delivered —
+    /// ADR-0020 D4: a non-positive <c>CustomerTelegramUserId</c> is a failure with a reason, never a silent success.
+    /// </returns>
+    private async Task<string?> DispatchBackInStockAvailableAsync(string rawPayload, CancellationToken cancellationToken)
     {
         var payload = JsonSerializer.Deserialize<BackInStockAvailableOutboxPayload>(rawPayload, _json)
             ?? throw new InvalidOperationException("Invalid BackInStockAvailableOutboxPayload.");
 
         if (payload.CustomerTelegramUserId <= 0)
         {
-            return;
+            LogBackInStockReminderWithoutChat(payload.ProductId, payload.SubscriptionId);
+            return _backInStockNoChatError;
         }
 
         var isPersian = string.Equals(payload.ShopLanguage, "fa", StringComparison.OrdinalIgnoreCase);
@@ -488,12 +512,63 @@ public sealed partial class OutboxProcessor
                     productLink,
                     cancellationToken)
                 .ConfigureAwait(false);
-            return;
+            return null;
         }
 
         await _sender
             .SendMessageAsync(payload.CustomerTelegramUserId, text, cancellationToken)
             .ConfigureAwait(false);
+        return null;
+    }
+
+    /// <summary>
+    /// Hands a waiter's claim back after the reminder was abandoned (ADR-0020 D4). The customer never received the DM,
+    /// so <c>NotifiedAtUtc</c> must return to <c>null</c>: otherwise <c>GetStatusAsync</c>/<c>SubscribeAsync</c> would
+    /// report «notified» forever and the customer could not even re-subscribe. Writes with <c>ExecuteUpdate</c> and
+    /// <c>IgnoreQueryFilters</c> — the poller has no tenant context, and a tracked entity would be rejected by the
+    /// tenant guard.
+    /// </summary>
+    private async Task ReleaseBackInStockWaiterAsync(
+        CrmDbContext db,
+        OutboxMessage message,
+        string reason,
+        CancellationToken cancellationToken)
+    {
+        if (message.Type != OutboxEventTypes.BackInStockAvailable)
+        {
+            return;
+        }
+
+        BackInStockAvailableOutboxPayload? payload;
+        try
+        {
+            payload = JsonSerializer.Deserialize<BackInStockAvailableOutboxPayload>(message.Payload, _json);
+        }
+        catch (JsonException)
+        {
+            // A row written by an older deployment (no SubscriptionId) or a corrupted payload has nothing to release.
+            LogBackInStockWaiterNotReleased(message.Id, reason);
+            return;
+        }
+
+        if (payload is null || payload.SubscriptionId == Guid.Empty)
+        {
+            LogBackInStockWaiterNotReleased(message.Id, reason);
+            return;
+        }
+
+        var now = _clock.UtcNow;
+        var released = await db.BackInStockSubscriptions
+            .IgnoreQueryFilters()
+            .Where(row => row.Id == payload.SubscriptionId && row.NotifiedAtUtc != null)
+            .ExecuteUpdateAsync(
+                setters => setters
+                    .SetProperty(row => row.NotifiedAtUtc, (DateTimeOffset?)null)
+                    .SetProperty(row => row.UpdatedAt, now),
+                cancellationToken)
+            .ConfigureAwait(false);
+
+        LogBackInStockWaiterReleased(payload.SubscriptionId, released, reason);
     }
 
     /// <summary>
@@ -660,11 +735,11 @@ public sealed partial class OutboxProcessor
         return status switch
         {
             "Pending" => "در انتظار تأیید",
-            "Confirmed" => "تأیید شده",
+            "Confirmed" => "تأیید‌شده",
             "Preparing" => "در حال آماده‌سازی",
-            "Shipped" => "ارسال شده",
-            "Delivered" => "تحویل شده",
-            "Cancelled" => "لغو شده",
+            "Shipped" => "ارسال‌شده",
+            "Delivered" => "تحویل‌شده",
+            "Cancelled" => "لغو‌شده",
             _ => status,
         };
     }
@@ -712,6 +787,24 @@ public sealed partial class OutboxProcessor
         Level = LogLevel.Warning,
         Message = "Abandoned outbox message {MessageId} ({MessageType}) after a terminal failure: {ErrorCode}.")]
     private partial void LogOutboxDeliveryAbandoned(Guid messageId, string messageType, string errorCode);
+
+    [LoggerMessage(
+        EventId = 2006,
+        Level = LogLevel.Warning,
+        Message = "Back-in-stock reminder for product {ProductId} (subscription {SubscriptionId}) has no Telegram chat id; treating it as a terminal failure.")]
+    private partial void LogBackInStockReminderWithoutChat(Guid productId, Guid subscriptionId);
+
+    [LoggerMessage(
+        EventId = 2007,
+        Level = LogLevel.Warning,
+        Message = "Released back-in-stock subscription {SubscriptionId} (rows: {Rows}, reason: {Reason}).")]
+    private partial void LogBackInStockWaiterReleased(Guid subscriptionId, int rows, string reason);
+
+    [LoggerMessage(
+        EventId = 2008,
+        Level = LogLevel.Warning,
+        Message = "Could not release the back-in-stock subscription held by outbox message {MessageId} ({Reason}).")]
+    private partial void LogBackInStockWaiterNotReleased(Guid messageId, string reason);
 }
 
 /// <summary>Hosted background worker polling <see cref="OutboxProcessor"/>.</summary>

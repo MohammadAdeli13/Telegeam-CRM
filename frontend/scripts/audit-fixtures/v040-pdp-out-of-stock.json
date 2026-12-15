@@ -1,0 +1,221 @@
+{
+  "name": "v040-pdp-out-of-stock",
+  "session": null,
+  "api": [
+    {
+      "method": "POST",
+      "path": "/api/v1/auth/telegram",
+      "status": 200,
+      "json": {
+        "accessToken": "audit-token-storefront",
+        "expiresAt": "2027-01-01T00:00:00.000Z",
+        "user": {
+          "id": "11111111-1111-4111-8111-111111111111",
+          "telegramUserId": 100000001,
+          "firstName": "Noor",
+          "lastName": "Shopper",
+          "username": "audit_bot",
+          "languageCode": "fa"
+        },
+        "tenants": [],
+        "activeTenant": null
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/storefront/noor-gallery",
+      "status": 200,
+      "json": {
+        "id": "22222222-2222-4222-8222-222222222222",
+        "slug": "noor-gallery",
+        "name": "گالری نور",
+        "defaultLanguage": "fa",
+        "currency": "IRR",
+        "logoUrl": null,
+        "defaultProductImageUrl": null,
+        "requireOrderApproval": false,
+        "enableCardToCard": true,
+        "enablePayOnDelivery": true,
+        "cardNumber": null,
+        "cardHolderName": null,
+        "bankName": null,
+        "paymentExpiryMinutes": 60,
+        "miniAppUrl": "https://t.me/Tlgrm_CRM_bot/noor-gallery",
+        "lowStockThreshold": 3,
+        "showStockCount": true,
+        "allowPublicWebCatalog": false
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/telegram/prepared-share",
+      "status": 200,
+      "json": {
+        "preparedMessageId": "pm-audit-pdp-1",
+        "expiresAt": null
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/storefront/noor-gallery/products/33333333-3333-4333-8333-333333333333",
+      "status": 200,
+      "json": {
+        "id": "33333333-3333-4333-8333-333333333333",
+        "categoryId": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa1",
+        "name": "قهوه اسپرسو نور",
+        "nameEn": "Noor Espresso",
+        "description": "ترکیب عربیکا و روبوستا با رُست متوسط؛ مناسب اسپرسو و موکاپات.",
+        "price": 1850000,
+        "stock": 0,
+        "images": [
+          {
+            "id": "66666666-6666-4666-8666-666666666661",
+            "url": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAZAAAASwCAIAAABaSYsKAAALfklEQVR42u3UQQkAAAgEwUtnHBMbxhaCMDAJ9rGpHoAXIgFgWACGBRgWgGEBGBZgWACGBWBYgGEBGBaAYQGGBWBYAIYFGBaAYQEYFmBYAIYFYFiAYQEYFoBhAYYFYFgAhgUYFoBhAYalAmBYAIYFGBaAYQEYFmBYAIYFYFiAYQEYFoBhAYYFYFgAhgUYFoBhARgWYFgAhgVgWIBhARgWgGEBhgVgWACGBRgWgGEBhqUCYFgAhgUYFoBhARgWYFgAhgVgWIBhARgWgGEBhgVgWACGBRgWgGEBGBZgWACGBWBYgGEBGBaAYQGGBWBYAIYFGBaAYQGGBWBYAIYFGBaAYQEYFmBYAIYFYFiAYQEYFoBhAYYFYFgAhgUYFoBhARgWYFgAhgVgWIBhARgWgGEBhgVgWACGBRgWgGEBhgVgWACGBRgWgGEBGBZgWACGBWBYgGEBGBaAYQGGBWBYAIYFGBaAYQEYFmBYAIYFYFiAYQEYFoBhAYYFYFgAhgUYFoBhAYYFYFgAhgUYFoBhARgWYFgAhgVgWIBhARgWgGEBhgVgWACGBRgWgGEBGBZgWACGBWBYgGEBGBaAYQGGBWBYAIYFGBaAYQGGBWBYAIYFGBaAYQEYFmBYAIYFYFiAYQEYFoBhAYYFYFgAhgUYFoBhARgWYFgAhgVgWIBhARgWgGEBhgVgWACGBRgWgGEBhgVgWACGBRgWgGEBGBZgWACGBWBYgGEBGBaAYQGGBWBYAIYFGBaAYQEYFmBYAIYFYFiAYQEYFoBhAYYFYFgAhgUYFoBhAYYFYFgAhgUYFoBhARgWYFgAhgVgWIBhARgWgGEBhgVgWACGBRgWgGEBGBZgWACGBWBYgGEBGBaAYQGGBWBYgGFJABgWgGEBhgVgWACGBRgWgGEBGBZgWACGBWBYgGEBGBaAYQGGBWBYAIYFGBaAYQEYFmBYAIYFYFiAYQEYFoBhAYYFYFiAYakAGBaAYQGGBWBYAIYFGBaAYQEYFmBYAIYFYFiAYQEYFoBhAYYFYFgAhgUYFoBhARgWYFgAhgVgWIBhARgWgGEBhgVgWIBhqQAYFoBhAYYFYFgAhgUYFoBhARgWYFgAhgVgWIBhARgWgGEBhgVgWACGBRgWgGEBGBZgWACGBWBYgGEBGBaAYQGGBWBYgGEBGBaAYQGGBWBYAIYFGBaAYQEYFmBYAIYFYFiAYQEYFoBhAYYFYFgAhgUYFoBhARgWYFgAhgVgWIBhARgWgGEBhgVgWIBhARgWgGEBhgVgWACGBRgWgGEBGBZgWACGBWBYgGEBGBaAYQGGBWBYAIYFGBaAYQEYFmBYAIYFYFiAYQEYFoBhAYYFYFiAYQEYFoBhAYYFYFgAhgUYFoBhARgWYFgAhgVgWIBhARgWgGEBhgVgWACGBRgWgGEBGBZgWACGBWBYgGEBGBaAYQGGBWBYgGEBGBaAYQGGBWBYAIYFGBaAYQEYFmBYAIYFYFiAYQEYFoBhAYYFYFgAhgUYFoBhARgWYFgAhgVgWIBhARgWgGEBhgVgWIBhARgWgGEBhgVgWACGBRgWgGEBGBZgWACGBWBYgGEBGBaAYQGGBWBYAIYFGBaAYQEYFmBYAIYFYFiAYQEYFoBhAYYFYFiAYQEYFoBhAYYFYFgAhgUYFoBhARgWYFgAhgVgWIBhARgWgGEBhgVgWACGBRgWgGEBGBZgWACGBWBYgGEBGBZgWBIAhgVgWIBhARgWgGEBhgVgWACGBRgWgGEBGBZgWACGBWBYgGEBGBaAYQGGBWBYAIYFGBaAYQEYFmBYAIYFYFiAYQEYFmBYKgCGBWBYgGEBGBaAYQGGBWBYAIYFGBaAYQEYFmBYAIYFYFiAYQEYFoBhAYYFYFgAhgUYFoBhARgWYFgAhgVgWIBhARgWYFgqAIYFYFiAYQEYFoBhAYYFYFgAhgUYFoBhARgWYFgAhgVgWIBhARgWgGEBhgVgWACGBRgWgGEBGBZgWACGBWBYgGEBGBZgWACGBWBYgGEBGBaAYQGGBWBYAIYFGBaAYQEYFmBYAIYFYFiAYQEYFoBhAYYFYFgAhgUYFoBhARgWYFgAhgVgWIBhARgWYFgAhgVgWIBhARgWgGEBhgVgWACGBRgWgGEBGBZgWACGBWBYgGEBGBaAYQGGBWBYAIYFGBaAYQEYFmBYAIYFYFiAYQEYFmBYAIYFYFiAYQEYFoBhAYYFYFgAhgUYFoBhARgWYFgAhgVgWIBhARgWgGEBhgVgWACGBRgWgGEBGBZgWACGBWBYgGEBGBZgWACGBWBYgGEBGBaAYQGGBWBYAIYFGBaAYQEYFmBYAIYFYFiAYQEYFoBhAYYFYFgAhgUYFoBhARgWYFgAhgVgWIBhARgWYFgAhgVgWIBhARgWgGEBhgVgWACGBRgWgGEBGBZgWACGBWBYgGEBGBaAYQGGBWBYAIYFGBaAYQEYFmBYAIYFYFiAYQEYFmBYAIYFYFiAYQEYFoBhAYYFYFgAhgUYFoBhARgWYFgAhgVgWIBhARgWgGEBhgVgWACGBRgWgGEBGBZgWACGBRiWBIBhARgWYFgAhgVgWIBhARgWgGEBhgVgWACGBRgWgGEBGBZgWACGBWBYgGEBGBaAYQGGBWBYAIYFGBaAYQEYFmBYAIYFGJYKgGEBGBZgWACGBWBYgGEBGBaAYQGGBWBYAIYFGBaAYQEYFmBYAIYFYFiAYQEYFoBhAYYFYFgAhgUYFoBhARgWYFgAhgUYlgqAYQEYFmBYAIYFYFiAYQEYFoBhAYYFYFgAhgUYFoBhARgWYFgAhgVgWIBhARgWgGEBhgVgWACGBRgWgGEBGBZgWACGBRgWgGEBGBZgWACGBWBYgGEBGBaAYQGGBWBYAIYFGBaAYQEYFmBYAIYFYFiAYQEYFoBhAYYFYFgAhgUYFoBhARgWYFgAhgUYFoBhARgWYFgAhgVgWIBhARgWgGEBhgVgWACGBRgWgGEBGBZgWACGBWBYgGEBGBaAYQGGBWBYAIYFGBaAYQEYFmBYAIYFGBaAYQEYFmBYAIYFYFiAYQEYFoBhAYYFYFgAhgUYFoBhARgWYFgAhgVgWIBhARgWgGEBhgVgWACGBRgWgGEBGBZgWACGBRgWgGEBGBZgWACGBWBYgGEBGBaAYQGGBWBYAIYFGBaAYQEYFmBYAIYFYFiAYQEYFoBhAYYFYFgAhgUYFoBhARgWYFgAhgUYFoBhARgWYFgAhgVgWIBhARgWgGEBhgVgWACGBRgWgGEBGBZgWACGBWBYgGEBGBaAYQGGBWBYAIYFGBaAYQEYFmBYAIYFGBaAYQEYFmBYAIYFYFiAYQEYFoBhAYYFYFgAhgUYFoBhARgWYFgAhgVgWIBhARgWgGEBhgVgWACGBRgWgGEBhiUBYFgAhgUYFoBhARgWYFgAhgVgWIBhARgWgGEBhgVgWACGBRgWgGEBGBZgWACGBWBYgGEBGBaAYQGGBWBYAIYFGBaAYQGGpQJgWACGBRgWgGEBGBZgWACGBWBYgGEBGBaAYQGGBWBYAIYFGBaAYQEYFmBYAIYFYFiAYQEYFoBhAYYFYFgAhgUYFoBhAYalAmBYAIYFGBaAYQEYFmBYAIYFYFiAYQEYFoBhAYYFYFgAhgUYFoBhARgWYFgAhgVgWIBhARgWgGEBhgVgWACGBRgWgGEBhgVgWACGBRgWgGEBGBZgWACGBWBYgGEBGBaAYQGGBWBYAIYFGBaAYQEYFmBYAIYFYFiAYQEYFoBhAYYFYFgAhgUYFoBhAYYFYFgAhgUYFoBhARgWYFgAhgVgWIBhARgWgGEBhgVgWACGBRgWgGEBGBZgWACGBWBYgGEBGBaAYQGGBWBYAIYFGBaAYQGGBWBYAIYFGBaAYQEYFmBYAIYFYFiAYQEYFoBhAYYFYFgAhgUYFoBhARgWYFgAhgVgWIBhAVxYL8pbr+DXeKAAAAAASUVORK5CYII=",
+            "altText": "Tall image",
+            "sortOrder": 0,
+            "isPrimary": true
+          },
+          {
+            "id": "66666666-6666-4666-8666-666666666662",
+            "url": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a8XQAAAAASUVORK5CYII=",
+            "altText": null,
+            "sortOrder": 1,
+            "isPrimary": false
+          },
+          {
+            "id": "66666666-6666-4666-8666-666666666663",
+            "url": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a8XQAAAAASUVORK5CYII=",
+            "altText": null,
+            "sortOrder": 2,
+            "isPrimary": false
+          },
+          {
+            "id": "66666666-6666-4666-8666-666666666664",
+            "url": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a8XQAAAAASUVORK5CYII=",
+            "altText": null,
+            "sortOrder": 3,
+            "isPrimary": false
+          }
+        ],
+        "shortId": "noor-esp",
+        "miniAppProductUrl": null,
+        "categoryPath": [
+          {
+            "id": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa1",
+            "name": "قهوه",
+            "nameEn": "Coffee",
+            "slug": "coffee",
+            "sortOrder": 0,
+            "parentCategoryId": null
+          },
+          {
+            "id": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa2",
+            "name": "چای",
+            "nameEn": "Tea",
+            "slug": "tea",
+            "sortOrder": 1,
+            "parentCategoryId": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa1"
+          },
+          {
+            "id": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa3",
+            "name": "قهوهٔ ویژه",
+            "nameEn": "Specialty coffee",
+            "slug": "specialty",
+            "sortOrder": 2,
+            "parentCategoryId": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa2"
+          }
+        ],
+        "specifications": [
+          {
+            "key": "جنس",
+            "value": "عربیکا ۱۰۰٪"
+          },
+          {
+            "key": "وزن",
+            "value": "۲۵۰ گرم"
+          },
+          {
+            "key": "رُست",
+            "value": "متوسط"
+          }
+        ]
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/storefront/noor-gallery/favorites/products",
+      "status": 200,
+      "json": {
+        "items": [
+          {
+            "id": "33333333-3333-4333-8333-333333333333",
+            "categoryId": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa1",
+            "name": "قهوه اسپرسو نور",
+            "nameEn": "Noor Espresso",
+            "price": 1850000,
+            "stock": 3,
+            "primaryImageUrl": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a8XQAAAAASUVORK5CYII=",
+            "shortId": "noor-esp",
+            "compareAtPrice": 2312500
+          },
+          {
+            "id": "55555555-5555-4555-8555-555555555551",
+            "categoryId": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa1",
+            "name": "قهوه ترک",
+            "nameEn": "Turkish Coffee",
+            "price": 980000,
+            "stock": 8,
+            "primaryImageUrl": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a8XQAAAAASUVORK5CYII=",
+            "shortId": "noor-trk",
+            "compareAtPrice": 1225000
+          },
+          {
+            "id": "55555555-5555-4555-8555-555555555552",
+            "categoryId": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa2",
+            "name": "چای سیاه ممتاز",
+            "nameEn": "Premium Black Tea",
+            "price": 2450000,
+            "stock": 20,
+            "primaryImageUrl": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a8XQAAAAASUVORK5CYII=",
+            "shortId": "noor-blk"
+          }
+        ],
+        "total": 3,
+        "page": 1,
+        "pageSize": 50,
+        "productIds": [
+          "33333333-3333-4333-8333-333333333333",
+          "55555555-5555-4555-8555-555555555551",
+          "55555555-5555-4555-8555-555555555552"
+        ]
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/storefront/noor-gallery/favorites/summary",
+      "status": 200,
+      "json": {
+        "isFavoriteShop": false,
+        "favoriteProductCount": 3
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/storefront/noor-gallery/products/33333333-3333-4333-8333-333333333333/back-in-stock",
+      "status": 200,
+      "json": {
+        "subscribed": false
+      }
+    }
+  ],
+  "expect": {
+    "selector": "[data-testid=\"product-gallery-track\"], main h1",
+    "min": 2,
+    "url": null,
+    "forbid": [
+      "[role=alert]",
+      "[aria-busy=true]"
+    ]
+  },
+  "interact": null
+}

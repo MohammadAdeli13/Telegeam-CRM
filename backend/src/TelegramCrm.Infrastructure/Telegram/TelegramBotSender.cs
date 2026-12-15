@@ -1,6 +1,8 @@
 using System.Globalization;
 using System.Text.Json;
 using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Telegram.Bot;
 using Telegram.Bot.Exceptions;
@@ -18,12 +20,29 @@ namespace TelegramCrm.Infrastructure.Telegram;
 /// Sends outbound Telegram notifications through the official <c>Telegram.Bot</c> client
 /// using the single platform <c>TELEGRAM_BOT_TOKEN</c>.
 /// </summary>
-public sealed class TelegramBotSender : ITelegramBotSender
+public sealed partial class TelegramBotSender : ITelegramBotSender
 {
     private readonly Lazy<TelegramBotClient> _client;
+    private readonly ILogger<TelegramBotSender> _logger;
 
-    public TelegramBotSender(IOptions<TelegramBotOptions> options, IConfiguration configuration, HttpClient? httpClient = null)
+    /// <summary>
+    /// Bot API JSON is snake_case (<c>inline_keyboard</c>, <c>callback_data</c>), while Telegram.Bot's types are
+    /// PascalCase and carry no naming attributes. Deserialising with the default options therefore binds <em>nothing</em>
+    /// and yields an empty keyboard — the v0.4.0 §1.3.1 defect, where the buttons were built and queued but never shown.
+    /// </summary>
+    private static readonly JsonSerializerOptions _markupJson = new()
     {
+        PropertyNamingPolicy = JsonNamingPolicy.SnakeCaseLower,
+        PropertyNameCaseInsensitive = true,
+    };
+
+    public TelegramBotSender(
+        IOptions<TelegramBotOptions> options,
+        IConfiguration configuration,
+        HttpClient? httpClient = null,
+        ILogger<TelegramBotSender>? logger = null)
+    {
+        _logger = logger ?? NullLogger<TelegramBotSender>.Instance;
         var token = configuration["TELEGRAM_BOT_TOKEN"];
         if (string.IsNullOrWhiteSpace(token))
         {
@@ -59,25 +78,128 @@ public sealed class TelegramBotSender : ITelegramBotSender
     }
 
     /// <inheritdoc />
+    public async Task<long> SendChannelFollowUpAsync(
+        long chatId,
+        string text,
+        CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            var sent = await _client.Value
+                .SendMessage(chatId: chatId, text: text, cancellationToken: cancellationToken)
+                .ConfigureAwait(false);
+            return sent.Id;
+        }
+        catch (ApiRequestException exception)
+        {
+            throw MapApiFailure(exception);
+        }
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+        {
+            throw SendFailed();
+        }
+        catch (RequestException)
+        {
+            throw SendFailed();
+        }
+        catch (HttpRequestException)
+        {
+            throw SendFailed();
+        }
+        catch (InvalidOperationException)
+        {
+            throw SendFailed();
+        }
+    }
+
+    /// <inheritdoc />
+    public async Task EditChannelFollowUpAsync(
+        long chatId,
+        long messageId,
+        string text,
+        CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            await _client.Value
+                .EditMessageText(chatId: chatId, messageId: (int)messageId, text: text, cancellationToken: cancellationToken)
+                .ConfigureAwait(false);
+        }
+        catch (ApiRequestException exception) when (IsNotModified(exception))
+        {
+            // The message already reads exactly like the new body: the wanted state, reported as an error by the
+            // Bot API only because there was nothing to rewrite. Never a retry, never a second message.
+            LogFollowUpAlreadyCurrent(chatId, messageId);
+        }
+        catch (ApiRequestException exception)
+        {
+            throw MapApiFailure(exception);
+        }
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+        {
+            throw SendFailed();
+        }
+        catch (RequestException)
+        {
+            throw SendFailed();
+        }
+        catch (HttpRequestException)
+        {
+            throw SendFailed();
+        }
+        catch (InvalidOperationException)
+        {
+            throw SendFailed();
+        }
+    }
+
+    /// <inheritdoc />
+    public async Task DeleteChannelMessageAsync(
+        long chatId,
+        long messageId,
+        CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            await _client.Value
+                .DeleteMessage(chatId: chatId, messageId: (int)messageId, cancellationToken: cancellationToken)
+                .ConfigureAwait(false);
+        }
+        catch (ApiRequestException exception) when (IsAlreadyGone(exception))
+        {
+            // Somebody removed it in the channel already; deleting is idempotent by intent.
+            LogMessageAlreadyGone(chatId, messageId);
+        }
+        catch (ApiRequestException exception)
+        {
+            throw MapApiFailure(exception);
+        }
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+        {
+            throw SendFailed();
+        }
+        catch (RequestException)
+        {
+            throw SendFailed();
+        }
+        catch (HttpRequestException)
+        {
+            throw SendFailed();
+        }
+        catch (InvalidOperationException)
+        {
+            throw SendFailed();
+        }
+    }
+
+    /// <inheritdoc />
     public async Task SendMessageWithMarkupAsync(
         long chatId,
         string text,
         string replyMarkupJson,
         CancellationToken cancellationToken = default)
     {
-        InlineKeyboardMarkup? markup = null;
-
-        if (!string.IsNullOrWhiteSpace(replyMarkupJson))
-        {
-            try
-            {
-                markup = JsonSerializer.Deserialize<InlineKeyboardMarkup>(replyMarkupJson);
-            }
-            catch (JsonException)
-            {
-                throw new DomainException("channel_send_failed", "The inline keyboard payload is not valid Telegram markup.");
-            }
-        }
+        var markup = DeserializeReplyMarkup(replyMarkupJson, messageKind: "campaign message", chatId);
 
         try
         {
@@ -359,6 +481,24 @@ public sealed class TelegramBotSender : ITelegramBotSender
                     .ConfigureAwait(false);
             }
         }
+        catch (ApiRequestException exception) when (IsNotModified(exception))
+        {
+            // A description-only edit on an oversize post leaves the compact card byte-identical, so Telegram reports
+            // «400 message is not modified». That is the wanted state, not a failure: retrying it six times would
+            // burn the post's whole attempt budget and mark a healthy post failed. The follow-up message carries the
+            // change instead (ChannelPostWorker.EditAsync).
+            LogCaptionAlreadyCurrent(messageId, chatId);
+        }
+        catch (ApiRequestException exception) when (IsCaptionTooLong(exception))
+        {
+            // The live message is a media message and this body is longer than the 1024-character caption limit. That
+            // is a shape mismatch, not a delivery failure: the worker rebuilds the body as the compact card plus the
+            // follow-up message, which is exactly how a post of this length is published in the first place. Retrying
+            // the same caption would burn the whole attempt budget and leave the post stale.
+            throw new DomainException(
+                ChannelPublishRules.CaptionTooLongErrorCode,
+                "The caption is longer than the media message limit.");
+        }
         catch (ApiRequestException exception)
         {
             throw MapApiFailure(exception);
@@ -473,19 +613,7 @@ public sealed class TelegramBotSender : ITelegramBotSender
         string? replyMarkupJson,
         CancellationToken cancellationToken = default)
     {
-        InlineKeyboardMarkup? markup = null;
-
-        if (!string.IsNullOrWhiteSpace(replyMarkupJson))
-        {
-            try
-            {
-                markup = JsonSerializer.Deserialize<InlineKeyboardMarkup>(replyMarkupJson);
-            }
-            catch (JsonException)
-            {
-                throw new DomainException("channel_send_failed", "The inline keyboard payload is not valid Telegram markup.");
-            }
-        }
+        var markup = DeserializeReplyMarkup(replyMarkupJson, messageKind: "reply-markup edit", chatId);
 
         try
         {
@@ -518,4 +646,78 @@ public sealed class TelegramBotSender : ITelegramBotSender
 
         return MapApiFailure(exception);
     }
+
+    /// <summary>
+    /// Turns the stored markup JSON into the Bot API object, or <c>null</c> when there is nothing to send.
+    /// </summary>
+    /// <remarks>
+    /// A payload that parses but carries no button degrades to «send without markup» plus one warning naming the
+    /// message kind. Failing the send instead would burn the recipient's whole retry budget over a cosmetic keyboard,
+    /// and the warning is what keeps an accidentally empty keyboard visible — the missing opt-out button must never be
+    /// silent. Only unparseable JSON is still an error: that is a producer bug, not an empty button set.
+    /// </remarks>
+    private InlineKeyboardMarkup? DeserializeReplyMarkup(string? replyMarkupJson, string messageKind, long chatId)
+    {
+        if (string.IsNullOrWhiteSpace(replyMarkupJson))
+        {
+            return null;
+        }
+
+        InlineKeyboardMarkup? markup;
+        try
+        {
+            markup = JsonSerializer.Deserialize<InlineKeyboardMarkup>(replyMarkupJson, _markupJson);
+        }
+        catch (JsonException)
+        {
+            throw new DomainException("channel_send_failed", "The inline keyboard payload is not valid Telegram markup.");
+        }
+
+        if (markup?.InlineKeyboard is null || !markup.InlineKeyboard.Any(row => row.Any()))
+        {
+            LogEmptyReplyMarkup(messageKind, chatId);
+            return null;
+        }
+
+        return markup;
+    }
+
+    /// <summary>The Bot API's only signal that <c>editMessageText</c> had nothing to rewrite.</summary>
+    private static bool IsNotModified(ApiRequestException exception) =>
+        exception.Message.Contains("message is not modified", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// The Bot API refusing a body that is longer than the 1024-character caption limit of the message it targets
+    /// (<c>400 Bad Request: message caption is too long</c>).
+    /// </summary>
+    private static bool IsCaptionTooLong(ApiRequestException exception) =>
+        exception.Message.Contains("caption is too long", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>The Bot API's only signal that <c>deleteMessage</c> had nothing to delete.</summary>
+    private static bool IsAlreadyGone(ApiRequestException exception) =>
+        exception.Message.Contains("message to delete not found", StringComparison.OrdinalIgnoreCase);
+
+    [LoggerMessage(
+        EventId = 2108,
+        Level = LogLevel.Warning,
+        Message = "The inline keyboard for a {MessageKind} sent to chat {ChatId} produced no buttons; the message was sent without markup.")]
+    private partial void LogEmptyReplyMarkup(string messageKind, long chatId);
+
+    [LoggerMessage(
+        EventId = 2109,
+        Level = LogLevel.Debug,
+        Message = "Follow-up message {MessageId} in chat {ChatId} already showed the requested text; nothing to edit.")]
+    private partial void LogFollowUpAlreadyCurrent(long chatId, long messageId);
+
+    [LoggerMessage(
+        EventId = 2110,
+        Level = LogLevel.Debug,
+        Message = "Message {MessageId} in chat {ChatId} was already gone; nothing to delete.")]
+    private partial void LogMessageAlreadyGone(long chatId, long messageId);
+
+    [LoggerMessage(
+        EventId = 2111,
+        Level = LogLevel.Debug,
+        Message = "Caption of message {MessageId} in chat {ChatId} already showed the requested body; nothing to edit.")]
+    private partial void LogCaptionAlreadyCurrent(int messageId, long chatId);
 }

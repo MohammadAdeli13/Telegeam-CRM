@@ -315,6 +315,7 @@ export function MerchantCouponsTab({
                       setSheetOpen(true);
                     }}
                     aria-label={t('merchant.coupons.editFor', { code: coupon.code })}
+                    data-testid={`coupon-edit-${coupon.code}`}
                   >
                     <Pencil className="size-4" aria-hidden="true" />
                   </Button>

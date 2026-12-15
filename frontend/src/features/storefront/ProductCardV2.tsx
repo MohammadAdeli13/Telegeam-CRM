@@ -288,7 +288,6 @@ export function ProductCardV2({
                 disabled
                 aria-label={`${t('storefront.outOfStockButton')} ${product.name}`}
               >
-                <Plus className="size-4 shrink-0" aria-hidden="true" />
                 <span>{t('storefront.outOfStockButton')}</span>
               </Button>
               {/* v0.6.0 §1 — compact «خبرم کن موجود شد»: icon only next to the

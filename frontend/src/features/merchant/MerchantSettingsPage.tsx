@@ -10,7 +10,6 @@ import {
   RefreshCw,
   Send,
   Store,
-  Sun,
   Trash2,
   Truck,
   type IconComponent,
@@ -49,12 +48,13 @@ import { ChannelConnectionPanel } from './ChannelConnectionPanel';
 import { MERCHANT_FEATURE, useMerchantFeatures } from './useMerchantFeatures';
 import { Switch } from '@/shared/ui/switch';
 import { Textarea } from '@/shared/ui/textarea';
-import { useTheme } from '@/shared/lib/theme-context';
 import type { components } from '@/types/api';
 // `merchant.allowPublicWebCatalog.*` (ADR-0015 §3.2) ships with the v0.3.5-a copy.
 import '@/shared/lib/i18n-v035a';
-// v0.6.0 §2 — `a11y.palette.*` / `merchant.settings.appearance*` ship with this chunk.
+// v0.6.0 — `merchant.digital.*` (delivery type, code pool) ships with this chunk.
 import '@/shared/lib/i18n-v060';
+// v0.4.0 §2.2 — the channel-block and shipping-summary copy lives in `merchantB.*`.
+import '@/shared/lib/i18n-v070-merchant-b';
 import { parseSettingDisplayValue, serializeSettingValue } from './merchant-state';
 import { CurrencyChangeWizard } from './CurrencyChangeWizard';
 import { ShippingMethodModal } from './ShippingMethodModal';
@@ -112,7 +112,6 @@ type SectionId =
   | 'shipping'
   | 'details'
   | 'channel'
-  | 'appearance'
   | 'session';
 
 /**
@@ -785,8 +784,6 @@ export function MerchantSettingsPage() {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const { session, telegram, updateActiveTenant, signOut } = useAuth();
-  // v0.6.0 §2 — the colorblind preference is client-only; nothing here reaches the API.
-  const { a11yPalette, setA11yPalette } = useTheme();
   const lang = normalizeLanguage(i18n.language);
   const activeShop = session?.activeTenant;
   const tenantKey = activeShop?.id ?? 'none';
@@ -1543,7 +1540,7 @@ export function MerchantSettingsPage() {
           id="channel"
           icon={Inbox}
           title={t('channel.title')}
-          description={t('channel.sectionDescription')}
+          description={t('merchantB.channel.sectionDescription')}
           register={registerSection}
         >
           <ChannelConnectionPanel />
@@ -2224,29 +2221,7 @@ export function MerchantSettingsPage() {
         )}
       </SettingsSection>
 
-      {/* 8 — Appearance & accessibility. Client-only preference: the switch writes
-          `a11y_palette` in this browser and flips `data-a11y-palette`; there is no
-          request, no draft and no dirty state, so nothing here can be "unsaved". */}
-      <SettingsSection
-        id="appearance"
-        icon={Sun}
-        title={t('merchant.settings.appearanceTitle')}
-        description={t('merchant.settings.appearanceDesc')}
-        register={registerSection}
-        summary={a11yPalette === 'colorblind' ? t('a11y.palette.enabled') : undefined}
-      >
-        <ToggleRow
-          id="a11y-palette"
-          label={t('a11y.palette.title')}
-          hint={t('a11y.palette.description')}
-          checked={a11yPalette === 'colorblind'}
-          onChange={(next) => {
-            setA11yPalette(next ? 'colorblind' : 'default');
-          }}
-        />
-      </SettingsSection>
-
-      {/* 9 — Session & account */}
+      {/* 8 — Session & account */}
       <SettingsSection
         id="session"
         icon={LogIn}

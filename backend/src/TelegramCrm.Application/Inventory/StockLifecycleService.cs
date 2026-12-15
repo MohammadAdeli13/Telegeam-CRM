@@ -116,6 +116,11 @@ public sealed partial class StockLifecycleService : IStockLifecycleService
 
         foreach (var waiter in waiters)
         {
+            // The row is claimed here, in the producing transaction, so a second restock before the DM is delivered
+            // cannot queue a duplicate message for the same waiter. ADR-0020 D4: the claim is *released* by the
+            // outbox processor when the reminder is abandoned (`OutboxProcessor.ReleaseBackInStockWaiterAsync`), so a
+            // Telegram 403 or an exhausted retry budget can never leave a customer permanently un-notified *and*
+            // unable to subscribe again.
             waiter.NotifiedAtUtc = now;
             waiter.UpdatedAt = now;
 
@@ -129,7 +134,8 @@ public sealed partial class StockLifecycleService : IStockLifecycleService
                 tenant.Currency,
                 product.Price,
                 waiter.TelegramUserId,
-                now);
+                now,
+                waiter.Id);
 
             Enqueue(OutboxEventTypes.BackInStockAvailable, product.TenantId, payload, now);
         }

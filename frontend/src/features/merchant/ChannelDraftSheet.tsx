@@ -1,28 +1,33 @@
 import '@/shared/lib/i18n-v040';
+import '@/shared/lib/i18n-v070-merchant-b';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { Link } from 'react-router';
 import { apiClient } from '@/shared/api/client';
-import { cn } from '@/shared/lib/cn';
-import { formatDateTime, formatRemainingTime } from '@/shared/lib/format';
+import { formatDateTime, formatNumber } from '@/shared/lib/format';
 import { normalizeLanguage } from '@/shared/lib/i18n';
 import { Button } from '@/shared/ui/button';
 import { ConfirmDialog } from '@/shared/ui/confirm-dialog';
 import { ModalDialog } from '@/shared/ui/dialog';
+import { ImageOff, X } from '@/shared/ui/icons';
 import { Input } from '@/shared/ui/input';
 import { Label } from '@/shared/ui/label';
 import { Select } from '@/shared/ui/select';
 import { ErrorState, LoadingState } from '@/shared/ui/state-views';
 import { Textarea } from '@/shared/ui/textarea';
 import type { components } from '@/types/api';
-import { channelProblem } from './channel-copy';
+import { channelCodeMessage, channelProblem } from './channel-copy';
 
 type ChannelDraft = components['schemas']['ChannelDraftDto'];
 type CategoryDto = components['schemas']['CategoryDto'];
+type CompleteResult = components['schemas']['CompleteDraftsResult'];
 
 export interface ChannelDraftSheetProps {
   draftId: string | null;
   tenantKey: string;
+  /** Shop currency code (`IRT`/`IRR`) — the price label names its unit. */
+  currency: string;
   /** Other drafts the merchant can merge this one *into* (same shop). */
   mergeTargets: ReadonlyArray<{ id: string; title: string }>;
   onClose: () => void;
@@ -37,10 +42,21 @@ const EDITABLE = new Set(['ready', 'collecting']);
  *
  * The media is already in the channel: nothing here re-uploads it. Every action that
  * moves or drops a draft says what happens to that media *before* it runs — merge
- * keeps the target's messages and folds the source's media into them, discard leaves
+ * keeps the target's messages and folds the source's media into them, delete leaves
  * the channel messages alone and only drops the shop's staging row.
+ *
+ * §8 — the title row (and its ×) is pinned (`stickyHeader`), the two timestamps live
+ * in the pinned header line with an explicit label each, and «تبدیل به محصول» is a
+ * first-class action instead of a detour through the list's bulk bar.
  */
-export function ChannelDraftSheet({ draftId, tenantKey, mergeTargets, onClose, onChanged }: ChannelDraftSheetProps) {
+export function ChannelDraftSheet({
+  draftId,
+  tenantKey,
+  currency,
+  mergeTargets,
+  onClose,
+  onChanged,
+}: ChannelDraftSheetProps) {
   const { t, i18n } = useTranslation();
   const lang = normalizeLanguage(i18n.language);
   const queryClient = useQueryClient();
@@ -52,6 +68,9 @@ export function ChannelDraftSheet({ draftId, tenantKey, mergeTargets, onClose, o
   const [mergeTarget, setMergeTarget] = useState('');
   const [discardOpen, setDiscardOpen] = useState(false);
   const [mergeOpen, setMergeOpen] = useState(false);
+  // §8 — the completion banner names the draft (its title becomes the product name)
+  // and can be dismissed with its own ×; the raw draft id never surfaces.
+  const [converted, setConverted] = useState<{ productId: string; title: string } | null>(null);
 
   const draftKey = ['merchant', tenantKey, 'channel-draft', draftId ?? 'none'] as const;
   const draftsKey = ['merchant', tenantKey, 'channel-drafts'] as const;
@@ -137,6 +156,33 @@ export function ChannelDraftSheet({ draftId, tenantKey, mergeTargets, onClose, o
     },
   });
 
+  const convertMutation = useMutation({
+    mutationFn: async (): Promise<CompleteResult> => {
+      if (!draft) {
+        throw new Error('draft_unavailable');
+      }
+      const { data, error } = await apiClient.POST('/api/v1/merchant/channel/drafts/complete', {
+        body: { ids: [draft.id] },
+      });
+      if (error || !data) {
+        throw error ?? new Error('draft_complete_failed');
+      }
+      return data;
+    },
+    onSuccess: (result) => {
+      const item = result.completed[0];
+      if (!item) {
+        onChanged({ tone: 'error', text: channelCodeMessage(result.failed[0]?.errorCode, t) });
+        return;
+      }
+      setConverted({ productId: item.productId, title: draft?.title ?? t('channel.drafts.untitled') });
+      refresh();
+    },
+    onError: (error) => {
+      onChanged({ tone: 'error', text: channelProblem(error, t) });
+    },
+  });
+
   const mergeMutation = useMutation({
     mutationFn: async () => {
       if (!draft) {
@@ -186,147 +232,256 @@ export function ChannelDraftSheet({ draftId, tenantKey, mergeTargets, onClose, o
     },
   });
 
-  const remaining = draft ? formatRemainingTime(draft.expiresAt, Date.now(), lang) : null;
   const duplicateProductId = draft?.duplicateOfProductId ?? null;
+  const missingPrice = draft ? draft.price == null : true;
+  const draftName = draft?.title ?? t('channel.drafts.untitled');
+
+  // §8 — both instants are labelled, so «ساخته‌شده» and «نگه‌داری تا» can no longer be
+  // mistaken for each other; they ride the pinned header line.
+  const headerMeta = draft
+    ? `${t('merchantB.drafts.createdAt', { when: formatDateTime(draft.createdAt, lang) })} · ${t(
+        'merchantB.drafts.keptUntil',
+        { when: formatDateTime(draft.expiresAt, lang) },
+      )}`
+    : undefined;
 
   return (
     <>
       <ModalDialog
         open={Boolean(draftId)}
         title={t('channel.review.title')}
+        description={headerMeta}
         onClose={onClose}
         className="sm:max-w-lg"
+        stickyHeader
       >
-      {draftQuery.isLoading ? <LoadingState rows={2} /> : null}
+        {draftQuery.isLoading ? <LoadingState rows={2} /> : null}
 
-      {draftQuery.isError ? (
-        <ErrorState message={t('channel.loadFailed')} onRetry={() => void draftQuery.refetch()} />
-      ) : null}
+        {draftQuery.isError ? (
+          <ErrorState message={t('channel.loadFailed')} onRetry={() => void draftQuery.refetch()} />
+        ) : null}
 
-      {draft ? (
-        <div className="space-y-4">
-          <div className="flex flex-wrap items-center gap-2 text-caption">
-            <span className="rounded-badge border border-border bg-muted px-2.5 py-0.5 font-medium text-foreground">
-              {t(`channel.statuses.${draft.status}`, { defaultValue: draft.status })}
-            </span>
-            {remaining ? (
-              <span className={cn('tabular-nums', remaining.expired ? 'text-destructive' : 'text-muted-foreground')}>
-                <bdi dir="ltr">{remaining.text}</bdi>
+        {draft ? (
+          <div className="space-y-4">
+            <div className="flex flex-wrap items-center gap-2 text-caption">
+              <span className="rounded-badge border border-border bg-muted px-2.5 py-0.5 font-medium text-foreground">
+                {missingPrice && draft.status === 'ready'
+                  ? t('merchantB.drafts.needsPrice')
+                  : t(`channel.statuses.${draft.status}`, { defaultValue: draft.status })}
               </span>
-            ) : null}
-            <span className="text-muted-foreground">{formatDateTime(draft.createdAt, lang)}</span>
-            {duplicateProductId ? (
-              <span className="rounded-badge border border-warning-foreground/40 bg-warning-soft px-2.5 py-0.5 text-warning-foreground">
-                {t('channel.drafts.duplicate')}
-              </span>
-            ) : null}
-          </div>
+              {duplicateProductId ? (
+                <span className="rounded-badge border border-warning-foreground/40 bg-warning-soft px-2.5 py-0.5 text-warning-foreground">
+                  {t('channel.drafts.duplicate')}
+                </span>
+              ) : null}
+            </div>
 
-          <section className="space-y-1">
-            <h3 className="text-label text-muted-foreground">{t('channel.review.caption')}</h3>
-            <p className="whitespace-pre-wrap break-words rounded-control border border-border bg-background p-3 text-caption text-foreground">
-              {draft.caption}
-            </p>
-          </section>
-
-          <section className="space-y-1">
-            <h3 className="text-label text-muted-foreground">{t('channel.review.media')}</h3>
-            {draft.media.length === 0 ? (
-              <p className="text-caption text-muted-foreground">{t('channel.review.mediaEmpty')}</p>
-            ) : (
-              <ul className="space-y-1 text-caption">
-                {draft.media.map((item) => (
-                  <li key={`${item.kind}-${item.position}`} className="flex items-center justify-between gap-2">
-                    <span className="text-foreground">
-                      {t(`channel.media.kinds.${item.kind}`, { defaultValue: item.kind })}
-                    </span>
-                    <span className={item.stored ? 'text-muted-foreground' : 'text-destructive'}>
-                      {item.stored
-                        ? t('channel.review.mediaStored')
-                        : item.error
-                          ? t('channel.review.mediaFailed')
-                          : t('channel.review.mediaPending')}
-                    </span>
-                  </li>
-                ))}
-              </ul>
-            )}
-          </section>
-
-          {editable ? (
-            <form
-              className="space-y-3"
-              onSubmit={(event) => {
-                event.preventDefault();
-                patchMutation.mutate();
-              }}
-            >
-              <div className="space-y-1">
-                <Label htmlFor="channel-draft-title">{t('channel.review.titleLabel')}</Label>
-                <Input
-                  id="channel-draft-title"
-                  value={title}
-                  maxLength={120}
-                  onChange={(event) => setTitle(event.target.value)}
-                />
+            {converted ? (
+              <div
+                role="status"
+                data-testid="draft-completion-banner"
+                className="flex items-start justify-between gap-2 rounded-control border border-success-foreground/40 bg-success-soft px-3 py-2 text-caption text-success-foreground"
+              >
+                <p className="min-w-0 break-words">
+                  {t('merchantB.drafts.convertDone', { title: converted.title })}{' '}
+                  <Link
+                    to={`/merchant/products?product=${converted.productId}`}
+                    className="underline underline-offset-2"
+                  >
+                    {t('merchantB.drafts.openProduct')}
+                  </Link>
+                </p>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon"
+                  className="-me-2 -mt-1 shrink-0"
+                  aria-label={t('common.close')}
+                  onClick={() => setConverted(null)}
+                >
+                  <X className="size-4" aria-hidden="true" />
+                </Button>
               </div>
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            ) : null}
+
+            <section className="space-y-1">
+              <h3 className="text-label text-muted-foreground">{t('merchantB.drafts.captionTitle')}</h3>
+              <p className="whitespace-pre-wrap break-words rounded-control border border-border bg-background p-3 text-caption text-foreground">
+                {draft.caption}
+              </p>
+            </section>
+
+            <section className="space-y-1">
+              <h3 className="text-label text-muted-foreground">{t('channel.review.media')}</h3>
+              {draft.media.length === 0 ? (
+                <p className="flex items-center gap-2 text-caption text-muted-foreground">
+                  <ImageOff className="size-4" strokeWidth={1.75} aria-hidden="true" />
+                  {t('channel.review.mediaEmpty')}
+                </p>
+              ) : (
+                <ul className="divide-y divide-border text-caption">
+                  {draft.media.map((item, index) => (
+                    <li
+                      key={`${item.kind}-${item.position}`}
+                      className="flex items-center justify-between gap-2 py-1.5"
+                    >
+                      <span className="flex min-w-0 items-center gap-2 text-foreground">
+                        {/* §8 — no thumbnail URL exists on `ChannelDraftMediaDto`, so the
+                            row carries its position instead of a repeated «عکس — ذخیره شد». */}
+                        <span className="shrink-0 tabular-nums text-muted-foreground">
+                          {t('merchantB.drafts.mediaIndex', {
+                            index: formatNumber(index + 1, lang),
+                            total: formatNumber(draft.media.length, lang),
+                          })}
+                        </span>
+                        <span className="truncate">
+                          {t(`channel.media.kinds.${item.kind}`, { defaultValue: item.kind })}
+                        </span>
+                      </span>
+                      <span className={item.stored ? 'shrink-0 text-muted-foreground' : 'shrink-0 text-destructive'}>
+                        {item.stored
+                          ? t('channel.review.mediaStored')
+                          : item.error
+                            ? t('channel.review.mediaFailed')
+                            : t('channel.review.mediaPending')}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </section>
+
+            {editable ? (
+              <form
+                className="space-y-3"
+                onSubmit={(event) => {
+                  event.preventDefault();
+                  patchMutation.mutate();
+                }}
+              >
                 <div className="space-y-1">
-                  <Label htmlFor="channel-draft-price">{t('channel.review.priceLabel')}</Label>
+                  <Label htmlFor="channel-draft-title">{t('channel.review.titleLabel')}</Label>
                   <Input
-                    id="channel-draft-price"
-                    dir="ltr"
-                    inputMode="decimal"
-                    value={price}
-                    onChange={(event) => setPrice(event.target.value)}
+                    id="channel-draft-title"
+                    value={title}
+                    maxLength={120}
+                    onChange={(event) => setTitle(event.target.value)}
                   />
                 </div>
-                <div className="space-y-1">
-                  <Label htmlFor="channel-draft-category">{t('channel.review.categoryLabel')}</Label>
-                  <Select
-                    id="channel-draft-category"
-                    value={categoryId}
-                    onChange={(event) => setCategoryId(event.target.value)}
-                  >
-                    <option value="">{t('channel.review.categoryPlaceholder')}</option>
-                    {(categoryQuery.data ?? []).map((category) => (
-                      <option key={category.id} value={category.id}>
-                        {lang === 'fa' ? category.name : (category.nameEn ?? category.name)}
-                      </option>
-                    ))}
-                  </Select>
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  <div className="space-y-1">
+                    <Label htmlFor="channel-draft-price">
+                      {t('merchantB.drafts.priceUnit', { unit: t(`currencies.${currency}`, { defaultValue: currency }) })}
+                    </Label>
+                    <Input
+                      id="channel-draft-price"
+                      dir="ltr"
+                      inputMode="decimal"
+                      value={price}
+                      onChange={(event) => setPrice(event.target.value)}
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <Label htmlFor="channel-draft-category">{t('channel.review.categoryLabel')}</Label>
+                    <Select
+                      id="channel-draft-category"
+                      value={categoryId}
+                      onChange={(event) => setCategoryId(event.target.value)}
+                    >
+                      <option value="">{t('channel.review.categoryPlaceholder')}</option>
+                      {(categoryQuery.data ?? []).map((category) => (
+                        <option key={category.id} value={category.id}>
+                          {lang === 'fa' ? category.name : (category.nameEn ?? category.name)}
+                        </option>
+                      ))}
+                    </Select>
+                  </div>
                 </div>
-              </div>
-              <div className="space-y-1">
-                <Label htmlFor="channel-draft-description">{t('channel.review.descriptionLabel')}</Label>
-                <Textarea
-                  id="channel-draft-description"
-                  rows={3}
-                  className="field-sizing-content min-h-11"
-                  value={description}
-                  onChange={(event) => setDescription(event.target.value)}
-                />
-              </div>
-              <Button type="submit" className="min-h-11" disabled={patchMutation.isPending}>
-                {patchMutation.isPending ? t('common.saving') : t('channel.review.save')}
-              </Button>
-            </form>
-          ) : (
-            <p className="rounded-control border border-border bg-muted px-3 py-2 text-caption text-muted-foreground">
-              {t('channel.drafts.readOnly')}
-            </p>
-          )}
+                <div className="space-y-1">
+                  <Label htmlFor="channel-draft-description">{t('channel.review.descriptionLabel')}</Label>
+                  <Textarea
+                    id="channel-draft-description"
+                    rows={4}
+                    className="field-sizing-content min-h-24"
+                    value={description}
+                    onChange={(event) => setDescription(event.target.value)}
+                  />
+                </div>
+                {/* §8 — the three actions below share one column and one weight, so
+                    «ذخیرهٔ تغییرات» is no longer a lone full-width button floating above
+                    «تبدیل به محصول» / «حذف پیش‌نویس». */}
+                <Button type="submit" variant="outline" className="min-h-11 w-full" disabled={patchMutation.isPending}>
+                  {patchMutation.isPending ? t('common.saving') : t('merchantB.drafts.saveChanges')}
+                </Button>
+              </form>
+            ) : (
+              <p className="rounded-control border border-border bg-muted px-3 py-2 text-caption text-muted-foreground">
+                {t('channel.drafts.readOnly')}
+              </p>
+            )}
 
-          {editable ? (
-            <div className="grid gap-2 sm:grid-cols-2">
-              <div className="flex flex-col gap-2 rounded-control border border-border p-3">
-                <Label htmlFor="channel-draft-merge-target">{t('channel.merge.target')}</Label>
+            {editable || draft.status === 'completed' ? (
+              <div className="grid gap-2 sm:grid-cols-2">
+                <div className="flex flex-col justify-between gap-2 rounded-control border border-border p-3">
+                  {draft.status === 'completed' ? (
+                    <>
+                      <p className="break-words text-caption text-muted-foreground">
+                        {t('merchantB.drafts.convertDone', { title: draftName })}
+                      </p>
+                      {draft.productId ? (
+                        <Link
+                          to={`/merchant/products?product=${draft.productId}`}
+                          className="inline-flex min-h-11 items-center justify-center rounded-control border border-border px-4 text-label text-foreground hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-card"
+                        >
+                          {t('merchantB.drafts.viewProduct')}
+                        </Link>
+                      ) : null}
+                    </>
+                  ) : (
+                    <>
+                      <p className="text-caption text-muted-foreground">
+                        {missingPrice ? t('merchantB.drafts.needsPriceHint') : t('merchantB.drafts.convertHint')}
+                      </p>
+                      <Button
+                        type="button"
+                        className="min-h-11"
+                        disabled={missingPrice || convertMutation.isPending}
+                        onClick={() => convertMutation.mutate()}
+                      >
+                        {convertMutation.isPending ? t('channel.drafts.completePending') : t('merchantB.drafts.convert')}
+                      </Button>
+                    </>
+                  )}
+                </div>
+
+                {editable ? (
+                  <div className="flex flex-col justify-between gap-2 rounded-control border border-destructive-soft-foreground/40 p-3">
+                    <p className="text-caption text-muted-foreground">{t('merchantB.drafts.trashBody')}</p>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      className="min-h-11 border-destructive-soft-foreground/40 text-destructive-soft-foreground hover:bg-destructive-soft"
+                      disabled={discardMutation.isPending}
+                      onClick={() => setDiscardOpen(true)}
+                    >
+                      {t('merchantB.drafts.deleteDraft')}
+                    </Button>
+                  </div>
+                ) : null}
+              </div>
+            ) : null}
+
+            {editable ? (
+              <div className="space-y-2 rounded-control border border-border p-3">
+                <h3 className="text-label text-foreground">{t('merchantB.drafts.mergeTarget')}</h3>
+                <p className="text-caption text-muted-foreground">{t('merchantB.drafts.mergeHint')}</p>
                 <Select
                   id="channel-draft-merge-target"
+                  aria-label={t('merchantB.drafts.mergeTarget')}
                   value={mergeTarget}
                   onChange={(event) => setMergeTarget(event.target.value)}
                 >
-                  <option value="">{t('channel.merge.placeholder')}</option>
+                  <option value="">{t('merchantB.drafts.mergePlaceholder')}</option>
                   {mergeTargets
                     .filter((candidate) => candidate.id !== draft.id)
                     .map((candidate) => (
@@ -338,30 +493,16 @@ export function ChannelDraftSheet({ draftId, tenantKey, mergeTargets, onClose, o
                 <Button
                   type="button"
                   variant="outline"
-                  className="min-h-11"
+                  className="min-h-11 w-full"
                   disabled={mergeTarget === '' || mergeMutation.isPending}
                   onClick={() => setMergeOpen(true)}
                 >
                   {t('channel.merge.action')}
                 </Button>
               </div>
-              <div className="flex flex-col gap-2 rounded-control border border-destructive bg-card p-3">
-                <p className="text-caption text-muted-foreground">{t('channel.discard.hint')}</p>
-                <Button
-                  type="button"
-                  variant="destructive"
-                  className="min-h-11"
-                  disabled={discardMutation.isPending}
-                  onClick={() => setDiscardOpen(true)}
-                >
-                  {t('channel.drafts.discard')}
-                </Button>
-              </div>
-            </div>
-          ) : null}
-        </div>
-      ) : null}
-
+            ) : null}
+          </div>
+        ) : null}
       </ModalDialog>
 
       <ConfirmDialog
@@ -374,11 +515,12 @@ export function ChannelDraftSheet({ draftId, tenantKey, mergeTargets, onClose, o
         onCancel={() => setMergeOpen(false)}
       />
 
+      {/* §8 — the confirm names the draft, so the merchant sees *which* one goes. */}
       <ConfirmDialog
         open={discardOpen}
-        title={t('channel.discard.title')}
-        description={t('channel.discard.body')}
-        confirmLabel={t('channel.drafts.discard')}
+        title={t('merchantB.drafts.trashTitle', { title: draftName })}
+        description={t('merchantB.drafts.trashBody')}
+        confirmLabel={t('merchantB.drafts.deleteDraft')}
         busy={discardMutation.isPending}
         onConfirm={() => discardMutation.mutate()}
         onCancel={() => setDiscardOpen(false)}

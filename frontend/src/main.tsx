@@ -6,12 +6,14 @@ import { App } from '@/app/App';
 import { setMiniAppBaseLink } from '@/app/tma-entry';
 import { apiClient } from '@/shared/api/client';
 import { initTelegramEnvironment } from '@/shared/lib/telegram';
-import { bootstrapA11yPalette } from '@/shared/lib/a11y-palette';
+import { bootstrapThemeMode } from '@/shared/lib/theme-mode';
 
-// v0.6.0 §2 — pre-paint colorblind bootstrap. Production CSP has no `unsafe-inline`,
-// so an inline script in index.html is blocked; this is the earliest JS the document
-// runs, and it only ever *reads* storage (a stored choice is never re-written).
-bootstrapA11yPalette();
+// ADR-0020 §2 — pre-paint theme bootstrap. Production CSP has no `unsafe-inline`,
+// so an inline script in index.html is blocked; this is the earliest JS the
+// document runs. It sets `data-theme` (and the `.dark` projection) before React
+// paints, so a stored `light`/`contrast` choice never flashes the dark default, and
+// it only ever *reads* storage — an automatic session writes nothing.
+bootstrapThemeMode();
 
 const telegram = initTelegramEnvironment();
 const rootElement = document.getElementById('root');

@@ -354,6 +354,24 @@ describe('MerchantDashboardPage (v0.2.5 Wave 3B)', () => {
     expect(screen.getByText('بررسی فیش')).toBeInTheDocument();
     expect(screen.getAllByText('بررسی سفارش')).toHaveLength(3);
 
+    // §5.4.1 — a receipt waiting for review is the merchant's queue: the pill must carry
+    // the amber/warning token, never the success green that means "verified".
+    const receiptPill = screen
+      .getAllByText('فیش در انتظار بررسی')[0]
+      ?.closest('[class*="bg-"]') as HTMLElement;
+    expect(receiptPill).not.toBeNull();
+    expect(receiptPill.className).toContain('warning-soft');
+    expect(receiptPill.className).not.toContain('success');
+
+    // …and the card carries a «مشاهده همه» route to the full orders list.
+    const viewAll = screen.getAllByRole('link', { name: 'مشاهده همه' });
+    expect(viewAll.length).toBeGreaterThanOrEqual(1);
+    expect(viewAll[0]).toHaveAttribute('href', '/merchant/orders');
+    expect(viewAll[0]).toHaveClass('min-h-11');
+
+    // Every key this card references resolves (a missing bundle would print the raw key).
+    expect(document.body.textContent).not.toContain('merchant.dashboard.');
+
     // The receipt sits behind three newer pending orders in the scanned page and
     // must still be listed (the group slices per kind, not the page head).
     const urgentList = screen.getByText('فیش‌های واریزی در انتظار تأیید').parentElement;

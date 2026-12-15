@@ -173,42 +173,53 @@ const COUNTS: Record<string, number> = {
   Cancelled: 1,
 };
 
-function mockApi() {
+/**
+ * §5.2 — «تغییر به تأییدشده» is locked while a receipt waits for review, so the tests
+ * that exercise the confirm path opt into a settled payment; the lock itself has its own
+ * test below and keeps the default fixture (a submitted receipt).
+ */
+type PaymentFixture = 'ReceiptSubmitted' | 'None';
+
+function mockApi(payment: PaymentFixture = 'ReceiptSubmitted') {
+  const summary = { ...orderSummary, paymentStatus: payment };
+  const detail = { ...orderDetail, paymentStatus: payment };
   getMock.mockImplementation(async (path) => {
     if (path === '/api/v1/merchant/orders') {
-      return { data: page([orderSummary], 1), response: new Response() } as never;
+      return { data: page([summary], 1), response: new Response() } as never;
     }
     if (path === '/api/v1/merchant/orders/{id}') {
-      return { data: orderDetail, response: new Response() } as never;
+      return { data: detail, response: new Response() } as never;
     }
     if (path === '/api/v1/merchant/orders/{id}/history') {
       return { data: historyRows, response: new Response() } as never;
     }
     return { data: null, response: new Response() } as never;
   });
-  postMock.mockResolvedValue({ data: orderDetail, response: new Response() } as never);
-  patchMock.mockResolvedValue({ data: orderDetail, response: new Response() } as never);
+  postMock.mockResolvedValue({ data: detail, response: new Response() } as never);
+  patchMock.mockResolvedValue({ data: detail, response: new Response() } as never);
 }
 
-function mockApiWithCounts() {
+function mockApiWithCounts(payment: PaymentFixture = 'ReceiptSubmitted') {
+  const summary = { ...orderSummary, paymentStatus: payment };
+  const detail = { ...orderDetail, paymentStatus: payment };
   getMock.mockImplementation(async (path, options) => {
     if (path === '/api/v1/merchant/orders') {
       const query = (options as unknown as OrdersQueryOptions | undefined)?.params?.query;
       if (query?.pageSize === 1 && query.status) {
         return { data: page([], COUNTS[query.status] ?? 0), response: new Response() } as never;
       }
-      return { data: page([orderSummary], 7), response: new Response() } as never;
+      return { data: page([summary], 7), response: new Response() } as never;
     }
     if (path === '/api/v1/merchant/orders/{id}') {
-      return { data: orderDetail, response: new Response() } as never;
+      return { data: detail, response: new Response() } as never;
     }
     if (path === '/api/v1/merchant/orders/{id}/history') {
       return { data: historyRows, response: new Response() } as never;
     }
     return { data: null, response: new Response() } as never;
   });
-  postMock.mockResolvedValue({ data: orderDetail, response: new Response() } as never);
-  patchMock.mockResolvedValue({ data: orderDetail, response: new Response() } as never);
+  postMock.mockResolvedValue({ data: detail, response: new Response() } as never);
+  patchMock.mockResolvedValue({ data: detail, response: new Response() } as never);
 }
 
 function renderPage() {
@@ -225,6 +236,12 @@ function renderPage() {
 async function openDetail(user: ReturnType<typeof userEvent.setup>) {
   await user.click(await screen.findByRole('button', { name: 'جزئیات' }));
   await screen.findByRole('button', { name: 'مشاهده تصویر فیش در اندازه کامل' });
+}
+
+/** Same, for a settled payment: there is no receipt, so the region is keyed on its heading. */
+async function openDetailPaid(user: ReturnType<typeof userEvent.setup>) {
+  await user.click(await screen.findByRole('button', { name: 'جزئیات' }));
+  await screen.findByRole('heading', { level: 3, name: 'تغییر وضعیت سفارش' });
 }
 
 describe('MerchantOrdersPage detail region (chunk-4 wave C4-B)', () => {
@@ -563,9 +580,9 @@ describe('MerchantOrdersPage detail region (chunk-4 wave C4-B)', () => {
 
   it('offers only state-machine transitions and fires PATCH with the snapshot rowVersion', async () => {
     const user = userEvent.setup();
-    mockApi();
+    mockApi('None');
     renderPage();
-    await openDetail(user);
+    await openDetailPaid(user);
 
     const change = screen.getByRole('button', { name: 'تغییر به «تأییدشده»' });
     expect(change).toHaveClass('min-h-11', 'w-full');
@@ -574,8 +591,10 @@ describe('MerchantOrdersPage detail region (chunk-4 wave C4-B)', () => {
     expect(cancel).toHaveClass('min-h-11', 'w-full');
     const reason = document.getElementById('order-reason');
     expect(reason).not.toBeNull();
+    // §5.2 — both actions sit below the inputs they consume: the next-step row above
+    // the note/carrier fields, and the destructive cancel *under* the reason field.
     expect(change.compareDocumentPosition(reason as Node) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(cancel.compareDocumentPosition(reason as Node) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect((reason as Node).compareDocumentPosition(cancel) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
 
     await user.click(screen.getByRole('button', { name: 'تغییر به «تأییدشده»' }));
 
@@ -596,7 +615,7 @@ describe('MerchantOrdersPage detail region (chunk-4 wave C4-B)', () => {
 
   it('patches the row and counts optimistically, rolls back on failure with an inline message', async () => {
     const user = userEvent.setup();
-    mockApiWithCounts();
+    mockApiWithCounts('None');
     let rejectPatch: (error: unknown) => void = () => {};
     patchMock.mockImplementation(
       () =>
@@ -662,7 +681,7 @@ describe('MerchantOrdersPage detail region (chunk-4 wave C4-B)', () => {
 
   it('rolls back a 409 concurrency conflict with the existing message and refetches', async () => {
     const user = userEvent.setup();
-    mockApiWithCounts();
+    mockApiWithCounts('None');
     patchMock.mockRejectedValue({ code: 'concurrency_conflict', detail: 'row version mismatch' });
     renderPage();
 
@@ -684,9 +703,9 @@ describe('MerchantOrdersPage detail region (chunk-4 wave C4-B)', () => {
 
   it('groups status actions: next step row(s) above a visually separated destructive cancel row (P1-7)', async () => {
     const user = userEvent.setup();
-    mockApi();
+    mockApi('None');
     renderPage();
-    await openDetail(user);
+    await openDetailPaid(user);
 
     const change = screen.getByRole('button', { name: 'تغییر به «تأییدشده»' });
     const cancel = screen.getByRole('button', { name: 'لغو سفارش' });
@@ -695,12 +714,13 @@ describe('MerchantOrdersPage detail region (chunk-4 wave C4-B)', () => {
     expect(change).toHaveClass('min-h-11', 'shrink-0');
     expect(cancel).toHaveClass('min-h-11', 'shrink-0');
 
-    // Predictable grouping: primary next-step action first, then the destructive
-    // cancel in its own bordered row below it (never interleaved, never a grid
-    // pair where the destructive tap sits beside the next-step tap).
-    expect(change.compareDocumentPosition(cancel) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    const group = change.parentElement as HTMLElement;
-    expect(cancel.parentElement?.parentElement).toBe(group);
+    // Predictable grouping: primary next-step action first, then the note/carrier
+    // fields, then the destructive cancel in its own bordered row — never interleaved,
+    // never a grid pair where the destructive tap sits beside the next-step tap.
+    const reason = document.getElementById('order-reason') as HTMLElement;
+    expect(change.compareDocumentPosition(reason) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(reason.compareDocumentPosition(cancel) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(cancel.parentElement?.parentElement).not.toBe(change.parentElement);
 
     // Destructive separation: the cancel row carries the divider styling and the
     // destructive ink; the next-step action stays a primary fill.
@@ -718,6 +738,67 @@ describe('MerchantOrdersPage detail region (chunk-4 wave C4-B)', () => {
     expect(screen.getByText('با لغو سفارش، موجودی همه اقلام خودکار به انبار برمی‌گردد.')).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'انصراف' }));
     expect(screen.queryByRole('button', { name: 'تأیید' })).toBeNull();
+  });
+
+  it('locks «تغییر به تأییدشده» while the payment receipt waits for review (§5.2)', async () => {
+    const user = userEvent.setup();
+    mockApi();
+    renderPage();
+    await openDetail(user);
+
+    const change = screen.getByRole('button', { name: 'تغییر به «تأییدشده»' });
+    expect(change).toBeDisabled();
+    expect(change).toHaveAttribute('aria-describedby', 'order-confirm-locked');
+    expect(document.getElementById('order-confirm-locked')).toHaveTextContent(
+      'تا بررسی فیش پرداخت، تأیید سفارش قفل است.',
+    );
+
+    // The lock must not be a silent no-op: the tap does nothing and never fires PATCH.
+    await user.click(change);
+    expect(patchMock).not.toHaveBeenCalled();
+    // Cancel is a different decision and stays available.
+    expect(screen.getByRole('button', { name: 'لغو سفارش' })).toBeEnabled();
+  });
+
+  it('hides carrier fields for an instant-delivery order and shows «مبلغ نهایی» (§5.2)', async () => {
+    const user = userEvent.setup();
+    mockApi('None');
+    const instant = {
+      ...orderDetail,
+      status: 'Preparing',
+      paymentStatus: 'None',
+      shippingMethodNameSnapshot: null,
+      shippingCity: null,
+      shippingProvince: null,
+      shippingAddressSnapshot: null,
+      shippingPostalCode: null,
+      carrierName: null,
+      trackingCode: null,
+    };
+    getMock.mockImplementation(async (path) => {
+      if (path === '/api/v1/merchant/orders') {
+        return { data: page([{ ...instant, items: [] }], 1), response: new Response() } as never;
+      }
+      if (path === '/api/v1/merchant/orders/{id}') {
+        return { data: instant, response: new Response() } as never;
+      }
+      if (path === '/api/v1/merchant/orders/{id}/history') {
+        return { data: historyRows, response: new Response() } as never;
+      }
+      return { data: null, response: new Response() } as never;
+    });
+    renderPage();
+    await openDetailPaid(user);
+
+    // No destination ⇒ no carrier/tracking inputs, just the reason they are absent.
+    expect(screen.queryByLabelText('شرکت حمل‌ونقل (اختیاری)')).toBeNull();
+    expect(screen.queryByLabelText('کد رهگیری (اختیاری)')).toBeNull();
+    expect(screen.getByText('ارسال آنی است؛ باربری و رهگیری ثبت نمی‌شود.')).toBeInTheDocument();
+
+    // The money card always carries the explicit «مبلغ نهایی» row.
+    const money = screen.getByTestId('order-money-summary');
+    expect(within(money).getByText('مبلغ نهایی')).toBeInTheDocument();
+    expect(within(money).getByText('خلاصهٔ پرداخت')).toBeInTheDocument();
   });
 
   it('renders no transition actions for a terminal status', async () => {

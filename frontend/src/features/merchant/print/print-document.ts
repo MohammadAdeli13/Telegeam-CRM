@@ -60,6 +60,13 @@ export interface PrintLabels {
   lineTotal: string;
   product: string;
   empty: string;
+  /**
+   * §5.3 — additive optional overrides. When absent, the document keeps the exact
+   * strings the existing callers/tests already assert (`subtotal`, and the shipping
+   * amount as money), so nothing that builds a `PrintLabels` has to change.
+   */
+  subtotalGoods?: string;
+  free?: string;
 }
 
 export interface PrintDocumentInput {
@@ -98,6 +105,24 @@ function cssValue(value: string): string {
 /** An LTR-isolated run: order numbers, phones, postal and tracking codes. */
 const ltr = (value: string): string => `<bdi dir="ltr">${escapeHtml(value)}</bdi>`;
 
+const PERSIAN_DIGITS = '۰۱۲۳۴۵۶۷۸۹';
+
+/**
+ * §5.3 — on the `fa` sheet the phone (and any other numeric run on paper) prints with
+ * Persian digits, matching the on-screen preview and what the rest of the product
+ * shows. `format.ts` owns number formatting but is not ours to edit, so the
+ * digit-shape step lives here, next to the document that needs it.
+ */
+function phoneDigits(value: string, language: string): string {
+  if (!language.startsWith('fa')) {
+    return value;
+  }
+  return value.replace(/[0-9]/g, (digit) => PERSIAN_DIGITS[Number(digit)] ?? digit);
+}
+
+/** A phone number: Persian digits in `fa`, always LTR-isolated so it never mirrors. */
+const phone = (value: string, language: string): string => ltr(phoneDigits(value, language));
+
 function money(amount: number | string, order: PrintOrder, input: PrintDocumentInput): string {
   return escapeHtml(
     formatOrderMoney(amount, order.currency, input.shopCurrency, input.language),
@@ -105,7 +130,18 @@ function money(amount: number | string, order: PrintOrder, input: PrintDocumentI
 }
 
 function labelValue(labels: PrintLabels, key: keyof PrintLabels): string {
-  return escapeHtml(labels[key]);
+  return escapeHtml(labels[key] ?? '');
+}
+
+/**
+ * §5.3 — «رایگان» for a zero shipping charge instead of «۰ تومان», but only when the
+ * caller supplies the word: existing callers keep the money string they assert today.
+ */
+function shippingAmountLabel(order: PrintOrder, input: PrintDocumentInput): string {
+  if (input.labels.free && toNumber(order.shippingAmount) === 0) {
+    return escapeHtml(input.labels.free);
+  }
+  return money(order.shippingAmount, order, input);
 }
 
 function metaRow(label: string, value: string): string {
@@ -139,7 +175,7 @@ function invoiceDocument(order: PrintOrder, input: PrintDocumentInput): string {
         ${shop.logoUrl ? `<img class="logo" src="${escapeHtml(shop.logoUrl)}" alt="" />` : ''}
         <div class="brand-text">
           <p class="shop-name">${escapeHtml(shop.name)}</p>
-          ${shop.phone ? `<p class="shop-line">${labelValue(labels, 'phone')}: ${ltr(shop.phone)}</p>` : ''}
+          ${shop.phone ? `<p class="shop-line">${labelValue(labels, 'phone')}: ${phone(shop.phone, input.language)}</p>` : ''}
           ${shop.address ? `<p class="shop-line">${escapeHtml(shop.address)}</p>` : ''}
         </div>
       </div>
@@ -153,7 +189,7 @@ function invoiceDocument(order: PrintOrder, input: PrintDocumentInput): string {
     <section class="party" aria-label="${labelValue(labels, 'buyer')}">
       <p class="party-title">${labelValue(labels, 'buyer')}</p>
       <p class="party-name">${escapeHtml(buyer)}</p>
-      ${order.recipientPhone ? `<p class="party-line">${labelValue(labels, 'phone')}: ${ltr(order.recipientPhone)}</p>` : ''}
+      ${order.recipientPhone ? `<p class="party-line">${labelValue(labels, 'phone')}: ${phone(order.recipientPhone, input.language)}</p>` : ''}
       ${address ? `<p class="party-line">${labelValue(labels, 'address')}: ${escapeHtml(address)}</p>` : ''}
       ${order.shippingPostalCode ? `<p class="party-line">${labelValue(labels, 'postalCode')}: ${ltr(order.shippingPostalCode)}</p>` : ''}
     </section>
@@ -171,7 +207,7 @@ function invoiceDocument(order: PrintOrder, input: PrintDocumentInput): string {
     </table>
 
     <div class="totals">
-      <div class="total-row"><span>${labelValue(labels, 'subtotal')}</span><span class="tabular">${money(order.subtotalAmount, order, input)}</span></div>
+      <div class="total-row"><span>${escapeHtml(labels.subtotalGoods ?? labels.subtotal)}</span><span class="tabular">${money(order.subtotalAmount, order, input)}</span></div>
       ${
         discount > 0
           ? `<div class="total-row"><span>${labelValue(labels, 'discount')}${
@@ -179,7 +215,7 @@ function invoiceDocument(order: PrintOrder, input: PrintDocumentInput): string {
             }</span><span class="tabular">−${money(discount, order, input)}</span></div>`
           : ''
       }
-      <div class="total-row"><span>${labelValue(labels, 'shipping')}</span><span class="tabular">${money(order.shippingAmount, order, input)}</span></div>
+      <div class="total-row"><span>${labelValue(labels, 'shipping')}</span><span class="tabular">${shippingAmountLabel(order, input)}</span></div>
       <div class="total-row total-row-final"><span>${labelValue(labels, 'total')}</span><span class="tabular">${money(order.totalAmount, order, input)}</span></div>
     </div>
 
@@ -202,7 +238,7 @@ function labelDocument(order: PrintOrder, input: PrintDocumentInput): string {
       <p class="box-title">${labelValue(labels, 'sender')}</p>
       <p class="box-name">${escapeHtml(shop.name)}</p>
       ${shop.address ? `<p class="box-line">${escapeHtml(shop.address)}</p>` : ''}
-      ${shop.phone ? `<p class="box-line">${labelValue(labels, 'phone')}: ${ltr(shop.phone)}</p>` : ''}
+      ${shop.phone ? `<p class="box-line">${labelValue(labels, 'phone')}: ${phone(shop.phone, input.language)}</p>` : ''}
     </div>
 
     <div class="box box-recipient">
@@ -222,7 +258,7 @@ function labelDocument(order: PrintOrder, input: PrintDocumentInput): string {
              <p class="postal">${ltr(order.shippingPostalCode)}</p>`
           : ''
       }
-      ${order.recipientPhone ? `<p class="box-line">${labelValue(labels, 'phone')}: ${ltr(order.recipientPhone)}</p>` : ''}
+      ${order.recipientPhone ? `<p class="box-line">${labelValue(labels, 'phone')}: ${phone(order.recipientPhone, input.language)}</p>` : ''}
     </div>
 
     <dl class="label-meta">
@@ -296,9 +332,13 @@ function documentStyle(): string {
 
 /** `@page` is the only place the paper size is declared; thermal gets a roll. */
 function pageStyle(paper: PrintPaper): string {
+  // §5.3 — the sheet is sized physically for paper, which is wider than a 375 px
+  // phone viewport, so the on-screen preview used to clip at the left/right edge.
+  // The `screen` block caps the sheet at the viewport and adds the missing inner
+  // padding; `print` output keeps the exact physical geometry declared below.
   return paper === 'thermal'
-    ? '@page{size:80mm auto;margin:3mm}body{width:74mm}'
-    : '@page{size:A4;margin:10mm}body{max-width:190mm;margin:0 auto}';
+    ? '@page{size:80mm auto;margin:3mm}body{width:74mm}@media screen{body{width:auto;max-width:74mm;margin:0 auto;padding:4mm;overflow-wrap:anywhere}}'
+    : '@page{size:A4;margin:10mm}body{max-width:190mm;margin:0 auto}@media screen{body{max-width:none;padding:4mm;overflow-wrap:anywhere}}';
 }
 
 /**
@@ -324,12 +364,16 @@ export function buildPrintDocument(input: PrintDocumentInput, palette: PrintPale
       ? documents.join('\n')
       : `<p class="note">${escapeHtml(input.labels.empty)}</p>`;
 
+  // §5.3 — the sheet is titled for what it actually is: a label-only batch used to
+  // carry the invoice title in the print header / browser chrome.
+  const title = input.docType === 'label' ? input.labels.label : input.labels.invoice;
+
   return `<!doctype html>
 <html lang="${rtl ? 'fa' : 'en'}" dir="${rtl ? 'rtl' : 'ltr'}">
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
-<title>${escapeHtml(input.labels.invoice)}</title>
+<title>${escapeHtml(title)}</title>
 <style>
 :root{--paper:${cssValue(palette.paper)};--ink:${cssValue(palette.ink)};--muted:${cssValue(palette.muted)};--border:${cssValue(palette.border)}}
 ${pageStyle(input.paper)}

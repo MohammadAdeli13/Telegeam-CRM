@@ -36,10 +36,10 @@ public sealed partial class MerchantShareService : MerchantServiceBase
     public const int MaxTextCaptionLength = 4096;
 
     /// <summary>The anchor text of the caption's deep link (product-facing Persian copy, as specified).</summary>
-    public const string DeepLinkLabel = "لینک ورود مستقیم";
+    public const string DeepLinkLabel = "مشاهده و خرید محصول";
 
     /// <summary>English twin of <see cref="DeepLinkLabel"/> for shops whose default language is not Persian.</summary>
-    public const string OpenLinkLabel = "Open in the app";
+    public const string OpenLinkLabel = "View & buy product";
 
     private readonly IFileStorageService _storage;
     private readonly MiniAppLinkBuilder _miniAppLinks;
@@ -191,22 +191,16 @@ public sealed partial class MerchantShareService : MerchantServiceBase
                 photos.Add(new ChannelPhoto(Path.GetFileName(image.StoragePath), stream));
             }
 
-            var fullCaption = ChannelPostCaption.BuildHtmlComplete(
-                post.Title,
-                post.PriceLabel,
-                post.CompareAtPriceLabel,
-                post.Specifications,
-                post.Description,
-                post.DeepLink,
-                post.LinkLabel);
-            var includeFullTextFollowUp = photos.Count > 0 && fullCaption.Length > MaxMediaCaptionLength;
-            var caption = includeFullTextFollowUp
-                ? ChannelPostCaption.BuildHtml(post.Title, post.PriceLabel, post.CompareAtPriceLabel,
-                    post.DeepLink, post.LinkLabel, MaxMediaCaptionLength)
-                : fullCaption;
+            // The body is composed once, in ChannelPostCaption, so the post published from here and the post the
+            // worker publishes are the same string. A photo post carries the caption; when the complete body does not
+            // fit the media limit, it carries the compact card and the remainder follows as ONE plain-text message.
+            // A text post has no media, so the complete plain text is the message body (the sender splits it at 4096).
+            var hasPhotos = photos.Count > 0;
+            var followUp = hasPhotos ? post.FollowUpText : null;
+            var text = hasPhotos ? followUp ?? post.CaptionText : post.CaptionText;
 
             var result = await _channelSender
-                .SendChannelPostAsync(channel, caption, post.CaptionText, includeFullTextFollowUp, photos, cancellationToken)
+                .SendChannelPostAsync(channel, post.CaptionHtml, text, followUp is not null, photos, cancellationToken)
                 .ConfigureAwait(false);
 
             LogChannelSent(productId, result.MediaCount);
@@ -275,21 +269,19 @@ public sealed partial class MerchantShareService : MerchantServiceBase
         var description = product.Description?.Trim();
         var linkLabel = isPersian ? DeepLinkLabel : OpenLinkLabel;
 
-        var captionHtml = ChannelPostCaption.BuildHtml(
+        // The caption renders the sheet in the merchant's stored order — the order the storefront and the product
+        // page use — so the prepared preview and the published post cannot disagree (triage 7.2.a). The DTO's own
+        // `specifications` array keeps the category-template order that the share dialog lists; the two orders only
+        // differ when the category template disagrees with the sheet the merchant authored.
+        var caption = ChannelPostCaption.BuildBody(
             product.Name,
             priceLabel,
             compareAtLabel,
+            ProductSpecifications.Deserialize(product.SpecificationsJson),
+            description,
             deepLink,
             linkLabel,
             MaxMediaCaptionLength);
-
-        var captionText = ChannelPostCaption.BuildText(
-            product.Name,
-            priceLabel,
-            compareAtLabel,
-            specifications,
-            description,
-            deepLink);
 
         var imageUrl = images.FirstOrDefault()?.Url
             ?? (string.IsNullOrWhiteSpace(shop?.DefaultProductImageStoragePath)
@@ -301,8 +293,9 @@ public sealed partial class MerchantShareService : MerchantServiceBase
             priceLabel,
             imageUrl,
             deepLink,
-            captionHtml,
-            captionText,
+            caption.Html,
+            caption.Text,
+            caption.FollowUpText,
             description,
             images,
             specifications,
@@ -449,6 +442,7 @@ internal sealed record PreparedProductPost(
     string DeepLink,
     string CaptionHtml,
     string CaptionText,
+    string? FollowUpText,
     string? Description,
     IReadOnlyList<PostImage> Images,
     IReadOnlyList<ProductSpecificationDto> Specifications,

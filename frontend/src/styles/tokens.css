@@ -119,63 +119,62 @@
 }
 
 /*
- * v0.6.0 §2 — colorblind-safe semantic palette.
+ * ADR-0020 §2 — the third theme mode: `contrast`.
  *
- * An opt-in *override layer*, not a second palette: the blocks below re-declare
- * only the semantic role rows (accent fill + ink, the three status roles and
- * their soft tints) and inherit every surface, text, border and input row from
- * `:root` / `.dark` above. Okabe-Ito hues keep the roles separable for the three
- * common colour-vision deficiencies, which is why the status ink is blue /
- * bluish-green / vermillion-adjacent rather than the default teal / green / amber.
+ * One layer, one selector. `data-theme='contrast'` re-declares every row the
+ * engine can write (the 26 DESIGN_SPEC §2 rows), so the stylesheet — not the
+ * client palette — is the single source of colour in this mode. It is a *dark*-base
+ * high-contrast layer: the app's default polarity is dark, so a user who reaches
+ * for high contrast is not flipped into a white screen, and the Okabe-Ito hues the
+ * v0.6.0 colorblind palette shipped with are preserved (they keep the three
+ * common colour-vision deficiencies separable). What changes is the contrast
+ * budget: the canvas is pure black, the ink pure white, and every border, control
+ * boundary and muted text row is pushed to ≥ 7:1, which is what makes the mode
+ * usable under low vision, glare or a badly calibrated panel.
  *
- * Two invariants the engine and the tests hold:
- *  1. `ThemeProvider` must NOT inline these roles while the attribute is set —
- *     `applyTheme` removes the inline property so this block wins the cascade
- *     (an inline custom property always beats a stylesheet rule).
+ * Three invariants the engine and the tests hold:
+ *  1. While `data-theme='contrast'` is set, `applyTheme` REMOVES the inline
+ *     custom property instead of writing it (`CONTRAST_OWNED_TOKENS`) — an inline
+ *     property always beats a stylesheet rule, so this block wins the cascade.
+ *     That also means leaving the mode restores the engine's own value rather
+ *     than leaving a stale one behind.
  *  2. `--primary` stays a FILL and `--primary-text` the INK, exactly like the
- *     default layer; the soft-tint `-foreground` pairs are re-declared so every
- *     status badge and link that uses them keeps its measured contrast.
+ *     other two layers; the soft-tint `-foreground` pairs keep their measured
+ *     contrast because the tints below are re-declared at a higher alpha than the
+ *     dark layer's.
+ *  3. The surface ramp still climbs (`background < card < popover`) and the
+ *     tiers stay separated, so elevation is legible without relying on colour.
  *
- * Light rows are opaque (the default light tints are opaque too); the dark tints
- * stay translucent so they composite over the canvas, the card and the popover
- * alike, and `tokens-v2.test.ts` measures them after compositing.
+ * `tokens-v2.test.ts` measures these rows after alpha compositing, the same way
+ * it measures `:root` and `.dark`.
  */
-:root[data-a11y-palette='colorblind'] {
-  --ring:                        #005A9C;
-  --primary:                     #005A9C;
-  --primary-foreground:          #FFFFFF;
-  --primary-text:                #005A9C;
-  --primary-soft:                rgba(0, 90, 156, 0.11);
-  --primary-soft-foreground:     #005A9C;
-  --success-foreground:          #006B54;
-  --success-soft:                #E0F5F0;
-  --warning-foreground:          #9A4D00;
-  --warning-soft:                #FFF0D6;
-  --info-foreground:             #005A9C;
-  --info-soft:                   #E3F0F8;
-  --destructive:                 #B33A00;
-  --destructive-foreground:      #FFFFFF;
-  --destructive-soft:            #FDE8E0;
-  --destructive-soft-foreground: #B33A00;
-}
-
-.dark[data-a11y-palette='colorblind'] {
-  --ring:                        #56B4E9;
-  --primary:                     #56B4E9;
-  --primary-foreground:          #0B1016;
-  --primary-text:                #56B4E9;
-  --primary-soft:                rgba(86, 180, 233, 0.14);
-  --primary-soft-foreground:     #56B4E9;
-  --success-foreground:          #33CFA8;
-  --success-soft:                rgba(51, 207, 168, 0.16);
-  --warning-foreground:          #F0C419;
-  --warning-soft:                rgba(240, 196, 25, 0.15);
-  --info-foreground:             #56B4E9;
-  --info-soft:                   rgba(86, 180, 233, 0.16);
-  --destructive:                 #FF7A45;
-  --destructive-foreground:      #0B1016;
-  --destructive-soft:            rgba(255, 122, 69, 0.15);
-  --destructive-soft-foreground: #FF7A45;
+:root[data-theme='contrast'] {
+  --background:                   #000000;
+  --foreground:                   #FFFFFF;
+  --card:                         #0A0A0A;
+  --card-foreground:              #FFFFFF;
+  --popover:                      #141414;
+  --popover-foreground:           #FFFFFF;
+  --muted:                        #1F1F1F;
+  --muted-foreground:             #E6E6E6;
+  --border:                       #FFFFFF;
+  --input:                        #FFFFFF;
+  --ring:                         #56B4E9;
+  --primary:                      #56B4E9;
+  --primary-foreground:           #0B1016;
+  --primary-text:                 #56B4E9;
+  --primary-soft:                 rgba(86, 180, 233, 0.18);
+  --primary-soft-foreground:      #56B4E9;
+  --success-foreground:           #33CFA8;
+  --success-soft:                 rgba(51, 207, 168, 0.18);
+  --warning-foreground:           #F0C419;
+  --warning-soft:                 rgba(240, 196, 25, 0.18);
+  --info-foreground:              #56B4E9;
+  --info-soft:                    rgba(86, 180, 233, 0.18);
+  --destructive:                  #FF7A45;
+  --destructive-foreground:       #0B1016;
+  --destructive-soft:             rgba(255, 122, 69, 0.18);
+  --destructive-soft-foreground:  #FF7A45;
 }
 
 /*

@@ -69,7 +69,13 @@ describe('DESIGN_SPEC §7 bundle budget constants', () => {
     // measurement: 435,813 B on 70 files + a 2,048 B reserve (campaign page 22,074 B, wishlist
     // surface, digital-delivery panels, copy chunks). CSS moved with it: 10,496 → 12,421 B
     // (10,373 B measured + a 2,048 B reserve). Entry did NOT move: 127,956 B under 130,000 B.
-    expect(constant('TOTAL_JS_MAX')).toBe(438000);
+    // v0.4.0 QA sweep (2026-12-14, ADR-0021) raised 438,000 → 449,000 B once, after the final
+    // measurement: five merged frontend lanes left 447,391 B on 74 files, consolidation measures
+    // 448,153 B (≈5,016 B of it the four lazy bilingual copy bundles), so the cap is that
+    // measurement + 847 B (owner rule: ≤1,000 B headroom). Pruning 14 dead/shadowed leaves
+    // reclaimed 494 raw B and ≈0 B under gzip; merging the four copy loaders into one measured
+    // −577 B total but +2–3 kB per route, so it was rejected. Entry and CSS did NOT move.
+    expect(constant('TOTAL_JS_MAX')).toBe(449000);
     // The wave widened CSS only inside its ADR-0014 allocation (+768 B for the filter sheet,
     // bulk bar/dialog and the print stylesheet); entry keeps its 130,000 B ceiling untouched.
     expect(constant('CSS_MAX')).toBe(13000);
@@ -104,7 +110,7 @@ describe('DESIGN_SPEC §7 bundle budget constants', () => {
     // measured 127,623 B): the coupon module grew the eagerly-loaded route shell.
     // Both constants move in the same reviewed diff, or neither moves.
     expect(constant('ENTRY_MAX')).toBe(130000);
-    expect(constant('TOTAL_JS_MAX')).toBe(438000);
+    expect(constant('TOTAL_JS_MAX')).toBe(449000);
   });
 
   it('is wired to the `bundle:check` package script', () => {

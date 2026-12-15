@@ -780,3 +780,94 @@ describe('merchant orders page — print wiring', () => {
     expect(harness.posts[0]?.body).toEqual({ orderIds: [SECOND_ID, FIRST_ID] });
   });
 });
+
+/**
+ * v0.4.0 QA sweep §5.3 — the totals block speaks the merchant's language, the document
+ * declares its own type, phones are shaped for `fa`, and the on-screen sheet no longer
+ * clips a 375 px phone (the physical print geometry is untouched).
+ */
+describe('print document — shipping copy, title and narrow screens (§5.3)', () => {
+  const faLabels: PrintLabels = {
+    ...labels,
+    invoice: 'فاکتور فروش',
+    label: 'برچسب پستی',
+    subtotal: 'جمع جزء',
+    subtotalGoods: 'جمع کالاها',
+    shipping: 'هزینهٔ ارسال',
+    free: 'رایگان',
+  };
+
+  function body(input: PrintDocumentInput): string {
+    return parseDocument(buildPrintDocument(input, palette)).body.textContent ?? '';
+  }
+
+  it('renames the subtotal row only for a bundle that opts in (default stays «جمع جزء»)', () => {
+    // Existing callers/tests keep today's string: no `subtotalGoods` ⇒ no change.
+    expect(body(buildInput({ language: 'fa', labels: faLabels }))).toContain('جمع کالاها');
+    expect(body(buildInput({ language: 'fa', labels: { ...faLabels, subtotalGoods: undefined } }))).toContain(
+      'جمع جزء',
+    );
+  });
+
+  it('says «رایگان» for a free shipment only when the bundle opts in', () => {
+    const freeOrder: PrintOrder = { ...printOrder, shippingAmount: 0, totalAmount: 480_000 };
+    const html = buildPrintDocument(
+      buildInput({ language: 'fa', labels: faLabels, orders: [freeOrder] }),
+      palette,
+    );
+    expect(parseDocument(html).body.textContent).toContain('رایگان');
+
+    // Without the label the row keeps the numeric money string, i.e. today's output.
+    const legacy = buildPrintDocument(
+      buildInput({
+        language: 'fa',
+        labels: { ...faLabels, free: undefined },
+        orders: [freeOrder],
+      }),
+      palette,
+    );
+    expect(parseDocument(legacy).body.textContent).not.toContain('رایگان');
+    // …and a paid shipment never claims to be free, even with the label set.
+    expect(body(buildInput({ language: 'fa', labels: faLabels }))).not.toContain('رایگان');
+  });
+
+  it('declares its own document type in the title', () => {
+    const invoice = parseDocument(buildPrintDocument(buildInput({ labels: faLabels }), palette));
+    const labelDoc = parseDocument(
+      buildPrintDocument(buildInput({ labels: faLabels, docType: 'label' }), palette),
+    );
+    expect(invoice.title).toBe('فاکتور فروش');
+    expect(labelDoc.title).toBe('برچسب پستی');
+  });
+
+  it('shapes the buyer phone with Persian digits on the label, and keeps it LTR', () => {
+    const html = buildPrintDocument(
+      buildInput({ labels: faLabels, language: 'fa', docType: 'label' }),
+      palette,
+    );
+    const doc = parseDocument(html);
+    expect(doc.body.textContent).toContain('۰۹۱۲۱۲۳۴۵۶۷');
+    // The digits are shaped, the run still renders LTR (no mirrored numbers).
+    const run = Array.from(doc.querySelectorAll('bdi, span, div')).find((el) =>
+      (el.textContent ?? '').includes('۰۹۱۲۱۲۳۴۵۶۷'),
+    );
+    expect(run?.closest('[dir="ltr"]') ?? doc.querySelector('[dir="ltr"]')).not.toBeNull();
+  });
+
+  it('keeps a fixed print geometry but lets the on-screen sheet wrap at 375 px', () => {
+    const thermal = buildPrintDocument(buildInput({ paper: 'thermal', docType: 'label' }), palette);
+    const a4 = buildPrintDocument(buildInput({ paper: 'a4' }), palette);
+
+    // Print geometry is unchanged: the physical page stays 74 mm / A4.
+    expect(thermal).toContain('74mm');
+    expect(a4).toContain('@page');
+
+    // The screen-only block exists on both surfaces and is what prevents the clipped
+    // document a 375 px viewport used to show.
+    expect(thermal).toContain('@media screen');
+    expect(a4).toContain('@media screen');
+    expect(thermal).toMatch(/@media screen\s*\{\s*body\s*\{[^}]*max-width:\s*74mm/);
+    expect(thermal).toMatch(/@media screen\s*\{\s*body\s*\{[^}]*overflow-wrap:\s*anywhere/);
+    expect(a4).toMatch(/@media screen\s*\{\s*body\s*\{[^}]*max-width:\s*none/);
+  });
+});

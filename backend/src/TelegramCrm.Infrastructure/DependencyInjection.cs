@@ -180,7 +180,9 @@ public static class DependencyInjection
         // optional HttpClient argument from IHttpClientFactory, whose default handlers log URLs.
         services.AddSingleton<ITelegramBotSender>(sp => new TelegramBotSender(
             sp.GetRequiredService<IOptions<TelegramBotOptions>>(),
-            sp.GetRequiredService<IConfiguration>()));
+            sp.GetRequiredService<IConfiguration>(),
+            httpClient: null,
+            logger: sp.GetRequiredService<ILogger<TelegramBotSender>>()));
 
         // Prepared-share transport (ADR D-W2-3): raw HttpClient with a hard 5 s budget and no retry, so a
         // slow Bot API degrades to 503 share_unavailable instead of holding the request open.

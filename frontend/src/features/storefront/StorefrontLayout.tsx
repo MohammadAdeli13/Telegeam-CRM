@@ -24,7 +24,6 @@ import { useAuth } from '@/features/auth/auth-context';
 import { apiClient } from '@/shared/api/client';
 import { cn } from '@/shared/lib/cn';
 import { formatNumber } from '@/shared/lib/format';
-import { useTheme } from '@/shared/lib/theme-context';
 import {
   hasExplicitLanguagePreference,
   normalizeLanguage,
@@ -34,7 +33,6 @@ import { isInsideTelegram, syncTelegramBackButton } from '@/shared/lib/telegram'
 import { Button } from '@/shared/ui/button';
 import { ModalDialog } from '@/shared/ui/dialog';
 import { ErrorState, LoadingState } from '@/shared/ui/state-views';
-import { Switch } from '@/shared/ui/switch';
 import { ToolbarControls } from '@/shared/ui/toolbar-controls';
 import { useStorefrontCart } from './cart-context';
 import { OpenInTelegramPage } from './OpenInTelegramPage';
@@ -42,7 +40,7 @@ import { StorefrontCartProvider } from './StorefrontCartProvider';
 import { useFavoriteShop } from './wishlist';
 // The v0.3.5-a copy (`storefront.webMode.*`) ships with this chunk, not the shell.
 import '@/shared/lib/i18n-v035a';
-// v0.6.0 §2 — the colorblind switch's copy ships with this chunk, not the shell.
+// v0.6.0 copy (`storefront.shopSave.*`, digital delivery) ships with this chunk.
 import '@/shared/lib/i18n-v060';
 import type { components } from '@/types/api';
 
@@ -154,7 +152,6 @@ function StorefrontShell({ shopSlug }: { shopSlug: string }) {
   const navigate = useNavigate();
   const { session } = useAuth();
   const { totalCount } = useStorefrontCart();
-  const { a11yPalette, setA11yPalette } = useTheme();
   const lang = normalizeLanguage(i18n.language);
 
   const [menuOpen, setMenuOpen] = useState(false);
@@ -541,12 +538,12 @@ function StorefrontShell({ shopSlug }: { shopSlug: string }) {
                       )
                     }
                   >
-                    <span className="relative inline-flex h-6 items-center">
+                    <span className="relative inline-flex size-6 items-center justify-center">
                       <entry.icon className="size-5" strokeWidth={1.75} aria-hidden="true" />
                       {entry.badge > 0 ? (
                         <span
                           aria-hidden="true"
-                          className="absolute -end-2.5 top-0 flex min-w-5 items-center justify-center rounded-full bg-primary px-1 text-[10px] font-bold leading-none tabular-nums text-primary-foreground"
+                          className="absolute -end-2 top-0 flex min-h-4 min-w-4 items-center justify-center rounded-full bg-primary px-1 text-[10px] font-bold leading-none tabular-nums text-primary-foreground"
                         >
                           {formatBadge(entry.badge)}
                         </span>
@@ -561,7 +558,7 @@ function StorefrontShell({ shopSlug }: { shopSlug: string }) {
                     data-testid="web-order-tab"
                     className="relative flex min-h-14 flex-col items-center justify-center gap-1 px-2 py-1.5 text-caption font-medium text-muted-foreground transition-colors duration-150 hover:text-foreground motion-reduce:transition-none"
                   >
-                    <span className="relative inline-flex h-6 items-center">
+                    <span className="relative inline-flex size-6 items-center justify-center">
                       <entry.icon className="size-5" strokeWidth={1.75} aria-hidden="true" />
                     </span>
                     <span>{entry.label}</span>
@@ -619,35 +616,16 @@ function StorefrontShell({ shopSlug }: { shopSlug: string }) {
         </nav>
 
         {/*
-          v0.6.0 §2 — the colorblind-safe palette switch lives in the menu overlay
-          (a lazy chunk) rather than the chrome: it is a rarely-changed preference,
-          not a shopping destination. It is a control, not a navigation row, so it
-          sits behind a hairline separator and does not close the menu — the shopper
-          needs to see the palette change. `Switch` carries the 44 px target.
+          ADR-0020 §2 §2.1.1 — the palette switch is gone from this menu: high
+          contrast is a third *theme mode*, chosen in the chrome picker that
+          `ToolbarControls` renders in this header (and in the merchant panel), so
+          it applies to every screen instead of only the screens a shopper opens
+          this sheet on.
         */}
-        <div className="mt-1 border-t border-border pt-1">
-          <div className="flex min-h-11 items-center gap-3 rounded-control px-3">
-            <span className="min-w-0 flex-1">
-              <span className="block text-body font-medium text-foreground">
-                {t('a11y.palette.title')}
-              </span>
-              <span className="mt-0.5 block text-caption text-muted-foreground">
-                {t('a11y.palette.description')}
-              </span>
-            </span>
-            <Switch
-              checked={a11yPalette === 'colorblind'}
-              onCheckedChange={(next) => {
-                setA11yPalette(next ? 'colorblind' : 'default');
-              }}
-              ariaLabel={t('a11y.palette.title')}
-            />
-          </div>
-        </div>
 
         {/*
           v0.6.0 §3 — «ذخیره این فروشگاه». A control, not a destination, so it
-          sits behind the same hairline as the palette switch and does not close the
+          sits behind the same hairline as the theme picker and does not close the
           sheet: the optimistic heart has to stay visible. Hidden in public web and
           for a signed-out browser, where `/favorites` must never be called.
         */}

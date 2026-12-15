@@ -25,6 +25,9 @@ public class CrmApiFactory : WebApplicationFactory<Program>
     private readonly string? _postgresConnectionString;
     private readonly IReadOnlyDictionary<string, string?>? _extraConfiguration;
 
+    /// <summary>Guards the drop: Dispose and DisposeAsync both run it, and a double DROP is a wasted maintenance connection.</summary>
+    private int _databaseDropped;
+
     public CrmApiFactory()
         : this(extraConfiguration: null)
     {
@@ -146,6 +149,32 @@ public class CrmApiFactory : WebApplicationFactory<Program>
         return host;
     }
 
+    protected override void Dispose(bool disposing)
+    {
+        try
+        {
+            // The host must go first: its DbContext still holds pooled connections to the test database.
+            base.Dispose(disposing);
+        }
+        finally
+        {
+            DropTestDatabase();
+        }
+    }
+
+    public override async ValueTask DisposeAsync()
+    {
+        try
+        {
+            await base.DisposeAsync().ConfigureAwait(false);
+        }
+        finally
+        {
+            DropTestDatabase();
+            GC.SuppressFinalize(this);
+        }
+    }
+
     public async Task ResetAsync()
     {
         using var scope = Services.CreateScope();
@@ -190,13 +219,7 @@ public class CrmApiFactory : WebApplicationFactory<Program>
 
     private void CreateDatabaseIfMissing()
     {
-        var maintenance = new DbConnectionStringBuilder
-        {
-            ConnectionString = _postgresConnectionString!,
-        };
-        maintenance["Database"] = "postgres";
-
-        using var connection = new Npgsql.NpgsqlConnection(maintenance.ConnectionString);
+        using var connection = new Npgsql.NpgsqlConnection(BuildMaintenanceConnectionString());
         connection.Open();
 
         using var command = connection.CreateCommand();
@@ -204,14 +227,56 @@ public class CrmApiFactory : WebApplicationFactory<Program>
         command.ExecuteNonQuery();
     }
 
-    private string BuildTestDatabaseConnectionString()
+    /// <summary>
+    /// Drops this factory's database. Teardown must never throw: an exception here would turn a green test red
+    /// for a reason that has nothing to do with the assertion.
+    /// </summary>
+    private void DropTestDatabase()
+    {
+        if (!UsesPostgres || Interlocked.Exchange(ref _databaseDropped, 1) != 0)
+        {
+            return;
+        }
+
+        try
+        {
+            using var connection = new Npgsql.NpgsqlConnection(BuildMaintenanceConnectionString());
+            connection.Open();
+
+            // FORCE terminates the remaining sessions too, but a pooled client can reconnect between the statements.
+            using (var terminate = connection.CreateCommand())
+            {
+                terminate.CommandText =
+                    "SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = @database AND pid <> pg_backend_pid()";
+                terminate.Parameters.Add(new Npgsql.NpgsqlParameter("database", _postgresDatabaseName));
+                terminate.ExecuteNonQuery();
+            }
+
+            using var drop = connection.CreateCommand();
+            drop.CommandText = $"DROP DATABASE IF EXISTS \"{_postgresDatabaseName}\" WITH (FORCE)";
+            drop.ExecuteNonQuery();
+        }
+        catch (Exception exception)
+        {
+            Console.Error.WriteLine($"CrmApiFactory: could not drop \"{_postgresDatabaseName}\": {exception.Message}");
+        }
+    }
+
+    /// <summary>
+    /// The same server, pointed at the <c>postgres</c> maintenance database, so CREATE/DROP DATABASE is possible.
+    /// </summary>
+    private string BuildMaintenanceConnectionString() => BuildConnectionStringForDatabase("postgres");
+
+    private string BuildTestDatabaseConnectionString() => BuildConnectionStringForDatabase(_postgresDatabaseName);
+
+    private string BuildConnectionStringForDatabase(string databaseName)
     {
         var builder = new DbConnectionStringBuilder
         {
             ConnectionString = _postgresConnectionString!,
         };
 
-        builder["Database"] = _postgresDatabaseName;
+        builder["Database"] = databaseName;
         return builder.ConnectionString;
     }
 }

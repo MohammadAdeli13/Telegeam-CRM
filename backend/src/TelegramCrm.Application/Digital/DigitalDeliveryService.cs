@@ -3,6 +3,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using TelegramCrm.Application.Abstractions;
 using TelegramCrm.Application.Common;
+using TelegramCrm.Application.Telegram;
 using TelegramCrm.Application.Telegram.Payloads;
 using TelegramCrm.Domain.Entities;
 using TelegramCrm.Domain.Enums;
@@ -143,12 +144,23 @@ public sealed partial class DigitalDeliveryService : IDigitalDeliveryTrigger
                 "Digital delivery is only available once the payment is confirmed.");
         }
 
-        var delivered = await _db.OrderDigitalDeliveries
+        var deliveries = await _db.OrderDigitalDeliveries
             .IgnoreQueryFilters()
-            .Where(d => d.TenantId == tenantId && d.OrderId == orderId && d.Status == DigitalDeliveryStatus.Delivered)
+            .Where(d => d.TenantId == tenantId && d.OrderId == orderId)
             .ToListAsync(cancellationToken)
             .ConfigureAwait(false);
 
+        // ADR-0020 D3 keeps «this order is not a digital order at all» apart from «it is digital but nothing is
+        // delivered yet»: 404 `digital_delivery_not_found` vs 409 `digital_delivery_not_retryable`. Before this split
+        // both fell into the 409, and the buyer was told to retry something that can never exist.
+        if (deliveries.Count == 0)
+        {
+            throw new NotFoundException(
+                "digital_delivery_not_found",
+                $"Order '{orderId}' has no digital delivery.");
+        }
+
+        var delivered = deliveries.Where(d => d.Status == DigitalDeliveryStatus.Delivered).ToList();
         if (delivered.Count == 0)
         {
             throw new DomainException(
@@ -168,9 +180,36 @@ public sealed partial class DigitalDeliveryService : IDigitalDeliveryTrigger
 
         await _db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
 
-        var sent = await _notifier
-            .SendAsync(tenantId, delivered.Select(d => d.Id).ToArray(), cancellationToken)
-            .ConfigureAwait(false);
+        int sent;
+        try
+        {
+            sent = await _notifier
+                .SendAsync(tenantId, delivered.Select(d => d.Id).ToArray(), cancellationToken)
+                .ConfigureAwait(false);
+        }
+        catch (TelegramRateLimitException rateLimited)
+        {
+            // Telegram itself asked us to wait: expose the same code and the remaining seconds so the buyer's UI can
+            // say «چند دقیقه بعد» instead of a generic failure.
+            throw new DomainException(
+                "digital_resend_rate_limited",
+                "Telegram is throttling this chat; try again later.",
+                new Dictionary<string, object?> { ["retryAfterSeconds"] = rateLimited.RetryAfterSeconds });
+        }
+        catch (DomainException exception) when (exception.Code is "channel_permission_denied" or "channel_invalid")
+        {
+            // Bot API 403 on a DM: the customer blocked the bot, deleted the chat, or the stored chat id is unusable.
+            // Retrying is pointless and a 500 would hide the one thing the buyer can actually fix.
+            throw new DomainException(
+                "robot_blocked",
+                "Telegram refuses to deliver messages to this chat; the customer must unblock the bot first.");
+        }
+        catch (DomainException exception) when (exception.Code is "channel_send_failed" or "channel_partial_send_failed")
+        {
+            throw new DomainException(
+                "telegram_unavailable",
+                "Telegram did not accept the message; try again in a moment.");
+        }
 
         LogResent(orderId, sent);
         return new ResendDigitalDeliveryResult(sent > 0);

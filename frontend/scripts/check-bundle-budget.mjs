@@ -10,18 +10,19 @@
  *                                        Raised in v0.3.0-b4 for the coupon module: the
  *                                        measured entry is 127,623 B, so the cap keeps a
  *                                        2,377 B reserve (ADR-0011 §budget policy).
- *   TOTAL_JS_MAX 438,000 B   (427.73 kB) — every emitted .js, entry included. Raised from 404,000 B
- *                                        in v0.6.0 (ADR-0019 §D3): wishlist (products + shops), the
- *                                        colorblind-safe palette, digital delivery, stock alerts and
- *                                        campaigns. The wave's tree measured 435,813 B on 70 files
- *                                        against a 402,612 B baseline (+33,201 B: the campaign page
- *                                        22,074, the wishlist surface ~5,000, the digital-delivery
- *                                        panels ~3,500, copy chunks and shared plumbing the rest),
- *                                        so the cap is that measurement + a 2,048 B reserve.
- *                                        ENTRY_MAX did NOT move (127,956 B measured, 2,044 B
- *                                        headroom — the F1a/F1b/F2 lanes paid their entry bytes back
- *                                        by lazifying the onboarding page). CSS_MAX moved once with
- *                                        it: 10,496 → 13,000 B (10,373 B measured).
+ *   TOTAL_JS_MAX 449,000 B   (438.48 kB) — every emitted .js, entry included. Raised from 438,000 B
+ *                                        in the v0.4.0 QA sweep (ADR-0021): the five merged frontend
+ *                                        lanes left 447,391 B on 74 files and consolidation measures
+ *                                        448,153 B, ≈5,016 B of it the four lazy bilingual copy
+ *                                        bundles (storefront 968, merchant-a 976, merchant-b 3,072,
+ *                                        theme picker inlined) — the price of keeping the new
+ *                                        strings out of the frozen entry. Cap = measurement + 847 B
+ *                                        (owner rule: ≤1,000 B headroom). Pruning 14 dead/shadowed
+ *                                        leaves reclaimed 494 raw B / ≈0 B gzip; the four-loader
+ *                                        merge measured −577 B but +2–3 kB per route, rejected.
+ *                                        ENTRY_MAX and CSS_MAX did NOT move (128,497 B and 10,849 B).
+ *                                        ADR-0021: +11,000 B total-JS allowance for four lazy copy bundles; entry/CSS unchanged.
+ *                                        Earlier: 438,000 B from 404,000 B in v0.6.0 (ADR-0019 §D3).
  *                                        Earlier: 404,000 B from 378,000 B in v0.4.0 (ADR-0018).
  *                                        Earlier: 378,000 B from 372,000 B in v0.3.5-a — that wave's tree
  *                                        measured 375,734 B (public web catalog,
@@ -64,20 +65,22 @@ import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
 export const ENTRY_MAX = 130000;
-/** DESIGN_SPEC §7 total-JS ceiling. v0.4.0 raised 378,000 → 404,000 B for the merchant order/warehouse
- *  surfaces (filters, atomic bulk status, quick table, tracking import) and the channel ↔ shop sync
- *  surfaces (drafts inbox, connect/publish panels, caption sync) plus their bilingual copy; the final
- *  tree measures 401,702 B (ADR-0018). Entry and CSS ceilings did not move. */
-export const TOTAL_JS_MAX = 438000;
-/** DESIGN_SPEC §7 427.6 kB total-JS ceiling. v0.6.0 (ADR-0019 §D3) raised 404,000 → 438,000 B
- *  once, after the final measurement: the wave's tree is 435,813 B on 70 files (entry 129,633,
- *  total 402,612 and CSS 9,910 at the branch point), so the cap is that measurement + a 2,048 B
- *  reserve. The 32 kB delta is the five feature families' lazy chunks — the campaign composer alone
- *  is 22,074 B, the wishlist surface, the digital-delivery panels and the v0.6.0 copy bundle make up
- *  the rest. ENTRY_MAX did NOT move (127,956 B measured, 2,044 B headroom). */
+/** DESIGN_SPEC §7 total-JS ceiling. One raise per wave, always after the final measured build:
+ *  v0.4.0 378,000 → 404,000 B (ADR-0018), v0.6.0 404,000 → 438,000 B (ADR-0019 §D3), and this
+ *  wave 438,000 → 449,000 B (ADR-0021). The last raise is the v0.4.0 QA sweep: the five merged
+ *  frontend lanes left the tree at 447,391 B (74 files) and consolidation measured 448,153 B, of
+ *  which ≈5,016 B is the four lazily-loaded bilingual copy bundles — the price of keeping the new
+ *  strings out of the frozen entry. Cap = measurement + 847 B headroom (owner rule: ≤1,000 B).
+ *  Pruning 14 dead/shadowed leaves reclaimed 494 raw B and ≈0 B under gzip (ADR-0021 §D1), and
+ *  merging the four copy loaders into one measured −577 B total but +2–3 kB per route, so it was
+ *  rejected (§D2). ENTRY_MAX did NOT move (128,497 B measured, 1,503 B headroom); CSS did not
+ *  move either (ADR-0019 §D3, ADR-0014 for the earlier CSS history).
+ *  Every raise is its own reviewed diff: ADR-0006 / ADR-0007 / ADR-0011 / ADR-0012 / ADR-0013 /
+ *  ADR-0014 / ADR-0016 / ADR-0018 / ADR-0019 / ADR-0021. */
+export const TOTAL_JS_MAX = 449000;
 /** DESIGN_SPEC §7 12.70 kB CSS ceiling. v0.6.0 raised 10,496 → 13,000 B (+2,504 B) for the
  *  colorblind-safe palette blocks, the four-tab storefront bar, the wishlist surface, the
- *  digital-delivery panels and the campaign composer (ADR-0019 §D3). */
+ *  digital-delivery panels and the campaign composer (ADR-0019 §D3); measures 10,849 B. */
 export const CSS_MAX = 13000;
 
 const DEFAULT_DIST = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', 'dist');

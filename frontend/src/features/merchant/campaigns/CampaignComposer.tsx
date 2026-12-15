@@ -1,6 +1,8 @@
 // v0.6.0 F2b copy (the composer, the preview and the history) rides the lazy
 // `i18n-v060` bundle so the entry chunk stays untouched (ADR-0019 §11.1).
 import '@/shared/lib/i18n-v060';
+// The QA-sweep strings (the «used of max» counter) ride their own lazy bundle.
+import '@/shared/lib/i18n-v070-merchant-a';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { useId, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -287,14 +289,23 @@ export function CampaignComposer({ tenantKey, shopName, onCreated }: CampaignCom
         />
         <p id={`${fieldId}-title-hint`} className="mt-1 flex flex-wrap justify-between gap-2 text-caption text-muted-foreground">
           <span>{t('merchant.campaigns.titleHint')}</span>
-          <span className="tabular-nums">
-            {formatNumber(title.length, language)} / {formatNumber(CAMPAIGN_TITLE_MAX, language)}
-          </span>
+          {/* «۰ از ۱۲۰» — the used count first in both languages, and `bdi` keeps
+              the digits in reading order inside the RTL hint line. */}
+          <bdi className="tabular-nums" data-testid="campaign-title-counter">
+            {t('merchant.campaigns.charCounter', {
+              used: formatNumber(title.length, language),
+              max: formatNumber(CAMPAIGN_TITLE_MAX, language),
+            })}
+          </bdi>
         </p>
       </div>
 
       <div>
         <Label htmlFor={`${fieldId}-body`}>{t('merchant.campaigns.bodyLabel')}</Label>
+        {/* `unicode-bidi: plaintext` makes every paragraph take its base direction
+            from its own first strong character, so a Persian draft stays RTL while
+            an English-first line renders LTR *and* the `{customer_name}` braces
+            never mirror. An empty field keeps the inherited RTL placeholder. */}
         <Textarea
           id={`${fieldId}-body`}
           value={body}
@@ -302,20 +313,23 @@ export function CampaignComposer({ tenantKey, shopName, onCreated }: CampaignCom
           placeholder={t('merchant.campaigns.bodyPlaceholder')}
           onChange={(event) => setBody(event.target.value)}
           aria-describedby={`${fieldId}-body-hint`}
-          className="min-h-32"
+          className="min-h-32 text-start [unicode-bidi:plaintext]"
         />
         <div
           id={`${fieldId}-body-hint`}
           className="mt-1 flex flex-wrap items-center justify-between gap-2 text-caption text-muted-foreground"
         >
-          <span
+          <bdi
             data-testid="campaign-body-counter"
             aria-live="polite"
             className="tabular-nums"
             aria-label={t('merchant.campaigns.counterLabel')}
           >
-            {formatNumber(body.length, language)} / {formatNumber(CAMPAIGN_BODY_MAX, language)}
-          </span>
+            {t('merchant.campaigns.charCounter', {
+              used: formatNumber(body.length, language),
+              max: formatNumber(CAMPAIGN_BODY_MAX, language),
+            })}
+          </bdi>
         </div>
         <div className="mt-2 flex flex-wrap gap-2">
           <Button type="button" variant="outline" size="sm" onClick={() => insertToken(TOKEN_CUSTOMER_NAME)}>
@@ -374,10 +388,13 @@ export function CampaignComposer({ tenantKey, shopName, onCreated }: CampaignCom
         ) : null}
       </div>
 
+      {/* The preview shows the literal `{customer_name}` token, exactly as the buyer's
+          copy will — the server substitutes the real name per recipient, so a fake
+          «مشتری عزیز» made the preview disagree with the outgoing message. */}
       <CampaignPreviewBubble
         body={body}
         shopName={shopName}
-        customerName={t('merchant.campaigns.previewSampleName')}
+        customerName={TOKEN_CUSTOMER_NAME}
         ctaLabel={ctaLabel}
       />
 

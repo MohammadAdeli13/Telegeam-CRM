@@ -21,7 +21,10 @@ import { Skeleton } from './skeleton';
  *    font-semibold` — a fill, not a sliding `transform` indicator, so there is no
  *    direction-dependent sign and nothing to mirror in RTL;
  *  - arrow keys are direction-aware (in RTL, ArrowLeft is "forward");
- *  - `md` is the 44 px touch size; `sm` (`min-h-9`) is only for dense desktop rows.
+ *  - `md` is the full-size segment; `sm` draws the smaller 36 px pill for dense rows —
+ *    both keep a 44 px hit area (`min-h-11` on the button, the pill centred inside it),
+ *    because a 36 px button inside a 375 px viewport is a touch-target failure
+ *    (QA review 2026-12-14 §B2).
  */
 export interface SegmentedControlOption<T extends string> {
   value: T;
@@ -140,16 +143,35 @@ export function SegmentedControl<T extends string>({
             tabIndex={isTabStop ? 0 : -1}
             onClick={() => select(index)}
             className={cn(
-              'flex flex-1 basis-0 cursor-pointer snap-start items-center justify-center whitespace-nowrap rounded-control px-3 transition-colors duration-150 motion-reduce:transition-none',
+              'group flex flex-1 basis-0 cursor-pointer snap-start items-center justify-center whitespace-nowrap rounded-control transition-colors duration-150 motion-reduce:transition-none',
               'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-card',
               'disabled:cursor-not-allowed disabled:opacity-50',
-              size === 'sm' ? 'min-h-9 text-caption' : 'min-h-11 text-body',
-              isSelected
-                ? 'bg-primary-soft font-semibold text-primary-soft-foreground'
-                : 'font-medium text-muted-foreground hover:bg-muted hover:text-foreground',
+              // Both sizes keep a ≥44 px hit area (DESIGN_SPEC §4.1). `sm` draws a 36 px
+              // pill inside that area, so the visual density is unchanged while the
+              // measured control clears the touch target — the skeleton already
+              // promised `h-11` for `sm` before this was true of the real control.
+              'min-h-11',
+              size === 'sm' ? 'p-0 text-caption' : 'px-3 text-body',
+              size === 'md' &&
+                (isSelected
+                  ? 'bg-primary-soft font-semibold text-primary-soft-foreground'
+                  : 'font-medium text-muted-foreground hover:bg-muted hover:text-foreground'),
             )}
           >
-            {option.label}
+            {size === 'sm' ? (
+              <span
+                className={cn(
+                  'flex min-h-9 w-full items-center justify-center rounded-control px-3',
+                  isSelected
+                    ? 'bg-primary-soft font-semibold text-primary-soft-foreground'
+                    : 'font-medium text-muted-foreground group-hover:bg-muted group-hover:text-foreground',
+                )}
+              >
+                {option.label}
+              </span>
+            ) : (
+              option.label
+            )}
           </button>
         );
       })}

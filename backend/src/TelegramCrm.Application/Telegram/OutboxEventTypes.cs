@@ -143,7 +143,8 @@ public sealed record BackInStockAvailableOutboxPayload(
     string Currency,
     decimal Price,
     long CustomerTelegramUserId,
-    DateTimeOffset OccurredAt);
+    DateTimeOffset OccurredAt,
+    Guid SubscriptionId = default);
 
 /// <summary>
 /// Outbox payload of a low-stock / out-of-stock seller alert (v0.6.0 §4). Both levels share one shape;

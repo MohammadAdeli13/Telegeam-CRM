@@ -1,18 +1,22 @@
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AppProviders } from '@/app/providers';
 import {
   couponEndOfDay,
   couponFormError,
   couponStartOfDay,
+  couponToForm,
   emptyCouponForm,
+  isoInstantToLocalDay,
+  type CouponDto,
 } from '@/features/merchant/coupons-api';
 import { MerchantDiscountsPage } from '@/features/merchant/MerchantDiscountsPage';
 import { apiClient } from '@/shared/api/client';
 import { clearSession, setSession, type StoredSession } from '@/shared/api/session';
 import { formatDate } from '@/shared/lib/format';
+import { jalaliToIsoDate, parseJalaliDateInput } from '@/shared/lib/jalali';
 import '@/shared/lib/i18n';
 import { setAppLanguage } from '@/shared/lib/i18n';
 import { copyTextToClipboard } from '@/shared/lib/telegram';
@@ -485,7 +489,9 @@ describe('Coupon code field — §2.1 case sensitivity and whitespace guard', ()
     expect(codeInput).toHaveAttribute('autocapitalize', 'none');
     expect(codeInput).toHaveAttribute('autocorrect', 'off');
     expect(codeInput).toHaveAttribute('spellcheck', 'false');
-    expect(codeInput.className).toContain('text-start');
+    // 6.4a — direction and alignment are separate: the field stays LTR so the Latin code is
+    // literal, while `text-end` keeps the hint and the value on the RTL form's start edge.
+    expect(codeInput.className).toContain('text-end');
     expect(codeInput.className).not.toContain('uppercase');
     expect(codeInput).toHaveValue('');
   });
@@ -572,7 +578,7 @@ describe('Coupon form sheet — §2.1 currency labels, description and date affo
     const user = userEvent.setup();
     await openCreateSheet(user);
 
-    expect(screen.getByText('Optional; pick the date from the calendar.')).toHaveAttribute(
+    expect(screen.getByText('Pick the date from the calendar.')).toHaveAttribute(
       'id',
       'coupon-dates-hint',
     );
@@ -599,6 +605,40 @@ describe('Coupon form sheet — Persian Jalali date field (v0.5.0 item 7)', () =
     return { user, dialog };
   }
 
+  it('opens a Jalali month grid, writes YYYY/MM/DD into the field and clears it', async () => {
+    const { user, dialog } = await openFaCreateSheet();
+
+    const startsAt = within(dialog).getByTestId('coupon-starts-at-input') as HTMLInputElement;
+    const trigger = document.getElementById('coupon-starts-at-calendar-trigger') as HTMLElement;
+    expect(trigger).not.toBeNull();
+    expect(trigger).toHaveAttribute('aria-expanded', 'false');
+    // 6.1 — the icon and the padding sit on the same edge because the wrapper is `dir="ltr"`.
+    expect(trigger.className).toContain('end-1');
+    expect(startsAt.className).toMatch(/\bpe-\d+\b/);
+
+    await user.click(trigger);
+    expect(trigger).toHaveAttribute('aria-expanded', 'true');
+    const panel = document.getElementById(trigger.getAttribute('aria-controls') as string);
+    expect(panel).not.toBeNull();
+    const grid = within(panel as HTMLElement);
+    // Persian weekday letters, Saturday-first, above a full month of days.
+    expect(grid.getByText('ش')).toBeInTheDocument();
+    expect(grid.getByText('ج')).toBeInTheDocument();
+    expect(grid.getByRole('button', { name: /^۱ / })).toBeInTheDocument();
+    expect(grid.getByTestId('jalali-calendar-title')).toHaveTextContent(/[۰-۹]{4}$/);
+
+    await user.click(grid.getByRole('button', { name: /^۱ / }));
+    expect(startsAt.value).toMatch(/^[۰-۹]{4}\/[۰-۹]{2}\/[۰-۹]{2}$/);
+    // Picking a day closes the grid and hands focus back to the trigger.
+    expect(trigger).toHaveAttribute('aria-expanded', 'false');
+    expect(document.activeElement).toBe(trigger);
+
+    await user.click(trigger);
+    const reopened = document.getElementById(trigger.getAttribute('aria-controls') as string);
+    await user.click(within(reopened as HTMLElement).getByRole('button', { name: 'پاک کردن تاریخ' }));
+    expect(startsAt.value).toBe('');
+  });
+
   it('replaces the native date inputs with Jalali fields that still POST an ISO day', async () => {
     const { user, dialog } = await openFaCreateSheet();
 
@@ -610,7 +650,7 @@ describe('Coupon form sheet — Persian Jalali date field (v0.5.0 item 7)', () =
     expect(startsAt).toHaveAttribute('dir', 'ltr');
     // The calendar affordance and the shared hint survive the swap.
     expect((startsAt.parentElement as HTMLElement).querySelector('svg[aria-hidden="true"]')).not.toBeNull();
-    expect(within(dialog).getByText(/تاریخ شمسی را وارد کنید/)).toHaveAttribute(
+    expect(within(dialog).getByText(/تاریخ شمسی را از تقویم/)).toHaveAttribute(
       'id',
       'coupon-dates-hint',
     );
@@ -690,5 +730,88 @@ describe('Coupon usage counter — §2.1 explicit limit/used ordering', () => {
     expect(usage.firstElementChild).toBe(limit);
     expect(usage.lastElementChild).toBe(used);
     expect(usage.className).toContain('[unicode-bidi:isolate]');
+  });
+});
+
+/**
+ * BE-3 follow-up (§1.5.2) — `couponToForm` sliced the UTC prefix of an instant that is the
+ * merchant's LOCAL midnight, so in +03:30 the edit sheet reopened one day early
+ * (۱۴۰۵/۰۹/۲۰) while the list, which formats in the runtime zone, showed ۱۴۰۵/۰۹/۲۱.
+ *
+ * The defect is invisible under `UTC` (the day never moves), so this block runs in Tehran
+ * exactly as the shop does. Node applies a runtime `process.env.TZ` change to both `Date`
+ * and `Intl`, and vitest's default `forks` pool gives each test file its own process, so the
+ * zone is restored here instead of leaking into the rest of the suite.
+ */
+describe('Coupon dates — the local day, not the UTC prefix (BE-3 follow-up)', () => {
+  const previousTz = process.env.TZ;
+  /** ۱۴۰۵/۰۹/۲۱ 00:00 Tehran — what the API stores for the day the merchant picked. */
+  const STARTS_AT_UTC = '2026-12-11T20:30:00Z';
+  /** ۱۴۰۵/۰۹/۲۸ 23:59:59.999 Tehran — «expires that day», the instant the sheet sends. */
+  const EXPIRES_AT_UTC = '2026-12-19T20:29:59.999Z';
+
+  const localCoupon = { ...coupon, startsAt: STARTS_AT_UTC, expiresAt: EXPIRES_AT_UTC };
+
+  beforeAll(() => {
+    process.env.TZ = 'Asia/Tehran';
+  });
+
+  afterAll(() => {
+    if (previousTz === undefined) {
+      delete process.env.TZ;
+    } else {
+      process.env.TZ = previousTz;
+    }
+  });
+
+  it('derives the merchant’s local day from the instant (unit)', () => {
+    // The defect: `slice(0, 10)` on the UTC string returns '2026-12-11' → ۱۴۰۵/۰۹/۲۰.
+    expect(isoInstantToLocalDay(STARTS_AT_UTC)).toBe('2026-12-12');
+    expect(isoInstantToLocalDay(EXPIRES_AT_UTC)).toBe('2026-12-19');
+    // The offset must not double-shift an instant that already sits inside the local day.
+    expect(isoInstantToLocalDay('2026-12-12T00:00:00Z')).toBe('2026-12-12');
+    // Junk never reaches a date field as 'NaN-NaN-NaN'.
+    expect(isoInstantToLocalDay('not-a-date')).toBe('');
+
+    const form = couponToForm(localCoupon as unknown as CouponDto);
+    expect(form.startsAt).toBe('2026-12-12');
+    expect(form.expiresAt).toBe('2026-12-19');
+  });
+
+  it('reopens the sheet on the day it was created with and round-trips the same instants', async () => {
+    const user = userEvent.setup();
+    setAppLanguage('fa', { explicit: false });
+    mockApi([localCoupon]);
+    renderPage();
+
+    await user.click(screen.getByRole('tab', { name: 'کدهای تخفیف' }));
+    const row = await screen.findByTestId('coupon-list');
+    // The list formats the instant on the shop's clock → ۲۸ آذر ۱۴۰۵.
+    const rowDay = formatDate(localCoupon.expiresAt, 'fa');
+    expect(row).toHaveTextContent(rowDay);
+
+    await user.click(screen.getByTestId('coupon-edit-NOWRUZ25'));
+    const startsAt = (await screen.findByTestId('coupon-starts-at-input')) as HTMLInputElement;
+    const expiresAt = screen.getByTestId('coupon-expires-at-input') as HTMLInputElement;
+
+    // The sheet re-opens on the day the merchant originally entered (was ۱۴۰۵/۰۹/۲۰ / ۲۷).
+    expect(startsAt.value).toBe('۱۴۰۵/۰۹/۲۱');
+    expect(expiresAt.value).toBe('۱۴۰۵/۰۹/۲۸');
+
+    // …and that is the very day the row shows: the field's Jalali day, taken back to
+    // Gregorian and formatted locally, is the row's text — the two surfaces agree.
+    const sheetJalali = parseJalaliDateInput(expiresAt.value);
+    expect(sheetJalali).not.toBeNull();
+    const sheetDay = sheetJalali ? jalaliToIsoDate(sheetJalali) : null;
+    expect(sheetDay).toBe('2026-12-19');
+    expect(formatDate(`${sheetDay}T12:00:00`, 'fa')).toBe(rowDay);
+
+    // Saving without touching either date sends the SAME instants back: no day is lost.
+    await user.click(screen.getByTestId('coupon-save'));
+    await waitFor(() => expect(patchMock).toHaveBeenCalledTimes(1));
+    const body = firstBody(patchMock);
+    expect(patchMock.mock.calls[0]?.[0]).toBe('/api/v1/merchant/coupons/{id}');
+    expect(new Date(body.startsAt as string).getTime()).toBe(new Date(STARTS_AT_UTC).getTime());
+    expect(new Date(body.expiresAt as string).getTime()).toBe(new Date(EXPIRES_AT_UTC).getTime());
   });
 });

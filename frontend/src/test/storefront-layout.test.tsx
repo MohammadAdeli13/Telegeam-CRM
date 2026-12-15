@@ -133,7 +133,12 @@ describe('StorefrontLayout brand header (Chunk 2)', () => {
       const badge = bottomNav.querySelector('span[aria-hidden="true"].absolute');
       expect(badge).not.toBeNull();
       const iconWrapper = badge?.parentElement as HTMLElement;
-      expect(iconWrapper).toHaveClass('h-6');
+      // ADR-0020 §2 — the icon box is `size-6` (24 px) and the badge hangs off the
+      // inline-end corner with 4 px of vertical room, so it cannot clip.
+      expect(iconWrapper).toHaveClass('size-6');
+      expect(badge).toHaveClass('top-0');
+      expect(badge).toHaveClass('min-h-4');
+      expect(badge?.className).not.toMatch(/-top-/);
       let ancestor: HTMLElement | null = iconWrapper;
       while (ancestor && ancestor !== bottomNav) {
         expect(ancestor.className).not.toMatch(/(?:^|\s)overflow-hidden(?:\s|$)/);
@@ -164,16 +169,29 @@ describe('StorefrontLayout brand header (Chunk 2)', () => {
 
     // The two 44 px controls sit in the bar itself, not behind the menu.
     const languageToggle = within(header).getByRole('button', { name: 'تغییر زبان' });
-    const themeToggle = within(header).getByRole('button', { name: 'تغییر پوسته روشن/تیره' });
+    const themeTrigger = within(header).getByRole('button', { name: 'تغییر پوسته روشن/تیره' });
     expect(languageToggle.textContent).toBe('EN');
+    expect(themeTrigger).toHaveAttribute('data-theme-picker-trigger');
+    expect(themeTrigger).toHaveAttribute('aria-expanded', 'false');
 
     await user.click(languageToggle);
     expect(document.documentElement.dir).toBe('ltr');
     expect(within(header).getByRole('button', { name: 'Switch language' }).textContent).toBe('فا');
 
+    // ADR-0020 §2 — the sun/moon toggle became a three-mode picker: the trigger
+    // opens a radiogroup, and the pick is what changes the mode.
     expect(document.documentElement.classList.contains('dark')).toBe(true);
-    await user.click(themeToggle);
+    await user.click(themeTrigger);
+    const group = await screen.findByRole('radiogroup', { name: 'Theme' });
+    expect(within(group).getAllByRole('radio')).toHaveLength(3);
+    expect(within(group).getByRole('radio', { name: 'Dark' })).toHaveAttribute('aria-checked', 'true');
+
+    await user.click(within(group).getByRole('radio', { name: 'Light' }));
     expect(document.documentElement.classList.contains('dark')).toBe(false);
+    expect(document.documentElement.dataset.theme).toBe('light');
+    // The panel closed itself and focus is back on the trigger.
+    expect(screen.queryByRole('radiogroup')).toBeNull();
+    expect(themeTrigger).toHaveFocus();
   });
 
   it('keeps the cart reachable from the desktop row and from the menu sheet', async () => {
@@ -219,7 +237,7 @@ describe('StorefrontLayout brand header (Chunk 2)', () => {
     expect(screen.getAllByRole('link', { name: 'معرفی و ارتباط' })).toHaveLength(1);
   });
 
-  it('v0.6.0 — the menu carries the colorblind-safe palette switch', async () => {
+  it('ADR-0020 §2 — the menu sheet no longer carries a palette switch', async () => {
     const user = userEvent.setup();
     renderLayout();
     await screen.findByText('catalog-stub');
@@ -227,30 +245,31 @@ describe('StorefrontLayout brand header (Chunk 2)', () => {
     await user.click(screen.getByRole('button', { name: 'باز کردن منو' }));
     const menu = await screen.findByRole('dialog', { name: 'منو' });
 
-    const toggle = within(menu).getByRole('switch', { name: 'تم مناسب کوررنگی' });
-    // The switch adds no destination to the sheet or the tab bar.
+    // v0.6.0 put a boolean "colorblind-safe palette" switch in this sheet. ADR-0020
+    // turned the palette into the third theme mode, which the header picker owns, so
+    // the sheet is purely a navigation list again: no switch, no extra control rows.
     const linkCount = within(menu).getAllByRole('link').length;
-    // Off by default: the default palette is the only one that ships pre-paint.
-    expect(toggle).toHaveAttribute('aria-checked', 'false');
-    expect(toggle).not.toHaveAttribute('aria-disabled');
-    expect(toggle).toHaveClass('min-h-11');
-    // The row is a control, not a destination — it must not be a link.
-    expect(within(menu).queryByRole('link', { name: 'تم مناسب کوررنگی' })).toBeNull();
-    expect(menu.textContent).toContain('تم مناسب کوررنگی');
-    expect(menu.textContent).toContain('رنگ‌های پرکنتراست');
-
-    await user.click(toggle);
-    expect(toggle).toHaveAttribute('aria-checked', 'true');
-    expect(document.documentElement.dataset.a11yPalette).toBe('colorblind');
-    expect(window.localStorage.getItem('a11y_palette')).toBe('colorblind');
-    // The sheet stays open so the shopper can see the palette change.
-    expect(screen.getByRole('dialog', { name: 'منو' })).toBe(menu);
-
-    await user.click(within(menu).getByRole('switch', { name: 'تم مناسب کوررنگی' }));
-    expect(toggle).toHaveAttribute('aria-checked', 'false');
-    expect(document.documentElement.hasAttribute('data-a11y-palette')).toBe(false);
-    expect(window.localStorage.getItem('a11y_palette')).toBeNull();
-    // The tab bar is untouched: no new destination appears anywhere.
+    expect(within(menu).queryByRole('switch')).toBeNull();
+    expect(menu.textContent).not.toContain('تم مناسب کوررنگی');
+    expect(menu.textContent).not.toContain('رنگ‌های پرکنتراست');
     expect(within(menu).getAllByRole('link')).toHaveLength(linkCount);
+  });
+
+  it('ADR-0020 §2 — the header picker reaches the contrast mode without leaving the page', async () => {
+    const user = userEvent.setup();
+    renderLayout();
+    await screen.findByText('catalog-stub');
+
+    await user.click(screen.getByRole('button', { name: 'تغییر پوسته روشن/تیره' }));
+    const group = await screen.findByRole('radiogroup', { name: 'پوسته' });
+    expect(within(group).getAllByRole('radio')).toHaveLength(3);
+    await user.click(within(group).getByRole('radio', { name: 'کنتراست بالا' }));
+
+    expect(document.documentElement.dataset.theme).toBe('contrast');
+    // Tailwind's `dark:` variant must not fire in the contrast layer.
+    expect(document.documentElement.classList.contains('dark')).toBe(false);
+    expect(window.localStorage.getItem('theme_mode')).toBe('contrast');
+    // The tab bar is untouched: no new destination appears anywhere.
+    expect(screen.getAllByRole('link', { name: 'سبد خرید' }).length).toBeGreaterThanOrEqual(2);
   });
 });

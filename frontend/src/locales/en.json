@@ -547,7 +547,7 @@
       "addValueNamed": "Add {{field}}",
       "contactValuesMax": "You can add up to 5 values.",
       "unsaved": "Unsaved changes",
-      "shippingSummary": "{{active}} active, {{backup}} backup",
+      "shippingSummary": "{{active}} active, {{backup}} inactive",
       "validationSupportUsername": "Enter a valid Telegram handle (e.g. @my_support).",
       "validationSupportEmail": "Enter a valid email address.",
       "validationSupportPhone": "Enter a valid phone number.",

@@ -45,8 +45,14 @@ export function CampaignPreviewBubble({
 
       <div className="flex justify-start">
         <div className="flex max-w-[85%] flex-col gap-2 rounded-card border border-border bg-muted px-3 py-2 shadow-xs">
+          {/* The real message opens with the server's header line — `📢 … «shop»`
+              (`CampaignMessageBuilder.BuildHeader`). The emoji is part of that line,
+              so the preview carries it too instead of showing a header the buyer
+              never receives. The shop name is isolated so `«»` cannot mirror
+              around an ASCII shop name. */}
           <p className="text-caption text-muted-foreground">
-            {t('merchant.campaigns.previewHeader')} «{shopName}»
+            <span aria-hidden="true">📢 </span>
+            {t('merchant.campaigns.previewHeader')} «<bdi>{shopName}</bdi>»
           </p>
           {text.trim() === '' ? (
             <p className="text-body text-muted-foreground">
@@ -56,7 +62,7 @@ export function CampaignPreviewBubble({
             <p
               data-testid="campaign-preview-body"
               dir={isLatinOnly(text) ? 'ltr' : 'auto'}
-              className="whitespace-pre-wrap break-words text-body text-foreground"
+              className="whitespace-pre-wrap break-words text-body text-foreground [unicode-bidi:plaintext]"
             >
               {text}
             </p>

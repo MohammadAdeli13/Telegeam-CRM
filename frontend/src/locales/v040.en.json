@@ -155,7 +155,7 @@
       "empty": "No drafts yet. Post an album in the linked channel.",
       "emptyFiltered": "No draft has this status.",
       "select": "Select",
-      "selectedCount": "{{count}} selected",
+      "selectedCount": "{{count}} drafts selected",
       "clearSelection": "Clear selection",
       "selectAll": "Select all ready",
       "complete": "Complete selected",
@@ -170,7 +170,7 @@
       "duplicate": "Already a product",
       "collectingHint": "Still collecting: the album is not finished, so it cannot be completed yet.",
       "review": "Review",
-      "discard": "Discard",
+      "discard": "Delete draft",
       "untitled": "Untitled draft",
       "loadMore": "Load more",
       "loadMorePending": "Loading…",
@@ -205,18 +205,18 @@
       }
     },
     "merge": {
-      "target": "Merge into",
-      "placeholder": "Choose the draft to keep",
+      "target": "Merge with another draft",
+      "placeholder": "Pick the target draft",
       "action": "Merge drafts",
       "confirmTitle": "Merge these two drafts?",
       "confirmBody": "The media of this draft is folded into the draft you keep and this one disappears. Messages in the channel are not touched.",
       "done": "The drafts were merged."
     },
     "discard": {
-      "title": "Discard this draft?",
+      "title": "Delete this draft?",
       "body": "The draft and the copy of its media are deleted from the shop. Messages in the channel stay as they are.",
-      "hint": "Discarding removes the draft only; the channel post is never deleted.",
-      "done": "The draft was discarded."
+      "hint": "Deleting the draft never touches the channel post.",
+      "done": "The draft was deleted."
     },
     "publish": {
       "title": "Channel post",

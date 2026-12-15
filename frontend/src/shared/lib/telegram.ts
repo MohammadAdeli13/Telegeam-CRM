@@ -6,6 +6,7 @@
  * capabilities. Each one below is a guarded read of the WebView global, and every
  * exported symbol of this module keeps its name and signature.
  */
+import type { ThemeMode } from './theme-mode';
 
 interface TelegramHapticBridge {
   impactOccurred?: (style: 'light' | 'medium' | 'heavy' | 'rigid' | 'soft') => void;
@@ -431,28 +432,39 @@ export function syncTelegramBackButton(visible: boolean, onBack: () => void): ()
 }
 
 /**
- * Wave 9 §1.9 — syncs the native WebView chrome to the tokens the shell
- * actually paints: the top app bar is `--card`, the page canvas is
- * `--background`. The provider applies the resolved theme first, so this reads
- * the resolved inline custom property; the static map below is only the
- * pre-paint fallback for when `stylesheets`/inline styles cannot resolve yet
- * (first paint, or jsdom). The bridge accepts a hex colour only, hence the read.
- * Both calls are optional and guarded — outside a Telegram WebView this is a
- * no-op.
+ * ADR-0020 §2.1.4 — syncs the native WebView chrome to the tokens the shell
+ * actually paints. The provider applies the resolved theme first, so this reads
+ * the resolved inline custom property; the static map below is only the pre-paint
+ * fallback for when stylesheets/inline styles cannot resolve yet (first paint, or
+ * jsdom). The bridge accepts a hex colour only, hence the read. Both calls are
+ * optional and guarded — outside a Telegram WebView this is a no-op.
+ *
+ * The header is the **accent fill** (`--primary`) together with the
+ * `--primary-foreground` label the engine measures against it — the one pair in
+ * the palette that is guaranteed ≥ 4.5:1 in every mode (measured label ratios:
+ * light 10.39:1, dark 5.25:1, contrast 8.27:1; the bar also clears the 1.4.11
+ * non-text floor against its canvas in all three). It is never `--card`: a
+ * `--card` header is white in light mode, and Telegram derives the Back/menu
+ * glyph colour from the header it paints, so a pure-white header over a white app
+ * bar is a white-on-white trap (a client still holding its dark scheme can leave
+ * light glyphs on it). The accent fill is never white and always carries a
+ * measured label pair, so the glyph polarity is deterministic and the header can
+ * never be indistinguishable from the canvas. `setBackgroundColor` keeps the page
+ * canvas.
  */
-const CHROME_FALLBACKS: Record<'dark' | 'light', { header: string; background: string }> = {
-  dark: { header: '#151A21', background: '#0D1014' }, /* design-tokens-allow: setHeaderColor()/setBackgroundColor() take a hex string, not a CSS var — pre-paint fallback only */
-  light: { header: '#FFFFFF', background: '#F4F7F5' }, /* design-tokens-allow: setHeaderColor()/setBackgroundColor() take a hex string, not a CSS var — pre-paint fallback only */
+const CHROME_FALLBACKS: Record<ThemeMode, { header: string; background: string }> = {
+  dark: { header: '#19768A', background: '#0D1014' }, /* design-tokens-allow: setHeaderColor()/setBackgroundColor() take a hex string, not a CSS var — pre-paint fallback only */
+  light: { header: '#124559', background: '#F4F7F5' }, /* design-tokens-allow: setHeaderColor()/setBackgroundColor() take a hex string, not a CSS var — pre-paint fallback only */
+  contrast: { header: '#56B4E9', background: '#000000' }, /* design-tokens-allow: setHeaderColor()/setBackgroundColor() take a hex string, not a CSS var — pre-paint fallback only */
 };
 
 const HEX_COLOR = /^#(?:[0-9a-f]{3}|[0-9a-f]{6}|[0-9a-f]{8})$/i;
 
 /**
- * The bridge wants a six-digit hex. The minified stylesheet emits the short
- * three-digit form for white (both `--card` and `--card-foreground` in light
- * mode), so a strict six-digit test would silently fall back instead of syncing
- * the token. Expand the short form; an eight-digit alpha form is not a bridge
- * colour and falls back.
+ * The bridge wants a six-digit hex. The minified stylesheet can emit the short
+ * three-digit form (e.g. white), so a strict six-digit test would silently fall
+ * back instead of syncing the token. Expand the short form; an eight-digit alpha
+ * form is not a bridge colour and falls back.
  */
 function toBridgeHex(value: string): string | null {
   if (!HEX_COLOR.test(value)) {
@@ -464,11 +476,11 @@ function toBridgeHex(value: string): string | null {
   return value.length === 5 || value.length === 9 ? null : value;
 }
 
-export function syncTelegramChromeColors(theme: 'dark' | 'light'): void {
+export function syncTelegramChromeColors(theme: ThemeMode): void {
   if (typeof window === 'undefined') {
     return;
   }
-  const fallbacks = CHROME_FALLBACKS[theme];
+  const fallbacks = CHROME_FALLBACKS[theme] ?? CHROME_FALLBACKS.dark;
   const read = (name: string, fallback: string): string => {
     try {
       const value = getComputedStyle(document.documentElement).getPropertyValue(name).trim();
@@ -477,7 +489,7 @@ export function syncTelegramChromeColors(theme: 'dark' | 'light'): void {
       return fallback;
     }
   };
-  const headerHex = read('--card', fallbacks.header);
+  const headerHex = read('--primary', fallbacks.header);
   const bgHex = read('--background', fallbacks.background);
   try {
     window.Telegram?.WebApp?.setHeaderColor?.(headerHex);

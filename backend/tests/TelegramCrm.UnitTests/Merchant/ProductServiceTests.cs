@@ -1,0 +1,273 @@
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging.Abstractions;
+using TelegramCrm.Application.Abstractions;
+using TelegramCrm.Application.Common;
+using TelegramCrm.Application.Features;
+using TelegramCrm.Application.Inventory;
+using TelegramCrm.Application.Merchant;
+using TelegramCrm.Application.Telegram;
+using TelegramCrm.Domain.Entities;
+using TelegramCrm.Domain.Enums;
+using TelegramCrm.Infrastructure.Persistence;
+
+namespace TelegramCrm.UnitTests.Merchant;
+
+/// <summary>
+/// ADR-0020 decision 1 / triage 1.3.c — a specification-sheet edit changes the rendered channel post, so it must
+/// bump <c>ChannelRevision</c> and queue exactly one caption update; an edit that renders identically must not.
+/// </summary>
+public sealed class ProductServiceTests
+{
+    private static readonly DateTimeOffset _now = new(2026, 12, 14, 9, 30, 0, TimeSpan.Zero);
+
+    [Fact]
+    public async Task SpecificationOnlyEdit_BumpsTheRevision_AndQueuesOneCaptionUpdate()
+    {
+        await using var bed = await TestBed.CreateAsync();
+        var service = bed.CreateService();
+
+        await service.UpdateAsync(
+            bed.ProductId,
+            new UpdateProductRequest(
+                CategoryId: null,
+                Name: null,
+                NameEn: null,
+                Description: null,
+                Price: null,
+                Specifications: [new ProductSpecificationDto("جنس", "پشم", null)]));
+
+        var product = await bed.Db.Products.IgnoreQueryFilters().SingleAsync();
+        Assert.Equal(2, product.ChannelRevision);
+
+        var update = Assert.Single(await bed.Db.OutboxMessages.IgnoreQueryFilters().ToListAsync());
+        Assert.Equal(OutboxEventTypes.ChannelPostUpdate, update.Type);
+        Assert.Contains(bed.ProductId.ToString(), update.Payload, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task ReorderingTheSheet_BumpsTheRevision_BecauseTheRenderedLineOrderChanged()
+    {
+        await using var bed = await TestBed.CreateAsync();
+        var service = bed.CreateService();
+
+        await service.UpdateAsync(
+            bed.ProductId,
+            new UpdateProductRequest(
+                CategoryId: null,
+                Name: null,
+                NameEn: null,
+                Description: null,
+                Price: null,
+                Specifications:
+                [
+                    new ProductSpecificationDto("رنگ", "سفید", null),
+                    new ProductSpecificationDto("جنس", "کتان", null),
+                ]));
+
+        var product = await bed.Db.Products.IgnoreQueryFilters().SingleAsync();
+        Assert.Equal(2, product.ChannelRevision);
+        Assert.Single(await bed.Db.OutboxMessages.IgnoreQueryFilters().ToListAsync());
+    }
+
+    [Fact]
+    public async Task SpecOnlyEditThatRendersTheSamePost_DoesNotBumpTheRevision()
+    {
+        await using var bed = await TestBed.CreateAsync();
+        var service = bed.CreateService();
+
+        // Same key, same value, same order — the merchant re-saved the sheet without changing anything a reader sees.
+        await service.UpdateAsync(
+            bed.ProductId,
+            new UpdateProductRequest(
+                CategoryId: null,
+                Name: null,
+                NameEn: null,
+                Description: null,
+                Price: null,
+                Specifications: [new ProductSpecificationDto("جنس", "کتان", null)]));
+
+        var product = await bed.Db.Products.IgnoreQueryFilters().SingleAsync();
+        Assert.Equal(1, product.ChannelRevision);
+        Assert.Empty(await bed.Db.OutboxMessages.IgnoreQueryFilters().ToListAsync());
+    }
+
+    [Fact]
+    public async Task EditingOnlyTheEnglishName_DoesNotBumpTheRevision_BecauseThePostRendersTheDefaultLanguage()
+    {
+        await using var bed = await TestBed.CreateAsync();
+        var service = bed.CreateService();
+
+        await service.UpdateAsync(
+            bed.ProductId,
+            new UpdateProductRequest(
+                CategoryId: null,
+                Name: null,
+                NameEn: "White linen",
+                Description: null,
+                Price: null));
+
+        var product = await bed.Db.Products.IgnoreQueryFilters().SingleAsync();
+        Assert.Equal("White linen", product.NameEn);
+        Assert.Equal(1, product.ChannelRevision);
+        Assert.Empty(await bed.Db.OutboxMessages.IgnoreQueryFilters().ToListAsync());
+    }
+
+    private sealed class TestBed : IAsyncDisposable
+    {
+        private TestBed(
+            CrmDbContext db,
+            TenantContext tenantContext,
+            ChannelCaptionSyncService captionSync,
+            MiniAppLinkBuilder miniAppLinks)
+        {
+            Db = db;
+            TenantContext = tenantContext;
+            CaptionSync = captionSync;
+            MiniAppLinks = miniAppLinks;
+        }
+
+        public CrmDbContext Db { get; }
+
+        public TenantContext TenantContext { get; }
+
+        public ChannelCaptionSyncService CaptionSync { get; }
+
+        public MiniAppLinkBuilder MiniAppLinks { get; }
+
+        public Guid ProductId { get; private init; }
+
+        public static async Task<TestBed> CreateAsync()
+        {
+            var tenantContext = new TenantContext();
+            var options = new DbContextOptionsBuilder<CrmDbContext>()
+                .UseInMemoryDatabase($"product-service-{Guid.NewGuid():N}")
+                .AddInterceptors(new TenantGuardInterceptor(tenantContext))
+                .Options;
+
+            var db = new CrmDbContext(options, tenantContext);
+            var clock = new FixedClock(_now);
+            var featuresOptions = new FeaturesOptions { Enabled = true };
+            var features = new FeatureFlagService(db, tenantContext, new FakeOwner(), clock, featuresOptions);
+            var miniAppLinks = new MiniAppLinkBuilder(
+                "jarasapp_bot",
+                "shop",
+                NullLogger<MiniAppLinkBuilder>.Instance);
+
+            var tenant = new Tenant
+            {
+                Id = Guid.NewGuid(),
+                Slug = "demo-shop",
+                Name = "فروشگاه آزمایشی",
+                DefaultLanguage = "fa",
+                Currency = "IRT",
+                IsActive = true,
+                FeatureFlags = TenantFeatureFlags.DefaultJson,
+                CreatedAt = _now,
+                UpdatedAt = _now,
+            };
+            db.Tenants.Add(tenant);
+
+            var product = new Product
+            {
+                Id = Guid.NewGuid(),
+                TenantId = tenant.Id,
+                Name = "کتان سفید",
+                Description = "دوخت دستی",
+                Price = 500_000m,
+                Stock = 5,
+                SpecificationsJson = ProductSpecifications.Serialize(
+                    [new ProductSpecificationDto("جنس", "کتان", null)]),
+                ChannelRevision = 1,
+                CreatedAt = _now,
+                UpdatedAt = _now,
+            };
+            db.Products.Add(product);
+
+            // A live post is what makes a caption update meaningful: without one there is nothing to edit.
+            db.ChannelPosts.Add(new ChannelPost
+            {
+                Id = Guid.NewGuid(),
+                TenantId = tenant.Id,
+                ProductId = product.Id,
+                ChatId = -1001234567890,
+                MessageIds = [11],
+                MediaGroupId = null,
+                PublishedRevision = 1,
+                CaptionHash = "hash-of-the-live-post",
+                Status = ChannelPost.StatusPublished,
+                CreatedAt = _now.AddHours(-2),
+                UpdatedAt = _now.AddHours(-2),
+            });
+
+            await db.SaveChangesAsync();
+            tenantContext.SetTenant(tenant.Id);
+
+            var captionSync = new ChannelCaptionSyncService(
+                db,
+                features,
+                miniAppLinks,
+                clock,
+                NullLogger<ChannelCaptionSyncService>.Instance);
+
+            return new TestBed(db, tenantContext, captionSync, miniAppLinks) { ProductId = product.Id };
+        }
+
+        public ProductService CreateService() => new(
+            Db,
+            TenantContext,
+            new FixedClock(_now),
+            new FakeStorage(),
+            MiniAppLinks,
+            new FakeStockLifecycle(),
+            CaptionSync);
+
+        public ValueTask DisposeAsync() => Db.DisposeAsync();
+    }
+
+    private sealed class FixedClock(DateTimeOffset utcNow) : IClock
+    {
+        public DateTimeOffset UtcNow { get; } = utcNow;
+    }
+
+    private sealed class FakeOwner : ICurrentUser
+    {
+        public Guid? UserId => Guid.Parse("33333333-3333-3333-3333-333333333333");
+
+        public long? TelegramUserId => 123456789;
+
+        public string? Role => "owner";
+
+        public bool IsAuthenticated => true;
+    }
+
+    private sealed class FakeStorage : IFileStorageService
+    {
+        public Task<string> SaveAsync(
+            Guid tenantId,
+            string entity,
+            Guid entityId,
+            string fileName,
+            Stream content,
+            CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException("A specification edit never touches storage.");
+
+        public Task DeleteAsync(Guid tenantId, string storagePath, CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException("A specification edit never touches storage.");
+
+        public Task<Stream?> OpenReadAsync(Guid tenantId, string storagePath, CancellationToken cancellationToken = default) =>
+            Task.FromResult<Stream?>(null);
+
+        public string GetPublicUrl(string storagePath) => $"/media/{storagePath}";
+    }
+
+    private sealed class FakeStockLifecycle : IStockLifecycleService
+    {
+        public Task TrackChangeAsync(
+            Guid productId,
+            int previousStock,
+            int newStock,
+            StockMovementSource? movementSource,
+            CancellationToken cancellationToken) =>
+            throw new NotSupportedException("A specification edit never changes stock.");
+    }
+}

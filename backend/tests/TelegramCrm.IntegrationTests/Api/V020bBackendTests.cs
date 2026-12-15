@@ -479,7 +479,7 @@ public sealed class V020bBackendTests : IClassFixture<CrmApiFactory>
         Assert.Contains(
             sent,
             m => m.ChatId == 98005 &&
-                 m.Text.Contains("ارسال شده", StringComparison.Ordinal) &&
+                 m.Text.Contains("ارسال‌شده", StringComparison.Ordinal) &&
                  m.Text.Contains("پست پیشتاز", StringComparison.Ordinal) &&
                  m.Text.Contains("98765432109876543210", StringComparison.Ordinal));
     }

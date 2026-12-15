@@ -7,6 +7,7 @@ import { runV030b5 } from './v030b5.mjs';
 import { runV030b7 } from './v030b7.mjs';
 import { runV040 } from './v040.mjs';
 import { runV060 } from './v060.mjs';
+import { runCouponJalali } from './coupon-jalali.mjs';
 
 const BASE_URL = (process.env.E2E_BASE_URL || 'http://localhost:8080').replace(/\/$/, '');
 const BOT_TOKEN = process.env.TELEGRAM_BOT_TOKEN;
@@ -983,6 +984,10 @@ async function run() {
       mockUrl: process.env.E2E_MOCK_URL || `http://localhost:${process.env.MOCK_HTTP_PORT || 8091}`,
       webhookSecret: WEBHOOK_SECRET,
     });
+
+    // v0.4.0 QA sweep — coupons end to end: a Jalali-shaped window is stored as the instants the
+    // merchant meant, the whitespace code is a 422 on every path, and the window rules fire.
+    await runCouponJalali({ baseUrl: BASE_URL, botToken: BOT_TOKEN });
   } finally {
     await browser.close();
   }

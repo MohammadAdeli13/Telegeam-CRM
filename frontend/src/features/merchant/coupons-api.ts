@@ -1,6 +1,7 @@
 import { useQuery } from '@tanstack/react-query';
 import { apiClient } from '@/shared/api/client';
 import { toLatinDigits, toNumber } from '@/shared/lib/format';
+import { normalizeCouponCode } from '@/shared/lib/coupon-code';
 import type { components } from '@/types/api';
 
 export type CouponDto = components['schemas']['CouponDto'];
@@ -116,6 +117,26 @@ export function emptyCouponForm(): CouponFormState {
   };
 }
 
+/**
+ * An API instant (`…Z`) → the **local** calendar day (`yyyy-mm-dd`).
+ *
+ * The server stores the merchant's local midnight, so ۱۴۰۵/۰۹/۲۱ in Tehran
+ * (+03:30 — no DST since 2022) travels as `2026-12-11T20:30:00Z`: slicing that
+ * string's UTC prefix hands back the *previous* day, which is exactly how the
+ * edit sheet reopened one day early. The local getters read the day on the
+ * merchant's own clock, i.e. the same calendar day the list row already shows
+ * through `formatDate` (Intl, runtime zone), and the same day `couponStartOfDay`
+ * builds a midnight for — so re-opening and re-saving round-trips the instant.
+ */
+export function isoInstantToLocalDay(iso: string): string {
+  const instant = new Date(iso);
+  if (Number.isNaN(instant.getTime())) {
+    return '';
+  }
+  const pad = (value: number) => String(value).padStart(2, '0');
+  return `${instant.getFullYear()}-${pad(instant.getMonth() + 1)}-${pad(instant.getDate())}`;
+}
+
 /** Prefills the edit sheet from the list row. */
 export function couponToForm(coupon: CouponDto): CouponFormState {
   const amountToString = (raw: number | string | null | undefined): string =>
@@ -131,8 +152,10 @@ export function couponToForm(coupon: CouponDto): CouponFormState {
       coupon.usageLimit === null || coupon.usageLimit === undefined
         ? ''
         : String(toNumber(coupon.usageLimit)),
-    startsAt: coupon.startsAt ? coupon.startsAt.slice(0, 10) : '',
-    expiresAt: coupon.expiresAt ? coupon.expiresAt.slice(0, 10) : '',
+    // §1.5.2 — the instant is the merchant's LOCAL midnight, so the local day (not the
+    // UTC prefix) is the day they picked: +03:30 stores ۱۴۰۵/۰۹/۲۱ as …11T20:30:00Z.
+    startsAt: coupon.startsAt ? isoInstantToLocalDay(coupon.startsAt) : '',
+    expiresAt: coupon.expiresAt ? isoInstantToLocalDay(coupon.expiresAt) : '',
     applicableTagId,
     initialApplicableTagId: applicableTagId,
     // The column is non-null with a `true` default; a payload that omits it is a
@@ -232,8 +255,10 @@ function optionalInt(raw: string): number | undefined {
 /** The POST payload: optional fields travel only when the merchant set them. */
 export function buildCreateCouponPayload(form: CouponFormState): CreateCouponRequest {
   return {
-    // §1.1 — verbatim, never case-folded: `Save10` and `save10` are distinct.
-    code: form.code,
+    // §1.1 — verbatim, never case-folded: `Save10` and `save10` are distinct. Whitespace is
+    // the one thing that is normalised away (v0.4.0 QA-sweep 6.x): the API rejects it, so the
+    // payload must never carry it even when the field was never blurred.
+    code: normalizeCouponCode(form.code),
     type: form.type,
     value: Number(toLatinDigits(form.value).trim()),
     minOrderAmount: optionalAmount(form.minOrderAmount),
@@ -259,8 +284,8 @@ export function buildCreateCouponPayload(form: CouponFormState): CreateCouponReq
  */
 export function buildUpdateCouponPayload(form: CouponFormState): UpdateCouponRequest {
   return {
-    // §1.1 — verbatim, never case-folded.
-    code: form.code,
+    // §1.1 — verbatim, never case-folded; whitespace-only differences are normalised away.
+    code: normalizeCouponCode(form.code),
     type: form.type,
     value: Number(toLatinDigits(form.value).trim()),
     minOrderAmount: optionalAmount(form.minOrderAmount),

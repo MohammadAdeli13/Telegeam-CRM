@@ -1,4 +1,5 @@
 import '@/shared/lib/i18n-v040';
+import '@/shared/lib/i18n-v070-merchant-b';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -89,7 +90,7 @@ export function ChannelPublishPanel({ productId }: { productId: string }) {
         tone: 'ok',
         text: replay
           ? t('channel.publish.replay')
-          : t('channel.publish.queued', { revision: formatNumber(queued.revision, lang) }),
+          : t('merchantB.post.queued', { revision: formatNumber(queued.revision, lang) }),
       });
       resetIdempotencyKey();
       void queryClient.invalidateQueries({ queryKey: postKey });
@@ -105,6 +106,8 @@ export function ChannelPublishPanel({ productId }: { productId: string }) {
 
   const post = postQuery.data ?? null;
   const statusVariant = post ? (STATUS_VARIANT[post.status] ?? STATUS_VARIANT.deleted) : '';
+  // §7.2.c — once a post is live the action is an update, not a first publish.
+  const isLive = post?.status === 'published' || post?.status === 'edited';
 
   return (
     <section className="space-y-2 rounded-control border border-border bg-card p-3" aria-label={t('channel.publish.title')}>
@@ -139,10 +142,9 @@ export function ChannelPublishPanel({ productId }: { productId: string }) {
             <span className={cn('rounded-badge border px-2.5 py-0.5 font-medium', statusVariant)}>
               {t(`channel.publish.statuses.${post.status}`, { defaultValue: post.status })}
             </span>
-            <span className="text-muted-foreground">
-              {t('channel.publish.messages', { count: formatNumber(post.messageIds.length, lang) })}
-            </span>
             <span className="tabular-nums text-muted-foreground">
+              {t('channel.publish.messages', { count: formatNumber(post.messageIds.length, lang) })}
+              <span aria-hidden="true"> · </span>
               {t('channel.publish.revision', { revision: formatNumber(post.publishedRevision, lang) })}
             </span>
           </div>
@@ -181,7 +183,13 @@ export function ChannelPublishPanel({ productId }: { productId: string }) {
         onClick={() => publishMutation.mutate()}
       >
         <Send className="size-4" strokeWidth={1.75} aria-hidden="true" />
-        <span>{publishMutation.isPending ? t('channel.publish.pending') : t('channel.publish.action')}</span>
+        <span>
+          {publishMutation.isPending
+            ? t('channel.publish.pending')
+            : isLive
+              ? t('merchantB.post.updateAction')
+              : t('channel.publish.action')}
+        </span>
       </Button>
     </section>
   );

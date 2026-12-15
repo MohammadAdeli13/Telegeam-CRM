@@ -234,4 +234,69 @@ describe('merchant digital-delivery section', () => {
     await waitFor(() => expect(fetchMock).toHaveBeenCalled());
     await waitFor(() => expect(screen.queryByTestId('order-digital-card')).not.toBeInTheDocument());
   });
+
+  /**
+   * §7.1 — with an empty pool the «کدهای ذخیره‌شده» block and its reveal switch are
+   * noise (they can only ever say «۰»), so they are not rendered at all.
+   */
+  it('hides the stored-codes block and the reveal switch while the pool is empty', async () => {
+    routes.set(`GET ${BASE}/digital-codes?page=1&pageSize=10&reveal=false`, () =>
+      json({ items: [], total: 0, freeCount: 0, claimedCount: 0 }),
+    );
+    const user = userEvent.setup();
+    renderSection();
+    await openSection(user);
+    await user.click(await screen.findByRole('radio', { name: 'Code pool' }));
+
+    await waitFor(() =>
+      expect(screen.queryByTestId('digital-codes-stored')).not.toBeInTheDocument(),
+    );
+    expect(screen.queryByRole('switch', { name: 'Show code values' })).not.toBeInTheDocument();
+    // The one stat that stays: the batch textarea helper.
+    expect(screen.getByText(/up to 5,000 codes per import/)).toBeInTheDocument();
+  });
+
+  /**
+   * §7.1 — a stored code is not deleted on the first click: the row delete opens the
+   * shared confirm dialog and names the (masked) value.
+   */
+  it('asks through a confirm dialog before deleting a stored code', async () => {
+    routes.set(`GET ${BASE}/digital-codes?page=1&pageSize=10&reveal=false`, () =>
+      json({
+        items: [{ id: 'code-1', value: '••••1234', isClaimed: false, claimedOrderId: null, claimedAtUtc: null }],
+        total: 1,
+        freeCount: 1,
+        claimedCount: 0,
+      }),
+    );
+    const user = userEvent.setup();
+    renderSection();
+    await openSection(user);
+    await user.click(await screen.findByRole('radio', { name: 'Code pool' }));
+
+    await user.click(await screen.findByRole('button', { name: 'Delete code' }));
+
+    expect(screen.getByRole('dialog')).toHaveTextContent('Delete code “••••1234”?');
+    const deleted = () =>
+      fetchMock.mock.calls.some(
+        ([url, init]) =>
+          String(url).includes('/digital-codes/code-1') &&
+          (init as RequestInit | undefined)?.method === 'DELETE',
+      );
+    expect(deleted()).toBe(false);
+  });
+
+  /** §7.1 — the note's cap is visible as a live counter, grouped («۱,۰۰۰» in fa). */
+  it('shows a live character counter under the delivery note', async () => {
+    const user = userEvent.setup();
+    renderSection();
+    await openSection(user);
+    await user.click(await screen.findByRole('radio', { name: 'Code pool' }));
+
+    const note = screen.getByLabelText('Delivery note');
+    await user.type(note, 'hello');
+
+    expect(screen.getByTestId('digital-note-counter')).toHaveTextContent('5 of 1,000');
+    expect(screen.getByText('Shown next to the delivered items.')).toBeInTheDocument();
+  });
 });

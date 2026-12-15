@@ -14,6 +14,7 @@ import {
 import { cn } from '@/shared/lib/cn';
 import { formatNumber } from '@/shared/lib/format';
 import '@/shared/lib/i18n-v060';
+import '@/shared/lib/i18n-v070-merchant-b';
 import { normalizeLanguage } from '@/shared/lib/i18n';
 import { triggerHaptic } from '@/shared/lib/telegram';
 import { Badge } from '@/shared/ui/badge';
@@ -251,8 +252,6 @@ export function DigitalDeliverySection({
                 <DigitalCodesPanel
                   tenantKey={tenantKey}
                   productId={productId}
-                  freeCodeCount={free}
-                  claimedCodeCount={claimed}
                   disabled={saveMutation.isPending}
                 />
               </>
@@ -272,7 +271,9 @@ export function DigitalDeliverySection({
                   disabled={saveMutation.isPending}
                   onChange={(event) => update({ staticText: event.target.value })}
                 />
-                <p className="text-caption text-muted-foreground">{t('merchant.digital.staticHelper')}</p>
+                <p className="text-caption text-muted-foreground">
+                  {t('merchantB.digital.staticHelper', { max: formatNumber(DIGITAL_STATIC_MAX, lang) })}
+                </p>
                 {attempted && staticMissing ? (
                   <p role="status" className="text-caption text-destructive-soft-foreground">
                     {t('merchant.digital.validationTextRequired')}
@@ -327,18 +328,32 @@ export function DigitalDeliverySection({
                   disabled={saveMutation.isPending}
                   onChange={(event) => update({ note: event.target.value })}
                 />
-                <p className="text-caption text-muted-foreground">{t('merchant.digital.noteHelper')}</p>
+                {/* §7.1 — the cap is stated once, with the amount grouped («۱,۰۰۰»). */}
+                <p className="text-caption text-muted-foreground">{t('merchantB.digital.noteHelper')}</p>
+                {/* §7.1 — the counter sits under the field so the cap is visible before it blocks typing. */}
+                <p data-testid="digital-note-counter" className="tabular-nums text-caption text-muted-foreground">
+                  {t('merchantB.digital.noteCounter', {
+                    count: formatNumber(current.note.length, lang),
+                    max: formatNumber(DIGITAL_NOTE_MAX, lang),
+                  })}
+                </p>
               </div>
             ) : null}
 
+            {/* §7.1 — one primary save path. The product form's footer owns the primary
+                affordance; this section's save stays a secondary outline action and says
+                out loud that it writes a different resource. */}
             <Button
               type="button"
+              variant="outline"
               className="w-full"
+              data-testid="digital-save"
               disabled={!dirty || saveMutation.isPending}
               onClick={handleSave}
             >
               {saveMutation.isPending ? t('merchant.digital.saving') : t('merchant.digital.save')}
             </Button>
+            <p className="text-caption text-muted-foreground">{t('merchantB.digital.saveHint')}</p>
 
             {saveError ? (
               <p role="status" className="text-caption text-destructive-soft-foreground">
