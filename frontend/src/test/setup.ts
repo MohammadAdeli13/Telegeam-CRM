@@ -1,6 +1,11 @@
 import '@testing-library/jest-dom/vitest';
-import { cleanup } from '@testing-library/react';
+import { cleanup, configure } from '@testing-library/react';
 import { afterEach } from 'vitest';
+
+// findBy/waitFor default to 1000 ms; under CI load the coupon preview can take longer
+// to settle, which made cart-coupon.test.tsx flaky (~1 in 8 runs). A 5 s budget keeps
+// the assertions honest while removing the timing race. (v0.4.1 follow-up)
+configure({ asyncUtilTimeout: 5000 });
 
 /**
  * Node 26 exposes a global `localStorage` getter that resolves to `undefined`
