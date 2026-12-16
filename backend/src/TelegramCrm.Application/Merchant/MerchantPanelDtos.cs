@@ -1,3 +1,4 @@
+using System.Text.Json.Serialization;
 using TelegramCrm.Application.Common;
 using TelegramCrm.Domain.Enums;
 
@@ -186,7 +187,13 @@ public sealed record ProductDto(
     decimal? CostPrice,
     IReadOnlyList<ProductSpecificationDto> Specifications,
     decimal? DiscountBasePrice = null,
-    int BackInStockWaiterCount = 0);
+    int BackInStockWaiterCount = 0,
+    // v0.7.0 PR-1 corrective F3 (§1.5): the derived display values for a variant product — minimum
+    // active variant price / sum of active variant stocks (minimum over all variants when none is
+    // active). Nullable and omitted when null, so a variant-less product serializes byte-identically
+    // to its pre-variant payload; the base Price/Stock above stay the stored product-row values.
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] decimal? EffectivePrice = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? EffectiveStock = null);
 
 /// <summary>Request body of <c>POST /merchant/products</c>.</summary>
 /// <remarks>
@@ -397,7 +404,10 @@ public sealed record BulkDiscountResultDto(
     string Currency,
     int UpdatedCount,
     int SkippedCount,
-    IReadOnlyList<BulkDiscountItemDto> Items);
+    IReadOnlyList<BulkDiscountItemDto> Items,
+    // v0.7.0 PR-1 corrective F2 (§2.4): how many variant rows this batch actually rewrote (0 for a
+    // variant-less selection). Trailing optional keeps every existing construction source-compatible.
+    int AffectedVariantCount = 0);
 
 /// <summary>Fixed limits and codes of the bulk-discount surface.</summary>
 public static class BulkDiscountLimits

@@ -44,6 +44,16 @@ public static class ProductVariantEndpoints
             .WithName("Merchant_ProductVariants_Deactivate")
             .Produces<ProductVariantDto>();
 
+        // PR-1 corrective F1: the variant-scoped twin of POST /{id}/stock-adjust (which answers
+        // 422 variant_stock_managed for a variant product).
+        group.MapPost("/{id:guid}/variants/{variantId:guid}/stock-adjust", AdjustStockAsync)
+            .WithName("Merchant_ProductVariants_AdjustStock")
+            .WithSummary("Atomically adjust one variant's stock; 409 insufficient_stock if it would go negative.")
+            .Produces<ProductVariantDto>(StatusCodes.Status200OK)
+            .ProducesValidationProblem()
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status409Conflict);
+
         return app;
     }
 
@@ -134,7 +144,25 @@ public static class ProductVariantEndpoints
         ProductVariantService service,
         CancellationToken cancellationToken)
     {
-        var result = await service.SetActiveAsync(id, variantId, isActive: false, cancellationToken).ConfigureAwait(false);
-        return TypedResults.Ok(result);
+        var variant = await service.SetActiveAsync(id, variantId, isActive: false, cancellationToken).ConfigureAwait(false);
+        return TypedResults.Ok(variant);
+    }
+
+    private static async Task<Results<Ok<ProductVariantDto>, ValidationProblem>> AdjustStockAsync(
+        Guid id,
+        Guid variantId,
+        StockAdjustRequest request,
+        StockAdjustRequestValidator validator,
+        ProductVariantService service,
+        CancellationToken cancellationToken)
+    {
+        var problem = await Validation.CheckAsync(validator, request, cancellationToken).ConfigureAwait(false);
+        if (problem is not null)
+        {
+            return problem;
+        }
+
+        var variant = await service.AdjustStockAsync(id, variantId, request, cancellationToken).ConfigureAwait(false);
+        return TypedResults.Ok(variant);
     }
 }

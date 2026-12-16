@@ -69,4 +69,8 @@ public sealed record CurrencyChangeResultDto(
     IReadOnlyList<CurrencyChangeSampleDto> Samples,
     CurrencyAmountTotalsDto ProductTotals,
     CurrencyAmountTotalsDto ShippingTotals,
-    DateTimeOffset AppliedAt);
+    DateTimeOffset AppliedAt,
+    // v0.7.0 PR-1 corrective F2 (§2.4): how many variant rows this conversion actually rewrote
+    // (0 when the shop has no variants, or when an identity plan wrote nothing). Trailing optional
+    // keeps every existing construction source-compatible.
+    int AffectedVariantCount = 0);

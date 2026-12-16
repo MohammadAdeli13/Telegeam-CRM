@@ -88,6 +88,9 @@ public sealed class BulkDiscountService : MerchantServiceBase
         var now = Clock.UtcNow;
         var items = new List<BulkDiscountItemDto>(addressed.Count);
 
+        // PR-1 corrective F2: variant rows this batch actually rewrote (one per successful ExecuteUpdate).
+        var affectedVariantCount = 0;
+
         foreach (var product in addressed)
         {
             var outcome = Evaluate(product, mode, value, roundingStep);
@@ -110,6 +113,7 @@ public sealed class BulkDiscountService : MerchantServiceBase
                             cancellationToken)
                         .ConfigureAwait(false);
                     updatedAny |= affected > 0;
+                    affectedVariantCount += affected;
                 }
 
                 if (!updatedAny)
@@ -195,7 +199,8 @@ public sealed class BulkDiscountService : MerchantServiceBase
             currency,
             ordered.Count(i => string.Equals(i.Status, BulkDiscountLimits.StatusUpdated, StringComparison.Ordinal)),
             ordered.Count(i => string.Equals(i.Status, BulkDiscountLimits.StatusSkipped, StringComparison.Ordinal)),
-            ordered);
+            ordered,
+            affectedVariantCount);
     }
 
     /// <summary>

@@ -2,7 +2,9 @@ using System.Data.Common;
 using Microsoft.EntityFrameworkCore;
 using TelegramCrm.Application.Abstractions;
 using TelegramCrm.Application.Common;
+using TelegramCrm.Application.Inventory;
 using TelegramCrm.Domain.Entities;
+using TelegramCrm.Domain.Enums;
 using TelegramCrm.Domain.Exceptions;
 
 namespace TelegramCrm.Application.Merchant;
@@ -32,6 +34,14 @@ namespace TelegramCrm.Application.Merchant;
 /// Every mutation bumps <see cref="Product.ChannelRevision"/> and queues at most one caption update,
 /// mirroring <see cref="ProductService"/>.
 /// </para>
+/// <para>
+/// PR-1 corrective F1: every merchant variant stock write (create with non-zero initial stock, update
+/// that changes <see cref="ProductVariant.Stock"/>, and the variant stock-adjust endpoint) goes through
+/// <see cref="IStockLifecycleService.TrackChangeAsync"/> with the variant id, inside the same transaction
+/// as the stock write, so a <c>StockMovements</c> ledger row, the dual-level low-stock transitions and
+/// the outbox alerts fire exactly like a product-level stock move. Reorder moves no stock and therefore
+/// owes no ledger/lifecycle write.
+/// </para>
 /// </remarks>
 public sealed class ProductVariantService : MerchantServiceBase
 {
@@ -45,17 +55,20 @@ public sealed class ProductVariantService : MerchantServiceBase
 
     private readonly IFileStorageService _storage;
     private readonly ChannelCaptionSyncService? _channelCaptionSync;
+    private readonly IStockLifecycleService _stockLifecycle;
 
     public ProductVariantService(
         IAppDbContext db,
         ITenantContext tenantContext,
         IClock clock,
         IFileStorageService storage,
+        IStockLifecycleService stockLifecycle,
         ChannelCaptionSyncService? channelCaptionSync = null)
         : base(db, tenantContext, clock)
     {
         _storage = storage;
         _channelCaptionSync = channelCaptionSync;
+        _stockLifecycle = stockLifecycle;
     }
 
     /// <summary>All variants of one product in display order, with pending back-in-stock counts.</summary>
@@ -169,7 +182,44 @@ public sealed class ProductVariantService : MerchantServiceBase
 
         Db.ProductVariants.Add(variant);
         await BumpChannelRevisionAsync(product, cancellationToken).ConfigureAwait(false);
-        await SaveChangesTranslatingRacesAsync(cancellationToken).ConfigureAwait(false);
+
+        // PR-1 corrective F1: a non-zero initial stock is a real stock move (0 -> request.Stock) and must
+        // land in the ledger and run the lifecycle machine like every other writer. The variant row is
+        // saved first inside one transaction because TrackChangeAsync re-derives the aggregate from the
+        // database; the ledger row, any alert-state change and the outbox rows then commit with it.
+        var isInMemory = IsInMemory();
+        var transaction = isInMemory
+            ? null
+            : await Db.Database.BeginTransactionAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            await SaveChangesTranslatingRacesAsync(cancellationToken).ConfigureAwait(false);
+            await TrackVariantStockChangeAsync(
+                productId, variant.Id, previousStock: 0, newStock: request.Stock, reason: null, cancellationToken)
+                .ConfigureAwait(false);
+            await Db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+
+            if (transaction is not null)
+            {
+                await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
+            }
+        }
+        catch
+        {
+            if (transaction is not null)
+            {
+                await transaction.RollbackAsync(CancellationToken.None).ConfigureAwait(false);
+            }
+
+            throw;
+        }
+        finally
+        {
+            if (transaction is not null)
+            {
+                await transaction.DisposeAsync().ConfigureAwait(false);
+            }
+        }
 
         var created = await ReloadForDtoAsync(productId, variant.Id, cancellationToken).ConfigureAwait(false);
         return created;
@@ -249,6 +299,10 @@ public sealed class ProductVariantService : MerchantServiceBase
         variant.Price = request.Price;
         variant.CompareAtPrice = compareAtPrice;
         variant.CostPrice = costPrice;
+
+        // PR-1 corrective F1: capture the bracketing stock before the upsert overwrites it, so a changed
+        // stock can be ledgered and run through the lifecycle machine (an unchanged stock owes neither).
+        var previousStock = variant.Stock;
         variant.Stock = request.Stock;
         variant.IsActive = isActive;
         variant.SortOrder = request.SortOrder ?? variant.SortOrder;
@@ -256,7 +310,138 @@ public sealed class ProductVariantService : MerchantServiceBase
         variant.UpdatedAt = Clock.UtcNow;
 
         await BumpChannelRevisionAsync(product, cancellationToken).ConfigureAwait(false);
-        await SaveChangesTranslatingRacesAsync(cancellationToken).ConfigureAwait(false);
+
+        // PR-1 corrective F1: persist the upsert first inside one transaction (TrackChangeAsync
+        // re-derives the aggregate from the database), then ledger + lifecycle the stock bracket and
+        // commit them together. An identical stock write is a no-op for both (see the helper).
+        var isInMemory = IsInMemory();
+        var transaction = isInMemory
+            ? null
+            : await Db.Database.BeginTransactionAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            await SaveChangesTranslatingRacesAsync(cancellationToken).ConfigureAwait(false);
+            await TrackVariantStockChangeAsync(
+                productId, variantId, previousStock, request.Stock, reason: null, cancellationToken)
+                .ConfigureAwait(false);
+            await Db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+
+            if (transaction is not null)
+            {
+                await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
+            }
+        }
+        catch
+        {
+            if (transaction is not null)
+            {
+                await transaction.RollbackAsync(CancellationToken.None).ConfigureAwait(false);
+            }
+
+            throw;
+        }
+        finally
+        {
+            if (transaction is not null)
+            {
+                await transaction.DisposeAsync().ConfigureAwait(false);
+            }
+        }
+
+        return await ReloadForDtoAsync(productId, variantId, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Atomically adjusts one variant's stock by <paramref name="request"/>.Delta (PR-1 corrective F1,
+    /// mirroring <see cref="ProductService.AdjustStockAsync"/>): the conditional set-based update only
+    /// matches when the result stays non-negative, so zero affected rows splits into
+    /// <c>404 variant_not_found</c> (unknown, foreign or other-product variant) and
+    /// <c>409 insufficient_stock</c>. A real move is ledgered and run through the lifecycle machine in
+    /// the same transaction; the product-level stock row is never touched (<c>variant_stock_managed</c>
+    /// products keep using this endpoint instead of the product one).
+    /// </summary>
+    public async Task<ProductVariantDto> AdjustStockAsync(
+        Guid productId,
+        Guid variantId,
+        StockAdjustRequest request,
+        CancellationToken cancellationToken = default)
+    {
+        var tenantId = TenantId;
+        var delta = request.Delta;
+        var isInMemory = IsInMemory();
+        var transaction = isInMemory
+            ? null
+            : await Db.Database.BeginTransactionAsync(cancellationToken).ConfigureAwait(false);
+
+        try
+        {
+            var affected = await Db.ProductVariants
+                .Where(v => v.Id == variantId && v.ProductId == productId && v.TenantId == tenantId
+                    && v.Stock + delta >= 0)
+                .ExecuteUpdateAsync(
+                    setters => setters
+                        .SetProperty(v => v.Stock, v => v.Stock + delta)
+                        .SetProperty(v => v.UpdatedAt, Clock.UtcNow),
+                    cancellationToken)
+                .ConfigureAwait(false);
+
+            if (affected == 0)
+            {
+                var exists = await Db.ProductVariants
+                    .AsNoTracking()
+                    .AnyAsync(v => v.Id == variantId && v.ProductId == productId && v.TenantId == tenantId, cancellationToken)
+                    .ConfigureAwait(false);
+
+                if (!exists)
+                {
+                    throw new NotFoundException("variant_not_found", $"Variant '{variantId}' was not found.");
+                }
+
+                throw new DomainException(
+                    "insufficient_stock",
+                    $"Adjusting the variant stock by {delta} would make it negative.");
+            }
+
+            var newStock = await Db.ProductVariants
+                .AsNoTracking()
+                .Where(v => v.Id == variantId)
+                .Select(v => v.Stock)
+                .FirstAsync(cancellationToken)
+                .ConfigureAwait(false);
+
+            // Channel-visible like every variant mutation; tracked product load (the variant reads above
+            // stay no-tracking so TrackChangeAsync's tracked variant instance can never carry a stale
+            // Stock back into a later SaveChanges).
+            var product = await FindProductAsync(productId, tracking: true, cancellationToken).ConfigureAwait(false);
+            await BumpChannelRevisionAsync(product, cancellationToken).ConfigureAwait(false);
+
+            await TrackVariantStockChangeAsync(
+                productId, variantId, newStock - delta, newStock, request.Reason, cancellationToken)
+                .ConfigureAwait(false);
+
+            await Db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+
+            if (transaction is not null)
+            {
+                await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
+            }
+        }
+        catch
+        {
+            if (transaction is not null)
+            {
+                await transaction.RollbackAsync(CancellationToken.None).ConfigureAwait(false);
+            }
+
+            throw;
+        }
+        finally
+        {
+            if (transaction is not null)
+            {
+                await transaction.DisposeAsync().ConfigureAwait(false);
+            }
+        }
 
         return await ReloadForDtoAsync(productId, variantId, cancellationToken).ConfigureAwait(false);
     }
@@ -288,7 +473,9 @@ public sealed class ProductVariantService : MerchantServiceBase
         await SaveChangesTranslatingRacesAsync(cancellationToken).ConfigureAwait(false);
     }
 
-    /// <summary>Assigns <c>SortOrder</c> 0..n-1 in the sent sequence; unlisted variants keep their relative order after them.</summary>
+    /// <summary>Assigns <c>SortOrder</c> 0..n-1 in the sent sequence; unlisted variants keep their relative order after them.
+    /// PR-1 corrective F1: reorder changes no stock, so it deliberately owes no ledger row and no
+    /// lifecycle call — there is no stock bracket to hand to <see cref="IStockLifecycleService"/>.</summary>
     public async Task<IReadOnlyList<ProductVariantDto>> ReorderAsync(Guid productId, ReorderProductVariantsRequest request, CancellationToken cancellationToken = default)
     {
         var product = await FindProductAsync(productId, tracking: true, cancellationToken).ConfigureAwait(false);
@@ -658,6 +845,46 @@ public sealed class ProductVariantService : MerchantServiceBase
     }
 
     // -- Persistence ------------------------------------------------------------
+
+    /// <summary>
+    /// PR-1 corrective F1: the one funnel for a merchant variant stock move. An unchanged stock writes
+    /// neither a ledger row nor a lifecycle call (TrackChangeAsync would no-op anyway, and a duplicate
+    /// row would falsely mark the variant in-use). A real move appends the <c>ManualAdjustment</c>
+    /// ledger row and runs the lifecycle machine with the variant bracket; the caller saves/commits.
+    /// Callers must persist the stock write first (same transaction) — the lifecycle service re-derives
+    /// the product aggregate from the database.
+    /// </summary>
+    private async Task TrackVariantStockChangeAsync(
+        Guid productId,
+        Guid variantId,
+        int previousStock,
+        int newStock,
+        string? reason,
+        CancellationToken cancellationToken)
+    {
+        if (previousStock == newStock)
+        {
+            return;
+        }
+
+        StockLedger.Add(Db, StockLedger.Record(
+            TenantId,
+            productId,
+            newStock - previousStock,
+            newStock,
+            StockMovementSource.ManualAdjustment,
+            Clock.UtcNow,
+            reason,
+            variantId: variantId));
+
+        await _stockLifecycle
+            .TrackChangeAsync(
+                productId, previousStock, newStock, StockMovementSource.ManualAdjustment, cancellationToken, variantId)
+            .ConfigureAwait(false);
+    }
+
+    private bool IsInMemory() =>
+        string.Equals(Db.Database.ProviderName, "Microsoft.EntityFrameworkCore.InMemory", StringComparison.Ordinal);
 
     /// <summary>
     /// Advances the channel-visible revision (§1.5) and queues at most one caption update in the same

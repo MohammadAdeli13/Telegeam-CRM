@@ -120,8 +120,14 @@ public sealed class V070VariantPurchaseTests : IClassFixture<CrmApiFactory>
         Assert.Equal(3, await V070VariantTestSupport.VariantStockAsync(_factory, merchant.TenantId, small.Id));
         Assert.Equal(50, await V040TestSupport.StockOfAsync(merchant, productId));
 
+        // PR-1 corrective F1: the merchant create wrote the opening ManualAdjustment row; the order
+        // wrote its own — both are the variant's ledger, in that order.
         var ledger = await V070VariantTestSupport.VariantLedgerAsync(_factory, merchant.TenantId, medium.Id);
-        var row = Assert.Single(ledger);
+        Assert.Equal(2, ledger.Count);
+        Assert.Equal("ManualAdjustment", ledger[0].Source);
+        Assert.Equal(4, ledger[0].Delta);
+        Assert.Equal(4, ledger[0].StockAfter);
+        var row = ledger[1];
         Assert.Equal(-2, row.Delta);
         Assert.Equal(2, row.StockAfter);
         Assert.Equal("OrderPlaced", row.Source);

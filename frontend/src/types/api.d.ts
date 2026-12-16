@@ -487,6 +487,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/merchant/products/{id}/variants/{variantId}/stock-adjust": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Atomically adjust one variant's stock; 409 insufficient_stock if it would go negative. */
+        post: operations["Merchant_ProductVariants_AdjustStock"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/merchant/products/{productId}/images": {
         parameters: {
             query?: never;
@@ -2031,6 +2048,11 @@ export interface components {
             /** Format: int32 */
             skippedCount: number | string;
             items: components["schemas"]["BulkDiscountItemDto"][];
+            /**
+             * Format: int32
+             * @default 0
+             */
+            affectedVariantCount: number | string;
         };
         /** @description One per-order report row of `POST /merchant/orders/bulk-status`. */
         BulkOrderStatusItemResultDto: {
@@ -2729,6 +2751,11 @@ export interface components {
             shippingTotals: components["schemas"]["CurrencyAmountTotalsDto"];
             /** Format: date-time */
             appliedAt: string;
+            /**
+             * Format: int32
+             * @default 0
+             */
+            affectedVariantCount: number | string;
         };
         /** @description One money amount whose persisted value changed. */
         CurrencyChangeSampleDto: {
@@ -3393,6 +3420,10 @@ export interface components {
              * @default 0
              */
             backInStockWaiterCount: number | string;
+            /** Format: double */
+            effectivePrice?: null | number | string;
+            /** Format: int32 */
+            effectiveStock?: null | number | string;
         };
         /** @description A product image as returned by the merchant back-office. */
         ProductImageDto: {
@@ -5675,6 +5706,60 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ProductVariantDto"];
+                };
+            };
+        };
+    };
+    Merchant_ProductVariants_AdjustStock: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                variantId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StockAdjustRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProductVariantDto"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["HttpValidationProblemDetails"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
                 };
             };
         };

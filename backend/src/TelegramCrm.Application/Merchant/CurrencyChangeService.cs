@@ -230,7 +230,8 @@ public sealed class CurrencyChangeService : MerchantServiceBase
                 outcome.Samples,
                 outcome.ProductTotals,
                 outcome.ShippingTotals,
-                now);
+                now,
+                outcome.AffectedVariantCount);
         }
         catch
         {
@@ -448,7 +449,9 @@ public sealed class CurrencyChangeService : MerchantServiceBase
             new CurrencyAmountTotalsDto(shippingMethods.Count, Round2(shippingBefore), Round2(shippingAfter)),
             productUpdates,
             variantUpdates,
-            shippingUpdates);
+            shippingUpdates,
+            // PR-1 corrective F2: variant rows a real conversion rewrites; an identity plan writes none.
+            plan.IsIdentity ? 0 : variantUpdates.Count);
     }
 
     private static decimal ConvertAmount(CurrencyConversionPlan plan, decimal amount) =>
@@ -525,5 +528,6 @@ public sealed class CurrencyChangeService : MerchantServiceBase
         CurrencyAmountTotalsDto ShippingTotals,
         IReadOnlyList<(Product Product, decimal NewPrice, decimal? NewCostPrice, decimal? NewCompareAtPrice, decimal? NewDiscountBasePrice)> ProductUpdates,
         IReadOnlyList<(ProductVariant Variant, decimal NewPrice, decimal? NewCostPrice, decimal? NewCompareAtPrice, decimal? NewDiscountBasePrice)> VariantUpdates,
-        IReadOnlyList<(ShippingMethod Method, decimal NewPrice, decimal? NewFreeAboveAmount)> ShippingUpdates);
+        IReadOnlyList<(ShippingMethod Method, decimal NewPrice, decimal? NewFreeAboveAmount)> ShippingUpdates,
+        int AffectedVariantCount);
 }
