@@ -87,6 +87,7 @@ public sealed partial class FavoritesService
             .AsNoTracking()
             .Where(p => favoriteIds.Contains(p.Id) && p.IsActive && visibleIds.Contains(p.CategoryId))
             .Include(p => p.Images)
+            .Include(p => p.Variants)
             .ToListAsync(cancellationToken)
             .ConfigureAwait(false);
 

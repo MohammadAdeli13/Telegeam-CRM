@@ -18,6 +18,10 @@ public interface IStockLifecycleService
     /// <param name="newStock">Stock after the write; equal to <paramref name="previousStock"/> is a no-op.</param>
     /// <param name="movementSource">Ledger source of the write, when the caller records one; purely informational here.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
+    /// <param name="variantId">Variant whose stock changed (v0.7.0 §2.2), when <paramref name="previousStock"/>/<paramref name="newStock"/>
+    /// bracket the <b>variant</b> row. <c>null</c> (the legacy product-level write) keeps the v0.6.0 behaviour
+    /// byte-identical; a non-null value evaluates the variant-level transition and re-derives the previous
+    /// aggregate (sum of active variant stocks) for the product-level machine.</param>
     /// <remarks>
     /// Must run **inside the caller's transaction and before the caller's <c>SaveChangesAsync</c>**: the
     /// notification rows it stages are committed atomically with the stock change, so a customer can never be
@@ -28,5 +32,6 @@ public interface IStockLifecycleService
         int previousStock,
         int newStock,
         StockMovementSource? movementSource,
-        CancellationToken cancellationToken);
+        CancellationToken cancellationToken,
+        Guid? variantId = null);
 }

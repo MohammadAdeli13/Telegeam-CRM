@@ -175,6 +175,9 @@ public sealed partial class ExceptionHandlingMiddleware
             or "duplicate_option_combination" or "last_active_variant" or "variant_image_not_owned"
             or "digital_product_variant_not_allowed" or "product_has_variants_digital_not_allowed"
             or "variant_label_required" or "variant_reorder_invalid"
+            // v0.7.0 §2.1/§2.9 storefront + stock guards (PR-1 slice 2): a variant line that cannot be
+            // resolved, or a product-level stock write against a variant-managed product, is a 422.
+            or "variant_required" or "variant_not_applicable" or "variant_unavailable" or "variant_stock_managed"
             => StatusCodes.Status422UnprocessableEntity,
 
         // ADR D-W2-3: token missing, unusable Mini App link configuration, or a failing Bot API call all

@@ -987,8 +987,68 @@ public sealed class OrderService : IOrderTrackingWriter
         StockMovementSource source,
         CancellationToken cancellationToken)
     {
-        foreach (var item in items.OrderBy(i => i.ProductId))
+        foreach (var item in items.OrderBy(i => i.ProductId).ThenBy(i => i.VariantId))
         {
+            // v0.7.0 §2.1: a variant line restores onto the VARIANT row — even when the variant was
+            // deactivated after placement (note the absence of an IsActive predicate) — and Product.Stock
+            // is never written. This single funnel serves merchant cancellation and unpaid-order expiry.
+            if (item.VariantId is { } restoreVariantId)
+            {
+                var variantStockAfter = 0;
+                if (isInMemory)
+                {
+                    var variant = await _db.ProductVariants
+                        .FirstOrDefaultAsync(v => v.Id == restoreVariantId, cancellationToken)
+                        .ConfigureAwait(false);
+                    if (variant is not null)
+                    {
+                        variant.Stock += item.Quantity;
+                        variant.UpdatedAt = now;
+                        variantStockAfter = variant.Stock;
+                    }
+                }
+                else
+                {
+                    await _db.ProductVariants
+                        .Where(v => v.Id == restoreVariantId && v.TenantId == tenantId)
+                        .ExecuteUpdateAsync(
+                            setters => setters
+                                .SetProperty(v => v.Stock, v => v.Stock + item.Quantity)
+                                .SetProperty(v => v.UpdatedAt, now),
+                            cancellationToken)
+                        .ConfigureAwait(false);
+
+                    variantStockAfter = await _db.ProductVariants
+                        .AsNoTracking()
+                        .Where(v => v.Id == restoreVariantId && v.TenantId == tenantId)
+                        .Select(v => v.Stock)
+                        .FirstOrDefaultAsync(cancellationToken)
+                        .ConfigureAwait(false);
+                }
+
+                StockLedger.Add(_db, StockLedger.Record(
+                    tenantId,
+                    item.ProductId,
+                    item.Quantity,
+                    variantStockAfter,
+                    source,
+                    now,
+                    orderId: orderId,
+                    orderNumber: orderNumber,
+                    variantId: restoreVariantId));
+
+                await _stockLifecycle
+                    .TrackChangeAsync(
+                        item.ProductId,
+                        variantStockAfter - item.Quantity,
+                        variantStockAfter,
+                        source,
+                        cancellationToken,
+                        restoreVariantId)
+                    .ConfigureAwait(false);
+                continue;
+            }
+
             var stockAfter = 0;
             if (isInMemory)
             {
@@ -1086,7 +1146,10 @@ public sealed class OrderService : IOrderTrackingWriter
                     i.ProductNameSnapshot,
                     i.UnitPrice,
                     i.Quantity,
-                    i.UnitPrice * i.Quantity))
+                    i.UnitPrice * i.Quantity,
+                    i.VariantId,
+                    i.VariantLabelSnapshot,
+                    DeserializeVariantOptions(i.VariantOptionsSnapshotJson)))
                 .ToList(),
             order.StatusHistory
                 .OrderBy(h => h.OccurredAt)
@@ -1101,6 +1164,25 @@ public sealed class OrderService : IOrderTrackingWriter
                 .ToList(),
             order.CouponCode,
             order.CouponDiscountAmount);
+
+    /// <summary>Parses the frozen placement-time options snapshot; null for variant-less lines (and for a
+    /// corrupt snapshot a detail read must never fail on, the line simply carries no options).</summary>
+    private static List<OrderItemVariantOptionDto>? DeserializeVariantOptions(string? snapshotJson)
+    {
+        if (string.IsNullOrWhiteSpace(snapshotJson))
+        {
+            return null;
+        }
+
+        try
+        {
+            return JsonSerializer.Deserialize<List<OrderItemVariantOptionDto>>(snapshotJson, _json);
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
+    }
 
     /// <summary>
     /// Applies the v0.3.0-c §2.1 filter set to the caller's already tenant-scoped order query. Every branch is

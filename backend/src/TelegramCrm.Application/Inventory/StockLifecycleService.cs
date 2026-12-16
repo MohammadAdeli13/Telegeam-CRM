@@ -48,7 +48,8 @@ public sealed partial class StockLifecycleService : IStockLifecycleService
         int previousStock,
         int newStock,
         StockMovementSource? movementSource,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        Guid? variantId = null)
     {
         // Idempotent by construction: a write that did not move the number cannot be a transition, which is what
         // makes a repeated merchant edit (or a replayed ledger entry) message-free.
@@ -78,6 +79,15 @@ public sealed partial class StockLifecycleService : IStockLifecycleService
 
         var now = _clock.UtcNow;
 
+        // v0.7.0 §2.2 dual-level evaluation: a variant write brackets the variant row, never the product row.
+        if (variantId is { } scopedVariantId)
+        {
+            await TrackVariantChangeAsync(
+                    product, tenant, scopedVariantId, previousStock, newStock, movementSource, now, cancellationToken)
+                .ConfigureAwait(false);
+            return;
+        }
+
         if (previousStock <= 0 && newStock > 0 && product.IsActive)
         {
             await NotifyBackInStockWaitersAsync(product, tenant, now, cancellationToken).ConfigureAwait(false);
@@ -95,6 +105,108 @@ public sealed partial class StockLifecycleService : IStockLifecycleService
     }
 
     /// <summary>
+    /// v0.7.0 §2.2: a variant-level write runs both machines — the variant's own monotonic low-stock machine and
+    /// the product machine over the re-derived aggregate (sum of active variant stocks after the write, minus the
+    /// variant delta to get the aggregate before it). The aggregate merchant notification is suppressed when the
+    /// variant-level machine already notified in this same transition. Back-in-stock waiters are scoped:
+    /// variant rows notify only on the variant's own 0 → &gt;0, product rows only on the aggregate 0 → &gt;0.
+    /// </summary>
+    private async Task TrackVariantChangeAsync(
+        Product product,
+        Tenant tenant,
+        Guid variantId,
+        int previousStock,
+        int newStock,
+        StockMovementSource? movementSource,
+        DateTimeOffset now,
+        CancellationToken cancellationToken)
+    {
+        var variant = await _db.ProductVariants
+            .FirstOrDefaultAsync(v => v.Id == variantId && v.ProductId == product.Id, cancellationToken)
+            .ConfigureAwait(false);
+        if (variant is null)
+        {
+            return;
+        }
+
+        var aggregateAfter = await _db.ProductVariants
+            .AsNoTracking()
+            .Where(v => v.ProductId == product.Id && v.IsActive)
+            .SumAsync(v => (int?)v.Stock, cancellationToken)
+            .ConfigureAwait(false) ?? 0;
+        var aggregateBefore = aggregateAfter - (newStock - previousStock);
+
+        if (previousStock <= 0 && newStock > 0 && product.IsActive && variant.IsActive)
+        {
+            await NotifyBackInStockWaitersAsync(product, tenant, now, cancellationToken, variantId, filterByVariant: true)
+                .ConfigureAwait(false);
+            variant.LowStockAlertState = ProductLowStockAlertState.None;
+        }
+
+        var variantNotified = await ApplyVariantLowStockStateMachineAsync(
+                product, variant, tenant, previousStock, newStock, now, cancellationToken)
+            .ConfigureAwait(false);
+
+        if (aggregateBefore <= 0 && aggregateAfter > 0 && product.IsActive)
+        {
+            await NotifyBackInStockWaitersAsync(product, tenant, now, cancellationToken, variantId: null, filterByVariant: true)
+                .ConfigureAwait(false);
+            product.LowStockAlertState = ProductLowStockAlertState.None;
+        }
+
+        await ApplyLowStockStateMachineAsync(
+                product, tenant, aggregateBefore, aggregateAfter, now, cancellationToken, suppressNotifications: variantNotified)
+            .ConfigureAwait(false);
+
+        LogTracked(_logger, product.Id, previousStock, newStock, movementSource, product.LowStockAlertState);
+    }
+
+    /// <summary>The variant-level twin of <see cref="ApplyLowStockStateMachineAsync"/> over the variant's own
+    /// monotonic state; returns whether a merchant alert was queued this transition.</summary>
+    private async Task<bool> ApplyVariantLowStockStateMachineAsync(
+        Product product,
+        ProductVariant variant,
+        Tenant tenant,
+        int previousStock,
+        int newStock,
+        DateTimeOffset now,
+        CancellationToken cancellationToken)
+    {
+        var threshold = tenant.LowStockThreshold;
+        if (threshold <= 0)
+        {
+            return false;
+        }
+
+        if (newStock > threshold)
+        {
+            variant.LowStockAlertState = ProductLowStockAlertState.None;
+            return false;
+        }
+
+        var notified = false;
+        var crossedLow = previousStock > threshold && newStock >= 1 && newStock <= threshold;
+        if (crossedLow && variant.LowStockAlertState == ProductLowStockAlertState.None)
+        {
+            await NotifyMerchantsAsync(product, tenant, newStock, threshold, isOutOfStock: false, now, cancellationToken)
+                .ConfigureAwait(false);
+            variant.LowStockAlertState = ProductLowStockAlertState.LowNotified;
+            notified = true;
+        }
+
+        var ranOut = newStock == 0 && variant.LowStockAlertState != ProductLowStockAlertState.OutOfStockNotified;
+        if (ranOut)
+        {
+            await NotifyMerchantsAsync(product, tenant, newStock, threshold, isOutOfStock: true, now, cancellationToken)
+                .ConfigureAwait(false);
+            variant.LowStockAlertState = ProductLowStockAlertState.OutOfStockNotified;
+            notified = true;
+        }
+
+        return notified;
+    }
+
+    /// <summary>
     /// 0 → &gt;0 with an active product: every still-waiting customer gets exactly one message and is marked
     /// notified in the same transaction, which is what «exactly once per subscriber» (AC-13) rests on.
     /// </summary>
@@ -102,10 +214,20 @@ public sealed partial class StockLifecycleService : IStockLifecycleService
         Product product,
         Tenant tenant,
         DateTimeOffset now,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        Guid? variantId = null,
+        bool filterByVariant = false)
     {
-        var waiters = await _db.BackInStockSubscriptions
-            .Where(s => s.ProductId == product.Id && s.NotifiedAtUtc == null)
+        var waiterQuery = _db.BackInStockSubscriptions
+            .Where(s => s.ProductId == product.Id && s.NotifiedAtUtc == null);
+        if (filterByVariant)
+        {
+            // v0.7.0 §2.2 scoping: variant rows (VariantId == variantId) fire only on the variant's own
+            // restock; product rows (VariantId == null) only on the aggregate restock.
+            waiterQuery = waiterQuery.Where(s => s.VariantId == variantId);
+        }
+
+        var waiters = await waiterQuery
             .ToListAsync(cancellationToken)
             .ConfigureAwait(false);
 
@@ -173,7 +295,8 @@ public sealed partial class StockLifecycleService : IStockLifecycleService
         int previousStock,
         int newStock,
         DateTimeOffset now,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        bool suppressNotifications = false)
     {
         var threshold = tenant.LowStockThreshold;
 
@@ -194,9 +317,13 @@ public sealed partial class StockLifecycleService : IStockLifecycleService
         var crossedLow = previousStock > threshold && newStock >= 1 && newStock <= threshold;
         if (crossedLow && product.LowStockAlertState == ProductLowStockAlertState.None)
         {
-            await NotifyMerchantsAsync(
-                    product, tenant, newStock, threshold, isOutOfStock: false, now, cancellationToken)
-                .ConfigureAwait(false);
+            if (!suppressNotifications)
+            {
+                await NotifyMerchantsAsync(
+                        product, tenant, newStock, threshold, isOutOfStock: false, now, cancellationToken)
+                    .ConfigureAwait(false);
+            }
+
             product.LowStockAlertState = ProductLowStockAlertState.LowNotified;
         }
 
@@ -205,9 +332,13 @@ public sealed partial class StockLifecycleService : IStockLifecycleService
         var ranOut = newStock == 0 && product.LowStockAlertState != ProductLowStockAlertState.OutOfStockNotified;
         if (ranOut)
         {
-            await NotifyMerchantsAsync(
-                    product, tenant, newStock, threshold, isOutOfStock: true, now, cancellationToken)
-                .ConfigureAwait(false);
+            if (!suppressNotifications)
+            {
+                await NotifyMerchantsAsync(
+                        product, tenant, newStock, threshold, isOutOfStock: true, now, cancellationToken)
+                    .ConfigureAwait(false);
+            }
+
             product.LowStockAlertState = ProductLowStockAlertState.OutOfStockNotified;
         }
     }

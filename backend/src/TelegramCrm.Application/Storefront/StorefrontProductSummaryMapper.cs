@@ -9,6 +9,13 @@ namespace TelegramCrm.Application.Storefront;
 /// <see cref="StorefrontService.ListProductsAsync"/> so the wishlist can return the *same* card shape without
 /// duplicating the price/image/short-id rules — a favourite card and a catalog card must stay byte-identical.
 /// </summary>
+/// <remarks>
+/// v0.7.0 §1.5: a product with at least one variant row derives its display price/stock from the variants
+/// (minimum active variant price, summed active variant stock; a product whose variants are all inactive
+/// shows the minimum over all variants at stock 0, never the base <see cref="Product.Price"/>/<see cref="Product.Stock"/>).
+/// A product with zero variant rows projects its base values unchanged — callers must
+/// <c>Include(p =&gt; p.Variants)</c> so the distinction is real data, not an unloaded navigation.
+/// </remarks>
 internal static class StorefrontProductSummaryMapper
 {
     internal static StorefrontProductSummaryDto Map(
@@ -27,22 +34,75 @@ internal static class StorefrontProductSummaryMapper
             product.CategoryId,
             product.Name,
             product.NameEn,
-            product.Price,
+            EffectivePrice(product),
             EffectiveCompareAtPrice(product),
-            product.Stock,
+            EffectiveStock(product),
             primary is null ? defaultImageUrl : storage.GetPublicUrl(primary.StoragePath),
             ProductShortId.Encode(product.Id),
-            isFavorite);
+            isFavorite,
+            HasVariants(product),
+            ActiveVariantCount(product));
     }
+
+    internal static bool HasVariants(Product product) => product.Variants.Count > 0;
+
+    internal static int ActiveVariantCount(Product product) => product.Variants.Count(v => v.IsActive);
+
+    /// <summary>Minimum active variant price; all-inactive products fall back to the minimum over all variants
+    /// (§1.5) — never to the base product price.</summary>
+    internal static decimal EffectivePrice(Product product)
+    {
+        if (product.Variants.Count == 0)
+        {
+            return product.Price;
+        }
+
+        var cheapestActive = product.Variants
+            .Where(v => v.IsActive)
+            .OrderBy(v => v.Price)
+            .ThenBy(v => v.SortOrder)
+            .FirstOrDefault();
+        if (cheapestActive is not null)
+        {
+            return cheapestActive.Price;
+        }
+
+        return product.Variants.OrderBy(v => v.Price).ThenBy(v => v.SortOrder).First().Price;
+    }
+
+    /// <summary>Summed active variant stock; 0 when every variant is inactive.</summary>
+    internal static int EffectiveStock(Product product) =>
+        product.Variants.Count == 0
+            ? product.Stock
+            : product.Variants.Where(v => v.IsActive).Sum(v => v.Stock);
 
     /// <summary>
     /// The captured bulk-discount base takes precedence over the legacy compare-at value, and a strike price that
-    /// is not actually higher than the live price is not a discount at all.
+    /// is not actually higher than the live price is not a discount at all. For a variant product the rule applies
+    /// to the cheapest variant in the effective price set (active variants, or all variants when none is active).
     /// </summary>
     internal static decimal? EffectiveCompareAtPrice(Product product)
     {
+        if (product.Variants.Count > 0)
+        {
+            var cheapest = product.Variants
+                .Where(v => v.IsActive)
+                .OrderBy(v => v.Price)
+                .ThenBy(v => v.SortOrder)
+                .FirstOrDefault()
+                ?? product.Variants.OrderBy(v => v.Price).ThenBy(v => v.SortOrder).First();
+            return EffectiveCompareAtPrice(cheapest);
+        }
+
         var compareAtPrice = product.DiscountBasePrice ?? product.CompareAtPrice;
         return compareAtPrice > product.Price ? compareAtPrice : null;
+    }
+
+    /// <summary>Effective strikethrough price of one variant (§3.2).</summary>
+    internal static decimal? EffectiveCompareAtPrice(ProductVariant variant)
+    {
+        var compareAtPrice = variant.DiscountBasePrice ?? variant.CompareAtPrice;
+        return compareAtPrice > variant.Price ? compareAtPrice : null;
     }
 
     /// <summary>Shop-wide placeholder image, resolved once per request rather than once per card.</summary>

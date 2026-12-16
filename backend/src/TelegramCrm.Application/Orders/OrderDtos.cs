@@ -30,7 +30,19 @@ public sealed record OrderItemDto(
     string ProductNameSnapshot,
     decimal UnitPrice,
     int Quantity,
-    decimal LineTotal);
+    decimal LineTotal,
+    Guid? VariantId = null,
+    string? VariantLabel = null,
+    IReadOnlyList<OrderItemVariantOptionDto>? VariantOptions = null);
+
+/// <summary>One frozen variant option of an order line (v0.7.0 §2.1), deserialized from the immutable
+/// <c>OrderItems.VariantOptionsSnapshotJson</c> snapshot written at placement time.</summary>
+public sealed record OrderItemVariantOptionDto(
+    string Name,
+    string Value,
+    string? AttributeCode,
+    string? OptionValueCode,
+    string? UnitCode);
 
 /// <summary>One append-only audit row of an order's status timeline.</summary>
 public sealed record OrderStatusHistoryDto(

@@ -134,7 +134,32 @@ public sealed record StorefrontProductSummaryDto(
     int Stock,
     string? PrimaryImageUrl,
     string ShortId,
-    bool IsFavorite = false);
+    bool IsFavorite = false,
+    bool HasVariants = false,
+    int ActiveVariantCount = 0);
+
+/// <summary>One option axis value of a storefront variant (v0.7.0 §3.2). Merchant-only fields
+/// (<c>Sku</c>, <c>CostPrice</c>) are structurally absent.</summary>
+public sealed record StorefrontProductVariantOptionDto(
+    Guid Id,
+    string Name,
+    string Value,
+    string? AttributeCode,
+    string? OptionValueCode,
+    string? UnitCode,
+    int SortOrder);
+
+/// <summary>One active variant of a product detail (v0.7.0 §3.2). <c>CompareAtPrice</c> is the effective
+/// strikethrough value (<c>DiscountBasePrice ?? CompareAtPrice</c> when greater than <c>Price</c>).</summary>
+public sealed record StorefrontProductVariantDto(
+    Guid Id,
+    string Label,
+    decimal Price,
+    decimal? CompareAtPrice,
+    int Stock,
+    string? ImageUrl,
+    IReadOnlyList<StorefrontProductVariantOptionDto> Options,
+    bool IsSubscribed = false);
 
 /// <summary>Full product detail returned by <c>GET /storefront/{shopSlug}/products/{id}</c>.</summary>
 public sealed record StorefrontProductDetailDto(
@@ -151,10 +176,12 @@ public sealed record StorefrontProductDetailDto(
     string? MiniAppProductUrl,
     IReadOnlyList<StorefrontCategoryDto> CategoryPath,
     IReadOnlyList<ProductSpecificationDto> Specifications,
-    bool IsSubscribed = false);
+    bool IsSubscribed = false,
+    IReadOnlyList<StorefrontProductVariantDto>? Variants = null);
 
-/// <summary>One product/quantity line in a cart validation or checkout request.</summary>
-public sealed record CartLineRequest(Guid ProductId, int Quantity);
+/// <summary>One product/quantity line in a cart validation or checkout request. <c>VariantId</c> is the
+/// additive v0.7.0 trailing field: required when the product has variants, <c>null</c> otherwise.</summary>
+public sealed record CartLineRequest(Guid ProductId, int Quantity, Guid? VariantId = null);
 
 /// <summary>Request body of <c>POST /storefront/{shopSlug}/cart/validate</c>.</summary>
 public sealed record ValidateCartRequest(
@@ -177,7 +204,10 @@ public sealed record ValidatedCartLineDto(
     bool IsAvailable,
     string? Issue,
     string? NameEn = null,
-    string? PrimaryImageUrl = null);
+    string? PrimaryImageUrl = null,
+    Guid? VariantId = null,
+    string? VariantLabel = null,
+    string? VariantImageUrl = null);
 
 /// <summary>Response body of <c>POST /storefront/{shopSlug}/cart/validate</c>.</summary>
 public sealed record CartValidationResponse(

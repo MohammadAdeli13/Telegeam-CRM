@@ -371,6 +371,20 @@ public sealed class ProductService : MerchantServiceBase
 
         try
         {
+            // v0.7.0 §2.9/brief S2: a product with variants has no product-level stock — its stock lives on
+            // the variant rows (edited through the variant API). Reject before the conditional update so
+            // Product.Stock can never move for such a product; a missing/foreign product has no variants
+            // under the tenant filter and keeps the existing 404/409 split below.
+            var hasVariants = await Db.ProductVariants
+                .AnyAsync(v => v.ProductId == id, cancellationToken)
+                .ConfigureAwait(false);
+            if (hasVariants)
+            {
+                throw new DomainException(
+                    "variant_stock_managed",
+                    "This product's stock is managed by its variants; adjust the variant stock instead.");
+            }
+
             var affected = await Db.Products
                 .Where(p => p.Id == id && p.TenantId == tenantId && p.Stock + delta >= 0)
                 .ExecuteUpdateAsync(
