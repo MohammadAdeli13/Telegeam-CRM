@@ -407,6 +407,86 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/merchant/products/{id}/variants": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["Merchant_ProductVariants_List"];
+        put?: never;
+        post: operations["Merchant_ProductVariants_Create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/merchant/products/{id}/variants/reorder": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["Merchant_ProductVariants_Reorder"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/merchant/products/{id}/variants/{variantId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete: operations["Merchant_ProductVariants_Delete"];
+        options?: never;
+        head?: never;
+        patch: operations["Merchant_ProductVariants_Update"];
+        trace?: never;
+    };
+    "/api/v1/merchant/products/{id}/variants/{variantId}/activate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["Merchant_ProductVariants_Activate"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/merchant/products/{id}/variants/{variantId}/deactivate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["Merchant_ProductVariants_Deactivate"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/merchant/products/{productId}/images": {
         parameters: {
             query?: never;
@@ -2161,12 +2241,17 @@ export interface components {
         CancelOrderRequest: {
             reason: null | string;
         };
-        /** @description One product/quantity line in a cart validation or checkout request. */
+        /**
+         * @description One product/quantity line in a cart validation or checkout request. `VariantId` is the
+         *                 additive v0.7.0 trailing field: required when the product has variants, `null` otherwise.
+         */
         CartLineRequest: {
             /** Format: uuid */
             productId: string;
             /** Format: int32 */
             quantity: number | string;
+            /** Format: uuid */
+            variantId?: null | string;
         };
         /** @description Response body of `POST /storefront/{shopSlug}/cart/validate`. */
         CartValidationResponse: {
@@ -2982,6 +3067,21 @@ export interface components {
             quantity: number | string;
             /** Format: double */
             lineTotal: number | string;
+            /** Format: uuid */
+            variantId?: null | string;
+            variantLabel?: null | string;
+            variantOptions?: null | components["schemas"]["OrderItemVariantOptionDto"][];
+        };
+        /**
+         * @description One frozen variant option of an order line (v0.7.0 §2.1), deserialized from the immutable
+         *                 `OrderItems.VariantOptionsSnapshotJson` snapshot written at placement time.
+         */
+        OrderItemVariantOptionDto: {
+            name: string;
+            value: string;
+            attributeCode: null | string;
+            optionValueCode: null | string;
+            unitCode: null | string;
         };
         /** @description Response of `POST /merchant/orders/print-data` (v0.3.0-c §2.4). */
         OrderPrintDataDto: {
@@ -3229,7 +3329,11 @@ export interface components {
             customerNote: null | string;
             items: components["schemas"]["PrintOrderItemDto"][];
         };
-        /** @description One printed line of an order (snapshotted title and price, v0.3.0-c §2.4). */
+        /**
+         * @description One order line as printed. VariantLabel is the OrderItem's frozen variant-label
+         *                 snapshot (v0.7.0 §3.4): null for a variant-less line, and both renderers append it beside the title only
+         *                 when present, so a variant-less document stays byte-identical to its pre-variant output.
+         */
         PrintOrderItemDto: {
             productTitle: string;
             /** Format: int32 */
@@ -3238,6 +3342,7 @@ export interface components {
             unitPrice: number | string;
             /** Format: double */
             lineTotal: number | string;
+            variantLabel?: null | string;
         };
         /** @description The seller block printed on every invoice and shipping label (v0.3.0-c §2.4). */
         PrintShopDto: {
@@ -3302,11 +3407,68 @@ export interface components {
             sortOrder: number | string;
             isPrimary: boolean;
         };
+        /** @description Anti-spam state of the low-stock / out-of-stock seller alert of one product (v0.6.0 §4). */
+        ProductLowStockAlertState: number;
         /** @description One row of a product's specification sheet, in the merchant's order. */
         ProductSpecificationDto: {
             key: string;
             value: string;
             values?: null | string[];
+        };
+        /**
+         * @description A variant as returned by the merchant back-office. `Sku`/`CostPrice` are merchant-only and
+         *     never appear in a storefront response (§3.4). `ImageUrl` resolves variant image → product primary
+         *     image → tenant default, mirroring string? ProductDto.PrimaryImageUrl.
+         */
+        ProductVariantDto: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            productId: string;
+            label: string;
+            sku: null | string;
+            /** Format: double */
+            price: number | string;
+            /** Format: double */
+            compareAtPrice: null | number | string;
+            /** Format: double */
+            discountBasePrice: null | number | string;
+            /** Format: double */
+            costPrice: null | number | string;
+            /** Format: int32 */
+            stock: number | string;
+            isActive: boolean;
+            /** Format: int32 */
+            sortOrder: number | string;
+            /** Format: uuid */
+            imageId: null | string;
+            imageUrl: null | string;
+            options: components["schemas"]["ProductVariantOptionDto"][];
+            /** Format: int32 */
+            backInStockWaiterCount: number | string;
+            lowStockAlertState: components["schemas"]["ProductLowStockAlertState"];
+        };
+        /** @description One free-form axis value of a variant, as returned to the merchant back-office. */
+        ProductVariantOptionDto: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+            value: string;
+            attributeCode: null | string;
+            optionValueCode: null | string;
+            unitCode: null | string;
+            /** Format: int32 */
+            sortOrder: number | string;
+        };
+        /** @description One option row of an UpsertProductVariantRequest. */
+        ProductVariantOptionRequest: {
+            name: string;
+            value: string;
+            attributeCode?: null | string;
+            optionValueCode?: null | string;
+            unitCode?: null | string;
+            /** Format: int32 */
+            sortOrder?: null | number | string;
         };
         /**
          * @description Anonymous runtime configuration the Mini App web client needs before it has a tenant:
@@ -3317,6 +3479,10 @@ export interface components {
             miniAppShortName: null | string;
             miniAppBaseLink: null | string;
             publicBaseUrl: string;
+        };
+        /** @description Body of `POST /merchant/products/{id}/variants/reorder`: the new `SortOrder` sequence. */
+        ReorderProductVariantsRequest: {
+            variantIds: string[];
         };
         /** @description Result of the buyer's «ارسال مجدد در تلگرام». */
         ResendDigitalDeliveryResult: {
@@ -3506,6 +3672,7 @@ export interface components {
             specifications: components["schemas"]["ProductSpecificationDto"][];
             /** @default false */
             isSubscribed: boolean;
+            variants?: null | components["schemas"]["StorefrontProductVariantDto"][];
         };
         /** @description Public image reference for a storefront product. */
         StorefrontProductImageDto: {
@@ -3535,6 +3702,43 @@ export interface components {
             shortId: string;
             /** @default false */
             isFavorite: boolean;
+            hasVariants?: null | boolean;
+            /** Format: int32 */
+            activeVariantCount?: null | number | string;
+        };
+        /**
+         * @description One active variant of a product detail (v0.7.0 §3.2). `CompareAtPrice` is the effective
+         *                 strikethrough value (`DiscountBasePrice ?? CompareAtPrice` when greater than `Price`).
+         */
+        StorefrontProductVariantDto: {
+            /** Format: uuid */
+            id: string;
+            label: string;
+            /** Format: double */
+            price: number | string;
+            /** Format: double */
+            compareAtPrice: null | number | string;
+            /** Format: int32 */
+            stock: number | string;
+            imageUrl: null | string;
+            options: components["schemas"]["StorefrontProductVariantOptionDto"][];
+            /** @default false */
+            isSubscribed: boolean;
+        };
+        /**
+         * @description One option axis value of a storefront variant (v0.7.0 §3.2). Merchant-only fields
+         *                 (`Sku`, `CostPrice`) are structurally absent.
+         */
+        StorefrontProductVariantOptionDto: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+            value: string;
+            attributeCode: null | string;
+            optionValueCode: null | string;
+            unitCode: null | string;
+            /** Format: int32 */
+            sortOrder: number | string;
         };
         /** @description Active delivery method shown at storefront checkout. */
         StorefrontShippingMethodDto: {
@@ -3935,6 +4139,28 @@ export interface components {
             sortOrder?: null | number | string;
             isActive?: null | boolean;
         };
+        /** @description Body of `POST /merchant/products/{id}/variants` and `PATCH …/{variantId}` (full upsert). */
+        UpsertProductVariantRequest: {
+            /** Format: double */
+            price: number | string;
+            /** Format: int32 */
+            stock: number | string;
+            label?: null | string;
+            sku?: null | string;
+            /** Format: double */
+            compareAtPrice?: null | number | string;
+            clearCompareAtPrice?: null | boolean;
+            /** Format: double */
+            costPrice?: null | number | string;
+            clearCostPrice?: null | boolean;
+            isActive?: null | boolean;
+            /** Format: int32 */
+            sortOrder?: null | number | string;
+            /** Format: uuid */
+            imageId?: null | string;
+            clearImage?: null | boolean;
+            options?: null | components["schemas"]["ProductVariantOptionRequest"][];
+        };
         /** @description Request body of `POST /storefront/{shopSlug}/cart/validate`. */
         ValidateCartRequest: {
             items: components["schemas"]["CartLineRequest"][];
@@ -3958,6 +4184,10 @@ export interface components {
             issue: null | string;
             nameEn?: null | string;
             primaryImageUrl?: null | string;
+            /** Format: uuid */
+            variantId?: null | string;
+            variantLabel?: null | string;
+            variantImageUrl?: null | string;
         };
     };
     responses: never;
@@ -5250,6 +5480,201 @@ export interface operations {
                 };
                 content: {
                     "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    Merchant_ProductVariants_List: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProductVariantDto"][];
+                };
+            };
+        };
+    };
+    Merchant_ProductVariants_Create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpsertProductVariantRequest"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProductVariantDto"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["HttpValidationProblemDetails"];
+                };
+            };
+        };
+    };
+    Merchant_ProductVariants_Reorder: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReorderProductVariantsRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProductVariantDto"][];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["HttpValidationProblemDetails"];
+                };
+            };
+        };
+    };
+    Merchant_ProductVariants_Delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                variantId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    Merchant_ProductVariants_Update: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                variantId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpsertProductVariantRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProductVariantDto"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["HttpValidationProblemDetails"];
+                };
+            };
+        };
+    };
+    Merchant_ProductVariants_Activate: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                variantId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProductVariantDto"];
+                };
+            };
+        };
+    };
+    Merchant_ProductVariants_Deactivate: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                variantId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProductVariantDto"];
                 };
             };
         };
@@ -8528,7 +8953,9 @@ export interface operations {
     };
     Storefront_BackInStock_Get: {
         parameters: {
-            query?: never;
+            query?: {
+                variantId?: string;
+            };
             header?: never;
             path: {
                 shopSlug: string;
@@ -8560,7 +8987,9 @@ export interface operations {
     };
     Storefront_BackInStock_Subscribe: {
         parameters: {
-            query?: never;
+            query?: {
+                variantId?: string;
+            };
             header?: never;
             path: {
                 shopSlug: string;
@@ -8601,7 +9030,9 @@ export interface operations {
     };
     Storefront_BackInStock_Unsubscribe: {
         parameters: {
-            query?: never;
+            query?: {
+                variantId?: string;
+            };
             header?: never;
             path: {
                 shopSlug: string;

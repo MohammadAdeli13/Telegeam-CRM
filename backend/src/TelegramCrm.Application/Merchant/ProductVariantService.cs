@@ -386,6 +386,13 @@ public sealed class ProductVariantService : MerchantServiceBase
 
     private async Task EnsureCombinationIsFreeAsync(Guid productId, IReadOnlyList<NormalizedOption> options, Guid? excludeVariantId, CancellationToken cancellationToken)
     {
+        // Label-only variants (no options) have no combination identity — their labels distinguish them,
+        // so an empty combination must never collide with a sibling's empty combination.
+        if (options.Count == 0)
+        {
+            return;
+        }
+
         var key = CombinationKey(options);
         var siblings = await Db.ProductVariants
             .AsNoTracking()

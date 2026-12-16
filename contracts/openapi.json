@@ -1856,6 +1856,349 @@
         ]
       }
     },
+    "/api/v1/merchant/products/{id}/variants": {
+      "get": {
+        "tags": [
+          "Merchant Products"
+        ],
+        "operationId": "Merchant_ProductVariants_List",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/ProductVariantDto"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "Bearer": [ ]
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "Merchant Products"
+        ],
+        "operationId": "Merchant_ProductVariants_Create",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpsertProductVariantRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProductVariantDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HttpValidationProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "Bearer": [ ]
+          }
+        ]
+      }
+    },
+    "/api/v1/merchant/products/{id}/variants/reorder": {
+      "post": {
+        "tags": [
+          "Merchant Products"
+        ],
+        "operationId": "Merchant_ProductVariants_Reorder",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReorderProductVariantsRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/ProductVariantDto"
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HttpValidationProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "Bearer": [ ]
+          }
+        ]
+      }
+    },
+    "/api/v1/merchant/products/{id}/variants/{variantId}": {
+      "patch": {
+        "tags": [
+          "Merchant Products"
+        ],
+        "operationId": "Merchant_ProductVariants_Update",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "variantId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpsertProductVariantRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProductVariantDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HttpValidationProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "Bearer": [ ]
+          }
+        ]
+      },
+      "delete": {
+        "tags": [
+          "Merchant Products"
+        ],
+        "operationId": "Merchant_ProductVariants_Delete",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "variantId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          }
+        },
+        "security": [
+          {
+            "Bearer": [ ]
+          }
+        ]
+      }
+    },
+    "/api/v1/merchant/products/{id}/variants/{variantId}/activate": {
+      "post": {
+        "tags": [
+          "Merchant Products"
+        ],
+        "operationId": "Merchant_ProductVariants_Activate",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "variantId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProductVariantDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "Bearer": [ ]
+          }
+        ]
+      }
+    },
+    "/api/v1/merchant/products/{id}/variants/{variantId}/deactivate": {
+      "post": {
+        "tags": [
+          "Merchant Products"
+        ],
+        "operationId": "Merchant_ProductVariants_Deactivate",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "variantId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProductVariantDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "Bearer": [ ]
+          }
+        ]
+      }
+    },
     "/api/v1/merchant/products/{productId}/images": {
       "get": {
         "tags": [
@@ -6899,6 +7242,14 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "name": "variantId",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
           }
         ],
         "responses": {
@@ -6950,6 +7301,14 @@
             "required": true,
             "schema": {
               "type": "string"
+            }
+          },
+          {
+            "name": "variantId",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
             }
           }
         ],
@@ -7012,6 +7371,14 @@
             "required": true,
             "schema": {
               "type": "string"
+            }
+          },
+          {
+            "name": "variantId",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
             }
           }
         ],
@@ -9250,9 +9617,16 @@
               "string"
             ],
             "format": "int32"
+          },
+          "variantId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
           }
         },
-        "description": "One product/quantity line in a cart validation or checkout request."
+        "description": "One product/quantity line in a cart validation or checkout request. `VariantId` is the\n            additive v0.7.0 trailing field: required when the product has variants, `null` otherwise."
       },
       "CartValidationResponse": {
         "required": [
@@ -12303,9 +12677,68 @@
               "string"
             ],
             "format": "double"
+          },
+          "variantId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "variantLabel": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "variantOptions": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/OrderItemVariantOptionDto"
+            }
           }
         },
         "description": "One snapshotted line item of an order."
+      },
+      "OrderItemVariantOptionDto": {
+        "required": [
+          "name",
+          "value",
+          "attributeCode",
+          "optionValueCode",
+          "unitCode"
+        ],
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "value": {
+            "type": "string"
+          },
+          "attributeCode": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "optionValueCode": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "unitCode": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "description": "One frozen variant option of an order line (v0.7.0 §2.1), deserialized from the immutable\n            `OrderItems.VariantOptionsSnapshotJson` snapshot written at placement time."
       },
       "OrderPrintDataDto": {
         "required": [
@@ -13237,9 +13670,15 @@
               "string"
             ],
             "format": "double"
+          },
+          "variantLabel": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         },
-        "description": "One printed line of an order (snapshotted title and price, v0.3.0-c §2.4)."
+        "description": "One order line as printed. VariantLabel is the OrderItem's frozen variant-label\n            snapshot (v0.7.0 §3.4): null for a variant-less line, and both renderers append it beside the title only\n            when present, so a variant-less document stays byte-identical to its pre-variant output."
       },
       "PrintShopDto": {
         "required": [
@@ -13496,6 +13935,10 @@
         },
         "description": "A product image as returned by the merchant back-office."
       },
+      "ProductLowStockAlertState": {
+        "type": "integer",
+        "description": "Anti-spam state of the low-stock / out-of-stock seller alert of one product (v0.6.0 §4)."
+      },
       "ProductSpecificationDto": {
         "required": [
           "key",
@@ -13520,6 +13963,225 @@
           }
         },
         "description": "One row of a product's specification sheet, in the merchant's order."
+      },
+      "ProductVariantDto": {
+        "required": [
+          "id",
+          "productId",
+          "label",
+          "sku",
+          "price",
+          "compareAtPrice",
+          "discountBasePrice",
+          "costPrice",
+          "stock",
+          "isActive",
+          "sortOrder",
+          "imageId",
+          "imageUrl",
+          "options",
+          "backInStockWaiterCount",
+          "lowStockAlertState"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "productId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "label": {
+            "type": "string"
+          },
+          "sku": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "price": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "compareAtPrice": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "null",
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "discountBasePrice": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "null",
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "costPrice": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "null",
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "stock": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "isActive": {
+            "type": "boolean"
+          },
+          "sortOrder": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "imageId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "imageUrl": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "options": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ProductVariantOptionDto"
+            }
+          },
+          "backInStockWaiterCount": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "lowStockAlertState": {
+            "$ref": "#/components/schemas/ProductLowStockAlertState"
+          }
+        },
+        "description": "A variant as returned by the merchant back-office. `Sku`/`CostPrice` are merchant-only and\nnever appear in a storefront response (§3.4). `ImageUrl` resolves variant image → product primary\nimage → tenant default, mirroring string? ProductDto.PrimaryImageUrl."
+      },
+      "ProductVariantOptionDto": {
+        "required": [
+          "id",
+          "name",
+          "value",
+          "attributeCode",
+          "optionValueCode",
+          "unitCode",
+          "sortOrder"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          },
+          "value": {
+            "type": "string"
+          },
+          "attributeCode": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "optionValueCode": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "unitCode": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "sortOrder": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          }
+        },
+        "description": "One free-form axis value of a variant, as returned to the merchant back-office."
+      },
+      "ProductVariantOptionRequest": {
+        "required": [
+          "name",
+          "value"
+        ],
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "value": {
+            "type": "string"
+          },
+          "attributeCode": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "optionValueCode": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "unitCode": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "sortOrder": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          }
+        },
+        "description": "One option row of an UpsertProductVariantRequest."
       },
       "PublicConfigDto": {
         "required": [
@@ -13553,6 +14215,22 @@
           }
         },
         "description": "Anonymous runtime configuration the Mini App web client needs before it has a tenant:\nthe hosting bot identity and the absolute public origin used for share links."
+      },
+      "ReorderProductVariantsRequest": {
+        "required": [
+          "variantIds"
+        ],
+        "type": "object",
+        "properties": {
+          "variantIds": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        },
+        "description": "Body of `POST /merchant/products/{id}/variants/reorder`: the new `SortOrder` sequence."
       },
       "ResendDigitalDeliveryResult": {
         "required": [
@@ -14142,6 +14820,15 @@
           "isSubscribed": {
             "type": "boolean",
             "default": false
+          },
+          "variants": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/StorefrontProductVariantDto"
+            }
           }
         },
         "description": "Full product detail returned by `GET /storefront/{shopSlug}/products/{id}`."
@@ -14251,9 +14938,138 @@
           "isFavorite": {
             "type": "boolean",
             "default": false
+          },
+          "hasVariants": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          },
+          "activeVariantCount": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int32"
           }
         },
         "description": "Compact product card returned by `GET /storefront/{shopSlug}/products`."
+      },
+      "StorefrontProductVariantDto": {
+        "required": [
+          "id",
+          "label",
+          "price",
+          "compareAtPrice",
+          "stock",
+          "imageUrl",
+          "options"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "label": {
+            "type": "string"
+          },
+          "price": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "compareAtPrice": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "null",
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "stock": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "imageUrl": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "options": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/StorefrontProductVariantOptionDto"
+            }
+          },
+          "isSubscribed": {
+            "type": "boolean",
+            "default": false
+          }
+        },
+        "description": "One active variant of a product detail (v0.7.0 §3.2). `CompareAtPrice` is the effective\n            strikethrough value (`DiscountBasePrice ?? CompareAtPrice` when greater than `Price`)."
+      },
+      "StorefrontProductVariantOptionDto": {
+        "required": [
+          "id",
+          "name",
+          "value",
+          "attributeCode",
+          "optionValueCode",
+          "unitCode",
+          "sortOrder"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          },
+          "value": {
+            "type": "string"
+          },
+          "attributeCode": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "optionValueCode": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "unitCode": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "sortOrder": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          }
+        },
+        "description": "One option axis value of a storefront variant (v0.7.0 §3.2). Merchant-only fields\n            (`Sku`, `CostPrice`) are structurally absent."
       },
       "StorefrontShippingMethodDto": {
         "required": [
@@ -15985,6 +16801,111 @@
         },
         "description": "Request body of `PATCH /merchant/shipping-methods/{id}` — every field optional."
       },
+      "UpsertProductVariantRequest": {
+        "required": [
+          "price",
+          "stock"
+        ],
+        "type": "object",
+        "properties": {
+          "price": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "stock": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "label": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "sku": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "compareAtPrice": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "null",
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "clearCompareAtPrice": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          },
+          "costPrice": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "null",
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "clearCostPrice": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          },
+          "isActive": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          },
+          "sortOrder": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "imageId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "clearImage": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          },
+          "options": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/ProductVariantOptionRequest"
+            }
+          }
+        },
+        "description": "Body of `POST /merchant/products/{id}/variants` and `PATCH …/{variantId}` (full upsert)."
+      },
       "ValidateCartRequest": {
         "required": [
           "items"
@@ -16082,6 +17003,25 @@
               "null",
               "string"
             ]
+          },
+          "variantId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "variantLabel": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "variantImageUrl": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         },
         "description": "Server-validated status of one cart line."
@@ -16126,6 +17066,9 @@
     },
     {
       "name": "Merchant.Products"
+    },
+    {
+      "name": "Merchant Products"
     },
     {
       "name": "Merchant.ProductImages"
