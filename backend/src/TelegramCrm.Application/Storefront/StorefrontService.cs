@@ -724,15 +724,43 @@ public sealed class StorefrontService
         IReadOnlyList<CartLineRequest> items,
         CancellationToken cancellationToken = default)
     {
-        var productIds = MergeLines(items).Select(line => line.ProductId).Distinct().ToList();
-        if (productIds.Count == 0)
+        var merged = MergeLines(items);
+        if (merged.Count == 0)
         {
             return false;
         }
 
+        // v0.7.0 §2.5: a variant line is judged on its variant row, a variant-less line on its product row —
+        // the base product price of a variant product is never the line the customer pays for.
+        var simpleProductIds = merged
+            .Where(line => line.VariantId is null)
+            .Select(line => line.ProductId)
+            .Distinct()
+            .ToList();
+        var variantIds = merged
+            .Where(line => line.VariantId is not null)
+            .Select(line => line.VariantId!.Value)
+            .Distinct()
+            .ToList();
+
         var query = IsInMemory() ? _db.Products : _db.Products.AsNoTracking();
-        return await query
-            .Where(p => productIds.Contains(p.Id) && (p.DiscountBasePrice ?? p.CompareAtPrice) > p.Price)
+        var simpleDiscounted = simpleProductIds.Count > 0 && await query
+            .Where(p => simpleProductIds.Contains(p.Id) && (p.DiscountBasePrice ?? p.CompareAtPrice) > p.Price)
+            .AnyAsync(cancellationToken)
+            .ConfigureAwait(false);
+        if (simpleDiscounted)
+        {
+            return true;
+        }
+
+        if (variantIds.Count == 0)
+        {
+            return false;
+        }
+
+        var variantQuery = IsInMemory() ? _db.ProductVariants : _db.ProductVariants.AsNoTracking();
+        return await variantQuery
+            .Where(v => variantIds.Contains(v.Id) && (v.DiscountBasePrice ?? v.CompareAtPrice) > v.Price)
             .AnyAsync(cancellationToken)
             .ConfigureAwait(false);
     }
@@ -980,7 +1008,12 @@ public sealed class StorefrontService
                 // Buyer conditions run before the usage claim and before any stock write: a rejected
                 // coupon must not consume its usage limit or decrement stock.
                 await CouponEligibility.EnsureCustomerHasTagAsync(_db, appliedCoupon!, customer.Id, cancellationToken).ConfigureAwait(false);
-                CouponEligibility.EnsureDiscountedProductsAllowed(appliedCoupon!, products.Values.Any(CouponEligibility.IsDiscounted));
+                // v0.7.0 §2.5: judge each priced line on the row it was priced from — the resolved variant
+                // for a variant line, the product for a simple line (resolvedVariants is parallel to merged).
+                var cartHasDiscountedProduct = merged
+                    .Select((line, index) => CouponEligibility.IsDiscountedLine(products[line.ProductId], resolvedVariants[index]))
+                    .Any(discounted => discounted);
+                CouponEligibility.EnsureDiscountedProductsAllowed(appliedCoupon!, cartHasDiscountedProduct);
                 couponDiscountAmount = CouponPricing.CalculateDiscount(appliedCoupon!, subtotalAmount);
 
                 if (isInMemory)

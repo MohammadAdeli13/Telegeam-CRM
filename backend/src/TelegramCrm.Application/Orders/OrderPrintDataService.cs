@@ -133,7 +133,8 @@ public sealed class OrderPrintDataService
                     i.ProductNameSnapshot,
                     i.Quantity,
                     i.UnitPrice,
-                    i.UnitPrice * i.Quantity))
+                    i.UnitPrice * i.Quantity,
+                    i.VariantLabelSnapshot))
                 .ToList());
 
     private Guid RequireTenantId() =>

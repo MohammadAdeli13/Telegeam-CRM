@@ -1,3 +1,5 @@
+using System.Text.Json.Serialization;
+
 namespace TelegramCrm.Application.Telegram;
 
 /// <summary>Well-known <c>OutboxMessage.Type</c> discriminators and their JSON payloads.</summary>
@@ -155,7 +157,11 @@ public sealed record BackInStockAvailableOutboxPayload(
     // greeting without a name, exactly like the order-placed reminder does.
     string? CustomerDisplayName,
     DateTimeOffset OccurredAt,
-    Guid SubscriptionId = default);
+    Guid SubscriptionId = default,
+    // v0.7.0 §2.8: the label of the variant the customer waited on; null for a product-level wait. Omitted
+    // from the JSON when null (like every optional trailing field here), so rows queued before variants — and
+    // product-level rows after — stay byte-identical to the pre-variant shape.
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? VariantLabel = null);
 
 /// <summary>
 /// Outbox payload of a low-stock / out-of-stock seller alert (v0.6.0 §4). Both levels share one shape;
@@ -174,5 +180,8 @@ public sealed record StockAlertOutboxPayload(
     int BackInStockWaiterCount,
     bool IsOutOfStock,
     IReadOnlyList<long> MerchantTelegramUserIds,
-    DateTimeOffset OccurredAt);
+    DateTimeOffset OccurredAt,
+    // v0.7.0 §2.8: the label of the variant whose stock crossed the line; null for a product-level alert.
+    // Omitted from the JSON when null so legacy and product-level rows stay byte-identical.
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? VariantLabel = null);
 

@@ -1,3 +1,4 @@
+using System.Text.Json.Serialization;
 using TelegramCrm.Application.Common;
 
 namespace TelegramCrm.Application.Storefront;
@@ -135,8 +136,11 @@ public sealed record StorefrontProductSummaryDto(
     string? PrimaryImageUrl,
     string ShortId,
     bool IsFavorite = false,
-    bool HasVariants = false,
-    int ActiveVariantCount = 0);
+    // v0.7.0 carry-over (slice 3): nullable + omitted when null, like `Variants` on the detail DTO, so a
+    // variant-less card serializes byte-identically to the pre-variant payload. The mapper leaves both null
+    // for a product with zero variant rows and sets real values as soon as any variant row exists.
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? HasVariants = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? ActiveVariantCount = null);
 
 /// <summary>One option axis value of a storefront variant (v0.7.0 §3.2). Merchant-only fields
 /// (<c>Sku</c>, <c>CostPrice</c>) are structurally absent.</summary>

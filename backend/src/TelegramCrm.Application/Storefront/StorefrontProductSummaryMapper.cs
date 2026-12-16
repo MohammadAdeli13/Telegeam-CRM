@@ -40,8 +40,10 @@ internal static class StorefrontProductSummaryMapper
             primary is null ? defaultImageUrl : storage.GetPublicUrl(primary.StoragePath),
             ProductShortId.Encode(product.Id),
             isFavorite,
-            HasVariants(product),
-            ActiveVariantCount(product));
+            // Slice-3 carry-over: null (→ omitted from JSON) for a variant-less product so the pre-v0.7.0
+            // card payload stays byte-identical; real values only once any variant row exists.
+            product.Variants.Count > 0 ? HasVariants(product) : null,
+            product.Variants.Count > 0 ? ActiveVariantCount(product) : null);
     }
 
     internal static bool HasVariants(Product product) => product.Variants.Count > 0;

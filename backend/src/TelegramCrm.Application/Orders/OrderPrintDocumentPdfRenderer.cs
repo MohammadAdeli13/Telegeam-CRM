@@ -201,6 +201,19 @@ public sealed class OrderPrintDocumentPdfRenderer : IOrderPrintDocumentPdfRender
                     JoinAddress(order),
                     thermal);
 
+                // v0.7.0 §3.4: a parcel carrying a variant line lists its contents on the label itself;
+                // a variant-less label stays byte-identical to its pre-variant output.
+                if (order.Items.Any(item => !string.IsNullOrWhiteSpace(item.VariantLabel)))
+                {
+                    foreach (var item in order.Items)
+                    {
+                        column.Item()
+                            .Text($"{PrintDocumentText.ItemTitle(item)} ×{PrintDocumentText.Number(item.Quantity, isPersian)}")
+                            .FontSize(thermal ? 8f : 10f)
+                            .FontColor(_ink);
+                    }
+                }
+
                 column.Item().PaddingTop(thermal ? 2f : 4f).Row(row =>
                 {
                     if (order.ShippingPostalCode is { Length: > 0 } postal)
@@ -337,7 +350,7 @@ public sealed class OrderPrintDocumentPdfRenderer : IOrderPrintDocumentPdfRender
             foreach (var item in order.Items)
             {
                 table.Cell().Element(cell => BodyCell(cell, thermal)).Text(index.ToString(CultureInfo.InvariantCulture));
-                table.Cell().Element(cell => BodyCell(cell, thermal)).Text(item.ProductTitle);
+                table.Cell().Element(cell => BodyCell(cell, thermal)).Text(PrintDocumentText.ItemTitle(item));
                 table.Cell().Element(cell => BodyCell(cell, thermal)).AlignTrailing(isPersian)
                     .Text(PrintDocumentText.Number(item.Quantity, isPersian));
                 table.Cell().Element(cell => BodyCell(cell, thermal)).AlignTrailing(isPersian)

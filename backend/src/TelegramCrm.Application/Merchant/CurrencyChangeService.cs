@@ -175,6 +175,22 @@ public sealed class CurrencyChangeService : MerchantServiceBase
                     product.UpdatedAt = now;
                 }
 
+                foreach (var (variant, newPrice, newCostPrice, newCompareAtPrice, newDiscountBasePrice) in outcome.VariantUpdates)
+                {
+                    // v0.7.0 §2.3: variant money converts in this same transaction, same plan/rounding/guard
+                    // as the product row above; a null cost stays null, a compare-at/base that rounding pushes
+                    // to/below the new price is dropped exactly like the product-level rule.
+                    variant.Price = newPrice;
+                    variant.CompareAtPrice = newCompareAtPrice;
+                    variant.DiscountBasePrice = newDiscountBasePrice;
+                    if (newCostPrice.HasValue)
+                    {
+                        variant.CostPrice = newCostPrice.Value;
+                    }
+
+                    variant.UpdatedAt = now;
+                }
+
                 foreach (var (method, newPrice, newFreeAboveAmount) in outcome.ShippingUpdates)
                 {
                     method.Price = newPrice;
@@ -241,6 +257,7 @@ public sealed class CurrencyChangeService : MerchantServiceBase
     {
         var samples = new List<CurrencyChangeSampleDto>();
         var productUpdates = new List<(Product Product, decimal NewPrice, decimal? NewCostPrice, decimal? NewCompareAtPrice, decimal? NewDiscountBasePrice)>(products.Count);
+        var variantUpdates = new List<(ProductVariant Variant, decimal NewPrice, decimal? NewCostPrice, decimal? NewCompareAtPrice, decimal? NewDiscountBasePrice)>();
         var shippingUpdates = new List<(ShippingMethod Method, decimal NewPrice, decimal? NewFreeAboveAmount)>(shippingMethods.Count);
 
         decimal productBefore = 0m;
@@ -306,6 +323,69 @@ public sealed class CurrencyChangeService : MerchantServiceBase
                     product.Price,
                     newPrice));
             }
+
+            // v0.7.0 §2.3: every variant row of the product converts with the same plan, rounding step and
+            // overflow guard as the product row. Totals keep their product-price semantics (the DTO contract
+            // is unchanged); a rounded variant amount still appears in the samples like any other row.
+            foreach (var variant in product.Variants)
+            {
+                var newVariantPrice = ConvertAmount(plan, variant.Price);
+                GuardRange(newVariantPrice, "variantId", variant.Id);
+
+                decimal? newVariantCostPrice = null;
+                if (variant.CostPrice.HasValue)
+                {
+                    newVariantCostPrice = ConvertAmount(plan, variant.CostPrice.Value);
+                    GuardRange(newVariantCostPrice.Value, "variantId", variant.Id);
+                }
+
+                var variantDisplayName = $"{product.Name} / {variant.Label}";
+
+                decimal? newVariantCompareAtPrice = null;
+                if (variant.CompareAtPrice.HasValue)
+                {
+                    newVariantCompareAtPrice = ConvertAmount(plan, variant.CompareAtPrice.Value);
+                    GuardRange(newVariantCompareAtPrice.Value, "variantId", variant.Id);
+                    if (newVariantCompareAtPrice.Value <= newVariantPrice)
+                    {
+                        newVariantCompareAtPrice = null;
+                    }
+
+                    if (newVariantCompareAtPrice != variant.CompareAtPrice.Value * plan.ExchangeRate)
+                    {
+                        samples.Add(new CurrencyChangeSampleDto("ProductVariant", variant.Id, variantDisplayName, "CompareAtPrice", variant.CompareAtPrice.Value, newVariantCompareAtPrice ?? 0m));
+                    }
+                }
+
+                decimal? newVariantDiscountBasePrice = null;
+                if (variant.DiscountBasePrice.HasValue)
+                {
+                    newVariantDiscountBasePrice = ConvertAmount(plan, variant.DiscountBasePrice.Value);
+                    GuardRange(newVariantDiscountBasePrice.Value, "variantId", variant.Id);
+                    if (newVariantDiscountBasePrice.Value <= newVariantPrice)
+                    {
+                        newVariantDiscountBasePrice = null;
+                    }
+
+                    if (newVariantDiscountBasePrice != variant.DiscountBasePrice.Value * plan.ExchangeRate)
+                    {
+                        samples.Add(new CurrencyChangeSampleDto("ProductVariant", variant.Id, variantDisplayName, "DiscountBasePrice", variant.DiscountBasePrice.Value, newVariantDiscountBasePrice ?? 0m));
+                    }
+                }
+
+                variantUpdates.Add((variant, newVariantPrice, newVariantCostPrice, newVariantCompareAtPrice, newVariantDiscountBasePrice));
+
+                if (!plan.IsIdentity && newVariantPrice != variant.Price * plan.ExchangeRate)
+                {
+                    samples.Add(new CurrencyChangeSampleDto(
+                        "ProductVariant",
+                        variant.Id,
+                        variantDisplayName,
+                        "Price",
+                        variant.Price,
+                        newVariantPrice));
+                }
+            }
         }
 
         decimal shippingBefore = 0m;
@@ -353,7 +433,7 @@ public sealed class CurrencyChangeService : MerchantServiceBase
         }
 
         var orderedSamples = samples
-            .OrderBy(s => s.ItemType == "Product" ? 0 : 1)
+            .OrderBy(s => s.ItemType == "Product" ? 0 : s.ItemType == "ProductVariant" ? 1 : 2)
             .ThenBy(s => s.ItemId)
             .ThenBy(s => s.AmountKind == "Price" ? 0 : 1)
             .Take(_maxSamples)
@@ -367,6 +447,7 @@ public sealed class CurrencyChangeService : MerchantServiceBase
             new CurrencyAmountTotalsDto(products.Count, Round2(productBefore), Round2(productAfter)),
             new CurrencyAmountTotalsDto(shippingMethods.Count, Round2(shippingBefore), Round2(shippingAfter)),
             productUpdates,
+            variantUpdates,
             shippingUpdates);
     }
 
@@ -413,7 +494,10 @@ public sealed class CurrencyChangeService : MerchantServiceBase
     {
         var query = asNoTracking ? Db.Products.AsNoTracking() : Db.Products;
 
+        // Include the variant rows (v0.7.0 §2.3): preview and apply must convert exactly the same money set,
+        // and a caller that forgets the Include would silently convert only the base product prices.
         return await query
+            .Include(p => p.Variants)
             .OrderBy(p => p.Id)
             .ToListAsync(cancellationToken)
             .ConfigureAwait(false);
@@ -440,5 +524,6 @@ public sealed class CurrencyChangeService : MerchantServiceBase
         CurrencyAmountTotalsDto ProductTotals,
         CurrencyAmountTotalsDto ShippingTotals,
         IReadOnlyList<(Product Product, decimal NewPrice, decimal? NewCostPrice, decimal? NewCompareAtPrice, decimal? NewDiscountBasePrice)> ProductUpdates,
+        IReadOnlyList<(ProductVariant Variant, decimal NewPrice, decimal? NewCostPrice, decimal? NewCompareAtPrice, decimal? NewDiscountBasePrice)> VariantUpdates,
         IReadOnlyList<(ShippingMethod Method, decimal NewPrice, decimal? NewFreeAboveAmount)> ShippingUpdates);
 }

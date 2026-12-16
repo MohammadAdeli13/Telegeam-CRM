@@ -28,6 +28,22 @@ public static class CouponEligibility
         (product.DiscountBasePrice ?? product.CompareAtPrice) > product.Price;
 
     /// <summary>
+    /// The same single definition applied to one variant row (v0.7.0 §2.5): the variant's captured bulk base
+    /// (or its legacy compare-at) against the variant's own price. The formula is unchanged — only the row it
+    /// is evaluated on follows the purchased variant.
+    /// </summary>
+    public static bool IsDiscounted(ProductVariant variant) =>
+        (variant.DiscountBasePrice ?? variant.CompareAtPrice) > variant.Price;
+
+    /// <summary>
+    /// The discounted-line check for one priced cart line: a variant line is judged on its variant row, a
+    /// variant-less line on its product row. Preview and checkout both route through here so they cannot
+    /// disagree about whether «this cart line is discounted».
+    /// </summary>
+    public static bool IsDiscountedLine(Product product, ProductVariant? variant) =>
+        variant is not null ? IsDiscounted(variant) : IsDiscounted(product);
+
+    /// <summary>
     /// Enforces the coupon's tag restriction. A missing customer row is treated as "does not hold the tag"
     /// (422 <c>coupon_customer_tag_required</c>), never as a lookup miss, so the response is no existence
     /// oracle for coupons or customers.

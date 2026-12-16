@@ -188,7 +188,7 @@ public sealed partial class StockLifecycleService : IStockLifecycleService
         var crossedLow = previousStock > threshold && newStock >= 1 && newStock <= threshold;
         if (crossedLow && variant.LowStockAlertState == ProductLowStockAlertState.None)
         {
-            await NotifyMerchantsAsync(product, tenant, newStock, threshold, isOutOfStock: false, now, cancellationToken)
+            await NotifyMerchantsAsync(product, tenant, newStock, threshold, isOutOfStock: false, now, cancellationToken, variant.Label)
                 .ConfigureAwait(false);
             variant.LowStockAlertState = ProductLowStockAlertState.LowNotified;
             notified = true;
@@ -197,7 +197,7 @@ public sealed partial class StockLifecycleService : IStockLifecycleService
         var ranOut = newStock == 0 && variant.LowStockAlertState != ProductLowStockAlertState.OutOfStockNotified;
         if (ranOut)
         {
-            await NotifyMerchantsAsync(product, tenant, newStock, threshold, isOutOfStock: true, now, cancellationToken)
+            await NotifyMerchantsAsync(product, tenant, newStock, threshold, isOutOfStock: true, now, cancellationToken, variant.Label)
                 .ConfigureAwait(false);
             variant.LowStockAlertState = ProductLowStockAlertState.OutOfStockNotified;
             notified = true;
@@ -259,6 +259,19 @@ public sealed partial class StockLifecycleService : IStockLifecycleService
                     group => group.Key,
                     group => group.Select(row => row.DisplayName).FirstOrDefault(name => !string.IsNullOrWhiteSpace(name)));
 
+        // v0.7.0 §2.8: a variant-scoped notification names the variant beside the product; a product-level
+        // one stays exactly the pre-variant payload (VariantLabel omitted when null).
+        string? variantLabel = null;
+        if (filterByVariant && variantId is { } waitedVariantId)
+        {
+            variantLabel = await _db.ProductVariants
+                .AsNoTracking()
+                .Where(v => v.Id == waitedVariantId)
+                .Select(v => v.Label)
+                .FirstOrDefaultAsync(cancellationToken)
+                .ConfigureAwait(false);
+        }
+
         foreach (var waiter in waiters)
         {
             // The row is claimed here, in the producing transaction, so a second restock before the DM is delivered
@@ -281,7 +294,8 @@ public sealed partial class StockLifecycleService : IStockLifecycleService
                 waiter.TelegramUserId,
                 displayNamesByChatId.TryGetValue(waiter.TelegramUserId, out var displayName) ? displayName : null,
                 now,
-                waiter.Id);
+                waiter.Id,
+                variantLabel);
 
             Enqueue(OutboxEventTypes.BackInStockAvailable, product.TenantId, payload, now);
         }
@@ -350,7 +364,8 @@ public sealed partial class StockLifecycleService : IStockLifecycleService
         int threshold,
         bool isOutOfStock,
         DateTimeOffset now,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        string? variantLabel = null)
     {
         var owners = await _db.TenantMembers
             .AsNoTracking()
@@ -383,7 +398,8 @@ public sealed partial class StockLifecycleService : IStockLifecycleService
             waiters,
             isOutOfStock,
             owners,
-            now);
+            now,
+            variantLabel);
 
         Enqueue(
             isOutOfStock ? OutboxEventTypes.OutOfStockAlert : OutboxEventTypes.LowStockAlert,

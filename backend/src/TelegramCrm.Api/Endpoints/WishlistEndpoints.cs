@@ -175,33 +175,36 @@ public static class WishlistEndpoints
     private static async Task<Ok<BackInStockStatusDto>> GetBackInStockAsync(
         string shopSlug,
         string productId,
+        Guid? variantId,
         BackInStockService service,
         CancellationToken cancellationToken)
     {
         _ = shopSlug;
-        var status = await service.GetStatusAsync(productId, cancellationToken).ConfigureAwait(false);
+        var status = await service.GetStatusAsync(productId, variantId, cancellationToken).ConfigureAwait(false);
         return TypedResults.Ok(status);
     }
 
     private static async Task<Ok<BackInStockStatusDto>> SubscribeBackInStockAsync(
         string shopSlug,
         string productId,
+        Guid? variantId,
         BackInStockService service,
         CancellationToken cancellationToken)
     {
         _ = shopSlug;
-        var status = await service.SubscribeAsync(productId, cancellationToken).ConfigureAwait(false);
+        var status = await service.SubscribeAsync(productId, variantId, cancellationToken).ConfigureAwait(false);
         return TypedResults.Ok(status);
     }
 
     private static async Task<NoContent> UnsubscribeBackInStockAsync(
         string shopSlug,
         string productId,
+        Guid? variantId,
         BackInStockService service,
         CancellationToken cancellationToken)
     {
         _ = shopSlug;
-        await service.UnsubscribeAsync(productId, cancellationToken).ConfigureAwait(false);
+        await service.UnsubscribeAsync(productId, variantId, cancellationToken).ConfigureAwait(false);
         return TypedResults.NoContent();
     }
 }
