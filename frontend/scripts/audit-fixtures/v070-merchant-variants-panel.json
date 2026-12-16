@@ -1,0 +1,363 @@
+{
+  "name": "v070-merchant-variants-panel",
+  "session": {
+    "accessToken": "audit-token-product-edit",
+    "expiresAt": "2027-01-01T00:00:00.000Z",
+    "user": {
+      "id": "11111111-1111-4111-8111-111111111111",
+      "telegramUserId": 100000001,
+      "firstName": "Noor",
+      "lastName": "Merchant",
+      "username": "audit_bot",
+      "languageCode": "fa"
+    },
+    "tenants": [
+      {
+        "id": "22222222-2222-4222-8222-222222222222",
+        "slug": "noor-gallery",
+        "name": "گالری نور",
+        "role": "MerchantOwner",
+        "defaultLanguage": "fa",
+        "currency": "IRT",
+        "logoUrl": null,
+        "defaultProductImageUrl": null,
+        "miniAppUrl": "https://t.me/audit_bot/noor-gallery"
+      }
+    ],
+    "activeTenant": {
+      "id": "22222222-2222-4222-8222-222222222222",
+      "slug": "noor-gallery",
+      "name": "گالری نور",
+      "role": "MerchantOwner",
+      "defaultLanguage": "fa",
+      "currency": "IRT",
+      "logoUrl": null,
+      "defaultProductImageUrl": null,
+      "miniAppUrl": "https://t.me/audit_bot/noor-gallery"
+    }
+  },
+  "api": [
+    {
+      "method": "GET",
+      "path": "/api/v1/merchant/shop",
+      "status": 200,
+      "json": {
+        "id": "22222222-2222-4222-8222-222222222222",
+        "slug": "noor-gallery",
+        "name": "گالری نور",
+        "defaultLanguage": "fa",
+        "currency": "IRT",
+        "isActive": true,
+        "logoUrl": null,
+        "defaultProductImageUrl": null,
+        "requireOrderApproval": false,
+        "showStockCount": true,
+        "paymentExpiryMinutes": 30,
+        "enableCardToCard": true,
+        "enablePayOnDelivery": true,
+        "cardNumber": "6037991112345678",
+        "cardHolderName": "نور محمدی",
+        "bankName": "بانک ملی ایران",
+        "createdAt": "2026-11-01T00:00:00Z",
+        "updatedAt": "2026-11-01T00:00:00Z",
+        "miniAppUrl": null,
+        "lowStockThreshold": 3
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/merchant/orders",
+      "query": {
+        "page": 1,
+        "pageSize": 1,
+        "status": "Pending"
+      },
+      "status": 200,
+      "json": {
+        "items": [],
+        "total": 2,
+        "page": 1,
+        "pageSize": 1
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/auth/telegram",
+      "status": 200,
+      "json": {
+        "accessToken": "audit-token-product-edit",
+        "expiresAt": "2027-01-01T00:00:00.000Z",
+        "user": {
+          "id": "11111111-1111-4111-8111-111111111111",
+          "telegramUserId": 100000001,
+          "firstName": "Noor",
+          "lastName": "Merchant",
+          "username": "audit_bot",
+          "languageCode": "fa"
+        },
+        "tenants": [],
+        "activeTenant": null
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/merchant/categories",
+      "status": 200,
+      "json": {
+        "items": [
+          {
+            "id": "66666666-6666-4666-8666-666666666601",
+            "name": "لیوان و فنجان",
+            "nameEn": "Mugs & cups",
+            "slug": "cat-a1b2c3",
+            "sortOrder": 0,
+            "isActive": true,
+            "createdAt": "2026-11-01T00:00:00.000Z",
+            "updatedAt": "2026-11-20T00:00:00.000Z",
+            "parentCategoryId": null
+          },
+          {
+            "id": "66666666-6666-4666-8666-666666666602",
+            "name": "قوری و کتری",
+            "nameEn": "Teapots",
+            "slug": "cat-d4e5f6",
+            "sortOrder": 1,
+            "isActive": true,
+            "createdAt": "2026-11-01T00:00:00.000Z",
+            "updatedAt": "2026-11-20T00:00:00.000Z"
+          },
+          {
+            "id": "66666666-6666-4666-8666-666666666603",
+            "name": "بشقاب و ظروف",
+            "nameEn": "Plates & dishes",
+            "slug": "cat-g7h8i9",
+            "sortOrder": 2,
+            "isActive": true,
+            "createdAt": "2026-11-01T00:00:00.000Z",
+            "updatedAt": "2026-11-20T00:00:00.000Z"
+          },
+          {
+            "id": "66666666-6666-4666-8666-666666666604",
+            "name": "هدایا",
+            "nameEn": "Gifts",
+            "slug": "cat-j1k2l3",
+            "sortOrder": 3,
+            "isActive": false,
+            "createdAt": "2026-11-01T00:00:00.000Z",
+            "updatedAt": "2026-11-20T00:00:00.000Z"
+          }
+        ],
+        "total": 4,
+        "page": 1,
+        "pageSize": 100
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/merchant/products",
+      "status": 200,
+      "json": {
+        "items": [
+          {
+            "id": "55555555-5555-4555-8555-555555555501",
+            "categoryId": "66666666-6666-4666-8666-666666666601",
+            "name": "فنجان سرامیکی دست‌ساز",
+            "nameEn": "Handmade ceramic mug",
+            "description": "لعاب آبی، قالب دست‌ساز، حجم ۲۵۰ میلی‌لیتر.",
+            "price": 245000,
+            "stock": 3,
+            "isActive": true,
+            "primaryImageUrl": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a8XQAAAAASUVORK5CYII=",
+            "createdAt": "2026-11-02T09:00:00.000Z",
+            "updatedAt": "2026-11-28T09:00:00.000Z",
+            "shortId": "AbCdEfGhIjKlMnOpQrStUv",
+            "miniAppProductUrl": "https://t.me/audit_bot/noor-gallery?startapp=p-AbCdEfGhIjKlMnOpQrStUv",
+            "sku": "NOOR-1042",
+            "costPrice": 120000,
+            "specifications": [
+              {
+                "key": "جنس",
+                "value": "سرامیک"
+              },
+              {
+                "key": "حجم",
+                "value": "۲۵۰ میلی‌لیتر"
+              },
+              {
+                "key": "رنگ",
+                "value": "آبی"
+              }
+            ]
+          }
+        ],
+        "total": 1,
+        "page": 1,
+        "pageSize": 20
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/merchant/products/55555555-5555-4555-8555-555555555501/variants",
+      "status": 200,
+      "json": [
+        {
+          "id": "a7000000-0000-4000-8000-000000000001",
+          "label": "۲۵۰ گرم",
+          "sku": "ESP-250",
+          "price": 1850000,
+          "compareAtPrice": 2100000,
+          "costPrice": 1200000,
+          "stock": 12,
+          "isActive": true,
+          "sortOrder": 0,
+          "imageId": null,
+          "imageUrl": null,
+          "options": [
+            {
+              "name": "وزن",
+              "value": "۲۵۰ گرم"
+            },
+            {
+              "name": "آسیاب",
+              "value": "اسپرسو"
+            }
+          ],
+          "backInStockWaiterCount": 0,
+          "lowStockAlertState": null
+        },
+        {
+          "id": "a7000000-0000-4000-8000-000000000002",
+          "label": "۵۰۰ گرم",
+          "sku": "ESP-500",
+          "price": 3200000,
+          "compareAtPrice": null,
+          "costPrice": 2100000,
+          "stock": 4,
+          "isActive": true,
+          "sortOrder": 1,
+          "imageId": null,
+          "imageUrl": null,
+          "options": [
+            {
+              "name": "وزن",
+              "value": "۵۰۰ گرم"
+            },
+            {
+              "name": "آسیاب",
+              "value": "اسپرسو"
+            }
+          ],
+          "backInStockWaiterCount": 1,
+          "lowStockAlertState": null
+        },
+        {
+          "id": "a7000000-0000-4000-8000-000000000003",
+          "label": "۱ کیلوگرم",
+          "sku": "ESP-1K",
+          "price": 5900000,
+          "compareAtPrice": null,
+          "costPrice": 3900000,
+          "stock": 0,
+          "isActive": false,
+          "sortOrder": 2,
+          "imageId": null,
+          "imageUrl": null,
+          "options": [
+            {
+              "name": "وزن",
+              "value": "۱ کیلوگرم"
+            },
+            {
+              "name": "آسیاب",
+              "value": "اسپرسو"
+            }
+          ],
+          "backInStockWaiterCount": 0,
+          "lowStockAlertState": null
+        }
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/merchant/products/55555555-5555-4555-8555-555555555501/digital-delivery",
+      "status": 200,
+      "json": {
+        "enabled": false,
+        "deliveryType": "CodePool",
+        "staticContentText": null,
+        "deliveryNote": null,
+        "syncStockWithCodePool": false,
+        "file": null,
+        "freeCodeCount": 0,
+        "claimedCodeCount": 0
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/merchant/products/55555555-5555-4555-8555-555555555501/digital-codes",
+      "query": {
+        "page": 1,
+        "pageSize": 10,
+        "reveal": "false"
+      },
+      "status": 200,
+      "json": {
+        "items": [],
+        "total": 0,
+        "freeCount": 0,
+        "claimedCount": 0
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/merchant/products/55555555-5555-4555-8555-555555555501/images",
+      "status": 200,
+      "json": [
+        {
+          "id": "b7000000-0000-4000-8000-000000000001",
+          "productId": "55555555-5555-4555-8555-555555555501",
+          "storagePath": "seed/front.png",
+          "url": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a8XQAAAAASUVORK5CYII=",
+          "altText": "نمای جلو",
+          "sortOrder": 0,
+          "isPrimary": true
+        },
+        {
+          "id": "b7000000-0000-4000-8000-000000000002",
+          "productId": "55555555-5555-4555-8555-555555555501",
+          "storagePath": "seed/back.png",
+          "url": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a8XQAAAAASUVORK5CYII=",
+          "altText": "نمای پشت",
+          "sortOrder": 1,
+          "isPrimary": false
+        }
+      ]
+    }
+  ],
+  "interact": [
+    {
+      "role": "button",
+      "name": {
+        "fa": "ویرایش محصول",
+        "en": "Edit product"
+      },
+      "waitFor": "#product-name"
+    },
+    {
+      "role": "button",
+      "name": {
+        "fa": "مدیریت تنوع‌ها",
+        "en": "Manage variants"
+      },
+      "waitFor": "[role=\"dialog\"] ul.mb-4.space-y-2 > li"
+    }
+  ],
+  "expect": {
+    "selector": "[role=\"dialog\"] ul.mb-4.space-y-2 > li",
+    "min": 3,
+    "url": null,
+    "forbid": [
+      "[aria-busy=true]"
+    ]
+  }
+}

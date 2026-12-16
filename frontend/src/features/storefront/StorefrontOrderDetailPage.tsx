@@ -45,6 +45,8 @@ import {
 } from '@/shared/lib/format';
 import { getDirection, normalizeLanguage } from '@/shared/lib/i18n';
 import '@/shared/lib/i18n-v070-storefront';
+// v0.7.0 §2.9 — the variant snapshot on each order line.
+import '@/shared/lib/i18n-v070-variants';
 import { copyTextToClipboard, triggerHaptic } from '@/shared/lib/telegram';
 import { Badge } from '@/shared/ui/badge';
 import { Button } from '@/shared/ui/button';
@@ -379,6 +381,9 @@ export function StorefrontOrderDetailPage() {
       order.items.map((item) => ({
         productId: item.productId,
         quantity: toNumber(item.quantity, 0),
+        // §3.3 — a variant line is repeated as the same option, never as the plain product.
+        variantId: item.variantId ?? null,
+        variantOptions: item.variantOptions?.map(({ name, value }) => ({ name, value })),
       })),
     );
   };
@@ -830,20 +835,37 @@ export function StorefrontOrderDetailPage() {
       {/* Order items */}
       <SectionCard title={t('orders.itemsTitle')}>
         <ul className="divide-y divide-border">
-          {order.items.map((item) => (
-            <li key={item.id} className="flex items-center justify-between gap-3 py-2.5 text-sm">
-              <div className="min-w-0">
-                <p className="truncate font-medium text-foreground">{item.productNameSnapshot}</p>
-                <p className="tabular-nums text-xs text-muted-foreground">
-                  {t('orders.quantity', { count: formatNumber(toNumber(item.quantity), lang) })} ×{' '}
-                  {formatMoney(item.unitPrice, order.currency, lang)}
-                </p>
-              </div>
-              <span className="tabular-nums shrink-0 font-semibold text-foreground">
-                {formatMoney(item.lineTotal, order.currency, lang)}
-              </span>
-            </li>
-          ))}
+          {order.items.map((item) => {
+            const variantCaption =
+              item.variantOptions && item.variantOptions.length > 0
+                ? item.variantOptions.map((option) => option.value).join(' / ')
+                : (item.variantLabel ?? null);
+            return (
+              <li
+                key={item.id}
+                className="flex items-center justify-between gap-3 py-2.5 text-sm"
+              >
+                <div className="min-w-0">
+                  <p className="truncate font-medium text-foreground">{item.productNameSnapshot}</p>
+                  {variantCaption ? (
+                    <p
+                      data-testid="order-item-variant"
+                      className="truncate text-xs text-muted-foreground"
+                    >
+                      {t('storefront.variantLinePrefix', { label: variantCaption })}
+                    </p>
+                  ) : null}
+                  <p className="tabular-nums text-xs text-muted-foreground">
+                    {t('orders.quantity', { count: formatNumber(toNumber(item.quantity), lang) })} ×{' '}
+                    {formatMoney(item.unitPrice, order.currency, lang)}
+                  </p>
+                </div>
+                <span className="tabular-nums shrink-0 font-semibold text-foreground">
+                  {formatMoney(item.lineTotal, order.currency, lang)}
+                </span>
+              </li>
+            );
+          })}
         </ul>
       </SectionCard>
 

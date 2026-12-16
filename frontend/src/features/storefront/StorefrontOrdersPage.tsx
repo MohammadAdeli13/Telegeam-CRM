@@ -20,8 +20,9 @@ const STATUS_ORDER = ['Pending', 'Confirmed', 'Preparing', 'Shipped', 'Delivered
 
 /**
  * D-W2 — the list rows only carry an `OrderSummaryDto`, so the item lines a repeat needs
- * are read from the order detail route the row already links to. Only `productId` and
- * `quantity` are taken; the snapshot price/name are never reused for the cart.
+ * are read from the order detail route the row already links to. Only the line identity
+ * (`productId`, `quantity`, and since v0.7.0 the snapshot `variantId`) is taken; the
+ * snapshot price/name are never reused for the cart.
  */
 async function fetchReorderLines(shopSlug: string, orderId: string): Promise<ReorderLine[]> {
   const { data, error } = await apiClient.GET('/api/v1/storefront/{shopSlug}/orders/{id}', {
@@ -33,6 +34,8 @@ async function fetchReorderLines(shopSlug: string, orderId: string): Promise<Reo
   return data.items.map((item) => ({
     productId: item.productId,
     quantity: toNumber(item.quantity, 0),
+    variantId: item.variantId ?? null,
+    variantOptions: item.variantOptions?.map(({ name, value }) => ({ name, value })),
   }));
 }
 

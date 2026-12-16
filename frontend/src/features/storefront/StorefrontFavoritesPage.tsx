@@ -132,6 +132,8 @@ export function StorefrontFavoritesPage() {
                       currency: shop.currency,
                       imageUrl,
                       stock,
+                      hasVariants: product.hasVariants,
+                      activeVariantCount: product.activeVariantCount,
                     }}
                     productHref={`/s/${shop.slug}/products/${product.id}`}
                     language={lang}

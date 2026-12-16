@@ -11,6 +11,8 @@ import { Button } from '@/shared/ui/button';
 import '@/shared/lib/i18n-v035a';
 // v0.6.0 wishlist/back-in-stock copy — lazy bundle, same chunk as the card.
 import '@/shared/lib/i18n-v060';
+// v0.7.0 variant copy («از X تومان» / "from X") — lazy bundle, same chunk.
+import '@/shared/lib/i18n-v070-variants';
 import { FavoriteHeart } from './FavoriteHeart';
 
 /**
@@ -66,6 +68,15 @@ export interface ProductCardV2Props {
     imageUrl?: string | null;
     stock: number;
     isActive?: boolean;
+    /**
+     * v0.7.0 §2.4 — a product sold in variants. `price`/`stock` are then the
+     * server-computed effective values (`MIN(price)` over active variants, summed
+     * stock), so the card never recomputes them; it only changes the wording and the
+     * action, which becomes "open the product and pick an option".
+     */
+    hasVariants?: boolean | null;
+    /** `0` = every variant is inactive → the card reads as out of stock. */
+    activeVariantCount?: number | string | null;
   };
   /** Resolved product route, e.g. `/s/${shopSlug}/products/${product.id}`. */
   productHref: string;
@@ -120,7 +131,17 @@ export function ProductCardV2({
   const { t } = useTranslation();
 
   const stock = Math.max(0, Math.trunc(toNumber(product.stock, 0)));
-  const outOfStock = stock <= 0;
+  /**
+   * v0.7.0 §2.4 — a variant product is sold out when the server says no variant is
+   * active, even though the (summed) effective `stock` still reads above zero for a
+   * deactivated-but-stocked set. Both conditions collapse into one `outOfStock` so
+   * every downstream branch (chip, action slot, stepper) stays untouched.
+   */
+  const hasVariants = product.hasVariants === true;
+  const activeVariantCount = toNumber(product.activeVariantCount, Number.NaN);
+  const variantsSoldOut =
+    hasVariants && Number.isFinite(activeVariantCount) && activeVariantCount <= 0;
+  const outOfStock = stock <= 0 || variantsSoldOut;
   const quantity = Math.max(0, Math.trunc(quantityInCart));
   const inCart = quantity > 0;
   const atMax = quantity >= stock;
@@ -237,7 +258,11 @@ export function ProductCardV2({
           <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
             <p>
               <bdi className="text-body font-bold tabular-nums text-foreground">
-                {formatMoney(price, product.currency, language)}
+                {hasVariants
+                  ? t('storefront.variantFrom', {
+                      price: formatMoney(price, product.currency, language),
+                    })
+                  : formatMoney(price, product.currency, language)}
               </bdi>
             </p>
             {hasDiscount ? (
@@ -316,6 +341,18 @@ export function ProductCardV2({
                 </Button>
               ) : null}
             </div>
+          ) : hasVariants ? (
+            /* v0.7.0 §2.4 — a variant product cannot be quick-added: the shopper has to
+               pick an option first, so the action slot opens the PDP instead of mutating
+               the cart. Same `h-11` slot, so the grid row does not shift. */
+            <Button asChild className="w-full shrink-0">
+              <Link
+                to={productHref}
+                aria-label={`${t('storefront.variantChooseAction')} ${product.name}`}
+              >
+                <span>{t('storefront.variantChooseAction')}</span>
+              </Link>
+            </Button>
           ) : !inCart ? (
             <Button
               type="button"

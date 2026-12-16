@@ -1,3 +1,8 @@
+export interface CartVariantOption {
+  name: string;
+  value: string;
+}
+
 export interface CartItem {
   productId: string;
   name: string;
@@ -6,6 +11,17 @@ export interface CartItem {
   stock: number;
   imageUrl: string | null;
   quantity: number;
+  /**
+   * v0.7.0 variant identity. Absent on a variant-less line — and deliberately not
+   * written as `null`, so a legacy/variant-less cart serialises byte-identically to
+   * the pre-v0.7.0 shape (`test/storefront-cart.test.tsx` pins that payload).
+   */
+  variantId?: string;
+  /** Snapshot for display after the variant is renamed or deactivated. */
+  variantLabel?: string | null;
+  /** Snapshot of `name: value` pairs, ordered as the merchant authored them. */
+  variantOptions?: CartVariantOption[];
+  variantImageUrl?: string | null;
 }
 
 export interface PersistedCartState {
@@ -17,6 +33,16 @@ export interface PersistedCartState {
 const MAX_LINE_QUANTITY = 1000;
 
 type UnknownRecord = Record<string, unknown>;
+
+/**
+ * Identity of one cart line: `productId + ":" + (variantId ?? "")`, exactly the key
+ * `docs/requests/v0.7.0-product-variants.md` §2.7 specifies for the wire contract.
+ * Two variants of one product are two independent lines; a variant-less product keeps
+ * a single line whose key ends with the trailing colon.
+ */
+export function cartLineKey(item: { productId: string; variantId?: string | null }): string {
+  return `${item.productId}:${item.variantId ?? ''}`;
+}
 
 export function generateIdempotencyKey(): string {
   if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
@@ -48,6 +74,24 @@ function readOptionalString(value: unknown): string | null {
   return typeof value === 'string' && value.length > 0 ? value : null;
 }
 
+function readVariantOptions(value: unknown): CartVariantOption[] | undefined {
+  if (!Array.isArray(value)) {
+    return undefined;
+  }
+  const options: CartVariantOption[] = [];
+  for (const row of value) {
+    if (!isRecord(row)) {
+      continue;
+    }
+    const name = readOptionalString(row.name);
+    const optionValue = readOptionalString(row.value);
+    if (name && optionValue) {
+      options.push({ name, value: optionValue });
+    }
+  }
+  return options.length > 0 ? options : undefined;
+}
+
 /**
  * Migration guard for a persisted line.
  *
@@ -60,6 +104,9 @@ function readOptionalString(value: unknown): string | null {
  *    into the checkout request body.
  *  - a non-positive or non-numeric quantity invalidates the line (it can never be
  *    ordered); `stock` defaults to the line quantity so a legacy row still counts.
+ *  - v0.7.0 variant fields are kept only when a `variantId` is present, so a
+ *    pre-v0.7.0 row loads unchanged and a half-written row can never claim to be
+ *    a variant line.
  *
  * Returns `null` for a row that cannot be repaired.
  */
@@ -86,7 +133,7 @@ function migrateCartItem(raw: unknown): CartItem | null {
     return null;
   }
 
-  return {
+  const line: CartItem = {
     productId,
     name,
     nameEn: readOptionalString(raw.nameEn),
@@ -95,6 +142,19 @@ function migrateCartItem(raw: unknown): CartItem | null {
     imageUrl: readOptionalString(raw.imageUrl),
     quantity,
   };
+
+  const variantId = readOptionalString(raw.variantId);
+  if (variantId) {
+    line.variantId = variantId;
+    line.variantLabel = readOptionalString(raw.variantLabel);
+    const variantOptions = readVariantOptions(raw.variantOptions);
+    if (variantOptions) {
+      line.variantOptions = variantOptions;
+    }
+    line.variantImageUrl = readOptionalString(raw.variantImageUrl);
+  }
+
+  return line;
 }
 
 export function loadCartState(shopSlug: string): PersistedCartState {
@@ -115,10 +175,14 @@ export function loadCartState(shopSlug: string): PersistedCartState {
     const items: CartItem[] = [];
     for (const row of parsed.items) {
       const item = migrateCartItem(row);
-      if (!item || seen.has(item.productId)) {
+      if (!item) {
         continue;
       }
-      seen.add(item.productId);
+      const key = cartLineKey(item);
+      if (seen.has(key)) {
+        continue;
+      }
+      seen.add(key);
       items.push(item);
     }
 
@@ -155,7 +219,8 @@ export function addCartItem(
   if (delta <= 0 || incoming.stock <= 0) {
     return [...items];
   }
-  const existing = items.find((item) => item.productId === incoming.productId);
+  const key = cartLineKey(incoming);
+  const existing = items.find((item) => cartLineKey(item) === key);
   if (!existing) {
     const clamped = Math.min(delta, incoming.stock, MAX_LINE_QUANTITY);
     return [...items, { ...incoming, quantity: clamped }];
@@ -163,27 +228,50 @@ export function addCartItem(
   const maxAllowed = Math.min(incoming.stock, MAX_LINE_QUANTITY);
   const nextQty = Math.min(existing.quantity + delta, maxAllowed);
   return items.map((item) =>
-    item.productId === incoming.productId
-      ? { ...incoming, quantity: Math.max(1, nextQty) }
-      : item,
+    cartLineKey(item) === key ? { ...incoming, quantity: Math.max(1, nextQty) } : item,
   );
 }
 
+/** Quantity update addressed by line key — the only form a variant cart uses. */
+export function setCartLineQuantity(
+  items: readonly CartItem[],
+  lineKey: string,
+  nextQuantity: number,
+): CartItem[] {
+  if (nextQuantity <= 0) {
+    return removeCartLine(items, lineKey);
+  }
+  return items.map((item) => {
+    if (cartLineKey(item) !== lineKey) {
+      return item;
+    }
+    const maxAllowed = Math.max(
+      1,
+      Math.min(item.stock > 0 ? item.stock : nextQuantity, MAX_LINE_QUANTITY),
+    );
+    return { ...item, quantity: Math.min(nextQuantity, maxAllowed) };
+  });
+}
+
+export function removeCartLine(items: readonly CartItem[], lineKey: string): CartItem[] {
+  return items.filter((item) => cartLineKey(item) !== lineKey);
+}
+
+/**
+ * Legacy product-scoped helpers. They stay product-id addressed because every
+ * pre-v0.7.0 call site (and test) speaks that language; a variant cart addresses its
+ * lines through `cartLineKey` / `setCartLineQuantity` / `removeCartLine` instead.
+ */
 export function setCartItemQuantity(
   items: readonly CartItem[],
   productId: string,
   nextQuantity: number,
 ): CartItem[] {
-  if (nextQuantity <= 0) {
-    return items.filter((item) => item.productId !== productId);
+  const line = items.find((item) => item.productId === productId);
+  if (!line) {
+    return [...items];
   }
-  return items.map((item) => {
-    if (item.productId !== productId) {
-      return item;
-    }
-    const maxAllowed = Math.max(1, Math.min(item.stock > 0 ? item.stock : nextQuantity, MAX_LINE_QUANTITY));
-    return { ...item, quantity: Math.min(nextQuantity, maxAllowed) };
-  });
+  return setCartLineQuantity(items, cartLineKey(line), nextQuantity);
 }
 
 export function removeCartItem(items: readonly CartItem[], productId: string): CartItem[] {

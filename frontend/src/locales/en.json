@@ -37,6 +37,11 @@
     "name": "Name"
   },
   "errors": {
+    "variant_required": "This product has options - choose one first.",
+    "variant_stock_managed": "This product's stock is managed per variant - set it in the variants section.",
+    "variant_in_use": "This variant is used in an order or a stock movement - you can only deactivate it.",
+    "last_active_variant": "The last active variant cannot be deactivated or deleted - deactivate the product instead.",
+    "variant_limit_exceeded": "This product has reached the limit of 100 variants.",
     "slug_taken": "That address is already in use.",
     "shop_limit_reached": "Each Telegram account can create up to 10 shops.",
     "concurrency_conflict": "This item was changed by another session. The list was refreshed.",

@@ -8,6 +8,7 @@ import { runV030b7 } from './v030b7.mjs';
 import { runV040 } from './v040.mjs';
 import { runV041BackInStock } from './v041-back-in-stock.mjs';
 import { runV060 } from './v060.mjs';
+import { runV070Variants } from './v070-variants.mjs';
 import { runCouponJalali } from './coupon-jalali.mjs';
 
 const BASE_URL = (process.env.E2E_BASE_URL || 'http://localhost:8080').replace(/\/$/, '');
@@ -984,6 +985,17 @@ async function run() {
       sameOriginConsoleErrors,
       mockUrl: process.env.E2E_MOCK_URL || `http://localhost:${process.env.MOCK_HTTP_PORT || 8091}`,
       webhookSecret: WEBHOOK_SECRET,
+    });
+
+    // v0.7.0 — product variants: merchant UI creates variants, PDP chips drive the price,
+    // two variants are two cart lines, checkout decrements the *variant* stock, and the panel's
+    // stock-adjust hits the variant endpoint (docs/requests/v0.7.0-product-variants.md §7).
+    await runV070Variants({
+      browser,
+      baseUrl: BASE_URL,
+      botToken: BOT_TOKEN,
+      stubTelegramBootstrap,
+      attachErrorListeners,
     });
 
     // v0.4.1 §4 / contract §D.8 — the reported regression: the bell survives a full reload and a

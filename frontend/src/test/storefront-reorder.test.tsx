@@ -182,6 +182,10 @@ function readCart() {
     stock: number;
     imageUrl: string | null;
     quantity: number;
+    variantId?: string;
+    variantLabel?: string | null;
+    variantImageUrl?: string | null;
+    variantOptions?: { name: string; value: string }[];
   }[];
 }
 
@@ -420,5 +424,125 @@ describe('storefront reorder (v0.3.0-b W2 / D-W2)', () => {
       'href',
       '/s/demo-shop/cart',
     );
+  });
+
+  it('repeats a variant line with its variantId and never substitutes an unavailable option', async () => {
+    const user = userEvent.setup();
+    const variantOrder = {
+      ...order,
+      items: [
+        {
+          id: 'item-1',
+          productId: P1,
+          productNameSnapshot: 'تیشرت نخی',
+          unitPrice: SNAPSHOT_PRICE_P1,
+          quantity: 2,
+          lineTotal: 240000,
+          variantId: 'v-red-s',
+          variantLabel: 'قرمز / S',
+          variantOptions: [
+            {
+              name: 'رنگ',
+              value: 'قرمز',
+              attributeCode: 'color',
+              optionValueCode: 'red',
+              unitCode: null,
+            },
+            { name: 'سایز', value: 'S', attributeCode: 'size', optionValueCode: 's', unitCode: null },
+          ],
+        },
+        {
+          id: 'item-2',
+          productId: P2,
+          productNameSnapshot: 'تیشرت نخی',
+          unitPrice: 150000,
+          quantity: 1,
+          lineTotal: 150000,
+          variantId: 'v-blue-m',
+          variantLabel: 'آبی / M',
+          variantOptions: null,
+        },
+      ],
+    };
+    getMock.mockImplementation(async (path) => {
+      if (path === '/api/v1/storefront/{shopSlug}/orders/{id}') {
+        return { data: variantOrder, response: new Response() } as never;
+      }
+      return { data: null, response: new Response() } as never;
+    });
+    respondWithValidation([
+      validatedLine({
+        productId: P1,
+        productName: 'تیشرت نخی',
+        nameEn: 'Cotton tee',
+        unitPrice: CURRENT_PRICE_P1,
+        requestedQuantity: 2,
+        availableStock: 9,
+        lineTotal: CURRENT_PRICE_P1 * 2,
+        primaryImageUrl: '/files/tee.jpg',
+        variantId: 'v-red-s',
+        variantLabel: 'قرمز / S',
+        variantImageUrl: '/files/red.jpg',
+      }),
+      validatedLine({
+        productId: P2,
+        productName: 'تیشرت نخی',
+        nameEn: 'Cotton tee',
+        unitPrice: 150000,
+        requestedQuantity: 1,
+        availableStock: 0,
+        lineTotal: 0,
+        isAvailable: false,
+        issue: 'variant_unavailable',
+        primaryImageUrl: null,
+        variantId: 'v-blue-m',
+        variantLabel: 'آبی / M',
+        variantImageUrl: null,
+      }),
+    ]);
+
+    signIn();
+    renderOrderDetail();
+
+    await user.click(await screen.findByRole('button', { name: 'تکرار سفارش' }));
+
+    await waitFor(() => expect(postMock).toHaveBeenCalledTimes(1));
+    expect(postMock.mock.calls[0]?.[0]).toBe('/api/v1/storefront/{shopSlug}/cart/validate');
+    expect(postMock.mock.calls[0]?.[1]).toEqual(
+      expect.objectContaining({
+        params: { path: { shopSlug: 'demo-shop' } },
+        body: {
+          items: [
+            { productId: P1, quantity: 2, variantId: 'v-red-s' },
+            { productId: P2, quantity: 1, variantId: 'v-blue-m' },
+          ],
+        },
+      }),
+    );
+
+    await screen.findByText('۱ قلم به سبد خرید اضافه شد.');
+    expect(screen.getByText('۱ قلم دیگر موجود نیست.')).toBeInTheDocument();
+
+    const cart = readCart();
+    expect(cart).toHaveLength(1);
+    expect(cart[0]).toEqual(
+      expect.objectContaining({
+        productId: P1,
+        name: 'تیشرت نخی',
+        unitPrice: CURRENT_PRICE_P1,
+        quantity: 2,
+        stock: 9,
+        imageUrl: '/files/tee.jpg',
+        variantId: 'v-red-s',
+        variantLabel: 'قرمز / S',
+        variantImageUrl: '/files/red.jpg',
+        variantOptions: [
+          { name: 'رنگ', value: 'قرمز' },
+          { name: 'سایز', value: 'S' },
+        ],
+      }),
+    );
+    // The vanished option is skipped, never downgraded to a plain product line.
+    expect(cart.some((line) => line.productId === P2)).toBe(false);
   });
 });

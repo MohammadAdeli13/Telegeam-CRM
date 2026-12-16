@@ -343,6 +343,33 @@ const ALLOWED: Array<[string, string, string]> = [
     'Choose a valid file format: PDF or HTML.',
     'قالب فایل انتخاب‌شده معتبر نیست؛ PDF یا HTML را انتخاب کنید.',
   ],
+  // v0.7.0 product variants — the five codes reachable outside the lazy panel,
+  // so their copy lives in both base bundles (`errors.*`).
+  [
+    "variant_required",
+    "This product has options - choose one first.",
+    "این کالا گزینه دارد؛ ابتدا گزینه را انتخاب کنید.",
+  ],
+  [
+    "variant_stock_managed",
+    "This product's stock is managed per variant - set it in the variants section.",
+    "موجودی این محصول از تنوع‌ها مدیریت می‌شود؛ آن را از بخش تنوع‌ها تنظیم کنید.",
+  ],
+  [
+    "variant_in_use",
+    "This variant is used in an order or a stock movement - you can only deactivate it.",
+    "این تنوع در سفارش یا گردش انبار استفاده شده است؛ فقط می‌توانید غیرفعالش کنید.",
+  ],
+  [
+    "last_active_variant",
+    "The last active variant cannot be deactivated or deleted - deactivate the product instead.",
+    "آخرین تنوع فعال را نمی‌توان غیرفعال یا حذف کرد؛ خود محصول را غیرفعال کنید.",
+  ],
+  [
+    "variant_limit_exceeded",
+    "This product has reached the limit of 100 variants.",
+    "این محصول به سقف ۱۰۰ تنوع رسیده است.",
+  ],
 ];
 
 describe('problemMessage — allow-listed codes only', () => {

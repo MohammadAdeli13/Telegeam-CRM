@@ -75,7 +75,13 @@ describe('DESIGN_SPEC §7 bundle budget constants', () => {
     // measurement + 847 B (owner rule: ≤1,000 B headroom). Pruning 14 dead/shadowed leaves
     // reclaimed 494 raw B and ≈0 B under gzip; merging the four copy loaders into one measured
     // −577 B total but +2–3 kB per route, so it was rejected. Entry and CSS did NOT move.
-    expect(constant('TOTAL_JS_MAX')).toBe(449000);
+    // v0.7.0 PR-2 (2026-12-16, ADR-0023) raised 449,000 → 458,000 B once, after the final
+    // measurement: the frontend-only product-variant wave measures 457,309 B on 76 files against
+    // a 447,821 B / 73-file baseline at `03fe13f` — the new lazy variant panel (4,248 B), its
+    // lazy bilingual copy bundle (2,683 B), the extracted `(productId, variantId)` cart-store
+    // chunk (1,149 B) and the route-chunk wiring. Cap = measurement + 691 B (rule: ≤1,000 B).
+    // Entry and CSS did NOT move (127,550 B / 10,933 B measured).
+    expect(constant('TOTAL_JS_MAX')).toBe(458000);
     // The wave widened CSS only inside its ADR-0014 allocation (+768 B for the filter sheet,
     // bulk bar/dialog and the print stylesheet); entry keeps its 130,000 B ceiling untouched.
     expect(constant('CSS_MAX')).toBe(13000);
@@ -110,7 +116,7 @@ describe('DESIGN_SPEC §7 bundle budget constants', () => {
     // measured 127,623 B): the coupon module grew the eagerly-loaded route shell.
     // Both constants move in the same reviewed diff, or neither moves.
     expect(constant('ENTRY_MAX')).toBe(130000);
-    expect(constant('TOTAL_JS_MAX')).toBe(449000);
+    expect(constant('TOTAL_JS_MAX')).toBe(458000);
   });
 
   it('is wired to the `bundle:check` package script', () => {

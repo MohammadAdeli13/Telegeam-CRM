@@ -27,13 +27,19 @@ export interface StorefrontCartContextValue {
   couponCode: string | null;
   setCouponCode: (code: string | null) => void;
   addItem: (item: Omit<CartItem, 'quantity'>, delta?: number) => void;
-  setQuantity: (productId: string, quantity: number) => void;
-  removeItem: (productId: string) => void;
+  /**
+   * v0.7.0 §2.7 — a variant cart addresses one *line*, not one product, so
+   * `variantId` (when present) selects the line. Omitted, both calls mean the
+   * product's variant-less line — exactly the pre-v0.7.0 behaviour, so every
+   * existing call site keeps its meaning.
+   */
+  setQuantity: (productId: string, quantity: number, variantId?: string | null) => void;
+  removeItem: (productId: string, variantId?: string | null) => void;
   /** Empties the cart and clears the persisted key. */
   clearCart: () => void;
   /** Alias of `clearCart` for the catalog/PDP call sites. */
   clear: () => void;
-  getQuantity: (productId: string) => number;
+  getQuantity: (productId: string, variantId?: string | null) => number;
 }
 
 export const StorefrontCartContext = createContext<StorefrontCartContextValue | null>(null);
@@ -50,6 +56,13 @@ export function useStorefrontCart(): StorefrontCartContextValue {
 export interface ReorderLine {
   productId: string;
   quantity: number;
+  /**
+   * v0.7.0 §3.3 — the option the order line was placed with. Without it validate
+   * answers `variant_required` for every variant product and the repeat skips them.
+   */
+  variantId?: string | null;
+  /** The order line's frozen option snapshot, copied onto the rebuilt cart line. */
+  variantOptions?: CartItem['variantOptions'];
 }
 
 /**
@@ -98,7 +111,13 @@ export function useReorderOrder() {
         const { data, error } = await apiClient.POST('/api/v1/storefront/{shopSlug}/cart/validate', {
           params: { path: { shopSlug } },
           body: {
-            items: lines.map((line) => ({ productId: line.productId, quantity: line.quantity })),
+            // §3.3 — the snapshot VariantId travels with the line so validate re-prices the
+            // same option; a variant-less line keeps the pre-v0.7.0 `{productId, quantity}`.
+            items: lines.map((line) =>
+              line.variantId
+                ? { productId: line.productId, quantity: line.quantity, variantId: line.variantId }
+                : { productId: line.productId, quantity: line.quantity },
+            ),
           },
         });
         if (error || !data) {
@@ -113,6 +132,15 @@ export function useReorderOrder() {
           if (!line.isAvailable || !name) {
             continue;
           }
+          // §3.3 — a vanished or deactivated option comes back `!isAvailable` and is skipped
+          // (counted below); it is never silently replaced with the product's plain line.
+          const source = line.variantId
+            ? lines.find(
+                (candidate) =>
+                  candidate.productId === line.productId &&
+                  candidate.variantId === line.variantId,
+              )
+            : undefined;
           addItem(
             {
               productId: line.productId,
@@ -121,6 +149,16 @@ export function useReorderOrder() {
               unitPrice: toNumber(line.unitPrice, 0),
               stock: toNumber(line.availableStock, 0),
               imageUrl: line.primaryImageUrl ?? null,
+              ...(line.variantId
+                ? {
+                    variantId: line.variantId,
+                    variantLabel: line.variantLabel ?? null,
+                    variantImageUrl: line.variantImageUrl ?? null,
+                    ...(source?.variantOptions
+                      ? { variantOptions: source.variantOptions }
+                      : {}),
+                  }
+                : {}),
             },
             toNumber(line.requestedQuantity, 0),
           );
