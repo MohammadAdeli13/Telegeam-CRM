@@ -1,4 +1,5 @@
 using TelegramCrm.Application.Common;
+using TelegramCrm.Domain.Enums;
 
 namespace TelegramCrm.Application.Merchant;
 
@@ -245,6 +246,79 @@ public sealed record StockAdjustRequest(int Delta, string? Reason);
 
 /// <summary>Result of a stock adjustment.</summary>
 public sealed record StockAdjustResult(Guid ProductId, int Stock, int Delta);
+
+// ---------------------------------------------------------------------------
+// Product variants — v0.7.0 §3.1
+// ---------------------------------------------------------------------------
+
+/// <summary>One free-form axis value of a variant, as returned to the merchant back-office.</summary>
+public sealed record ProductVariantOptionDto(
+    Guid Id,
+    string Name,
+    string Value,
+    string? AttributeCode,
+    string? OptionValueCode,
+    string? UnitCode,
+    int SortOrder);
+
+/// <summary>
+/// A variant as returned by the merchant back-office. <c>Sku</c>/<c>CostPrice</c> are merchant-only and
+/// never appear in a storefront response (§3.4). <c>ImageUrl</c> resolves variant image → product primary
+/// image → tenant default, mirroring <see cref="ProductDto.PrimaryImageUrl"/>.
+/// </summary>
+public sealed record ProductVariantDto(
+    Guid Id,
+    Guid ProductId,
+    string Label,
+    string? Sku,
+    decimal Price,
+    decimal? CompareAtPrice,
+    decimal? DiscountBasePrice,
+    decimal? CostPrice,
+    int Stock,
+    bool IsActive,
+    int SortOrder,
+    Guid? ImageId,
+    string? ImageUrl,
+    IReadOnlyList<ProductVariantOptionDto> Options,
+    int BackInStockWaiterCount,
+    ProductLowStockAlertState LowStockAlertState);
+
+/// <summary>Body of <c>POST /merchant/products/{id}/variants</c> and <c>PATCH …/{variantId}</c> (full upsert).</summary>
+/// <remarks>
+/// <c>Price</c> and <c>Stock</c> are always sent. <c>CompareAtPrice</c>/<c>CostPrice</c> follow
+/// absent = unchanged semantics with <c>Clear…</c> escape hatches (same discipline as
+/// <see cref="UpdateProductRequest"/>); <c>ImageId</c> likewise pairs with <c>ClearImage</c>.
+/// <c>Options</c> is a full replace-set: <c>null</c> keeps the stored rows on update (none on create),
+/// an empty array clears them. <c>Label</c> blank derives from the options. <c>Sku</c> blank/<c>null</c>
+/// clears it on update.
+/// </remarks>
+public sealed record UpsertProductVariantRequest(
+    decimal Price,
+    int Stock,
+    string? Label = null,
+    string? Sku = null,
+    decimal? CompareAtPrice = null,
+    bool? ClearCompareAtPrice = null,
+    decimal? CostPrice = null,
+    bool? ClearCostPrice = null,
+    bool? IsActive = null,
+    int? SortOrder = null,
+    Guid? ImageId = null,
+    bool? ClearImage = null,
+    IReadOnlyList<ProductVariantOptionRequest>? Options = null);
+
+/// <summary>One option row of an <see cref="UpsertProductVariantRequest"/>.</summary>
+public sealed record ProductVariantOptionRequest(
+    string Name,
+    string Value,
+    string? AttributeCode = null,
+    string? OptionValueCode = null,
+    string? UnitCode = null,
+    int? SortOrder = null);
+
+/// <summary>Body of <c>POST /merchant/products/{id}/variants/reorder</c>: the new <c>SortOrder</c> sequence.</summary>
+public sealed record ReorderProductVariantsRequest(IReadOnlyList<Guid> VariantIds);
 
 /// <summary>One row of <c>GET /merchant/products/{id}/stock-history</c> (v0.3.0-b7 §1.4).</summary>
 /// <param name="Id">Row id.</param>

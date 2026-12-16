@@ -1,0 +1,702 @@
+using System.Data.Common;
+using Microsoft.EntityFrameworkCore;
+using TelegramCrm.Application.Abstractions;
+using TelegramCrm.Application.Common;
+using TelegramCrm.Domain.Entities;
+using TelegramCrm.Domain.Exceptions;
+
+namespace TelegramCrm.Application.Merchant;
+
+/// <summary>
+/// Merchant back-office management of a product's variants (v0.7.0 §1, §3.1): list/create/update/delete,
+/// reorder and activate/deactivate. The tenant always comes from <see cref="MerchantServiceBase.TenantId"/>
+/// and the global tenant query filter confines every read/write to it.
+/// </summary>
+/// <remarks>
+/// <para>
+/// Guards, all enforced here before any write: the 100-variant cap (<c>422 variant_limit_exceeded</c>), the
+/// 5-option cap (<c>422 variant_option_limit_exceeded</c>), duplicate option names
+/// (<c>422 duplicate_option_name</c>), a duplicate option combination on the same product
+/// (<c>422 duplicate_option_combination</c>), duplicate taxonomy attribute codes
+/// (<c>409 attribute_code_taken</c>), SKU collisions against both <see cref="Product.Sku"/> and other
+/// variant SKUs (<c>409 sku_taken</c>), image ownership resolved without an existence oracle
+/// (<c>404 product_image_not_found</c> / <c>422 variant_image_not_owned</c>), the last-active-variant guard
+/// (<c>422 last_active_variant</c>), digital mutual exclusion on create
+/// (<c>422 digital_product_variant_not_allowed</c>, the other direction lives in
+/// <see cref="TelegramCrm.Application.Digital.DigitalConfigService"/>) and the hard-delete guards
+/// (<c>409 variant_in_use</c>).
+/// </para>
+/// <para>
+/// Product <see cref="Product.Price"/>/<see cref="Product.Stock"/> are never mutated here — they are derived
+/// display values once variants exist (§1.5); the storefront/order/stock services own that derivation.
+/// Every mutation bumps <see cref="Product.ChannelRevision"/> and queues at most one caption update,
+/// mirroring <see cref="ProductService"/>.
+/// </para>
+/// </remarks>
+public sealed class ProductVariantService : MerchantServiceBase
+{
+    /// <summary>Hard cap of variant rows per product (v0.7.0 §1.5).</summary>
+    public const int MaxVariantsPerProduct = 100;
+
+    /// <summary>Hard cap of option axes per variant (v0.7.0 §1.2).</summary>
+    public const int MaxOptionsPerVariant = 5;
+
+    private const string _uniqueViolationSqlState = "23505";
+
+    private readonly IFileStorageService _storage;
+    private readonly ChannelCaptionSyncService? _channelCaptionSync;
+
+    public ProductVariantService(
+        IAppDbContext db,
+        ITenantContext tenantContext,
+        IClock clock,
+        IFileStorageService storage,
+        ChannelCaptionSyncService? channelCaptionSync = null)
+        : base(db, tenantContext, clock)
+    {
+        _storage = storage;
+        _channelCaptionSync = channelCaptionSync;
+    }
+
+    /// <summary>All variants of one product in display order, with pending back-in-stock counts.</summary>
+    public async Task<IReadOnlyList<ProductVariantDto>> ListAsync(Guid productId, CancellationToken cancellationToken = default)
+    {
+        var product = await FindProductAsync(productId, tracking: false, cancellationToken).ConfigureAwait(false);
+        var defaultImageUrl = await GetDefaultImageUrlAsync(cancellationToken).ConfigureAwait(false);
+
+        var variants = await Db.ProductVariants
+            .AsNoTracking()
+            .Include(v => v.Options)
+            .Include(v => v.Image)
+            .Where(v => v.ProductId == productId)
+            .OrderBy(v => v.SortOrder)
+            .ThenBy(v => v.CreatedAt)
+            .ToListAsync(cancellationToken)
+            .ConfigureAwait(false);
+
+        var waiterCounts = await GetWaiterCountsAsync(
+            variants.Select(v => v.Id).ToList(), cancellationToken).ConfigureAwait(false);
+
+        return variants
+            .Select(v => ToDto(v, product, defaultImageUrl, waiterCounts.GetValueOrDefault(v.Id)))
+            .ToList();
+    }
+
+    /// <summary>Creates one variant (201). See the class remarks for the guard catalogue and its codes.</summary>
+    public async Task<ProductVariantDto> CreateAsync(Guid productId, UpsertProductVariantRequest request, CancellationToken cancellationToken = default)
+    {
+        var product = await FindProductAsync(productId, tracking: true, cancellationToken).ConfigureAwait(false);
+
+        // Digital mutual exclusion, direction (a) (§2.6): a digital-enabled product never gains variants.
+        var digitalEnabled = await Db.ProductDigitalConfigs
+            .AnyAsync(c => c.ProductId == productId && c.Enabled, cancellationToken)
+            .ConfigureAwait(false);
+        if (digitalEnabled)
+        {
+            throw new DomainException(
+                "digital_product_variant_not_allowed",
+                "Variants cannot be added to a digital product. Disable digital delivery first.");
+        }
+
+        var siblings = await Db.ProductVariants
+            .AsNoTracking()
+            .Where(v => v.ProductId == productId)
+            .Select(v => new { v.Id, v.SortOrder, v.IsActive })
+            .ToListAsync(cancellationToken)
+            .ConfigureAwait(false);
+        if (siblings.Count >= MaxVariantsPerProduct)
+        {
+            throw new DomainException(
+                "variant_limit_exceeded",
+                $"A product may have at most {MaxVariantsPerProduct} variants.");
+        }
+
+        var options = NormalizeOptions(request.Options);
+        await EnsureCombinationIsFreeAsync(productId, options, excludeVariantId: null, cancellationToken).ConfigureAwait(false);
+
+        var sku = NormalizeSku(request.Sku);
+        if (sku is not null)
+        {
+            await EnsureSkuIsFreeAsync(sku, excludeVariantId: null, cancellationToken).ConfigureAwait(false);
+        }
+
+        var imageId = request.ClearImage == true
+            ? null
+            : await ResolveOwnedImageIdAsync(productId, request.ImageId, cancellationToken).ConfigureAwait(false);
+
+        var isActive = request.IsActive ?? true;
+        if (product.IsActive && !isActive && !siblings.Any(s => s.IsActive))
+        {
+            // Creating the first (hence only) variant inactive would strand an active product with
+            // variants but nothing purchasable — the all-inactive corner is reachable only by
+            // deactivating the product itself (§1.5).
+            throw LastActiveVariant();
+        }
+
+        EnsureCompareAtPriceIsValid(request.Price, request.CompareAtPrice);
+
+        var label = ResolveLabel(request.Label, options, fallback: null)
+            ?? throw new DomainException(
+                "variant_label_required",
+                "A variant label is required when it has no options to derive one from.");
+
+        var variant = new ProductVariant
+        {
+            TenantId = TenantId,
+            ProductId = productId,
+            Label = label,
+            Sku = sku,
+            Price = request.Price,
+            CompareAtPrice = request.CompareAtPrice,
+            CostPrice = request.CostPrice,
+            Stock = request.Stock,
+            IsActive = isActive,
+            SortOrder = request.SortOrder ?? (siblings.Count == 0 ? 0 : siblings.Max(s => s.SortOrder) + 1),
+            ImageId = imageId,
+            Options = options
+                .Select((row, index) => new ProductVariantOption
+                {
+                    TenantId = TenantId,
+                    Name = row.Name,
+                    Value = row.Value,
+                    AttributeCode = row.AttributeCode,
+                    OptionValueCode = row.OptionValueCode,
+                    UnitCode = row.UnitCode,
+                    SortOrder = row.SortOrder ?? index,
+                })
+                .ToList(),
+        };
+
+        Db.ProductVariants.Add(variant);
+        await BumpChannelRevisionAsync(product, cancellationToken).ConfigureAwait(false);
+        await SaveChangesTranslatingRacesAsync(cancellationToken).ConfigureAwait(false);
+
+        var created = await ReloadForDtoAsync(productId, variant.Id, cancellationToken).ConfigureAwait(false);
+        return created;
+    }
+
+    /// <summary>Full upsert of one variant (PATCH semantics of §3.1; see <see cref="UpsertProductVariantRequest"/>).</summary>
+    public async Task<ProductVariantDto> UpdateAsync(Guid productId, Guid variantId, UpsertProductVariantRequest request, CancellationToken cancellationToken = default)
+    {
+        var product = await FindProductAsync(productId, tracking: true, cancellationToken).ConfigureAwait(false);
+        var variant = await FindVariantAsync(productId, variantId, cancellationToken).ConfigureAwait(false);
+
+        var options = request.Options is null ? null : NormalizeOptions(request.Options);
+        if (options is not null)
+        {
+            await EnsureCombinationIsFreeAsync(productId, options, variantId, cancellationToken).ConfigureAwait(false);
+        }
+
+        var sku = NormalizeSku(request.Sku);
+        if (sku is not null && !string.Equals(sku, variant.Sku, StringComparison.Ordinal))
+        {
+            await EnsureSkuIsFreeAsync(sku, variantId, cancellationToken).ConfigureAwait(false);
+        }
+
+        Guid? imageId;
+        if (request.ClearImage == true)
+        {
+            imageId = null;
+        }
+        else if (request.ImageId is not null)
+        {
+            imageId = await ResolveOwnedImageIdAsync(productId, request.ImageId, cancellationToken).ConfigureAwait(false);
+        }
+        else
+        {
+            imageId = variant.ImageId;
+        }
+
+        var isActive = request.IsActive ?? variant.IsActive;
+        if (isActive != variant.IsActive)
+        {
+            await EnsureDeactivationIsAllowedAsync(product, variant, isActive, cancellationToken).ConfigureAwait(false);
+        }
+
+        var compareAtPrice = request.ClearCompareAtPrice == true
+            ? null
+            : request.CompareAtPrice ?? variant.CompareAtPrice;
+        EnsureCompareAtPriceIsValid(request.Price, compareAtPrice);
+
+        var costPrice = request.ClearCostPrice == true
+            ? null
+            : request.CostPrice ?? variant.CostPrice;
+
+        if (options is not null)
+        {
+            Db.ProductVariantOptions.RemoveRange(variant.Options);
+            variant.Options = options
+                .Select((row, index) => new ProductVariantOption
+                {
+                    TenantId = TenantId,
+                    ProductVariantId = variant.Id,
+                    Name = row.Name,
+                    Value = row.Value,
+                    AttributeCode = row.AttributeCode,
+                    OptionValueCode = row.OptionValueCode,
+                    UnitCode = row.UnitCode,
+                    SortOrder = row.SortOrder ?? index,
+                })
+                .ToList();
+        }
+
+        // A blank label derives from the effective (new or stored) options; with neither, keep the stored label.
+        var effectiveOptions = options ?? variant.Options
+            .Select(o => new NormalizedOption(o.Name, o.Value, o.AttributeCode, o.OptionValueCode, o.UnitCode, o.SortOrder))
+            .ToList();
+        variant.Label = ResolveLabel(request.Label, effectiveOptions, fallback: variant.Label)!;
+        variant.Sku = sku;
+        variant.Price = request.Price;
+        variant.CompareAtPrice = compareAtPrice;
+        variant.CostPrice = costPrice;
+        variant.Stock = request.Stock;
+        variant.IsActive = isActive;
+        variant.SortOrder = request.SortOrder ?? variant.SortOrder;
+        variant.ImageId = imageId;
+        variant.UpdatedAt = Clock.UtcNow;
+
+        await BumpChannelRevisionAsync(product, cancellationToken).ConfigureAwait(false);
+        await SaveChangesTranslatingRacesAsync(cancellationToken).ConfigureAwait(false);
+
+        return await ReloadForDtoAsync(productId, variantId, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Hard-deletes a never-used variant. An ordered/moved-subscribed variant is refused
+    /// (<c>409 variant_in_use</c> — merge or deactivate instead, §1.6); deleting the last active variant
+    /// of an active product is refused (<c>422 last_active_variant</c>).
+    /// </summary>
+    public async Task DeleteAsync(Guid productId, Guid variantId, CancellationToken cancellationToken = default)
+    {
+        var product = await FindProductAsync(productId, tracking: true, cancellationToken).ConfigureAwait(false);
+        var variant = await FindVariantAsync(productId, variantId, cancellationToken).ConfigureAwait(false);
+
+        var inUse = await Db.OrderItems.AnyAsync(i => i.VariantId == variantId, cancellationToken).ConfigureAwait(false)
+            || await Db.StockMovements.AnyAsync(m => m.VariantId == variantId, cancellationToken).ConfigureAwait(false)
+            || await Db.BackInStockSubscriptions.AnyAsync(s => s.VariantId == variantId, cancellationToken).ConfigureAwait(false);
+        if (inUse)
+        {
+            throw new DomainException(
+                "variant_in_use",
+                "This variant has orders, stock history or waiting customers and cannot be deleted. Deactivate it instead.");
+        }
+
+        await EnsureDeactivationIsAllowedAsync(product, variant, isActive: false, cancellationToken).ConfigureAwait(false);
+
+        Db.ProductVariants.Remove(variant);
+        await BumpChannelRevisionAsync(product, cancellationToken).ConfigureAwait(false);
+        await SaveChangesTranslatingRacesAsync(cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>Assigns <c>SortOrder</c> 0..n-1 in the sent sequence; unlisted variants keep their relative order after them.</summary>
+    public async Task<IReadOnlyList<ProductVariantDto>> ReorderAsync(Guid productId, ReorderProductVariantsRequest request, CancellationToken cancellationToken = default)
+    {
+        var product = await FindProductAsync(productId, tracking: true, cancellationToken).ConfigureAwait(false);
+
+        if (request.VariantIds.Distinct().Count() != request.VariantIds.Count)
+        {
+            throw new DomainException(
+                "variant_reorder_invalid",
+                "VariantIds must not contain duplicates.");
+        }
+
+        var variants = await Db.ProductVariants
+            .Where(v => v.ProductId == productId)
+            .ToListAsync(cancellationToken)
+            .ConfigureAwait(false);
+        var byId = variants.ToDictionary(v => v.Id);
+
+        if (request.VariantIds.Any(id => !byId.ContainsKey(id)))
+        {
+            throw new DomainException(
+                "variant_reorder_invalid",
+                "Every variant id must belong to this product.");
+        }
+
+        var now = Clock.UtcNow;
+        var next = 0;
+        foreach (var id in request.VariantIds)
+        {
+            byId[id].SortOrder = next++;
+            byId[id].UpdatedAt = now;
+        }
+
+        foreach (var variant in variants
+            .Where(v => !request.VariantIds.Contains(v.Id))
+            .OrderBy(v => v.SortOrder)
+            .ThenBy(v => v.CreatedAt))
+        {
+            variant.SortOrder = next++;
+            variant.UpdatedAt = now;
+        }
+
+        await BumpChannelRevisionAsync(product, cancellationToken).ConfigureAwait(false);
+        await SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+
+        return await ListAsync(productId, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>Activates or deactivates one variant. Deactivation obeys the last-active guard.</summary>
+    public async Task<ProductVariantDto> SetActiveAsync(Guid productId, Guid variantId, bool isActive, CancellationToken cancellationToken = default)
+    {
+        var product = await FindProductAsync(productId, tracking: true, cancellationToken).ConfigureAwait(false);
+        var variant = await FindVariantAsync(productId, variantId, cancellationToken).ConfigureAwait(false);
+
+        if (variant.IsActive == isActive)
+        {
+            return await ReloadForDtoAsync(productId, variantId, cancellationToken).ConfigureAwait(false);
+        }
+
+        if (!isActive)
+        {
+            await EnsureDeactivationIsAllowedAsync(product, variant, isActive: false, cancellationToken).ConfigureAwait(false);
+        }
+
+        variant.IsActive = isActive;
+        variant.UpdatedAt = Clock.UtcNow;
+
+        await BumpChannelRevisionAsync(product, cancellationToken).ConfigureAwait(false);
+        await SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+
+        return await ReloadForDtoAsync(productId, variantId, cancellationToken).ConfigureAwait(false);
+    }
+
+    // -- Guards ---------------------------------------------------------------
+
+    private async Task EnsureSkuIsFreeAsync(string sku, Guid? excludeVariantId, CancellationToken cancellationToken)
+    {
+        // Both directions of §1.3 in one check: a variant SKU must collide with no Product.Sku and no
+        // other variant SKU in the tenant (the partial unique indexes cover each side separately).
+        var takenByProduct = await Db.Products
+            .AnyAsync(p => p.Sku == sku, cancellationToken)
+            .ConfigureAwait(false);
+        var takenByVariant = await Db.ProductVariants
+            .AnyAsync(
+                v => v.Sku == sku && (excludeVariantId == null || v.Id != excludeVariantId.Value),
+                cancellationToken)
+            .ConfigureAwait(false);
+
+        if (takenByProduct || takenByVariant)
+        {
+            throw new DomainException(
+                "sku_taken",
+                $"The SKU '{sku}' is already used in this shop.");
+        }
+    }
+
+    private async Task EnsureCombinationIsFreeAsync(Guid productId, IReadOnlyList<NormalizedOption> options, Guid? excludeVariantId, CancellationToken cancellationToken)
+    {
+        var key = CombinationKey(options);
+        var siblings = await Db.ProductVariants
+            .AsNoTracking()
+            .Where(v => v.ProductId == productId && (excludeVariantId == null || v.Id != excludeVariantId.Value))
+            .Select(v => new
+            {
+                v.Id,
+                Options = v.Options.Select(o => new { o.Name, o.Value }).ToList(),
+            })
+            .ToListAsync(cancellationToken)
+            .ConfigureAwait(false);
+
+        foreach (var sibling in siblings)
+        {
+            var siblingKey = CombinationKey(
+                sibling.Options.Select(o => new NormalizedOption(o.Name, o.Value, null, null, null, null)));
+            if (string.Equals(key, siblingKey, StringComparison.Ordinal))
+            {
+                throw new DomainException(
+                    "duplicate_option_combination",
+                    "Another variant of this product already has the same option combination.");
+            }
+        }
+    }
+
+    private async Task EnsureDeactivationIsAllowedAsync(Product product, ProductVariant variant, bool isActive, CancellationToken cancellationToken)
+    {
+        if (isActive || !variant.IsActive || !product.IsActive)
+        {
+            return;
+        }
+
+        var activeCount = await Db.ProductVariants
+            .CountAsync(v => v.ProductId == product.Id && v.IsActive, cancellationToken)
+            .ConfigureAwait(false);
+        if (activeCount <= 1)
+        {
+            throw LastActiveVariant();
+        }
+    }
+
+    /// <summary>
+    /// Resolves a requested image without an existence oracle: an unknown id (in this tenant) is a 404,
+    /// an image of another product is <c>422 variant_image_not_owned</c> (§1.4).
+    /// </summary>
+    private async Task<Guid?> ResolveOwnedImageIdAsync(Guid productId, Guid? imageId, CancellationToken cancellationToken)
+    {
+        if (imageId is null)
+        {
+            return null;
+        }
+
+        var image = await Db.ProductImages
+            .AsNoTracking()
+            .Where(i => i.Id == imageId.Value)
+            .Select(i => new { i.ProductId })
+            .FirstOrDefaultAsync(cancellationToken)
+            .ConfigureAwait(false)
+            ?? throw new NotFoundException(
+                "product_image_not_found",
+                $"Product image '{imageId.Value}' was not found.");
+
+        if (image.ProductId != productId)
+        {
+            throw new DomainException(
+                "variant_image_not_owned",
+                "The image belongs to a different product.");
+        }
+
+        return imageId;
+    }
+
+    private static void EnsureCompareAtPriceIsValid(decimal price, decimal? compareAtPrice)
+    {
+        if (compareAtPrice is not null && compareAtPrice.Value <= price)
+        {
+            throw new DomainException(
+                "invalid_compare_at_price",
+                "CompareAtPrice must be greater than Price.");
+        }
+    }
+
+    private static DomainException LastActiveVariant() =>
+        new(
+            "last_active_variant",
+            "The last active variant of an active product cannot be deactivated or deleted. Deactivate the product first.");
+
+    // -- Normalisation --------------------------------------------------------
+
+    private sealed record NormalizedOption(string Name, string Value, string? AttributeCode, string? OptionValueCode, string? UnitCode, int? SortOrder);
+
+    private static List<NormalizedOption> NormalizeOptions(IReadOnlyList<ProductVariantOptionRequest>? options)
+    {
+        if (options is null)
+        {
+            return [];
+        }
+
+        if (options.Count > MaxOptionsPerVariant)
+        {
+            throw new DomainException(
+                "variant_option_limit_exceeded",
+                $"A variant may have at most {MaxOptionsPerVariant} options.");
+        }
+
+        var normalized = options
+            .Select(row => new NormalizedOption(
+                row.Name.Trim(),
+                row.Value.Trim(),
+                NormalizeCode(row.AttributeCode),
+                NormalizeCode(row.OptionValueCode),
+                NormalizeCode(row.UnitCode),
+                row.SortOrder))
+            .ToList();
+
+        var names = normalized.Select(o => o.Name).ToList();
+        if (names.Distinct(StringComparer.OrdinalIgnoreCase).Count() != names.Count)
+        {
+            throw new DomainException(
+                "duplicate_option_name",
+                "Option names must be unique inside one variant.");
+        }
+
+        var codes = normalized
+            .Where(o => o.AttributeCode is not null)
+            .Select(o => o.AttributeCode!)
+            .ToList();
+        if (codes.Distinct(StringComparer.OrdinalIgnoreCase).Count() != codes.Count)
+        {
+            throw new DomainException(
+                "attribute_code_taken",
+                "An attribute code may appear at most once inside one variant.");
+        }
+
+        return normalized;
+    }
+
+    private static string? NormalizeCode(string? code) =>
+        string.IsNullOrWhiteSpace(code) ? null : code.Trim();
+
+    private static string CombinationKey(IEnumerable<NormalizedOption> options) =>
+        string.Join(
+            "\\u001f",
+            options
+                .Select(o => $"{o.Name.Trim().ToLowerInvariant()}={o.Value.Trim().ToLowerInvariant()}")
+                .OrderBy(part => part, StringComparer.Ordinal));
+
+    private static string? ResolveLabel(string? label, IReadOnlyList<NormalizedOption> options, string? fallback)
+    {
+        if (!string.IsNullOrWhiteSpace(label))
+        {
+            return label.Trim();
+        }
+
+        if (options.Count > 0)
+        {
+            var derived = string.Join(" · ", options.Select(o => $"{o.Name}: {o.Value}"));
+            // The column is 120 wide; a derived label never wraps to a second line of defence, it truncates.
+            return derived.Length <= 120 ? derived : derived[..120];
+        }
+
+        return fallback;
+    }
+
+    private static string? NormalizeSku(string? sku) =>
+        string.IsNullOrWhiteSpace(sku) ? null : sku.Trim().ToUpperInvariant();
+
+    // -- Loading / projection ---------------------------------------------------
+
+    private async Task<Product> FindProductAsync(Guid productId, bool tracking, CancellationToken cancellationToken)
+    {
+        var query = tracking ? Db.Products.Include(p => p.Images) : Db.Products.AsNoTracking().Include(p => p.Images);
+        return await query
+            .FirstOrDefaultAsync(p => p.Id == productId, cancellationToken)
+            .ConfigureAwait(false)
+            ?? throw new NotFoundException("product_not_found", $"Product '{productId}' was not found.");
+    }
+
+    private async Task<ProductVariant> FindVariantAsync(Guid productId, Guid variantId, CancellationToken cancellationToken)
+    {
+        return await Db.ProductVariants
+            .Include(v => v.Options)
+            .Include(v => v.Image)
+            .FirstOrDefaultAsync(v => v.Id == variantId && v.ProductId == productId, cancellationToken)
+            .ConfigureAwait(false)
+            ?? throw new NotFoundException("variant_not_found", $"Variant '{variantId}' was not found.");
+    }
+
+    private async Task<ProductVariantDto> ReloadForDtoAsync(Guid productId, Guid variantId, CancellationToken cancellationToken)
+    {
+        var dto = (await ListAsync(productId, cancellationToken).ConfigureAwait(false))
+            .FirstOrDefault(d => d.Id == variantId);
+        return dto ?? throw new InvalidOperationException(
+            $"Variant '{variantId}' vanished during its own write.");
+    }
+
+    private async Task<Dictionary<Guid, int>> GetWaiterCountsAsync(List<Guid> variantIds, CancellationToken cancellationToken)
+    {
+        if (variantIds.Count == 0)
+        {
+            return [];
+        }
+
+        var rows = await Db.BackInStockSubscriptions
+            .AsNoTracking()
+            .Where(s => s.VariantId != null && variantIds.Contains(s.VariantId.Value) && s.NotifiedAtUtc == null)
+            .GroupBy(s => s.VariantId!.Value)
+            .Select(g => new { VariantId = g.Key, Count = g.Count() })
+            .ToListAsync(cancellationToken)
+            .ConfigureAwait(false);
+
+        return rows.ToDictionary(r => r.VariantId, r => r.Count);
+    }
+
+    private async Task<string?> GetDefaultImageUrlAsync(CancellationToken cancellationToken)
+    {
+        var tenantId = TenantId;
+        var shop = await Db.Tenants
+            .AsNoTracking()
+            .Where(t => t.Id == tenantId)
+            .Select(t => t.DefaultProductImageStoragePath)
+            .FirstOrDefaultAsync(cancellationToken)
+            .ConfigureAwait(false);
+
+        return string.IsNullOrWhiteSpace(shop) ? null : _storage.GetPublicUrl(shop);
+    }
+
+    private ProductVariantDto ToDto(ProductVariant v, Product product, string? defaultImageUrl, int waiterCount)
+    {
+        var primary = product.Images
+            .OrderByDescending(i => i.IsPrimary)
+            .ThenBy(i => i.SortOrder)
+            .FirstOrDefault();
+
+        var imageUrl = v.Image is not null
+            ? _storage.GetPublicUrl(v.Image.StoragePath)
+            : primary is not null
+                ? _storage.GetPublicUrl(primary.StoragePath)
+                : defaultImageUrl;
+
+        return new ProductVariantDto(
+            v.Id,
+            v.ProductId,
+            v.Label,
+            v.Sku,
+            v.Price,
+            v.CompareAtPrice,
+            v.DiscountBasePrice,
+            v.CostPrice,
+            v.Stock,
+            v.IsActive,
+            v.SortOrder,
+            v.ImageId,
+            imageUrl,
+            v.Options
+                .OrderBy(o => o.SortOrder)
+                .ThenBy(o => o.CreatedAt)
+                .Select(o => new ProductVariantOptionDto(
+                    o.Id, o.Name, o.Value, o.AttributeCode, o.OptionValueCode, o.UnitCode, o.SortOrder))
+                .ToList(),
+            waiterCount,
+            v.LowStockAlertState);
+    }
+
+    // -- Persistence ------------------------------------------------------------
+
+    /// <summary>
+    /// Advances the channel-visible revision (§1.5) and queues at most one caption update in the same
+    /// unit of work — the caller saves. Mirrors <see cref="ProductService.UpdateAsync"/>.
+    /// </summary>
+    private async Task BumpChannelRevisionAsync(Product product, CancellationToken cancellationToken)
+    {
+        product.ChannelRevision++;
+        product.UpdatedAt = Clock.UtcNow;
+        if (_channelCaptionSync is not null)
+        {
+            await _channelCaptionSync.QueueUpdateAsync(product, cancellationToken).ConfigureAwait(false);
+        }
+    }
+
+    /// <summary>
+    /// Commits the write, mapping a lost race on <c>UX_ProductVariants_Sku</c> to <c>409 sku_taken</c>
+    /// and on <c>UX_ProductVariantOptions_Variant_AttributeCode</c> to <c>409 attribute_code_taken</c> —
+    /// the same relabelling discipline as <see cref="ProductService"/>.
+    /// </summary>
+    private async Task SaveChangesTranslatingRacesAsync(CancellationToken cancellationToken)
+    {
+        try
+        {
+            await Db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+        }
+        catch (DbUpdateException exception) when (exception.InnerException is DbException { SqlState: _uniqueViolationSqlState })
+        {
+            if (exception.Entries.Any(e => e.Entity is ProductVariantOption))
+            {
+                throw new DomainException(
+                    "attribute_code_taken",
+                    "An attribute code may appear at most once inside one variant.");
+            }
+
+            if (exception.Entries.Any(e => e.Entity is ProductVariant))
+            {
+                throw new DomainException(
+                    "sku_taken",
+                    "The SKU is already used in this shop.");
+            }
+
+            throw;
+        }
+    }
+
+    private async Task SaveChangesAsync(CancellationToken cancellationToken) =>
+        await Db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+}

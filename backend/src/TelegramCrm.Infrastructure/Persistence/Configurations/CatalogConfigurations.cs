@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
 using TelegramCrm.Domain.Entities;
+using TelegramCrm.Domain.Enums;
 
 namespace TelegramCrm.Infrastructure.Persistence.Configurations;
 
@@ -114,6 +115,105 @@ public sealed class ProductImageConfiguration : IEntityTypeConfiguration<Product
         builder.HasOne(e => e.Product)
             .WithMany(p => p.Images)
             .HasForeignKey(e => e.ProductId)
+            .OnDelete(DeleteBehavior.Cascade);
+    }
+}
+
+public sealed class ProductVariantConfiguration : IEntityTypeConfiguration<ProductVariant>
+{
+    public void Configure(EntityTypeBuilder<ProductVariant> builder)
+    {
+        EntityMapping.MapBase(builder, "ProductVariants");
+        EntityMapping.MapTenant(builder);
+
+        builder.Property(e => e.Label).IsRequired().HasMaxLength(120);
+        builder.Property(e => e.Price).HasPrecision(18, 2).IsRequired();
+        builder.Property(e => e.CompareAtPrice).HasPrecision(18, 2);
+        builder.Property(e => e.DiscountBasePrice).HasPrecision(18, 2);
+        builder.Property(e => e.CostPrice).HasPrecision(18, 2);
+        builder.Property(e => e.Sku).HasMaxLength(64);
+        builder.Property(e => e.Stock).IsRequired();
+        builder.Property(e => e.IsActive).IsRequired();
+        builder.Property(e => e.SortOrder).IsRequired().HasDefaultValue(0);
+
+        // Per-variant low-stock alert state (§2.2); the zero default means the migration backfills nothing.
+        builder.Property(e => e.LowStockAlertState)
+            .HasConversion<int>()
+            .IsRequired()
+            .HasDefaultValue(ProductLowStockAlertState.None);
+
+        // PostgreSQL system column used as the concurrency token (mirror of Products.RowVersion).
+        builder.Property(e => e.RowVersion).IsRowVersion();
+
+        builder.HasIndex(e => new { e.TenantId, e.ProductId, e.SortOrder })
+            .HasDatabaseName("IX_ProductVariants_Tenant_Product_SortOrder");
+        builder.HasIndex(e => new { e.TenantId, e.IsActive })
+            .HasDatabaseName("IX_ProductVariants_Tenant_IsActive");
+        builder.HasIndex(e => new { e.ProductId, e.IsActive, e.Price })
+            .HasDatabaseName("IX_ProductVariants_Product_IsActive_Price");
+
+        // A variant SKU is unique inside one shop; variants without a SKU are unaffected. The service
+        // ALSO collision-checks against Products.Sku in both directions (409 sku_taken, §1.3) — this
+        // index only covers variant-vs-variant.
+        builder.HasIndex(e => new { e.TenantId, e.Sku })
+            .IsUnique()
+            .HasFilter("\"Sku\" IS NOT NULL")
+            .HasDatabaseName("UX_ProductVariants_Sku");
+
+        // Cascade: a variant is deleted through the service-guarded path only (never-ordered variants);
+        // ordered ones are RESTRICT-protected by OrderItems/StockMovements above the aggregate.
+        builder.HasOne(e => e.Product)
+            .WithMany(p => p.Variants)
+            .HasForeignKey(e => e.ProductId)
+            .OnDelete(DeleteBehavior.Cascade);
+
+        // Deleting the image unlinks the variant; it never takes the variant with it.
+        builder.HasOne(e => e.Image)
+            .WithMany()
+            .HasForeignKey(e => e.ImageId)
+            .OnDelete(DeleteBehavior.SetNull);
+
+        builder.ToTable(t =>
+        {
+            t.HasCheckConstraint("CK_ProductVariants_Price", "\"Price\" >= 0");
+            t.HasCheckConstraint(
+                "CK_ProductVariants_CompareAtPrice",
+                "\"CompareAtPrice\" IS NULL OR \"CompareAtPrice\" > \"Price\"");
+            t.HasCheckConstraint("CK_ProductVariants_CostPrice", "\"CostPrice\" IS NULL OR \"CostPrice\" >= 0");
+            t.HasCheckConstraint("CK_ProductVariants_Stock", "\"Stock\" >= 0");
+        });
+    }
+}
+
+public sealed class ProductVariantOptionConfiguration : IEntityTypeConfiguration<ProductVariantOption>
+{
+    public void Configure(EntityTypeBuilder<ProductVariantOption> builder)
+    {
+        EntityMapping.MapBase(builder, "ProductVariantOptions");
+        EntityMapping.MapTenant(builder);
+
+        builder.Property(e => e.Name).IsRequired().HasMaxLength(120);
+        builder.Property(e => e.Value).IsRequired().HasMaxLength(200);
+        builder.Property(e => e.AttributeCode).HasMaxLength(64);
+        builder.Property(e => e.OptionValueCode).HasMaxLength(64);
+        builder.Property(e => e.UnitCode).HasMaxLength(32);
+        builder.Property(e => e.SortOrder).IsRequired().HasDefaultValue(0);
+
+        builder.HasIndex(e => new { e.ProductVariantId, e.SortOrder })
+            .HasDatabaseName("IX_ProductVariantOptions_Variant_SortOrder");
+        builder.HasIndex(e => new { e.TenantId, e.AttributeCode, e.OptionValueCode })
+            .HasDatabaseName("IX_ProductVariantOptions_Tenant_Codes");
+
+        // At most one row per taxonomy attribute code on a variant, when the code is present (23505 →
+        // 409 attribute_code_taken in the service). Free-form rows (null code) are unaffected.
+        builder.HasIndex(e => new { e.ProductVariantId, e.AttributeCode })
+            .IsUnique()
+            .HasFilter("\"AttributeCode\" IS NOT NULL")
+            .HasDatabaseName("UX_ProductVariantOptions_Variant_AttributeCode");
+
+        builder.HasOne(e => e.ProductVariant)
+            .WithMany(v => v.Options)
+            .HasForeignKey(e => e.ProductVariantId)
             .OnDelete(DeleteBehavior.Cascade);
     }
 }

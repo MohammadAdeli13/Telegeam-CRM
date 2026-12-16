@@ -17,6 +17,14 @@ public class StockMovement : Entity, ITenantOwned
 
     public Guid ProductId { get; set; }
 
+    /// <summary>
+    /// The variant whose stock moved, when the product has variants (v0.7.0 §2.2). When set,
+    /// <see cref="StockBefore"/>/<see cref="StockAfter"/> are <em>variant</em> stock bracketing values;
+    /// when <c>null</c> they are the product stock values, exactly as before. FK <c>RESTRICT</c>: the
+    /// append-only ledger blocks hard-deleting a variant that has ever moved stock.
+    /// </summary>
+    public Guid? VariantId { get; set; }
+
     /// <summary>Signed change: positive restock, negative sale/adjustment.</summary>
     public int Delta { get; set; }
 
@@ -36,4 +44,6 @@ public class StockMovement : Entity, ITenantOwned
 
     /// <summary>Event time; the ordering key of the history page.</summary>
     public DateTimeOffset CreatedAtUtc { get; set; }
+
+    public ProductVariant? Variant { get; set; }
 }

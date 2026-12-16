@@ -29,8 +29,18 @@ public sealed class StockMovementConfiguration : IEntityTypeConfiguration<StockM
             .HasForeignKey(e => e.ProductId)
             .OnDelete(DeleteBehavior.Cascade);
 
+        // RESTRICT: the append-only ledger must never lose the variant a movement belongs to (§2.2).
+        builder.HasOne(e => e.Variant)
+            .WithMany()
+            .HasForeignKey(e => e.VariantId)
+            .OnDelete(DeleteBehavior.Restrict);
+
         // The history page always reads one product, newest first, inside the tenant.
         builder.HasIndex(e => new { e.TenantId, e.ProductId, e.CreatedAtUtc })
             .IsDescending(false, false, true);
+
+        // Variant-scoped history/trigger reads (§2.2).
+        builder.HasIndex(e => new { e.TenantId, e.ProductId, e.VariantId, e.CreatedAtUtc })
+            .HasDatabaseName("IX_StockMovements_Tenant_Product_Variant_CreatedAtUtc");
     }
 }

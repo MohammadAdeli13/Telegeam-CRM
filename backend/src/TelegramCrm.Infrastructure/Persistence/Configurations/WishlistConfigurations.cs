@@ -72,12 +72,15 @@ public sealed class BackInStockSubscriptionConfiguration : IEntityTypeConfigurat
         builder.Property(e => e.CreatedAtUtc).IsRequired();
         builder.Property(e => e.NotifiedAtUtc);
 
-        // Partial unique index: a customer holds at most one *pending* subscription per product, and may
-        // re-subscribe after being notified. Re-subscribing is therefore a plain unique violation → idempotent 200.
-        builder.HasIndex(e => new { e.TenantId, e.ProductId, e.UserId })
+        // Partial unique index: a customer holds at most one *pending* subscription per (product, variant)
+        // and may re-subscribe after being notified. Re-subscribing is therefore a plain unique violation →
+        // idempotent 200. NULLS NOT DISTINCT (AreNullsDistinct(false)) makes two product-level waits
+        // (VariantId null) conflict exactly like the pre-variant (TenantId, ProductId, UserId) index did.
+        builder.HasIndex(e => new { e.TenantId, e.ProductId, e.VariantId, e.UserId })
             .IsUnique()
+            .AreNullsDistinct(false)
             .HasFilter("\"NotifiedAtUtc\" IS NULL")
-            .HasDatabaseName("UX_BackInStockSubscriptions_Tenant_Product_User_Pending");
+            .HasDatabaseName("UX_BackInStockSubscriptions_Tenant_Product_Variant_User_Pending");
 
         // The 0 → >0 trigger reads pending waiters of one product; the merchant badge counts them per product.
         builder.HasIndex(e => new { e.TenantId, e.ProductId })
@@ -88,6 +91,13 @@ public sealed class BackInStockSubscriptionConfiguration : IEntityTypeConfigurat
             .WithMany()
             .HasForeignKey(e => e.ProductId)
             .OnDelete(DeleteBehavior.Cascade);
+
+        // RESTRICT, never SET NULL: widening a variant wait to a product wait on variant delete would
+        // silently notify the wrong customers (§2.7).
+        builder.HasOne(e => e.Variant)
+            .WithMany()
+            .HasForeignKey(e => e.VariantId)
+            .OnDelete(DeleteBehavior.Restrict);
     }
 }
 

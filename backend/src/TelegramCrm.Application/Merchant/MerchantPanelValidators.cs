@@ -739,3 +739,101 @@ internal static class ProductSpecificationRules
         return keys.Distinct(StringComparer.OrdinalIgnoreCase).Count() == keys.Count;
     }
 }
+
+// ---------------------------------------------------------------------------
+// Product variants — v0.7.0 §3.1. Shape only; the domain guards (100-variant cap, 5-option cap,
+// duplicate option names/combinations, sku_taken, last_active_variant, digital exclusion) live in
+// ProductVariantService and surface as their own 409/422 codes, never as validation_failed.
+// ---------------------------------------------------------------------------
+
+/// <summary>Shape rules for <see cref="UpsertProductVariantRequest"/> (create and update share the upsert body).</summary>
+public sealed class UpsertProductVariantRequestValidator : AbstractValidator<UpsertProductVariantRequest>
+{
+    public UpsertProductVariantRequestValidator()
+    {
+        RuleFor(x => x.Price)
+            .GreaterThanOrEqualTo(0m)
+            .WithMessage("Price must not be negative.");
+        RuleFor(x => x.Stock)
+            .GreaterThanOrEqualTo(0)
+            .WithMessage("Stock must not be negative.");
+        RuleFor(x => x.Label)
+            .Must(label => label is null || label.Trim().Length <= 120)
+            .WithMessage("Label must be at most 120 characters after trimming.")
+            .When(x => x.Label is not null);
+        // A blank SKU is a silent clear on the upsert (no ClearSku escape hatch in §3.1), so only the
+        // trimmed length is bounded here.
+        RuleFor(x => x.Sku)
+            .Must(sku => sku is null || sku.Trim().Length <= 64)
+            .WithMessage("Sku must be at most 64 characters after trimming.")
+            .When(x => x.Sku is not null);
+        RuleFor(x => x.CompareAtPrice)
+            .GreaterThanOrEqualTo(0m)
+            .WithMessage("CompareAtPrice must not be negative.")
+            .When(x => x.CompareAtPrice.HasValue);
+        RuleFor(x => x.CompareAtPrice)
+            .Must(compareAtPrice => compareAtPrice is null)
+            .WithMessage("Send either compareAtPrice or clearCompareAtPrice, not both.")
+            .When(x => x.ClearCompareAtPrice == true);
+        RuleFor(x => x.CostPrice)
+            .GreaterThanOrEqualTo(0m)
+            .WithMessage("CostPrice must not be negative.")
+            .When(x => x.CostPrice.HasValue);
+        RuleFor(x => x.CostPrice)
+            .Must(costPrice => costPrice is null)
+            .WithMessage("Send either costPrice or clearCostPrice, not both.")
+            .When(x => x.ClearCostPrice == true);
+        RuleFor(x => x.SortOrder)
+            .GreaterThanOrEqualTo(0)
+            .WithMessage("SortOrder must not be negative.")
+            .When(x => x.SortOrder.HasValue);
+        RuleFor(x => x.ImageId)
+            .Must(imageId => imageId is null)
+            .WithMessage("Send either imageId or clearImage, not both.")
+            .When(x => x.ClearImage == true);
+
+        // Contract §2.4 discipline applied to options: a present-but-null row is a 400, never a 500.
+        RuleFor(x => x.Options)
+            .Cascade(CascadeMode.Stop)
+            .Must(options => options is null || options.All(row => row is not null))
+            .WithMessage("Each option row is required.")
+            .WithName("options")
+            .When(x => x.Options is not null);
+
+        RuleForEach(x => x.Options)
+            .ChildRules(row =>
+            {
+                row.RuleFor(option => option.Name)
+                    .NotEmpty()
+                    .WithMessage("Option name is required.")
+                    .MaximumLength(120)
+                    .WithMessage("Option name must be at most 120 characters.");
+                row.RuleFor(option => option.Value)
+                    .NotEmpty()
+                    .WithMessage("Option value is required.")
+                    .MaximumLength(200)
+                    .WithMessage("Option value must be at most 200 characters.");
+                row.RuleFor(option => option.AttributeCode).MaximumLength(64);
+                row.RuleFor(option => option.OptionValueCode).MaximumLength(64);
+                row.RuleFor(option => option.UnitCode).MaximumLength(32);
+                row.RuleFor(option => option.SortOrder)
+                    .GreaterThanOrEqualTo(0)
+                    .When(option => option.SortOrder.HasValue);
+            });
+    }
+}
+
+/// <summary>Shape rules for <see cref="ReorderProductVariantsRequest"/>.</summary>
+public sealed class ReorderProductVariantsRequestValidator : AbstractValidator<ReorderProductVariantsRequest>
+{
+    public ReorderProductVariantsRequestValidator()
+    {
+        RuleFor(x => x.VariantIds)
+            .NotNull()
+            .WithMessage("VariantIds is required.");
+        RuleFor(x => x.VariantIds)
+            .Must(ids => ids is null || ids.All(id => id != Guid.Empty))
+            .WithMessage("VariantIds must not contain empty identifiers.")
+            .When(x => x.VariantIds is not null);
+    }
+}

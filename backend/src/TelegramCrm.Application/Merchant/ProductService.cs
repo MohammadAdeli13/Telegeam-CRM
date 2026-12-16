@@ -704,7 +704,12 @@ public sealed class ProductService : MerchantServiceBase
         return CategorySpecificationTemplate.Merge(chain);
     }
 
-    /// <summary>Friendly pre-check for the duplicate SKU; the unique index still guards the race.</summary>
+    /// <summary>
+    /// Friendly pre-check for the duplicate SKU; the unique index still guards the race. A product SKU
+    /// must also never collide with a variant SKU (v0.7.0 §1.3, both directions of <c>409 sku_taken</c>) —
+    /// the variant side is pre-checked in <see cref="ProductVariantService"/> and index-guarded by
+    /// <c>UX_ProductVariants_Sku</c>.
+    /// </summary>
     private async Task EnsureSkuIsFreeAsync(string sku, Guid? excludingId, CancellationToken cancellationToken)
     {
         var taken = await Db.Products
@@ -713,7 +718,11 @@ public sealed class ProductService : MerchantServiceBase
                 cancellationToken)
             .ConfigureAwait(false);
 
-        if (taken)
+        var takenByVariant = await Db.ProductVariants
+            .AnyAsync(v => v.Sku == sku, cancellationToken)
+            .ConfigureAwait(false);
+
+        if (taken || takenByVariant)
         {
             throw SkuTaken(sku);
         }

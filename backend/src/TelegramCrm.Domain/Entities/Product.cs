@@ -79,4 +79,11 @@ public class Product : Entity, ITenantOwned
     public Category? Category { get; set; }
 
     public ICollection<ProductImage> Images { get; set; } = new List<ProductImage>();
+
+    /// <summary>
+    /// Variants owned by this product (v0.7.0 §1.1). Empty for a simple product — the zero-change rule:
+    /// with zero rows every existing path is byte-identical and <see cref="Price"/>/<see cref="Stock"/>
+    /// stay authoritative. Product hard-delete cascades to variants through the service-guarded path only.
+    /// </summary>
+    public ICollection<ProductVariant> Variants { get; set; } = new List<ProductVariant>();
 }

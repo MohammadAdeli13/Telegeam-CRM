@@ -57,6 +57,13 @@ public sealed class DigitalConfigService : MerchantServiceBase
             throw Invalid("A delivery type is required when digital delivery is enabled.");
         }
 
+        // Digital/variant mutual exclusion (v0.7.0 §2.6): enabling digital delivery on a product that
+        // has variants is refused; the symmetric guard lives in ProductVariantService.CreateAsync.
+        if (request.Enabled)
+        {
+            await EnsureNoVariantsAsync(product.Id, cancellationToken).ConfigureAwait(false);
+        }
+
         if (deliveryType == DigitalDeliveryType.StaticContent && string.IsNullOrWhiteSpace(staticContent))
         {
             throw Invalid("Static content delivery needs the text that is sent to the buyer.");
@@ -105,6 +112,9 @@ public sealed class DigitalConfigService : MerchantServiceBase
         CancellationToken cancellationToken = default)
     {
         var product = await FindProductAsync(productId, cancellationToken).ConfigureAwait(false);
+
+        // Uploading a file enables digital delivery, so the §2.6 guard runs before any byte is stored.
+        await EnsureNoVariantsAsync(product.Id, cancellationToken).ConfigureAwait(false);
 
         await using var buffer = await DigitalAssetValidator
             .ValidateAndBufferAsync(fileName, contentType, declaredLength, content, cancellationToken)
@@ -254,4 +264,18 @@ public sealed class DigitalConfigService : MerchantServiceBase
     private static string BuildStoredFileName(string? fileName, string baseName) => baseName + DigitalAssetValidator.GetExtension(fileName);
 
     private static DomainException Invalid(string message) => new("digital_config_invalid", message);
+
+    /// <summary>Digital/variant mutual exclusion (v0.7.0 §2.6), direction (b).</summary>
+    private async Task EnsureNoVariantsAsync(Guid productId, CancellationToken cancellationToken)
+    {
+        var hasVariants = await Db.ProductVariants
+            .AnyAsync(v => v.ProductId == productId, cancellationToken)
+            .ConfigureAwait(false);
+        if (hasVariants)
+        {
+            throw new DomainException(
+                "product_has_variants_digital_not_allowed",
+                "Digital delivery cannot be enabled on a product with variants. Delete its variants first.");
+        }
+    }
 }

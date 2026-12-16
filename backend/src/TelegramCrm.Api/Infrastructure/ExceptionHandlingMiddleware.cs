@@ -150,6 +150,9 @@ public sealed partial class ExceptionHandlingMiddleware
             or "payment_not_reviewable" or "receipt_upload_not_allowed" or "shop_limit_reached"
             or "category_parent_invalid" or "category_cycle_detected" or "category_depth_exceeded"
             or "category_has_children" or "sku_taken" or "coupon_code_taken"
+            // v0.7.0 §1: variant_in_use (ordered/moved variant hard-delete) and attribute_code_taken
+            // (second row with the same taxonomy attribute code on one variant) conflict like sku_taken.
+            or "variant_in_use" or "attribute_code_taken"
             or "idempotency_key_reused" or "idempotency_conflict"
             or "bulk_atomic_rejected" or "tracking_import_rejected"
             or "channel_already_linked" or "draft_not_editable" or "session_not_open"
@@ -166,6 +169,12 @@ public sealed partial class ExceptionHandlingMiddleware
         "empty_file" or "file_too_large" or "invalid_alt_text" or "product_not_available"
             or "card_number_required" or "shipping_method_not_found" or "payment_method_not_enabled"
             or "invalid_share_kind" or "product_id_required" or "invalid_specification_template"
+            // v0.7.0 §1/§3.1 variant guards: caps, duplicate axes/combinations, last-active,
+            // image ownership and the digital mutual exclusion are all 422 domain failures.
+            or "variant_limit_exceeded" or "variant_option_limit_exceeded" or "duplicate_option_name"
+            or "duplicate_option_combination" or "last_active_variant" or "variant_image_not_owned"
+            or "digital_product_variant_not_allowed" or "product_has_variants_digital_not_allowed"
+            or "variant_label_required" or "variant_reorder_invalid"
             => StatusCodes.Status422UnprocessableEntity,
 
         // ADR D-W2-3: token missing, unusable Mini App link configuration, or a failing Bot API call all

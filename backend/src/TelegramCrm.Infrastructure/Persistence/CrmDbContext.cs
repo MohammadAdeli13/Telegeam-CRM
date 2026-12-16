@@ -49,6 +49,10 @@ public class CrmDbContext : DbContext, IAppDbContext
 
     public DbSet<ProductImage> ProductImages => Set<ProductImage>();
 
+    public DbSet<ProductVariant> ProductVariants => Set<ProductVariant>();
+
+    public DbSet<ProductVariantOption> ProductVariantOptions => Set<ProductVariantOption>();
+
     public DbSet<Customer> Customers => Set<Customer>();
 
     public DbSet<CustomerAddress> CustomerAddresses => Set<CustomerAddress>();
