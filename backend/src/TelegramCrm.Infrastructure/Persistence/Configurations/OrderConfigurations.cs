@@ -126,10 +126,21 @@ public sealed class OrderItemConfiguration : IEntityTypeConfiguration<OrderItem>
         builder.Property(e => e.UnitPrice).HasPrecision(18, 2).IsRequired();
         builder.Property(e => e.Quantity).IsRequired();
 
+        // Frozen variant snapshots (v0.7.0 §2.1); all nullable, all null on a simple-product line.
+        builder.Property(e => e.VariantLabelSnapshot).HasMaxLength(200);
+        builder.Property(e => e.VariantSkuSnapshot).HasMaxLength(64);
+        builder.Property(e => e.VariantOptionsSnapshotJson).HasColumnType("jsonb");
+
         builder.HasOne(e => e.Order)
             .WithMany(o => o.Items)
             .HasForeignKey(e => e.OrderId)
             .OnDelete(DeleteBehavior.Cascade);
+
+        // RESTRICT: an ordered variant can never be hard-deleted — order history must stay resolvable.
+        builder.HasOne(e => e.Variant)
+            .WithMany()
+            .HasForeignKey(e => e.VariantId)
+            .OnDelete(DeleteBehavior.Restrict);
 
         builder.ToTable(t =>
         {

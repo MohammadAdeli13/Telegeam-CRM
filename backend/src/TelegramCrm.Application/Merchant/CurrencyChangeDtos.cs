@@ -53,7 +53,12 @@ public sealed record CurrencyChangePreviewResponse(
     IReadOnlyList<CurrencyChangeSampleDto> Samples,
     CurrencyAmountTotalsDto ProductTotals,
     CurrencyAmountTotalsDto ShippingTotals,
-    bool RequiresAcknowledgeNoConversion);
+    bool RequiresAcknowledgeNoConversion,
+    // v0.7.0 PR-1 residual L2: the same integer the apply result reports (§2.3) — how many variant rows
+    // this plan would rewrite (0 for a variant-less shop or an identity plan, exact for a mixed batch),
+    // so a merchant can confirm the real blast radius before committing. Trailing optional keeps every
+    // existing construction source-compatible.
+    int AffectedVariantCount = 0);
 
 /// <summary>What a currency change did.</summary>
 public sealed record CurrencyChangeResultDto(
@@ -69,4 +74,8 @@ public sealed record CurrencyChangeResultDto(
     IReadOnlyList<CurrencyChangeSampleDto> Samples,
     CurrencyAmountTotalsDto ProductTotals,
     CurrencyAmountTotalsDto ShippingTotals,
-    DateTimeOffset AppliedAt);
+    DateTimeOffset AppliedAt,
+    // v0.7.0 PR-1 corrective F2 (§2.4): how many variant rows this conversion actually rewrote
+    // (0 when the shop has no variants, or when an identity plan wrote nothing). Trailing optional
+    // keeps every existing construction source-compatible.
+    int AffectedVariantCount = 0);

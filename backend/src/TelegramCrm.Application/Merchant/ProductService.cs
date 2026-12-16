@@ -135,9 +135,20 @@ public sealed class ProductService : MerchantServiceBase
                 products.Select(p => p.Id).ToList(), cancellationToken)
             .ConfigureAwait(false);
 
+        // PR-1 corrective F3: one grouped variant read for the whole page carries the derived
+        // effective price/stock (§1.5) for variant products; plain products stay absent (null).
+        var effectiveValues = await EffectiveValuesAsync(
+                products.Select(p => p.Id).ToList(), cancellationToken)
+            .ConfigureAwait(false);
+
         return new PagedResult<ProductDto>(
             products
-                .Select(p => ToDto(p, shop, waiterCounts.GetValueOrDefault(p.Id)))
+                .Select(p => ToDto(
+                    p,
+                    shop,
+                    waiterCounts.GetValueOrDefault(p.Id),
+                    effectiveValues.TryGetValue(p.Id, out var effective) ? effective.EffectivePrice : null,
+                    effectiveValues.TryGetValue(p.Id, out var effectiveStock) ? effectiveStock.EffectiveStock : null))
                 .ToList(),
             total,
             normalizedPage,
@@ -155,11 +166,14 @@ public sealed class ProductService : MerchantServiceBase
 
         var waiterCounts = await BackInStockWaiterCountsAsync([product.Id], cancellationToken)
             .ConfigureAwait(false);
+        var effective = await EffectiveValueAsync(id, cancellationToken).ConfigureAwait(false);
 
         return ToDto(
             product,
             await GetShopAsync(cancellationToken).ConfigureAwait(false),
-            waiterCounts.GetValueOrDefault(product.Id));
+            waiterCounts.GetValueOrDefault(product.Id),
+            effective?.EffectivePrice,
+            effective?.EffectiveStock);
     }
 
     public async Task<ProductDto> CreateAsync(
@@ -324,7 +338,16 @@ public sealed class ProductService : MerchantServiceBase
         product.UpdatedAt = Clock.UtcNow;
         await SaveChangesTranslatingSkuRaceAsync(cancellationToken).ConfigureAwait(false);
 
-        return ToDto(product, await GetShopAsync(cancellationToken).ConfigureAwait(false));
+        // PR-1 corrective F3: a variant product's update response carries the derived display values
+        // (min active price / sum of active stocks) alongside the untouched base Price/Stock; a plain
+        // product's stays byte-identical (both fields omitted).
+        var effective = await EffectiveValueAsync(id, cancellationToken).ConfigureAwait(false);
+
+        return ToDto(
+            product,
+            await GetShopAsync(cancellationToken).ConfigureAwait(false),
+            effectivePrice: effective?.EffectivePrice,
+            effectiveStock: effective?.EffectiveStock);
     }
 
     public async Task DeleteAsync(Guid id, CancellationToken cancellationToken = default)
@@ -371,6 +394,20 @@ public sealed class ProductService : MerchantServiceBase
 
         try
         {
+            // v0.7.0 §2.9/brief S2: a product with variants has no product-level stock — its stock lives on
+            // the variant rows (edited through the variant API). Reject before the conditional update so
+            // Product.Stock can never move for such a product; a missing/foreign product has no variants
+            // under the tenant filter and keeps the existing 404/409 split below.
+            var hasVariants = await Db.ProductVariants
+                .AnyAsync(v => v.ProductId == id, cancellationToken)
+                .ConfigureAwait(false);
+            if (hasVariants)
+            {
+                throw new DomainException(
+                    "variant_stock_managed",
+                    "This product's stock is managed by its variants; adjust the variant stock instead.");
+            }
+
             var affected = await Db.Products
                 .Where(p => p.Id == id && p.TenantId == tenantId && p.Stock + delta >= 0)
                 .ExecuteUpdateAsync(
@@ -704,7 +741,12 @@ public sealed class ProductService : MerchantServiceBase
         return CategorySpecificationTemplate.Merge(chain);
     }
 
-    /// <summary>Friendly pre-check for the duplicate SKU; the unique index still guards the race.</summary>
+    /// <summary>
+    /// Friendly pre-check for the duplicate SKU; the unique index still guards the race. A product SKU
+    /// must also never collide with a variant SKU (v0.7.0 §1.3, both directions of <c>409 sku_taken</c>) —
+    /// the variant side is pre-checked in <see cref="ProductVariantService"/> and index-guarded by
+    /// <c>UX_ProductVariants_Sku</c>.
+    /// </summary>
     private async Task EnsureSkuIsFreeAsync(string sku, Guid? excludingId, CancellationToken cancellationToken)
     {
         var taken = await Db.Products
@@ -713,7 +755,11 @@ public sealed class ProductService : MerchantServiceBase
                 cancellationToken)
             .ConfigureAwait(false);
 
-        if (taken)
+        var takenByVariant = await Db.ProductVariants
+            .AnyAsync(v => v.Sku == sku, cancellationToken)
+            .ConfigureAwait(false);
+
+        if (taken || takenByVariant)
         {
             throw SkuTaken(sku);
         }
@@ -814,7 +860,12 @@ public sealed class ProductService : MerchantServiceBase
         }
     }
 
-    private ProductDto ToDto(Product p, ShopProjection shop, int backInStockWaiterCount = 0)
+    private ProductDto ToDto(
+        Product p,
+        ShopProjection shop,
+        int backInStockWaiterCount = 0,
+        decimal? effectivePrice = null,
+        int? effectiveStock = null)
     {
         var primary = p.Images
             .OrderByDescending(i => i.IsPrimary)
@@ -840,8 +891,55 @@ public sealed class ProductService : MerchantServiceBase
             p.CostPrice,
             ProductSpecifications.Deserialize(p.SpecificationsJson),
             p.DiscountBasePrice,
-            backInStockWaiterCount);
+            backInStockWaiterCount,
+            effectivePrice,
+            effectiveStock);
     }
+
+    /// <summary>One product's derived display values (§1.5), or <c>null</c> when it has no variant rows.</summary>
+    private async Task<EffectiveValue?> EffectiveValueAsync(Guid productId, CancellationToken cancellationToken)
+    {
+        var values = await EffectiveValuesAsync([productId], cancellationToken).ConfigureAwait(false);
+        return values.TryGetValue(productId, out var value) ? value : null;
+    }
+
+    /// <summary>
+    /// Derived display values per variant product (PR-1 corrective F3, §1.5): minimum active variant
+    /// price and sum of active variant stocks — minimum over <em>all</em> variants when none is active
+    /// (stock then sums to 0). Products without variant rows are absent from the map, so their DTO
+    /// fields stay null and serialize omitted. One query for a whole page, never a per-row lookup.
+    /// </summary>
+    private async Task<Dictionary<Guid, EffectiveValue>> EffectiveValuesAsync(
+        List<Guid> productIds,
+        CancellationToken cancellationToken)
+    {
+        if (productIds.Count == 0)
+        {
+            return [];
+        }
+
+        var rows = await Db.ProductVariants
+            .AsNoTracking()
+            .Where(v => productIds.Contains(v.ProductId))
+            .Select(v => new { v.ProductId, v.Price, v.Stock, v.IsActive })
+            .ToListAsync(cancellationToken)
+            .ConfigureAwait(false);
+
+        return rows
+            .GroupBy(row => row.ProductId)
+            .ToDictionary(
+                group => group.Key,
+                group =>
+                {
+                    var all = group.ToList();
+                    var active = all.Where(row => row.IsActive).ToList();
+                    return new EffectiveValue(
+                        (active.Count > 0 ? active : all).Min(row => row.Price),
+                        active.Sum(row => row.Stock));
+                });
+    }
+
+    private sealed record EffectiveValue(decimal EffectivePrice, int EffectiveStock);
 
     /// <summary>
     /// Pending «notify me when back in stock» waiters per product (v0.6.0 §4), counted for a whole page in one

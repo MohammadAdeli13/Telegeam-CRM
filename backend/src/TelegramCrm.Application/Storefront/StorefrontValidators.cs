@@ -20,6 +20,7 @@ public sealed class ValidateCartRequestValidator : AbstractValidator<ValidateCar
         {
             line.RuleFor(l => l.ProductId).NotEmpty();
             line.RuleFor(l => l.Quantity).GreaterThan(0).LessThanOrEqualTo(1000);
+            line.RuleFor(l => l.VariantId).NotEmpty().When(l => l.VariantId.HasValue);
         });
     }
 }
@@ -39,6 +40,7 @@ public sealed class PlaceOrderRequestValidator : AbstractValidator<PlaceOrderReq
         {
             line.RuleFor(l => l.ProductId).NotEmpty();
             line.RuleFor(l => l.Quantity).GreaterThan(0).LessThanOrEqualTo(1000);
+            line.RuleFor(l => l.VariantId).NotEmpty().When(l => l.VariantId.HasValue);
         });
 
         RuleFor(x => x.Note).MaximumLength(2000);

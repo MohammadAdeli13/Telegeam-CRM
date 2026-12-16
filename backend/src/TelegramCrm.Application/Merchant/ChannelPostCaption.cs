@@ -18,6 +18,7 @@ namespace TelegramCrm.Application.Merchant;
 /// <param name="Description">Free-form description; trimmed, and skipped when empty.</param>
 /// <param name="DeepLink">Product Mini App link. Rendered in the CTA, and hashed — never used for layout.</param>
 /// <param name="Labels">The copy and the line direction of the shop's default language.</param>
+/// <param name="Variants">Display-only variant rows (v0.7.0 §3.1), or <c>null</c> for a variant-less product.</param>
 public sealed record ProductCaptionInput(
     string Title,
     string PriceLabel,
@@ -26,7 +27,15 @@ public sealed record ProductCaptionInput(
     IReadOnlyList<ProductSpecificationDto> Specifications,
     string? Description,
     string DeepLink,
-    ChannelCaptionLabels Labels);
+    ChannelCaptionLabels Labels,
+    // v0.7.0 (§3.1): display-only variant rows («Label: price»), already capped at ten by the builder and
+    // carrying no id — a channel reader can never deep-link a variant. Null/empty renders exactly the
+    // pre-variant caption.
+    IReadOnlyList<VariantCaptionRow>? Variants = null);
+
+/// <summary>One display-only variant row of a channel caption (v0.7.0 §3.1): the merchant label and its
+/// formatted price, or the sold-out flag when that variant has no stock. No identifiers, no links.</summary>
+public sealed record VariantCaptionRow(string Label, string PriceLabel, bool IsSoldOut);
 
 /// <summary>
 /// Raised when even the compact card — title, price and the CTA — cannot fit the ceiling (§A.5 rule 3), i.e. the
@@ -136,6 +145,42 @@ public static class ChannelPostCaption
 
         var captionBlocks = new List<RenderedBlock>(4) { header };
 
+        // --- VARIANTS (v0.7.0 §3.1): display-only rows right after the header, packed like specs — whole
+        // block when it fits, else as many whole rows as fit, the rest to the follow-up. Empty for a
+        // variant-less product, which leaves every length below exactly as it was pre-variant. ------------
+        var variantBullets = BuildVariantBullets(input.Variants ?? [], labels);
+        var variantRemaining = new List<Bullet>(variantBullets);
+        if (variantBullets.Count > 0)
+        {
+            var whole = Quote(labels.VariantsHeading, variantBullets, expandable: false);
+            if (LengthOf(captionBlocks, whole, callToAction) <= maxVisibleLength)
+            {
+                captionBlocks.Add(whole);
+                variantRemaining.Clear();
+            }
+            else
+            {
+                var packed = new List<Bullet>(variantBullets.Count);
+                foreach (var bullet in variantBullets)
+                {
+                    packed.Add(bullet);
+                    if (LengthOf(captionBlocks, Quote(labels.VariantsHeading, packed, expandable: false), callToAction) >
+                        maxVisibleLength)
+                    {
+                        packed.RemoveAt(packed.Count - 1);
+                        break;
+                    }
+                }
+
+                if (packed.Count > 0)
+                {
+                    captionBlocks.Add(Quote(labels.VariantsHeading, packed, expandable: false));
+                }
+
+                variantRemaining = variantBullets.Skip(packed.Count).ToList();
+            }
+        }
+
         // --- SPECS: the whole block when it fits, otherwise as many whole bullets as fit (rules 4 and 5) ---------
         var bullets = BuildBullets(input.Specifications, labels.IsRightToLeft);
         var remaining = new List<Bullet>(bullets);
@@ -183,9 +228,26 @@ public static class ChannelPostCaption
 
         captionBlocks.Add(callToAction);
 
-        // --- Follow-up: the dropped bullets and/or the description, one message, same block grammar (rule 7) ------
-        var followUpBlocks = new List<RenderedBlock>(2);
+        // --- Follow-up: the dropped variant rows, bullets and/or the description, one message, same block grammar (rule 7) ------
+        var followUpBlocks = new List<RenderedBlock>(3);
         var followUpCeiling = ChannelPublishCaptionBuilder.MaxTextCaptionLength;
+
+        if (variantRemaining.Count > 0)
+        {
+            var fitting = new List<Bullet>(variantRemaining);
+            while (fitting.Count > 0)
+            {
+                var candidate = Quote(labels.VariantsHeading, fitting, expandable: false);
+                var separator = followUpBlocks.Count > 0 ? 2 : 0;
+                if (LengthOf(followUpBlocks) + separator + candidate.VisibleLength <= followUpCeiling)
+                {
+                    followUpBlocks.Add(candidate);
+                    break;
+                }
+
+                fitting.RemoveAt(fitting.Count - 1);
+            }
+        }
 
         if (remaining.Count > 0)
         {
@@ -217,7 +279,12 @@ public static class ChannelPostCaption
         // The plain-text twin is the post in reading order — header, every specification, the whole description, then
         // the CTA line — regardless of which of those blocks had to move into the follow-up message. A consumer that
         // cannot render Telegram HTML therefore always sees the same text, in the same order, with the link last.
-        var logicalBlocks = new List<RenderedBlock>(4) { header };
+        var logicalBlocks = new List<RenderedBlock>(5) { header };
+        if (variantBullets.Count > 0)
+        {
+            logicalBlocks.Add(Quote(labels.VariantsHeading, variantBullets, expandable: false));
+        }
+
         if (bullets.Count > 0)
         {
             logicalBlocks.Add(Quote(labels.SpecificationsHeading, bullets, expandable: false));
@@ -382,6 +449,39 @@ public static class ChannelPostCaption
         return string.Empty;
     }
 
+    /// <summary>
+    /// The variant rows as bullets (v0.7.0 §3.1): «• {label}: {price}», or the sold-out label in place of the
+    /// price for a variant with no stock — the header's own rule, per row. Labels are merchant text and go
+    /// through the same single-line collapse and HTML escape as specification rows; the row carries no id
+    /// and no link, so nothing here can be deep-linked to a variant.
+    /// </summary>
+    private static List<Bullet> BuildVariantBullets(IReadOnlyList<VariantCaptionRow> rows, ChannelCaptionLabels labels)
+    {
+        var bullets = new List<Bullet>(rows.Count);
+        foreach (var row in rows)
+        {
+            if (row is null)
+            {
+                continue;
+            }
+
+            var label = ChannelCaptionMarkup.CollapseToSingleLine(row.Label);
+            var value = row.IsSoldOut
+                ? labels.SoldOutLabel
+                : ChannelCaptionMarkup.CollapseToSingleLine(row.PriceLabel);
+            var displayed = labels.IsRightToLeft ? ChannelCaptionMarkup.IsolateLtr(value) : value;
+
+            var html = label.Length == 0
+                ? $"• {ChannelCaptionMarkup.Escape(displayed)}"
+                : $"• <b>{ChannelCaptionMarkup.Escape(label)}:</b> {ChannelCaptionMarkup.Escape(displayed)}";
+            var text = label.Length == 0 ? $"• {value}" : $"• {label}: {value}";
+
+            bullets.Add(new Bullet(html, text));
+        }
+
+        return bullets;
+    }
+
     private static List<Bullet> BuildBullets(IReadOnlyList<ProductSpecificationDto> rows, bool rightToLeft)
     {
         var bullets = new List<Bullet>(rows.Count);
@@ -501,6 +601,23 @@ public static class ChannelPostCaption
 
             fields.Add(row.Key ?? string.Empty);
             fields.Add(SpecValue(row, labels.IsRightToLeft));
+        }
+
+        // v0.7.0 §3.1: the visible variant rows join the signature only when present, so a variant-less
+        // product hashes byte-identically to its pre-variant post (no FormatVersion bump — identical
+        // merchant data renders identically), while adding/editing a variant re-edits the live post once.
+        if (input.Variants is { Count: > 0 } variantRows)
+        {
+            foreach (var row in variantRows)
+            {
+                if (row is null)
+                {
+                    continue;
+                }
+
+                fields.Add(row.Label ?? string.Empty);
+                fields.Add(row.IsSoldOut ? labels.SoldOutLabel : row.PriceLabel ?? string.Empty);
+            }
         }
 
         fields.Add(description);

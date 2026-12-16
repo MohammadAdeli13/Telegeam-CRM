@@ -14,6 +14,8 @@ namespace TelegramCrm.Application.Merchant;
 /// Whether the caption is laid out right-to-left. It decides which values need bidi isolation and in which
 /// direction the plain-text twin is read; it is <em>not</em> used to reorder anything.
 /// </param>
+/// <param name="VariantsHeading">Bold heading of the variant quote (v0.7.0 §3.1): «گونه‌ها» / «Variants».</param>
+/// <param name="FromPricePrefix">Prefix of a variant product's «from X» price: «از» / «from».</param>
 public sealed record ChannelCaptionLabels(
     string SpecificationsHeading,
     string DescriptionHeading,
@@ -21,7 +23,11 @@ public sealed record ChannelCaptionLabels(
     string CompareAtHeading,
     string SoldOutLabel,
     string CallToAction,
-    bool IsRightToLeft)
+    bool IsRightToLeft,
+    // v0.7.0 (§3.1): the variant block heading and the «from» prefix of a variant product's «from X» price.
+    // Trailing optionals keep every existing positional construction (and hash vector) source-compatible.
+    string VariantsHeading = "Variants",
+    string FromPricePrefix = "from")
 {
     /// <summary>Persian caption copy — the default language of every shop on this platform.</summary>
     public static ChannelCaptionLabels Persian { get; } = new(
@@ -31,7 +37,9 @@ public sealed record ChannelCaptionLabels(
         CompareAtHeading: "قیمت پیشین",
         SoldOutLabel: "ناموجود",
         CallToAction: MerchantShareService.DeepLinkLabel,
-        IsRightToLeft: true);
+        IsRightToLeft: true,
+        VariantsHeading: "گونه‌ها",
+        FromPricePrefix: "از");
 
     /// <summary>English caption copy, for a shop whose default language is not Persian.</summary>
     public static ChannelCaptionLabels English { get; } = new(
@@ -41,7 +49,9 @@ public sealed record ChannelCaptionLabels(
         CompareAtHeading: "Previous price",
         SoldOutLabel: "Sold out",
         CallToAction: "View and buy product",
-        IsRightToLeft: false);
+        IsRightToLeft: false,
+        VariantsHeading: "Variants",
+        FromPricePrefix: "from");
 
     /// <summary>The copy for a shop's default language.</summary>
     public static ChannelCaptionLabels For(bool isPersian) => isPersian ? Persian : English;

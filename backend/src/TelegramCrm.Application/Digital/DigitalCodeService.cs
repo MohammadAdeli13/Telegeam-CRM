@@ -60,6 +60,10 @@ public sealed class DigitalCodeService : MerchantServiceBase
 
         var product = await FindProductAsync(productId, cancellationToken).ConfigureAwait(false);
 
+        // v0.7.0: importing codes syncs Product.Stock — a write path that must never run for a
+        // variant-managed product (digital × variants are mutually exclusive, §2.6).
+        await EnsureNoVariantsAsync(product.Id, cancellationToken).ConfigureAwait(false);
+
         if (request.Codes is null || request.Codes.Count == 0)
         {
             throw Invalid("At least one code is required.");
@@ -263,6 +267,9 @@ public sealed class DigitalCodeService : MerchantServiceBase
     {
         var product = await FindProductAsync(productId, cancellationToken).ConfigureAwait(false);
 
+        // v0.7.0: deleting a pool code syncs Product.Stock — rejected for variant-managed products.
+        await EnsureNoVariantsAsync(product.Id, cancellationToken).ConfigureAwait(false);
+
         var code = await Db.ProductDigitalCodes
             .FirstOrDefaultAsync(c => c.Id == codeId && c.ProductId == product.Id, cancellationToken)
             .ConfigureAwait(false)
@@ -361,6 +368,21 @@ public sealed class DigitalCodeService : MerchantServiceBase
         product.Stock += delta;
         product.ChannelRevision += 1;
         product.UpdatedAt = Clock.UtcNow;
+    }
+
+    /// <summary>v0.7.0: pool import/delete are product-level stock writes, so a product with variants is
+    /// refused outright (<c>422 variant_stock_managed</c>) before any code row or stock value can move.</summary>
+    private async Task EnsureNoVariantsAsync(Guid productId, CancellationToken cancellationToken)
+    {
+        var hasVariants = await Db.ProductVariants
+            .AnyAsync(v => v.ProductId == productId, cancellationToken)
+            .ConfigureAwait(false);
+        if (hasVariants)
+        {
+            throw new DomainException(
+                "variant_stock_managed",
+                "This product's stock is managed by its variants; digital code pools cannot change it.");
+        }
     }
 
     private async Task<Product> FindProductAsync(Guid productId, CancellationToken cancellationToken)

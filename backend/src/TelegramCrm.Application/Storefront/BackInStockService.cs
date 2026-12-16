@@ -11,9 +11,17 @@ namespace TelegramCrm.Application.Storefront;
 /// «خبرم کن موجود شد» — lets a signed-in customer register interest in an out-of-stock product (v0.6.0 §4).
 /// </summary>
 /// <remarks>
+/// <para>
 /// The subscription only records intent. Firing the notification is the job of
 /// <see cref="Inventory.IStockLifecycleService"/>, which the 0 → &gt;0 stock transition calls in the same
 /// transaction as the stock write, so a customer can never be told «موجود شد» for stock that failed to persist.
+/// </para>
+/// <para>
+/// v0.7.0 §2.7: every method takes an optional variantId. <c>null</c> is the product-level wait — the pre-variant
+/// behaviour, preserved byte-for-byte; a variant id keys the row to that variant under the partial unique
+/// index's NULLS NOT DISTINCT semantics, which is what lets one customer wait on the product and on a
+/// specific variant side by side without colliding. Re-subscribing the same key is idempotent success.
+/// </para>
 /// </remarks>
 public sealed partial class BackInStockService
 {
@@ -39,9 +47,11 @@ public sealed partial class BackInStockService
         _logger = logger;
     }
 
-    /// <summary>Whether the caller is currently waiting for this product.</summary>
+    /// <summary>Whether the caller is currently waiting for this product (or, with <paramref name="variantId"/>,
+    /// for that one variant of it).</summary>
     public async Task<BackInStockStatusDto> GetStatusAsync(
         string productId,
+        Guid? variantId = null,
         CancellationToken cancellationToken = default)
     {
         var product = await StorefrontProductLookup
@@ -52,7 +62,7 @@ public sealed partial class BackInStockService
         var subscribed = await _db.BackInStockSubscriptions
             .AsNoTracking()
             .AnyAsync(
-                s => s.ProductId == product.Id && s.UserId == userId && s.NotifiedAtUtc == null,
+                s => s.ProductId == product.Id && s.UserId == userId && s.NotifiedAtUtc == null && s.VariantId == variantId,
                 cancellationToken)
             .ConfigureAwait(false);
 
@@ -60,11 +70,16 @@ public sealed partial class BackInStockService
     }
 
     /// <summary>
-    /// Joins the waiting list. Rejects an in-stock product with <c>409 product_in_stock</c> (AC-13) instead of
+    /// Joins the waiting list. Rejects an in-stock product with <c>product_in_stock</c> (AC-13) instead of
     /// silently registering a waiter that would never be notified; a duplicate join is a success, not a conflict.
+    /// With a <paramref name="variantId"/> the wait is keyed to that variant: an unknown/foreign or inactive
+    /// variant is <c>variant_not_available</c>, and the in-stock check reads that variant row. At product level
+    /// a variant product's waitable stock is the active-variant aggregate (§2.7) — the base Product.Stock row
+    /// is a placeholder once variants exist.
     /// </summary>
     public async Task<BackInStockStatusDto> SubscribeAsync(
         string productId,
+        Guid? variantId = null,
         CancellationToken cancellationToken = default)
     {
         var product = await StorefrontProductLookup
@@ -83,14 +98,42 @@ public sealed partial class BackInStockService
                 "This product is not available for a back-in-stock reminder.");
         }
 
-        if (product.Stock > 0)
+        if (variantId is { } wantedVariantId)
         {
-            throw new DomainException("product_in_stock", "This product is in stock; no reminder is needed.");
+            // Resolved inside the tenant-filtered scope: a foreign variant id is masked as not-available,
+            // exactly like a foreign product id. The waitable stock is the variant row's own (§2.7).
+            var variant = await _db.ProductVariants
+                .AsNoTracking()
+                .FirstOrDefaultAsync(v => v.Id == wantedVariantId && v.ProductId == product.Id, cancellationToken)
+                .ConfigureAwait(false);
+            if (variant is null || !variant.IsActive)
+            {
+                throw new DomainException(
+                    "variant_not_available",
+                    "This variant is not available for a back-in-stock reminder.");
+            }
+
+            if (variant.Stock > 0)
+            {
+                throw new DomainException("product_in_stock", "This variant is in stock; no reminder is needed.");
+            }
+        }
+        else
+        {
+            var variantQuery = _db.ProductVariants.AsNoTracking().Where(v => v.ProductId == product.Id);
+            var hasVariants = await variantQuery.AnyAsync(cancellationToken).ConfigureAwait(false);
+            var inStock = hasVariants
+                ? await variantQuery.AnyAsync(v => v.IsActive && v.Stock > 0, cancellationToken).ConfigureAwait(false)
+                : product.Stock > 0;
+            if (inStock)
+            {
+                throw new DomainException("product_in_stock", "This product is in stock; no reminder is needed.");
+            }
         }
 
         var pending = await _db.BackInStockSubscriptions
             .AnyAsync(
-                s => s.ProductId == product.Id && s.UserId == userId && s.NotifiedAtUtc == null,
+                s => s.ProductId == product.Id && s.UserId == userId && s.NotifiedAtUtc == null && s.VariantId == variantId,
                 cancellationToken)
             .ConfigureAwait(false);
         if (pending)
@@ -103,6 +146,7 @@ public sealed partial class BackInStockService
         {
             TenantId = product.TenantId,
             ProductId = product.Id,
+            VariantId = variantId,
             UserId = userId,
             TelegramUserId = telegramUserId,
             CreatedAtUtc = now,
@@ -126,10 +170,12 @@ public sealed partial class BackInStockService
 
     /// <summary>
     /// Leaves the waiting list. Only pending rows are removed — a subscription that already produced a message
-    /// stays as history, and cancelling twice stays a success.
+    /// stays as history, and cancelling twice stays a success. With a <paramref name="variantId"/> only that
+    /// variant's wait is removed; without one only the product-level wait (§2.7) — the other wait survives.
     /// </summary>
     public async Task UnsubscribeAsync(
         string productId,
+        Guid? variantId = null,
         CancellationToken cancellationToken = default)
     {
         var product = await StorefrontProductLookup
@@ -138,7 +184,7 @@ public sealed partial class BackInStockService
         var userId = RequireUserId();
 
         var pending = await _db.BackInStockSubscriptions
-            .Where(s => s.ProductId == product.Id && s.UserId == userId && s.NotifiedAtUtc == null)
+            .Where(s => s.ProductId == product.Id && s.UserId == userId && s.NotifiedAtUtc == null && s.VariantId == variantId)
             .ToListAsync(cancellationToken)
             .ConfigureAwait(false);
 

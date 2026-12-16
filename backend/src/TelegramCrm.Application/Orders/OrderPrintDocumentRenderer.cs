@@ -118,7 +118,7 @@ public static class OrderPrintDocumentRenderer
         foreach (var item in order.Items)
         {
             html.Append("<tr><td>").Append(index.ToString(CultureInfo.InvariantCulture)).Append("</td>")
-                .Append("<td>").Append(Escape(item.ProductTitle)).Append("</td>")
+                .Append("<td>").Append(Escape(PrintDocumentText.ItemTitle(item))).Append("</td>")
                 .Append("<td class=\"num\">")
                 .Append(FormatNumber(item.Quantity, isPersian)).Append("</td>")
                 .Append("<td class=\"num\">").Append(FormatMoney(item.UnitPrice, order.Currency, isPersian)).Append("</td>")
@@ -249,6 +249,23 @@ public static class OrderPrintDocumentRenderer
             string.Join("، ", new[] { order.ShippingProvince, order.ShippingCity, order.ShippingAddress }
                 .Where(part => !string.IsNullOrWhiteSpace(part))));
         html.Append("</div>\n");
+
+        // v0.7.0 §3.4: the shipping label gains a contents list only when the parcel carries a variant line;
+        // a variant-less label stays byte-identical to its pre-variant output.
+        if (order.Items.Any(item => !string.IsNullOrWhiteSpace(item.VariantLabel)))
+        {
+            html.Append("<div class=\"lbl-items\">\n");
+            foreach (var item in order.Items)
+            {
+                html.Append("<div>")
+                    .Append(Escape(PrintDocumentText.ItemTitle(item)))
+                    .Append(" ×")
+                    .Append(FormatNumber(item.Quantity, isPersian))
+                    .Append("</div>\n");
+            }
+
+            html.Append("</div>\n");
+        }
 
         html.Append("<footer class=\"lbl-foot\">");
         if (order.ShippingPostalCode is { Length: > 0 } postal)

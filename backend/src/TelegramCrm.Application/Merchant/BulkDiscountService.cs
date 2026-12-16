@@ -23,6 +23,13 @@ namespace TelegramCrm.Application.Merchant;
 /// happen before the transaction opens, so a rejected request writes nothing.
 /// </para>
 /// <para>
+/// v0.7.0 §2.4: a product with variant rows prices the discount off each <em>variant's</em> base
+/// (<c>DiscountBasePrice ?? Price</c> per variant, the product rule unchanged), writes only variant rows, and never
+/// writes <c>CompareAtPrice</c> at either level. Apply/re-apply/clear stay idempotent per variant because the
+/// captured variant base is re-derived, never compounded. The report row keeps its one-price-per-product
+/// shape: <c>OldPrice</c>/<c>NewPrice</c> are the effective (minimum active variant) prices before/after.
+/// </para>
+/// <para>
 /// Writes go through <c>ExecuteUpdateAsync</c> on <c>AsNoTracking()</c> reads. A tracked per-product save would
 /// surface an ordinary concurrent merchant edit as <c>DbUpdateConcurrencyException</c> (<see cref="Product.RowVersion"/>
 /// is the PostgreSQL <c>xmin</c> system column) and abort the whole transaction with a 409, which the per-row skip
@@ -81,9 +88,55 @@ public sealed class BulkDiscountService : MerchantServiceBase
         var now = Clock.UtcNow;
         var items = new List<BulkDiscountItemDto>(addressed.Count);
 
+        // PR-1 corrective F2: variant rows this batch actually rewrote (one per successful ExecuteUpdate).
+        var affectedVariantCount = 0;
+
         foreach (var product in addressed)
         {
             var outcome = Evaluate(product, mode, value, roundingStep);
+            var reportOldPrice = EffectivePrice(product);
+
+            if (outcome.VariantWrites is { Count: > 0 } variantWrites)
+            {
+                // v0.7.0 §2.4: every write lands on the variant row; the base product row (Price included)
+                // is never touched for a variant product, and CompareAtPrice is never written at any level.
+                var updatedAny = false;
+                foreach (var write in variantWrites)
+                {
+                    var affected = await Db.ProductVariants
+                        .Where(v => v.Id == write.VariantId && v.TenantId == tenantId)
+                        .ExecuteUpdateAsync(
+                            setters => setters
+                                .SetProperty(v => v.DiscountBasePrice, write.BasePrice)
+                                .SetProperty(v => v.Price, write.NewPrice)
+                                .SetProperty(v => v.UpdatedAt, now),
+                            cancellationToken)
+                        .ConfigureAwait(false);
+                    updatedAny |= affected > 0;
+                    affectedVariantCount += affected;
+                }
+
+                if (!updatedAny)
+                {
+                    items.Add(new BulkDiscountItemDto(
+                        product.Id,
+                        product.Name,
+                        reportOldPrice,
+                        NewPrice: null,
+                        BulkDiscountLimits.StatusSkipped,
+                        BulkDiscountLimits.ReasonNotFound));
+                    continue;
+                }
+
+                items.Add(new BulkDiscountItemDto(
+                    product.Id,
+                    product.Name,
+                    reportOldPrice,
+                    EffectivePriceAfter(product, variantWrites),
+                    BulkDiscountLimits.StatusUpdated,
+                    Reason: null));
+                continue;
+            }
 
             if (outcome.NewPrice is { } newPrice)
             {
@@ -108,7 +161,7 @@ public sealed class BulkDiscountService : MerchantServiceBase
                     items.Add(new BulkDiscountItemDto(
                         product.Id,
                         product.Name,
-                        product.Price,
+                        reportOldPrice,
                         NewPrice: null,
                         BulkDiscountLimits.StatusSkipped,
                         BulkDiscountLimits.ReasonNotFound));
@@ -118,7 +171,7 @@ public sealed class BulkDiscountService : MerchantServiceBase
                 items.Add(new BulkDiscountItemDto(
                     product.Id,
                     product.Name,
-                    product.Price,
+                    reportOldPrice,
                     newPrice,
                     BulkDiscountLimits.StatusUpdated,
                     Reason: null));
@@ -128,7 +181,7 @@ public sealed class BulkDiscountService : MerchantServiceBase
                 items.Add(new BulkDiscountItemDto(
                     product.Id,
                     product.Name,
-                    product.Price,
+                    reportOldPrice,
                     NewPrice: null,
                     BulkDiscountLimits.StatusSkipped,
                     outcome.Reason));
@@ -146,7 +199,8 @@ public sealed class BulkDiscountService : MerchantServiceBase
             currency,
             ordered.Count(i => string.Equals(i.Status, BulkDiscountLimits.StatusUpdated, StringComparison.Ordinal)),
             ordered.Count(i => string.Equals(i.Status, BulkDiscountLimits.StatusSkipped, StringComparison.Ordinal)),
-            ordered);
+            ordered,
+            affectedVariantCount);
     }
 
     /// <summary>
@@ -165,7 +219,50 @@ public sealed class BulkDiscountService : MerchantServiceBase
             return DiscountOutcome.Skip(BulkDiscountLimits.ReasonNotFound);
         }
 
-        var basePrice = product.DiscountBasePrice ?? product.Price;
+        var variants = product.Variants ?? [];
+        if (variants.Count > 0)
+        {
+            // v0.7.0 §2.4: the same per-row policy, evaluated independently on every variant row. A variant
+            // that cannot take the discount is skipped silently (the report is one row per product); only
+            // when NO variant was writable does the first deterministic reason surface as the product reason.
+            var writes = new List<VariantWrite>(variants.Count);
+            string? firstReason = null;
+            foreach (var variant in variants.OrderBy(v => v.Id))
+            {
+                var outcome = EvaluateCore(variant.Price, variant.CompareAtPrice, variant.DiscountBasePrice, mode, value, roundingStep);
+                if (outcome.NewPrice is { } variantNewPrice)
+                {
+                    writes.Add(new VariantWrite(variant.Id, outcome.BasePrice, variantNewPrice));
+                }
+                else
+                {
+                    firstReason ??= outcome.Reason;
+                }
+            }
+
+            return writes.Count > 0
+                ? new DiscountOutcome(null, null, null, writes)
+                : DiscountOutcome.Skip(firstReason ?? BulkDiscountLimits.ReasonNoDiscount);
+        }
+
+        return EvaluateCore(product.Price, product.CompareAtPrice, product.DiscountBasePrice, mode, value, roundingStep);
+    }
+
+    /// <summary>
+    /// The pure per-row decision for one money row (a product, or one variant of a product): either a write
+    /// (<see cref="DiscountOutcome.NewPrice"/> set) or a skip reason. The row's own
+    /// <c>DiscountBasePrice ?? Price</c> is its base — exactly the product rule, so a variant's apply captures
+    /// its current price as the base and <c>clear</c> restores that exact number.
+    /// </summary>
+    private static DiscountOutcome EvaluateCore(
+        decimal price,
+        decimal? compareAtPrice,
+        decimal? discountBasePrice,
+        string mode,
+        decimal value,
+        decimal roundingStep)
+    {
+        var basePrice = discountBasePrice ?? price;
 
         decimal newPrice;
 
@@ -174,7 +271,7 @@ public sealed class BulkDiscountService : MerchantServiceBase
 
         if (string.Equals(mode, BulkDiscountLimits.ModeClear, StringComparison.Ordinal))
         {
-            if (product.DiscountBasePrice is not { } capturedBase)
+            if (discountBasePrice is not { } capturedBase)
             {
                 return DiscountOutcome.Skip(BulkDiscountLimits.ReasonNoDiscount);
             }
@@ -184,9 +281,9 @@ public sealed class BulkDiscountService : MerchantServiceBase
             baseToWrite = null;
 
             // Restoring the base raises Price. If the merchandising compare-at price sits at or below the base,
-            // the write would violate CK_Products_CompareAtPrice ("CompareAtPrice" IS NULL OR > "Price") — a
-            // database exception would abort the whole batch, so it is reported as a skip instead.
-            if (product.CompareAtPrice is { } compareAtPrice && compareAtPrice <= capturedBase)
+            // the write would violate the row's compare-at check constraint ("CompareAtPrice" IS NULL OR >
+            // "Price") — a database exception would abort the whole batch, so it is reported as a skip instead.
+            if (compareAtPrice is { } existingCompareAt && existingCompareAt <= capturedBase)
             {
                 return DiscountOutcome.Skip(BulkDiscountLimits.ReasonCompareAtConflict);
             }
@@ -212,14 +309,14 @@ public sealed class BulkDiscountService : MerchantServiceBase
             }
 
             // A smaller discount on top of an existing one raises Price; if that crosses the compare-at price the
-            // write would break CK_Products_CompareAtPrice. Same report reason, no write (ADR-0008 §4).
-            if (product.CompareAtPrice is { } compareAtPrice && compareAtPrice <= newPrice)
+            // write would break the row's compare-at check constraint. Same report reason, no write (ADR-0008 §4).
+            if (compareAtPrice is { } existingCompareAt && existingCompareAt <= newPrice)
             {
                 return DiscountOutcome.Skip(BulkDiscountLimits.ReasonPriceNotBelowBase);
             }
         }
 
-        if (newPrice == product.Price)
+        if (newPrice == price)
         {
             return DiscountOutcome.Skip(BulkDiscountLimits.ReasonUnchanged);
         }
@@ -270,13 +367,52 @@ public sealed class BulkDiscountService : MerchantServiceBase
     }
 
     /// <summary>
-    /// <c>AsNoTracking()</c> rows the per-row policy needs. Reading only these five columns keeps the batch small
+    /// <c>AsNoTracking()</c> rows the per-row policy needs. Reading only these columns keeps the batch small
     /// (500 ids → one narrow round trip) and guarantees no tracked entity can turn a write into a concurrency error.
+    /// v0.7.0: the variant money columns ride along in the same projection so a variant product is priced off
+    /// its variants without a second round trip; a variant-less product projects an empty list and keeps the
+    /// exact pre-variant behaviour.
     /// </summary>
     private static IQueryable<ProductRow> Project(IQueryable<Product> products) =>
         products
             .AsNoTracking()
-            .Select(p => new ProductRow(p.Id, p.Name, p.Price, p.CompareAtPrice, p.DiscountBasePrice, true));
+            .Select(p => new ProductRow(
+                p.Id,
+                p.Name,
+                p.Price,
+                p.CompareAtPrice,
+                p.DiscountBasePrice,
+                true,
+                p.Variants
+                    .Select(v => new VariantRow(v.Id, v.Price, v.CompareAtPrice, v.DiscountBasePrice, v.IsActive))
+                    .ToList()));
+
+    /// <summary>The report's OldPrice for one row: the effective price the storefront cards show — the minimum
+    /// active variant price for a variant product (minimum over all variants when none is active), else Price.</summary>
+    private static decimal EffectivePrice(ProductRow product)
+    {
+        var variants = product.Variants ?? [];
+        if (variants.Count == 0)
+        {
+            return product.Price;
+        }
+
+        var active = variants.Where(v => v.IsActive).ToList();
+        return (active.Count > 0 ? active : variants.ToList()).Min(v => v.Price);
+    }
+
+    /// <summary>The report's NewPrice after the variant writes of this batch: the same effective minimum,
+    /// with each written variant at its new price and every other variant unchanged.</summary>
+    private static decimal EffectivePriceAfter(ProductRow product, IReadOnlyList<VariantWrite> writes)
+    {
+        var newPriceByVariant = writes.ToDictionary(w => w.VariantId, w => w.NewPrice);
+        decimal PriceAfter(VariantRow variant) =>
+            newPriceByVariant.TryGetValue(variant.Id, out var newPrice) ? newPrice : variant.Price;
+
+        var variants = (product.Variants ?? []).ToList();
+        var active = variants.Where(v => v.IsActive).ToList();
+        return (active.Count > 0 ? active : variants).Min(PriceAfter);
+    }
 
     /// <summary>
     /// One masked row per addressed id the tenant-filtered query did not return, so the report has exactly one row
@@ -375,20 +511,39 @@ public sealed class BulkDiscountService : MerchantServiceBase
         return value;
     }
 
-    /// <summary>One read-only product row, plus whether it actually exists in this shop.</summary>
+    /// <summary>One read-only product row, plus whether it actually exists in this shop. <paramref name="Variants"/>
+    /// is the variant money snapshot (v0.7.0) — empty for a variant-less product; the trailing optional keeps
+    /// every existing construction source-compatible.</summary>
     internal sealed record ProductRow(
         Guid Id,
         string Name,
         decimal Price,
         decimal? CompareAtPrice,
         decimal? DiscountBasePrice,
-        bool Exists);
+        bool Exists,
+        IReadOnlyList<VariantRow>? Variants = null);
+
+    /// <summary>One read-only variant money row of a bulk-discount target (v0.7.0 §2.4).</summary>
+    internal sealed record VariantRow(
+        Guid Id,
+        decimal Price,
+        decimal? CompareAtPrice,
+        decimal? DiscountBasePrice,
+        bool IsActive);
+
+    /// <summary>One variant write of a bulk-discount batch: the base to store (NULL on clear) and the new price.</summary>
+    internal sealed record VariantWrite(Guid VariantId, decimal? BasePrice, decimal NewPrice);
 
     /// <summary>
-    /// A write (<see cref="BasePrice"/> + <see cref="NewPrice"/>) or a skip (<see cref="Reason"/>). <see cref="BasePrice"/>
+    /// A write (<see cref="BasePrice"/> + <see cref="NewPrice"/>, or the per-variant <see cref="VariantWrites"/>
+    /// for a variant product) or a skip (<see cref="Reason"/>). <see cref="BasePrice"/>
     /// is <c>null</c> for a <c>clear</c>: the discount state is removed by writing NULL, not by re-writing the base.
     /// </summary>
-    internal sealed record DiscountOutcome(decimal? BasePrice, decimal? NewPrice, string? Reason)
+    internal sealed record DiscountOutcome(
+        decimal? BasePrice,
+        decimal? NewPrice,
+        string? Reason,
+        IReadOnlyList<VariantWrite>? VariantWrites = null)
     {
         public static DiscountOutcome Apply(decimal? basePrice, decimal newPrice) => new(basePrice, newPrice, null);
 

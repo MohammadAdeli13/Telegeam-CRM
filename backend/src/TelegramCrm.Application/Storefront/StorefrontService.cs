@@ -202,26 +202,43 @@ public sealed class StorefrontService
             .AsNoTracking()
             .Where(p => p.IsActive && visibleIds.Contains(p.CategoryId));
 
+        // v0.7.0 §1.5: every catalog filter/sort below reads the EFFECTIVE price/stock — for a product with
+        // variants the minimum active-variant price (minimum over all variants when none is active) and the
+        // summed active-variant stock; variant-less products keep the base columns, so their rows are unchanged.
         if (inStockOnly == true)
         {
-            query = query.Where(p => p.Stock > 0);
+            query = query.Where(p =>
+                (p.Variants.Any()
+                    ? (p.Variants.Where(v => v.IsActive).Sum(v => (int?)v.Stock) ?? 0)
+                    : p.Stock) > 0);
         }
 
         if (minPrice.HasValue)
         {
-            query = query.Where(p => p.Price >= minPrice.Value);
+            query = query.Where(p =>
+                (p.Variants.Any()
+                    ? ((p.Variants.Where(v => v.IsActive).Min(v => (decimal?)v.Price)
+                        ?? p.Variants.Min(v => (decimal?)v.Price)) ?? p.Price)
+                    : p.Price) >= minPrice.Value);
         }
 
         if (maxPrice.HasValue)
         {
-            query = query.Where(p => p.Price <= maxPrice.Value);
+            query = query.Where(p =>
+                (p.Variants.Any()
+                    ? ((p.Variants.Where(v => v.IsActive).Min(v => (decimal?)v.Price)
+                        ?? p.Variants.Min(v => (decimal?)v.Price)) ?? p.Price)
+                    : p.Price) <= maxPrice.Value);
         }
 
         // The captured bulk-discount base takes precedence over the legacy compare-at value. Apply
         // this expression in SQL so sale filtering, ordering, and pagination see the same price.
+        // A variant product is on sale when any ACTIVE variant carries a strike above its own price (§1.5).
         if (onSaleOnly == true)
         {
-            query = query.Where(p => (p.DiscountBasePrice ?? p.CompareAtPrice) > p.Price);
+            query = query.Where(p => p.Variants.Any()
+                ? p.Variants.Any(v => v.IsActive && (v.DiscountBasePrice ?? v.CompareAtPrice) > v.Price)
+                : (p.DiscountBasePrice ?? p.CompareAtPrice) > p.Price);
         }
 
         if (!string.IsNullOrWhiteSpace(q))
@@ -238,8 +255,18 @@ public sealed class StorefrontService
         {
             null or "" => query.OrderBy(p => p.Name),
             "newest" => query.OrderByDescending(p => p.CreatedAt).ThenBy(p => p.Name),
-            "price_asc" => query.OrderBy(p => p.Price).ThenBy(p => p.Name),
-            "price_desc" => query.OrderByDescending(p => p.Price).ThenBy(p => p.Name),
+            "price_asc" => query.OrderBy(p =>
+                    p.Variants.Any()
+                        ? ((p.Variants.Where(v => v.IsActive).Min(v => (decimal?)v.Price)
+                            ?? p.Variants.Min(v => (decimal?)v.Price)) ?? p.Price)
+                        : p.Price)
+                .ThenBy(p => p.Name),
+            "price_desc" => query.OrderByDescending(p =>
+                    p.Variants.Any()
+                        ? ((p.Variants.Where(v => v.IsActive).Min(v => (decimal?)v.Price)
+                            ?? p.Variants.Min(v => (decimal?)v.Price)) ?? p.Price)
+                        : p.Price)
+                .ThenBy(p => p.Name),
 
             // Sort by the same effective strike price used by the filter and response projection.
             "discount_desc" => query
@@ -258,6 +285,7 @@ public sealed class StorefrontService
             .Skip((normalizedPage - 1) * normalizedSize)
             .Take(normalizedSize)
             .Include(p => p.Images)
+            .Include(p => p.Variants)
             .ToListAsync(cancellationToken)
             .ConfigureAwait(false);
 
@@ -300,6 +328,10 @@ public sealed class StorefrontService
         var product = await _db.Products
             .AsNoTracking()
             .Include(p => p.Images)
+            .Include(p => p.Variants)
+                .ThenInclude(v => v.Options)
+            .Include(p => p.Variants)
+                .ThenInclude(v => v.Image)
             .Include(p => p.Category)
                 .ThenInclude(c => c!.ParentCategory)
                 .ThenInclude(c => c!.ParentCategory)
@@ -333,21 +365,74 @@ public sealed class StorefrontService
                     cancellationToken)
                 .ConfigureAwait(false);
 
+        // v0.7.0 §3.2: active variants only, PDP default first by SortOrder; no variants ⇒ empty list and the
+        // base price/stock above stay exactly today's values.
+        var subscribedVariantIds = new HashSet<Guid>();
+        string? defaultImageUrl = null;
+        if (product.Variants.Count > 0)
+        {
+            if (_currentUser.UserId is { } subscriberId)
+            {
+                subscribedVariantIds = (await _db.BackInStockSubscriptions
+                    .AsNoTracking()
+                    .Where(row => row.ProductId == product.Id
+                        && row.UserId == subscriberId
+                        && row.VariantId != null
+                        && row.NotifiedAtUtc == null)
+                    .Select(row => row.VariantId!.Value)
+                    .ToListAsync(cancellationToken)
+                    .ConfigureAwait(false)).ToHashSet();
+            }
+
+            defaultImageUrl = StorefrontProductSummaryMapper.ResolveDefaultImageUrl(
+                await _db.Tenants
+                    .AsNoTracking()
+                    .Where(t => t.Id == tenantId)
+                    .Select(t => t.DefaultProductImageStoragePath)
+                    .FirstOrDefaultAsync(cancellationToken)
+                    .ConfigureAwait(false),
+                _storage);
+        }
+
+        var primaryImageUrl = images.OrderByDescending(i => i.IsPrimary).ThenBy(i => i.SortOrder).FirstOrDefault()?.Url;
+        var variantDtos = product.Variants
+            .Where(v => v.IsActive)
+            .OrderBy(v => v.SortOrder)
+            .ThenBy(v => v.Label)
+            .Select(v => new StorefrontProductVariantDto(
+                v.Id,
+                v.Label,
+                v.Price,
+                StorefrontProductSummaryMapper.EffectiveCompareAtPrice(v),
+                v.Stock,
+                v.Image is not null
+                    ? _storage.GetPublicUrl(v.Image.StoragePath)
+                    : primaryImageUrl ?? defaultImageUrl,
+                v.Options
+                    .OrderBy(o => o.SortOrder)
+                    .ThenBy(o => o.Name)
+                    .Select(o => new StorefrontProductVariantOptionDto(
+                        o.Id, o.Name, o.Value, o.AttributeCode, o.OptionValueCode, o.UnitCode, o.SortOrder))
+                    .ToList(),
+                subscribedVariantIds.Contains(v.Id)))
+            .ToList();
+
         return new StorefrontProductDetailDto(
             product.Id,
             product.CategoryId,
             product.Name,
             product.NameEn,
             product.Description,
-            product.Price,
+            StorefrontProductSummaryMapper.EffectivePrice(product),
             EffectiveCompareAtPrice(product),
-            product.Stock,
+            StorefrontProductSummaryMapper.EffectiveStock(product),
             images,
             ProductShortId.Encode(product.Id),
             _miniAppLinks.BuildProductLink(slug, product.Id),
             BuildCategoryPath(product.Category),
             ProductSpecifications.Deserialize(product.SpecificationsJson),
-            isSubscribed);
+            isSubscribed,
+            variantDtos);
     }
 
     private static decimal? EffectiveCompareAtPrice(Product product) =>
@@ -402,6 +487,19 @@ public sealed class StorefrontService
             .ToDictionaryAsync(p => p.Id, cancellationToken)
             .ConfigureAwait(false);
 
+        // v0.7.0: every variant row of the carted products, so a line resolves against exactly one row.
+        // A variant-less cart loads an empty list and every branch below stays on the legacy path.
+        var cartVariants = await _db.ProductVariants
+            .AsNoTracking()
+            .Include(v => v.Image)
+            .Where(v => productIds.Contains(v.ProductId))
+            .ToListAsync(cancellationToken)
+            .ConfigureAwait(false);
+        var variantsById = cartVariants.ToDictionary(v => v.Id);
+        var variantsByProduct = cartVariants
+            .GroupBy(v => v.ProductId)
+            .ToDictionary(g => g.Key, g => g.ToList());
+
         // v0.3.0-b: the reorder flow rebuilds cart lines from this response, so it needs the same image
         // fallback the product list uses. Resolved once for the whole request, not per line.
         var defaultImagePath = await _db.Tenants
@@ -443,6 +541,114 @@ public sealed class StorefrontService
                     0m,
                     false,
                     "product_not_available"));
+                continue;
+            }
+
+            var productImageUrl = ResolveImageUrl(product, defaultImageUrl, _storage);
+
+            // v0.7.0 §2.1 per-line variant resolution. A product with variants is never priced from
+            // Product.Price: without a variantId the line is unpriceable (variant_required), and a
+            // variantId that is foreign, cross-product or deactivated is variant_unavailable.
+            if (variantsByProduct.TryGetValue(product.Id, out var productVariants))
+            {
+                if (line.VariantId is null)
+                {
+                    allValid = false;
+                    validatedLines.Add(new ValidatedCartLineDto(
+                        product.Id,
+                        product.Name,
+                        0m,
+                        line.Quantity,
+                        productVariants.Where(v => v.IsActive).Sum(v => v.Stock),
+                        0m,
+                        false,
+                        "variant_required",
+                        product.NameEn,
+                        productImageUrl));
+                    continue;
+                }
+
+                if (!variantsById.TryGetValue(line.VariantId.Value, out var variant)
+                    || variant.ProductId != product.Id
+                    || !variant.IsActive)
+                {
+                    allValid = false;
+                    validatedLines.Add(new ValidatedCartLineDto(
+                        product.Id,
+                        product.Name,
+                        0m,
+                        line.Quantity,
+                        variant?.Stock ?? 0,
+                        0m,
+                        false,
+                        "variant_unavailable",
+                        product.NameEn,
+                        productImageUrl,
+                        line.VariantId,
+                        variant?.Label,
+                        variant?.Image is not null
+                            ? _storage.GetPublicUrl(variant.Image.StoragePath)
+                            : productImageUrl));
+                    continue;
+                }
+
+                var variantImageUrl = variant.Image is not null
+                    ? _storage.GetPublicUrl(variant.Image.StoragePath)
+                    : productImageUrl;
+                var variantLineTotal = variant.Price * line.Quantity;
+                if (variant.Stock < line.Quantity)
+                {
+                    allValid = false;
+                    validatedLines.Add(new ValidatedCartLineDto(
+                        product.Id,
+                        product.Name,
+                        variant.Price,
+                        line.Quantity,
+                        variant.Stock,
+                        variantLineTotal,
+                        false,
+                        "insufficient_stock",
+                        product.NameEn,
+                        productImageUrl,
+                        variant.Id,
+                        variant.Label,
+                        variantImageUrl));
+                    continue;
+                }
+
+                subtotalAmount += variantLineTotal;
+                validatedLines.Add(new ValidatedCartLineDto(
+                    product.Id,
+                    product.Name,
+                    variant.Price,
+                    line.Quantity,
+                    variant.Stock,
+                    variantLineTotal,
+                    true,
+                    null,
+                    product.NameEn,
+                    productImageUrl,
+                    variant.Id,
+                    variant.Label,
+                    variantImageUrl));
+                continue;
+            }
+
+            if (line.VariantId is not null)
+            {
+                allValid = false;
+                validatedLines.Add(new ValidatedCartLineDto(
+                    product.Id,
+                    product.Name,
+                    0m,
+                    line.Quantity,
+                    product.Stock,
+                    0m,
+                    false,
+                    "variant_not_applicable",
+                    product.NameEn,
+                    productImageUrl,
+                    line.VariantId));
                 continue;
             }
 
@@ -518,15 +724,43 @@ public sealed class StorefrontService
         IReadOnlyList<CartLineRequest> items,
         CancellationToken cancellationToken = default)
     {
-        var productIds = MergeLines(items).Select(line => line.ProductId).Distinct().ToList();
-        if (productIds.Count == 0)
+        var merged = MergeLines(items);
+        if (merged.Count == 0)
         {
             return false;
         }
 
+        // v0.7.0 §2.5: a variant line is judged on its variant row, a variant-less line on its product row —
+        // the base product price of a variant product is never the line the customer pays for.
+        var simpleProductIds = merged
+            .Where(line => line.VariantId is null)
+            .Select(line => line.ProductId)
+            .Distinct()
+            .ToList();
+        var variantIds = merged
+            .Where(line => line.VariantId is not null)
+            .Select(line => line.VariantId!.Value)
+            .Distinct()
+            .ToList();
+
         var query = IsInMemory() ? _db.Products : _db.Products.AsNoTracking();
-        return await query
-            .Where(p => productIds.Contains(p.Id) && (p.DiscountBasePrice ?? p.CompareAtPrice) > p.Price)
+        var simpleDiscounted = simpleProductIds.Count > 0 && await query
+            .Where(p => simpleProductIds.Contains(p.Id) && (p.DiscountBasePrice ?? p.CompareAtPrice) > p.Price)
+            .AnyAsync(cancellationToken)
+            .ConfigureAwait(false);
+        if (simpleDiscounted)
+        {
+            return true;
+        }
+
+        if (variantIds.Count == 0)
+        {
+            return false;
+        }
+
+        var variantQuery = IsInMemory() ? _db.ProductVariants : _db.ProductVariants.AsNoTracking();
+        return await variantQuery
+            .Where(v => variantIds.Contains(v.Id) && (v.DiscountBasePrice ?? v.CompareAtPrice) > v.Price)
             .AnyAsync(cancellationToken)
             .ConfigureAwait(false);
     }
@@ -652,8 +886,21 @@ public sealed class StorefrontService
                 throw new DomainException("product_not_available", "A product is not available in this shop.");
             }
 
+            // v0.7.0: resolve every line against the variant rows loaded inside this transaction
+            // (tracked on the in-memory path so the decrement mutates the row; set-based otherwise).
+            var variantQuery = isInMemory
+                ? _db.ProductVariants.Include(v => v.Options)
+                : _db.ProductVariants.AsNoTracking().Include(v => v.Options);
+            var placedVariants = await variantQuery
+                .Where(v => productIds.Contains(v.ProductId))
+                .ToListAsync(cancellationToken)
+                .ConfigureAwait(false);
+            var placedVariantsById = placedVariants.ToDictionary(v => v.Id);
+            var placedVariantProductIds = placedVariants.Select(v => v.ProductId).ToHashSet();
+
             var now = _clock.UtcNow;
             var orderItems = new List<OrderItem>(merged.Count);
+            var resolvedVariants = new List<ProductVariant?>(merged.Count);
             decimal subtotalAmount = 0m;
 
             // Validate every line and derive the full goods subtotal before any stock write.
@@ -662,6 +909,69 @@ public sealed class StorefrontService
                 if (!products.TryGetValue(line.ProductId, out var product))
                 {
                     throw new DomainException("product_not_available", $"Product '{line.ProductId}' is not available in this shop.");
+                }
+
+                // v0.7.0 §2.1: a variant product can only be placed as a resolved variant line —
+                // Product.Price/Stock must never price or fulfil it.
+                ProductVariant? variant = null;
+                if (placedVariantProductIds.Contains(product.Id))
+                {
+                    if (line.VariantId is null)
+                    {
+                        throw new DomainException(
+                            "variant_required",
+                            $"Product '{product.Name}' has variants; select a variant for this product.");
+                    }
+
+                    if (!placedVariantsById.TryGetValue(line.VariantId.Value, out variant)
+                        || variant.ProductId != product.Id
+                        || !variant.IsActive)
+                    {
+                        throw new DomainException(
+                            "variant_unavailable",
+                            $"The selected variant is not available for product '{product.Name}'.");
+                    }
+                }
+                else if (line.VariantId is not null)
+                {
+                    throw new DomainException(
+                        "variant_not_applicable",
+                        $"Product '{product.Name}' has no variants.");
+                }
+
+                resolvedVariants.Add(variant);
+
+                if (variant is not null)
+                {
+                    if (variant.Stock < line.Quantity)
+                    {
+                        throw new DomainException("insufficient_stock", $"Insufficient stock for product '{product.Name}'.");
+                    }
+
+                    subtotalAmount += variant.Price * line.Quantity;
+                    orderItems.Add(new OrderItem
+                    {
+                        TenantId = tenantId,
+                        OrderId = orderId,
+                        ProductId = product.Id,
+                        ProductNameSnapshot = product.Name,
+                        UnitPrice = variant.Price,
+                        Quantity = line.Quantity,
+                        VariantId = variant.Id,
+                        VariantLabelSnapshot = variant.Label,
+                        VariantSkuSnapshot = variant.Sku,
+                        VariantOptionsSnapshotJson = JsonSerializer.Serialize(
+                            variant.Options
+                                .OrderBy(o => o.SortOrder)
+                                .ThenBy(o => o.Name)
+                                .Select(o => new OrderItemVariantOptionDto(
+                                    o.Name, o.Value, o.AttributeCode, o.OptionValueCode, o.UnitCode))
+                                .ToList(),
+                            _json),
+                        CreatedAt = now,
+                        UpdatedAt = now,
+                    });
+                    continue;
                 }
 
                 if (product.Stock < line.Quantity)
@@ -698,7 +1008,12 @@ public sealed class StorefrontService
                 // Buyer conditions run before the usage claim and before any stock write: a rejected
                 // coupon must not consume its usage limit or decrement stock.
                 await CouponEligibility.EnsureCustomerHasTagAsync(_db, appliedCoupon!, customer.Id, cancellationToken).ConfigureAwait(false);
-                CouponEligibility.EnsureDiscountedProductsAllowed(appliedCoupon!, products.Values.Any(CouponEligibility.IsDiscounted));
+                // v0.7.0 §2.5: judge each priced line on the row it was priced from — the resolved variant
+                // for a variant line, the product for a simple line (resolvedVariants is parallel to merged).
+                var cartHasDiscountedProduct = merged
+                    .Select((line, index) => CouponEligibility.IsDiscountedLine(products[line.ProductId], resolvedVariants[index]))
+                    .Any(discounted => discounted);
+                CouponEligibility.EnsureDiscountedProductsAllowed(appliedCoupon!, cartHasDiscountedProduct);
                 couponDiscountAmount = CouponPricing.CalculateDiscount(appliedCoupon!, subtotalAmount);
 
                 if (isInMemory)
@@ -741,9 +1056,48 @@ public sealed class StorefrontService
             }
 
             // Coupon claim is the serialization point; only after it succeeds may stock be written.
-            foreach (var line in merged)
+            for (var lineIndex = 0; lineIndex < merged.Count; lineIndex++)
             {
+                var line = merged[lineIndex];
                 var product = products[line.ProductId];
+                var resolvedVariant = resolvedVariants[lineIndex];
+
+                if (resolvedVariant is not null)
+                {
+                    // v0.7.0 §2.1: the conditional atomic decrement on the VARIANT row, copying the
+                    // product-row shape below. Product.Stock is never written for a variant product.
+                    var previousVariantStock = resolvedVariant.Stock;
+                    if (isInMemory)
+                    {
+                        resolvedVariant.Stock -= line.Quantity;
+                        resolvedVariant.UpdatedAt = now;
+                    }
+                    else
+                    {
+                        var variantAffected = await _db.ProductVariants
+                            .Where(v => v.Id == resolvedVariant.Id && v.TenantId == tenantId && v.IsActive && v.Stock >= line.Quantity)
+                            .ExecuteUpdateAsync(setters => setters
+                                .SetProperty(v => v.Stock, v => v.Stock - line.Quantity)
+                                .SetProperty(v => v.UpdatedAt, now), cancellationToken)
+                            .ConfigureAwait(false);
+                        if (variantAffected == 0)
+                        {
+                            throw new DomainException("insufficient_stock", $"Insufficient stock for product '{product.Name}'.");
+                        }
+                    }
+
+                    await _stockLifecycle
+                        .TrackChangeAsync(
+                            line.ProductId,
+                            previousVariantStock,
+                            previousVariantStock - line.Quantity,
+                            StockMovementSource.OrderPlaced,
+                            cancellationToken,
+                            resolvedVariant.Id)
+                        .ConfigureAwait(false);
+                    continue;
+                }
+
                 var previousStock = product.Stock;
                 if (isInMemory)
                 {
@@ -904,14 +1258,57 @@ public sealed class StorefrontService
 
             // Stock ledger: one row per ordered line, tagged with the order that consumed it. Inserted here
             // because the order number is only allocated above; still the same transaction (v0.3.0-b7 §1.4).
-            var stockAfterByProduct = isInMemory
-                ? merged.ToDictionary(l => l.ProductId, l => products[l.ProductId].Stock)
-                : await _db.Products
-                    .AsNoTracking()
-                    .Where(p => p.TenantId == tenantId && merged.Select(l => l.ProductId).Contains(p.Id))
-                    .Select(p => new { p.Id, p.Stock })
-                    .ToDictionaryAsync(x => x.Id, x => x.Stock, cancellationToken)
-                    .ConfigureAwait(false);
+            // Keyed by (product, variant): two lines of one product on different variants must not collide.
+            var stockAfterByLine = new Dictionary<(Guid ProductId, Guid? VariantId), int>();
+            if (isInMemory)
+            {
+                for (var lineIndex = 0; lineIndex < merged.Count; lineIndex++)
+                {
+                    var line = merged[lineIndex];
+                    stockAfterByLine[(line.ProductId, line.VariantId)] =
+                        resolvedVariants[lineIndex]?.Stock ?? products[line.ProductId].Stock;
+                }
+            }
+            else
+            {
+                var variantLessProductIds = merged
+                    .Where(l => l.VariantId is null)
+                    .Select(l => l.ProductId)
+                    .Distinct()
+                    .ToList();
+                if (variantLessProductIds.Count > 0)
+                {
+                    var stockAfterByProduct = await _db.Products
+                        .AsNoTracking()
+                        .Where(p => p.TenantId == tenantId && variantLessProductIds.Contains(p.Id))
+                        .Select(p => new { p.Id, p.Stock })
+                        .ToDictionaryAsync(x => x.Id, x => x.Stock, cancellationToken)
+                        .ConfigureAwait(false);
+                    foreach (var productId in variantLessProductIds)
+                    {
+                        stockAfterByLine[(productId, null)] = stockAfterByProduct[productId];
+                    }
+                }
+
+                var orderedVariantIds = resolvedVariants
+                    .Where(v => v is not null)
+                    .Select(v => v!.Id)
+                    .ToList();
+                if (orderedVariantIds.Count > 0)
+                {
+                    var stockAfterByVariant = await _db.ProductVariants
+                        .AsNoTracking()
+                        .Where(v => v.TenantId == tenantId && orderedVariantIds.Contains(v.Id))
+                        .Select(v => new { v.Id, v.Stock })
+                        .ToDictionaryAsync(x => x.Id, x => x.Stock, cancellationToken)
+                        .ConfigureAwait(false);
+                    foreach (var variantId in orderedVariantIds)
+                    {
+                        var ownerId = placedVariantsById[variantId].ProductId;
+                        stockAfterByLine[(ownerId, variantId)] = stockAfterByVariant[variantId];
+                    }
+                }
+            }
 
             foreach (var line in merged)
             {
@@ -919,11 +1316,12 @@ public sealed class StorefrontService
                     tenantId,
                     line.ProductId,
                     -line.Quantity,
-                    stockAfterByProduct[line.ProductId],
+                    stockAfterByLine[(line.ProductId, line.VariantId)],
                     StockMovementSource.OrderPlaced,
                     now,
                     orderId: orderId,
-                    orderNumber: orderNumber));
+                    orderNumber: orderNumber,
+                    variantId: line.VariantId));
             }
 
             var payload = new OrderPlacedOutboxPayload(
@@ -1257,9 +1655,10 @@ public sealed class StorefrontService
 
     private static List<CartLineRequest> MergeLines(IReadOnlyList<CartLineRequest> items) =>
         items
-            .GroupBy(i => i.ProductId)
-            .Select(g => new CartLineRequest(g.Key, g.Sum(x => x.Quantity)))
+            .GroupBy(i => (i.ProductId, i.VariantId))
+            .Select(g => new CartLineRequest(g.Key.ProductId, g.Sum(x => x.Quantity), g.Key.VariantId))
             .OrderBy(i => i.ProductId)
+            .ThenBy(i => i.VariantId)
             .ToList();
 
     private Guid RequireTenantId() =>

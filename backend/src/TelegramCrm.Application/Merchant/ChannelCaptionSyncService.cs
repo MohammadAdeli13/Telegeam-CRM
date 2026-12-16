@@ -79,6 +79,8 @@ public sealed partial class ChannelCaptionSyncService
 
         var product = await _db.Products
             .AsNoTracking()
+            // v0.7.0 §3.1: the re-composed caption is variant-aware, so the variant rows ride along.
+            .Include(candidate => candidate.Variants)
             .FirstOrDefaultAsync(candidate => candidate.Id == productId, cancellationToken)
             .ConfigureAwait(false);
 

@@ -30,7 +30,19 @@ public sealed record OrderItemDto(
     string ProductNameSnapshot,
     decimal UnitPrice,
     int Quantity,
-    decimal LineTotal);
+    decimal LineTotal,
+    Guid? VariantId = null,
+    string? VariantLabel = null,
+    IReadOnlyList<OrderItemVariantOptionDto>? VariantOptions = null);
+
+/// <summary>One frozen variant option of an order line (v0.7.0 §2.1), deserialized from the immutable
+/// <c>OrderItems.VariantOptionsSnapshotJson</c> snapshot written at placement time.</summary>
+public sealed record OrderItemVariantOptionDto(
+    string Name,
+    string Value,
+    string? AttributeCode,
+    string? OptionValueCode,
+    string? UnitCode);
 
 /// <summary>One append-only audit row of an order's status timeline.</summary>
 public sealed record OrderStatusHistoryDto(
@@ -208,12 +220,15 @@ public sealed record PrintShopDto(
     [property: JsonIgnore(Condition = JsonIgnoreCondition.Never)] string? Phone,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.Never)] string? Address);
 
-/// <summary>One printed line of an order (snapshotted title and price, v0.3.0-c §2.4).</summary>
+/// <summary>One order line as printed. <paramref name="VariantLabel"/> is the OrderItem's frozen variant-label
+/// snapshot (v0.7.0 §3.4): null for a variant-less line, and both renderers append it beside the title only
+/// when present, so a variant-less document stays byte-identical to its pre-variant output.</summary>
 public sealed record PrintOrderItemDto(
     string ProductTitle,
     int Quantity,
     decimal UnitPrice,
-    decimal LineTotal);
+    decimal LineTotal,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.Never)] string? VariantLabel = null);
 
 /// <summary>Everything the invoice / shipping-label document needs for one order (v0.3.0-c §2.4).</summary>
 public sealed record PrintOrderDto(

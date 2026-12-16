@@ -267,7 +267,8 @@ public sealed class ProductServiceTests
             int previousStock,
             int newStock,
             StockMovementSource? movementSource,
-            CancellationToken cancellationToken) =>
+            CancellationToken cancellationToken,
+            Guid? variantId = null) =>
             throw new NotSupportedException("A specification edit never changes stock.");
     }
 }

@@ -117,6 +117,9 @@ public sealed class PreparedShareService
         var visibleIds = visibility.VisibleIds();
         var product = await _db.Products
             .AsNoTracking()
+            // v0.7.0 §3.1: a shared variant product names its cheapest variant as «from X» and lists up to
+            // ten display-only rows — labels and prices only, never a variant id or link.
+            .Include(p => p.Variants)
             .FirstOrDefaultAsync(p => p.Id == productId && p.IsActive && visibleIds.Contains(p.CategoryId), cancellationToken)
             .ConfigureAwait(false)
             ?? throw new NotFoundException("product_not_found", "Product was not found.");
@@ -130,9 +133,32 @@ public sealed class PreparedShareService
             ?? throw Unavailable("The Mini App product link is not configured.");
 
         var isPersian = string.Equals(shop.DefaultLanguage, "fa", StringComparison.OrdinalIgnoreCase);
-        var priceLine = FormatPrice(product.Price, shop.Currency, isPersian);
+        var labels = Merchant.ChannelCaptionLabels.For(isPersian);
+        var orderedVariants = product.Variants
+            .OrderBy(variant => variant.SortOrder)
+            .ThenBy(variant => variant.Label, StringComparer.Ordinal)
+            .ToList();
+        var displayVariants = orderedVariants.Where(variant => variant.IsActive).ToList();
+        if (displayVariants.Count == 0)
+        {
+            displayVariants = orderedVariants;
+        }
+
+        var cheapestVariant = displayVariants.Count > 0
+            ? displayVariants.OrderBy(variant => variant.Price).ThenBy(variant => variant.SortOrder).First()
+            : null;
+        var priceLine = cheapestVariant is null
+            ? FormatPrice(product.Price, shop.Currency, isPersian)
+            : $"{labels.FromPricePrefix} {FormatPrice(cheapestVariant.Price, shop.Currency, isPersian)}";
 
         var messageText = $"{Anchor(url, product.Name)}\n{WebUtility.HtmlEncode(priceLine)}";
+        foreach (var variant in orderedVariants.Take(Merchant.ChannelPublishCaptionBuilder.MaxVariantRows))
+        {
+            var value = variant.Stock <= 0
+                ? labels.SoldOutLabel
+                : FormatPrice(variant.Price, shop.Currency, isPersian);
+            messageText += $"\n{WebUtility.HtmlEncode(variant.Label)}: {WebUtility.HtmlEncode(value)}";
+        }
 
         return (product.Id, product.Name, messageText);
     }

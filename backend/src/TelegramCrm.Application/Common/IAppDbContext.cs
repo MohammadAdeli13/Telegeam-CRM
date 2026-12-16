@@ -24,6 +24,10 @@ public interface IAppDbContext
 
     DbSet<ProductImage> ProductImages { get; }
 
+    DbSet<ProductVariant> ProductVariants { get; }
+
+    DbSet<ProductVariantOption> ProductVariantOptions { get; }
+
     DbSet<Customer> Customers { get; }
 
     DbSet<CustomerAddress> CustomerAddresses { get; }

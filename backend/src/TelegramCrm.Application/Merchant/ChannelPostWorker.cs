@@ -543,6 +543,8 @@ public sealed partial class ChannelPostWorker
 
     private Task<Product?> LoadProductAsync(Guid productId, CancellationToken cancellationToken) =>
         _db.Products
+            // v0.7.0 §3.1: the caption is variant-aware («from X» + display rows), so the rows must ride along.
+            .Include(product => product.Variants)
             .IgnoreQueryFilters()
             .AsNoTracking()
             .FirstOrDefaultAsync(product => product.Id == productId, cancellationToken);

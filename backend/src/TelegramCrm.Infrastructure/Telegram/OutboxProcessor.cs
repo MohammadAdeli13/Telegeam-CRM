@@ -557,10 +557,15 @@ public sealed partial class OutboxProcessor
 
         // Plain text only (no parse_mode), exactly like every other DM dispatcher: shop and product names are
         // interpolated raw, so HTML-escaping them would surface `&amp;` to the customer.
+        // v0.7.0 §2.8: a variant wait names the variant beside the product («Product — Label»); a product-level
+        // wait (VariantLabel null) renders the pre-variant text byte-for-byte.
+        var productDisplayName = string.IsNullOrWhiteSpace(payload.VariantLabel)
+            ? payload.ProductName
+            : $"{payload.ProductName} — {payload.VariantLabel}";
         var text = greeting + (isPersian
-            ? $"محصول «{payload.ProductName}» در فروشگاه «{payload.ShopName}» که منتظرش بودی دوباره موجود شد!\n" +
+            ? $"محصول «{productDisplayName}» در فروشگاه «{payload.ShopName}» که منتظرش بودی دوباره موجود شد!\n" +
               $"قیمت: {formattedPrice}"
-            : $"\"{payload.ProductName}\" is back in stock at \"{payload.ShopName}\" — the one you were waiting for!\n" +
+            : $"\"{productDisplayName}\" is back in stock at \"{payload.ShopName}\" — the one you were waiting for!\n" +
               $"Price: {formattedPrice}");
 
         var productLink = _miniAppLinks.BuildProductLink(payload.ShopSlug, payload.ProductId);
@@ -702,18 +707,23 @@ public sealed partial class OutboxProcessor
         var isPersian = string.Equals(payload.ShopLanguage, "fa", StringComparison.OrdinalIgnoreCase);
         var waiters = payload.BackInStockWaiterCount.ToString(CultureInfo.InvariantCulture);
 
+        // v0.7.0 §2.8: a variant-level alert names the variant beside the product; a product-level alert
+        // (VariantLabel null) renders the pre-variant text byte-for-byte.
+        var productDisplayName = string.IsNullOrWhiteSpace(payload.VariantLabel)
+            ? payload.ProductName
+            : $"{payload.ProductName} — {payload.VariantLabel}";
         var text = (isPersian, isOutOfStock) switch
         {
             (true, true) =>
-                $"«{payload.ProductName}» در {payload.ShopName} ناموجود شد.\n" +
+                $"«{productDisplayName}» در {payload.ShopName} ناموجود شد.\n" +
                 $"تعداد مشتریان منتظر موجود شدن: {waiters}",
             (false, true) =>
-                $"\"{payload.ProductName}\" is out of stock at {payload.ShopName}.\n" +
+                $"\"{productDisplayName}\" is out of stock at {payload.ShopName}.\n" +
                 $"Customers waiting for it: {waiters}",
             (true, false) =>
-                $"موجودی «{payload.ProductName}» در {payload.ShopName} به {payload.Stock} رسید (حد هشدار: {payload.Threshold}).",
+                $"موجودی «{productDisplayName}» در {payload.ShopName} به {payload.Stock} رسید (حد هشدار: {payload.Threshold}).",
             (false, false) =>
-                $"Stock of \"{payload.ProductName}\" at {payload.ShopName} dropped to {payload.Stock} (threshold: {payload.Threshold}).",
+                $"Stock of \"{productDisplayName}\" at {payload.ShopName} dropped to {payload.Stock} (threshold: {payload.Threshold}).",
         };
 
         var shopLink = _miniAppLinks.BuildShopLink(payload.ShopSlug);

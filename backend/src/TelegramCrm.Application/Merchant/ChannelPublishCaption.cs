@@ -62,15 +62,23 @@ public static class ChannelPublishCaptionBuilder
     /// <summary>Bot API text-message limit, used by a product without images.</summary>
     public const int MaxTextCaptionLength = 4096;
 
+    /// <summary>Display-only variant rows a caption may carry (v0.7.0 §3.1): the first ten in storefront
+    /// order; the Mini App remains the place to see every variant.</summary>
+    public const int MaxVariantRows = 10;
+
     /// <summary>Lowercase SHA-256 hex of a caption body.</summary>
     public static string Hash(string caption) =>
         Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(caption)));
 
-    /// <summary>True when the product cannot be bought right now, so the caption says «ناموجود» instead of a price.</summary>
+    /// <summary>True when the product cannot be bought right now, so the caption says «ناموجود» instead of a price.
+    /// For a variant product (v0.7.0 §3.1) that is the active-variant aggregate: no active variant carries
+    /// stock. A variant-less product keeps the exact pre-variant rule.</summary>
     public static bool IsSoldOut(Product product)
     {
         ArgumentNullException.ThrowIfNull(product);
-        return product.Stock <= 0;
+        return product.Variants.Count > 0
+            ? product.Variants.Where(variant => variant.IsActive).Sum(variant => variant.Stock) <= 0
+            : product.Stock <= 0;
     }
 
     /// <summary>
@@ -86,13 +94,54 @@ public static class ChannelPublishCaptionBuilder
         ArgumentNullException.ThrowIfNull(deepLink);
 
         var isPersian = string.Equals(shop.DefaultLanguage, "fa", StringComparison.OrdinalIgnoreCase);
-        var priceLabel = CurrencyDisplay.FormatAmount(product.Price, shop.Currency, isPersian);
+        var labels = ChannelCaptionLabels.For(isPersian);
 
-        var compareAt = product.DiscountBasePrice ?? product.CompareAtPrice;
-        compareAt = compareAt > product.Price ? compareAt : null;
+        // v0.7.0 §3.1: a variant product advertises the cheapest variant as «from X» and lists up to ten
+        // display-only rows; the rows carry labels and prices only — never an id, never a variant link.
+        // Callers must Include(p => p.Variants); a product whose variants were not loaded describes
+        // exactly as it did pre-variant.
+        var orderedVariants = product.Variants
+            .OrderBy(variant => variant.SortOrder)
+            .ThenBy(variant => variant.Label, StringComparer.Ordinal)
+            .ToList();
+        var displayVariants = orderedVariants.Count > 0
+            ? (orderedVariants.Where(variant => variant.IsActive).ToList() is { Count: > 0 } activeVariants
+                ? activeVariants
+                : orderedVariants)
+            : [];
+        var cheapestVariant = displayVariants.Count > 0
+            ? displayVariants.OrderBy(variant => variant.Price).ThenBy(variant => variant.SortOrder).First()
+            : null;
+
+        var priceLabel = cheapestVariant is null
+            ? CurrencyDisplay.FormatAmount(product.Price, shop.Currency, isPersian)
+            : $"{labels.FromPricePrefix} {CurrencyDisplay.FormatAmount(cheapestVariant.Price, shop.Currency, isPersian)}";
+
+        decimal? compareAt = null;
+        if (cheapestVariant is not null)
+        {
+            var variantCompareAt = cheapestVariant.DiscountBasePrice ?? cheapestVariant.CompareAtPrice;
+            compareAt = variantCompareAt > cheapestVariant.Price ? variantCompareAt : null;
+        }
+        else
+        {
+            compareAt = product.DiscountBasePrice ?? product.CompareAtPrice;
+            compareAt = compareAt > product.Price ? compareAt : null;
+        }
+
         var compareAtLabel = compareAt.HasValue
             ? CurrencyDisplay.FormatAmount(compareAt.Value, shop.Currency, isPersian)
             : null;
+
+        var variantRows = orderedVariants.Count == 0
+            ? null
+            : orderedVariants
+                .Take(MaxVariantRows)
+                .Select(variant => new VariantCaptionRow(
+                    variant.Label,
+                    CurrencyDisplay.FormatAmount(variant.Price, shop.Currency, isPersian),
+                    variant.Stock <= 0))
+                .ToList();
 
         return new ProductCaptionInput(
             product.Name,
@@ -102,7 +151,8 @@ public static class ChannelPublishCaptionBuilder
             ProductSpecifications.Deserialize(product.SpecificationsJson),
             product.Description,
             deepLink,
-            ChannelCaptionLabels.For(isPersian));
+            labels,
+            variantRows);
     }
 
     /// <summary>Builds the caption of <paramref name="product"/> for a media post or for a text post.</summary>

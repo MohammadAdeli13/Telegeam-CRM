@@ -26,12 +26,14 @@ public static class StockLedger
         DateTimeOffset occurredAt,
         string? reason = null,
         Guid? orderId = null,
-        int? orderNumber = null)
+        int? orderNumber = null,
+        Guid? variantId = null)
     {
         return new StockMovement
         {
             TenantId = tenantId,
             ProductId = productId,
+            VariantId = variantId,
             Delta = delta,
             StockBefore = stockAfter - delta,
             StockAfter = stockAfter,

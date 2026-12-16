@@ -24,6 +24,17 @@ internal static class PrintDocumentText
     /// <summary>Tehran is a fixed +03:30 offset since 2022 (Iran abolished DST); dates are printed in it.</summary>
     internal static readonly TimeSpan IranOffset = TimeSpan.FromMinutes(210);
 
+    /// <summary>
+    /// The printed name of one order line (v0.7.0 §3.4): the product title with the frozen variant label
+    /// appended («Title — Label») when the line was bought as a variant. Both renderers (invoice table and
+    /// shipping-label contents) consume this one helper, and a variant-less line returns the bare title, so
+    /// pre-variant documents are byte-identical.
+    /// </summary>
+    internal static string ItemTitle(PrintOrderItemDto item) =>
+        string.IsNullOrWhiteSpace(item.VariantLabel)
+            ? item.ProductTitle
+            : $"{item.ProductTitle} — {item.VariantLabel}";
+
     private static readonly string[] _persianMonths =
     [
         "فروردین", "اردیبهشت", "خرداد", "تیر", "مرداد", "شهریور",

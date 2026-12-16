@@ -213,6 +213,8 @@ public sealed partial class MerchantShareService : MerchantServiceBase
         var product = await Db.Products
             .AsNoTracking()
             .Include(p => p.Images)
+            // v0.7.0 §3.1: the share caption is variant-aware («from X» + display rows), same as the worker post.
+            .Include(p => p.Variants)
             .Where(p => p.Id == productId && p.IsActive)
             .FirstOrDefaultAsync(cancellationToken)
             .ConfigureAwait(false)
@@ -259,15 +261,17 @@ public sealed partial class MerchantShareService : MerchantServiceBase
         // worker publishes are the same string — header, quoted specifications, quoted description, CTA outside the
         // quotes, and the same follow-up when the body overflows the media caption ceiling.
         var caption = ChannelPostCaption.Compose(
-            new ProductCaptionInput(
-                product.Name,
-                priceLabel,
-                compareAtLabel,
-                ChannelPublishCaptionBuilder.IsSoldOut(product),
-                ProductSpecifications.Deserialize(product.SpecificationsJson),
-                description,
-                deepLink,
-                ChannelCaptionLabels.For(isPersian)),
+            shop is null
+                ? new ProductCaptionInput(
+                    product.Name,
+                    priceLabel,
+                    compareAtLabel,
+                    ChannelPublishCaptionBuilder.IsSoldOut(product),
+                    ProductSpecifications.Deserialize(product.SpecificationsJson),
+                    description,
+                    deepLink,
+                    ChannelCaptionLabels.For(isPersian))
+                : ChannelPublishCaptionBuilder.Describe(product, shop, deepLink),
             MaxMediaCaptionLength);
 
         var imageUrl = images.FirstOrDefault()?.Url
