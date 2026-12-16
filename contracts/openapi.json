@@ -11389,6 +11389,15 @@
           },
           "requiresAcknowledgeNoConversion": {
             "type": "boolean"
+          },
+          "affectedVariantCount": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32",
+            "default": 0
           }
         },
         "description": "What a currency change would do. Identical arithmetic to the apply call."

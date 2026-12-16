@@ -143,6 +143,146 @@ public sealed class V070VariantMigrationTests
         }
     }
 
+    // ---------------------------------------------------------------------------------------------
+    // L3 (PR-1 residual) — Down refuses (23505) on colliding pending subscriptions, Up re-applies
+    // ---------------------------------------------------------------------------------------------
+
+    [PostgresFact]
+    public async Task Down_RefusesCollidingPendingSubscriptions_With23505_AndUpReappliesCleanly()
+    {
+        var (connectionString, databaseName) = await CreateThrowawayDatabaseAsync();
+        try
+        {
+            var options = new DbContextOptionsBuilder<CrmDbContext>()
+                .UseNpgsql(connectionString)
+                .Options;
+
+            string previous;
+            await using (var db = new CrmDbContext(options, new TenantContext()))
+            {
+                var migrations = db.Database.GetMigrations().ToList();
+                var position = migrations.IndexOf(_migrationId);
+                Assert.True(position > 0, $"{_migrationId} missing from the migration list.");
+                previous = migrations[position - 1];
+
+                await db.Database.MigrateAsync();
+                await SeedCollidingPendingSubscriptionsAsync(db);
+            }
+
+            // One customer, one product, two different variants: legal under the v0.7.0 index, a
+            // duplicate on the original (TenantId, ProductId, UserId) key the moment VariantId drops.
+            await using (var db = new CrmDbContext(options, new TenantContext()))
+            {
+                var migrator = db.GetService<IMigrator>();
+                var failure = await Assert.ThrowsAnyAsync<Exception>(
+                    () => migrator.MigrateAsync(previous));
+
+                var postgres = FindPostgresException(failure);
+                Assert.NotNull(postgres);
+                Assert.Equal("23505", postgres!.SqlState);
+                Assert.Contains("v0.7.0 Down refused", postgres.MessageText, StringComparison.Ordinal);
+                Assert.Contains(
+                    "UX_BackInStockSubscriptions_Tenant_Product_User_Pending",
+                    postgres.MessageText,
+                    StringComparison.Ordinal);
+            }
+
+            // The guard runs before the first DROP, so nothing was half-reverted.
+            await using (var db = new CrmDbContext(options, new TenantContext()))
+            {
+                Assert.Equal(1, await ToRegClassAsync(db, "ProductVariants"));
+                Assert.Equal(1, await ToRegClassAsync(db, "ProductVariantOptions"));
+                Assert.Equal(1, await IndexCountAsync(db, _pendingIndex));
+                Assert.Equal(
+                    1,
+                    await ScalarIntAsync(
+                        db,
+                        "SELECT count(*) FROM information_schema.columns " +
+                        "WHERE table_name = 'BackInStockSubscriptions' AND column_name = 'VariantId'"));
+            }
+
+            // Re-applying Up on the same database succeeds: the refused migration wrote no history row.
+            await using (var db = new CrmDbContext(options, new TenantContext()))
+            {
+                await db.Database.MigrateAsync();
+                Assert.Equal(1, await ToRegClassAsync(db, "ProductVariants"));
+                Assert.Equal(1, await ToRegClassAsync(db, "ProductVariantOptions"));
+                Assert.Equal(1, await IndexCountAsync(db, _pendingIndex));
+                Assert.False(
+                    db.Database.HasPendingModelChanges(),
+                    "CrmDbContextModelSnapshot drifted from the entity model — regenerate the snapshot.");
+            }
+        }
+        finally
+        {
+            await DropDatabaseAsync(databaseName);
+        }
+    }
+
+    /// <summary>
+    /// Seeds the only shape that collides on the pre-v0.7.0 pending index: pending rows for the same
+    /// tenant/product/user on two different variants of that product.
+    /// </summary>
+    private static async Task SeedCollidingPendingSubscriptionsAsync(CrmDbContext db)
+    {
+        var (tenantId, productId, firstVariantId, userId) = await SeedChainAsync(db);
+        var now = DateTimeOffset.UtcNow;
+
+        var secondVariant = new ProductVariant
+        {
+            TenantId = tenantId,
+            ProductId = productId,
+            Label = "fixture variant two",
+            Price = 1m,
+            Stock = 1,
+            IsActive = true,
+            CreatedAt = now,
+            UpdatedAt = now,
+        };
+        db.ProductVariants.Add(secondVariant);
+        await db.SaveChangesAsync();
+
+        foreach (var variantId in new[] { firstVariantId, secondVariant.Id })
+        {
+            db.BackInStockSubscriptions.Add(new BackInStockSubscription
+            {
+                TenantId = tenantId,
+                ProductId = productId,
+                VariantId = variantId,
+                UserId = userId,
+                TelegramUserId = 424242,
+                CreatedAtUtc = now,
+                NotifiedAtUtc = null,
+                CreatedAt = now,
+                UpdatedAt = now,
+            });
+        }
+
+        await db.SaveChangesAsync();
+
+        // Raw SQL: this fixture context carries no tenant, so the global query filter would hide the rows
+        // a LINQ Count would look for.
+        var pending = await ScalarIntAsync(
+            db,
+            "SELECT count(*) FROM \"BackInStockSubscriptions\" " +
+            $"WHERE \"ProductId\" = '{productId}' AND \"NotifiedAtUtc\" IS NULL");
+        Assert.Equal(2, pending);
+    }
+
+    /// <summary>The Npgsql failure, either thrown directly or wrapped by the migrator.</summary>
+    private static PostgresException? FindPostgresException(Exception exception)
+    {
+        for (Exception? current = exception; current is not null; current = current.InnerException)
+        {
+            if (current is PostgresException postgres)
+            {
+                return postgres;
+            }
+        }
+
+        return null;
+    }
+
     private static async Task<(Guid TenantId, Guid ProductId, Guid VariantId, Guid UserId)> SeedChainAsync(CrmDbContext db)
     {
         var now = DateTimeOffset.UtcNow;

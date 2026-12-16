@@ -2713,6 +2713,11 @@ export interface components {
             productTotals: components["schemas"]["CurrencyAmountTotalsDto"];
             shippingTotals: components["schemas"]["CurrencyAmountTotalsDto"];
             requiresAcknowledgeNoConversion: boolean;
+            /**
+             * Format: int32
+             * @default 0
+             */
+            affectedVariantCount: number | string;
         };
         /**
          * @description Request body of `POST /merchant/shop/change-currency` (ADR-0002 §3.7).

@@ -69,7 +69,10 @@ public sealed class CurrencyChangeService : MerchantServiceBase
             outcome.Samples,
             outcome.ProductTotals,
             outcome.ShippingTotals,
-            plan.Mode == CurrencyConversionMode.KeepRawNumbers && request.AcknowledgeNoConversion != true);
+            plan.Mode == CurrencyConversionMode.KeepRawNumbers && request.AcknowledgeNoConversion != true,
+            // PR-1 residual L2: preview and apply share Compute(), so the preview's count is computed by
+            // the same expression the apply result reports — never a separate estimate.
+            outcome.AffectedVariantCount);
     }
 
     /// <summary>

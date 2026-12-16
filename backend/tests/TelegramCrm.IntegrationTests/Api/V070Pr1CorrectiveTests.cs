@@ -331,6 +331,148 @@ public sealed class V070Pr1CorrectiveTests : IClassFixture<CrmApiFactory>
         Assert.Equal(HttpStatusCode.NoContent, deleted.StatusCode);
     }
 
+    // ---------------------------------------------------------------------------------------------
+    // L1 (PR-1 residual, qasec note 3) — the variant stock bracket is the write's own post-image
+    // ---------------------------------------------------------------------------------------------
+
+    [PostgresFact]
+    public async Task VariantStockAdjust_ConcurrentIncrements_ChainTheLedgerBracketWithoutOverlapOrGap()
+    {
+        var merchant = await MerchantTestClient.CreateAsync(_factory, 930509);
+        var productId = await V040TestSupport.SeedProductAsync(
+            _factory, merchant.TenantId, "براکت اتمیک موجودی", stock: 50, price: 100m);
+
+        // Opening stock 0 owes no ledger row (0 → 0), so the concurrent moves below are the only rows
+        // this variant ever has and the chain cannot borrow an opening entry.
+        var variant = await V070VariantTestSupport.CreateVariantAsync(
+            merchant, productId, price: 100m, stock: 0);
+        Assert.Empty(await V070VariantTestSupport.VariantLedgerAsync(_factory, merchant.TenantId, variant.Id));
+
+        var adjustUri = new Uri(
+            $"/api/v1/merchant/products/{productId}/variants/{variant.Id}/stock-adjust", UriKind.Relative);
+
+        // Two increments of the same variant, in flight together, each served by its own DbContext and
+        // connection: the `UPDATE … RETURNING` bracket must not be disturbed by the sibling commit.
+        var inFlight = new[]
+        {
+            merchant.Client.PostAsJsonAsync(adjustUri, new { delta = 5, reason = "restock-a" }),
+            merchant.Client.PostAsJsonAsync(adjustUri, new { delta = 5, reason = "restock-b" }),
+        };
+        var responses = await Task.WhenAll(inFlight).ConfigureAwait(false);
+
+        try
+        {
+            foreach (var response in responses)
+            {
+                var text = await response.Content.ReadAsStringAsync().ConfigureAwait(false);
+                Assert.True(
+                    response.StatusCode == HttpStatusCode.OK,
+                    $"Concurrent stock adjust failed ({(int)response.StatusCode}): {text}");
+            }
+        }
+        finally
+        {
+            foreach (var response in responses)
+            {
+                response.Dispose();
+            }
+        }
+
+        Assert.Equal(10, await V070VariantTestSupport.VariantStockAsync(_factory, merchant.TenantId, variant.Id));
+        Assert.Equal(50, await V040TestSupport.StockOfAsync(merchant, productId));
+
+        var ledger = await V070VariantTestSupport.VariantLedgerAsync(_factory, merchant.TenantId, variant.Id);
+        Assert.Equal(2, ledger.Count);
+        Assert.All(ledger, row => Assert.Equal(5, row.Delta));
+
+        // The implied (before, after) pairs are exactly (0→5) and (5→10): contiguous, no overlap and no
+        // gap, whichever order the two transactions committed in.
+        var brackets = ledger
+            .Select(row => (Before: row.StockAfter - row.Delta, After: row.StockAfter))
+            .OrderBy(bracket => bracket.After)
+            .ToList();
+        Assert.Equal(2, brackets.Count);
+        Assert.Equal((0, 5), brackets[0]);
+        Assert.Equal((5, 10), brackets[1]);
+
+        // A rejected move matches no row: no stock change and no ledger row.
+        using (var rejected = await merchant.Client.PostAsJsonAsync(adjustUri, new { delta = -99 })
+            .ConfigureAwait(false))
+        {
+            Assert.Equal(HttpStatusCode.Conflict, rejected.StatusCode);
+            Assert.Equal(
+                "insufficient_stock",
+                (await V040TestSupport.ReadJsonAsync(rejected)).GetProperty("code").GetString());
+        }
+
+        Assert.Equal(10, await V070VariantTestSupport.VariantStockAsync(_factory, merchant.TenantId, variant.Id));
+        Assert.Equal(2, (await V070VariantTestSupport.VariantLedgerAsync(_factory, merchant.TenantId, variant.Id)).Count);
+
+        // An out-of-scope variant is a 404 and likewise writes nothing to the ledger.
+        var otherMerchant = await MerchantTestClient.CreateAsync(_factory, 930513);
+        using var foreign = await otherMerchant.Client.PostAsJsonAsync(
+            new Uri($"/api/v1/merchant/products/{productId}/variants/{variant.Id}/stock-adjust", UriKind.Relative),
+            new { delta = 1 }).ConfigureAwait(false);
+        Assert.Equal(HttpStatusCode.NotFound, foreign.StatusCode);
+        Assert.Equal(2, (await V070VariantTestSupport.VariantLedgerAsync(_factory, merchant.TenantId, variant.Id)).Count);
+    }
+
+    // ---------------------------------------------------------------------------------------------
+    // L2 (PR-1 residual) — affectedVariantCount on the currency PREVIEW, identical to the apply
+    // ---------------------------------------------------------------------------------------------
+
+    [PostgresFact]
+    public async Task CurrencyPreview_ReportsAffectedVariantCount_MatchingTheApplyResult()
+    {
+        // (a) variant-only shop: three variant rows on one product.
+        var variantsOnly = await MerchantTestClient.CreateAsync(_factory, 930510);
+        var onlyVariantProduct = await V040TestSupport.SeedProductAsync(
+            _factory, variantsOnly.TenantId, "پیش‌نمایش فقط گونه", stock: 10, price: 1000m);
+        for (var index = 0; index < 3; index++)
+        {
+            await V070VariantTestSupport.CreateVariantAsync(
+                variantsOnly, onlyVariantProduct, price: 100m + index, stock: 1);
+        }
+
+        await AssertPreviewCountMatchesApplyAsync(variantsOnly, expected: 3);
+
+        // (b) variant-less shop: 0.
+        var plain = await MerchantTestClient.CreateAsync(_factory, 930511);
+        await V040TestSupport.SeedProductAsync(_factory, plain.TenantId, "پیش‌نمایش فقط ساده", stock: 10, price: 1000m);
+        await AssertPreviewCountMatchesApplyAsync(plain, expected: 0);
+
+        // (c) mixed set: two variant rows plus one variant-less product.
+        var mixed = await MerchantTestClient.CreateAsync(_factory, 930512);
+        var mixedVariantProduct = await V040TestSupport.SeedProductAsync(
+            _factory, mixed.TenantId, "پیش‌نمایش ترکیبی", stock: 10, price: 1000m);
+        await V070VariantTestSupport.CreateVariantAsync(mixed, mixedVariantProduct, price: 100m, stock: 1);
+        await V070VariantTestSupport.CreateVariantAsync(mixed, mixedVariantProduct, price: 200m, stock: 1);
+        await V040TestSupport.SeedProductAsync(_factory, mixed.TenantId, "ساده ترکیبی پیش‌نمایش", stock: 10, price: 1000m);
+        await AssertPreviewCountMatchesApplyAsync(mixed, expected: 2);
+    }
+
+    private static async Task AssertPreviewCountMatchesApplyAsync(MerchantTestClient merchant, int expected)
+    {
+        using var preview = await merchant.Client.PostAsJsonAsync(
+            new Uri("/api/v1/merchant/shop/currency-change-preview", UriKind.Relative),
+            new { targetCurrency = "IRT", mode = "AutoFixedRatio" }).ConfigureAwait(false);
+        Assert.Equal(HttpStatusCode.OK, preview.StatusCode);
+        var previewBody = await V040TestSupport.ReadJsonAsync(preview);
+        Assert.Equal(expected, previewBody.GetProperty("affectedVariantCount").GetInt32());
+
+        using var apply = await merchant.Client.PostAsJsonAsync(
+            new Uri("/api/v1/merchant/shop/change-currency", UriKind.Relative),
+            new { fromCurrency = "IRR", targetCurrency = "IRT", mode = "AutoFixedRatio" }).ConfigureAwait(false);
+        Assert.Equal(HttpStatusCode.OK, apply.StatusCode);
+        var applyBody = await V040TestSupport.ReadJsonAsync(apply);
+        Assert.Equal(expected, applyBody.GetProperty("affectedVariantCount").GetInt32());
+
+        // The preview is not an estimate: both surfaces report the same integer from the same Compute().
+        Assert.Equal(
+            applyBody.GetProperty("affectedVariantCount").GetInt32(),
+            previewBody.GetProperty("affectedVariantCount").GetInt32());
+    }
+
     private async Task<List<JsonElement>> AlertsAsync(MerchantTestClient merchant, string eventType, Guid productId)
     {
         var payloads = await V070VariantTestSupport.OutboxPayloadsAsync(_factory, merchant.TenantId, eventType)

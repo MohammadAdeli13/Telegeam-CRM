@@ -1,5 +1,7 @@
 using System.Data.Common;
+using System.Globalization;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage;
 using TelegramCrm.Application.Abstractions;
 using TelegramCrm.Application.Common;
 using TelegramCrm.Application.Inventory;
@@ -354,11 +356,12 @@ public sealed class ProductVariantService : MerchantServiceBase
     /// <summary>
     /// Atomically adjusts one variant's stock by <paramref name="request"/>.Delta (PR-1 corrective F1,
     /// mirroring <see cref="ProductService.AdjustStockAsync"/>): the conditional set-based update only
-    /// matches when the result stays non-negative, so zero affected rows splits into
+    /// matches when the result stays non-negative, so a zero-row statement splits into
     /// <c>404 variant_not_found</c> (unknown, foreign or other-product variant) and
-    /// <c>409 insufficient_stock</c>. A real move is ledgered and run through the lifecycle machine in
-    /// the same transaction; the product-level stock row is never touched (<c>variant_stock_managed</c>
-    /// products keep using this endpoint instead of the product one).
+    /// <c>409 insufficient_stock</c>. The bracket recorded in the ledger is the write's own post-image
+    /// (<c>UPDATE … RETURNING</c>, PR-1 residual L1), never a second read. A real move is ledgered and
+    /// run through the lifecycle machine in the same transaction; the product-level stock row is never
+    /// touched (<c>variant_stock_managed</c> products keep using this endpoint instead of the product one).
     /// </summary>
     public async Task<ProductVariantDto> AdjustStockAsync(
         Guid productId,
@@ -368,6 +371,7 @@ public sealed class ProductVariantService : MerchantServiceBase
     {
         var tenantId = TenantId;
         var delta = request.Delta;
+        var now = Clock.UtcNow;
         var isInMemory = IsInMemory();
         var transaction = isInMemory
             ? null
@@ -375,17 +379,15 @@ public sealed class ProductVariantService : MerchantServiceBase
 
         try
         {
-            var affected = await Db.ProductVariants
-                .Where(v => v.Id == variantId && v.ProductId == productId && v.TenantId == tenantId
-                    && v.Stock + delta >= 0)
-                .ExecuteUpdateAsync(
-                    setters => setters
-                        .SetProperty(v => v.Stock, v => v.Stock + delta)
-                        .SetProperty(v => v.UpdatedAt, Clock.UtcNow),
-                    cancellationToken)
+            // PR-1 residual L1: one statement does the write *and* reports its own post-image. The
+            // UPDATE takes the row lock, and RETURNING hands back the stock this very statement
+            // produced, so `before = returned - delta` can never be paired with a value a concurrent
+            // committed adjust already moved (the old ExecuteUpdate + second SELECT could).
+            var newStock = await TryAdjustVariantStockAsync(
+                tenantId, productId, variantId, delta, now, cancellationToken)
                 .ConfigureAwait(false);
 
-            if (affected == 0)
+            if (newStock is null)
             {
                 var exists = await Db.ProductVariants
                     .AsNoTracking()
@@ -402,21 +404,13 @@ public sealed class ProductVariantService : MerchantServiceBase
                     $"Adjusting the variant stock by {delta} would make it negative.");
             }
 
-            var newStock = await Db.ProductVariants
-                .AsNoTracking()
-                .Where(v => v.Id == variantId)
-                .Select(v => v.Stock)
-                .FirstAsync(cancellationToken)
-                .ConfigureAwait(false);
-
-            // Channel-visible like every variant mutation; tracked product load (the variant reads above
-            // stay no-tracking so TrackChangeAsync's tracked variant instance can never carry a stale
-            // Stock back into a later SaveChanges).
+            // Channel-visible like every variant mutation; tracked product load (the bracket above came
+            // back from the statement itself, so nothing here re-reads the variant's stock).
             var product = await FindProductAsync(productId, tracking: true, cancellationToken).ConfigureAwait(false);
             await BumpChannelRevisionAsync(product, cancellationToken).ConfigureAwait(false);
 
             await TrackVariantStockChangeAsync(
-                productId, variantId, newStock - delta, newStock, request.Reason, cancellationToken)
+                productId, variantId, newStock.Value - delta, newStock.Value, request.Reason, cancellationToken)
                 .ConfigureAwait(false);
 
             await Db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
@@ -845,6 +839,68 @@ public sealed class ProductVariantService : MerchantServiceBase
     }
 
     // -- Persistence ------------------------------------------------------------
+
+    /// <summary>
+    /// PR-1 residual L1: the atomic variant stock bracket. One <c>UPDATE … RETURNING</c> applies the
+    /// delta, takes the row lock for the rest of the caller's transaction and hands back that very
+    /// statement's post-image — so <c>before = returned - delta</c> is exact even when another
+    /// transaction committed an adjust to the same variant meanwhile (the old
+    /// <c>ExecuteUpdate</c>-then-<c>SELECT</c> pair could read a later value and record a bracket that
+    /// overlapped a sibling move). Returns <c>null</c> when no row matched: unknown/foreign/other-product
+    /// variant, or a delta that would drive the stock negative.
+    /// </summary>
+    /// <remarks>
+    /// Raw SQL on purpose: the tenant query filter does not apply here, so the statement carries
+    /// <c>TenantId</c> (and <c>ProductId</c>) itself. The connection is opened/closed through
+    /// <c>Database.OpenConnectionAsync</c> so the ambient transaction stays usable.
+    /// </remarks>
+    private async Task<int?> TryAdjustVariantStockAsync(
+        Guid tenantId,
+        Guid productId,
+        Guid variantId,
+        int delta,
+        DateTimeOffset now,
+        CancellationToken cancellationToken)
+    {
+        await Db.Database.OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            var connection = Db.Database.GetDbConnection();
+            await using var command = connection.CreateCommand();
+            command.Transaction = Db.Database.CurrentTransaction?.GetDbTransaction();
+            command.CommandText =
+                """
+                UPDATE "ProductVariants"
+                SET "Stock" = "Stock" + @delta, "UpdatedAt" = @now
+                WHERE "Id" = @variantId
+                  AND "ProductId" = @productId
+                  AND "TenantId" = @tenantId
+                  AND "Stock" + @delta >= 0
+                RETURNING "Stock"
+                """;
+
+            AddParameter(command, "delta", delta);
+            AddParameter(command, "now", now);
+            AddParameter(command, "variantId", variantId);
+            AddParameter(command, "productId", productId);
+            AddParameter(command, "tenantId", tenantId);
+
+            var returned = await command.ExecuteScalarAsync(cancellationToken).ConfigureAwait(false);
+            return returned is null or DBNull ? null : Convert.ToInt32(returned, CultureInfo.InvariantCulture);
+        }
+        finally
+        {
+            await Db.Database.CloseConnectionAsync().ConfigureAwait(false);
+        }
+    }
+
+    private static void AddParameter(DbCommand command, string name, object value)
+    {
+        var parameter = command.CreateParameter();
+        parameter.ParameterName = name;
+        parameter.Value = value;
+        command.Parameters.Add(parameter);
+    }
 
     /// <summary>
     /// PR-1 corrective F1: the one funnel for a merchant variant stock move. An unchanged stock writes
