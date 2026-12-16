@@ -237,6 +237,17 @@ const PROBLEM_CODE_KEYS = {
   // (no text layer / renderer unavailable) and an unknown format token.
   print_pdf_unavailable: 'errors.print_pdf_unavailable',
   print_document_invalid_format: 'errors.print_document_invalid_format',
+  // v0.7.0 product variants — the codes a merchant or shopper can actually hit:
+  // product-level stock adjust on a variant product (422), deleting/deactivating a
+  // variant that orders or the ledger still reference (409), the last active variant
+  // (422), and cart validation for a legacy line whose product now has variants (422).
+  // The rest of the variant codes are lazy-chunk-owned: they only surface inside the
+  // variants panel / cart / PDP, whose copy ships in `i18n-v070-variants`.
+  variant_required: 'errors.variant_required',
+  variant_stock_managed: 'errors.variant_stock_managed',
+  variant_in_use: 'errors.variant_in_use',
+  last_active_variant: 'errors.last_active_variant',
+  variant_limit_exceeded: 'errors.variant_limit_exceeded',
 } as const satisfies Record<string, string>;
 
 /** The sole allow-list; exported only so the all-code audit can iterate it. */

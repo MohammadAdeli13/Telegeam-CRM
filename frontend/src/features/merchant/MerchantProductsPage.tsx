@@ -21,7 +21,16 @@ import {
   Upload,
   X,
 } from '@/shared/ui/icons';
-import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from 'react';
+import {
+  Suspense,
+  lazy,
+  useEffect,
+  useId,
+  useRef,
+  useState,
+  type FormEvent,
+  type ReactNode,
+} from 'react';
 import { useForm } from 'react-hook-form';
 import { useTranslation } from 'react-i18next';
 import { Link, useSearchParams } from 'react-router';
@@ -72,6 +81,9 @@ import { createCategoryWithGeneratedSlug } from './category-slug';
 import { ProductShareDialog } from './ProductShareDialog';
 import { ProductQrDialog } from './ProductQrDialog';
 import { HistoryIcon, StockHistorySheet } from './StockHistorySheet';
+// v0.7.0 — the «گزینهها و تنوع» section shell renders its own labels before the lazy
+// panel chunk is requested, so the variants copy rides this (already lazy) route chunk.
+import '@/shared/lib/i18n-v070-variants';
 import { StickyFormFooter } from '@/shared/ui/sticky-form-footer';
 
 type CategoryDto = components['schemas']['CategoryDto'];
@@ -2086,6 +2098,24 @@ function ProductPanel({
       isActive: editing ? editing.isActive : true,
     },
   });
+
+  // v0.7.0 — the merchant product DTO carries no variant flag (`api.d.ts` has
+  // `hasVariants` only on the storefront DTOs), so the form asks the variant list.
+  // Same queryKey as the editor panel, so opening it reuses this cache entry.
+  const variantsQuery = useQuery({
+    queryKey: ['merchant', tenantKey, 'product-variants', editing?.id ?? ''],
+    enabled: Boolean(editing?.id),
+    queryFn: async () => {
+      const { data, error } = await apiClient.GET('/api/v1/merchant/products/{id}/variants', {
+        params: { path: { id: editing?.id ?? '' } },
+      });
+      if (error || !data) {
+        throw error ?? new Error('variants_list_failed');
+      }
+      return data;
+    },
+  });
+  const hasVariants = (variantsQuery.data?.length ?? 0) > 0;
   const selectedCategoryId = watch('categoryId');
   /**
    * F6 — the product editor's spec sheet has no drag & drop: rows that come from the
@@ -2285,6 +2315,7 @@ function ProductPanel({
         <Field
           id="prod-price"
           label={`${t('merchant.catalog.salePriceLabel')} (${currencyUnit})`}
+          hint={hasVariants ? t('variants.baseManagedHint') : undefined}
           // The sale/original invariant — client (`custom`) or server (`server`,
           // `invalid_compare_at_price`) — reports the same exact locale sentence.
           error={
@@ -2296,6 +2327,7 @@ function ProductPanel({
           <MoneyInput
             id="prod-price"
             currency={currency}
+            disabled={hasVariants}
             value={watch('price')}
             onChange={(raw) => setValue('price', raw, { shouldDirty: true })}
             aria-invalid={Boolean(errors.price)}
@@ -2416,10 +2448,79 @@ function ProductPanel({
         onChange={(next) => setValue('isActive', next)}
       />
 
+      {/* v0.7.0 A.1 — collapsed «گزینهها و تنوع» section (§3.5): the editor is its own
+          lazy chunk, so a merchant with simple products never downloads it. */}
+      {editing ? (
+        <VariantsSection tenantKey={tenantKey} currency={currency} productId={editing.id} />
+      ) : null}
+
       {/* v0.6.0 F2a — digital delivery is configured per *saved* product (the routes
-          are keyed by `productId`), so the section only exists while editing. */}
-      {editing ? <DigitalDeliverySection tenantKey={tenantKey} productId={editing.id} /> : null}
+          are keyed by `productId`), so the section only exists while editing.
+          v0.7.0 §2.8 — a product with variants cannot also carry a digital code, so the
+          section is replaced by the same rule the server enforces (`digital_product_
+          variant_not_allowed`). */}
+      {editing && hasVariants ? (
+        <p className="rounded-lg border border-border bg-muted p-3 text-caption text-muted-foreground">
+          {t('variants.digitalManagedHint')}
+        </p>
+      ) : editing ? (
+        <DigitalDeliverySection tenantKey={tenantKey} productId={editing.id} />
+      ) : null}
     </Panel>
+  );
+}
+
+/**
+ * v0.7.0 A.1 — the collapsed «گزینهها و تنوع» section. The editor chunk is requested
+ * only when the merchant opens it, which is what keeps `ENTRY_MAX` untouched.
+ */
+const LazyVariantsPanel = lazy(() => import('./MerchantProductVariantsPanel'));
+
+function VariantsSection({
+  tenantKey,
+  currency,
+  productId,
+}: {
+  tenantKey: string;
+  currency: string;
+  productId: string;
+}) {
+  const { t } = useTranslation();
+  const [open, setOpen] = useState(false);
+
+  return (
+    <section className="rounded-lg border border-border bg-card p-3">
+      <h3 className="text-section-title text-foreground">{t('variants.sectionTitle')}</h3>
+      <p className="mt-1 text-caption text-muted-foreground">
+        {t('variants.sectionDescription')}
+      </p>
+      <Button
+        type="button"
+        variant="outline"
+        className="mt-2 min-h-11 w-full"
+        aria-expanded={open}
+        onClick={() => setOpen(true)}
+      >
+        {t('variants.manage')}
+      </Button>
+      {open ? (
+        <Suspense
+          fallback={
+            <div className="mt-2">
+              <LoadingState rows={3} />
+            </div>
+          }
+        >
+          <LazyVariantsPanel
+            tenantKey={tenantKey}
+            currency={currency}
+            productId={productId}
+            open
+            onClose={() => setOpen(false)}
+          />
+        </Suspense>
+      ) : null}
+    </section>
   );
 }
 

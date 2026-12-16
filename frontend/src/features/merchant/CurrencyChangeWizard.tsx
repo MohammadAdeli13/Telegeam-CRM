@@ -7,6 +7,8 @@ import { formatMoney, getCurrencyUnit, toLatinDigits, toNumber } from '@/shared/
 import { normalizeLanguage } from '@/shared/lib/i18n';
 import { triggerHaptic } from '@/shared/lib/telegram';
 import { refinementMessage } from './refinement-messages';
+// v0.7.0 — the preview's «affected variants» row copy (lazy bundle).
+import '@/shared/lib/i18n-v070-variants';
 import { Badge } from '@/shared/ui/badge';
 import { Button } from '@/shared/ui/button';
 import { Input } from '@/shared/ui/input';
@@ -497,6 +499,16 @@ export function CurrencyChangeWizard({
               toCurrency={previewSummary.targetCurrency}
               lang={lang}
             />
+            {/* v0.7.0 §2.10 — variant prices move with the product, and the server counts
+                them, so the merchant sees how many rows the conversion touches. */}
+            {toNumber(previewSummary.affectedVariantCount) > 0 ? (
+              <p className="ps-1 text-xs text-muted-foreground">
+                {t('merchant.currencyWizard.affectedVariants')}:{' '}
+                <span className="tabular-nums font-semibold text-foreground">
+                  {toNumber(previewSummary.affectedVariantCount)}
+                </span>
+              </p>
+            ) : null}
             <PreviewTotalsRow
               label={t('merchant.currencyWizard.shippingEntity')}
               count={toNumber(previewSummary.shippingMethodCount)}

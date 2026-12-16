@@ -2,14 +2,17 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 import { StorefrontCartContext, type StorefrontCartContextValue } from './cart-context';
 import {
   addCartItem,
+  cartLineKey,
   computeCartCount,
   computeCartSubtotal,
   createEmptyCartState,
   generateIdempotencyKey,
   loadCartState,
   removeCartItem,
+  removeCartLine,
   saveCartState,
   setCartItemQuantity,
+  setCartLineQuantity,
   type CartItem,
   type PersistedCartState,
 } from './cart-store';
@@ -86,8 +89,12 @@ export function StorefrontCartProvider({
   );
 
   const setQuantity = useCallback(
-    (productId: string, quantity: number) => {
-      const items = setCartItemQuantity(stateRef.current.items, productId, quantity);
+    (productId: string, quantity: number, variantId?: string | null) => {
+      const current = stateRef.current.items;
+      const items =
+        variantId === undefined || variantId === null
+          ? setCartItemQuantity(current, productId, quantity)
+          : setCartLineQuantity(current, cartLineKey({ productId, variantId }), quantity);
       // An emptied cart cannot keep a coupon: the code is cleared with it.
       if (items.length === 0) {
         setCouponCodeState(null);
@@ -98,9 +105,13 @@ export function StorefrontCartProvider({
   );
 
   const removeItem = useCallback(
-    (productId: string) => {
-      const items = removeCartItem(stateRef.current.items, productId);
-      if (items.length === stateRef.current.items.length) {
+    (productId: string, variantId?: string | null) => {
+      const current = stateRef.current.items;
+      const items =
+        variantId === undefined || variantId === null
+          ? removeCartItem(current, productId)
+          : removeCartLine(current, cartLineKey({ productId, variantId }));
+      if (items.length === current.length) {
         return;
       }
       if (items.length === 0) {
@@ -120,7 +131,14 @@ export function StorefrontCartProvider({
   }, [commit]);
 
   const getQuantity = useCallback(
-    (productId: string) => state.items.find((item) => item.productId === productId)?.quantity ?? 0,
+    (productId: string, variantId?: string | null) =>
+      state.items.find(
+        (item) =>
+          item.productId === productId &&
+          (variantId === undefined || variantId === null
+            ? item.variantId === undefined
+            : item.variantId === variantId),
+      )?.quantity ?? 0,
     [state.items],
   );
 

@@ -37,6 +37,8 @@ import { normalizeLanguage } from '@/shared/lib/i18n';
 // route and already pulls that bundle through `CartCouponBox`.
 import '@/shared/lib/i18n-v030c';
 import '@/shared/lib/i18n-v070-storefront';
+// v0.7.0 §2.7 — variant line copy (`variantLinePrefix`, `cartVariantRequired`).
+import '@/shared/lib/i18n-v070-variants';
 import {
   canRequestContact,
   copyTextToClipboard,
@@ -55,6 +57,8 @@ import { StickyActionBar } from '@/shared/ui/sticky-action-bar';
 import { Textarea } from '@/shared/ui/textarea';
 import type { components } from '@/types/api';
 import { useStorefrontCart } from './cart-context';
+// v0.7.0 §2.7 — one line per (product, option) pair; the key is shared with the store.
+import { cartLineKey } from './cart-store';
 import { useCartCoupon } from './cart-coupon';
 import { CartCouponBox } from './CartCouponBox';
 import { CustomerAddressModal } from './CustomerAddressModal';
@@ -256,7 +260,8 @@ export function StorefrontCartPage() {
   const { shopSlug = '' } = useParams();
   const shop = useOutletContext<StorefrontShop>();
   const { status: authStatus } = useAuth();
-  const { items, subtotal, idempotencyKey, setQuantity, clearCart } = useStorefrontCart();
+  const { items, subtotal, idempotencyKey, setQuantity, removeItem, clearCart } =
+    useStorefrontCart();
   const overlayCount = useOverlayCount();
 
   const formId = useId();
@@ -305,7 +310,7 @@ export function StorefrontCartPage() {
 
   const lang = normalizeLanguage(i18n.language);
   const isAuthenticated = authStatus === 'authenticated';
-  const cartSignature = items.map((i) => `${i.productId}:${i.quantity}`).join('|');
+  const cartSignature = items.map((i) => `${cartLineKey(i)}:${i.quantity}`).join('|');
 
   const shippingQuery = useQuery({
     queryKey: ['storefront-shipping-methods', shopSlug],
@@ -401,6 +406,9 @@ export function StorefrontCartPage() {
           items: items.map((item) => ({
             productId: item.productId,
             quantity: item.quantity,
+            // §2.7 — a variant line must name its option, or the server answers
+            // `variant_required` for that line.
+            ...(item.variantId ? { variantId: item.variantId } : {}),
           })),
           shippingMethodId: selectedShippingId,
         },
@@ -488,6 +496,7 @@ export function StorefrontCartPage() {
           items: items.map((item) => ({
             productId: item.productId,
             quantity: item.quantity,
+            ...(item.variantId ? { variantId: item.variantId } : {}),
           })),
           note: note.trim() || null,
           // Mandatory and canonical (`+989xxxxxxxxx`), validated above; `null` only ever
@@ -674,8 +683,10 @@ export function StorefrontCartPage() {
     );
   }
 
+  // §2.7 — the server echoes `variantId` per line, so the join key carries it too;
+  // keying by product alone would collapse two options of one product into one line.
   const validationByProduct = new Map(
-    validation?.items.map((line) => [line.productId, line]) ?? [],
+    validation?.items.map((line) => [cartLineKey(line), line]) ?? [],
   );
 
   // v0.3.0-b4 W3 — a server-validated coupon preview re-prices every total; without
@@ -763,17 +774,28 @@ export function StorefrontCartPage() {
         <ul className="divide-y divide-border">
           {items.map((item) => {
             const title = lang === 'en' && item.nameEn ? item.nameEn : item.name;
-            const serverLine = validationByProduct.get(item.productId);
+            const lineId = cartLineKey(item);
+            const serverLine = validationByProduct.get(lineId);
             const availableStock = serverLine ? toNumber(serverLine.availableStock) : item.stock;
             const unitPrice = serverLine ? toNumber(serverLine.unitPrice) : item.unitPrice;
             const issue = serverLine && !serverLine.isAvailable ? serverLine.issue : null;
-            const thumbUrl = item.imageUrl ?? shop.defaultProductImageUrl ?? null;
+            // §2.7 — the option's own picture wins over the product's.
+            const thumbUrl =
+              item.variantImageUrl ?? item.imageUrl ?? shop.defaultProductImageUrl ?? null;
+            // The snapshot the line carries is what the customer chose; a line restored
+            // from an order keeps `variantLabel` and may have no option rows.
+            const variantCaption =
+              item.variantOptions && item.variantOptions.length > 0
+                ? item.variantOptions.map((option) => option.value).join(' / ')
+                : (item.variantLabel ?? null);
+            const needsVariant = issue === 'variant_required';
 
             return (
               <li
-                key={item.productId}
+                key={lineId}
                 data-testid="cart-line"
                 data-product-id={item.productId}
+                data-variant-id={item.variantId ?? undefined}
                 data-issue={issue ?? undefined}
                 className="space-y-3 p-4"
               >
@@ -801,6 +823,11 @@ export function StorefrontCartPage() {
                     >
                       <span className="line-clamp-2">{title}</span>
                     </Link>
+                    {variantCaption ? (
+                      <p className="text-caption text-muted-foreground">
+                        {t('storefront.variantLinePrefix', { label: variantCaption })}
+                      </p>
+                    ) : null}
                     <p className="tabular-nums text-caption text-muted-foreground">
                       {formatMoney(unitPrice, shop.currency, lang)} ×{' '}
                       {formatNumber(item.quantity, lang)}
@@ -822,7 +849,7 @@ export function StorefrontCartPage() {
                       disabled={availableStock > 0 && item.quantity >= availableStock}
                       onClick={() => {
                         triggerHaptic('light');
-                        setQuantity(item.productId, item.quantity + 1);
+                        setQuantity(item.productId, item.quantity + 1, item.variantId ?? null);
                       }}
                     >
                       <Plus className="size-4" aria-hidden="true" />
@@ -842,7 +869,7 @@ export function StorefrontCartPage() {
                       }
                       onClick={() => {
                         triggerHaptic('light');
-                        setQuantity(item.productId, item.quantity - 1);
+                        setQuantity(item.productId, item.quantity - 1, item.variantId ?? null);
                       }}
                     >
                       {item.quantity === 1 ? (
@@ -862,7 +889,11 @@ export function StorefrontCartPage() {
                             ? t('storefront.issueOutOfStock', {
                                 available: formatNumber(availableStock, lang),
                               })
-                            : t('errors.product_not_available')}
+                            : needsVariant
+                              ? t('storefront.cartVariantRequired')
+                              : issue === 'variant_unavailable' || issue === 'variant_not_applicable'
+                                ? t('storefront.cartVariantUnavailable')
+                                : t('errors.product_not_available')}
                         </span>
                       </span>
                       {issue === 'insufficient_stock' && availableStock > 0 ? (
@@ -871,12 +902,36 @@ export function StorefrontCartPage() {
                           variant="outline"
                           size="sm"
                           data-testid="cart-line-adjust"
-                          onClick={() => setQuantity(item.productId, availableStock)}
+                          onClick={() =>
+                            setQuantity(item.productId, availableStock, item.variantId ?? null)
+                          }
                         >
                           {t('storefront.adjustToAvailable', {
                             available: formatNumber(availableStock, lang),
                           })}
                         </Button>
+                      ) : null}
+                      {/* §2.7 — the only fix for `variant_required` is the product page,
+                          so the line offers exactly that, plus a way to drop it. */}
+                      {needsVariant ? (
+                        <>
+                          <Button asChild variant="outline" size="sm">
+                            <Link to={`/s/${shopSlug}/products/${item.productId}`}>
+                              {t('storefront.variantChooseAgain')}
+                            </Link>
+                          </Button>
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="sm"
+                            data-testid="cart-line-remove"
+                            onClick={() =>
+                              removeItem(item.productId, item.variantId ?? null)
+                            }
+                          >
+                            {t('storefront.removeItem')}
+                          </Button>
+                        </>
                       ) : null}
                     </div>
                   ) : null}

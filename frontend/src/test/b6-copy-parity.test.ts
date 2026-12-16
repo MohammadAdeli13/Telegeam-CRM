@@ -113,8 +113,12 @@ describe('v0.3.0-b7 locale copy contract', () => {
     // sentences to the lazy bundle (57 → 60 before the sweep, 54 after it).
     // The total is pinned so a one-sided edit in any of the three files still fails here.
     // +2 base leaves: sign-aware manual stock-history labels (increase/decrease).
-    expect(english.size).toBe(1054);
-    expect(persian.size).toBe(1054);
+    // +4 base leaves: v0.7.0 variant problem codes reachable outside the lazy panel
+    // (`errors.variant_required`, `variant_stock_managed`, `variant_in_use`,
+    // `last_active_variant`) — they must live here because `problemMessage` resolves
+    // allow-listed codes on the entry chunk. 1054 → 1059 (+ `variant_limit_exceeded`).
+    expect(english.size).toBe(1059);
+    expect(persian.size).toBe(1059);
   });
 
   it('pins each bundle size so a leaf can only move by editing both sides', () => {
@@ -123,8 +127,9 @@ describe('v0.3.0-b7 locale copy contract', () => {
     // bundle (49 → 57); the merged total did not move. Pinning the split as well as the
     // sum makes a future "just move it back" edit visible as a test diff instead of an
     // unexplained bundle number.
-    expect(leaves(BASE_TREE_EN)).toHaveLength(922);
-    expect(leaves(BASE_TREE_FA)).toHaveLength(922);
+    // +5 base leaves (4 v0.7.0 problem codes + `errors.variant_limit_exceeded`) = 927.
+    expect(leaves(BASE_TREE_EN)).toHaveLength(927);
+    expect(leaves(BASE_TREE_FA)).toHaveLength(927);
     expect(leaves(V030C_TREE_EN)).toHaveLength(78);
     // `fa` is one higher on purpose: the Persian sheet's Jalali field needs its own
     // `dateHint` wording ("enter the Jalali date"), which overrides the base

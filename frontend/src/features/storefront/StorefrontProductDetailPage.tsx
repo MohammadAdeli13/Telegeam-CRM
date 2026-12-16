@@ -28,6 +28,8 @@ import { downloadImage, imageDownloadName } from '@/shared/lib/image-download';
 import '@/shared/lib/i18n-v035a';
 // v0.6.0 wishlist + back-in-stock copy — lazy bundle.
 import '@/shared/lib/i18n-v060';
+// v0.7.0 variant rail + per-option bell copy — lazy bundle.
+import '@/shared/lib/i18n-v070-variants';
 // v0.4.0 QA-sweep copy (gallery counter, out-of-stock bar, clear-cart confirm) — lazy bundle.
 import '@/shared/lib/i18n-v070-storefront';
 import { swipeDirection } from '@/shared/lib/swipe';
@@ -237,10 +239,33 @@ export function StorefrontProductDetailPage() {
   });
   // Route 6 stays as the refresh: it fires on mount only for an authenticated
   // in-Telegram session looking at a sold-out product.
+  /**
+   * v0.7.0 §2.6 — the chosen option. Deliberately *not* reset by an effect: a stale id
+   * simply fails the `find` further down, so a route change to another product lands on
+   * "no choice yet" without a render pass that flashes the previous variant's price.
+   * Declared above the loading/error returns so the hook order never changes.
+   */
+  const [selectedVariantId, setSelectedVariantId] = useState<string | null>(null);
+  const variantList = productQuery.data?.variants ?? [];
+  const selectedVariant =
+    variantList.find((variant) => variant.id === selectedVariantId) ?? null;
+  /**
+   * v0.7.0 MEDIUM-1 — a fully sold-out variant product can never select a chip (a
+   * sold-out option stays visible but disabled, §3.3), so the bell targets the first
+   * (default) option instead of falling through to a dead «choose an option» CTA.
+   * `bellVariantId` stays `null` for a simple product — the product-level fallback.
+   */
+  const allVariantsSoldOut =
+    variantList.length > 0 && variantList.every((variant) => toNumber(variant.stock, 0) <= 0);
+  const bellVariantId =
+    selectedVariant?.id ?? (allVariantsSoldOut ? (variantList[0]?.id ?? null) : null);
+
   useBackInStockStatus(
     shopSlug,
     wishlistProductId,
-    wishlistEnabled && toNumber(productQuery.data?.stock, 0) <= 0,
+    wishlistEnabled &&
+      toNumber(selectedVariant ? selectedVariant.stock : productQuery.data?.stock, 0) <= 0,
+    bellVariantId,
   );
   const [favoriteSheetOpen, setFavoriteSheetOpen] = useState(false);
 
@@ -283,27 +308,43 @@ export function StorefrontProductDetailPage() {
   const orderInTelegramHref = webMode
     ? (buildProductMiniAppLink(shopSlug, product.shortId) ?? shop.orderInTelegramHref ?? null)
     : null;
-  const stock = Math.max(0, Math.trunc(toNumber(product.stock)));
-  const price = toNumber(product.price);
+  /**
+   * v0.7.0 §2.6 — the flat option rail. `null` means "no choice yet": even a product
+   * with a single variant needs the tap, so the price on screen is always a price the
+   * buyer can actually buy at. The server already returns the *active* variants in
+   * `sortOrder`-then-label order, and that order is kept as-is here: re-sorting would
+   * fight a reorder that is still in flight.
+   */
+  const orderedVariants = product.variants ?? [];
+  const needsVariantChoice = orderedVariants.length > 0 && selectedVariant === null;
+  /** The chosen option owns price, compare-at and stock; a simple product keeps the row. */
+  const stock = Math.max(
+    0,
+    Math.trunc(toNumber(selectedVariant ? selectedVariant.stock : product.stock)),
+  );
+  const price = toNumber(selectedVariant ? selectedVariant.price : product.price);
+  const compareAtRaw = selectedVariant ? selectedVariant.compareAtPrice : product.compareAtPrice;
   const compareAtPrice =
-    product.compareAtPrice === null || product.compareAtPrice === undefined
-      ? null
-      : toNumber(product.compareAtPrice);
+    compareAtRaw === null || compareAtRaw === undefined ? null : toNumber(compareAtRaw);
   const hasDiscount = compareAtPrice !== null && compareAtPrice > price;
   const discountPercent = hasDiscount
     ? Math.round(((compareAtPrice - price) / compareAtPrice) * 100)
     : 0;
-  const inCartQty = getQuantity(product.id);
+  // Quantity is a *line* quantity: each option counts on its own (§2.7).
+  const inCartQty = getQuantity(product.id, selectedVariant?.id ?? null);
   const remainingAddable = Math.max(0, stock - inCartQty);
-  const outOfStock = stock <= 0;
+  // A sold-out variant product is sold out as a whole once every option is drained.
+  const outOfStock = (!needsVariantChoice && stock <= 0) || allVariantsSoldOut;
   /** 3.2 — a sold-out product's primary action is the notification toggle. */
-  const waitingForStock = backInStock.isWaiting(product.id);
+  const waitingForStock = backInStock.isWaiting(product.id, bellVariantId);
   const atLineCap = inCartQty >= Math.min(stock, MAX_PER_LINE);
   const availabilityLabel = outOfStock
     ? t('storefront.outOfStock')
-    : shop.showStockCount
-      ? t('storefront.inStock', { count: formatNumber(stock, lang) })
-      : t('storefront.inStockOnly');
+    : needsVariantChoice
+      ? t('storefront.variantRequiredHint')
+      : shop.showStockCount
+        ? t('storefront.inStock', { count: formatNumber(stock, lang) })
+        : t('storefront.inStockOnly');
 
   /**
    * Item 4 (v0.3.0-a1) — same predicate and copy keys as the product card. The
@@ -311,14 +352,15 @@ export function StorefrontProductDetailPage() {
    * query key), and `0` disables the chip so a large shop can opt out.
    */
   const lowStockThreshold = Math.max(0, Math.trunc(toNumber(shop.lowStockThreshold, 0)));
-  const lowStock = !outOfStock && lowStockThreshold > 0 && stock <= lowStockThreshold;
+  const lowStock =
+    !needsVariantChoice && !outOfStock && lowStockThreshold > 0 && stock <= lowStockThreshold;
   const lowStockLabel = shop.showStockCount
     ? t('storefront.onlyNLeft', { count: formatNumber(stock, lang) })
     : t('storefront.limitedStock');
   const categoryPath = product.categoryPath ?? [];
   const specifications = product.specifications ?? [];
 
-  const slides: GallerySlide[] =
+  const productSlides: GallerySlide[] =
     product.images.length > 0
       ? product.images.map((image) => ({
           id: image.id,
@@ -328,6 +370,19 @@ export function StorefrontProductDetailPage() {
       : shop.defaultProductImageUrl
         ? [{ id: 'shop-default', url: shop.defaultProductImageUrl, alt: title }]
         : [];
+  /**
+   * §3.3 — the chosen option's own picture leads the gallery the moment its chip is
+   * tapped (`selectedVariant.imageUrl ?? product primary`), so the price, stock state
+   * and image all answer the same tap. The duplicate product slide is dropped instead
+   * of appearing twice.
+   */
+  const variantImageUrl = selectedVariant?.imageUrl ?? null;
+  const slides: GallerySlide[] = variantImageUrl
+    ? [
+        { id: `variant-${selectedVariant?.id}`, url: variantImageUrl, alt: title },
+        ...productSlides.filter((slide) => slide.url !== variantImageUrl),
+      ]
+    : productSlides;
 
   const lightboxImages = slides.map((slide) => ({ src: slide.url, alt: slide.alt }));
   /**
@@ -392,14 +447,14 @@ export function StorefrontProductDetailPage() {
     const ceiling = Math.min(stock, MAX_PER_LINE);
     const next = Math.max(1, Math.min(quantity + delta, ceiling));
     if (inCartQty > 0) {
-      setQuantity(product.id, next);
+      setQuantity(product.id, next, selectedVariant?.id ?? null);
       return;
     }
     setStagedQuantity(next);
   };
 
   const handleAdd = () => {
-    if (outOfStock || remainingAddable <= 0) {
+    if (needsVariantChoice || outOfStock || remainingAddable <= 0) {
       return;
     }
     const primaryImage = product.images.find((image) => image.isPrimary) ?? product.images[0];
@@ -411,7 +466,21 @@ export function StorefrontProductDetailPage() {
         nameEn: product.nameEn,
         unitPrice: price,
         stock,
-        imageUrl: primaryImage?.url ?? shop.defaultProductImageUrl ?? null,
+        // The option's own picture wins, then the product's primary, then the shop default.
+        imageUrl: variantImageUrl ?? primaryImage?.url ?? shop.defaultProductImageUrl ?? null,
+        // §2.7 — a variant line carries the ids and the readable snapshot the cart and
+        // the order need; a variant-less line keeps the pre-v0.7.0 shape exactly.
+        ...(selectedVariant
+          ? {
+              variantId: selectedVariant.id,
+              variantLabel: selectedVariant.label ?? null,
+              variantOptions: (selectedVariant.options ?? []).map((option) => ({
+                name: option.name ?? '',
+                value: option.value ?? '',
+              })),
+              variantImageUrl,
+            }
+          : {}),
       },
       Math.min(stagedQuantity, remainingAddable),
     );
@@ -736,6 +805,54 @@ export function StorefrontProductDetailPage() {
               <bdi>{formatMoney(compareAtPrice, shop.currency, lang)}</bdi>
             </p>
           ) : null}
+          {/* v0.7.0 §2.6 — one flat chip rail, no dropdown: every option is visible and
+              keyboard-reachable (`radiogroup` + arrow-less Tab order is enough for a flat
+              set of ≤ a dozen options). A sold-out option stays visible but disabled, so
+              the buyer can see it exists without being able to add it. */}
+          {orderedVariants.length > 0 ? (
+            <div
+              role="radiogroup"
+              aria-label={t('variants.optionChoice')}
+              className="flex flex-wrap gap-2"
+            >
+              {orderedVariants.map((variant) => {
+                const active = variant.id === selectedVariant?.id;
+                const soldOut = Math.max(0, Math.trunc(toNumber(variant.stock))) <= 0;
+                const caption =
+                  (variant.options ?? [])
+                    .map((option) => option.value?.trim())
+                    .filter((value): value is string => Boolean(value))
+                    .join(' / ') ||
+                  variant.label ||
+                  '—';
+                return (
+                  <button
+                    key={variant.id}
+                    type="button"
+                    role="radio"
+                    aria-checked={active}
+                    disabled={soldOut}
+                    onClick={() => {
+                      triggerHaptic('selection');
+                      setSelectedVariantId(variant.id);
+                    }}
+                    className={
+                      active
+                        ? 'min-h-11 rounded-control border border-primary bg-primary/10 px-3 text-label text-foreground disabled:opacity-50'
+                        : 'min-h-11 rounded-control border border-border bg-card px-3 text-label text-foreground disabled:opacity-50'
+                    }
+                  >
+                    <span>{caption}</span>
+                    {soldOut ? (
+                      <span className="ms-1 text-caption text-muted-foreground">
+                        {t('storefront.outOfStock')}
+                      </span>
+                    ) : null}
+                  </button>
+                );
+              })}
+            </div>
+          ) : null}
           <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
             <p>
               <bdi className="text-kpi tabular-nums text-foreground">
@@ -967,7 +1084,9 @@ export function StorefrontProductDetailPage() {
                     ? `${t('storefront.backInStock.cancel')} ${title}`
                     : `${t('storefront.backInStock.cta')} ${title}`
                 }
-                onClick={() => backInStock.toggle(product.id, !waitingForStock)}
+                onClick={() =>
+                  backInStock.toggle(product.id, !waitingForStock, bellVariantId)
+                }
                 className="w-full"
                 data-testid="pdp-back-in-stock"
               >
@@ -1040,6 +1159,13 @@ export function StorefrontProductDetailPage() {
                   {t('storefront.viewCart')} ({formatNumber(inCartQty, lang)})
                 </span>
               </Link>
+            </Button>
+          ) : needsVariantChoice ? (
+            /* §2.6 — no option chosen yet. The primary action is disabled with the reason
+               in its label instead of silently doing nothing on tap. */
+            <Button type="button" disabled className="w-full">
+              <Package className="size-4" aria-hidden="true" />
+              <span>{t('storefront.variantRequiredHint')}</span>
             </Button>
           ) : (
             <Button

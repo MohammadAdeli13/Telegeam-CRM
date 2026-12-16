@@ -188,6 +188,15 @@ function toIdList(value: unknown): string[] {
  * payload seed, the route-6 refresh and the optimistic toggle — so they all go
  * through one idempotent write instead of three copies of the same reducer.
  */
+/**
+ * v0.7.0 — the waiting list is a flat id set. A variant subscription is stored under
+ * `productId:variantId`, so two options of one product track independently, while a
+ * product-level subscription keeps the bare id (the pre-v0.7.0 shape).
+ */
+function waitingId(productId: string, variantId?: string | null): string {
+  return variantId ? `${productId}:${variantId}` : productId;
+}
+
 function setWaiting(
   queryClient: QueryClient,
   shopSlug: string,
@@ -592,8 +601,20 @@ export function useBackInStock(
   }, [authoritativeProductId, authoritativeSubscribed, queryClient, shopSlug]);
 
   const mutation = useMutation({
-    mutationFn: async ({ productId, next }: { productId: string; next: boolean }) => {
-      const path = shopPath(shopSlug, `products/${encodeURIComponent(productId)}/back-in-stock`);
+    mutationFn: async ({
+      productId,
+      variantId,
+      next,
+    }: {
+      productId: string;
+      variantId?: string | null;
+      next: boolean;
+    }) => {
+      // v0.7.0 — `variantId` is an optional *query* param on this route, so the same
+      // subscription endpoint tracks one option instead of the whole product.
+      const suffix = variantId ? `?variantId=${encodeURIComponent(variantId)}` : '';
+      const path =
+        shopPath(shopSlug, `products/${encodeURIComponent(productId)}/back-in-stock`) + suffix;
       if (!next) {
         await readJson<null>(wishlistClient.DELETE(path));
         return false;
@@ -601,10 +622,10 @@ export function useBackInStock(
       const state = await readJson<{ subscribed?: boolean } | null>(wishlistClient.POST(path));
       return state?.subscribed !== false;
     },
-    onMutate: async ({ productId, next }) => {
+    onMutate: async ({ productId, variantId, next }) => {
       await queryClient.cancelQueries({ queryKey: backInStockKey(shopSlug) });
       const previous = toIdList(queryClient.getQueryData(backInStockKey(shopSlug)));
-      writeWaiting(productId, next);
+      writeWaiting(waitingId(productId, variantId), next);
       setFailure(null);
       return { previous };
     },
@@ -615,7 +636,18 @@ export function useBackInStock(
      * the list, but the 60 s status cache still said `subscribed: true`) and the
      * bell would silently revert.
      */
-    onSuccess: (subscribed, { productId }) => {
+    onSuccess: (subscribed, { productId, variantId }) => {
+      // A variant subscription never rewrites the product-level `isSubscribed` flag the
+      // payload carries — that flag describes the whole product, not the chosen option —
+      // but it must move the variant's own cached status read, or the next mount inside
+      // the 60 s stale window would paint the pre-write answer back over the write.
+      if (variantId) {
+        queryClient.setQueryData<{ subscribed: boolean }>(
+          [...backInStockStatusKey(shopSlug, productId), variantId],
+          { subscribed },
+        );
+        return;
+      }
       const productKey = storefrontProductKey(shopSlug, productId);
       const cachedProduct = queryClient.getQueryData<StorefrontProductDetail | null>(productKey);
       if (cachedProduct) {
@@ -648,10 +680,10 @@ export function useBackInStock(
 
   const { mutate } = mutation;
   const toggle = useCallback(
-    (productId: string, next: boolean) => {
+    (productId: string, next: boolean, variantId?: string | null) => {
       if (!enabled) return;
       triggerHaptic('selection');
-      mutate({ productId, next });
+      mutate({ productId, variantId, next });
     },
     [enabled, mutate],
   );
@@ -669,7 +701,8 @@ export function useBackInStock(
   const ids = new Set(toIdList(waitingQuery.data));
 
   return {
-    isWaiting: (productId: string) => ids.has(productId),
+    isWaiting: (productId: string, variantId?: string | null) =>
+      ids.has(waitingId(productId, variantId)),
     toggle,
     seed: writeWaiting,
     failure,
@@ -686,17 +719,39 @@ export function useBackInStock(
  * throwing, surfacing an error state, or latching `false` over a payload seed.
  * Only an explicit `subscribed: false` clears the waiting list.
  */
-export function useBackInStockStatus(shopSlug: string, productId: string, enabled: boolean) {
+export function useBackInStockStatus(
+  shopSlug: string,
+  productId: string,
+  enabled: boolean,
+  /** v0.7.0 — when set, the status read is scoped to one option of the product. */
+  variantId?: string | null,
+) {
   const queryClient = useQueryClient();
+
+  /**
+   * v0.7.0 — the cache key keeps its pre-v0.7.0 two-element shape for a product-level
+   * subscription (`variantId` null) so the toggle's own `setQueryData` in `onSuccess`
+   * writes the very key this query reads; a variant subscription appends its id.
+   */
+  const statusQueryKey = (targetVariantId: string | null | undefined) =>
+    targetVariantId
+      ? [...backInStockStatusKey(shopSlug, productId), targetVariantId]
+      : backInStockStatusKey(shopSlug, productId);
+
   const statusQuery = useQuery({
-    queryKey: backInStockStatusKey(shopSlug, productId),
+    // The variant id is part of the key: two options of one product must not share a
+    // cached answer, or switching chips would show the previous option's bell state.
+    queryKey: statusQueryKey(variantId),
     enabled: Boolean(shopSlug && productId) && enabled,
     staleTime: 60_000,
     retry: false,
     queryFn: async (): Promise<{ subscribed: boolean } | null> => {
       try {
+        const suffix = variantId ? `?variantId=${encodeURIComponent(variantId)}` : '';
         const data = await readJson<{ subscribed?: boolean } | null>(
-          wishlistClient.GET(shopPath(shopSlug, `products/${encodeURIComponent(productId)}/back-in-stock`)),
+          wishlistClient.GET(
+            shopPath(shopSlug, `products/${encodeURIComponent(productId)}/back-in-stock`) + suffix,
+          ),
         );
         return { subscribed: Boolean(data?.subscribed) };
       } catch {
@@ -710,8 +765,8 @@ export function useBackInStockStatus(shopSlug: string, productId: string, enable
 
   useEffect(() => {
     if (!answer) return;
-    setWaiting(queryClient, shopSlug, productId, answer.subscribed);
-  }, [answer, productId, queryClient, shopSlug]);
+    setWaiting(queryClient, shopSlug, waitingId(productId, variantId), answer.subscribed);
+  }, [answer, productId, queryClient, shopSlug, variantId]);
 
   return statusQuery;
 }

@@ -569,6 +569,8 @@ export function StorefrontCatalogPage() {
                     currency: shop.currency,
                     imageUrl,
                     stock,
+                    hasVariants: product.hasVariants,
+                    activeVariantCount: product.activeVariantCount,
                   }}
                   productHref={`/s/${shopSlug}/products/${product.id}`}
                   language={lang}
