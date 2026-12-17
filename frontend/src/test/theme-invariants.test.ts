@@ -6,13 +6,19 @@
  * audit relies on: a false PASS here silently disables the whole contrast gate.
  */
 import {
+  BORDER_FLOOR,
+  CONTROL_FLOOR,
+  TEXT_FLOOR,
   compositeColor,
   contrastRatio,
   evaluateThemeTokens,
   hueDistance,
   hueOf,
   parseColor,
+  relativeLuminance,
+  saturationOf,
 } from '../../scripts/lib/theme-invariants.mjs';
+import { resolveTheme } from '@/lib/telegram-theme-engine';
 
 /** The DESIGN_SPEC light palette, used as the "known good" fixture. */
 const LIGHT = {
@@ -183,5 +189,141 @@ describe('evaluateThemeTokens', () => {
     expect(result.failures).not.toContain('elevation:background<card');
     expect(result.failures).not.toContain('elevation:card<=popover');
     expect(result.failures).not.toContain('border:--border/--card');
+  });
+});
+
+/**
+ * ui-light-mode §2 — the contract's two light paths must resolve to the same
+ * quality bar, and the dark path must not move a single token.
+ *
+ * `DARK_BASELINE` is a byte-for-byte capture taken from the pre-change engine at
+ * `main@65f8339` (before this wave edited `telegram-theme-engine.ts`), so this
+ * test proves the dark palette did not regress rather than describing the new
+ * code to itself.
+ */
+describe('ui-light-mode — both light paths resolve a clean day palette', () => {
+  const CLIENT_LIGHT_GREEN = {
+    bg_color: '#E4F2E5',
+    secondary_bg_color: '#D6EBD8',
+    section_bg_color: '#D6EBD8',
+    text_color: '#132015',
+    hint_color: '#5A6B5C',
+    subtitle_text_color: '#5A6B5C',
+    link_color: '#2E7D32',
+    button_color: '#43A047',
+    button_text_color: '#FFFFFF',
+    accent_text_color: '#2E7D32',
+    destructive_text_color: '#C62828',
+  };
+  const CLIENT_WHITE_BLUE = {
+    bg_color: '#FFFFFF',
+    secondary_bg_color: '#F1F5F9',
+    section_bg_color: '#F1F5F9',
+    text_color: '#000000',
+    hint_color: '#707579',
+    subtitle_text_color: '#707579',
+    link_color: '#2481CC',
+    button_color: '#2AABEE',
+    button_text_color: '#FFFFFF',
+    accent_text_color: '#2AABEE',
+    destructive_text_color: '#E53935',
+  };
+  const CLIENT_GREEN_AMOLED = {
+    bg_color: '#000000',
+    secondary_bg_color: '#000000',
+    section_bg_color: '#000000',
+    text_color: '#FFFFFF',
+    hint_color: '#708499',
+    subtitle_text_color: '#708499',
+    link_color: '#62B15C',
+    button_color: '#76C442',
+    button_text_color: '#FFFFFF',
+    accent_text_color: '#76C442',
+    destructive_text_color: '#FF6B6B',
+  };
+  const DARK_BASELINE = {
+    background: '#000000',
+    foreground: '#ffffff',
+    card: '#0f0f0f',
+    'card-foreground': '#ffffff',
+    popover: '#1a1a1a',
+    'popover-foreground': '#ffffff',
+    muted: '#1c1c1c',
+    'muted-foreground': '#708499',
+    border: '#1f1f1f',
+    input: '#708499',
+    ring: '#80c850',
+    primary: '#4b8028',
+    'primary-foreground': '#ffffff',
+    'primary-text': '#80c850',
+    'primary-soft': '#243319',
+    'primary-soft-foreground': '#80c850',
+    'success-soft': '#283a2f',
+    'success-foreground': '#8be4ac',
+    'info-soft': '#27353b',
+    'info-foreground': '#84caeb',
+    'warning-soft': '#3d3629',
+    'warning-foreground': '#f6d08e',
+    destructive: '#e76a6a',
+    'destructive-foreground': '#101216',
+    'destructive-soft': '#3a2121',
+    'destructive-soft-foreground': '#e76a6a',
+  } as Record<string, string>;
+
+  const luminanceOf = (hex: string | undefined) => {
+    const parsed = parseColor(hex ?? null);
+    return parsed === null ? Number.NaN : relativeLuminance(parsed);
+  };
+  const ratioOf = (a: string | undefined, b: string | undefined) =>
+    contrastRatio(a ?? '', b ?? '') ?? 0;
+  const prefixed = (tokens: Record<string, string>) =>
+    Object.fromEntries(Object.entries(tokens).map(([name, value]) => [`--${name}`, value]));
+
+  it('pins the dark palette to its pre-change capture (no dark regression)', () => {
+    const { tokens, mode } = resolveTheme({ colorScheme: 'dark', themeParams: CLIENT_GREEN_AMOLED });
+    expect(mode).toBe('dark');
+    // Every remaining key of the baseline must match literally; the status keys
+    // are named with the `-soft` suffix the engine derives internally.
+    expect(Object.keys(tokens).sort()).toEqual(Object.keys(DARK_BASELINE).sort());
+    for (const [name, value] of Object.entries(DARK_BASELINE)) {
+      expect(tokens[name as keyof typeof tokens], `dark token ${name}`).toBe(value);
+    }
+  });
+
+  it.each([
+    ['light-green (client light)', CLIENT_LIGHT_GREEN, 'light', undefined],
+    ['white-blue (client light)', CLIENT_WHITE_BLUE, 'light', undefined],
+    ['green-amoled + manual light', CLIENT_GREEN_AMOLED, 'dark', { mode: 'light' as const }],
+  ] as const)('%s resolves the §2 light invariants', (_name, themeParams, colorScheme, opts) => {
+    const theme = resolveTheme({ colorScheme, themeParams }, opts);
+    expect(theme.mode).toBe('light');
+    const t = theme.tokens;
+
+    // §2.1/§2.2 — clean canvas under pure white cards.
+    expect(luminanceOf(t.background)).toBeGreaterThanOrEqual(0.86);
+    expect(luminanceOf(t.background)).toBeLessThanOrEqual(0.9406);
+    expect(luminanceOf(t.card)).toBeGreaterThanOrEqual(0.99);
+    expect(luminanceOf(t.popover)).toBeGreaterThanOrEqual(luminanceOf(t.card));
+    expect(ratioOf(t.background, t.card)).toBeGreaterThanOrEqual(1.06);
+
+    // §2.4 — sharp ink and a real three-tier ladder.
+    expect(ratioOf(t.foreground, t.card)).toBeGreaterThanOrEqual(10);
+    expect(ratioOf(t['muted-foreground'], t.card)).toBeGreaterThanOrEqual(TEXT_FLOOR);
+    expect(ratioOf(t['muted-foreground'], t.card)).toBeLessThanOrEqual(7);
+    expect(ratioOf(t.foreground, t['muted-foreground'])).toBeGreaterThanOrEqual(2);
+
+    // §2.3 — hairline border, control boundary still carries the 3:1 floor.
+    expect(ratioOf(t.border, t.card)).toBeGreaterThanOrEqual(BORDER_FLOOR);
+    expect(ratioOf(t.border, t.card)).toBeLessThanOrEqual(1.4);
+    expect(ratioOf(t.input, t.card)).toBeGreaterThanOrEqual(CONTROL_FLOOR);
+    expect(ratioOf(t.input, t.background)).toBeGreaterThanOrEqual(CONTROL_FLOOR);
+
+    // §2.5 — the accent keeps the client's hue and its chroma.
+    expect(saturationOf(t.primary ?? '')).toBeGreaterThanOrEqual(0.42);
+    const accentSeed = themeParams.accent_text_color ?? themeParams.button_color ?? '';
+    expect(hueDistance(hueOf(t.primary ?? ''), hueOf(accentSeed))).toBeLessThanOrEqual(2);
+
+    // The audit's own gate must agree with every number above.
+    expect(evaluateThemeTokens(prefixed(t), { mode: 'light' }).failures).toEqual([]);
   });
 });

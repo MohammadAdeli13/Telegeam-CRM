@@ -30,11 +30,16 @@ export const CONTROL_FLOOR: number;
 export const SURFACE_FLOOR: number;
 export const POPOVER_FLOOR: number;
 export const HUE_FLOOR: number;
+export const ELEVATION_STEP: number;
+export const BORDER_FLOOR: number;
+export const CANVAS_HUE_TOLERANCE: number;
+export const CANVAS_SATURATION_TOLERANCE: number;
 
 export function parseColor(input: string | null | undefined): Rgba | null;
 export function compositeColor(top: Rgba, bottom: Rgba): Rgba;
 export function relativeLuminance(color: Rgba): number;
 export function contrastRatio(first: string | Rgba, second: string | Rgba): number | null;
+export function saturationOf(color: string | Rgba): number | null;
 export function hueOf(color: string | Rgba): number | null;
 export function hueDistance(first: number | null, second: number | null): number | null;
 export function evaluateThemeTokens(

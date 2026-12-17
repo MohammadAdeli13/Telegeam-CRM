@@ -263,11 +263,13 @@ describe('telegram-theme-engine — surfaces', () => {
     const bg = luminance(tokens.background ?? '');
     const card = luminance(tokens.card ?? '');
     const popover = luminance(tokens.popover ?? '');
-    // White has no headroom above it, so the guard steps down; the ordering is strict either way.
-    expect(new Set([bg, card, popover]).size).toBe(3);
+    // ui-light-mode §2.2 — the white client gets a clean canvas under pure white
+    // cards; the popover sits at the card level (border + shadow separate it).
+    // The page must still step down from the card by the 1.06 surface floor.
+    expect(card).toBeGreaterThan(bg);
+    expect(card).toBeGreaterThanOrEqual(0.99);
+    expect(popover).toBeGreaterThanOrEqual(card);
     expect(contrast(tokens.background ?? '', tokens.card ?? '')).toBeGreaterThanOrEqual(1.06);
-    expect(contrast(tokens.card ?? '', tokens.popover ?? '')).toBeGreaterThanOrEqual(1.06);
-    expect(Math.max(bg, card, popover) - Math.min(bg, card, popover)).toBeGreaterThan(0);
   });
 
   it('keeps the inherited surfaces when they already separate', () => {
@@ -487,9 +489,13 @@ describe('telegram-theme-engine — ramp ordering and opposite-side secondaries'
     const y = (token: string) => luminance(theme.tokens[token] ?? '');
     // P1-2 — the ramp climbs on a white client too: the white canvas is capped
     // under the card level (hue preserved) instead of the ramp walking darker.
+    // ui-light-mode §2.2 — in light mode the card and the popover are both pure
+    // white and the menu is separated by its border + shadow (the audit's
+    // `surface:--card/--popover` floor is 1 in light for exactly this reason).
+    // The invariant that must survive is the ORDER: the popover may sit level
+    // with the card, never below it.
     expect(y('card')).toBeGreaterThan(y('background'));
-    expect(y('popover')).toBeGreaterThan(y('card'));
-    expect(contrast(theme.tokens.popover ?? '', theme.tokens.card ?? '')).toBeGreaterThanOrEqual(1.05);
+    expect(y('popover')).toBeGreaterThanOrEqual(y('card'));
     expect(contrast(theme.tokens.popover ?? '', theme.tokens.background ?? '')).toBeGreaterThanOrEqual(1.1);
   });
 
@@ -522,13 +528,14 @@ describe('telegram-theme-engine — light/dark palette matrix (P1-2, P2-3)', () 
     const { tokens, mode, report } = theme;
     const y = (token: string) => luminance(tokens[token] ?? '');
 
-    // 1. Strict ascending three-level ramp in BOTH modes. The canvas -> card
-    //    step always clears the 1.06 surface floor; the card -> popover step
-    //    keeps the full 1.06 floor in dark (no regression) and a strictly
-    //    greater level in light, where the menu is additionally separated by
-    //    its border and shadow (DESIGN_SPEC §2, audit popover floor 1).
+    // 1. Ascending three-level ramp in BOTH modes. The canvas -> card step
+    //    always clears the 1.06 surface floor; the card -> popover step keeps
+    //    the full 1.06 floor in dark (no regression) and may sit level in light,
+    //    where both are pure white and the menu is separated by its border and
+    //    shadow (ui-light-mode §2.2, audit popover floor 1). The ORDER still
+    //    holds in light: a popover may never sink below the card.
     expect(y('background'), `${name}: bg < card`).toBeLessThan(y('card'));
-    expect(y('card'), `${name}: card < popover`).toBeLessThan(y('popover'));
+    expect(y('card'), `${name}: popover not below card`).toBeLessThanOrEqual(y('popover'));
     expect(
       contrast(tokens.background ?? '', tokens.card ?? ''),
       `${name}: background/card step`,
@@ -541,8 +548,8 @@ describe('telegram-theme-engine — light/dark palette matrix (P1-2, P2-3)', () 
     } else {
       expect(
         contrast(tokens.card ?? '', tokens.popover ?? ''),
-        `${name}: popover strictly above card`,
-      ).toBeGreaterThan(1);
+        `${name}: popover never below card`,
+      ).toBeGreaterThanOrEqual(1);
     }
 
     // 2. WCAG AA body + muted text on BOTH the canvas and the card.
@@ -555,12 +562,12 @@ describe('telegram-theme-engine — light/dark palette matrix (P1-2, P2-3)', () 
       }
     }
 
-    // 3. --border visibly separates card from canvas (light: 3:1 control floor).
+    // 3. --border is a hairline in light (contract §2.3): the old 3:1 walk is
+    //    the wireframe bug. Still perceivable, still above the audit floor.
     if (mode === 'light') {
-      expect(
-        contrast(tokens.border ?? '', tokens.card ?? ''),
-        `${name}: border/card`,
-      ).toBeGreaterThanOrEqual(3);
+      const borderStep = contrast(tokens.border ?? '', tokens.card ?? '');
+      expect(borderStep, `${name}: border/card`).toBeGreaterThanOrEqual(1.15);
+      expect(borderStep, `${name}: border is a hairline`).toBeLessThanOrEqual(1.4);
     }
 
     // 4. D-2 split survives and the fill's label is always the white pair, so a

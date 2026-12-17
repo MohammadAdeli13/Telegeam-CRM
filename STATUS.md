@@ -4768,3 +4768,27 @@ Owner locked all three Gate-1 defaults (digital×variants mutual exclusion 422 b
 **Follow-up (accepted gap, not PR-2):** `StockMovementDto` does not carry variant identity, so the stock-history grid cannot label a variant-level movement — deferred to the next backend wave (a backend DTO/contract change; PR-2 touches no backend file). Related: `OrderItemDto` also carries no SKU, so the storefront order line shows label + option captions only.
 
 **Not done:** no merge, no tag, no deploy.
+
+## v0.7.1 — UI light-mode root fix + Z.ai geometry harmony (frontend-only, IN PROGRESS)
+
+**Request:** `docs/requests/ui-light-mode-and-z-harmony.md` (frozen contract, Gate 1). Branch `feat/ui-light-mode-and-z-harmony` off `origin/main@65f8339`; upstream deliberately unset (devops lane). No commit/push/PR in this turn by owner instruction.
+
+**Baseline (clean tree, devops):** entry 127,590/130,000 · total JS 457,904/458,000 (96 B) · CSS 10,962/13,000 (2,038 B) on 76 files; `frontend/dist` built from `main@65f8339`.
+
+**Measured light-mode defects (engine, before any edit):** every light path resolves `--background #EDEDED` / `--card #F7F7F7`; `--border` = 3.019–3.042:1 vs card (wireframe); `green-amoled` + manual Light gives `--foreground #6b6b6b`, `--muted-foreground #5b6d80`, `--primary #4c8228` (olive). Path B fails the harness `theme-tokens` check on `main` today.
+
+**Evidence harness (frontend lane):** `scripts/ui-visual-audit.mjs` gains `--tg-theme-force <light|dark>`, `--viewport <WxH>`, `--geometry`; `THEME_PROFILES` moved verbatim to `scripts/lib/tg-theme-profiles.mjs`; new `scripts/lib/audit-geometry.mjs`; 28 harness tests pass. Before artefacts in `frontend/docs/qa/ui-light-mode/before/`: 6 surface runs at 375px (dashboard light/dark, settings, orders, storefront light + white-blue) and a geometry sweep of 80 mode-rows (4 routes × 3 palettes + matrix × fa/en × 360/375).
+
+**Before geometry numbers:** 70 PASS / 10 FAIL mode-rows. `cardVsBackground` 1.079–1.097 everywhere; `borderVsCard` 3.019 (path B) / 3.042 (light-green) / 1.355 (neutral matrix); canvas L 0.8469 (path B) / 0.8566 (path A). The 10 geometry FAILs are one real pre-existing defect: `/s/noor-gallery` **en** only, row `div.flex.min-h-11.w-full` — the «Out of stock» CTA wraps to two lines, heightDelta 22.19px vs its 44px neighbour.
+
+**Phase 1 (engine, done):** `LIGHT_CANVAS_TARGET = 0.895` replaces the floor/max-Y pair; `dayCanvas(hsl, tint)` walks the lightness in 0.004 steps; the native day path keeps the client hue (`tint 0.3`) while the manual Light switch on a dark client takes `DARK_CLIENT_LIGHT_TINT = 0`; `LIGHT_CHROMA_FLOOR` 0.45 → 0.6 so the accent stops turning olive. Every light path now resolves `--background` / `--card #FFFFFF` / hairline `--border`; the dark branch is pinned byte-for-byte by `theme-invariants.test.ts` (`DARK_BASELINE`, 26 tokens).
+
+**Phase 2 (surgical UI, done):** `CurrencyChangeWizard` (`text-[11px]` → `text-xs`), `MerchantDashboardPage` (tabular numbers + row rhythm), `MerchantSettingsPage` (8 setting rows, equal icons, soft chips, `rounded-control`), `ProductCardV2` («Out of stock» CTA single line — the before defect was Δh 22.19 px), `badge.tsx` (role rim 40 % → 10 % of the role foreground: the frame around every summary/status chip is gone), `StorefrontProductDetailPage` gallery (track `absolute inset-0`, thumb rail pinned + `overflow-hidden`, tiles `shrink`, box `self-start`: the 360 px hero was 240×250, now 240×240 with the rail at 240).
+
+**Gates (measured on the final tree):** `bash scripts/verify-local.sh frontend` → typecheck 0 / lint 0 / tokens:check ok / vitest 2,403/2,403 / build ok / bundle entry **127,948** ≤130,000 (2,052 B) · total **458,291** ≤459,309 (1,018 B, ADR-0024) · CSS **11,042** ≤13,000 (1,958 B). Geometry matrix `frontend/docs/qa/ui-light-mode/after/geometry/`: **57 runs / 57 PASS**, 118 mode rows (8 merchant/storefront routes × 3 theme profiles × 360/375 = 48, white-blue at 375 = 9, anonymous `/auth` four-mode matrix at 360/375 = 2; every report postdates the final `dist` build): page overflow 0, control offenders 0, row height Δ 0, collisions 0, nav single line (merchant 5 tabs / storefront 4 tabs). Surfaces: `client-light` `#EDF5EE`/`#FFFFFF`/`#DEEDDF` (1.111 / 1.215), `manual-light` `#F3F3F3`/`#FFFFFF`/`#E9E9E9` (1.110 / 1.214), `client-dark` unchanged (1.096 / 1.163).
+
+**Before/after sheets:** `frontend/docs/qa/ui-light-mode/after/compare-*.png` (7 surfaces, 375 px, fa) + `geometry-summary.md`.
+
+**qasec verdict (independent, read-only):** `frontend/docs/qa/ui-light-mode/after/qasec-verdict.md` — **APPROVE**, 0 CRITICAL / 0 HIGH / 0 MEDIUM / 5 LOW (all closed afterwards: budget header drift, one token-scanner warning from a JSDoc hex literal, `node --test` vs vitest runner in the brief, the 57-vs-60 count wording, and evidence freshness — the whole matrix was re-run against the final `dist`).
+
+**Pending:** owner eyeball approval of the comparison sheets, then (separately authorised) devops commit/push + PR. Nothing is committed: the tree holds 24 modified files + 5 new paths and `git status` also shows `AGENTS.md` untracked (excluded via `.git/info/exclude`).

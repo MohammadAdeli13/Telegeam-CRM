@@ -463,7 +463,7 @@ function RepeatableRows<Row extends { id: string }>({
               data-row-id={`${groupId}-${row.id}`}
               className={
                 multi
-                  ? 'grid grid-cols-1 gap-2 rounded-badge border border-border bg-card p-3 sm:grid-cols-[1fr_1.4fr_auto] sm:items-end'
+                  ? 'grid grid-cols-1 gap-2 rounded-control border border-border bg-card p-3 sm:grid-cols-[1fr_1.4fr_auto] sm:items-end'
                   : 'flex items-end gap-2'
               }
             >
@@ -600,7 +600,7 @@ function SettingsSection({
     >
       <summary
         data-testid={`settings-section-${id}`}
-        className="flex min-h-11 cursor-pointer list-none items-center gap-2.5 px-4 py-3 text-start"
+        className="flex min-h-11 cursor-pointer list-none items-center gap-2 px-4 py-3 text-start"
       >
         <span
           className="flex size-8 shrink-0 items-center justify-center rounded-control bg-primary/10 text-primary-text"
@@ -610,12 +610,12 @@ function SettingsSection({
         </span>
         <span className="min-w-0 flex-1 text-card-title text-foreground">{title}</span>
         {summary ? (
-          <span className="ms-auto max-w-[45%] shrink-0 rounded-badge border border-border bg-muted px-2 py-0.5 text-caption text-muted-foreground">
+          <span className="ms-auto max-w-[45%] shrink-0 rounded-full bg-primary-soft px-2.5 py-0.5 text-caption text-primary-soft-foreground">
             <bdi className="line-clamp-2 break-words">{summary}</bdi>
           </span>
         ) : null}
         {dirty ? (
-          <span className="shrink-0 rounded-badge bg-muted px-2 py-1 text-caption text-muted-foreground">
+          <span className="shrink-0 rounded-full bg-warning-soft px-2.5 py-0.5 text-caption text-warning-foreground">
             {t('merchant.settings.unsaved')}
           </span>
         ) : null}
@@ -765,13 +765,13 @@ function FormActions({
           type="button"
           variant="outline"
           size="sm"
-          className="min-h-10"
+          className="min-h-11"
           onClick={onDiscard}
           disabled={!dirty || busy}
         >
           {t('common.discard')}
         </Button>
-        <Button type="submit" size="sm" className="min-h-10" disabled={!dirty || busy}>
+        <Button type="submit" size="sm" className="min-h-11" disabled={!dirty || busy}>
           {busy ? t('common.saving') : saveLabel}
         </Button>
       </div>

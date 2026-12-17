@@ -311,10 +311,16 @@ export function ProductCardV2({
                   a full-width shrink-proof button pushes the bell ~50px past the
                   card edge, where the article's `overflow-hidden` clips it into a
                   stray fragment (the out-of-stock card clipping defect). */}
+              {/* ui-light §3.1 — the disabled label must stay one line beside the
+                  44 px bell inside a 2-col card (141 px of content at 375 px, 134 px
+                  at 360 px): `text-caption` (12 px, the contract's floor) plus `px-2`
+                  leaves ~7 px of slack for the English «Out of stock», and
+                  `whitespace-nowrap` pins the row to 44 px so the neighbour bell no
+                  longer reports a 22.19 px heightDelta. */}
               <Button
                 type="button"
                 variant="secondary"
-                className="min-w-0 flex-1"
+                className="min-w-0 flex-1 whitespace-nowrap px-2 text-caption"
                 disabled
                 aria-label={`${t('storefront.outOfStockButton')} ${product.name}`}
               >

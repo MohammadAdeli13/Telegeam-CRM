@@ -204,7 +204,7 @@ describe('ProductCardV2 discount price (Wave 9 §2)', () => {
     expect(screen.getByText('۲۰٪ تخفیف')).toHaveClass(
       'bg-destructive-soft',
       'text-destructive-soft-foreground',
-      'border-destructive-soft-foreground/40',
+      'border-destructive-soft-foreground/10',
     );
   });
 

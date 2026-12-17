@@ -98,6 +98,18 @@
     },
     {
       "method": "GET",
+      "path": "/api/v1/storefront/noor-gallery/favorites/products",
+      "status": 200,
+      "json": {
+        "items": [],
+        "total": 0,
+        "page": 1,
+        "pageSize": 50,
+        "productIds": []
+      }
+    },
+    {
+      "method": "GET",
       "path": "/api/v1/storefront/noor-gallery",
       "status": 200,
       "json": {

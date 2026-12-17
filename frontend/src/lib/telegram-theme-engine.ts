@@ -69,10 +69,22 @@ const TEXT_FLOOR = 4.5;
 const CONTROL_FLOOR = 3;
 const SURFACE_FLOOR = 1.06;
 /**
- * P1-2 — the light canvas is capped under the card level so TWO lighter levels
- * (card and popover) always fit above it. Same value as the neutral light base.
+ * Day palette band (contract ui-light-mode §2.1). The canvas walk targets the
+ * lower-middle of the contract band `0.86..0.9406` so the card/background step
+ * (>= 1.06) and the three-tier ink ladder both keep margin; the upper bound is
+ * the value that keeps `--card`/`--background` >= 1.06.
  */
-const LIGHT_CANVAS_MAX_L = 0.93;
+const LIGHT_CANVAS_TARGET = 0.895;
+/** A dark-client light override keeps the page neutral; the accent carries the family. */
+const DARK_CLIENT_LIGHT_TINT = 0;
+/** §2.4 — the light ink is a sharp instrument, not body grey. */
+const LIGHT_TEXT_FLOOR = 10.5;
+/** §2.3 — `--border` is decorative in light mode: a hairline, not a wireframe. */
+const BORDER_DECOR_FLOOR = 1.18;
+/** §2.5 — the accent keeps its chroma after resolution (no olive fill). */
+const LIGHT_CHROMA_FLOOR = 0.6;
+/** §2.4 — the muted ink may not collapse onto the card. */
+const MUTED_CEILING = 7;
 const HUE_FLOOR = 40;
 const ROTATION = 45;
 /** Two status roles closer than this on the wheel are indistinguishable. */
@@ -401,14 +413,56 @@ export function applyTheme(
 function normalizeCanvas(hsl: Hsl, mode: AppMode): Hsl {
   const y = luminance(hslToRgb(hsl));
   if (mode === 'dark' && y > 0.09) return { ...hsl, l: Math.min(hsl.l, 0.075) };
-  if (mode === 'light') {
-    // P1-2 — a white/cream/green/grey light canvas is capped below the card
-    // level (hue and chroma intact) so the ascending ramp always has headroom;
-    // a canvas too dark to carry a light page is pulled up to the same band.
-    if (y < 0.55) return { ...hsl, l: LIGHT_CANVAS_MAX_L };
-    return { ...hsl, l: Math.min(hsl.l, LIGHT_CANVAS_MAX_L) };
-  }
   return hsl;
+}
+
+/**
+ * §2.1 — the day canvas: the client's hue family, chroma capped so the tint
+ * reads clean rather than dirty, and lightness walked to the luminance target
+ * (a clean near-white, never the old flat grey). `tint` is 0 for a light
+ * override of a dark client: that palette has no surface hue to keep.
+ */
+function dayCanvas(hsl: Hsl, tint: number): Hsl {
+  const base: Hsl = { ...hsl, s: Math.min(hsl.s, tint) };
+  const at = (l: number) => luminance(hslToRgb({ ...base, l }));
+  const direction = at(base.l) < LIGHT_CANVAS_TARGET ? 1 : -1;
+  let l = base.l;
+  let best = base.l;
+  let bestGap = Math.abs(at(l) - LIGHT_CANVAS_TARGET);
+  while (l > 0 && l < 1) {
+    l = clamp(l + direction * 0.004, 0, 1);
+    const gap = Math.abs(at(l) - LIGHT_CANVAS_TARGET);
+    if (gap < bestGap) {
+      bestGap = gap;
+      best = l;
+    }
+    if (gap > bestGap) break;
+  }
+  return { ...base, l: best };
+}
+
+/** Walks lightness up until `colour` stops being darker than `ceiling` on `surface`. */
+function capContrast(colour: Hsl, surface: Rgb, ceiling: number): Hsl {
+  let best = colour;
+  while (contrast(hslToRgb(best), surface) > ceiling && best.l < 1) {
+    best = { ...best, l: clamp(best.l + 0.005, 0, 1) };
+  }
+  return best;
+}
+
+/**
+ * §2.4 — the muted ink: clears the text floor on every surface, then walks back
+ * toward the card while it still clears it, so the two ink tiers stay as far
+ * apart as the floor allows (and never below the ceiling).
+ */
+function fitMuted(colour: Hsl, surfaces: Rgb[], card: Rgb): Hsl {
+  let best = fit(colour, surfaces, TEXT_FLOOR);
+  while (best.l < 1) {
+    const next = { ...best, l: clamp(best.l + 0.005, 0, 1) };
+    if (minContrast(hslToRgb(next), surfaces) < TEXT_FLOOR + 0.03) break;
+    best = next;
+  }
+  return capContrast(best, card, MUTED_CEILING);
 }
 
 export function resolveTheme(input: TelegramThemeInput, opts?: { mode?: AppMode | null }): ResolvedTheme {
@@ -422,8 +476,21 @@ export function resolveTheme(input: TelegramThemeInput, opts?: { mode?: AppMode 
   }
 
   const manual = forced !== null;
-  const neutral = manual ? neutralBase(mode) : null;
-  const bgHsl = neutral ?? normalizeCanvas(rgbToHsl(inheritedBg), mode);
+  const neutral = manual && mode === 'dark' ? neutralBase(mode) : null;
+  const accent = readAccent(params);
+  const inheritedHsl = rgbToHsl(inheritedBg);
+  // §2 — the day canvas keeps the client's HUE family only when the client is
+  // itself light and its canvas is chromatic. A dark/AMOLED client (or a manual
+  // light switch on one) has no light surface hue to keep, so the page stays a
+  // clean neutral near-white and the accent carries the family.
+  const tinted =
+    !manual && input.colorScheme !== 'dark' && inheritedHsl.s >= 0.08;
+  const dayHue = tinted ? inheritedHsl : accent;
+  const bgHsl =
+    neutral ??
+    (mode === 'light'
+      ? dayCanvas(dayHue, tinted ? 0.3 : DARK_CLIENT_LIGHT_TINT)
+      : normalizeCanvas(inheritedHsl, mode));
   const bgRgb = hslToRgb(bgHsl);
   // P1-2 — surfaces always climb (background < card < popover in BOTH modes),
   // so a light client's section colour is only kept when it genuinely sits
@@ -449,9 +516,12 @@ export function resolveTheme(input: TelegramThemeInput, opts?: { mode?: AppMode 
     !neutral && !canvasRepaired && cardInherited && !oppositeSide(cardInherited)
       ? rgbToHsl(cardInherited)
       : null;
-  const cardHsl = neutral
-    ? stepAway(bgHsl, bgRgb, direction, SURFACE_FLOOR)
-    : buildSurface(bgHsl, cardCandidate, bgRgb, direction, SURFACE_FLOOR);
+  const cardHsl: Hsl =
+    mode === 'light'
+      ? { h: 0, s: 0, l: 1 }
+      : neutral
+        ? stepAway(bgHsl, bgRgb, direction, SURFACE_FLOOR)
+        : buildSurface(bgHsl, cardCandidate, bgRgb, direction, SURFACE_FLOOR);
   const cardRgb = hslToRgb(cardHsl);
 
   // The popover is the next elevation step: only a distinct `section_bg_color`
@@ -469,45 +539,68 @@ export function resolveTheme(input: TelegramThemeInput, opts?: { mode?: AppMode 
   // QA M1 — the ramp must *continue past the card*. Deriving it from the canvas
   // let a light client place the popover between the canvas and the card (a
   // white page with a near-white menu), so the sort menu was invisible.
-  const popoverHsl = neutral
-    ? stepAway(cardHsl, cardRgb, direction, SURFACE_FLOOR)
-    : buildSurface(cardHsl, popoverCandidate, cardRgb, direction, SURFACE_FLOOR);
+  const popoverHsl: Hsl =
+    mode === 'light'
+      ? { h: 0, s: 0, l: 1 }
+      : neutral
+        ? stepAway(cardHsl, cardRgb, direction, SURFACE_FLOOR)
+        : buildSurface(cardHsl, popoverCandidate, cardRgb, direction, SURFACE_FLOOR);
   const popoverRgb = hslToRgb(popoverHsl);
 
   const surfaceList = [bgRgb, cardRgb, popoverRgb];
 
   const textIn = parseColor(params.text_color);
-  const foreground = fit(
-    textIn
-      ? rgbToHsl(textIn)
-      : { h: bgHsl.h, s: 0.2, l: mode === 'dark' ? 0.95 : 0.12 },
-    surfaceList,
-    TEXT_FLOOR,
-  );
+  const textSeed = textIn ? rgbToHsl(textIn) : null;
+  // §2.4 — an inherited ink on the wrong side of the resolved mode is replaced
+  // by an ink seeded from the resolved hue and then fitted.
+  const textWrong =
+    textIn !== null &&
+    (mode === 'light' ? luminance(textIn) > 0.35 : luminance(textIn) < 0.55);
+  const foreground =
+    mode === 'light'
+      ? fit(
+          textSeed && !textWrong ? textSeed : { h: bgHsl.h, s: 0.16, l: 0.12 },
+          surfaceList,
+          LIGHT_TEXT_FLOOR,
+        )
+      : fit(textSeed ?? { h: bgHsl.h, s: 0.2, l: 0.95 }, surfaceList, TEXT_FLOOR);
   const foregroundRgb = hslToRgb(foreground);
 
   const mutedIn = parseColor(params.subtitle_text_color) ?? parseColor(params.hint_color);
-  const mutedForeground = fit(
-    mutedIn
-      ? rgbToHsl(mutedIn)
-      : { h: foreground.h, s: 0.12, l: mode === 'dark' ? 0.7 : 0.45 },
-    surfaceList,
-    TEXT_FLOOR,
-  );
+  const mutedSeed = mutedIn ? rgbToHsl(mutedIn) : null;
+  const mutedForeground =
+    mode === 'light'
+      ? fitMuted(
+          mutedSeed && !(mutedIn !== null && luminance(mutedIn) > 0.35)
+            ? mutedSeed
+            : { h: foreground.h, s: 0.14, l: clamp(foreground.l + 0.3, 0, 1) },
+          surfaceList,
+          cardRgb,
+        )
+      : fit(mutedSeed ?? { h: foreground.h, s: 0.12, l: 0.7 }, surfaceList, TEXT_FLOOR);
   const mutedRgb = hslToRgb(mutedForeground);
   const inputRgb = hslToRgb(fit({ ...mutedForeground, s: Math.min(mutedForeground.s, 0.4) }, surfaceList, CONTROL_FLOOR));
 
-  const mutedHsl: Hsl = { h: cardHsl.h, s: cardHsl.s, l: clamp(cardHsl.l + inkDirection * 0.05, 0, 1) };
-  // P1-2 — in light mode the border must visibly separate the card from the
-  // canvas, so it walks DOWN to the 3:1 control floor against the card; dark
-  // mode keeps its faint one-step separator (hierarchy must not regress).
+  const mutedHsl: Hsl =
+    mode === 'light'
+      ? { h: bgHsl.h, s: bgHsl.s, l: 0.96 }
+      : { h: cardHsl.h, s: cardHsl.s, l: clamp(cardHsl.l + inkDirection * 0.05, 0, 1) };
+  // §2.3 — in light mode `--border` is decorative: a hairline walked from the
+  // WHITE card only until it is perceivable (1.18, never the 3:1 control fit,
+  // which is what `--input` carries). Dark keeps its faint one-step separator.
   const borderHsl: Hsl =
     mode === 'dark'
       ? { h: cardHsl.h, s: cardHsl.s, l: clamp(cardHsl.l + inkDirection * 0.06, 0, 1) }
-      : stepAway(cardHsl, cardRgb, -1, CONTROL_FLOOR);
+      : stepAway({ h: bgHsl.h, s: bgHsl.s, l: 1 }, cardRgb, -1, BORDER_DECOR_FLOOR);
 
-  const accent = readAccent(params);
-  const fillSeed: Hsl = mode === 'dark' ? { ...accent, l: Math.min(accent.l, 0.38) } : { ...accent };
+  const fillSeed: Hsl =
+    mode === 'dark'
+      ? { ...accent, l: Math.min(accent.l, 0.38) }
+      : {
+          ...accent,
+          s: Math.max(accent.s, LIGHT_CHROMA_FLOOR),
+          l: clamp(accent.l, 0.45, 0.55),
+        };
   // P2-3 — the fill always pairs with the WHITE label (DESIGN_SPEC §2 keeps
   // `--primary-foreground` white in both modes): a light accent is darkened
   // (lightness only) until white clears the text floor instead of flipping the
@@ -516,7 +609,9 @@ export function resolveTheme(input: TelegramThemeInput, opts?: { mode?: AppMode 
   const primary = fitFill(fillSeed, label);
   const primaryRgb = hslToRgb(primary);
   const primaryText = fit(
-    { ...accent, l: mode === 'dark' ? Math.max(accent.l, 0.55) : accent.l },
+    mode === 'dark'
+      ? { ...accent, l: Math.max(accent.l, 0.55) }
+      : { ...accent, s: Math.max(accent.s, LIGHT_CHROMA_FLOOR) },
     [bgRgb, cardRgb],
     TEXT_FLOOR,
   );

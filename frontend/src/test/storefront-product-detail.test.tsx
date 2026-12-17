@@ -303,7 +303,7 @@ describe('StorefrontProductDetailPage (v0.2.5 Wave 2B)', () => {
     expect(screen.getByText('۲۰٪ تخفیف')).toHaveClass(
       'bg-destructive-soft',
       'text-destructive-soft-foreground',
-      'border-destructive-soft-foreground/40',
+      'border-destructive-soft-foreground/10',
     );
   });
 
@@ -316,9 +316,19 @@ describe('StorefrontProductDetailPage (v0.2.5 Wave 2B)', () => {
 
     // DOM order is the start edge: in RTL the column renders to the right of the frame.
     expect(column.parentElement?.firstElementChild).toBe(column);
-    expect(column).toHaveClass('flex-col');
-    expect(column).toHaveClass('shrink-0');
+    expect(column).toHaveClass('relative');
     expect(column).toHaveClass('min-h-0');
+
+    // ui-light-mode §3 — the rail is lifted out of the row's intrinsic sizing. Three
+    // 80 px tiles plus gaps want 252 px while the hero is 240 px at 375 → 360, so a
+    // content-sized rail grew the grid row past the square hero (the audit's
+    // gallery-geometry gate: main 240x240 vs side 80x252). Absolute inset-0 pins it
+    // to the hero and `overflow-hidden` + the tiles' `shrink` keep the tiles inside.
+    const rail = column.firstElementChild as HTMLElement;
+    expect(rail).toHaveClass('absolute');
+    expect(rail).toHaveClass('inset-0');
+    expect(rail).toHaveClass('flex-col');
+    expect(rail).toHaveClass('overflow-hidden');
 
     // Wave 9 §3.5 — the side column is one grid unit with the main square: the
     // row stretches it and each cell is `flex-1 min-h-0`, so the three cells sum
@@ -332,7 +342,7 @@ describe('StorefrontProductDetailPage (v0.2.5 Wave 2B)', () => {
     // the main square into 80 px (the audit's gallery gate now proves >= 2x).
     expect(gallery).toHaveClass('grid-cols-[5rem_minmax(0,1fr)]');
 
-    const thumbs = within(column).getAllByRole('button', { name: /نمایش تصویر/ });
+    const thumbs = within(rail).getAllByRole('button', { name: /نمایش تصویر/ });
     expect(thumbs).toHaveLength(2);
     expect(thumbs[0]).toHaveAccessibleName('نمایش تصویر ۲');
     expect(thumbs[1]).toHaveAccessibleName('نمایش تصویر ۳');
@@ -340,7 +350,10 @@ describe('StorefrontProductDetailPage (v0.2.5 Wave 2B)', () => {
       // Wave 10 A-4: each side square is a locked aspect-square tile, so the column height is
       // derived from its width and never from the uploaded image's aspect ratio.
       expect(thumb).toHaveClass('aspect-square');
-      expect(thumb).toHaveClass('shrink-0');
+      // `shrink` (not `shrink-0`): see the rail comment above — a tile may give up a
+      // few pixels of height so the rail never exceeds the hero.
+      expect(thumb).toHaveClass('shrink');
+      expect(thumb).toHaveClass('min-h-0');
       expect(thumb).toHaveClass('w-full');
       expect(thumb).not.toHaveClass('flex-1');
       // `alt=""` makes the thumbnail decorative, so query the node directly.
@@ -360,10 +373,10 @@ describe('StorefrontProductDetailPage (v0.2.5 Wave 2B)', () => {
     const more = await screen.findByTestId('product-gallery-more');
     expect(more).toHaveAccessibleName('نمایش همهٔ تصاویر');
     expect(more).toHaveClass('aspect-square');
-    expect(more).toHaveClass('shrink-0');
+    expect(more).toHaveClass('shrink');
     // 3.2 — the tile says how many photos are behind it («+۳» for six slides).
     expect(within(more).getByTestId('product-gallery-more-count')).toHaveTextContent('+۳');
-    expect(screen.getByTestId('product-gallery-thumbnails').lastElementChild).toBe(more);
+    expect(screen.getByTestId('product-gallery-thumbnails').firstElementChild?.lastElementChild).toBe(more);
     expect(screen.getByText('۱ از ۶')).toBeInTheDocument();
   });
 

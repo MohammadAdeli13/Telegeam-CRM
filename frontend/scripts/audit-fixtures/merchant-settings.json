@@ -39,6 +39,14 @@
   "api": [
     {
       "method": "GET",
+      "path": "/api/v1/merchant/features",
+      "status": 200,
+      "json": {
+        "flags": {}
+      }
+    },
+    {
+      "method": "GET",
       "path": "/api/v1/merchant/orders",
       "query": {
         "page": 1,

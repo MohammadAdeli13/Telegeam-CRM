@@ -637,11 +637,14 @@ export function StorefrontProductDetailPage() {
               slides.length > 1 ? 'grid-cols-[5rem_minmax(0,1fr)]' : 'grid-cols-1'
             }`}
           >
+            {/* ui-light-mode §3 — the rail is positioned out of the grid's
+                intrinsic sizing: at 360 the hero is 240 tall while three 80px
+                thumbnails + gaps want 252, so the row (and with it the rail) grew
+                12px past the hero. Pinned to the row and clipped, the flex
+                `shrink` below trims each tile instead. */}
             {slides.length > 1 ? (
-              <div
-                className="flex min-h-0 shrink-0 flex-col gap-1.5"
-                data-testid="product-gallery-thumbnails"
-              >
+              <div className="relative min-h-0" data-testid="product-gallery-thumbnails">
+                <div className="absolute inset-0 flex flex-col gap-1.5 overflow-hidden">
                 {slides.slice(1, 3).map((slide, offset) => (
                   <button
                     key={slide.id}
@@ -654,7 +657,7 @@ export function StorefrontProductDetailPage() {
                       index: formatNumber(offset + 2, lang),
                     })}
                     data-testid="product-gallery-thumbnail"
-                    className="relative block aspect-square w-full shrink-0 overflow-hidden rounded-control border border-border bg-muted"
+                    className="relative block aspect-square w-full min-h-0 shrink overflow-hidden rounded-control border border-border bg-muted"
                   >
                     <img
                       src={slide.url}
@@ -676,7 +679,7 @@ export function StorefrontProductDetailPage() {
                     aria-label={t('storefront.showAllImages')}
                     aria-haspopup="dialog"
                     data-testid="product-gallery-more"
-                    className="relative grid aspect-square w-full shrink-0 place-items-center rounded-control border border-border bg-muted text-muted-foreground"
+                    className="relative grid aspect-square w-full min-h-0 shrink place-items-center rounded-control border border-border bg-muted text-muted-foreground"
                   >
                     {/* 3.2 — how many photos are hidden behind this tile. The three dots said
                         «more» without saying how much; `dir="ltr"` keeps the sign in front of
@@ -690,10 +693,17 @@ export function StorefrontProductDetailPage() {
                     </span>
                   </button>
                 ) : null}
+                </div>
               </div>
             ) : null}
 
-            <div className="relative mx-auto aspect-square w-full max-w-[260px] max-h-[260px] overflow-hidden rounded-card border border-border bg-muted">
+            {/* ui-light-mode §3 — `self-start` keeps the box on its own aspect
+                ratio: as a stretched flex child at 360px it measured 240x250,
+                a non-square hero (255x255 at 375). */}
+            <div className="relative mx-auto aspect-square w-full max-w-[260px] max-h-[260px] self-start overflow-hidden rounded-card border border-border bg-muted">
+              {/* ui-light-mode §3 — the track is pinned to the box rather than
+                  filling it by content height: at 360px the square box is 240 wide
+                  but the track measured 240x250, a non-square hero. */}
               <div
                 role="group"
                 aria-label={t('storefront.galleryLabel')}
@@ -708,7 +718,7 @@ export function StorefrontProductDetailPage() {
                   swipeStart.current = null;
                 }}
                 onKeyDown={handleGalleryKeyDown}
-                className="relative size-full touch-pan-y overflow-hidden focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
+                className="absolute inset-0 touch-pan-y overflow-hidden focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
               >
                 <button
                   type="button"

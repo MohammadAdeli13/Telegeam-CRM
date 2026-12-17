@@ -296,7 +296,7 @@ describe('MerchantDashboardPage (v0.2.5 Wave 3B)', () => {
     shareMock.mockReset();
   });
 
-  it('renders the KPI numbers from the payload in the page-title step', async () => {
+  it('renders the KPI numbers from the payload in the kpi step', async () => {
     mockApi();
     renderDashboard();
 
@@ -304,7 +304,9 @@ describe('MerchantDashboardPage (v0.2.5 Wave 3B)', () => {
     await screen.findByText(formatNumber(12, 'fa'));
     expect(ordersCard).toHaveTextContent(formatNumber(12, 'fa'));
 
-    const ordersValue = ordersCard.querySelector('.text-page-title');
+    // DESIGN_SPEC §3: dashboard metrics are the `text-kpi` role (24 px), not the
+    // 22 px page-title step the tile carried before the type-scale sweep.
+    const ordersValue = ordersCard.querySelector('.text-kpi');
     expect(ordersValue).not.toBeNull();
     expect(ordersValue?.className).toContain('tabular-nums');
     expect(ordersCard.querySelector('.text-caption')).toHaveTextContent('کل سفارش‌ها');
@@ -514,7 +516,7 @@ describe('MerchantDashboardPage (v0.2.5 Wave 3B)', () => {
 
     // KPI figures (tier-1 #3): tabular-nums + text-primary-text on all four tiles.
     for (const name of [/کل سفارش‌ها/, /سفارش‌های در انتظار/, /محصولات/, /مشتریان/]) {
-      const figure = screen.getByRole('link', { name }).querySelector('.text-page-title');
+      const figure = screen.getByRole('link', { name }).querySelector('.text-kpi');
       expect(figure).not.toBeNull();
       expect(figure?.className).toContain('tabular-nums');
       expect(figure?.className).toContain('text-primary-text');
