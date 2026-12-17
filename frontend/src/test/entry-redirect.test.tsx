@@ -43,6 +43,7 @@ const tenant = {
   logoUrl: null,
   defaultProductImageUrl: null,
   miniAppUrl: 'https://t.me/example_bot/shop?startapp=shop_noor-gallery',
+  permissions: [],
 };
 
 function setAuth(options: {

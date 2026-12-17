@@ -1,5 +1,6 @@
 using System.Text;
 using Microsoft.AspNetCore.Http.HttpResults;
+using TelegramCrm.Api.Authorization;
 using TelegramCrm.Application.Merchant;
 using TelegramCrm.Application.Telegram;
 
@@ -31,28 +32,30 @@ public static class MerchantShareEndpoints
     public static IEndpointRouteBuilder MapMerchantShareEndpoints(this IEndpointRouteBuilder app)
     {
         var group = app.MapGroup("/api/v1/merchant")
-            .WithTags("Merchant.Share")
-            .RequireAuthorization("Merchant");
+            .WithTags("Merchant.Share");
 
         group.MapGet("/qr/shop.svg", GetShopQrAsync)
             .WithName("Merchant_Share_ShopQr")
             .WithSummary("SVG QR code of the shop's Mini App link.")
             .Produces(StatusCodes.Status200OK, contentType: _svgContentType)
-            .ProducesProblem(StatusCodes.Status503ServiceUnavailable);
+            .ProducesProblem(StatusCodes.Status503ServiceUnavailable)
+            .RequireAuthorization(PermissionPolicies.MerchantMember);
 
         group.MapGet("/products/{id:guid}/qr.svg", GetProductQrAsync)
             .WithName("Merchant_Share_ProductQr")
             .WithSummary("SVG QR code of one product's Mini App link.")
             .Produces(StatusCodes.Status200OK, contentType: _svgContentType)
             .ProducesProblem(StatusCodes.Status404NotFound)
-            .ProducesProblem(StatusCodes.Status503ServiceUnavailable);
+            .ProducesProblem(StatusCodes.Status503ServiceUnavailable)
+            .RequireAuthorization(PermissionPolicies.For("products.read"));
 
         group.MapPost("/products/{id:guid}/channel-post", CreateChannelPostAsync)
             .WithName("Merchant_Share_ChannelPost")
             .WithSummary("Caption + prepared inline message for a Telegram channel post about one product.")
             .Produces<ChannelPostDto>(StatusCodes.Status200OK)
             .ProducesProblem(StatusCodes.Status404NotFound)
-            .ProducesProblem(StatusCodes.Status503ServiceUnavailable);
+            .ProducesProblem(StatusCodes.Status503ServiceUnavailable)
+            .RequireAuthorization(PermissionPolicies.For("channel.post"));
 
         group.MapPost("/products/{id:guid}/channel-post/send", SendChannelPostAsync)
             .WithName("Merchant_Share_ChannelSend")
@@ -63,7 +66,8 @@ public static class MerchantShareEndpoints
             .ProducesProblem(StatusCodes.Status403Forbidden)
             .ProducesProblem(StatusCodes.Status404NotFound)
             .ProducesProblem(StatusCodes.Status502BadGateway)
-            .ProducesProblem(StatusCodes.Status503ServiceUnavailable);
+            .ProducesProblem(StatusCodes.Status503ServiceUnavailable)
+            .RequireAuthorization(PermissionPolicies.For("channel.post"));
 
         return app;
     }

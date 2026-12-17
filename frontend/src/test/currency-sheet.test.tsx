@@ -87,6 +87,7 @@ function seedMerchantSession() {
         logoUrl: null,
         defaultProductImageUrl: null,
         miniAppUrl: 'https://t.me/test_bot/app?startapp=shop_noor-gallery',
+        permissions: [],
       },
     ],
     activeTenant: {
@@ -99,6 +100,7 @@ function seedMerchantSession() {
       logoUrl: null,
       defaultProductImageUrl: null,
       miniAppUrl: 'https://t.me/test_bot/app?startapp=shop_noor-gallery',
+      permissions: [],
     },
   });
 }

@@ -70,6 +70,7 @@ const tenant = {
   logoUrl: null,
   defaultProductImageUrl: null,
   miniAppUrl: null,
+  permissions: [],
 };
 
 const stamp = '2026-11-01T00:00:00Z';

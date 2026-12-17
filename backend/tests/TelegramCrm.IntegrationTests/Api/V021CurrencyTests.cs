@@ -4,6 +4,11 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using Microsoft.Extensions.DependencyInjection;
 using TelegramCrm.Application.Auth;
+using TelegramCrm.Application.Common;
+using TelegramCrm.Application.Staff;
+using TelegramCrm.Domain.Entities;
+using TelegramCrm.Domain.Enums;
+using TelegramCrm.Infrastructure.Persistence;
 using TelegramCrm.IntegrationTests.Support;
 
 namespace TelegramCrm.IntegrationTests.Api;
@@ -217,13 +222,39 @@ public sealed class V021CurrencyTests : IClassFixture<CrmApiFactory>
         var merchant = await MerchantTestClient.CreateAsync(_factory, 98107);
         await CreateProductAsync(merchant, "Staff proof", price: 1000m);
 
+        // v0.8.0-contract §4.1: authority is the TenantMember row, not the token's role claim, so the staff member below
+        // is seeded as a real row holding the WHOLE catalogue — settings.write included — and must still be refused the
+        // owner-only currency plane. A token-only staff (old world) is a different case, proven as `not_a_tenant_member`.
         string staffToken;
         using (var scope = _factory.Services.CreateScope())
         {
+            var db = scope.ServiceProvider.GetRequiredService<CrmDbContext>();
+            scope.ServiceProvider.GetRequiredService<ISystemTenantSetter>().SetSystemTenant(merchant.TenantId);
+
+            var now = DateTimeOffset.UtcNow;
+            var staff = new User
+            {
+                TelegramUserId = 981_000_000L + Random.Shared.Next(1_000, 999_999),
+                FirstName = "Staff",
+                CreatedAt = now,
+                UpdatedAt = now,
+            };
+            db.Users.Add(staff);
+            db.TenantMembers.Add(new TenantMember
+            {
+                TenantId = merchant.TenantId,
+                UserId = staff.Id,
+                Role = MemberRole.MerchantStaff,
+                PermissionsJson = JsonSerializer.Serialize(PermissionCatalog.All),
+                CreatedAt = now,
+                UpdatedAt = now,
+            });
+            await db.SaveChangesAsync();
+
             var tokens = scope.ServiceProvider.GetRequiredService<IJwtTokenService>();
             (staffToken, _) = tokens.Issue(new AccessTokenClaims(
-                Guid.NewGuid(),
-                TelegramUserId: 98107,
+                staff.Id,
+                TelegramUserId: staff.TelegramUserId,
                 merchant.TenantId,
                 "MerchantStaff"));
         }
@@ -235,7 +266,13 @@ public sealed class V021CurrencyTests : IClassFixture<CrmApiFactory>
             new Uri("/api/v1/merchant/shop/currency-change-preview", UriKind.Relative),
             new { targetCurrency = "IRT", mode = "AutoFixedRatio" });
         Assert.Equal(HttpStatusCode.Forbidden, preview.StatusCode);
-        Assert.Equal("forbidden_role", (await preview.Content.ReadFromJsonAsync<ProblemDto>(_json))!.Code);
+        Assert.Equal("permission_denied", (await preview.Content.ReadFromJsonAsync<ProblemDto>(_json))!.Code);
+        using (var problem = JsonDocument.Parse(await preview.Content.ReadAsStringAsync()))
+        {
+            Assert.Equal(
+                "owner",
+                problem.RootElement.GetProperty("details").GetProperty("required").GetString());
+        }
 
         var apply = await client.PostAsJsonAsync(
             new Uri("/api/v1/merchant/shop/change-currency", UriKind.Relative),

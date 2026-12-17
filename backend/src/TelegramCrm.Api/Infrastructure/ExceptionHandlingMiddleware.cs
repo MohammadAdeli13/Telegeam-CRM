@@ -59,10 +59,28 @@ public sealed partial class ExceptionHandlingMiddleware
             Instance = context.Request.Path,
         };
 
-        problem.Extensions["code"] = code;
-        foreach (var (key, value) in extensions)
+        // A dead-token body must not echo the token: the request path carries it, and error bodies are the artefact
+        // that proxies and log aggregators keep. Dropping `instance` here also makes the four death causes one body (§4.4).
+        if (string.Equals(code, "invitation_invalid_or_expired", StringComparison.Ordinal))
         {
-            problem.Extensions[key] = value;
+            problem.Instance = null;
+        }
+
+        problem.Extensions["code"] = code;
+
+        // v0.8.0-contract §4.4's envelope: the wave's new codes carry their machine-readable members under a single
+        // `details` object, so one client branch reads them. Every pre-existing code keeps today's flat shape, because
+        // shipped clients already parse it.
+        if (_nestedDetailCodes.Contains(code) && extensions.Count > 0)
+        {
+            problem.Extensions["details"] = extensions;
+        }
+        else
+        {
+            foreach (var (key, value) in extensions)
+            {
+                problem.Extensions[key] = value;
+            }
         }
 
         context.Response.Clear();
@@ -111,9 +129,18 @@ public sealed partial class ExceptionHandlingMiddleware
                 new Dictionary<string, object?>()),
         };
 
+    /// <summary>The codes whose machine-readable members live under a nested <c>details</c> object (§4.4).</summary>
+    private static readonly HashSet<string> _nestedDetailCodes = new(StringComparer.Ordinal)
+    {
+        "validation_error",
+        "permission_denied",
+        "not_a_tenant_member",
+    };
+
     private static int StatusFor(string code) => code switch
     {
-        "idempotency_key_required" or "invalid_status_filter" or "invalid_status" or "invalid_payment_method"
+        "validation_error"
+            or "idempotency_key_required" or "invalid_status_filter" or "invalid_status" or "invalid_payment_method"
             or "invalid_payment_status_filter"
             or "idempotency_key_invalid" or "invalid_filter" or "feature_unknown" or "feature_dependency_unmet"
             or "import_too_large" or "import_invalid_file" or "invalid_mode"
@@ -134,6 +161,13 @@ public sealed partial class ExceptionHandlingMiddleware
             => StatusCodes.Status401Unauthorized,
 
         "not_a_tenant_member" or "forbidden_role" or "feature_disabled" => StatusCodes.Status403Forbidden,
+
+        // v0.8.0-contract §4.4: a member without the required code, the four invitation-death causes (one body, one
+        // status), and the owner-plane 404. None may fall through to 422.
+        "permission_denied" or "invitation_invalid_or_expired" => StatusCodes.Status403Forbidden,
+        "not_found" => StatusCodes.Status404NotFound,
+        "already_shop_member" or "cannot_accept_own_invitation" or "staff_limit_reached"
+            or "invitation_limit_reached" or "cannot_modify_owner" => StatusCodes.Status409Conflict,
 
         // v0.6.0-contract §7.3: a reminder for an in-stock product conflicts with the product's current state rather
         // than being malformed. A delisted product is a different answer (`product_not_available`, 422) — the client

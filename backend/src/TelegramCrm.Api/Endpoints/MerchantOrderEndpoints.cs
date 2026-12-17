@@ -1,5 +1,6 @@
 using System.Security.Cryptography;
 using Microsoft.AspNetCore.Http.HttpResults;
+using TelegramCrm.Api.Authorization;
 using TelegramCrm.Application.Common;
 using TelegramCrm.Application.Features;
 using TelegramCrm.Application.Idempotency;
@@ -16,21 +17,22 @@ public static class MerchantOrderEndpoints
     public static IEndpointRouteBuilder MapMerchantOrderEndpoints(this IEndpointRouteBuilder app)
     {
         var group = app.MapGroup("/api/v1/merchant/orders")
-            .WithTags("Merchant.Orders")
-            .RequireAuthorization("Merchant");
+            .WithTags("Merchant.Orders");
 
         group.MapGet("/", ListAsync)
             .WithName("Merchant_Orders_List")
             .WithSummary("List the shop's orders, newest first.")
             .Produces<PagedResult<OrderSummaryDto>>(StatusCodes.Status200OK)
-            .ProducesProblem(StatusCodes.Status400BadRequest);
+            .ProducesProblem(StatusCodes.Status400BadRequest)
+            .RequireAuthorization(PermissionPolicies.For("orders.read"));
 
         // Static subpaths are declared before «/{id:guid}» so a future unconstrained id route can never shadow
         // them (route ordering rule, backend Law 1).
         group.MapGet("/filter-options", GetFilterOptionsAsync)
             .WithName("Merchant_Orders_FilterOptions")
             .WithSummary("Distinct province/city facet values present in the shop's own orders.")
-            .Produces<OrderFilterOptionsDto>(StatusCodes.Status200OK);
+            .Produces<OrderFilterOptionsDto>(StatusCodes.Status200OK)
+            .RequireAuthorization(PermissionPolicies.For("orders.read"));
 
         group.MapPost("/bulk-status", BulkUpdateStatusAsync)
             .WithName("Merchant_Orders_BulkUpdateStatus")
@@ -40,7 +42,8 @@ public static class MerchantOrderEndpoints
             .ProducesProblem(StatusCodes.Status400BadRequest)
             .ProducesProblem(StatusCodes.Status401Unauthorized)
             .ProducesProblem(StatusCodes.Status403Forbidden)
-            .ProducesProblem(StatusCodes.Status409Conflict);
+            .ProducesProblem(StatusCodes.Status409Conflict)
+            .RequireAuthorization(PermissionPolicies.For("orders.manage"));
 
         // Read-only twin of /bulk-status: validates the same batch and writes absolutely nothing, so the UI can
         // show «3 of 5 will be cancelled» before the merchant commits.
@@ -49,7 +52,8 @@ public static class MerchantOrderEndpoints
             .WithSummary("Report the per-order outcome a bulk status change would produce, without writing.")
             .Produces<BulkOrderStatusPreviewDto>(StatusCodes.Status200OK)
             .ProducesValidationProblem()
-            .ProducesProblem(StatusCodes.Status400BadRequest);
+            .ProducesProblem(StatusCodes.Status400BadRequest)
+            .RequireAuthorization(PermissionPolicies.For("orders.read"));
 
         // Tracking import (v0.4.0-contract §2.5). Static subpaths, declared before «/{id:guid}».
         group.MapPost("/tracking-import/preview", PreviewTrackingImportAsync)
@@ -58,7 +62,8 @@ public static class MerchantOrderEndpoints
             .WithSummary("Parse a CSV/XLSX tracking file and report every row's outcome, without writing.")
             .Produces<TrackingImportPreviewDto>(StatusCodes.Status200OK)
             .ProducesProblem(StatusCodes.Status400BadRequest)
-            .ProducesProblem(StatusCodes.Status403Forbidden);
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .RequireAuthorization(PermissionPolicies.For("orders.read"));
 
         group.MapPost("/tracking-import", ApplyTrackingImportAsync)
             .DisableAntiforgery()
@@ -67,14 +72,16 @@ public static class MerchantOrderEndpoints
             .Produces<TrackingImportResultDto>(StatusCodes.Status200OK)
             .ProducesProblem(StatusCodes.Status400BadRequest)
             .ProducesProblem(StatusCodes.Status403Forbidden)
-            .ProducesProblem(StatusCodes.Status409Conflict);
+            .ProducesProblem(StatusCodes.Status409Conflict)
+            .RequireAuthorization(PermissionPolicies.For("orders.manage"));
 
         group.MapPost("/print-data", GetPrintDataAsync)
             .WithName("Merchant_Orders_PrintData")
             .WithSummary("Invoice / shipping-label payload for up to 50 orders.")
             .Produces<OrderPrintDataDto>(StatusCodes.Status200OK)
             .ProducesValidationProblem()
-            .ProducesProblem(StatusCodes.Status404NotFound);
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .RequireAuthorization(PermissionPolicies.For("orders.read"));
 
         // Server-rendered document + capability URL (v0.3.5-a A.1, ADR-0022). Declared before «/{id:guid}».
         // `?format=html` (default) keeps the pre-wave document, except that the zero-shipping row now reads
@@ -86,13 +93,15 @@ public static class MerchantOrderEndpoints
             .WithSummary("Render an invoice / shipping-label document and return a short-lived download URL.")
             .Produces<PrintDocumentResult>(StatusCodes.Status201Created)
             .ProducesProblem(StatusCodes.Status404NotFound)
-            .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity)
+            .RequireAuthorization(PermissionPolicies.For("orders.read"));
 
         group.MapGet("/{id:guid}", GetAsync)
             .WithName("Merchant_Orders_Get")
             .WithSummary("Get full order detail including items, shipping, payment, and timeline.")
             .Produces<OrderDetailDto>(StatusCodes.Status200OK)
-            .ProducesProblem(StatusCodes.Status404NotFound);
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .RequireAuthorization(PermissionPolicies.For("orders.read"));
 
         group.MapPatch("/{id:guid}/status", UpdateStatusAsync)
             .WithName("Merchant_Orders_UpdateStatus")
@@ -100,7 +109,8 @@ public static class MerchantOrderEndpoints
             .Produces<OrderDetailDto>(StatusCodes.Status200OK)
             .ProducesValidationProblem()
             .ProducesProblem(StatusCodes.Status404NotFound)
-            .ProducesProblem(StatusCodes.Status409Conflict);
+            .ProducesProblem(StatusCodes.Status409Conflict)
+            .RequireAuthorization(PermissionPolicies.For("orders.manage"));
 
         // Carrier / tracking edit without a status change (v0.4.0-contract §2.6). Reachable from the tracking
         // import lane and from Quick Table, so the handler accepts either flag.
@@ -112,7 +122,8 @@ public static class MerchantOrderEndpoints
             .ProducesProblem(StatusCodes.Status403Forbidden)
             .ProducesProblem(StatusCodes.Status404NotFound)
             .ProducesProblem(StatusCodes.Status409Conflict)
-            .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity)
+            .RequireAuthorization(PermissionPolicies.For("orders.manage"));
 
         group.MapPost("/{id:guid}/payment-decision", ReviewPaymentAsync)
             .WithName("Merchant_Orders_ReviewPayment")
@@ -120,13 +131,15 @@ public static class MerchantOrderEndpoints
             .Produces<OrderDetailDto>(StatusCodes.Status200OK)
             .ProducesValidationProblem()
             .ProducesProblem(StatusCodes.Status404NotFound)
-            .ProducesProblem(StatusCodes.Status409Conflict);
+            .ProducesProblem(StatusCodes.Status409Conflict)
+            .RequireAuthorization(PermissionPolicies.For("orders.manage"));
 
         group.MapGet("/{id:guid}/history", GetHistoryAsync)
             .WithName("Merchant_Orders_GetHistory")
             .WithSummary("Get an order's append-only status timeline.")
             .Produces<IReadOnlyList<OrderStatusHistoryDto>>(StatusCodes.Status200OK)
-            .ProducesProblem(StatusCodes.Status404NotFound);
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .RequireAuthorization(PermissionPolicies.For("orders.read"));
 
         return app;
     }

@@ -26,7 +26,7 @@ vi.mock('@/shared/api/client', async (importOriginal) => {
 const postMock = vi.mocked(apiClient.POST);
 const patchMock = vi.mocked(apiClient.PATCH);
 const browserTelegramEnv = { inTelegram: false, initDataRaw: null, startParam: null, colorScheme: 'dark' as const, userLanguageCode: null };
-const tenant = { id: '00000000-0000-0000-0000-000000000002', slug: 'noor-gallery', name: 'Noor Gallery', role: 'MerchantOwner', defaultLanguage: 'en', currency: 'IRT', logoUrl: null, defaultProductImageUrl: null, miniAppUrl: null };
+const tenant = { id: '00000000-0000-0000-0000-000000000002', slug: 'noor-gallery', name: 'Noor Gallery', role: 'MerchantOwner', defaultLanguage: 'en', currency: 'IRT', logoUrl: null, defaultProductImageUrl: null, miniAppUrl: null, permissions: [] };
 const TIMESTAMP = '2026-11-01T00:00:00Z';
 const mugsTemplate = [
   { key: 'Material', type: 'text', options: [] },

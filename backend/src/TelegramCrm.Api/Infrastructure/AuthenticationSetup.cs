@@ -1,8 +1,11 @@
 using System.Text;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.Extensions.Options;
 using Microsoft.IdentityModel.Tokens;
+using TelegramCrm.Api.Authorization;
+using TelegramCrm.Application.Staff;
 using TelegramCrm.Infrastructure.Auth;
 
 namespace TelegramCrm.Api.Infrastructure;
@@ -11,6 +14,24 @@ namespace TelegramCrm.Api.Infrastructure;
 public static class AuthenticationSetup
 {
     public const string DevAuthScheme = "DevAuth";
+
+    /// <summary>The legacy tenant-snapshot policy. Insufficient metadata for a merchant route (§2.4 step 5).</summary>
+    public const string MerchantPolicyName = "Merchant";
+
+    /// <summary>Operator-only policy.</summary>
+    public const string PlatformAdminPolicyName = "PlatformAdmin";
+
+    /// <summary>
+    /// Every policy name this setup registers, in registration order: the two legacy names plus the fifteen-of-fifteen
+    /// of the v0.8.0 layer (<c>owner-only</c>, <c>merchant-member</c>, eleven <c>perm:&lt;code&gt;</c>). Logged once at
+    /// startup and asserted by the test matrix, so the registration loop and the route table cannot drift.
+    /// </summary>
+    public static IReadOnlyList<string> AuthorizationPolicyNames { get; } =
+    [
+        MerchantPolicyName,
+        PlatformAdminPolicyName,
+        .. PermissionPolicies.All,
+    ];
 
     public static IServiceCollection AddApiAuthentication(
         this IServiceCollection services,
@@ -92,14 +113,38 @@ public static class AuthenticationSetup
 
         services.AddAuthorization(options =>
         {
-            options.AddPolicy("Merchant", policy => policy
+            options.AddPolicy(MerchantPolicyName, policy => policy
                 .RequireAuthenticatedUser()
                 .RequireAssertion(ctx => ctx.User.HasClaim(c => c.Type == JwtTokenService.TenantIdClaim)));
 
-            options.AddPolicy("PlatformAdmin", policy => policy
+            options.AddPolicy(PlatformAdminPolicyName, policy => policy
                 .RequireAuthenticatedUser()
                 .RequireClaim(JwtTokenService.RoleClaim, "PlatformAdmin"));
+
+            // v0.8.0 contract §4.1: the policy names are only how route metadata points at one requirement type and
+            // one handler. The decision itself lives in PermissionAuthorizationHandler (fresh TenantMembers read).
+            // §2.3: the non-delegable owner surface — Role == MerchantOwner; no catalogue code can unlock it.
+            options.AddPolicy(PermissionPolicies.OwnerOnly, policy => policy
+                .RequireAuthenticatedUser()
+                .AddRequirements(PermissionRequirement.OwnerOnlyRequirement()));
+
+            // §2.5 "member": a membership row exists, whatever the role and whatever the array holds.
+            options.AddPolicy(PermissionPolicies.MerchantMember, policy => policy
+                .RequireAuthenticatedUser()
+                .AddRequirements(PermissionRequirement.MemberOnly()));
+
+            // §2.1: generated from the catalogue, never hand-written, so a twelfth code cannot be forgotten here.
+            foreach (var code in PermissionCatalog.All)
+            {
+                options.AddPolicy(PermissionPolicies.For(code), policy => policy
+                    .RequireAuthenticatedUser()
+                    .AddRequirements(new PermissionRequirement(code)));
+            }
         });
+
+        // Scoped, not singleton: the handler depends on the scoped IAppDbContext. A singleton would either fail
+        // Development scope validation or serve one request's membership row to the next (§4.1's failure mode).
+        services.AddScoped<IAuthorizationHandler, PermissionAuthorizationHandler>();
 
         return services;
     }

@@ -2123,6 +2123,76 @@ namespace TelegramCrm.Infrastructure.Persistence.Migrations
                         });
                 });
 
+            modelBuilder.Entity("TelegramCrm.Domain.Entities.TenantInvitation", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset?>("AcceptedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid?>("AcceptedByUserId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("CreatedByUserId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset>("ExpiresAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Label")
+                        .HasMaxLength(60)
+                        .HasColumnType("character varying(60)");
+
+                    b.Property<string>("PermissionsJson")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("jsonb")
+                        .HasDefaultValue("[]");
+
+                    b.Property<DateTimeOffset?>("RevokedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("TokenHash")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("AcceptedByUserId");
+
+                    b.HasIndex("CreatedByUserId");
+
+                    b.HasIndex("TenantId")
+                        .HasDatabaseName("IX_TenantInvitations_TenantId_Open")
+                        .HasFilter("\"AcceptedAt\" IS NULL AND \"RevokedAt\" IS NULL");
+
+                    b.HasIndex("TokenHash")
+                        .IsUnique()
+                        .HasDatabaseName("UX_TenantInvitations_TokenHash");
+
+                    b.ToTable("TenantInvitations", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_TenantInvitations_ExpiresAfterCreated", "\"ExpiresAt\" > \"CreatedAt\"");
+
+                            t.HasCheckConstraint("CK_TenantInvitations_PermissionsJson_IsArray", "jsonb_typeof(\"PermissionsJson\") = 'array'");
+
+                            t.HasCheckConstraint("CK_TenantInvitations_PermissionsJson_MaxItems", "CASE WHEN jsonb_typeof(\"PermissionsJson\") = 'array' THEN jsonb_array_length(\"PermissionsJson\") <= 16 ELSE false END");
+
+                            t.HasCheckConstraint("CK_TenantInvitations_TokenHash_Hex64", "\"TokenHash\" ~ '^[0-9a-f]{64}$'");
+                        });
+                });
+
             modelBuilder.Entity("TelegramCrm.Domain.Entities.TenantMember", b =>
                 {
                     b.Property<Guid>("Id")
@@ -2130,6 +2200,12 @@ namespace TelegramCrm.Infrastructure.Persistence.Migrations
 
                     b.Property<DateTimeOffset>("CreatedAt")
                         .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("PermissionsJson")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("jsonb")
+                        .HasDefaultValue("[]");
 
                     b.Property<string>("Role")
                         .IsRequired()
@@ -2154,7 +2230,12 @@ namespace TelegramCrm.Infrastructure.Persistence.Migrations
                     b.HasIndex("TenantId", "UserId")
                         .IsUnique();
 
-                    b.ToTable("TenantMembers", (string)null);
+                    b.ToTable("TenantMembers", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_TenantMembers_PermissionsJson_IsArray", "jsonb_typeof(\"PermissionsJson\") = 'array'");
+
+                            t.HasCheckConstraint("CK_TenantMembers_PermissionsJson_MaxItems", "CASE WHEN jsonb_typeof(\"PermissionsJson\") = 'array' THEN jsonb_array_length(\"PermissionsJson\") <= 16 ELSE false END");
+                        });
                 });
 
             modelBuilder.Entity("TelegramCrm.Domain.Entities.User", b =>
@@ -2503,6 +2584,26 @@ namespace TelegramCrm.Infrastructure.Persistence.Migrations
                     b.Navigation("Variant");
                 });
 
+            modelBuilder.Entity("TelegramCrm.Domain.Entities.TenantInvitation", b =>
+                {
+                    b.HasOne("TelegramCrm.Domain.Entities.User", null)
+                        .WithMany()
+                        .HasForeignKey("AcceptedByUserId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("TelegramCrm.Domain.Entities.User", null)
+                        .WithMany()
+                        .HasForeignKey("CreatedByUserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("TelegramCrm.Domain.Entities.Tenant", null)
+                        .WithMany("Invitations")
+                        .HasForeignKey("TenantId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("TelegramCrm.Domain.Entities.TenantMember", b =>
                 {
                     b.HasOne("TelegramCrm.Domain.Entities.Tenant", "Tenant")
@@ -2564,6 +2665,8 @@ namespace TelegramCrm.Infrastructure.Persistence.Migrations
 
             modelBuilder.Entity("TelegramCrm.Domain.Entities.Tenant", b =>
                 {
+                    b.Navigation("Invitations");
+
                     b.Navigation("Members");
                 });
 

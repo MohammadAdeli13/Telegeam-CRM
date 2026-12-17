@@ -1,4 +1,5 @@
 using Microsoft.AspNetCore.Http.HttpResults;
+using TelegramCrm.Api.Authorization;
 using TelegramCrm.Application.Merchant;
 
 namespace TelegramCrm.Api.Endpoints;
@@ -9,21 +10,22 @@ public static class MerchantShopEndpoints
     public static IEndpointRouteBuilder MapMerchantShopEndpoints(this IEndpointRouteBuilder app)
     {
         var group = app.MapGroup("/api/v1/merchant/shop")
-            .WithTags("Merchant.Shop")
-            .RequireAuthorization("Merchant");
+            .WithTags("Merchant.Shop");
 
         group.MapGet("/", GetAsync)
             .WithName("Merchant_Shop_Get")
             .WithSummary("Get the active shop's profile and branding URLs.")
             .Produces<MerchantShopDto>(StatusCodes.Status200OK)
-            .ProducesProblem(StatusCodes.Status404NotFound);
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .RequireAuthorization(PermissionPolicies.MerchantMember);
 
         group.MapPatch("/", UpdateAsync)
             .WithName("Merchant_Shop_Update")
             .WithSummary("Update the active shop's name, default language, or currency.")
             .Produces<MerchantShopDto>(StatusCodes.Status200OK)
             .ProducesValidationProblem()
-            .ProducesProblem(StatusCodes.Status404NotFound);
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .RequireAuthorization(PermissionPolicies.OwnerOnly);
 
         group.MapPost("/prepared-share", PrepareShareAsync)
             .WithName("Merchant_Shop_PreparedShare")
@@ -32,7 +34,8 @@ public static class MerchantShopEndpoints
             .Produces<ShopPreparedShareDto>(StatusCodes.Status200OK)
             .ProducesProblem(StatusCodes.Status401Unauthorized)
             .ProducesProblem(StatusCodes.Status404NotFound)
-            .ProducesProblem(StatusCodes.Status429TooManyRequests);
+            .ProducesProblem(StatusCodes.Status429TooManyRequests)
+            .RequireAuthorization(PermissionPolicies.For("settings.write"));
 
         // Currency conversion (ADR-0002 §3.6–§3.7). Owner-only, enforced in the service so the
         // existing `Merchant` policy stays unchanged.
@@ -42,7 +45,8 @@ public static class MerchantShopEndpoints
             .Produces<CurrencyChangePreviewResponse>(StatusCodes.Status200OK)
             .ProducesProblem(StatusCodes.Status400BadRequest)
             .ProducesProblem(StatusCodes.Status403Forbidden)
-            .ProducesProblem(StatusCodes.Status404NotFound);
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .RequireAuthorization(PermissionPolicies.OwnerOnly);
 
         group.MapPost("/change-currency", ChangeCurrencyAsync)
             .WithName("Merchant_Shop_ChangeCurrency")
@@ -50,7 +54,8 @@ public static class MerchantShopEndpoints
             .Produces<CurrencyChangeResultDto>(StatusCodes.Status200OK)
             .ProducesProblem(StatusCodes.Status400BadRequest)
             .ProducesProblem(StatusCodes.Status403Forbidden)
-            .ProducesProblem(StatusCodes.Status404NotFound);
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .RequireAuthorization(PermissionPolicies.OwnerOnly);
 
         group.MapPost("/logo", UploadLogoAsync)
             .WithName("Merchant_Shop_UploadLogo")
@@ -59,12 +64,14 @@ public static class MerchantShopEndpoints
             .Accepts<IFormFile>("multipart/form-data")
             .Produces<MerchantShopDto>(StatusCodes.Status200OK)
             .ProducesProblem(StatusCodes.Status415UnsupportedMediaType)
-            .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity)
+            .RequireAuthorization(PermissionPolicies.For("settings.write"));
 
         group.MapDelete("/logo", DeleteLogoAsync)
             .WithName("Merchant_Shop_DeleteLogo")
             .WithSummary("Remove the shop's custom logo image.")
-            .Produces<MerchantShopDto>(StatusCodes.Status200OK);
+            .Produces<MerchantShopDto>(StatusCodes.Status200OK)
+            .RequireAuthorization(PermissionPolicies.For("settings.write"));
 
         group.MapPost("/default-product-image", UploadDefaultProductImageAsync)
             .WithName("Merchant_Shop_UploadDefaultProductImage")
@@ -73,12 +80,14 @@ public static class MerchantShopEndpoints
             .Accepts<IFormFile>("multipart/form-data")
             .Produces<MerchantShopDto>(StatusCodes.Status200OK)
             .ProducesProblem(StatusCodes.Status415UnsupportedMediaType)
-            .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity)
+            .RequireAuthorization(PermissionPolicies.For("settings.write"));
 
         group.MapDelete("/default-product-image", DeleteDefaultProductImageAsync)
             .WithName("Merchant_Shop_DeleteDefaultProductImage")
             .WithSummary("Remove the shop's default product placeholder image.")
-            .Produces<MerchantShopDto>(StatusCodes.Status200OK);
+            .Produces<MerchantShopDto>(StatusCodes.Status200OK)
+            .RequireAuthorization(PermissionPolicies.For("settings.write"));
 
         return app;
     }

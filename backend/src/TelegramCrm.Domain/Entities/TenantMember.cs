@@ -12,6 +12,8 @@ public class TenantMember : Entity, ITenantOwned
 
     public MemberRole Role { get; set; }
 
+    public string PermissionsJson { get; set; } = "[]";
+
     public Tenant? Tenant { get; set; }
 
     public User? User { get; set; }

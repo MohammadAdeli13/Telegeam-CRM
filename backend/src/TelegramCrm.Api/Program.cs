@@ -5,6 +5,7 @@ using Microsoft.AspNetCore.Http.Json;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.FileProviders;
 using Microsoft.Extensions.Options;
+using TelegramCrm.Api.Authorization;
 using TelegramCrm.Api.Endpoints;
 using TelegramCrm.Api.Infrastructure;
 using TelegramCrm.Application.Digital;
@@ -40,6 +41,9 @@ builder.Services.AddScoped<PublicCatalogGate>();
 // the one place that decision lives.
 QuestPDF.Settings.License = QuestPDF.Infrastructure.LicenseType.Community;
 
+// v0.8.0-contract §4.4: a denied permission must answer a body, not an empty 403.
+builder.Services.AddSingleton<Microsoft.AspNetCore.Authorization.IAuthorizationMiddlewareResultHandler, TelegramCrm.Api.Authorization.AuthorizationProblemResultHandler>();
+
 builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddCrmOpenApi();
 
@@ -52,6 +56,31 @@ builder.Services.AddRateLimiter(options =>
     options.AddPolicy(PreparedShareEndpoints.RateLimitPolicy, context =>
         RateLimitPartition.GetFixedWindowLimiter(
             context.User.FindFirst(JwtTokenService.TelegramUserIdClaim)?.Value ?? "anon",
+            _ => new FixedWindowRateLimiterOptions
+            {
+                PermitLimit = 10,
+                Window = TimeSpan.FromSeconds(60),
+                QueueLimit = 0,
+            }));
+
+    // v0.8.0-contract §6.3: the invitation token is a bearer capability, so both invitation-plane routes carry their
+    // own budget. Preview is keyed on the client (an authenticated stranger still gets the same budget per address),
+    // accept on the caller — the same partition shape the prepared-share policy uses above.
+    options.AddPolicy(InvitationEndpoints.PreviewRateLimitPolicy, context =>
+        RateLimitPartition.GetFixedWindowLimiter(
+            context.Connection.RemoteIpAddress?.ToString() ?? "anon",
+            _ => new FixedWindowRateLimiterOptions
+            {
+                PermitLimit = 30,
+                Window = TimeSpan.FromSeconds(60),
+                QueueLimit = 0,
+            }));
+
+    options.AddPolicy(InvitationEndpoints.AcceptRateLimitPolicy, context =>
+        RateLimitPartition.GetFixedWindowLimiter(
+            context.User.Identity?.Name
+                ?? context.Connection.RemoteIpAddress?.ToString()
+                ?? "anon",
             _ => new FixedWindowRateLimiterOptions
             {
                 PermitLimit = 10,
@@ -76,7 +105,7 @@ builder.Services.AddRateLimiter(options =>
         {
             Status = StatusCodes.Status429TooManyRequests,
             Title = "Too many requests.",
-            Detail = $"At most 10 prepared-share requests are allowed per 60 seconds; retry in {retryAfterSeconds} second(s).",
+            Detail = $"Too many requests for this operation; retry in {retryAfterSeconds} second(s).",
             Instance = context.HttpContext.Request.Path,
         };
 
@@ -153,12 +182,20 @@ app.UseMiddleware<TmaOnlyEnforcementMiddleware>();
 
 app.UseAuthorization();
 
+// Field-level owner guard (§2.3 enforcement layer 2): after UseAuthorization — the requirement has already read the
+// membership row, so the caller's role is on HttpContext.Items and needed no second query — and before the endpoint
+// delegate, so no service has tracked or written anything. It path-scopes itself to PATCH /api/v1/merchant/shop/ and
+// PUT /api/v1/merchant/settings/; every other request passes through without its body being read.
+app.UseMiddleware<OwnerOnlyPayloadGuardMiddleware>();
+
 app.MapHealthEndpoints();
 app.MapAuthEndpoints();
 app.MapMerchantEndpoints();
 
 // Merchant back-office — every group requires the `Merchant` policy.
 app.MapMerchantShopEndpoints();
+app.MapStaffEndpoints();
+app.MapInvitationEndpoints();
 app.MapShippingMethodEndpoints();
 app.MapCategoryEndpoints();
 app.MapProductEndpoints();
@@ -188,6 +225,25 @@ app.MapSharePageEndpoints();
 
 // Unauthenticated public surface (Mini App redirect resolution).
 app.MapPublicEndpoints();
+
+// v0.8.0 contract §2.4 step 5 / §4.1: denial is the default, so a merchant route that carries no
+// PermissionRequirement-backed policy is a startup failure rather than a quietly unprotected endpoint. Runs
+// unconditionally — every environment, and before the OpenAPI export returns — because a 200 on an unguarded
+// merchant route is exactly the defect this wave closes.
+// One startup line, so the registered set is observable without reading this file (15 total: the two legacy
+// names plus the thirteen PermissionPolicies).
+if (app.Logger.IsEnabled(LogLevel.Debug))
+{
+    app.Logger.AuthorizationPoliciesRegistered(
+        AuthenticationSetup.AuthorizationPolicyNames.Count,
+        string.Join(", ", AuthenticationSetup.AuthorizationPolicyNames));
+}
+
+// Both sources on purpose: `WebApplication`'s own DataSources is where the Map… calls above land, and the DI
+// EndpointDataSource is what the runtime composes afterwards. Verified empirically — the DI service alone enumerates
+// zero endpoints before app.Run(), which the assertion's vacuity guard turns into a startup failure.
+MerchantPermissionMetadataAssertion.Verify(
+    [.. app.Services.GetServices<EndpointDataSource>(), .. ((IEndpointRouteBuilder)app).DataSources]);
 
 // Contract generation: `dotnet run --project src/TelegramCrm.Api -- --generate-openapi <path>`
 // emits the document from the real endpoint metadata and exits (see contracts/README.md).
@@ -228,4 +284,10 @@ internal static partial class StartupLog
         Level = LogLevel.Warning,
         Message = "print_pdf_native_unavailable — the QuestPDF native stack could not be loaded; format=pdf will answer 422 print_pdf_unavailable.")]
     public static partial void PrintPdfNativeUnavailable(this ILogger logger, Exception exception);
+
+    [LoggerMessage(
+        EventId = 1021,
+        Level = LogLevel.Debug,
+        Message = "authorization_policies_registered count={Count} names={Names}")]
+    public static partial void AuthorizationPoliciesRegistered(this ILogger logger, int count, string names);
 }

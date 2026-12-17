@@ -55,6 +55,7 @@ const tenant = {
   logoUrl: null,
   defaultProductImageUrl: null,
   miniAppUrl: null,
+  permissions: [],
 };
 
 const mugs = {

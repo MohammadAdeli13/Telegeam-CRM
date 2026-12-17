@@ -1,4 +1,5 @@
 using Microsoft.AspNetCore.Http.HttpResults;
+using TelegramCrm.Api.Authorization;
 using TelegramCrm.Application.Common;
 using TelegramCrm.Application.Merchant;
 
@@ -10,20 +11,21 @@ public static class ProductEndpoints
     public static IEndpointRouteBuilder MapProductEndpoints(this IEndpointRouteBuilder app)
     {
         var group = app.MapGroup("/api/v1/merchant/products")
-            .WithTags("Merchant.Products")
-            .RequireAuthorization("Merchant");
+            .WithTags("Merchant.Products");
 
         group.MapGet("/", ListAsync)
             .WithName("Merchant_Products_List")
             .WithSummary("List the shop's products.")
-            .Produces<PagedResult<ProductDto>>(StatusCodes.Status200OK);
+            .Produces<PagedResult<ProductDto>>(StatusCodes.Status200OK)
+            .RequireAuthorization(PermissionPolicies.For("products.read"));
 
         group.MapPost("/", CreateAsync)
             .WithName("Merchant_Products_Create")
             .WithSummary("Create a product.")
             .Produces<ProductDto>(StatusCodes.Status201Created)
             .ProducesValidationProblem()
-            .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity)
+            .RequireAuthorization(PermissionPolicies.For("products.manage"));
 
         // Declared before the parameterized routes on purpose: a static subpath must never be able to be shadowed by
         // /{id} (W4, ADR-0008 §4).
@@ -32,27 +34,31 @@ public static class ProductEndpoints
             .WithSummary("Apply or remove one group discount over a category subtree or an explicit product selection.")
             .Produces<BulkDiscountResultDto>(StatusCodes.Status200OK)
             .ProducesProblem(StatusCodes.Status400BadRequest)
-            .ProducesProblem(StatusCodes.Status404NotFound);
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .RequireAuthorization(PermissionPolicies.For("discounts.manage"));
 
         group.MapGet("/{id:guid}", GetAsync)
             .WithName("Merchant_Products_Get")
             .WithSummary("Get one product.")
             .Produces<ProductDto>(StatusCodes.Status200OK)
-            .ProducesProblem(StatusCodes.Status404NotFound);
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .RequireAuthorization(PermissionPolicies.For("products.read"));
 
         group.MapPatch("/{id:guid}", UpdateAsync)
             .WithName("Merchant_Products_Update")
             .WithSummary("Partially update a product.")
             .Produces<ProductDto>(StatusCodes.Status200OK)
             .ProducesValidationProblem()
-            .ProducesProblem(StatusCodes.Status404NotFound);
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .RequireAuthorization(PermissionPolicies.For("products.manage"));
 
         group.MapDelete("/{id:guid}", DeleteAsync)
             .WithName("Merchant_Products_Delete")
             .WithSummary("Delete a product that has never been ordered.")
             .Produces(StatusCodes.Status204NoContent)
             .ProducesProblem(StatusCodes.Status404NotFound)
-            .ProducesProblem(StatusCodes.Status409Conflict);
+            .ProducesProblem(StatusCodes.Status409Conflict)
+            .RequireAuthorization(PermissionPolicies.For("products.manage"));
 
         group.MapPost("/{id:guid}/stock-adjust", AdjustStockAsync)
             .WithName("Merchant_Products_AdjustStock")
@@ -60,14 +66,16 @@ public static class ProductEndpoints
             .Produces<StockAdjustResult>(StatusCodes.Status200OK)
             .ProducesValidationProblem()
             .ProducesProblem(StatusCodes.Status404NotFound)
-            .ProducesProblem(StatusCodes.Status409Conflict);
+            .ProducesProblem(StatusCodes.Status409Conflict)
+            .RequireAuthorization(PermissionPolicies.For("stock.manage"));
 
         group.MapGet("/{id:guid}/stock-history", GetStockHistoryAsync)
             .WithName("Merchant_Products_StockHistory")
             .WithSummary("Paged stock ledger of one product; filter=all|manual|orders.")
             .Produces<StockHistoryDto>(StatusCodes.Status200OK)
             .ProducesProblem(StatusCodes.Status400BadRequest)
-            .ProducesProblem(StatusCodes.Status404NotFound);
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .RequireAuthorization(PermissionPolicies.For("stock.manage"));
 
         return app;
     }

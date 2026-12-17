@@ -1,4 +1,5 @@
 using Microsoft.AspNetCore.Http.HttpResults;
+using TelegramCrm.Api.Authorization;
 using TelegramCrm.Application.Merchant;
 
 namespace TelegramCrm.Api.Endpoints;
@@ -9,26 +10,28 @@ public static class TagEndpoints
     public static IEndpointRouteBuilder MapTagEndpoints(this IEndpointRouteBuilder app)
     {
         var group = app.MapGroup("/api/v1/merchant/tags")
-            .WithTags("Merchant.Tags")
-            .RequireAuthorization("Merchant");
+            .WithTags("Merchant.Tags");
 
         group.MapGet("/", ListAsync)
             .WithName("Merchant_Tags_List")
             .WithSummary("List the shop's tags.")
-            .Produces<IReadOnlyList<TagDto>>(StatusCodes.Status200OK);
+            .Produces<IReadOnlyList<TagDto>>(StatusCodes.Status200OK)
+            .RequireAuthorization(PermissionPolicies.For("settings.write"));
 
         group.MapPost("/", CreateAsync)
             .WithName("Merchant_Tags_Create")
             .WithSummary("Create a tag.")
             .Produces<TagDto>(StatusCodes.Status201Created)
             .ProducesValidationProblem()
-            .ProducesProblem(StatusCodes.Status409Conflict);
+            .ProducesProblem(StatusCodes.Status409Conflict)
+            .RequireAuthorization(PermissionPolicies.For("settings.write"));
 
         group.MapDelete("/{id:guid}", DeleteAsync)
             .WithName("Merchant_Tags_Delete")
             .WithSummary("Delete a tag; it detaches from every customer.")
             .Produces(StatusCodes.Status204NoContent)
-            .ProducesProblem(StatusCodes.Status404NotFound);
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .RequireAuthorization(PermissionPolicies.For("settings.write"));
 
         return app;
     }

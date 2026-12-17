@@ -1,3 +1,4 @@
+using TelegramCrm.Api.Authorization;
 using TelegramCrm.Application.Campaigns;
 using TelegramCrm.Application.Idempotency;
 using TelegramCrm.Domain.Exceptions;
@@ -23,8 +24,7 @@ public static class MerchantCampaignEndpoints
     {
         var group = app
             .MapGroup("/api/v1/merchant/campaigns")
-            .WithTags("Merchant.Campaigns")
-            .RequireAuthorization("Merchant");
+            .WithTags("Merchant.Campaigns");
 
         // Static subpaths first: «/preview» and «/test-send» must never be shadowed by a future «/{id}» route.
         group.MapPost("/preview", PreviewAsync)
@@ -32,7 +32,8 @@ public static class MerchantCampaignEndpoints
             .WithSummary("Count the audience and report the shop's remaining daily campaign quota.")
             .Produces<CampaignPreviewDto>(StatusCodes.Status200OK)
             .ProducesProblem(StatusCodes.Status401Unauthorized)
-            .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity)
+            .RequireAuthorization(PermissionPolicies.For("campaigns.manage"));
 
         group.MapPost("/test-send", TestSendAsync)
             .WithName("Merchant_Campaigns_TestSend")
@@ -40,7 +41,8 @@ public static class MerchantCampaignEndpoints
             .Produces(StatusCodes.Status200OK)
             .ProducesProblem(StatusCodes.Status401Unauthorized)
             .ProducesProblem(StatusCodes.Status422UnprocessableEntity)
-            .ProducesProblem(StatusCodes.Status429TooManyRequests);
+            .ProducesProblem(StatusCodes.Status429TooManyRequests)
+            .RequireAuthorization(PermissionPolicies.For("campaigns.manage"));
 
         group.MapPost("/", CreateAsync)
             .WithName("Merchant_Campaigns_Create")
@@ -50,20 +52,23 @@ public static class MerchantCampaignEndpoints
             .ProducesProblem(StatusCodes.Status401Unauthorized)
             .ProducesProblem(StatusCodes.Status409Conflict)
             .ProducesProblem(StatusCodes.Status422UnprocessableEntity)
-            .ProducesProblem(StatusCodes.Status429TooManyRequests);
+            .ProducesProblem(StatusCodes.Status429TooManyRequests)
+            .RequireAuthorization(PermissionPolicies.For("campaigns.manage"));
 
         group.MapGet("/", ListAsync)
             .WithName("Merchant_Campaigns_List")
             .WithSummary("List the shop's campaigns, newest first.")
             .Produces<CampaignPageDto>(StatusCodes.Status200OK)
-            .ProducesProblem(StatusCodes.Status401Unauthorized);
+            .ProducesProblem(StatusCodes.Status401Unauthorized)
+            .RequireAuthorization(PermissionPolicies.For("campaigns.manage"));
 
         group.MapGet("/{id:guid}", GetAsync)
             .WithName("Merchant_Campaigns_Get")
             .WithSummary("One campaign with its live per-recipient progress.")
             .Produces<CampaignDto>(StatusCodes.Status200OK)
             .ProducesProblem(StatusCodes.Status401Unauthorized)
-            .ProducesProblem(StatusCodes.Status404NotFound);
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .RequireAuthorization(PermissionPolicies.For("campaigns.manage"));
 
         group.MapPost("/{id:guid}/cancel", CancelAsync)
             .WithName("Merchant_Campaigns_Cancel")
@@ -71,7 +76,8 @@ public static class MerchantCampaignEndpoints
             .Produces<CampaignDto>(StatusCodes.Status200OK)
             .ProducesProblem(StatusCodes.Status401Unauthorized)
             .ProducesProblem(StatusCodes.Status404NotFound)
-            .ProducesProblem(StatusCodes.Status409Conflict);
+            .ProducesProblem(StatusCodes.Status409Conflict)
+            .RequireAuthorization(PermissionPolicies.For("campaigns.manage"));
 
         return app;
     }

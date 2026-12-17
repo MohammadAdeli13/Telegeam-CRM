@@ -14,6 +14,7 @@ using TelegramCrm.Application.Merchant;
 using TelegramCrm.Application.Merchants;
 using TelegramCrm.Application.Orders;
 using TelegramCrm.Application.Orders.TrackingImport;
+using TelegramCrm.Application.Staff;
 using TelegramCrm.Application.Storefront;
 using TelegramCrm.Application.Telegram;
 using TelegramCrm.Infrastructure.Auth;
@@ -86,6 +87,7 @@ public static class DependencyInjection
 
         // Merchant back-office.
         services.AddScoped<MerchantShopService>();
+        services.AddScoped<IStaffService, StaffService>();
         services.AddScoped<CurrencyChangeService>();
         services.AddScoped<ShippingMethodService>();
         services.AddScoped<CategoryService>();
