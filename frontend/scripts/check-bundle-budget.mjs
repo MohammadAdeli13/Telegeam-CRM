@@ -10,15 +10,13 @@
  *                                        Raised in v0.3.0-b4 for the coupon module: the
  *                                        measured entry is 127,623 B, so the cap keeps a
  *                                        2,377 B reserve (ADR-0011 §budget policy).
- *   TOTAL_JS_MAX 458,000 B   (447.27 kB) — every emitted .js, entry included. Raised from
- *                                        449,000 B for v0.7.0 PR-2 (ADR-0023): the variant
- *                                        panel (4,248 B) + its lazy copy bundle (2,683 B), the
- *                                        `(productId, variantId)` cart-store chunk (1,149 B) and
- *                                        the route-chunk wiring measure 457,309 B on 76 files
- *                                        against a 447,821 B (73 files) baseline at `03fe13f`;
- *                                        cap = measurement + 691 B (owner rule: ≤1,000 B).
- *                                        ENTRY_MAX and CSS_MAX did NOT move (127,550 B and 10,933 B).
- *                                        ADR-0023: +9,000 B total-JS allowance; entry/CSS unchanged.
+ *   TOTAL_JS_MAX 459,309 B   (448.54 kB) — every emitted .js, entry included. v0.7.0 PR-2
+ *                                        set 458,000 B (ADR-0023) at 457,309 B measured on 76
+ *                                        files; the light-mode wave measured 458,309 B, so
+ *                                        ADR-0024 sets cap = 458,309 + 1,000 B (owner rule:
+ *                                        measurement + ≤1,000 B, hard ceiling 460,000 B).
+ *                                        ENTRY_MAX and CSS_MAX did NOT move in that wave
+ *                                        (127,957 B / 10,949 B at the time of the ADR).
  *                                        Earlier: 449,000 B from 438,000 B
  *                                        in the v0.4.0 QA sweep (ADR-0021): the five merged frontend
  *                                        lanes left 447,391 B on 74 files and consolidation measures
@@ -76,17 +74,19 @@ import { fileURLToPath } from 'node:url';
 export const ENTRY_MAX = 130000;
 /** DESIGN_SPEC §7 total-JS ceiling. One raise per wave, always after the final measured build:
  *  v0.4.0 378,000 → 404,000 B (ADR-0018), v0.6.0 404,000 → 438,000 B (ADR-0019 §D3),
- *  the v0.4.0 QA sweep 438,000 → 449,000 B (ADR-0021), and this wave 449,000 → 458,000 B
- *  (ADR-0023). The last raise is v0.7.0 PR-2 (frontend-only product variants): the tree measures
- *  457,309 B on 76 files against a 447,821 B / 73-file baseline at `03fe13f` — the new lazy
- *  variant panel (4,248 B), its lazy bilingual copy bundle (2,683 B) and the extracted
- *  `(productId, variantId)` cart-store chunk (1,149 B) are 6,931 B + 1,149 B of it. Cap =
- *  measurement + 691 B headroom (owner rule: ≤1,000 B). ENTRY_MAX did NOT move (127,550 B
- *  measured, 2,450 B headroom); CSS did not move either (10,933 B measured; ADR-0019 §D3,
- *  ADR-0014 for the earlier CSS history).
+ *  the v0.4.0 QA sweep 438,000 → 449,000 B (ADR-0021), v0.7.0 PR-2 449,000 → 458,000 B
+ *  (ADR-0023), and this wave 458,000 → 459,309 B (ADR-0024).
+ *  The last raise is the ui-light-mode Phase 2 sweep: Phase 1's light-mode engine branch left the
+ *  tree at 458,354 B (354 B over 458,000) and the Phase 2 typography/radius/geometry sweep lands
+ *  it on 458,309 B — cap = `Math.min(460_000, measurement + 1_000)` = 459,309 B (owner rule:
+ *  ≤1,000 B headroom). The engine branch is the irreducible part: every light path has to resolve
+ *  its own `--background`/`--card`/`--border` trio at runtime, and it is already branch-coded, so
+ *  no chunk can be reshuffled to hide the bytes. ENTRY_MAX did NOT move (127,957 B measured,
+ *  2,043 B headroom); CSS did not move either (10,949 B measured; ADR-0019 §D3, ADR-0014 for the
+ *  earlier CSS history).
  *  Every raise is its own reviewed diff: ADR-0006 / ADR-0007 / ADR-0011 / ADR-0012 / ADR-0013 /
- *  ADR-0014 / ADR-0016 / ADR-0018 / ADR-0019 / ADR-0021 / ADR-0023. */
-export const TOTAL_JS_MAX = 458000;
+ *  ADR-0014 / ADR-0016 / ADR-0018 / ADR-0019 / ADR-0021 / ADR-0023 / ADR-0024. */
+export const TOTAL_JS_MAX = 459309;
 /** DESIGN_SPEC §7 12.70 kB CSS ceiling. v0.6.0 raised 10,496 → 13,000 B (+2,504 B) for the
  *  colorblind-safe palette blocks, the four-tab storefront bar, the wishlist surface, the
  *  digital-delivery panels and the campaign composer (ADR-0019 §D3); measures 10,849 B. */

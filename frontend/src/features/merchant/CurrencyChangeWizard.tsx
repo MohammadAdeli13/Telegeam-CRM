@@ -641,7 +641,7 @@ function PreviewTotalsRow({
       </div>
       <div className="mt-1.5 grid grid-cols-2 gap-2">
         <div>
-          <p className="text-[11px] text-muted-foreground">
+          <p className="text-xs text-muted-foreground">
             {t('merchant.currencyWizard.beforeTotal')}
           </p>
           <p className="tabular-nums font-semibold text-foreground">
@@ -649,7 +649,7 @@ function PreviewTotalsRow({
           </p>
         </div>
         <div>
-          <p className="text-[11px] text-muted-foreground">
+          <p className="text-xs text-muted-foreground">
             {t('merchant.currencyWizard.afterTotal')}
           </p>
           <p className="tabular-nums font-semibold text-primary-text">

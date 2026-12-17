@@ -81,7 +81,12 @@ describe('DESIGN_SPEC §7 bundle budget constants', () => {
     // lazy bilingual copy bundle (2,683 B), the extracted `(productId, variantId)` cart-store
     // chunk (1,149 B) and the route-chunk wiring. Cap = measurement + 691 B (rule: ≤1,000 B).
     // Entry and CSS did NOT move (127,550 B / 10,933 B measured).
-    expect(constant('TOTAL_JS_MAX')).toBe(458000);
+    // ui-light-mode Phase 2 (2026-12-17, ADR-0024) raised 458,000 → 459,309 B once, after the
+    // final measurement: Phase 1's light-mode engine branch measured 458,354 B (354 B over) and
+    // this sweep lands 458,309 B on 76 files. Cap = `Math.min(460_000, measured + 1_000)` by the
+    // contract's §7 allowance, so the hard 460,000 B wall still holds. Entry (127,957 B under
+    // 130,000 B) and CSS (10,949 B under 13,000 B) did NOT move.
+    expect(constant('TOTAL_JS_MAX')).toBe(459309);
     // The wave widened CSS only inside its ADR-0014 allocation (+768 B for the filter sheet,
     // bulk bar/dialog and the print stylesheet); entry keeps its 130,000 B ceiling untouched.
     expect(constant('CSS_MAX')).toBe(13000);
@@ -116,7 +121,7 @@ describe('DESIGN_SPEC §7 bundle budget constants', () => {
     // measured 127,623 B): the coupon module grew the eagerly-loaded route shell.
     // Both constants move in the same reviewed diff, or neither moves.
     expect(constant('ENTRY_MAX')).toBe(130000);
-    expect(constant('TOTAL_JS_MAX')).toBe(458000);
+    expect(constant('TOTAL_JS_MAX')).toBe(459309);
   });
 
   it('is wired to the `bundle:check` package script', () => {

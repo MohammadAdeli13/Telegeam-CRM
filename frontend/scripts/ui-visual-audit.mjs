@@ -19,7 +19,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { resolvePlaywright } from './lib/audit-playwright.mjs';
-import { evaluateTouchTarget, TOUCH_TARGET_MIN } from './lib/audit-touch-target.mjs';
+import { evaluateTouchTarget, hasNoPaintBox, TOUCH_TARGET_MIN } from './lib/audit-touch-target.mjs';
 import { NON_TEXT_INPUT_TYPES } from './lib/audit-input-font.mjs';
 import {
   CANVAS_HUE_TOLERANCE,
@@ -31,6 +31,15 @@ import {
   saturationOf,
   THEME_TOKEN_NAMES,
 } from './lib/theme-invariants.mjs';
+import { THEME_PROFILES } from './lib/tg-theme-profiles.mjs';
+import { evaluateGeometry } from './lib/audit-geometry.mjs';
+
+/**
+ * The client-palette table now lives in `./lib/tg-theme-profiles.mjs` (pure data,
+ * importable without a browser). It is re-exported here so the move stays
+ * invisible to anything that imported the harness.
+ */
+export { THEME_PROFILES };
 
 const USAGE = `Usage:
   node scripts/ui-visual-audit.mjs --base-url <origin> --route <path> [--out-dir <dir>] [--mock-tma]
@@ -57,6 +66,17 @@ Flags:
                         light-green | hostile) into window.Telegram.WebApp.themeParams, forces the profile's
                         colorScheme, leaves the app in automatic (inherited) mode, and fails the mode
                         unless the resolved tokens clear the WCAG/hue/surface invariants.
+  --tg-theme-force <light|dark>
+                        Optional, requires --tg-theme. Seeds theme_mode (and the legacy pair) as an
+                        explicit manual preference while the injected client keeps the profile's
+                        themeParams/colorScheme — the "manual override on a dark client" path.
+  --viewport <WxH>      Optional. CSS viewport for the run. Default: 375x812 (DSF 2 unchanged).
+  --geometry            Optional. Adds a "geometry" group (page overflow, control containment,
+                        same-row align/overlap, nav single-line, card/border separation) to every
+                        mode; any violation fails the run.
+  --geometry-baseline <report.json>
+                        Optional, requires --geometry. Reads cardVsBackground for the matching
+                        route + mode from a previous report and fails when it dropped by > 0.005.
   --hostile-tg-theme    Deprecated alias of --tg-theme hostile.
   --probe <selector>    Optional, repeatable. Record each match's rect top/height plus
                         scrollWidth/clientWidth and its computed colour/opacity fingerprint.
@@ -80,6 +100,15 @@ const DEFAULT_MOCK_INIT_DATA =
 
 /** §4.2(4) — the default readback gate for a fixture-driven run. */
 const DEFAULT_FORBID_SELECTORS = ['[role=alert]', '[aria-busy=true]'];
+
+/**
+ * ui-light-mode §2.1 — the light canvas band. The upper bound is what keeps
+ * `--card`/`--background` separation >= 1.06 (a white card cannot out-light a
+ * canvas that is already at 0.95); the lower bound keeps the canvas near-white
+ * instead of grey. Only asserted on the `--tg-theme-force light` path, where the
+ * resolved canvas is derived rather than inherited from the client seed.
+ */
+const LIGHT_CANVAS_LUMINANCE = { min: 0.86, max: 0.9406 };
 
 /** §4.2(3) — an unmatched API call must never pass through silently. */
 const UNMATCHED_API_STATUS = 501;
@@ -121,107 +150,16 @@ const THEME_MATRIX = [
 const MODES = THEME_MATRIX;
 
 /**
- * Wave 9 — real Telegram client palettes. `themeParams` is what the client hands
- * `Telegram.WebApp`; the app resolves and guards it at runtime, so the audit
- * judges the *resolved* tokens (contrast/hue/surface) rather than fixed literals.
- *
- *  - green-amoled: an Android AMOLED client with a green accent and one flat
- *    black surface for canvas + cards (the level-separation guard must derive a
- *    visible card and popover, and `success` must move off the green accent).
- *  - white-blue: the default light client; `info` collides with the accent.
- *  - hostile: every value is a mid-grey — text is unreadable and all hues collide.
- */
-const THEME_PROFILES = {
-  'green-amoled': {
-    name: 'green-amoled',
-    scheme: 'dark',
-    canvasPolicy: 'inherit',
-    themeParams: {
-      bg_color: '#000000',
-      secondary_bg_color: '#000000',
-      section_bg_color: '#000000',
-      text_color: '#FFFFFF',
-      hint_color: '#708499',
-      subtitle_text_color: '#708499',
-      link_color: '#62B15C',
-      button_color: '#76C442',
-      button_text_color: '#FFFFFF',
-      accent_text_color: '#76C442',
-      destructive_text_color: '#FF6B6B',
-    },
-  },
-  'white-blue': {
-    name: 'white-blue',
-    scheme: 'light',
-    // A pure-white canvas cannot host a LIGHTER card, so the engine caps the
-    // canvas just below the card level (P1-2). Same light side, same hue.
-    canvasPolicy: 'adjust',
-    themeParams: {
-      bg_color: '#FFFFFF',
-      secondary_bg_color: '#F1F5F9',
-      section_bg_color: '#F1F5F9',
-      text_color: '#000000',
-      hint_color: '#707579',
-      subtitle_text_color: '#707579',
-      link_color: '#2481CC',
-      button_color: '#2AABEE',
-      button_text_color: '#FFFFFF',
-      accent_text_color: '#2AABEE',
-      destructive_text_color: '#E53935',
-    },
-  },
-  'light-green': {
-    name: 'light-green',
-    scheme: 'light',
-    // The owner's reported client palette: a tinted green light theme whose
-    // section colour sits on the wrong side of its canvas. Its canvas is inside
-    // the light band, so it is inherited verbatim; the ascending card delta and
-    // the contrast ladder are what the audit must prove here.
-    canvasPolicy: 'inherit',
-    themeParams: {
-      bg_color: '#E4F2E5',
-      secondary_bg_color: '#D6EBD8',
-      section_bg_color: '#D6EBD8',
-      text_color: '#132015',
-      hint_color: '#5A6B5C',
-      subtitle_text_color: '#5A6B5C',
-      link_color: '#2E7D32',
-      button_color: '#43A047',
-      button_text_color: '#FFFFFF',
-      accent_text_color: '#2E7D32',
-      destructive_text_color: '#C62828',
-    },
-  },
-  hostile: {
-    name: 'hostile',
-    scheme: 'dark',
-    // Every surface is mid-grey: no 4.5:1 pair exists, so the engine repairs the
-    // canvas instead of inheriting it. The check expects the repair, not equality.
-    canvasPolicy: 'repair',
-    themeParams: {
-      bg_color: '#777777',
-      secondary_bg_color: '#7A7A7A',
-      section_bg_color: '#7A7A7A',
-      text_color: '#7C7C7C',
-      hint_color: '#808080',
-      subtitle_text_color: '#808080',
-      link_color: '#8A8A8A',
-      button_color: '#888888',
-      button_text_color: '#8C8C8C',
-      accent_text_color: '#8A8A8A',
-      destructive_text_color: '#8C8C8C',
-    },
-  },
-};
-
-/**
  * Under `--tg-theme` the client palette (not the manual toggle) owns the mode, so
  * the matrix collapses to one mode per language for that palette's scheme.
+ * `--tg-theme-force` (the manual-override path) is what the user picked, so the
+ * resolved mode follows the FORCED preference, not the client's colorScheme:
+ * `--tg-theme green-amoled --tg-theme-force light` audits the two light modes.
  * Otherwise `--modes` selects a subset of the full matrix by name.
  */
 function modesFor(options) {
   if (options.tgTheme) {
-    const { scheme } = options.tgTheme;
+    const scheme = options.tgThemeForce ?? options.tgTheme.scheme;
     return [
       { name: `fa-${scheme}`, lang: 'fa', theme: scheme, dir: 'rtl' },
       { name: `en-${scheme}`, lang: 'en', theme: scheme, dir: 'ltr' },
@@ -296,6 +234,10 @@ function parseArgs(argv) {
     expectMin: null,
     hostileTgTheme: false,
     tgTheme: null,
+    tgThemeForce: null,
+    viewport: null,
+    geometry: false,
+    geometryBaseline: null,
     modes: [],
     shotSuffix: '',
     probes: [],
@@ -313,6 +255,10 @@ function parseArgs(argv) {
     'shot-suffix',
     'hostile-tg-theme',
     'tg-theme',
+    'tg-theme-force',
+    'viewport',
+    'geometry',
+    'geometry-baseline',
     'probe',
   ]);
 
@@ -333,11 +279,12 @@ function parseArgs(argv) {
       usageError(`unknown flag: --${name}`);
     }
 
-    if (name === 'mock-tma' || name === 'hostile-tg-theme') {
+    if (name === 'mock-tma' || name === 'hostile-tg-theme' || name === 'geometry') {
       if (inlineValue !== undefined) {
         usageError(`--${name} does not take a value`);
       }
       if (name === 'mock-tma') options.mockTma = true;
+      else if (name === 'geometry') options.geometry = true;
       else options.tgTheme = THEME_PROFILES.hostile;
       continue;
     }
@@ -376,6 +323,17 @@ function parseArgs(argv) {
         usageError(`unknown --tg-theme profile: ${value} (expected ${Object.keys(THEME_PROFILES).join(' | ')})`);
       }
       options.tgTheme = profile;
+    } else if (name === 'tg-theme-force') {
+      if (value !== 'light' && value !== 'dark') {
+        usageError(`--tg-theme-force must be light | dark, got: ${value}`);
+      }
+      options.tgThemeForce = value;
+    } else if (name === 'viewport') {
+      const match = /^(\d{2,4})x(\d{2,4})$/i.exec(value);
+      if (!match) usageError(`--viewport must be <width>x<height> in CSS px, got: ${value}`);
+      options.viewport = { width: Number(match[1]), height: Number(match[2]) };
+    } else if (name === 'geometry-baseline') {
+      options.geometryBaseline = value;
     } else options.expectMin = value;
   }
 
@@ -383,6 +341,14 @@ function parseArgs(argv) {
   if (!options.route) usageError('--route is required');
   if (options.fixtures && options.initData) {
     usageError('--fixtures and --init-data are mutually exclusive');
+  }
+  // A forced preference is only meaningful against a real client palette: it is the
+  // "manual override on a dark client" path, so the profile must be seeded too.
+  if (options.tgThemeForce && !options.tgTheme) {
+    usageError('--tg-theme-force requires --tg-theme <profile>');
+  }
+  if (options.geometryBaseline && !options.geometry) {
+    usageError('--geometry-baseline requires --geometry');
   }
 
   let expectMin = null;
@@ -412,6 +378,10 @@ function parseArgs(argv) {
     expectMin,
     fixtures: options.fixtures ? path.resolve(options.fixtures) : null,
     tgTheme: options.tgTheme,
+    tgThemeForce: options.tgThemeForce,
+    viewport: options.viewport ?? { ...VIEWPORT },
+    geometry: options.geometry,
+    geometryBaseline: options.geometryBaseline ? path.resolve(options.geometryBaseline) : null,
     modes: options.modes,
     shotSuffix: options.shotSuffix,
     probes: options.probes,
@@ -766,14 +736,17 @@ async function nextFrame(page) {
 
 /* -------------------------------------------------------------- checks */
 
-/** (a) No horizontal overflow at 375 and 360 CSS px. */
-async function checkNoHorizontalScroll(page) {
+/** (a) No horizontal overflow at the audited width and 360 CSS px. */
+async function checkNoHorizontalScroll(page, viewport) {
   const failures = [];
   const parts = [];
   let pass = true;
+  // The narrow-width comparison is part of the contract; with --viewport 360x800
+  // the two widths collapse into one measurement instead of running the same pass twice.
+  const widths = [...new Set([viewport.width, 360])];
 
-  for (const width of [VIEWPORT.width, 360]) {
-    await page.setViewportSize({ width, height: VIEWPORT.height });
+  for (const width of widths) {
+    await page.setViewportSize({ width, height: viewport.height });
     await nextFrame(page);
 
     const result = await page.evaluate(() => {
@@ -812,7 +785,7 @@ async function checkNoHorizontalScroll(page) {
     }
   }
 
-  await page.setViewportSize({ width: VIEWPORT.width, height: VIEWPORT.height });
+  await page.setViewportSize({ width: viewport.width, height: viewport.height });
   await nextFrame(page);
 
   return { pass, detail: parts.join('; '), failures };
@@ -1091,7 +1064,7 @@ async function checkStickyHeaderZOrder(page) {
  * elevation ramp must be visible, and no status role may sit within 40° of the
  * accent hue. The maths lives in `scripts/lib/theme-invariants.mjs` (unit tested).
  */
-async function checkTelegramTheme(page, profile) {
+async function checkTelegramTheme(page, profile, force = null) {
   const measured = await page.evaluate((tokenNames) => {
     const style = getComputedStyle(document.documentElement);
     const tokens = {};
@@ -1102,7 +1075,10 @@ async function checkTelegramTheme(page, profile) {
     return { tokens, injected };
   }, THEME_TOKEN_NAMES);
 
-  const invariants = evaluateThemeTokens(measured.tokens, { mode: profile.scheme });
+  // With a forced preference the resolved mode (and therefore the invariant ruler)
+  // is the user's choice, not the client's colorScheme.
+  const effectiveScheme = force ?? profile.scheme;
+  const invariants = evaluateThemeTokens(measured.tokens, { mode: effectiveScheme });
   const parts = invariants.checks.map(
     (check) => `${check.name} ${check.actual === null ? '(unresolved)' : check.actual}${check.pass ? '' : ` < ${check.floor}`}`,
   );
@@ -1130,7 +1106,43 @@ async function checkTelegramTheme(page, profile) {
   const seededRgb = parseColor(seededBg);
   const resolvedRgb = parseColor(resolvedBg);
   const policy = profile.canvasPolicy ?? 'inherit';
-  if (policy === 'inherit') {
+  // Recorded for every run (not a gate): the §2.1 light band is asserted on the
+  // forced path below, while the automatic paths are gated by their own canvas
+  // policy. The number still travels in the report so a before/after comparison of
+  // the derived canvas is possible without re-running anything.
+  const resolvedLuminance = resolvedRgb === null ? null : relativeLuminance(resolvedRgb);
+  if (force) {
+    // ui-light-mode §2 Path B — a manual preference must be produced by the same
+    // resolution path as the client's own light palette: the dark client's canvas
+    // (and its near-white ink) may not leak through. The inherited/adjusted/repair
+    // policies describe what an AUTOMATIC mode does with the seed, so under an
+    // explicit preference the assertion becomes "the resolved canvas is on the
+    // forced side and inside the light band" instead.
+    if (resolvedLuminance === null) {
+      pass = false;
+      parts.push(`--background ${resolvedBg || '(unresolved)'} is not a parseable colour`);
+    } else if (force === 'light') {
+      if (resolvedLuminance <= 0.5) {
+        pass = false;
+        parts.push(`--background ${resolvedBg} stayed on the dark side of a Light override`);
+      } else if (
+        resolvedLuminance < LIGHT_CANVAS_LUMINANCE.min ||
+        resolvedLuminance > LIGHT_CANVAS_LUMINANCE.max
+      ) {
+        pass = false;
+        parts.push(
+          `--background ${resolvedBg} luminance ${resolvedLuminance.toFixed(4)} outside the light band ${LIGHT_CANVAS_LUMINANCE.min}-${LIGHT_CANVAS_LUMINANCE.max}`,
+        );
+      }
+      if (resolvedBg === seededBg) {
+        pass = false;
+        parts.push(`--background kept the client seed ${seededBg} although Light was forced`);
+      }
+    } else if (resolvedLuminance > 0.5) {
+      pass = false;
+      parts.push(`--background ${resolvedBg} stayed on the light side of a Dark override`);
+    }
+  } else if (policy === 'inherit') {
     if (resolvedBg !== seededBg) {
       pass = false;
       parts.push(`--background ${resolvedBg || '(unresolved)'} != seeded ${seededBg}`);
@@ -1160,6 +1172,17 @@ async function checkTelegramTheme(page, profile) {
     } else if (!sameSide) {
       pass = false;
       parts.push(`--background ${resolvedBg} flipped the light/dark side of the seed ${seededBg}`);
+    } else if (
+      relativeLuminance(resolvedRgb) > 0.5 &&
+      (relativeLuminance(resolvedRgb) < LIGHT_CANVAS_LUMINANCE.min ||
+        relativeLuminance(resolvedRgb) > LIGHT_CANVAS_LUMINANCE.max)
+    ) {
+      // ui-light-mode §2.1 — a derived day canvas must land inside the acceptance
+      // band, otherwise "adjust" could legally walk back to the dull #EDEDED.
+      pass = false;
+      parts.push(
+        `--background ${resolvedBg} luminance ${relativeLuminance(resolvedRgb).toFixed(4)} outside the light band ${LIGHT_CANVAS_LUMINANCE.min}-${LIGHT_CANVAS_LUMINANCE.max}`,
+      );
     } else if (hueDrift !== null && hueDrift > CANVAS_HUE_TOLERANCE) {
       pass = false;
       parts.push(`--background ${resolvedBg} moved the hue ${hueDrift.toFixed(1)}° away from ${seededBg}`);
@@ -1182,6 +1205,9 @@ async function checkTelegramTheme(page, profile) {
   return {
     pass,
     profile: profile.name,
+    scheme: effectiveScheme,
+    forced: force ?? null,
+    canvasLuminance: resolvedLuminance === null ? null : Number(resolvedLuminance.toFixed(4)),
     detail: parts.join('; '),
     tokens: measured.tokens,
     checks: invariants.checks,
@@ -1382,10 +1408,227 @@ async function checkProbe(page, selector) {
   };
 }
 
+/* ------------------------------------------------------------- geometry */
+
+/**
+ * ui-light-mode §3/§4 — geometric harmony, measured with real rects.
+ *
+ * The browser only MEASURES (rects, clip boxes, nav labels, surface tokens); the
+ * ruler itself is the pure `evaluateGeometry()` in `scripts/lib/audit-geometry.mjs`
+ * so every threshold is unit-testable. Runs only under `--geometry`, after the
+ * fixture's readback gate has resolved, so it judges the settled page state.
+ */
+const GEOMETRY_CONTROL_SELECTOR = [
+  'button',
+  'a[href]',
+  '[role="button"]',
+  '[role="radio"]',
+  '[role="tab"]',
+  'input',
+  'select',
+  'textarea',
+].join(', ');
+
+async function checkGeometry(page, options, mode) {
+  const measured = await page.evaluate(
+    ({ controlSelector, navBand, navMinTabs, surfaceTokens }) => {
+      const helpers = window.__uiAudit;
+      const innerWidth = window.innerWidth;
+      const innerHeight = window.innerHeight;
+      const ids = new WeakMap();
+      let nextId = 0;
+      const idOf = (element) => {
+        if (!ids.has(element)) ids.set(element, nextId++);
+        return ids.get(element);
+      };
+
+      const isVisible = (element) => {
+        const rect = element.getBoundingClientRect();
+        if (!(rect.width > 0) || !(rect.height > 0)) return false;
+        if (element.hasAttribute('hidden')) return false;
+        if (element.closest('[hidden]')) return false;
+        const style = getComputedStyle(element);
+        if (style.display === 'none' || style.visibility === 'hidden' || style.visibility === 'collapse') {
+          return false;
+        }
+        if (element.closest('[aria-hidden="true"]')) return false;
+        return true;
+      };
+
+      /** Nearest ancestor that clips horizontally, as its padding box. */
+      const clippingAncestorOf = (element) => {
+        let node = element.parentElement;
+        while (node && node !== document.documentElement) {
+          const style = getComputedStyle(node);
+          // A `position: fixed` ancestor starts a new containing block: nothing
+          // above it can clip the subtree (an overlay rendered inside a page
+          // container is laid out against the viewport, not that container), so
+          // walking past it would report padding-box escapes that are not real.
+          if (style.position === 'fixed') return null;
+          const clipsX =
+            style.overflowX !== 'visible' || (style.overflow !== 'visible' && style.overflowX === '');
+          if (clipsX) {
+            const rect = node.getBoundingClientRect();
+            const borderLeft = Number.parseFloat(style.borderLeftWidth) || 0;
+            const borderRight = Number.parseFloat(style.borderRightWidth) || 0;
+            return {
+              selector: helpers.shortPath(node),
+              left: rect.left + borderLeft,
+              right: rect.right - borderRight,
+            };
+          }
+          node = node.parentElement;
+        }
+        return null;
+      };
+
+      const controls = [];
+      for (const element of document.querySelectorAll(controlSelector)) {
+        if (!isVisible(element)) continue;
+        const rect = element.getBoundingClientRect();
+        const style = getComputedStyle(element);
+        const ancestors = [];
+        for (let node = element.parentElement; node; node = node.parentElement) ancestors.push(idOf(node));
+        const parent = element.parentElement;
+        controls.push({
+          id: idOf(element),
+          selector: helpers.shortPath(element),
+          // The rendered label is what makes a height delta diagnosable ("which of
+          // the two buttons wrapped?"), so it travels with the rect.
+          text:
+            (element.innerText ?? element.value ?? '').trim().replace(/\s+/g, ' ').slice(0, 48) ||
+            (element.getAttribute('aria-label') ?? '').slice(0, 48),
+          rect: {
+            left: rect.left,
+            top: rect.top,
+            right: rect.right,
+            bottom: rect.bottom,
+            width: rect.width,
+            height: rect.height,
+          },
+          // The no-paint-box rule (sr-only skip links, zero-area clips) is the same
+          // ruler the 44x44 check uses; it lives in Node next to it, not here.
+          style: {
+            display: style.display,
+            visibility: style.visibility,
+            position: style.position,
+            clip: style.clip,
+            clipPath: style.clipPath,
+          },
+          parent: `${parent ? helpers.shortPath(parent) : 'root'}#${parent ? idOf(parent) : 0}`,
+          ancestorIds: ancestors,
+          clip: clippingAncestorOf(element),
+        });
+      }
+
+      /**
+       * The label that actually renders a nav caption. Inline leaves report
+       * `clientWidth/clientHeight` as 0, so the measurements fall back to the
+       * painted rect — a wrapped span doubles its rect height and still fails the
+       * one-line factor.
+       */
+      const labelOf = (tab) => {
+        const leaves = [...tab.querySelectorAll('*')].filter(
+          (element) => element.children.length === 0 && (element.textContent ?? '').trim().length > 0,
+        );
+        if (leaves.length === 0) return (tab.textContent ?? '').trim().length > 0 ? tab : null;
+        return leaves.sort(
+          (first, second) => second.getBoundingClientRect().width - first.getBoundingClientRect().width,
+        )[0];
+      };
+
+      let nav = { found: false, tabs: 0, labels: [] };
+      for (const element of document.querySelectorAll('nav')) {
+        const box = element.getBoundingClientRect();
+        const atBottom = box.bottom >= innerHeight - navBand && box.top < innerHeight;
+        if (!atBottom) continue;
+        const tabs = [...element.querySelectorAll('a, button')].filter((tab) => isVisible(tab));
+        if (tabs.length < navMinTabs) continue;
+        const labels = [];
+        for (const tab of tabs) {
+          const label = labelOf(tab);
+          if (!label) continue;
+          const rect = label.getBoundingClientRect();
+          const style = getComputedStyle(label);
+          const fontSize = Number.parseFloat(style.fontSize) || 12;
+          const lineHeight = Number.parseFloat(style.lineHeight) || fontSize * 1.2;
+          labels.push({
+            selector: helpers.shortPath(label),
+            scrollWidth: Math.round(label.scrollWidth || rect.width),
+            clientWidth: Math.round(label.clientWidth || rect.width),
+            clientHeight: Math.round(label.clientHeight || rect.height),
+            lineHeight,
+          });
+        }
+        nav = { found: true, tabs: tabs.length, labels };
+        break;
+      }
+
+      const style = getComputedStyle(document.documentElement);
+      const surfaces = {};
+      for (const name of surfaceTokens) surfaces[name] = style.getPropertyValue(name).trim();
+
+      return {
+        innerWidth,
+        innerHeight,
+        docScrollWidth: document.documentElement.scrollWidth,
+        bodyScrollWidth: document.body ? document.body.scrollWidth : 0,
+        controls,
+        nav,
+        surfaces,
+      };
+    },
+    {
+      controlSelector: GEOMETRY_CONTROL_SELECTOR,
+      navBand: 120,
+      navMinTabs: 4,
+      surfaceTokens: ['--card', '--background', '--border'],
+    },
+  );
+
+  const baseline = resolveGeometryBaseline(options, mode);
+  // Skip exactly what the 44x44 ruler skips (sr-only skip links, zero-area clips,
+  // off-canvas fixed overlays) so both rulers agree on "is this control painted?".
+  const viewport = { width: measured.innerWidth, height: measured.innerHeight };
+  const controls = measured.controls
+    .filter((control) => !hasNoPaintBox({ rect: control.rect, style: control.style, viewport }))
+    .map((control) => ({
+      ...control,
+      left: control.rect.left,
+      right: control.rect.right,
+      top: control.rect.top,
+      bottom: control.rect.bottom,
+      width: control.rect.width,
+      height: control.rect.height,
+      centerY: control.rect.top + control.rect.height / 2,
+    }));
+
+  const geometry = evaluateGeometry({ ...measured, controls }, {
+    lightMode: mode.theme === 'light',
+    baseline,
+  });
+  return {
+    ...geometry,
+    skippedControls: measured.controls.length - controls.length,
+    viewport: { ...options.viewport },
+    mode: mode.name,
+  };
+}
+
+/** `--geometry-baseline` — the same route's recorded before-run, if provided. */
+function resolveGeometryBaseline(options, mode) {
+  const baseline = options.geometryBaselineData;
+  if (!baseline) return null;
+  if (baseline.route !== options.route) return null;
+  const recorded = baseline.modes?.[mode.name]?.geometry?.surfaces;
+  if (!recorded || typeof recorded.cardVsBackground !== 'number') return null;
+  return { cardVsBackground: recorded.cardVsBackground };
+}
+
 async function auditMode(browser, options, mode) {
   const fixture = options.fixture ?? null;
   const context = await browser.newContext({
-    viewport: { ...VIEWPORT },
+    viewport: { ...options.viewport },
     deviceScaleFactor: DEVICE_SCALE_FACTOR,
     isMobile: true,
     hasTouch: true,
@@ -1422,7 +1665,7 @@ async function auditMode(browser, options, mode) {
     // §4.2(1) — determinism: the app reads lang/theme and the seeded session before the
     // first render. The fixture may not clobber the two mode keys.
     await context.addInitScript(
-      ({ lang, theme, mockTelegram, initData, session, storage, tgTheme }) => {
+      ({ lang, theme, mockTelegram, initData, session, storage, tgTheme, forceTheme }) => {
         try {
           window.sessionStorage.setItem('telegram-crm:lang', lang);
           // ADR-0020 Decision 2 / v0.4.1 §B — the canonical preference is `theme_mode`
@@ -1434,7 +1677,12 @@ async function auditMode(browser, options, mode) {
           // result. The light/dark legacy pair is still seeded alongside the new
           // key (a pre-merge user who then picked a mode), which also proves the
           // canonical key wins over the legacy pair on read.
-          if (!tgTheme) {
+          //
+          // ui-light-mode §5 — `--tg-theme-force <light|dark>` is the exception: it
+          // seeds exactly those three keys while the injected client keeps its own
+          // `themeParams`/`colorScheme`, which is the "manual override on a dark
+          // client" path (green-amoled + a Light preference).
+          if (!tgTheme || forceTheme) {
             window.localStorage.setItem('theme_mode', theme);
             if (theme === 'light' || theme === 'dark') {
               window.localStorage.setItem('telegram-crm:theme', theme);
@@ -1497,6 +1745,7 @@ async function auditMode(browser, options, mode) {
         tgTheme: options.tgTheme
           ? { scheme: options.tgTheme.scheme, themeParams: options.tgTheme.themeParams }
           : null,
+        forceTheme: options.tgThemeForce ?? null,
       },
     );
 
@@ -1627,7 +1876,7 @@ async function auditMode(browser, options, mode) {
     }
 
     const results = [
-      ['no-horizontal-scroll', () => checkNoHorizontalScroll(page)],
+      ['no-horizontal-scroll', () => checkNoHorizontalScroll(page, options.viewport)],
       ['touch-targets', () => checkTouchTargets(page)],
       ['input-font-size', () => checkInputFontSize(page)],
       ['direction-and-images', () => checkDirectionAndImages(page, mode)],
@@ -1654,7 +1903,7 @@ async function auditMode(browser, options, mode) {
 
     let themeCheck = null;
     if (options.tgTheme) {
-      themeCheck = await checkTelegramTheme(page, options.tgTheme);
+      themeCheck = await checkTelegramTheme(page, options.tgTheme, options.tgThemeForce);
       if (!themeCheck.pass) {
         failures.push({ check: 'theme-tokens', selector: 'html', detail: themeCheck.detail });
       }
@@ -1671,6 +1920,15 @@ async function auditMode(browser, options, mode) {
 
     await page.evaluate(() => window.scrollTo(0, 0));
     await nextFrame(page);
+
+    // --geometry: measured on the settled, top-of-page state — the same state the
+    // full-page screenshot shows — so the numbers and the picture describe one page.
+    let geometry = null;
+    if (options.geometry) {
+      geometry = await checkGeometry(page, options, mode);
+      failures.push(...geometry.failures);
+    }
+
     await page.screenshot({ path: path.join(options.outDir, shotName(mode, options)), fullPage: true });
 
     const checksPass = CHECK_NAMES.every((name) => checks[name]?.pass === true);
@@ -1683,6 +1941,7 @@ async function auditMode(browser, options, mode) {
       precondition.pass &&
       unmatchedApi.length === 0 &&
       (themeCheck?.pass ?? true) &&
+      (geometry?.pass ?? true) &&
       probes.every((probe) => probe.pass);
     return {
       pass,
@@ -1694,6 +1953,7 @@ async function auditMode(browser, options, mode) {
       themeCheck,
       gallery,
       sortMenu,
+      geometry,
       probes,
     };
   } finally {
@@ -1761,6 +2021,17 @@ async function main() {
   if (options.fixtures) {
     options.fixture = loadFixture(options.fixtures);
   }
+  // `--geometry-baseline` — a previous report.json; the light-mode card separation
+  // may not regress against it by more than 0.005.
+  if (options.geometryBaseline) {
+    try {
+      options.geometryBaselineData = JSON.parse(fs.readFileSync(options.geometryBaseline, 'utf8'));
+    } catch (error) {
+      usageError(
+        `--geometry-baseline could not be read (${options.geometryBaseline}): ${error instanceof Error ? error.message : String(error)}`,
+      );
+    }
+  }
   fs.mkdirSync(options.outDir, { recursive: true });
 
   const chromium = await resolvePlaywright();
@@ -1788,10 +2059,23 @@ async function main() {
         ...(result.precondition?.pass === false ? ['precondition'] : []),
         ...(result.unmatchedApi.length > 0 ? ['api-fixtures'] : []),
         ...(result.themeCheck && !result.themeCheck.pass ? ['theme-tokens'] : []),
+        ...(result.geometry
+          ? Object.entries(result.geometry.checks)
+              .filter(([, check]) => check.pass !== true)
+              .map(([name]) => `geometry:${name}`)
+          : []),
         ...(result.probes.some((probe) => !probe.pass) ? ['probe'] : []),
       ];
       const status = result.pass ? 'PASS' : `FAIL (${failedChecks.join(', ')})`;
       process.stdout.write(`${mode.name.padEnd(9)} ${status}\n`);
+      if (result.geometry) {
+        // Numeric actuals on stdout too: the geometry sweep's summary is built from
+        // these lines, including the runs that passed.
+        const surfaces = result.geometry.surfaces;
+        process.stdout.write(
+          `          geometry cardVsBackground ${surfaces.cardVsBackground ?? 'n/a'} borderVsCard ${surfaces.borderVsCard ?? 'n/a'}\n`,
+        );
+      }
     }
 
     const report = {
@@ -1800,6 +2084,9 @@ async function main() {
       outDir: options.outDir,
       generatedAt: new Date().toISOString(),
       tgTheme: options.tgTheme?.name ?? null,
+      tgThemeForce: options.tgThemeForce ?? null,
+      viewport: { ...options.viewport },
+      geometryEnabled: options.geometry === true,
       probe: options.probes,
       modes,
     };
