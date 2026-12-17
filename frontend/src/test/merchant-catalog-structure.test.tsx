@@ -55,6 +55,7 @@ const tenant = {
   logoUrl: null,
   defaultProductImageUrl: null,
   miniAppUrl: null,
+  permissions: [],
 };
 
 const CATEGORY_TIMESTAMP = '2026-11-01T00:00:00Z';

@@ -1,4 +1,5 @@
 using Microsoft.AspNetCore.Http.HttpResults;
+using TelegramCrm.Api.Authorization;
 using TelegramCrm.Application.Digital;
 
 namespace TelegramCrm.Api.Endpoints;
@@ -16,14 +17,14 @@ public static class MerchantDigitalEndpoints
     public static IEndpointRouteBuilder MapMerchantDigitalEndpoints(this IEndpointRouteBuilder app)
     {
         var product = app.MapGroup("/api/v1/merchant/products/{productId:guid}/digital-delivery")
-            .WithTags("Merchant.DigitalDelivery")
-            .RequireAuthorization("Merchant");
+            .WithTags("Merchant.DigitalDelivery");
 
         product.MapGet("/", GetConfigAsync)
             .WithName("Merchant_DigitalDelivery_GetConfig")
             .WithSummary("Read the product's digital-delivery configuration.")
             .Produces<DigitalDeliveryConfigDto>(StatusCodes.Status200OK)
-            .ProducesProblem(StatusCodes.Status404NotFound);
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .RequireAuthorization(PermissionPolicies.For("products.read"));
 
         product.MapPut("/", UpdateConfigAsync)
             .WithName("Merchant_DigitalDelivery_UpdateConfig")
@@ -31,7 +32,8 @@ public static class MerchantDigitalEndpoints
             .Produces<DigitalDeliveryConfigDto>(StatusCodes.Status200OK)
             .ProducesValidationProblem()
             .ProducesProblem(StatusCodes.Status404NotFound)
-            .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity)
+            .RequireAuthorization(PermissionPolicies.For("products.manage"));
 
         product.MapPost("/file", UploadFileAsync)
             .WithName("Merchant_DigitalDelivery_UploadFile")
@@ -41,42 +43,45 @@ public static class MerchantDigitalEndpoints
             .Produces<DigitalDeliveryConfigDto>(StatusCodes.Status200OK)
             .ProducesProblem(StatusCodes.Status404NotFound)
             .ProducesProblem(StatusCodes.Status415UnsupportedMediaType)
-            .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity)
+            .RequireAuthorization(PermissionPolicies.For("products.manage"));
 
         // Codes live under the same product scope but keep their own group so the route reads naturally.
         var codes = app.MapGroup("/api/v1/merchant/products/{productId:guid}/digital-codes")
-            .WithTags("Merchant.DigitalDelivery")
-            .RequireAuthorization("Merchant");
+            .WithTags("Merchant.DigitalDelivery");
 
         codes.MapPost("/", AddCodesAsync)
             .WithName("Merchant_DigitalCodes_Import")
             .WithSummary("Bulk-import codes (at most 5000 per call); duplicates and unusable values are reported, not rejected.")
             .Produces<AddDigitalCodesResult>(StatusCodes.Status200OK)
             .ProducesProblem(StatusCodes.Status404NotFound)
-            .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity)
+            .RequireAuthorization(PermissionPolicies.For("products.manage"));
 
         codes.MapGet("/", ListCodesAsync)
             .WithName("Merchant_DigitalCodes_List")
             .WithSummary("Page through the pool; values are masked unless reveal=true.")
             .Produces<DigitalCodePageDto>(StatusCodes.Status200OK)
-            .ProducesProblem(StatusCodes.Status404NotFound);
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .RequireAuthorization(PermissionPolicies.For("products.read"));
 
         codes.MapDelete("/{codeId:guid}", DeleteCodeAsync)
             .WithName("Merchant_DigitalCodes_Delete")
             .WithSummary("Delete an unclaimed code; a claimed one is part of an order's history.")
             .Produces(StatusCodes.Status204NoContent)
             .ProducesProblem(StatusCodes.Status404NotFound)
-            .ProducesProblem(StatusCodes.Status409Conflict);
+            .ProducesProblem(StatusCodes.Status409Conflict)
+            .RequireAuthorization(PermissionPolicies.For("products.manage"));
 
         app.MapPost("/api/v1/merchant/orders/{orderId:guid}/digital-delivery/retry", RetryAsync)
             .WithTags("Merchant.DigitalDelivery")
-            .RequireAuthorization("Merchant")
             .WithName("Merchant_DigitalDelivery_Retry")
             .WithSummary("Retry every failed or out-of-stock item of the order and report what happened.")
             .Produces<RetryDigitalDeliveryResult>(StatusCodes.Status200OK)
             .ProducesProblem(StatusCodes.Status404NotFound)
             .ProducesProblem(StatusCodes.Status409Conflict)
-            .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity)
+            .RequireAuthorization(PermissionPolicies.For("orders.manage"));
 
         return app;
     }

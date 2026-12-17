@@ -1,4 +1,5 @@
 using Microsoft.AspNetCore.Http.HttpResults;
+using TelegramCrm.Api.Authorization;
 using TelegramCrm.Application.Merchant;
 
 namespace TelegramCrm.Api.Endpoints;
@@ -13,36 +14,42 @@ public static class ProductVariantEndpoints
     public static IEndpointRouteBuilder MapProductVariantEndpoints(this IEndpointRouteBuilder app)
     {
         var group = app.MapGroup("/api/v1/merchant/products")
-            .WithTags("Merchant Products")
-            .RequireAuthorization("Merchant");
+            .WithTags("Merchant Products");
 
         group.MapGet("/{id:guid}/variants", ListAsync)
             .WithName("Merchant_ProductVariants_List")
-            .Produces<IReadOnlyList<ProductVariantDto>>();
+            .Produces<IReadOnlyList<ProductVariantDto>>()
+            .RequireAuthorization(PermissionPolicies.For("products.read"));
 
         group.MapPost("/{id:guid}/variants/reorder", ReorderAsync)
             .WithName("Merchant_ProductVariants_Reorder")
-            .Produces<IReadOnlyList<ProductVariantDto>>();
+            .Produces<IReadOnlyList<ProductVariantDto>>()
+            .RequireAuthorization(PermissionPolicies.For("products.manage"));
 
         group.MapPost("/{id:guid}/variants", CreateAsync)
             .WithName("Merchant_ProductVariants_Create")
-            .Produces<ProductVariantDto>(StatusCodes.Status201Created);
+            .Produces<ProductVariantDto>(StatusCodes.Status201Created)
+            .RequireAuthorization(PermissionPolicies.For("products.manage"));
 
         group.MapPatch("/{id:guid}/variants/{variantId:guid}", UpdateAsync)
             .WithName("Merchant_ProductVariants_Update")
-            .Produces<ProductVariantDto>();
+            .Produces<ProductVariantDto>()
+            .RequireAuthorization(PermissionPolicies.For("products.manage"));
 
         group.MapDelete("/{id:guid}/variants/{variantId:guid}", DeleteAsync)
             .WithName("Merchant_ProductVariants_Delete")
-            .Produces(StatusCodes.Status204NoContent);
+            .Produces(StatusCodes.Status204NoContent)
+            .RequireAuthorization(PermissionPolicies.For("products.manage"));
 
         group.MapPost("/{id:guid}/variants/{variantId:guid}/activate", ActivateAsync)
             .WithName("Merchant_ProductVariants_Activate")
-            .Produces<ProductVariantDto>();
+            .Produces<ProductVariantDto>()
+            .RequireAuthorization(PermissionPolicies.For("products.manage"));
 
         group.MapPost("/{id:guid}/variants/{variantId:guid}/deactivate", DeactivateAsync)
             .WithName("Merchant_ProductVariants_Deactivate")
-            .Produces<ProductVariantDto>();
+            .Produces<ProductVariantDto>()
+            .RequireAuthorization(PermissionPolicies.For("products.manage"));
 
         // PR-1 corrective F1: the variant-scoped twin of POST /{id}/stock-adjust (which answers
         // 422 variant_stock_managed for a variant product).
@@ -52,7 +59,8 @@ public static class ProductVariantEndpoints
             .Produces<ProductVariantDto>(StatusCodes.Status200OK)
             .ProducesValidationProblem()
             .ProducesProblem(StatusCodes.Status404NotFound)
-            .ProducesProblem(StatusCodes.Status409Conflict);
+            .ProducesProblem(StatusCodes.Status409Conflict)
+            .RequireAuthorization(PermissionPolicies.For("stock.manage"));
 
         return app;
     }

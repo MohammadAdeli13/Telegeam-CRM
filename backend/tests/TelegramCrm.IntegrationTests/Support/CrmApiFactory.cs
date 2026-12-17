@@ -228,7 +228,15 @@ public class CrmApiFactory : WebApplicationFactory<Program>
 
         using var command = connection.CreateCommand();
         command.CommandText = $"CREATE DATABASE \"{_postgresDatabaseName}\"";
-        command.ExecuteNonQuery();
+        try
+        {
+            command.ExecuteNonQuery();
+        }
+        catch (Npgsql.PostgresException duplicate) when (duplicate.SqlState == "42P04")
+        {
+            // A second factory over the same base connection string (e.g. WithWebHostBuilder in one test) derives the
+            // same name; the database already existing is the intended end state, so this is not a failure.
+        }
     }
 
     /// <summary>

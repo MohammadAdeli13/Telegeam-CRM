@@ -1,4 +1,5 @@
 using Microsoft.AspNetCore.Http.HttpResults;
+using TelegramCrm.Api.Authorization;
 using TelegramCrm.Application.Common;
 using TelegramCrm.Application.Coupons;
 
@@ -10,18 +11,22 @@ public static class CouponEndpoints
     public static IEndpointRouteBuilder MapCouponEndpoints(this IEndpointRouteBuilder app)
     {
         var group = app.MapGroup("/api/v1/merchant/coupons")
-            .WithTags("Merchant.Coupons")
-            .RequireAuthorization("Merchant");
+            .WithTags("Merchant.Coupons");
         group.MapGet("/", ListAsync).WithName("Merchant_Coupons_List").WithSummary("List the shop's coupons.")
-            .Produces<PagedResult<CouponDto>>(StatusCodes.Status200OK);
+            .Produces<PagedResult<CouponDto>>(StatusCodes.Status200OK)
+            .RequireAuthorization(PermissionPolicies.For("discounts.manage"));
         group.MapPost("/", CreateAsync).WithName("Merchant_Coupons_Create").WithSummary("Create a coupon.")
-            .Produces<CouponDto>(StatusCodes.Status201Created).ProducesValidationProblem().ProducesProblem(StatusCodes.Status409Conflict);
+            .Produces<CouponDto>(StatusCodes.Status201Created).ProducesValidationProblem().ProducesProblem(StatusCodes.Status409Conflict)
+            .RequireAuthorization(PermissionPolicies.For("discounts.manage"));
         group.MapGet("/{id:guid}", GetAsync).WithName("Merchant_Coupons_Get").WithSummary("Get one coupon.")
-            .Produces<CouponDto>(StatusCodes.Status200OK).ProducesProblem(StatusCodes.Status404NotFound);
+            .Produces<CouponDto>(StatusCodes.Status200OK).ProducesProblem(StatusCodes.Status404NotFound)
+            .RequireAuthorization(PermissionPolicies.For("discounts.manage"));
         group.MapPatch("/{id:guid}", UpdateAsync).WithName("Merchant_Coupons_Update").WithSummary("Partially update a coupon.")
-            .Produces<CouponDto>(StatusCodes.Status200OK).ProducesValidationProblem().ProducesProblem(StatusCodes.Status404NotFound).ProducesProblem(StatusCodes.Status409Conflict);
+            .Produces<CouponDto>(StatusCodes.Status200OK).ProducesValidationProblem().ProducesProblem(StatusCodes.Status404NotFound).ProducesProblem(StatusCodes.Status409Conflict)
+            .RequireAuthorization(PermissionPolicies.For("discounts.manage"));
         group.MapDelete("/{id:guid}", DeleteAsync).WithName("Merchant_Coupons_Delete").WithSummary("Delete a coupon without changing order history.")
-            .Produces(StatusCodes.Status204NoContent).ProducesProblem(StatusCodes.Status404NotFound);
+            .Produces(StatusCodes.Status204NoContent).ProducesProblem(StatusCodes.Status404NotFound)
+            .RequireAuthorization(PermissionPolicies.For("discounts.manage"));
         return app;
     }
 

@@ -32,6 +32,7 @@ describe('session storage policy (Contract v1.2 §5.3)', () => {
           logoUrl: null,
           defaultProductImageUrl: null,
           miniAppUrl: null,
+          permissions: [],
         },
       ],
       activeTenant: {
@@ -44,6 +45,7 @@ describe('session storage policy (Contract v1.2 §5.3)', () => {
         logoUrl: null,
         defaultProductImageUrl: null,
         miniAppUrl: null,
+        permissions: [],
       },
     });
 

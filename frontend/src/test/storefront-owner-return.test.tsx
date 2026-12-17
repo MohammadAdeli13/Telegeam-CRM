@@ -69,6 +69,7 @@ function tenant(slug: string, role: string) {
     logoUrl: null,
     defaultProductImageUrl: null,
     miniAppUrl: null,
+    permissions: [],
   };
 }
 

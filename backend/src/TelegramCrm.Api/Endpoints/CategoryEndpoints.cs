@@ -1,4 +1,5 @@
 using Microsoft.AspNetCore.Http.HttpResults;
+using TelegramCrm.Api.Authorization;
 using TelegramCrm.Application.Common;
 using TelegramCrm.Application.Merchant;
 
@@ -10,26 +11,28 @@ public static class CategoryEndpoints
     public static IEndpointRouteBuilder MapCategoryEndpoints(this IEndpointRouteBuilder app)
     {
         var group = app.MapGroup("/api/v1/merchant/categories")
-            .WithTags("Merchant.Categories")
-            .RequireAuthorization("Merchant");
+            .WithTags("Merchant.Categories");
 
         group.MapGet("/", ListAsync)
             .WithName("Merchant_Categories_List")
             .WithSummary("List the shop's categories.")
-            .Produces<PagedResult<CategoryDto>>(StatusCodes.Status200OK);
+            .Produces<PagedResult<CategoryDto>>(StatusCodes.Status200OK)
+            .RequireAuthorization(PermissionPolicies.For("products.read"));
 
         group.MapPost("/", CreateAsync)
             .WithName("Merchant_Categories_Create")
             .WithSummary("Create a category.")
             .Produces<CategoryDto>(StatusCodes.Status201Created)
             .ProducesValidationProblem()
-            .ProducesProblem(StatusCodes.Status409Conflict);
+            .ProducesProblem(StatusCodes.Status409Conflict)
+            .RequireAuthorization(PermissionPolicies.For("products.manage"));
 
         group.MapGet("/{id:guid}", GetAsync)
             .WithName("Merchant_Categories_Get")
             .WithSummary("Get one category.")
             .Produces<CategoryDto>(StatusCodes.Status200OK)
-            .ProducesProblem(StatusCodes.Status404NotFound);
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .RequireAuthorization(PermissionPolicies.For("products.read"));
 
         group.MapPatch("/{id:guid}", UpdateAsync)
             .WithName("Merchant_Categories_Update")
@@ -37,14 +40,16 @@ public static class CategoryEndpoints
             .Produces<CategoryDto>(StatusCodes.Status200OK)
             .ProducesValidationProblem()
             .ProducesProblem(StatusCodes.Status404NotFound)
-            .ProducesProblem(StatusCodes.Status409Conflict);
+            .ProducesProblem(StatusCodes.Status409Conflict)
+            .RequireAuthorization(PermissionPolicies.For("products.manage"));
 
         group.MapDelete("/{id:guid}", DeleteAsync)
             .WithName("Merchant_Categories_Delete")
             .WithSummary("Delete a category that has no products.")
             .Produces(StatusCodes.Status204NoContent)
             .ProducesProblem(StatusCodes.Status404NotFound)
-            .ProducesProblem(StatusCodes.Status409Conflict);
+            .ProducesProblem(StatusCodes.Status409Conflict)
+            .RequireAuthorization(PermissionPolicies.For("products.manage"));
 
         return app;
     }

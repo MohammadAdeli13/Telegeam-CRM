@@ -1,3 +1,4 @@
+using TelegramCrm.Api.Authorization;
 using TelegramCrm.Application.Features;
 using TelegramCrm.Application.Idempotency;
 using TelegramCrm.Application.Merchant;
@@ -17,61 +18,70 @@ public static class MerchantChannelEndpoints
     {
         var group = app
             .MapGroup("/api/v1/merchant/channel")
-            .WithTags("Merchant Channel")
-            .RequireAuthorization("Merchant");
+            .WithTags("Merchant Channel");
 
         group.MapPost("/connect", ConnectAsync)
             .WithName("ConnectChannel")
             .Produces<ChannelLinkDto>(StatusCodes.Status200OK)
             .ProducesProblem(StatusCodes.Status403Forbidden)
-            .ProducesProblem(StatusCodes.Status409Conflict);
+            .ProducesProblem(StatusCodes.Status409Conflict)
+            .RequireAuthorization(PermissionPolicies.OwnerOnly);
 
         group.MapGet("/", GetStatusAsync)
             .WithName("GetChannelStatus")
-            .Produces<ChannelStatusDto>(StatusCodes.Status200OK);
+            .Produces<ChannelStatusDto>(StatusCodes.Status200OK)
+            .RequireAuthorization(PermissionPolicies.MerchantMember);
 
         group.MapDelete("/link", UnlinkAsync)
             .WithName("UnlinkChannel")
             .Produces(StatusCodes.Status204NoContent)
-            .ProducesProblem(StatusCodes.Status403Forbidden);
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .RequireAuthorization(PermissionPolicies.OwnerOnly);
 
         group.MapGet("/drafts", ListDraftsAsync)
             .WithName("ListChannelDrafts")
-            .Produces<ChannelDraftListDto>(StatusCodes.Status200OK);
+            .Produces<ChannelDraftListDto>(StatusCodes.Status200OK)
+            .RequireAuthorization(PermissionPolicies.For("channel.post"));
 
         group.MapGet("/drafts/{id:guid}", GetDraftAsync)
             .WithName("GetChannelDraft")
             .Produces<ChannelDraftDto>(StatusCodes.Status200OK)
-            .ProducesProblem(StatusCodes.Status404NotFound);
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .RequireAuthorization(PermissionPolicies.For("channel.post"));
 
         group.MapPatch("/drafts/{id:guid}", PatchDraftAsync)
             .WithName("PatchChannelDraft")
             .Produces<ChannelDraftDto>(StatusCodes.Status200OK)
             .ProducesProblem(StatusCodes.Status404NotFound)
-            .ProducesProblem(StatusCodes.Status409Conflict);
+            .ProducesProblem(StatusCodes.Status409Conflict)
+            .RequireAuthorization(PermissionPolicies.For("channel.post"));
 
         // Static subpaths are declared before the parameterised ones above/below to avoid shadowing.
         group.MapPost("/drafts/merge", MergeAsync)
             .WithName("MergeChannelDrafts")
             .Produces<ChannelDraftDto>(StatusCodes.Status200OK)
             .ProducesProblem(StatusCodes.Status400BadRequest)
-            .ProducesProblem(StatusCodes.Status404NotFound);
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .RequireAuthorization(PermissionPolicies.For("channel.post"));
 
         group.MapPost("/drafts/complete", CompleteAsync)
             .WithName("CompleteChannelDrafts")
             .Produces<CompleteDraftsResult>(StatusCodes.Status200OK)
-            .ProducesProblem(StatusCodes.Status400BadRequest);
+            .ProducesProblem(StatusCodes.Status400BadRequest)
+            .RequireAuthorization(PermissionPolicies.For("channel.post"));
 
         group.MapPost("/drafts/{id:guid}/discard", DiscardAsync)
             .WithName("DiscardChannelDraft")
             .Produces(StatusCodes.Status204NoContent)
             .ProducesProblem(StatusCodes.Status404NotFound)
-            .ProducesProblem(StatusCodes.Status409Conflict);
+            .ProducesProblem(StatusCodes.Status409Conflict)
+            .RequireAuthorization(PermissionPolicies.For("channel.post"));
 
         group.MapPost("/session/end", EndSessionAsync)
             .WithName("EndChannelSession")
             .Produces<EndSessionResult>(StatusCodes.Status200OK)
-            .ProducesProblem(StatusCodes.Status409Conflict);
+            .ProducesProblem(StatusCodes.Status409Conflict)
+            .RequireAuthorization(PermissionPolicies.For("channel.post"));
 
         group.MapPost("/posts/publish", PublishPostAsync)
             .WithName("PublishChannelPost")
@@ -79,13 +89,15 @@ public static class MerchantChannelEndpoints
             .ProducesProblem(StatusCodes.Status400BadRequest)
             .ProducesProblem(StatusCodes.Status403Forbidden)
             .ProducesProblem(StatusCodes.Status404NotFound)
-            .ProducesProblem(StatusCodes.Status409Conflict);
+            .ProducesProblem(StatusCodes.Status409Conflict)
+            .RequireAuthorization(PermissionPolicies.For("channel.post"));
 
         group.MapGet("/posts", GetPostAsync)
             .WithName("GetChannelPost")
             .Produces<ChannelPostStateDto?>(StatusCodes.Status200OK)
             .ProducesProblem(StatusCodes.Status403Forbidden)
-            .ProducesProblem(StatusCodes.Status404NotFound);
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .RequireAuthorization(PermissionPolicies.For("channel.post"));
 
         return app;
     }

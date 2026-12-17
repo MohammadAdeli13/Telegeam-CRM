@@ -79,6 +79,25 @@ public sealed class TenantMemberConfiguration : IEntityTypeConfiguration<TenantM
 
         builder.Property(e => e.Role).IsRequired().HasConversion<string>().HasMaxLength(32);
 
+        // v0.8.0-contract §3.1 — the granted permission codes as a JSON array of catalogue codes. The empty array is
+        // the honest default («no codes granted»), which under default-deny means no access for a MerchantStaff row.
+        builder.Property(e => e.PermissionsJson)
+            .IsRequired()
+            .HasColumnType("jsonb")
+            .HasDefaultValue("[]");
+
+        builder.ToTable(t =>
+        {
+            t.HasCheckConstraint(
+                "CK_TenantMembers_PermissionsJson_IsArray",
+                "jsonb_typeof(\"PermissionsJson\") = 'array'");
+            // 16, not 11: the catalogue is 11 plus room for residues of retired codes (§2.2 forbids rewriting
+            // existing memberships when the catalogue changes). Only length is bounded — duplicates are legal.
+            t.HasCheckConstraint(
+                "CK_TenantMembers_PermissionsJson_MaxItems",
+                "CASE WHEN jsonb_typeof(\"PermissionsJson\") = 'array' THEN jsonb_array_length(\"PermissionsJson\") <= 16 ELSE false END");
+        });
+
         builder.HasIndex(e => new { e.TenantId, e.UserId }).IsUnique();
 
         builder.HasOne(e => e.Tenant)

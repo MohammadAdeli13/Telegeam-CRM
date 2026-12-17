@@ -1,4 +1,5 @@
 using Microsoft.AspNetCore.Http.HttpResults;
+using TelegramCrm.Api.Authorization;
 using TelegramCrm.Application.Merchant;
 
 namespace TelegramCrm.Api.Endpoints;
@@ -9,19 +10,20 @@ public static class SettingsEndpoints
     public static IEndpointRouteBuilder MapSettingsEndpoints(this IEndpointRouteBuilder app)
     {
         var group = app.MapGroup("/api/v1/merchant/settings")
-            .WithTags("Merchant.Settings")
-            .RequireAuthorization("Merchant");
+            .WithTags("Merchant.Settings");
 
         group.MapGet("/", GetAsync)
             .WithName("Merchant_Settings_Get")
             .WithSummary("Read the shop's settings.")
-            .Produces<IReadOnlyList<ShopSettingDto>>(StatusCodes.Status200OK);
+            .Produces<IReadOnlyList<ShopSettingDto>>(StatusCodes.Status200OK)
+            .RequireAuthorization(PermissionPolicies.MerchantMember);
 
         group.MapPut("/", ReplaceAsync)
             .WithName("Merchant_Settings_Replace")
             .WithSummary("Replace the shop's whole settings set in one transaction.")
             .Produces<IReadOnlyList<ShopSettingDto>>(StatusCodes.Status200OK)
-            .ProducesValidationProblem();
+            .ProducesValidationProblem()
+            .RequireAuthorization(PermissionPolicies.OwnerOnly);
 
         return app;
     }

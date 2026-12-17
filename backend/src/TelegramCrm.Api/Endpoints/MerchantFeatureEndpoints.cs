@@ -1,4 +1,5 @@
 using Microsoft.AspNetCore.Http.HttpResults;
+using TelegramCrm.Api.Authorization;
 using TelegramCrm.Application.Features;
 
 namespace TelegramCrm.Api.Endpoints;
@@ -17,20 +18,21 @@ public static class MerchantFeatureEndpoints
     public static IEndpointRouteBuilder MapMerchantFeatureEndpoints(this IEndpointRouteBuilder app)
     {
         var group = app.MapGroup("/api/v1/merchant/features")
-            .WithTags("Merchant.Features")
-            .RequireAuthorization("Merchant");
+            .WithTags("Merchant.Features");
 
         group.MapGet("/", GetAsync)
             .WithName("Merchant_Features_Get")
             .WithSummary("The shop's effective feature flags (every known key present).")
-            .Produces<FeatureFlagsDto>(StatusCodes.Status200OK);
+            .Produces<FeatureFlagsDto>(StatusCodes.Status200OK)
+            .RequireAuthorization(PermissionPolicies.MerchantMember);
 
         group.MapPut("/", UpdateAsync)
             .WithName("Merchant_Features_Update")
             .WithSummary("Partially update the shop's feature flags; owner only.")
             .Produces<FeatureFlagsDto>(StatusCodes.Status200OK)
             .ProducesProblem(StatusCodes.Status400BadRequest)
-            .ProducesProblem(StatusCodes.Status403Forbidden);
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .RequireAuthorization(PermissionPolicies.OwnerOnly);
 
         return app;
     }

@@ -245,6 +245,110 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/merchant/staff": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List the owner and every staff member of the active shop. */
+        get: operations["Merchant_Staff_List"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/merchant/staff/invitations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List the open and expired invitations of the active shop. */
+        get: operations["Merchant_Staff_Invitations_List"];
+        put?: never;
+        /** Create a single-use staff invitation and return its deep link exactly once. */
+        post: operations["Merchant_Staff_Invitations_Create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/merchant/staff/invitations/{invitationId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Revoke an invitation. Idempotent: a second revoke still answers 204. */
+        delete: operations["Merchant_Staff_Invitations_Revoke"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/merchant/staff/{userId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Remove a staff member. Their access stops on their very next request. */
+        delete: operations["Merchant_Staff_Delete"];
+        options?: never;
+        head?: never;
+        /** Replace a staff member's permission set. */
+        patch: operations["Merchant_Staff_Update"];
+        trace?: never;
+    };
+    "/api/v1/invitations/{token}/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Describe what an invitation link would grant. Never discloses anything about a dead token. */
+        get: operations["Invitations_Preview"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/invitations/{token}/accept": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Redeem an invitation and join the shop as staff. No token is minted here. */
+        post: operations["Invitations_Accept"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/merchant/shipping-methods": {
         parameters: {
             query?: never;
@@ -1960,6 +2064,16 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /**
+         * @description Response of `POST /api/v1/invitations/{token}/accept`. No token is minted here (§4.2, D9): the client switches
+         *     shop through the existing `POST /auth/switch-tenant`.
+         */
+        AcceptInvitationResponse: {
+            /** Format: uuid */
+            tenantId: string;
+            role: string;
+            permissions: string[];
+        };
         /** @description Body of `POST /merchant/products/{productId}/digital-codes` (≤5000 lines). */
         AddDigitalCodesRequest: {
             codes: null | string[];
@@ -2622,6 +2736,21 @@ export interface components {
             notes: null | string;
             telegramUsername?: null | string;
         };
+        /** @description Request body of `POST /api/v1/merchant/staff/invitations`. */
+        CreateInvitationRequest: {
+            permissions: string[];
+            label?: null | string;
+            /** Format: int32 */
+            expiresInDays?: null | number | string;
+        };
+        /**
+         * @description Response of `POST /api/v1/merchant/staff/invitations`. There is deliberately no `Token` member: the token
+         *     exists only inside string CreateInvitationResponse.Link, which is the single assembled value the owner shares (§5.1).
+         */
+        CreateInvitationResponse: {
+            invitation: components["schemas"]["InvitationDto"];
+            link: string;
+        };
         /** @description Request body of `POST /api/v1/merchants`. */
         CreateMerchantRequest: {
             name: string;
@@ -2964,6 +3093,31 @@ export interface components {
         };
         /** Format: binary */
         IFormFile: string;
+        /**
+         * @description One invitation as `GET /api/v1/merchant/staff/invitations` returns it. No token and no link: the raw token is
+         *     disclosed exactly once, in the create response (§5.1), and a list refresh must not re-disclose it.
+         *     Derived, never stored: `"expired"` when `ExpiresAt &lt;= now`, else `"open"`.
+         */
+        InvitationDto: {
+            /** Format: uuid */
+            id: string;
+            label: null | string;
+            permissions: string[];
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: date-time */
+            expiresAt: string;
+            status: string;
+        };
+        /** @description Response of `GET /api/v1/invitations/{token}/preview` — tenant-less and read-only (§6.3). */
+        InvitationPreviewDto: {
+            shopName: string;
+            label: null | string;
+            permissions: string[];
+            /** Format: date-time */
+            expiresAt: string;
+            alreadyMember: boolean;
+        };
         /** @description A shop owned by the caller, as returned by `GET /api/v1/merchants/mine`. */
         MerchantDto: {
             /** Format: uuid */
@@ -3579,6 +3733,25 @@ export interface components {
             key: string;
             value: string;
         };
+        /**
+         * @description One membership of the active shop as `GET /api/v1/merchant/staff` returns it (v0.8.0-contract §6.4). The owner
+         *     row is included with bool StaffMemberDto.IsOwner true and the whole catalogue in IReadOnlyList&lt;string&gt; StaffMemberDto.Permissions, so the client
+         *     never special-cases `role === 'MerchantOwner'` to decide what to render.
+         *     Projects `TenantMember.CreatedAt`; a membership row has no separate join timestamp.
+         */
+        StaffMemberDto: {
+            /** Format: uuid */
+            userId: string;
+            /** Format: int64 */
+            telegramUserId: number | string;
+            username: null | string;
+            displayName: string;
+            role: string;
+            permissions: string[];
+            /** Format: date-time */
+            joinedAt: string;
+            isOwner: boolean;
+        };
         /** @description Request body of `POST /merchant/products/{id}/stock-adjust`. */
         StockAdjustRequest: {
             /** Format: int32 */
@@ -3948,6 +4121,7 @@ export interface components {
             logoUrl: null | string;
             defaultProductImageUrl: null | string;
             miniAppUrl: null | string;
+            permissions: string[];
         };
         /**
          * @description Answer of `GET /api/v1/public/tma-redirect?shopSlug=` (ADR-0003 §3.4). Deliberately tiny:
@@ -4174,6 +4348,13 @@ export interface components {
             /** Format: int32 */
             sortOrder?: null | number | string;
             isActive?: null | boolean;
+        };
+        /**
+         * @description Request body of `PATCH /api/v1/merchant/staff/{userId}`. A full replacement, never a delta, so two owners
+         *     editing the same member converge instead of accumulating. An empty array is legal (§6.4).
+         */
+        UpdateStaffPermissionsRequest: {
+            permissions: string[];
         };
         /** @description Body of `POST /merchant/products/{id}/variants` and `PATCH …/{variantId}` (full upsert). */
         UpsertProductVariantRequest: {
@@ -4846,6 +5027,423 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["MerchantShopDto"];
+                };
+            };
+        };
+    };
+    Merchant_Staff_List: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StaffMemberDto"][];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    Merchant_Staff_Invitations_List: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InvitationDto"][];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    Merchant_Staff_Invitations_Create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateInvitationRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CreateInvitationResponse"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["HttpValidationProblemDetails"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    Merchant_Staff_Invitations_Revoke: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                invitationId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    Merchant_Staff_Delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                userId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    Merchant_Staff_Update: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                userId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateStaffPermissionsRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StaffMemberDto"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["HttpValidationProblemDetails"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    Invitations_Preview: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                token: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InvitationPreviewDto"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    Invitations_Accept: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                token: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AcceptInvitationResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
                 };
             };
         };

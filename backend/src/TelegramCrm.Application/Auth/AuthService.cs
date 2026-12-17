@@ -1,8 +1,10 @@
 using Microsoft.EntityFrameworkCore;
 using TelegramCrm.Application.Abstractions;
 using TelegramCrm.Application.Common;
+using TelegramCrm.Application.Staff;
 using TelegramCrm.Application.Telegram;
 using TelegramCrm.Domain.Entities;
+using TelegramCrm.Domain.Enums;
 using TelegramCrm.Domain.Exceptions;
 
 namespace TelegramCrm.Application.Auth;
@@ -137,8 +139,37 @@ public sealed class AuthService
                 x.Tenant.Currency,
                 ToPublicUrl(x.Tenant.LogoStoragePath),
                 ToPublicUrl(x.Tenant.DefaultProductImageStoragePath),
-                _miniAppLinks.BuildShopLink(x.Tenant.Slug)))
+                _miniAppLinks.BuildShopLink(x.Tenant.Slug),
+                ResolvePermissions(x.Member)))
             .ToList();
+    }
+
+    /// <summary>
+    /// The effective permission set of one membership (v0.8.0-contract §6.5): the owner holds the whole catalogue by
+    /// definition, a staff member holds the normalized codes of the column. Computed here so the client never has to
+    /// special-case <c>MerchantOwner</c> to decide what to render.
+    /// </summary>
+    private static IReadOnlyList<string> ResolvePermissions(TenantMember member)
+    {
+        if (member.Role == MemberRole.MerchantOwner)
+        {
+            return PermissionCatalog.All;
+        }
+
+        if (string.IsNullOrWhiteSpace(member.PermissionsJson))
+        {
+            return [];
+        }
+
+        try
+        {
+            var codes = System.Text.Json.JsonSerializer.Deserialize<List<string>>(member.PermissionsJson);
+            return codes is null ? [] : PermissionCatalog.Normalize(codes);
+        }
+        catch (System.Text.Json.JsonException)
+        {
+            return [];
+        }
     }
 
     private AuthResponse BuildResponse(User user, List<TenantSummary> memberships, TenantSummary? activeTenant)

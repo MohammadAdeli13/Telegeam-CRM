@@ -1,5 +1,6 @@
 using Microsoft.Extensions.Logging;
 using TelegramCrm.Application.Common;
+using TelegramCrm.Domain.Exceptions;
 
 namespace TelegramCrm.Application.Telegram;
 
@@ -23,6 +24,18 @@ public sealed partial class MiniAppLinkBuilder
 
     public const string ShopStartParamPrefix = "shop_";
     public const string ProductStartParamSeparator = "__p_";
+
+    /// <summary>
+    /// Start-parameter prefix of a staff invitation deep link (v0.8.0-contract §5.1). Differs from
+    /// <see cref="ShopStartParamPrefix"/> at its first character, so the two payloads can never be read as each other.
+    /// </summary>
+    public const string InvitationStartParamPrefix = "inv_";
+
+    /// <summary>
+    /// Length of an invitation token: 32 random bytes encoded as unpadded base64url (D7) — 258 bits, so the link is a
+    /// bearer capability that cannot be guessed and needs no query-string accommodation.
+    /// </summary>
+    public const int InvitationTokenLength = 43;
 
     /// <summary>
     /// Longest slug that still fits a product deep link:
@@ -116,6 +129,66 @@ public sealed partial class MiniAppLinkBuilder
     /// <summary>Encodes a product id for a <c>startapp</c> payload (delegates to <see cref="ProductShortId"/>).</summary>
     public static string EncodeProductId(Guid productId) => ProductShortId.Encode(productId);
 
+    /// <summary>
+    /// <c>https://t.me/{bot}/{short}?startapp=inv_{token}</c> — the one place a staff invitation link is assembled
+    /// (v0.8.0-contract §5.1). The base link is the same runtime value <see cref="BuildShopLink"/> uses; no <c>t.me</c>
+    /// literal is introduced here.
+    /// </summary>
+    /// <remarks>
+    /// Throws instead of degrading, unlike the shop and product builders: a link that is silently shorter or points at
+    /// the bare Mini App is a link that looks alive and always fails, which is worse than a 503 the owner can retry.
+    /// The <see cref="MaxStartAppLength"/> guard is unreachable for a legal 43-character token (<c>inv_</c> + 43 = 47
+    /// characters against a base link that cannot exceed the bot-username and short-name limits), and it exists so a
+    /// future payload change cannot truncate silently.
+    /// </remarks>
+    /// <exception cref="ArgumentException"><paramref name="token"/> is not 43 base64url characters.</exception>
+    /// <exception cref="DomainException">
+    /// The Mini App base link cannot be built (bot username or short name unconfigured), so no link exists to hand out.
+    /// </exception>
+    public string BuildInvitationLink(string token)
+    {
+        if (!IsValidInvitationToken(token))
+        {
+            throw new ArgumentException(
+                $"An invitation token must be {InvitationTokenLength} base64url characters.",
+                nameof(token));
+        }
+
+        var baseLink = BaseLink
+            ?? throw new DomainException(
+                "share_unavailable",
+                "The Mini App link cannot be built because the bot configuration is incomplete.");
+
+        var startApp = InvitationStartParamPrefix + token;
+        if (startApp.Length > MaxStartAppLength)
+        {
+            LogInvitationPayloadTooLong(MaxStartAppLength, startApp.Length);
+            throw new InvalidOperationException(
+                $"The invitation startapp payload exceeds {MaxStartAppLength} characters.");
+        }
+
+        return $"{baseLink}?startapp={startApp}";
+    }
+
+    /// <summary>True when <paramref name="token"/> is exactly 43 characters of <c>[A-Za-z0-9_-]</c> (§5.3's grammar).</summary>
+    internal static bool IsValidInvitationToken(string? token)
+    {
+        if (token is null || token.Length != InvitationTokenLength)
+        {
+            return false;
+        }
+
+        foreach (var c in token)
+        {
+            if (!char.IsAsciiLetterOrDigit(c) && c != '-' && c != '_')
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
     /// <summary>Decodes the <c>{token}</c> half of a product <c>startapp</c> payload.</summary>
     public static bool TryDecodeProductId(string? token, out Guid productId) =>
         ProductShortId.TryDecode(token, out productId);
@@ -207,4 +280,10 @@ public sealed partial class MiniAppLinkBuilder
         Level = LogLevel.Warning,
         Message = "Mini App product payload exceeds {MaxLength} characters ({ActualLength}); falling back to the shop link.")]
     private partial void LogProductPayloadTooLong(int maxLength, int actualLength);
+
+    [LoggerMessage(
+        EventId = 2003,
+        Level = LogLevel.Warning,
+        Message = "Mini App invitation payload exceeds {MaxLength} characters ({ActualLength}); refusing to build a truncated link.")]
+    private partial void LogInvitationPayloadTooLong(int maxLength, int actualLength);
 }

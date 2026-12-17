@@ -1,4 +1,5 @@
 using Microsoft.AspNetCore.Http.HttpResults;
+using TelegramCrm.Api.Authorization;
 using TelegramCrm.Application.Merchant;
 
 namespace TelegramCrm.Api.Endpoints;
@@ -9,38 +10,42 @@ public static class ShippingMethodEndpoints
     public static IEndpointRouteBuilder MapShippingMethodEndpoints(this IEndpointRouteBuilder app)
     {
         var group = app.MapGroup("/api/v1/merchant/shipping-methods")
-            .WithTags("Merchant.ShippingMethods")
-            .RequireAuthorization("Merchant");
+            .WithTags("Merchant.ShippingMethods");
 
         group.MapGet("/", ListAsync)
             .WithName("Merchant_ShippingMethods_List")
             .WithSummary("List the shop's delivery methods.")
-            .Produces<IReadOnlyList<ShippingMethodDto>>(StatusCodes.Status200OK);
+            .Produces<IReadOnlyList<ShippingMethodDto>>(StatusCodes.Status200OK)
+            .RequireAuthorization(PermissionPolicies.MerchantMember);
 
         group.MapPost("/", CreateAsync)
             .WithName("Merchant_ShippingMethods_Create")
             .WithSummary("Create a delivery method.")
             .Produces<ShippingMethodDto>(StatusCodes.Status201Created)
-            .ProducesValidationProblem();
+            .ProducesValidationProblem()
+            .RequireAuthorization(PermissionPolicies.For("settings.write"));
 
         group.MapGet("/{id:guid}", GetAsync)
             .WithName("Merchant_ShippingMethods_Get")
             .WithSummary("Get one delivery method.")
             .Produces<ShippingMethodDto>(StatusCodes.Status200OK)
-            .ProducesProblem(StatusCodes.Status404NotFound);
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .RequireAuthorization(PermissionPolicies.MerchantMember);
 
         group.MapPatch("/{id:guid}", UpdateAsync)
             .WithName("Merchant_ShippingMethods_Update")
             .WithSummary("Partially update a delivery method.")
             .Produces<ShippingMethodDto>(StatusCodes.Status200OK)
             .ProducesValidationProblem()
-            .ProducesProblem(StatusCodes.Status404NotFound);
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .RequireAuthorization(PermissionPolicies.For("settings.write"));
 
         group.MapDelete("/{id:guid}", DeleteAsync)
             .WithName("Merchant_ShippingMethods_Delete")
             .WithSummary("Delete a delivery method (existing order snapshots remain intact).")
             .Produces(StatusCodes.Status204NoContent)
-            .ProducesProblem(StatusCodes.Status404NotFound);
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .RequireAuthorization(PermissionPolicies.For("settings.write"));
 
         return app;
     }

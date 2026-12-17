@@ -94,6 +94,7 @@ function seedMerchantSession() {
         logoUrl: null,
         defaultProductImageUrl: null,
         miniAppUrl: `${SHOP_BASE}?startapp=shop_${SHOP_SLUG}`,
+        permissions: [],
       },
     ],
     activeTenant: {
@@ -106,6 +107,7 @@ function seedMerchantSession() {
       logoUrl: null,
       defaultProductImageUrl: null,
       miniAppUrl: `${SHOP_BASE}?startapp=shop_${SHOP_SLUG}`,
+      permissions: [],
     },
   });
 }

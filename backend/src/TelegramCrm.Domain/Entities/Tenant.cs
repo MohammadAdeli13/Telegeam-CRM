@@ -82,4 +82,6 @@ public class Tenant : Entity
     public bool AllowPublicWebCatalog { get; set; }
 
     public ICollection<TenantMember> Members { get; set; } = new List<TenantMember>();
+
+    public ICollection<TenantInvitation> Invitations { get; set; } = new List<TenantInvitation>();
 }

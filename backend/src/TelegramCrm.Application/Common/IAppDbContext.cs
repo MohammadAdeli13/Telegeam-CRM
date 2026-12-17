@@ -18,6 +18,9 @@ public interface IAppDbContext
 
     DbSet<TenantMember> TenantMembers { get; }
 
+    /// <summary>Single-use staff invitations (v0.8.0-contract §3.2).</summary>
+    DbSet<TenantInvitation> TenantInvitations { get; }
+
     DbSet<Category> Categories { get; }
 
     DbSet<Product> Products { get; }

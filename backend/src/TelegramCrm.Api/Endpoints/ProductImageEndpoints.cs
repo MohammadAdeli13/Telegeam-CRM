@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.AspNetCore.Mvc;
+using TelegramCrm.Api.Authorization;
 using TelegramCrm.Application.Merchant;
 
 namespace TelegramCrm.Api.Endpoints;
@@ -10,14 +11,14 @@ public static class ProductImageEndpoints
     public static IEndpointRouteBuilder MapProductImageEndpoints(this IEndpointRouteBuilder app)
     {
         var group = app.MapGroup("/api/v1/merchant/products/{productId:guid}/images")
-            .WithTags("Merchant.ProductImages")
-            .RequireAuthorization("Merchant");
+            .WithTags("Merchant.ProductImages");
 
         group.MapGet("/", ListAsync)
             .WithName("Merchant_ProductImages_List")
             .WithSummary("List a product's images, primary first.")
             .Produces<IReadOnlyList<ProductImageDto>>(StatusCodes.Status200OK)
-            .ProducesProblem(StatusCodes.Status404NotFound);
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .RequireAuthorization(PermissionPolicies.For("products.read"));
 
         group.MapPost("/", UploadAsync)
             .WithName("Merchant_ProductImages_Upload")
@@ -27,33 +28,38 @@ public static class ProductImageEndpoints
             .Produces<ProductImageDto>(StatusCodes.Status201Created)
             .ProducesProblem(StatusCodes.Status404NotFound)
             .ProducesProblem(StatusCodes.Status415UnsupportedMediaType)
-            .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity)
+            .RequireAuthorization(PermissionPolicies.For("products.manage"));
 
         group.MapPatch("/{imageId:guid}", UpdateAsync)
             .WithName("Merchant_ProductImages_Update")
             .WithSummary("Update an image's alt text or sort order.")
             .Produces<ProductImageDto>(StatusCodes.Status200OK)
             .ProducesValidationProblem()
-            .ProducesProblem(StatusCodes.Status404NotFound);
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .RequireAuthorization(PermissionPolicies.For("products.manage"));
 
         group.MapDelete("/{imageId:guid}", DeleteAsync)
             .WithName("Merchant_ProductImages_Delete")
             .WithSummary("Delete an image; the next image becomes primary if it was primary.")
             .Produces(StatusCodes.Status204NoContent)
-            .ProducesProblem(StatusCodes.Status404NotFound);
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .RequireAuthorization(PermissionPolicies.For("products.manage"));
 
         group.MapPost("/{imageId:guid}/primary", SetPrimaryAsync)
             .WithName("Merchant_ProductImages_SetPrimary")
             .WithSummary("Make this image the product's only primary image (atomic swap).")
             .Produces<ProductImageDto>(StatusCodes.Status200OK)
-            .ProducesProblem(StatusCodes.Status404NotFound);
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .RequireAuthorization(PermissionPolicies.For("products.manage"));
 
         // Same handler, PATCH spelling. Kept alongside POST so existing clients keep working.
         group.MapPatch("/{imageId:guid}/primary", SetPrimaryAsync)
             .WithName("Merchant_ProductImages_SetPrimaryPatch")
             .WithSummary("Alias of POST .../primary — make this image the product's only primary image.")
             .Produces<ProductImageDto>(StatusCodes.Status200OK)
-            .ProducesProblem(StatusCodes.Status404NotFound);
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .RequireAuthorization(PermissionPolicies.For("products.manage"));
 
         return app;
     }

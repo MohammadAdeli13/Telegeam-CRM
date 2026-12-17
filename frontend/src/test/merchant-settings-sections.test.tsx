@@ -101,6 +101,7 @@ const tenant = {
   logoUrl: null,
   defaultProductImageUrl: null,
   miniAppUrl: 'https://t.me/test_bot/app?startapp=shop_noor-gallery',
+  permissions: [],
 };
 
 const SECTION_IDS = [
