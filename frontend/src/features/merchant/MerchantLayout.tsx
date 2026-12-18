@@ -13,10 +13,12 @@ import { useQuery } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { Link, Navigate, NavLink, Outlet } from 'react-router';
 import { useAuth } from '@/features/auth/auth-context';
+import { usePermissions, type PermissionCode } from '@/features/auth/permissions';
 import { apiClient } from '@/shared/api/client';
 import { cn } from '@/shared/lib/cn';
 import { formatNumber, toNumber } from '@/shared/lib/format';
 import { normalizeLanguage } from '@/shared/lib/i18n';
+import { Badge } from '@/shared/ui/badge';
 import { Button } from '@/shared/ui/button';
 import { ToolbarControls } from '@/shared/ui/toolbar-controls';
 
@@ -39,6 +41,13 @@ interface NavItem {
   end: boolean;
   key: string;
   icon: IconComponent;
+  /**
+   * v0.8.0 §7.2 — the code that must be held for the tab to be painted. Absent
+   * means "always shown": the dashboard and the settings hub are the two
+   * destinations every membership may open (settings filters its own sections).
+   * Hiding is cosmetic — the route gate and the API are the real authority.
+   */
+  code?: PermissionCode;
 }
 
 interface NavGroup {
@@ -61,9 +70,27 @@ const NAV_GROUPS: NavGroup[] = [
   {
     key: 'merchant.nav.groupSales',
     items: [
-      { to: '/merchant/products', end: false, key: 'merchant.nav.products', icon: Package },
-      { to: '/merchant/orders', end: false, key: 'merchant.nav.orders', icon: ShoppingBag },
-      { to: '/merchant/customers', end: false, key: 'merchant.nav.customers', icon: Users },
+      {
+        to: '/merchant/products',
+        end: false,
+        key: 'merchant.nav.products',
+        icon: Package,
+        code: 'products.read',
+      },
+      {
+        to: '/merchant/orders',
+        end: false,
+        key: 'merchant.nav.orders',
+        icon: ShoppingBag,
+        code: 'orders.read',
+      },
+      {
+        to: '/merchant/customers',
+        end: false,
+        key: 'merchant.nav.customers',
+        icon: Users,
+        code: 'customers.read',
+      },
     ],
   },
   {
@@ -71,8 +98,6 @@ const NAV_GROUPS: NavGroup[] = [
     items: [{ to: '/merchant/settings', end: false, key: 'merchant.nav.settings', icon: Settings }],
   },
 ];
-
-const NAV_ITEMS = NAV_GROUPS.flatMap((group) => group.items);
 
 type NavVariant = 'desktop' | 'mobile';
 
@@ -158,6 +183,32 @@ export function MerchantLayout() {
   const tenantKey = activeShop?.id ?? 'none';
 
   /**
+   * v0.8.0 §7.2 — one predicate, computed once, applied to one catalogue.
+   *
+   * `navGroups` is derived per render from the immutable `NAV_GROUPS` module
+   * constant and the memoised `can` from `usePermissions()`, so no copy of
+   * server state is parked in local state and the array identity churn is
+   * irrelevant (it is passed straight into `.map`). The owner passes every code
+   * (`can` short-circuits on `MerchantOwner`), so his five items and their order
+   * are byte-identical to the pre-RBAC shell.
+   */
+  const { can } = usePermissions();
+  const navGroups = NAV_GROUPS.map((group) => ({
+    ...group,
+    items: group.items.filter((item) => !item.code || can(item.code)),
+  })).filter((group) => group.items.length > 0);
+  const navItems = navGroups.flatMap((group) => group.items);
+
+  /** A staff membership sees fewer than five tabs: the row stays one line, never six. */
+  const bottomBarStyle =
+    navItems.length === 5
+      ? undefined
+      : { gridTemplateColumns: `repeat(${Math.max(navItems.length, 1)}, minmax(0, 1fr))` };
+
+  /** Display-only role marker for a `MerchantStaff`. It gates nothing. */
+  const showStaffBadge = activeShop?.role === 'MerchantStaff';
+
+  /**
    * Wave 10 B-3 — the «سفارش‌ها» tab counter.
    *
    * Source: `GET /api/v1/merchant/orders?page=1&pageSize=1&status=Pending` — the
@@ -233,7 +284,7 @@ export function MerchantLayout() {
         </Link>
 
         <nav aria-label={t('merchant.nav.ariaLabel')} className="flex flex-1 flex-col gap-4">
-          {NAV_GROUPS.map((group) => (
+          {navGroups.map((group) => (
             <div key={group.key} className="space-y-1">
               <p className="text-caption px-3 text-muted-foreground">{t(group.key)}</p>
               {group.items.map((item) => (
@@ -276,7 +327,7 @@ export function MerchantLayout() {
                   chevron is a sibling of that column, so it can never push the name
                   off its start edge. The slug's `dir="ltr"` isolate wraps only the
                   text span, never the block that carries `text-start`. */}
-              <div className="flex min-w-0 items-center gap-1 text-start">
+              <div className="flex min-w-0 items-center gap-1.5 text-start">
                 <div className="min-w-0 text-start">
                   <p className="text-section-title min-w-0 truncate text-start text-foreground">
                     {activeShop?.name ?? t('app.name')}
@@ -287,6 +338,14 @@ export function MerchantLayout() {
                     </span>
                   </p>
                 </div>
+                {/* v0.8.0 §5.4 — display-only role marker. `shrink-0` keeps it whole
+                    while the shop name (the only flexible child) truncates first, so
+                    the switcher row still fits one line at 360 px. It gates nothing. */}
+                {showStaffBadge ? (
+                  <Badge variant="info" className="shrink-0">
+                    {t('roles.MerchantStaff')}
+                  </Badge>
+                ) : null}
                 <ChevronDown className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
               </div>
             </Link>
@@ -305,13 +364,13 @@ export function MerchantLayout() {
         </main>
       </div>
 
-      {/* Mobile bottom tab bar — exactly five destinations, safe-area padded */}
+      {/* Mobile bottom tab bar — five destinations or fewer, safe-area padded */}
       <nav
         aria-label={t('merchant.nav.ariaLabelMobile')}
         className="safe-bottom fixed inset-x-0 bottom-0 z-30 border-t border-border bg-card/95 backdrop-blur-sm lg:hidden"
       >
-        <ul className="grid grid-cols-5">
-          {NAV_ITEMS.map((item) => (
+        <ul className="grid grid-cols-5" style={bottomBarStyle}>
+          {navItems.map((item) => (
             <li key={item.to}>
               <MerchantNavLink
                 item={item}

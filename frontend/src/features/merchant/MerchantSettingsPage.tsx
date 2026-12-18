@@ -12,13 +12,24 @@ import {
   Store,
   Trash2,
   Truck,
+  Users,
   type IconComponent,
 } from '@/shared/ui/icons';
-import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
+import {
+  lazy,
+  Suspense,
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type FormEvent,
+  type ReactNode,
+} from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, useNavigate } from 'react-router';
 import { buildOpenInTelegramUrl } from '@/app/tma-entry';
 import { useAuth } from '@/features/auth/auth-context';
+import { usePermissions } from '@/features/auth/permissions';
 import { apiClient, problemMessage } from '@/shared/api/client';
 import { uploadDefaultProductImage, uploadShopLogo } from '@/shared/api/uploads';
 import { isSupportedImageFile } from '@/shared/lib/image-file';
@@ -55,6 +66,8 @@ import '@/shared/lib/i18n-v035a';
 import '@/shared/lib/i18n-v060';
 // v0.4.0 §2.2 — the channel-block and shipping-summary copy lives in `merchantB.*`.
 import '@/shared/lib/i18n-v070-merchant-b';
+// v0.8.0 §7.2 — `staff.owner.ownerOnlyHint`, the one line under a read-only section for a MerchantStaff.
+import '@/shared/lib/i18n-v080-staff';
 import { parseSettingDisplayValue, serializeSettingValue } from './merchant-state';
 import { CurrencyChangeWizard } from './CurrencyChangeWizard';
 import { ShippingMethodModal } from './ShippingMethodModal';
@@ -112,7 +125,8 @@ type SectionId =
   | 'shipping'
   | 'details'
   | 'channel'
-  | 'session';
+  | 'session'
+  | 'staff';
 
 /**
  * W6-8 / W7-1 / W8-7 — every structured key the shop-info section renders itself. This is
@@ -435,6 +449,7 @@ function RepeatableRows<Row extends { id: string }>({
   onRemove,
   removeAriaLabel,
   canRemove,
+  disabled = false,
 }: {
   groupId: string;
   title?: string;
@@ -448,6 +463,8 @@ function RepeatableRows<Row extends { id: string }>({
   onRemove?: (row: Row, index: number) => void;
   removeAriaLabel?: (row: Row, index: number) => string;
   canRemove?: (row: Row, index: number) => boolean;
+  /** v0.8.0 PR-2 — read-only visit: values stay visible, add/remove/typing stop. */
+  disabled?: boolean;
 }) {
   const atMax = max !== undefined && rows.length >= max;
   const body = (
@@ -485,6 +502,7 @@ function RepeatableRows<Row extends { id: string }>({
                       maxLength={field.maxLength}
                       value={field.value}
                       placeholder={field.placeholder}
+                      disabled={disabled}
                       aria-invalid={field.error ? true : undefined}
                       aria-describedby={field.error ? `${id}-error` : undefined}
                       onChange={(event) => field.onChange(event.target.value)}
@@ -500,7 +518,8 @@ function RepeatableRows<Row extends { id: string }>({
                   size="icon"
                   aria-label={removeAriaLabel?.(row, index)}
                   onClick={() => onRemove?.(row, index)}
-                  className="text-destructive-soft-foreground"
+                  disabled={disabled}
+                  className="min-h-11 text-destructive-soft-foreground"
                 >
                   <Trash2 className="size-4" aria-hidden="true" />
                 </Button>
@@ -515,7 +534,7 @@ function RepeatableRows<Row extends { id: string }>({
           type="button"
           variant="outline"
           size="sm"
-          disabled={atMax}
+          disabled={atMax || disabled}
           onClick={onAdd}
         >
           <Plus className="size-4" aria-hidden="true" />
@@ -576,6 +595,7 @@ function SettingsSection({
   summary,
   dirty,
   register,
+  onOpen,
   className,
   flushFooter,
   children,
@@ -587,6 +607,8 @@ function SettingsSection({
   summary?: ReactNode;
   dirty?: boolean;
   register: (id: SectionId, node: HTMLDetailsElement | null) => void;
+  /** v0.8.0 PR-2 — fires the first time the section is expanded (lazy body mount). */
+  onOpen?: () => void;
   className?: string;
   /** A pinned form footer owns the bottom edge; drop the wrapper's trailing padding. */
   flushFooter?: boolean;
@@ -596,6 +618,11 @@ function SettingsSection({
   return (
     <details
       ref={(node) => register(id, node)}
+      onToggle={(event) => {
+        if (event.currentTarget.open) {
+          onOpen?.();
+        }
+      }}
       className={`group rounded-card border border-border bg-card text-card-foreground ${className ?? ''}`}
     >
       <summary
@@ -748,11 +775,14 @@ function ImageSlot({
 function FormActions({
   dirty,
   busy,
+  disabled = false,
   saveLabel,
   onDiscard,
 }: {
   dirty: boolean;
   busy: boolean;
+  /** v0.8.0 PR-2 — the caller's permission gate; never changes the label. */
+  disabled?: boolean;
   saveLabel: string;
   onDiscard: () => void;
 }) {
@@ -767,17 +797,25 @@ function FormActions({
           size="sm"
           className="min-h-11"
           onClick={onDiscard}
-          disabled={!dirty || busy}
+          disabled={!dirty || busy || disabled}
         >
           {t('common.discard')}
         </Button>
-        <Button type="submit" size="sm" className="min-h-11" disabled={!dirty || busy}>
+        <Button type="submit" size="sm" className="min-h-11" disabled={!dirty || busy || disabled}>
           {busy ? t('common.saving') : saveLabel}
         </Button>
       </div>
     </StickyFormFooter>
   );
 }
+
+/**
+ * v0.8.0 PR-2 — the owner's staff surface. Declared at module scope so the lazy
+ * component keeps one identity across renders (a `lazy()` inside the component
+ * would remount and refetch on every parent render); the chunk is only requested
+ * once the owner expands the section.
+ */
+const StaffSectionBody = lazy(() => import('./StaffSectionBody'));
 
 export function MerchantSettingsPage() {
   const { t, i18n } = useTranslation();
@@ -787,6 +825,27 @@ export function MerchantSettingsPage() {
   const lang = normalizeLanguage(i18n.language);
   const activeShop = session?.activeTenant;
   const tenantKey = activeShop?.id ?? 'none';
+  // v0.8.0 PR-2 — staff management is the owner's surface: `MerchantStaff` never
+  // gets the section, so no `/staff` request is ever issued for them.
+  const [staffOpen, setStaffOpen] = useState(false);
+  const staffVisible = session?.activeTenant?.role === 'MerchantOwner';
+  // v0.8.0 §7.2 — one gate for the whole page. The route lets `settings.write` and
+  // the owner in; every section below then follows the PR-2 predicate table:
+  // owner-only sections disappear, write sections keep their fields with the commit
+  // disabled and one hint, and `can()` is `true` for the owner by construction.
+  const { can, isOwner } = usePermissions();
+  const canWriteSettings = can('settings.write');
+  /**
+   * v0.8.0 §7.2 / §2.3 row 3+5 — `profile`, `link`, `checkout` and `details` are the
+   * OWNER-ONLY surfaces: shop identity (name/slug), the payment methods and the card
+   * number, and the shop settings document all commit through `PATCH /shop/` and
+   * `PUT /settings/`, which carry the owner policy. `settings.write` does NOT unlock
+   * them — a `sales_admin`/`shop_manager` member reads them and writes nothing, so the
+   * gate here is the ROLE, not the code array. `branding` and `shipping` stay on the
+   * code gate: their endpoints are `settings.write` (§7.2).
+   */
+  const ownerLocked = !isOwner;
+  const ownerOnlyHint = t('staff.owner.ownerOnlyHint');
   const { flags: merchantFlags } = useMerchantFeatures(tenantKey);
   const channelIngestionOn = merchantFlags[MERCHANT_FEATURE.channelIngestion] === true;
 
@@ -1479,6 +1538,13 @@ export function MerchantSettingsPage() {
       >
         {shopGate ?? (
           <form onSubmit={handleProfileSubmit} noValidate className="space-y-4">
+            {/* v0.8.0 PR-2 — profile is visible to every member but only the OWNER may
+                change it (shop identity is owner-only, §2.3 row 5): the fields go inert
+                and ONE hint says why (the same `errors.forbidden` copy the API would
+                answer with). `settings.write` does not help here. */}
+            {ownerLocked ? (
+              <p className="text-caption text-muted-foreground">{ownerOnlyHint}</p>
+            ) : null}
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <Field
                 id="settings-shop-name"
@@ -1489,6 +1555,7 @@ export function MerchantSettingsPage() {
                   id="settings-shop-name"
                   value={shopName}
                   maxLength={120}
+                  disabled={ownerLocked}
                   aria-invalid={profileMsg ? !profileMsg.ok : undefined}
                   aria-describedby={profileMsg && !profileMsg.ok ? 'settings-shop-name-error' : undefined}
                   onChange={(event) => {
@@ -1507,6 +1574,7 @@ export function MerchantSettingsPage() {
               <Select
                 id="settings-shop-lang"
                 value={defaultLanguage}
+                disabled={ownerLocked}
                 onChange={(event) => {
                   setDefaultLanguage(event.target.value);
                   setProfileDirty(true);
@@ -1522,6 +1590,7 @@ export function MerchantSettingsPage() {
             <FormActions
               dirty={profileDirty}
               busy={shopMutation.isPending}
+              disabled={ownerLocked}
               saveLabel={t('merchant.settings.saveProfile')}
               onDiscard={() => {
                 if (shopProfile) {
@@ -1535,7 +1604,7 @@ export function MerchantSettingsPage() {
 
       {/* F2.1 — shop ↔ Telegram channel link. The whole section (header included) is
           flag-gated, so a shop without `channel.ingestion` keeps the page byte-identical. */}
-      {channelIngestionOn ? (
+      {channelIngestionOn && isOwner ? (
         <SettingsSection
           id="channel"
           icon={Inbox}
@@ -1556,6 +1625,12 @@ export function MerchantSettingsPage() {
         register={registerSection}
       >
         <div className="space-y-3">
+          {/* v0.8.0 PR-2 — the link itself is readable for everyone; the one switch
+              that writes the shop is owner-only (§2.3 row 3/5, `PATCH /shop/`), so it
+              is disabled for every `MerchantStaff` whatever codes they hold. */}
+          {ownerLocked ? (
+            <p className="text-caption text-muted-foreground">{ownerOnlyHint}</p>
+          ) : null}
           {/* ADR-0015 §3.2 — the opt-in switch. It commits on flip, so it is not
               part of the profile form and has no dirty state / Save button. */}
           <ToggleRow
@@ -1563,7 +1638,7 @@ export function MerchantSettingsPage() {
             label={t('merchant.allowPublicWebCatalog.title')}
             hint={t('merchant.allowPublicWebCatalog.description')}
             checked={webCatalogEnabled}
-            disabled={shopMutation.isPending}
+            disabled={shopMutation.isPending || ownerLocked}
             onChange={handleWebCatalogToggle}
           />
           <p className="text-caption text-muted-foreground">
@@ -1629,7 +1704,9 @@ export function MerchantSettingsPage() {
         </div>
       </SettingsSection>
 
-      {/* 3 — Branding */}
+      {/* 3 — Branding. v0.8.0 PR-2 — uploads are `settings.write`; a member without
+          it loses the section rather than a slot whose picker could only fail. */}
+      {canWriteSettings ? (
       <SettingsSection
         id="branding"
         icon={ImageIcon}
@@ -1663,8 +1740,11 @@ export function MerchantSettingsPage() {
           />
         </div>
       </SettingsSection>
+      ) : null}
 
-      {/* 4 — Currency (read-only value; the wizard owns every write) */}
+      {/* 4 — Currency (read-only value; the wizard owns every write) — v0.8.0 PR-2:
+          the currency wizard is the owner's, so the section is owner-only. */}
+      {isOwner ? (
       <SettingsSection
         id="currency"
         icon={RefreshCw}
@@ -1692,6 +1772,7 @@ export function MerchantSettingsPage() {
           </Button>
         </div>
       </SettingsSection>
+      ) : null}
 
       {/* 5 — Checkout, payment & order approval */}
       <SettingsSection
@@ -1705,11 +1786,19 @@ export function MerchantSettingsPage() {
       >
         {shopGate ?? (
           <form onSubmit={handleCheckoutSubmit} noValidate className="space-y-4">
+            {/* v0.8.0 PR-2 — the checkout switches stay readable; the write is the
+                owner's (§2.3 row 3, payment settings + card number are non-delegable),
+                so every control here is inert for a `MerchantStaff` regardless of
+                `settings.write`. */}
+            {ownerLocked ? (
+              <p className="text-caption text-muted-foreground">{ownerOnlyHint}</p>
+            ) : null}
             <ToggleRow
               id="chk-require-approval"
               label={t('merchant.checkoutSettings.requireApprovalLabel')}
               hint={t('merchant.checkoutSettings.requireApprovalHint')}
               checked={checkout.requireOrderApproval}
+              disabled={ownerLocked}
               onChange={(next) => {
                 setCheckout((prev) => ({ ...prev, requireOrderApproval: next }));
                 setCheckoutDirty(true);
@@ -1719,6 +1808,7 @@ export function MerchantSettingsPage() {
               id="chk-pay-on-delivery"
               label={t('merchant.checkoutSettings.enablePayOnDeliveryLabel')}
               checked={checkout.enablePayOnDelivery}
+              disabled={ownerLocked}
               onChange={(next) => {
                 setCheckout((prev) => ({ ...prev, enablePayOnDelivery: next }));
                 setCheckoutDirty(true);
@@ -1728,6 +1818,7 @@ export function MerchantSettingsPage() {
               id="chk-card-to-card"
               label={t('merchant.checkoutSettings.enableCardToCardLabel')}
               checked={checkout.enableCardToCard}
+              disabled={ownerLocked}
               onChange={(next) => {
                 setCheckout((prev) => ({ ...prev, enableCardToCard: next }));
                 setCheckoutDirty(true);
@@ -1748,6 +1839,7 @@ export function MerchantSettingsPage() {
                       inputMode="numeric"
                       maxLength={25}
                       value={checkout.cardNumber}
+                      disabled={ownerLocked}
                       aria-invalid={checkoutMsg ? !checkoutMsg.ok : undefined}
                       aria-describedby={checkoutMsg && !checkoutMsg.ok ? 'chk-card-number-error' : undefined}
                       onChange={(event) => {
@@ -1764,6 +1856,7 @@ export function MerchantSettingsPage() {
                       id="chk-card-holder"
                       maxLength={120}
                       value={checkout.cardHolderName}
+                      disabled={ownerLocked}
                       onChange={(event) => {
                         setCheckout((prev) => ({ ...prev, cardHolderName: event.target.value }));
                         setCheckoutDirty(true);
@@ -1777,6 +1870,7 @@ export function MerchantSettingsPage() {
                     id="chk-bank-name"
                     maxLength={80}
                     value={checkout.bankName}
+                    disabled={ownerLocked}
                     onChange={(event) => {
                       setCheckout((prev) => ({ ...prev, bankName: event.target.value }));
                       setCheckoutDirty(true);
@@ -1793,6 +1887,7 @@ export function MerchantSettingsPage() {
               label={t('merchant.settings.showStockCount')}
               hint={t('merchant.settings.showStockCountHint')}
               checked={checkout.showStockCount}
+              disabled={ownerLocked}
               onChange={(next) => {
                 setCheckout((prev) => ({ ...prev, showStockCount: next }));
                 setCheckoutDirty(true);
@@ -1814,6 +1909,7 @@ export function MerchantSettingsPage() {
                 dir="ltr"
                 inputMode="numeric"
                 value={checkout.lowStockThreshold}
+                disabled={ownerLocked}
                 aria-invalid={thresholdInvalid}
                 aria-describedby={
                   thresholdInvalid
@@ -1835,6 +1931,7 @@ export function MerchantSettingsPage() {
             <FormActions
               dirty={checkoutDirty}
               busy={shopMutation.isPending}
+              disabled={ownerLocked}
               saveLabel={t('merchant.checkoutSettings.saveCheckoutSettings')}
               onDiscard={() => {
                 if (shopProfile) {
@@ -1863,7 +1960,8 @@ export function MerchantSettingsPage() {
           <Button
             type="button"
             size="sm"
-            className="shrink-0"
+            className="min-h-11 shrink-0"
+            disabled={!canWriteSettings}
             onClick={() => setShippingModal({ open: true, editing: null })}
           >
             <Plus className="size-4 shrink-0" aria-hidden="true" />
@@ -1920,7 +2018,7 @@ export function MerchantSettingsPage() {
                         id={`shipping-active-${method.id}`}
                         checked={method.isActive}
                         ariaLabel={`${activeLabel} — ${method.name}`}
-                        disabled={toggleShippingActiveMutation.isPending}
+                        disabled={toggleShippingActiveMutation.isPending || !canWriteSettings}
                         onCheckedChange={(next) =>
                           toggleShippingActiveMutation.mutate({ id: method.id, isActive: next })
                         }
@@ -1956,6 +2054,8 @@ export function MerchantSettingsPage() {
                         type="button"
                         variant="outline"
                         size="sm"
+                        className="min-h-11"
+                        disabled={!canWriteSettings}
                         onClick={() => setShippingModal({ open: true, editing: method })}
                       >
                         {t('common.edit')}
@@ -1965,8 +2065,9 @@ export function MerchantSettingsPage() {
                         variant="ghost"
                         size="icon"
                         aria-label={t('common.delete')}
+                        disabled={!canWriteSettings}
                         onClick={() => setDeletingShipping(method)}
-                        className="shrink-0 text-destructive-soft-foreground"
+                        className="min-h-11 shrink-0 text-destructive-soft-foreground"
                       >
                         <Trash2 className="size-4" aria-hidden="true" />
                       </Button>
@@ -1995,10 +2096,17 @@ export function MerchantSettingsPage() {
           <ErrorState onRetry={() => void settingsQuery.refetch()} />
         ) : (
           <form onSubmit={handleDetailsSubmit} noValidate className="space-y-4">
+            {/* v0.8.0 PR-2 — shop info is visible to every member; the settings
+                document is written through `PUT /settings/`, which is owner-only
+                (§2.3 row 3), so every field is inert and this one hint says why. */}
+            {ownerLocked ? (
+              <p className="text-caption text-muted-foreground">{ownerOnlyHint}</p>
+            ) : null}
             {/* W6-8 — up to 5 support accounts; account 1 also mirrors to the legacy
                 `support_telegram` key on save so older clients keep working. */}
             <RepeatableRows
               groupId="settings-support-accounts"
+              disabled={ownerLocked}
               title={t('merchant.settings.supportAccountsTitle')}
               description={t('merchant.settings.supportAccountsDesc')}
               rows={supportAccounts}
@@ -2050,6 +2158,7 @@ export function MerchantSettingsPage() {
                 <RepeatableRows
                   key={channel.field}
                   groupId={channel.id}
+                  disabled={ownerLocked}
                   rows={contact[channel.field].map((_value, index) => ({ id: `${channel.field}-${index}` }))}
                   max={CONTACT_VALUE_LIMIT}
                   maxHint={t('merchant.settings.contactValuesMax')}
@@ -2089,6 +2198,7 @@ export function MerchantSettingsPage() {
                   maxLength={SUPPORT_HOURS_MAX}
                   value={contact.hours}
                   placeholder={t('merchant.settings.workingHoursPlaceholder')}
+                  disabled={ownerLocked}
                   onChange={(event) => {
                     setContact((prev) => ({ ...prev, hours: event.target.value }));
                     setDetailsDirty(true);
@@ -2104,6 +2214,7 @@ export function MerchantSettingsPage() {
                   maxLength={SUPPORT_ADDRESS_MAX}
                   value={contact.address}
                   placeholder={t('merchant.settings.shopAddressPlaceholder')}
+                  disabled={ownerLocked}
                   onChange={(event) => {
                     setContact((prev) => ({ ...prev, address: event.target.value }));
                     setDetailsDirty(true);
@@ -2116,6 +2227,7 @@ export function MerchantSettingsPage() {
               <Textarea
                 id="setting-store-bio"
                 value={storeBio}
+                disabled={ownerLocked}
                 onChange={(event) => {
                   setStoreBio(event.target.value);
                   setDetailsDirty(true);
@@ -2127,6 +2239,7 @@ export function MerchantSettingsPage() {
               <Textarea
                 id="setting-shipping-note"
                 value={shippingNote}
+                disabled={ownerLocked}
                 onChange={(event) => {
                   setShippingNote(event.target.value);
                   setDetailsDirty(true);
@@ -2163,6 +2276,7 @@ export function MerchantSettingsPage() {
                   <RepeatableRows
                     groupId="settings-custom-rows"
                     rows={customRows}
+                    disabled={ownerLocked}
                     addLabel={t('merchant.settings.addRow')}
                     onAdd={() => {
                       setCustomRows((prev) => [
@@ -2210,6 +2324,7 @@ export function MerchantSettingsPage() {
             <FormActions
               dirty={detailsDirty}
               busy={saveSettingsMutation.isPending}
+              disabled={ownerLocked}
               saveLabel={t('common.save')}
               onDiscard={() => {
                 if (settingsQuery.data) {
@@ -2221,7 +2336,9 @@ export function MerchantSettingsPage() {
         )}
       </SettingsSection>
 
-      {/* 8 — Session & account */}
+      {/* 8 — Session & account. v0.8.0 PR-2 — signing out / switching shop is the
+          owner's; a member never sees the section. */}
+      {isOwner ? (
       <SettingsSection
         id="session"
         icon={LogIn}
@@ -2249,6 +2366,26 @@ export function MerchantSettingsPage() {
           ) : null}
         </div>
       </SettingsSection>
+      ) : null}
+
+      {/* 9 — v0.8.0 PR-2: staff & access (owner only; body mounts on expand) */}
+      {staffVisible ? (
+        <SettingsSection
+          id="staff"
+          icon={Users}
+          title={t('merchant.settings.staff.title')}
+          description={t('merchant.settings.staff.description')}
+          summary={t('merchant.settings.staff.summary')}
+          register={registerSection}
+          onOpen={() => setStaffOpen(true)}
+        >
+          {staffOpen ? (
+            <Suspense fallback={<LoadingState rows={3} />}>
+              <StaffSectionBody />
+            </Suspense>
+          ) : null}
+        </SettingsSection>
+      ) : null}
 
       {shippingModal.open ? (
         <ShippingMethodModal

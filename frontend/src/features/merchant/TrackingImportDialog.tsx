@@ -57,6 +57,12 @@ export interface TrackingImportDialogProps {
   open: boolean;
   tenantKey: string;
   onClose: () => void;
+  /**
+   * v0.8.0 §7.2 — preview-only mode for a member without `orders.manage`. The
+   * preview writes nothing and stays reachable; the apply (and its idempotency
+   * key) is not painted, so the dialog cannot close on a refused write.
+   */
+  readOnly?: boolean;
   /** Fired after an apply so the page can refresh the list once. */
   onApplied?: (result: ImportResult) => void;
 }
@@ -73,7 +79,13 @@ export interface TrackingImportDialogProps {
  * The file is checked here (≤ 1 MiB, `.csv`/`.xlsx`) so an oversized upload never
  * starts; the server stays authoritative on rows, codes and status eligibility.
  */
-export function TrackingImportDialog({ open, tenantKey, onClose, onApplied }: TrackingImportDialogProps) {
+export function TrackingImportDialog({
+  open,
+  tenantKey,
+  onClose,
+  readOnly = false,
+  onApplied,
+}: TrackingImportDialogProps) {
   const { t, i18n } = useTranslation();
   const lang = normalizeLanguage(i18n.language);
   const queryClient = useQueryClient();
@@ -367,23 +379,27 @@ export function TrackingImportDialog({ open, tenantKey, onClose, onApplied }: Tr
               <Button type="button" variant="outline" className="min-h-11 flex-1 shrink-0" onClick={onClose}>
                 {t('orders.bulk.close')}
               </Button>
-              <Button
-                type="button"
-                className="min-h-11 flex-1 shrink-0"
-                disabled={!file || busy}
-                onClick={() => {
-                  if (!file) {
-                    return;
-                  }
-                  if (preview) {
-                    applyMutation.mutate(file);
-                  } else {
-                    previewMutation.mutate(file);
-                  }
-                }}
-              >
-                {preview ? t('orders.bulk.preview.apply') : t('orders.import.preview')}
-              </Button>
+              {/* §7.2 — the preview step stays for every member; the second click
+                  (the apply) is the write and is not painted in preview-only mode. */}
+              {readOnly && preview ? null : (
+                <Button
+                  type="button"
+                  className="min-h-11 flex-1 shrink-0"
+                  disabled={!file || busy}
+                  onClick={() => {
+                    if (!file) {
+                      return;
+                    }
+                    if (preview) {
+                      applyMutation.mutate(file);
+                    } else {
+                      previewMutation.mutate(file);
+                    }
+                  }}
+                >
+                  {preview ? t('orders.bulk.preview.apply') : t('orders.import.preview')}
+                </Button>
+              )}
             </>
           )}
         </div>

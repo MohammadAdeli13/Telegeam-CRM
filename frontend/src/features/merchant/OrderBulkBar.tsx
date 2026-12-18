@@ -9,6 +9,12 @@ export interface OrderBulkBarProps {
   onClearSelection: () => void;
   onChangeStatus: () => void;
   onPrint: () => void;
+  /**
+   * v0.8.0 §7.2 — `false` for a member without `orders.manage`: the bar keeps the
+   * read-only half (exit + group print) and drops the one control that leads to a
+   * write, instead of painting a button whose dialog could only refuse.
+   */
+  allowStatusChange?: boolean;
 }
 
 /**
@@ -26,6 +32,7 @@ export function OrderBulkBar({
   onClearSelection,
   onChangeStatus,
   onPrint,
+  allowStatusChange = true,
 }: OrderBulkBarProps) {
   const { t, i18n } = useTranslation();
   const lang = normalizeLanguage(i18n.language);
@@ -49,9 +56,11 @@ export function OrderBulkBar({
           >
             {t('orders.bulk.exit')}
           </Button>
-          <Button type="button" className="min-h-11 flex-1 shrink-0" onClick={onChangeStatus}>
-            {t('orders.bulk.changeStatus')}
-          </Button>
+          {allowStatusChange ? (
+            <Button type="button" className="min-h-11 flex-1 shrink-0" onClick={onChangeStatus}>
+              {t('orders.bulk.changeStatus')}
+            </Button>
+          ) : null}
           <Button
             type="button"
             variant="outline"

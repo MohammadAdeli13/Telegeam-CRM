@@ -22,6 +22,7 @@ import { lazy, Suspense, useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router';
 import { useTranslation } from 'react-i18next';
 import { useAuth } from '@/features/auth/auth-context';
+import { usePermissions } from '@/features/auth/permissions';
 import { apiClient, extractProblemCode, problemMessage } from '@/shared/api/client';
 import { OrderDigitalCard } from '@/features/merchant/digital/OrderDigitalCard';
 import { cn } from '@/shared/lib/cn';
@@ -322,6 +323,12 @@ export function MerchantOrdersPage() {
   const { t, i18n } = useTranslation();
   const { session } = useAuth();
   const lang = normalizeLanguage(i18n.language);
+  // v0.8.0 §7.2 — one gate for the whole page. `orders.read` is the route gate;
+  // `orders.manage` decides which *commits* are painted. Everything that only
+  // reads (list, detail, filters, print, both previews) stays enabled.
+  const { can } = usePermissions();
+  const canManageOrders = can('orders.manage');
+  const readOnly = !canManageOrders;
   const activeShop = session?.activeTenant;
   const tenantKey = activeShop?.id ?? 'none';
   const [searchParams, setSearchParams] = useSearchParams();
@@ -862,6 +869,7 @@ export function MerchantOrdersPage() {
             <QuickOrderTable
               tenantKey={tenantKey}
               query={quickTableQuery}
+              readOnly={readOnly}
               onOpenOrder={(orderId) => setExpandedId(orderId)}
             />
           </Suspense>
@@ -1024,6 +1032,7 @@ export function MerchantOrdersPage() {
                         <OrderDetailRegion
                           tenantKey={tenantKey}
                           orderId={order.id}
+                          readOnly={readOnly}
                           onPrint={() => setPrintOrderIds([order.id])}
                         />
                       </div>
@@ -1066,6 +1075,7 @@ export function MerchantOrdersPage() {
           <OrderDetailRegion
             tenantKey={tenantKey}
             orderId={deepOrderId}
+            readOnly={readOnly}
             onPrint={() => setPrintOrderIds([deepOrderId])}
           />
         </ModalDialog>
@@ -1115,6 +1125,7 @@ export function MerchantOrdersPage() {
             tenantKey={tenantKey}
             orderIds={selectedIds}
             atomicEnabled={bulkAtomicEnabled}
+            readOnly={readOnly}
             rowVersions={rowVersions}
             onClose={() => setBulkStatusOpen(false)}
             onApplied={(result) => {
@@ -1142,6 +1153,7 @@ export function MerchantOrdersPage() {
           <TrackingImportDialog
             open
             tenantKey={tenantKey}
+            readOnly={readOnly}
             onClose={() => setImportOpen(false)}
           />
         ) : null}
@@ -1155,6 +1167,7 @@ export function MerchantOrdersPage() {
           onClearSelection={() => setSelectedIds([])}
           onChangeStatus={() => setBulkStatusOpen(true)}
           onPrint={() => setPrintOrderIds([...selectedIds])}
+          allowStatusChange={canManageOrders}
         />
       ) : null}
     </div>
@@ -1169,10 +1182,17 @@ export function MerchantOrdersPage() {
 function OrderDetailRegion({
   tenantKey,
   orderId,
+  readOnly = false,
   onPrint,
 }: {
   tenantKey: string;
   orderId: string;
+  /**
+   * v0.8.0 §7.2 — `true` for a member without `orders.manage`. The detail stays
+   * fully readable; the receipt decision, the digital-delivery retry and the whole
+   * status-transition panel are the only things that disappear.
+   */
+  readOnly?: boolean;
   /** v0.3.0-c §3.3 — opens the print preview for this one order. */
   onPrint: () => void;
 }) {
@@ -1360,7 +1380,7 @@ function OrderDetailRegion({
       {/* W7-9 / W7-11 — the shared receipt review panel (bank banner, payment
           status, receipt lightbox, approve / reject) is the same component the
           dashboard «بررسی فیش» modal renders. */}
-      <ReceiptReviewPanel tenantKey={tenantKey} orderId={orderId} order={order} />
+      <ReceiptReviewPanel tenantKey={tenantKey} orderId={orderId} order={order} readOnly={readOnly} />
 
       {canMessageCustomer ? (
         <Button type="button" variant="outline" onClick={() => openTelegramLink(buildTelegramChatUrl(normalizedUsername, order.customerId))}>
@@ -1550,6 +1570,7 @@ function OrderDetailRegion({
           quantity: toNumber(item.quantity),
         }))}
         paymentStatus={order.paymentStatus}
+        readOnly={readOnly}
       />
 
       {/* v0.3.0-c §3.3 — invoice / shipping-label for this order. It sits above the
@@ -1559,6 +1580,10 @@ function OrderDetailRegion({
         {t('orders.print.action')}
       </Button>
 
+      {/* v0.8.0 §7.2 — every control in this panel is a commit (status move,
+          carrier/tracking save, cancel). A member without `orders.manage` loses the
+          panel whole instead of seeing a wall of buttons the API would refuse. */}
+      {readOnly ? null : (
       <div className="space-y-3 rounded-control border border-border bg-background p-3">
         <h3 className="text-sm font-semibold text-foreground">{t('orders.transitionTitle')}</h3>
         {nextStatuses.length === 0 ? (
@@ -1725,6 +1750,7 @@ function OrderDetailRegion({
           </p>
         ) : null}
       </div>
+      )}
 
       <div className="space-y-2">
         <h3 className="text-sm font-semibold text-foreground">{t('orders.timelineTitle')}</h3>

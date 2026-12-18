@@ -80,6 +80,15 @@ export interface OrderBulkStatusDialogProps {
   atomicEnabled: boolean;
   /** Concurrency tokens of the loaded rows, keyed by order id (`expectedRowVersions`). */
   rowVersions?: Readonly<Record<string, number | string>>;
+  /**
+   * v0.8.0 §7.2 — preview-only mode for a member without `orders.manage`.
+   *
+   * The mandatory preview is a read: it writes nothing and the server answers it
+   * for any member holding `orders.read`. Only the two commit buttons (and the note
+   * field that exists to feed them) go away, so the page can offer «پیش‌نمایش» and
+   * never paint a control whose click the API would refuse.
+   */
+  readOnly?: boolean;
   onClose: () => void;
   /** Fired once the server answered, so the page can prune the selection. */
   onApplied?: (result: BulkResult) => void;
@@ -105,6 +114,7 @@ export function OrderBulkStatusDialog({
   orderIds,
   atomicEnabled,
   rowVersions,
+  readOnly = false,
   onClose,
   onApplied,
 }: OrderBulkStatusDialogProps) {
@@ -382,18 +392,20 @@ export function OrderBulkStatusDialog({
             >
               {t('orders.bulk.preview.back')}
             </Button>
-            <Button
-              type="button"
-              className="min-h-11 flex-1 shrink-0"
-              disabled={!resolvedTarget || busy || blockedByAtomic}
-              onClick={() => {
-                if (resolvedTarget) {
-                  mutation.mutate(resolvedTarget);
-                }
-              }}
-            >
-              {t('orders.bulk.preview.apply')}
-            </Button>
+            {readOnly ? null : (
+              <Button
+                type="button"
+                className="min-h-11 flex-1 shrink-0"
+                disabled={!resolvedTarget || busy || blockedByAtomic}
+                onClick={() => {
+                  if (resolvedTarget) {
+                    mutation.mutate(resolvedTarget);
+                  }
+                }}
+              >
+                {t('orders.bulk.preview.apply')}
+              </Button>
+            )}
           </div>
         </div>
       ) : (
@@ -422,16 +434,18 @@ export function OrderBulkStatusDialog({
             </div>
           ) : null}
 
-          <div className="space-y-1.5">
-            <Label htmlFor="bulk-note">{t('orders.bulk.noteLabel')}</Label>
-            <Textarea
-              id="bulk-note"
-              value={note}
-              onChange={(event) => setNote(event.target.value)}
-              rows={3}
-              maxLength={500}
-            />
-          </div>
+          {readOnly ? null : (
+            <div className="space-y-1.5">
+              <Label htmlFor="bulk-note">{t('orders.bulk.noteLabel')}</Label>
+              <Textarea
+                id="bulk-note"
+                value={note}
+                onChange={(event) => setNote(event.target.value)}
+                rows={3}
+                maxLength={500}
+              />
+            </div>
+          )}
 
           {failure ? (
             <p role="alert" className="text-caption text-destructive">
@@ -443,23 +457,28 @@ export function OrderBulkStatusDialog({
             <Button type="button" variant="outline" className="min-h-11 flex-1 shrink-0" onClick={onClose}>
               {t('orders.bulk.close')}
             </Button>
-            <Button
-              type="button"
-              className="min-h-11 flex-1 shrink-0"
-              disabled={!resolvedTarget || busy}
-              onClick={() => {
-                if (!resolvedTarget) {
-                  return;
-                }
-                if (atomicEnabled) {
-                  previewMutation.mutate(resolvedTarget);
-                } else {
-                  mutation.mutate(resolvedTarget);
-                }
-              }}
-            >
-              {atomicEnabled ? t('orders.bulk.preview.action') : t('orders.bulk.confirm')}
-            </Button>
+            {/* §7.2 — in preview-only mode the sole remaining primary is the preview
+                itself (atomic mode); without the flag there is no read to offer, so
+                only «بستن» stays. The dialog is never opened that way. */}
+            {readOnly && !atomicEnabled ? null : (
+              <Button
+                type="button"
+                className="min-h-11 flex-1 shrink-0"
+                disabled={!resolvedTarget || busy}
+                onClick={() => {
+                  if (!resolvedTarget) {
+                    return;
+                  }
+                  if (atomicEnabled) {
+                    previewMutation.mutate(resolvedTarget);
+                  } else {
+                    mutation.mutate(resolvedTarget);
+                  }
+                }}
+              >
+                {atomicEnabled ? t('orders.bulk.preview.action') : t('orders.bulk.confirm')}
+              </Button>
+            )}
           </div>
         </div>
       )}

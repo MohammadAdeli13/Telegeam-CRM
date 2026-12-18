@@ -45,7 +45,7 @@ const USAGE = `Usage:
   node scripts/ui-visual-audit.mjs --base-url <origin> --route <path> [--out-dir <dir>] [--mock-tma]
       [--fixtures <path> | --init-data <raw>] [--expect <selector>] [--expect-min <n>]
       [--modes <list>] [--shot-suffix <s>]
-      [--hostile-tg-theme] [--tg-theme <profile>] [--probe <selector>]...
+      [--hostile-tg-theme] [--tg-theme <profile>] [--probe <selector>]... [--reach <selector>]...
 
 Flags:
   --base-url <origin>   Required. Origin of a running dev/preview server (no trailing slash).
@@ -82,6 +82,11 @@ Flags:
                         scrollWidth/clientWidth and its computed colour/opacity fingerprint.
                         A leaf text node that overflows, ellipsizes or wraps fails the mode
                         (D-C5-2); a container node is geometry-only.
+  --reach <selector>    Optional, repeatable. Thumb-reach gate: every match must exist and sit
+                        fully inside the initial (unscrolled, 375x812-class) viewport, i.e.
+                        top >= 0, bottom <= innerHeight, left >= 0, right <= innerWidth.
+                        Zero matches, a zero-area (hidden) match, or any match outside the
+                        first screen fails the mode with the measured top/bottom/height.
 `;
 
 const VIEWPORT = { width: 375, height: 812 };
@@ -241,6 +246,7 @@ function parseArgs(argv) {
     modes: [],
     shotSuffix: '',
     probes: [],
+    reach: [],
   };
   const known = new Set([
     'base-url',
@@ -260,6 +266,7 @@ function parseArgs(argv) {
     'geometry',
     'geometry-baseline',
     'probe',
+    'reach',
   ]);
 
   for (let index = 0; index < argv.length; index += 1) {
@@ -317,6 +324,7 @@ function parseArgs(argv) {
       if (options.modes.length === 0) usageError('--modes needs at least one mode name');
     } else if (name === 'shot-suffix') options.shotSuffix = value;
     else if (name === 'probe') options.probes.push(value);
+    else if (name === 'reach') options.reach.push(value);
     else if (name === 'tg-theme') {
       const profile = THEME_PROFILES[value];
       if (!profile) {
@@ -385,6 +393,7 @@ function parseArgs(argv) {
     modes: options.modes,
     shotSuffix: options.shotSuffix,
     probes: options.probes,
+    reach: options.reach,
   };
 }
 
@@ -575,13 +584,17 @@ async function runInteractions(page, fixture, mode) {
         tag: node.tagName,
         expands: node.getAttribute('aria-expanded'),
         controls: node.getAttribute('aria-controls'),
+        hasPopup: node.getAttribute('aria-haspopup'),
       }));
+      // v0.8.0: a `<button aria-haspopup="dialog">` is the third disclosure shape — it opens
+      // a sheet and cannot submit anything, which is exactly the property this guard protects.
       const isDisclosure =
         trigger.tag === 'SUMMARY' ||
-        (trigger.tag === 'BUTTON' && trigger.expands !== null && trigger.controls !== null);
+        (trigger.tag === 'BUTTON' && trigger.expands !== null && trigger.controls !== null) ||
+        (trigger.tag === 'BUTTON' && trigger.hasPopup !== null);
       if (!isDisclosure) {
         throw new Error(
-          `interact[${index}] selector "${step.selector}" resolved to <${String(trigger.tag).toLowerCase()}>, but a CSS-selector step may only click a disclosure trigger (<summary>, or <button aria-expanded aria-controls>)`,
+          `interact[${index}] selector "${step.selector}" resolved to <${String(trigger.tag).toLowerCase()}>, but a CSS-selector step may only click a disclosure trigger (<summary>, <button aria-expanded aria-controls>, or <button aria-haspopup>)`,
         );
       }
       await target.click();
@@ -1408,6 +1421,89 @@ async function checkProbe(page, selector) {
   };
 }
 
+/* ------------------------------------------------------------- reach */
+
+/**
+ * `--reach` — the thumb-reach gate (v0.8.0 PR-2).
+ *
+ * `--probe` answers "does this text fit?"; this answers "can a thumb get to this
+ * control without scrolling?". Every match must be rendered and sit fully inside the
+ * FIRST screen, so the two gates together catch a control that is present, legible
+ * and still off the bottom of the phone.
+ *
+ * Measured after `window.scrollTo(0, 0)` (see the call site) so the rects describe
+ * the initial viewport rather than wherever an `interact` step left the scroll
+ * offset. Zero matches fail (a missing control is never "in reach") and a zero-area
+ * match fails too: an unrendered control is not reachable, and a 0x0 rect would
+ * otherwise trivially satisfy the containment test.
+ */
+async function checkReach(page, selector) {
+  const measured = await page.evaluate((reachSelector) => {
+    const nodes = [...document.querySelectorAll(reachSelector)];
+    return {
+      viewportWidth: window.innerWidth,
+      viewportHeight: window.innerHeight,
+      scrollY: window.scrollY,
+      items: nodes.map((node, index) => {
+        const rect = node.getBoundingClientRect();
+        return {
+          index,
+          node: node.tagName.toLowerCase(),
+          text: (node.textContent ?? '').trim().slice(0, 48),
+          top: Math.round(rect.top * 10) / 10,
+          right: Math.round(rect.right * 10) / 10,
+          bottom: Math.round(rect.bottom * 10) / 10,
+          left: Math.round(rect.left * 10) / 10,
+          width: Math.round(rect.width * 10) / 10,
+          height: Math.round(rect.height * 10) / 10,
+        };
+      }),
+    };
+  }, selector);
+
+  const rects = measured.items
+    .map((item) => `#${item.index} ${item.node} top=${item.top} bottom=${item.bottom} height=${item.height}`)
+    .join(', ');
+  const frame = `viewport ${measured.viewportWidth}x${measured.viewportHeight} (scrollY ${measured.scrollY})`;
+
+  if (measured.items.length === 0) {
+    return {
+      selector,
+      pass: false,
+      count: 0,
+      items: measured.items,
+      detail: `no element matched ${selector}`,
+    };
+  }
+
+  const problems = [];
+  for (const item of measured.items) {
+    if (item.width <= 0 || item.height <= 0) {
+      problems.push(`#${item.index} is not rendered (${item.width}x${item.height})`);
+      continue;
+    }
+    if (item.top < 0) problems.push(`#${item.index} top ${item.top}px is above the first screen`);
+    if (item.bottom > measured.viewportHeight) {
+      problems.push(`#${item.index} bottom ${item.bottom}px exceeds ${measured.viewportHeight}px`);
+    }
+    if (item.left < 0) problems.push(`#${item.index} left ${item.left}px is outside the viewport`);
+    if (item.right > measured.viewportWidth) {
+      problems.push(`#${item.index} right ${item.right}px exceeds ${measured.viewportWidth}px`);
+    }
+  }
+
+  return {
+    selector,
+    pass: problems.length === 0,
+    count: measured.items.length,
+    items: measured.items,
+    detail:
+      problems.length === 0
+        ? `${measured.items.length} matched in ${frame}; ${rects}`
+        : `${measured.items.length} matched in ${frame}; ${rects} — ${problems.join('; ')}`,
+  };
+}
+
 /* ------------------------------------------------------------- geometry */
 
 /**
@@ -1921,6 +2017,17 @@ async function auditMode(browser, options, mode) {
     await page.evaluate(() => window.scrollTo(0, 0));
     await nextFrame(page);
 
+    // --reach is measured here, not next to --probe: the gate is "inside the FIRST
+    // screen", so the scroll must be back at the top before any rect is read.
+    const reach = [];
+    for (const selector of options.reach) {
+      const gate = await checkReach(page, selector);
+      reach.push(gate);
+      if (!gate.pass) {
+        failures.push({ check: 'reach', selector, detail: gate.detail });
+      }
+    }
+
     // --geometry: measured on the settled, top-of-page state — the same state the
     // full-page screenshot shows — so the numbers and the picture describe one page.
     let geometry = null;
@@ -1942,7 +2049,8 @@ async function auditMode(browser, options, mode) {
       unmatchedApi.length === 0 &&
       (themeCheck?.pass ?? true) &&
       (geometry?.pass ?? true) &&
-      probes.every((probe) => probe.pass);
+      probes.every((probe) => probe.pass) &&
+      reach.every((gate) => gate.pass);
     return {
       pass,
       checks,
@@ -1955,6 +2063,7 @@ async function auditMode(browser, options, mode) {
       sortMenu,
       geometry,
       probes,
+      reach,
     };
   } finally {
     await context.close();
@@ -2065,6 +2174,7 @@ async function main() {
               .map(([name]) => `geometry:${name}`)
           : []),
         ...(result.probes.some((probe) => !probe.pass) ? ['probe'] : []),
+        ...((result.reach ?? []).some((gate) => !gate.pass) ? ['reach'] : []),
       ];
       const status = result.pass ? 'PASS' : `FAIL (${failedChecks.join(', ')})`;
       process.stdout.write(`${mode.name.padEnd(9)} ${status}\n`);
@@ -2088,6 +2198,7 @@ async function main() {
       viewport: { ...options.viewport },
       geometryEnabled: options.geometry === true,
       probe: options.probes,
+      reach: options.reach,
       modes,
     };
     fs.writeFileSync(path.join(options.outDir, 'report.json'), `${JSON.stringify(report, null, 2)}\n`, 'utf8');

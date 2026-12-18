@@ -1,0 +1,162 @@
+{
+  "staff": {
+    "permissions": {
+      "heading": "Permissions",
+      "codes": {
+        "products": {
+          "read": {
+            "label": "View products",
+            "description": "See the product list and the details of each product."
+          },
+          "manage": {
+            "label": "Manage products",
+            "description": "Add a product, edit its name, description and photo, and delete it."
+          }
+        },
+        "stock": {
+          "manage": {
+            "label": "Manage stock",
+            "description": "Change how many units are in stock and mark a product out of stock."
+          }
+        },
+        "orders": {
+          "read": {
+            "label": "View orders",
+            "description": "See the shop's orders and the status of each one."
+          },
+          "manage": {
+            "label": "Manage orders",
+            "description": "Change an order's status, add a tracking number and confirm payment."
+          }
+        },
+        "customers": {
+          "read": {
+            "label": "View customers",
+            "description": "See the customer list and each customer's purchase history."
+          },
+          "manage": {
+            "label": "Manage customers",
+            "description": "Edit a customer's details and delivery address."
+          }
+        },
+        "discounts": {
+          "manage": {
+            "label": "Manage discounts",
+            "description": "Create and edit discount codes and set how long they last."
+          }
+        },
+        "campaigns": {
+          "manage": {
+            "label": "Manage campaigns",
+            "description": "Create and send bulk messages to the shop's customers."
+          }
+        },
+        "channel": {
+          "post": {
+            "label": "Post to channel",
+            "description": "Send product posts to the shop's Telegram channel."
+          }
+        },
+        "settings": {
+          "write": {
+            "label": "Shop settings",
+            "description": "Edit shipping, checkout and the information shown in the storefront."
+          }
+        }
+      }
+    },
+    "presets": {
+      "sales_admin": {
+        "label": "Sales & support admin",
+        "description": "Answers \"where is my order\", changes status, adds tracking and fixes a customer's address."
+      },
+      "stock_keeper": {
+        "label": "Stock & catalogue keeper",
+        "description": "Receives goods, adjusts quantities, adds a product and checks which orders to pack."
+      },
+      "shop_manager": {
+        "label": "Full shop manager without owner rights",
+        "description": "Runs the shop day to day, but cannot change currency, payment, the shop's address or the staff list."
+      }
+    },
+    "invite": {
+      "title": "Staff invitation",
+      "facts": {
+        "shopName": "Shop name",
+        "permissions": "Access",
+        "label": "Invitation title",
+        "expiryLabel": "Invitation validity",
+        "expiry": "Valid for {{days}} more days"
+      },
+      "labelFallback": "Invitation to join the team",
+      "accept": "Accept invitation",
+      "accepting": "Accepting...",
+      "cancel": "Cancel",
+      "actions": {
+        "back": "Back",
+        "retry": "Try again",
+        "signInAgain": "Sign in again",
+        "goToShop": "Go to the shop"
+      },
+      "states": {
+        "invalidOrExpired": "This invitation is not valid or has expired.",
+        "alreadyMember": "You are already a member of this shop.",
+        "ownInvitation": "You own this shop, so you cannot accept your own invitation.",
+        "staffLimit": "This shop's staff limit is reached; the owner has to remove a member before you can join.",
+        "rateLimited": "Too many attempts; please try again shortly.",
+        "authFailed": "We could not confirm your sign-in; please try once more.",
+        "network": "Connection problem; please try again."
+      }
+    },
+    "owner": {
+      "membersHeading": "Staff",
+      "invitationsHeading": "Open invitations",
+      "create": "Invite a teammate",
+      "createBlockedStaff": "This shop has reached its 20-person staff limit; remove a member before inviting someone new.",
+      "createBlockedInvitations": "You already have 20 open invitations; revoke one or wait for it to expire before creating another.",
+      "noMembersYet": "No teammates have joined this shop yet.",
+      "noOpenInvitations": "There are no open invitations waiting.",
+      "ownerFixedHint": "The shop owner's access is fixed and cannot be changed.",
+      "editAccess": "Edit access",
+      "removeMember": "Remove member",
+      "revokeInvitation": "Revoke invitation",
+      "joinDateLabel": "Joined",
+      "ownerOnlyHint": "Only the shop owner can change this section."
+    },
+    "sheet": {
+      "inviteTitle": "Invite a teammate",
+      "inviteDescription": "Choose their access, then send them the invitation link.",
+      "editTitle": "Edit teammate access",
+      "editDescription": "Change what this teammate can do in the shop.",
+      "save": "Save access",
+      "removeConfirmTitle": "Remove member",
+      "removeConfirmBody": "Removing {{name}} ends this teammate's access to the shop.",
+      "removeConfirmCta": "Remove member",
+      "cancel": "Cancel",
+      "done": "Done",
+      "linkReadyTitle": "Your invitation link is ready",
+      "linkReadyBody": "This link is shown only once; send it to your teammate now."
+    },
+    "label": {
+      "field": "Invitation title (optional)",
+      "maxLengthHint": "Add a short title so you can find it in the list later.",
+      "counter": "{{count}}/60"
+    },
+    "expiry": {
+      "field": "Valid for",
+      "days": "{{count}} days"
+    },
+    "linkReady": {
+      "copy": "Copy link",
+      "copied": "Link copied.",
+      "copyFailed": "Could not copy the link; select it manually.",
+      "share": "Share in Telegram",
+      "shareFailed": "Could not share the link; please try again."
+    },
+    "validation": {
+      "minOnePermission": "Choose at least one permission.",
+      "labelTooLong": "The invitation title cannot be longer than 60 characters.",
+      "unknownCodes": "These permissions were not accepted: {{codes}}"
+    }
+  }
+}
