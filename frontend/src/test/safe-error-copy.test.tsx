@@ -370,6 +370,29 @@ const ALLOWED: Array<[string, string, string]> = [
     "This product has reached the limit of 100 variants.",
     "این محصول به سقف ۱۰۰ تنوع رسیده است.",
   ],
+  // v0.8.0 RBAC — the four codes the new staff surfaces can render. The invitation
+  // token ladder stays out on purpose: `/invite/:token` owns its copy in the lazy
+  // `staff.invite.*` overlay, exactly like the print documents own theirs.
+  [
+    "permission_denied",
+    "You do not have permission to view or change this section.",
+    "شما اجازهٔ دیدن یا تغییر این بخش را ندارید.",
+  ],
+  [
+    "not_a_tenant_member",
+    "You are not a member of this shop, so this section is closed to you.",
+    "شما عضو این فروشگاه نیستید؛ دسترسی شما به این بخش بسته است.",
+  ],
+  [
+    "cannot_modify_owner",
+    "The shop owner's access cannot be changed.",
+    "دسترسی مالک فروشگاه قابل تغییر نیست.",
+  ],
+  [
+    "invitation_limit_reached",
+    "This shop has reached its open-invitation limit; revoke one of the invitations first.",
+    "ظرفیت دعوت\u200cهای باز فروشگاه پر شده است؛ ابتدا یکی از دعوت\u200cها را لغو کنید.",
+  ],
 ];
 
 describe('problemMessage — allow-listed codes only', () => {

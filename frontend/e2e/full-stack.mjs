@@ -10,6 +10,7 @@ import { runV041BackInStock } from './v041-back-in-stock.mjs';
 import { runV060 } from './v060.mjs';
 import { runV070Variants } from './v070-variants.mjs';
 import { runCouponJalali } from './coupon-jalali.mjs';
+import { runV080Rbac } from './v080-rbac.mjs';
 
 const BASE_URL = (process.env.E2E_BASE_URL || 'http://localhost:8080').replace(/\/$/, '');
 const BOT_TOKEN = process.env.TELEGRAM_BOT_TOKEN;
@@ -996,6 +997,18 @@ async function run() {
       botToken: BOT_TOKEN,
       stubTelegramBootstrap,
       attachErrorListeners,
+    });
+
+    // v0.8.0 PR-2 — RBAC across two identities: an owner mints an invitation, a second Telegram
+    // user opens the deep link, accepts, sees only what their codes allow, is narrowed live, and
+    // is removed — each step refused at the API with the contract's own codes (§5/§6/§7).
+    await runV080Rbac({
+      browser,
+      baseUrl: BASE_URL,
+      botToken: BOT_TOKEN,
+      stubTelegramBootstrap,
+      attachErrorListeners,
+      consoleErrors: sameOriginConsoleErrors,
     });
 
     // v0.4.1 §4 / contract §D.8 — the reported regression: the bell survives a full reload and a

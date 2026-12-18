@@ -38,6 +38,7 @@ import { z } from 'zod';
 import { useAuth } from '@/features/auth/auth-context';
 import { apiClient, extractProblemCode, problemMessage } from '@/shared/api/client';
 import { uploadProductImage } from '@/shared/api/uploads';
+import { usePermissions } from '@/features/auth/permissions';
 import { DigitalDeliverySection } from '@/features/merchant/digital/DigitalDeliverySection';
 import { DigitalProductBadges } from '@/features/merchant/digital/DigitalProductBadges';
 import {
@@ -389,6 +390,7 @@ function CategoryTreeList({
   nodes,
   busy,
   indent,
+  canManage,
   onEdit,
   onDelete,
   onOpen,
@@ -396,6 +398,8 @@ function CategoryTreeList({
   nodes: CategoryTreeNode<CategoryDto>[];
   busy: boolean;
   indent?: boolean;
+  /** `products.manage` — category create/edit/delete ride on the products code. */
+  canManage: boolean;
   onEdit: (category: CategoryDto) => void;
   onDelete: (category: CategoryDto) => void;
   onOpen: (category: CategoryDto) => void;
@@ -471,26 +475,30 @@ function CategoryTreeList({
                 <Badge variant={category.isActive ? 'default' : 'secondary'}>
                   {category.isActive ? t('common.active') : t('common.inactive')}
                 </Badge>
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="icon"
-                  aria-label={t('common.edit')}
-                  onClick={() => onEdit(category)}
-                >
-                  <Pencil className="size-4" aria-hidden="true" />
-                </Button>
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="icon"
-                  aria-label={t('common.delete')}
-                  disabled={busy}
-                  onClick={() => onDelete(category)}
-                  className="text-destructive-soft-foreground"
-                >
-                  <Trash2 className="size-4" aria-hidden="true" />
-                </Button>
+                {canManage ? (
+                  <>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="icon"
+                      aria-label={t('common.edit')}
+                      onClick={() => onEdit(category)}
+                    >
+                      <Pencil className="size-4" aria-hidden="true" />
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon"
+                      aria-label={t('common.delete')}
+                      disabled={busy}
+                      onClick={() => onDelete(category)}
+                      className="text-destructive-soft-foreground"
+                    >
+                      <Trash2 className="size-4" aria-hidden="true" />
+                    </Button>
+                  </>
+                ) : null}
               </div>
             </div>
             {childCount > 0 && !isCollapsed ? (
@@ -498,6 +506,7 @@ function CategoryTreeList({
                 nodes={node.children}
                 busy={busy}
                 indent
+                canManage={canManage}
                 onEdit={onEdit}
                 onDelete={onDelete}
                 onOpen={onOpen}
@@ -535,43 +544,54 @@ function ProductActions({
   onMore: (product: ProductDto) => void;
 }) {
   const { t } = useTranslation();
+  // The row surface carries three different codes; each button asks for its own.
+  const { can } = usePermissions();
+  const canManageProducts = can('products.manage');
+  const canManageStock = can('stock.manage');
+  const canDiscounts = can('discounts.manage');
   return (
     <div className="mt-2 flex items-center gap-1">
-      <Button
-        type="button"
-        variant="outline"
-        size="sm"
-        className="min-w-0 flex-1 px-2"
-        aria-label={t('merchant.catalog.editProduct')}
-        onClick={() => onEdit(product)}
-      >
-        <Pencil className="size-4 shrink-0" aria-hidden="true" />
-        <span className="truncate">{t('merchant.catalog.editAction')}</span>
-      </Button>
-      <Button
-        type="button"
-        variant="outline"
-        size="sm"
-        className="min-w-0 flex-1 px-2"
-        onClick={() => onStock(product)}
-      >
-        <Boxes className="size-4 shrink-0" aria-hidden="true" />
-        <span className="truncate">{t('merchant.catalog.stockAction')}</span>
-      </Button>
-      <Button
-        type="button"
-        variant="outline"
-        size="sm"
-        className="min-w-0 flex-1 px-2"
-        aria-label={t('merchant.catalog.manageImagesShort')}
-        onClick={() => onImages(product)}
-      >
-        <ImagePlus className="size-4 shrink-0" aria-hidden="true" />
-        {/* F4/review B3 — the full label is the accessible name; the visible slot stays
-            short so it never truncates at 375 px. */}
-        <span className="truncate">{t('merchant.catalog.manageImagesShort')}</span>
-      </Button>
-      {product.discountBasePrice != null ? (
+      {canManageProducts ? (
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          className="min-w-0 flex-1 px-2"
+          aria-label={t('merchant.catalog.editProduct')}
+          onClick={() => onEdit(product)}
+        >
+          <Pencil className="size-4 shrink-0" aria-hidden="true" />
+          <span className="truncate">{t('merchant.catalog.editAction')}</span>
+        </Button>
+      ) : null}
+      {canManageStock ? (
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          className="min-w-0 flex-1 px-2"
+          onClick={() => onStock(product)}
+        >
+          <Boxes className="size-4 shrink-0" aria-hidden="true" />
+          <span className="truncate">{t('merchant.catalog.stockAction')}</span>
+        </Button>
+      ) : null}
+      {canManageProducts ? (
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          className="min-w-0 flex-1 px-2"
+          aria-label={t('merchant.catalog.manageImagesShort')}
+          onClick={() => onImages(product)}
+        >
+          <ImagePlus className="size-4 shrink-0" aria-hidden="true" />
+          {/* F4/review B3 — the full label is the accessible name; the visible slot stays
+              short so it never truncates at 375 px. */}
+          <span className="truncate">{t('merchant.catalog.manageImagesShort')}</span>
+        </Button>
+      ) : null}
+      {product.discountBasePrice != null && canDiscounts ? (
         <Button
           type="button"
           variant="outline"
@@ -603,6 +623,13 @@ function ProductActions({
 export function MerchantProductsPage() {
   const { t, i18n } = useTranslation();
   const { session } = useAuth();
+  // v0.8.0 §7.2 — the one gate. Products/stock/discounts are three independent
+  // codes: a stock clerk may hold `stock.manage` without `products.manage`, so
+  // the quantity editor stays painted while the add/edit controls do not.
+  const { can } = usePermissions();
+  const canManageProducts = can('products.manage');
+  const canManageStock = can('stock.manage');
+  const canDiscounts = can('discounts.manage');
   const queryClient = useQueryClient();
   const lang = normalizeLanguage(i18n.language);
   const shop = session?.activeTenant;
@@ -902,31 +929,37 @@ export function MerchantProductsPage() {
         <h1 className="text-page-title text-foreground">{t('merchant.catalog.title')}</h1>
 
         <div className="flex items-center gap-2">
-          <Button asChild variant="outline" size="sm">
-            <Link to="/merchant/discounts">
-              <Tag className="size-4 shrink-0" aria-hidden="true" />
-              <span>{t('merchant.discounts.title')}</span>
-            </Link>
-          </Button>
+          {canDiscounts ? (
+            <Button asChild variant="outline" size="sm">
+              <Link to="/merchant/discounts">
+                <Tag className="size-4 shrink-0" aria-hidden="true" />
+                <span>{t('merchant.discounts.title')}</span>
+              </Link>
+            </Button>
+          ) : null}
 
-          {tab === 'products' ? (
-            <Button type="button" size="sm" onClick={() => openProductSheet(null)}>
-              <Plus className="size-4" aria-hidden="true" />
-              <span>{t('merchant.catalog.newProduct')}</span>
-            </Button>
-          ) : (
-            <Button
-              type="button"
-              size="sm"
-              onClick={() => {
-                setBanner(null);
-                setCategorySheet({ editing: null });
-              }}
-            >
-              <Plus className="size-4" aria-hidden="true" />
-              <span>{t('merchant.catalog.newCategory')}</span>
-            </Button>
-          )}
+          {canManageProducts ? (
+            <>
+              {tab === 'products' ? (
+                <Button type="button" size="sm" onClick={() => openProductSheet(null)}>
+                  <Plus className="size-4" aria-hidden="true" />
+                  <span>{t('merchant.catalog.newProduct')}</span>
+                </Button>
+              ) : (
+                <Button
+                  type="button"
+                  size="sm"
+                  onClick={() => {
+                    setBanner(null);
+                    setCategorySheet({ editing: null });
+                  }}
+                >
+                  <Plus className="size-4" aria-hidden="true" />
+                  <span>{t('merchant.catalog.newCategory')}</span>
+                </Button>
+              )}
+            </>
+          ) : null}
         </div>
       </div>
 
@@ -1247,14 +1280,16 @@ export function MerchantProductsPage() {
               icon={<FolderOpen className="size-6" aria-hidden="true" />}
               description={t('merchant.catalog.emptyCategories')}
               action={
-                <Button
-                  type="button"
-                  size="sm"
-                  onClick={() => setCategorySheet({ editing: null })}
-                >
-                  <Plus className="size-4" aria-hidden="true" />
-                  <span>{t('merchant.catalog.newCategory')}</span>
-                </Button>
+                canManageProducts ? (
+                  <Button
+                    type="button"
+                    size="sm"
+                    onClick={() => setCategorySheet({ editing: null })}
+                  >
+                    <Plus className="size-4" aria-hidden="true" />
+                    <span>{t('merchant.catalog.newCategory')}</span>
+                  </Button>
+                ) : undefined
               }
             />
           ) : (
@@ -1262,6 +1297,7 @@ export function MerchantProductsPage() {
               <CategoryTreeList
                 nodes={buildCategoryTree(categories)}
                 busy={deleteCategoryMutation.isPending}
+                canManage={canManageProducts}
                 onEdit={(category) => setCategorySheet({ editing: category })}
                 onDelete={(category) =>
                   setPendingDelete({ kind: 'category', id: category.id, name: category.name })
@@ -1284,7 +1320,7 @@ export function MerchantProductsPage() {
           list above stays mounted (and unmoved) behind the scrim, and each field keeps
           its `Label`/validation/mutation wiring. Only one can be open at a time because
           every trigger lives behind the scrim of the open one. */}
-      {productSheet ? (
+      {productSheet && canManageProducts ? (
         <ProductPanel
           tenantKey={tenantKey}
           currency={currency}
@@ -1294,7 +1330,7 @@ export function MerchantProductsPage() {
         />
       ) : null}
 
-      {stockProduct ? (
+      {stockProduct && canManageStock ? (
         <StockPanel
           tenantKey={tenantKey}
           product={stockProduct}
@@ -1310,7 +1346,7 @@ export function MerchantProductsPage() {
         />
       ) : null}
 
-      {imagesProduct ? (
+      {imagesProduct && canManageProducts ? (
         <ImagesPanel
           tenantKey={tenantKey}
           product={imagesProduct}
@@ -1378,7 +1414,7 @@ export function MerchantProductsPage() {
           </Button>
         ) : null}
       </BottomSheet>
-      {categorySheet ? (
+      {categorySheet && canManageProducts ? (
         <CategoryPanel
           tenantKey={tenantKey}
           categories={categories}
@@ -1424,18 +1460,20 @@ export function MerchantProductsPage() {
         title={menuProduct?.name ?? ''}
       >
         <div className="space-y-2 pb-2">
-          <Button
-            type="button"
-            variant="outline"
-            className="w-full justify-start"
-            onClick={() => {
-              setHistoryProduct(menuProduct);
-              setMenuProduct(null);
-            }}
-          >
-            <HistoryIcon className="size-4 shrink-0" />
-            <span className="truncate">{t('merchant.catalog.stockHistoryAction')}</span>
-          </Button>
+          {canManageStock ? (
+            <Button
+              type="button"
+              variant="outline"
+              className="w-full justify-start"
+              onClick={() => {
+                setHistoryProduct(menuProduct);
+                setMenuProduct(null);
+              }}
+            >
+              <HistoryIcon className="size-4 shrink-0" />
+              <span className="truncate">{t('merchant.catalog.stockHistoryAction')}</span>
+            </Button>
+          ) : null}
 
           <Button
             type="button"
@@ -1490,31 +1528,33 @@ export function MerchantProductsPage() {
             <span>{t('merchant.catalog.preparedProductPost')}</span>
           </Button>
 
-          <div className="mt-2 border-t border-border pt-2">
-            <Button
-              type="button"
-              variant="ghost"
-              className="w-full justify-start text-destructive-soft-foreground"
-              onClick={() => {
-                if (!menuProduct) {
-                  return;
-                }
-                setPendingDelete({
-                  kind: 'product',
-                  id: menuProduct.id,
-                  name: menuProduct.name,
-                });
-                setMenuProduct(null);
-              }}
-            >
-              <Trash2 className="size-4 shrink-0" aria-hidden="true" />
-              <span className="truncate">{t('merchant.catalog.deleteProductTitle')}</span>
-            </Button>
-          </div>
+          {canManageProducts ? (
+            <div className="mt-2 border-t border-border pt-2">
+              <Button
+                type="button"
+                variant="ghost"
+                className="w-full justify-start text-destructive-soft-foreground"
+                onClick={() => {
+                  if (!menuProduct) {
+                    return;
+                  }
+                  setPendingDelete({
+                    kind: 'product',
+                    id: menuProduct.id,
+                    name: menuProduct.name,
+                  });
+                  setMenuProduct(null);
+                }}
+              >
+                <Trash2 className="size-4 shrink-0" aria-hidden="true" />
+                <span className="truncate">{t('merchant.catalog.deleteProductTitle')}</span>
+              </Button>
+            </div>
+          ) : null}
         </div>
       </BottomSheet>
 
-      {historyProduct ? (
+      {historyProduct && canManageStock ? (
         <StockHistorySheet
           key={historyProduct.id}
           product={historyProduct}

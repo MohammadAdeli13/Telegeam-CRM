@@ -45,11 +45,19 @@ export function ReceiptReviewPanel({
   tenantKey,
   orderId,
   order,
+  readOnly = false,
   onDecided,
 }: {
   tenantKey: string;
   orderId: string;
   order: OrderDetail;
+  /**
+   * v0.8.0 §7.2 — a member without `orders.manage` may read the receipt (banner,
+   * summary, thumbnail, the stored rejection reason, the amount copy) but the
+   * approve / reject pair and the reason field it feeds are not painted at all,
+   * rather than painted and refused by the API.
+   */
+  readOnly?: boolean;
   onDecided?: () => void;
 }) {
   const { t, i18n } = useTranslation();
@@ -303,7 +311,7 @@ export function ReceiptReviewPanel({
           </p>
         ) : null}
 
-        {order.status === 'Pending' && order.paymentStatus === 'ReceiptSubmitted' ? (
+        {!readOnly && order.status === 'Pending' && order.paymentStatus === 'ReceiptSubmitted' ? (
           <div className="space-y-3 border-t border-border pt-3">
             <div className="space-y-1">
               <Label htmlFor="payment-reject-reason">{t('orders.rejectReasonLabel')}</Label>

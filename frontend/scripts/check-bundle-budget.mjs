@@ -75,7 +75,8 @@ export const ENTRY_MAX = 130000;
 /** DESIGN_SPEC §7 total-JS ceiling. One raise per wave, always after the final measured build:
  *  v0.4.0 378,000 → 404,000 B (ADR-0018), v0.6.0 404,000 → 438,000 B (ADR-0019 §D3),
  *  the v0.4.0 QA sweep 438,000 → 449,000 B (ADR-0021), v0.7.0 PR-2 449,000 → 458,000 B
- *  (ADR-0023), and this wave 458,000 → 459,309 B (ADR-0024).
+ *  (ADR-0023), the ui-light-mode sweep 458,000 → 459,309 B (ADR-0024), and this wave
+ *  459,309 → 472,275 B (ADR-0025).
  *  The last raise is the ui-light-mode Phase 2 sweep: Phase 1's light-mode engine branch left the
  *  tree at 458,354 B (354 B over 458,000) and the Phase 2 typography/radius/geometry sweep lands
  *  it on 458,309 B — cap = `Math.min(460_000, measurement + 1_000)` = 459,309 B (owner rule:
@@ -84,9 +85,19 @@ export const ENTRY_MAX = 130000;
  *  no chunk can be reshuffled to hide the bytes. ENTRY_MAX did NOT move (127,957 B measured,
  *  2,043 B headroom); CSS did not move either (10,949 B measured; ADR-0019 §D3, ADR-0014 for the
  *  earlier CSS history).
+ *  v0.8.0 PR-2 (RBAC): the branch measured 458,326 B at 4be4989 on this toolchain and the final
+ *  tree measures 471,275 B on 79 files, so cap = `Math.min(474_000, measurement + 1_000)` =
+ *  472,275 B (1,000 B headroom). Every byte is lazy: the three new chunks are `StaffSectionBody`
+ *  4,695 B, `i18n-v080-staff` 3,702 B and `InviteAcceptPage` 2,330 B (gzip -9). The entry chunk
+ *  moved 127,944 → 128,997 B (+1,053 B, 1,003 B headroom) for the permission hook, the deep-link
+ *  branch and the no-access panel, under the unchanged 130,000 B ceiling. CSS did NOT move
+ *  (11,029 B measured). An earlier measurement of the same wave (471,187 B total / 129,003 B
+ *  entry) predates the owner-only `ownerLocked` review fix in `MerchantSettingsPage`, which
+ *  shifted the total by +88 B and the entry by −6 B; the cap was re-derived from the final build
+ *  by the same measurement + 1,000 B rule.
  *  Every raise is its own reviewed diff: ADR-0006 / ADR-0007 / ADR-0011 / ADR-0012 / ADR-0013 /
- *  ADR-0014 / ADR-0016 / ADR-0018 / ADR-0019 / ADR-0021 / ADR-0023 / ADR-0024. */
-export const TOTAL_JS_MAX = 459309;
+ *  ADR-0014 / ADR-0016 / ADR-0018 / ADR-0019 / ADR-0021 / ADR-0023 / ADR-0024 / ADR-0025. */
+export const TOTAL_JS_MAX = 472275;
 /** DESIGN_SPEC §7 12.70 kB CSS ceiling. v0.6.0 raised 10,496 → 13,000 B (+2,504 B) for the
  *  colorblind-safe palette blocks, the four-tab storefront bar, the wishlist surface, the
  *  digital-delivery panels and the campaign composer (ADR-0019 §D3); measures 10,849 B. */

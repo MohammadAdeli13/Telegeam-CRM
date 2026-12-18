@@ -53,6 +53,7 @@ import {
 } from '@/shared/lib/format';
 import { cn } from '@/shared/lib/cn';
 import { normalizeLanguage } from '@/shared/lib/i18n';
+import { usePermissions } from '@/features/auth/permissions';
 import { copyTextToClipboard, openTelegramLink, triggerHaptic } from '@/shared/lib/telegram';
 import { Badge } from '@/shared/ui/badge';
 import { BottomSheet } from '@/shared/ui/bottom-sheet';
@@ -424,6 +425,13 @@ function CustomerStatsLine({ stats, lang }: { stats: CustomerStats | undefined; 
 export function MerchantCustomersPage() {
   const { t, i18n } = useTranslation();
   const { session } = useAuth();
+  // v0.8.0 §7.2 — `customers.manage` paints the create/edit/tag controls;
+  // `campaigns.manage` paints the campaigns entry. The list, the detail region,
+  // the order history and the search stay: the route already requires
+  // `customers.read`.
+  const { can } = usePermissions();
+  const canManageCustomers = can('customers.manage');
+  const canCampaigns = can('campaigns.manage');
   const activeShop = session?.activeTenant;
   const tenantKey = activeShop?.id ?? 'none';
   const lang = normalizeLanguage(i18n.language);
@@ -485,27 +493,33 @@ export function MerchantCustomersPage() {
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h1 className="text-section-title text-foreground">{t('merchant.customers.title')}</h1>
         <div className="flex flex-wrap items-center gap-2">
-          <Button asChild variant="outline" size="sm">
-            <Link to="/merchant/campaigns">
-              <Send className="size-4" aria-hidden="true" />
-              <span>{t('merchant.campaigns.entryLink')}</span>
-            </Link>
-          </Button>
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            onClick={() => setTagsPanelOpen((open) => !open)}
-            aria-expanded={tagsPanelOpen}
-            aria-controls="customers-tags-panel"
-          >
-            <Tag className="size-4" aria-hidden="true" />
-            <span>{t('merchant.customers.manageTags')}</span>
-          </Button>
-          <Button type="button" size="sm" onClick={openAddSheet}>
-            <Plus className="size-4" aria-hidden="true" />
-            <span>{t('merchant.customers.newCustomer')}</span>
-          </Button>
+          {canCampaigns ? (
+            <Button asChild variant="outline" size="sm">
+              <Link to="/merchant/campaigns">
+                <Send className="size-4" aria-hidden="true" />
+                <span>{t('merchant.campaigns.entryLink')}</span>
+              </Link>
+            </Button>
+          ) : null}
+          {canManageCustomers ? (
+            <>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => setTagsPanelOpen((open) => !open)}
+                aria-expanded={tagsPanelOpen}
+                aria-controls="customers-tags-panel"
+              >
+                <Tag className="size-4" aria-hidden="true" />
+                <span>{t('merchant.customers.manageTags')}</span>
+              </Button>
+              <Button type="button" size="sm" onClick={openAddSheet}>
+                <Plus className="size-4" aria-hidden="true" />
+                <span>{t('merchant.customers.newCustomer')}</span>
+              </Button>
+            </>
+          ) : null}
         </div>
       </div>
 
@@ -571,7 +585,7 @@ export function MerchantCustomersPage() {
         />
       ) : null}
 
-      {tagsPanelOpen ? (
+      {tagsPanelOpen && canManageCustomers ? (
         <TagManagerPanel tenantKey={tenantKey} tags={tags} />
       ) : null}
 
@@ -585,10 +599,12 @@ export function MerchantCustomersPage() {
           title={t('merchant.customers.empty')}
           description={t('merchant.customers.emptyHint')}
           action={
-            <Button type="button" size="sm" onClick={openAddSheet}>
-              <Plus className="size-4" aria-hidden="true" />
-              <span>{t('merchant.customers.newCustomer')}</span>
-            </Button>
+            canManageCustomers ? (
+              <Button type="button" size="sm" onClick={openAddSheet}>
+                <Plus className="size-4" aria-hidden="true" />
+                <span>{t('merchant.customers.newCustomer')}</span>
+              </Button>
+            ) : undefined
           }
         />
       ) : (
@@ -677,6 +693,7 @@ export function MerchantCustomersPage() {
                         tenantKey={tenantKey}
                         customerId={customer.id}
                         allTags={tags}
+                        canManage={canManageCustomers}
                         onEdit={openEditSheet}
                       />
                     </div>
@@ -699,7 +716,7 @@ export function MerchantCustomersPage() {
         </Card>
       )}
 
-      {sheet.open ? (
+      {sheet.open && canManageCustomers ? (
         <CustomerFormSheet
           tenantKey={tenantKey}
           editing={sheet.editing}
@@ -1056,11 +1073,14 @@ function CustomerDetailRegion({
   tenantKey,
   customerId,
   allTags,
+  canManage,
   onEdit,
 }: {
   tenantKey: string;
   customerId: string;
   allTags: TagDto[];
+  /** `customers.manage` — the edit button and the tag toggles are mutations. */
+  canManage: boolean;
   onEdit: (customer: CustomerDto) => void;
 }) {
   const { t, i18n } = useTranslation();
@@ -1198,15 +1218,17 @@ function CustomerDetailRegion({
               </p>
             ) : null}
           </div>
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            onClick={() => onEdit(customer)}
-          >
-            <Pencil className="size-3.5" aria-hidden="true" />
-            <span>{t('common.edit')}</span>
-          </Button>
+          {canManage ? (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => onEdit(customer)}
+            >
+              <Pencil className="size-3.5" aria-hidden="true" />
+              <span>{t('common.edit')}</span>
+            </Button>
+          ) : null}
         </div>
 
         {/* W6-3 — the bold CTA shares the row's handler: cached handle opens
@@ -1349,7 +1371,7 @@ function CustomerDetailRegion({
           <p className="text-caption text-muted-foreground">
             {t('merchant.customers.emptyTags')}
           </p>
-        ) : (
+        ) : canManage ? (
           <FilterChips<string>
             mode="multi"
             ariaLabel={t('merchant.customers.customerTagsLabel')}
@@ -1367,6 +1389,20 @@ function CustomerDetailRegion({
               }
             }}
           />
+        ) : attachedIds.size === 0 ? (
+          <p className="text-caption text-muted-foreground">
+            {t('merchant.customers.emptyTags')}
+          </p>
+        ) : (
+          /* Without `customers.manage` the tags are read-only: the chip row is a
+             mutation surface, so it is replaced by the attached tag badges. */
+          <div className="flex flex-wrap gap-1.5">
+            {[...attachedIds].map((tagId) => (
+              <Badge key={tagId} variant="secondary" dir="ltr" className="[unicode-bidi:isolate]">
+                #{tagsById.get(tagId)?.name ?? ''}
+              </Badge>
+            ))}
+          </div>
         )}
       </div>
 

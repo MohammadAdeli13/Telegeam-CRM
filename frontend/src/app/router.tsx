@@ -1,6 +1,7 @@
 import { lazy } from 'react';
 import { createBrowserRouter, Navigate } from 'react-router';
 import { AuthPage } from '@/features/auth/AuthPage';
+import { RequirePermission } from '@/features/auth/RequirePermission';
 import { EntryRedirect } from './EntryRedirect';
 import { LazyRoute } from './LazyRoute';
 import { TmaOnlyGate } from './TmaOnlyGate';
@@ -20,6 +21,14 @@ const OnboardingPage = lazy(() =>
 const MerchantLayout = lazy(() =>
   import('@/features/merchant/MerchantLayout').then((m) => ({ default: m.MerchantLayout })),
 );
+
+/**
+ * v0.8.0 §5.3 — the invitee plane is its own lazy chunk, mounted beside (never
+ * inside) the merchant subtree: an invitee is not a merchant, so the route sits
+ * outside `TmaOnlyGate` and outside `MerchantLayout`, which would both redirect
+ * him to a merchant destination he does not own yet (D13, §7.4).
+ */
+const InviteAcceptPage = lazy(() => import('@/features/staff/InviteAcceptPage'));
 const MerchantDashboardPage = lazy(() =>
   import('@/features/merchant/MerchantDashboardPage').then((m) => ({
     default: m.MerchantDashboardPage,
@@ -107,6 +116,17 @@ export const router = createBrowserRouter([
   { path: '/auth', element: <AuthPage /> },
   { path: '/onboarding', element: <LazyRoute><OnboardingPage /></LazyRoute> },
   {
+    // v0.8.0 §5.3 — outside the TmaOnlyGate-wrapped /merchant subtree and outside
+    // MerchantLayout: an invitee lands with `tenants: []`, and the shell's
+    // `activeTenant` redirect would throw him out of the flow (§5.2 step 3).
+    path: '/invite/:token',
+    element: (
+      <LazyRoute>
+        <InviteAcceptPage />
+      </LazyRoute>
+    ),
+  },
+  {
     path: '/merchant',
     element: (
       <TmaOnlyGate>
@@ -128,7 +148,9 @@ export const router = createBrowserRouter([
         path: 'products',
         element: (
           <LazyRoute>
-            <MerchantProductsPage />
+            <RequirePermission code="products.read">
+              <MerchantProductsPage />
+            </RequirePermission>
           </LazyRoute>
         ),
       },
@@ -136,7 +158,9 @@ export const router = createBrowserRouter([
         path: 'orders',
         element: (
           <LazyRoute>
-            <MerchantOrdersPage />
+            <RequirePermission code="orders.read">
+              <MerchantOrdersPage />
+            </RequirePermission>
           </LazyRoute>
         ),
       },
@@ -144,7 +168,9 @@ export const router = createBrowserRouter([
         path: 'customers',
         element: (
           <LazyRoute>
-            <MerchantCustomersPage />
+            <RequirePermission code="customers.read">
+              <MerchantCustomersPage />
+            </RequirePermission>
           </LazyRoute>
         ),
       },
@@ -152,7 +178,9 @@ export const router = createBrowserRouter([
         path: 'channel/drafts',
         element: (
           <LazyRoute>
-            <MerchantChannelDraftsPage />
+            <RequirePermission code="channel.post">
+              <MerchantChannelDraftsPage />
+            </RequirePermission>
           </LazyRoute>
         ),
       },
@@ -168,7 +196,9 @@ export const router = createBrowserRouter([
         path: 'discounts',
         element: (
           <LazyRoute>
-            <MerchantDiscountsPage />
+            <RequirePermission code="discounts.manage">
+              <MerchantDiscountsPage />
+            </RequirePermission>
           </LazyRoute>
         ),
       },
@@ -178,7 +208,9 @@ export const router = createBrowserRouter([
         path: 'campaigns',
         element: (
           <LazyRoute>
-            <MerchantCampaignsPage />
+            <RequirePermission code="campaigns.manage">
+              <MerchantCampaignsPage />
+            </RequirePermission>
           </LazyRoute>
         ),
       },

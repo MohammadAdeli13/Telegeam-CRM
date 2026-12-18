@@ -30,11 +30,18 @@ export function OrderDigitalCard({
   orderId,
   items,
   paymentStatus,
+  readOnly = false,
 }: {
   tenantKey: string;
   orderId: string;
   items: { productId: string; productNameSnapshot: string; quantity: number }[];
   paymentStatus: string;
+  /**
+   * v0.8.0 §7.2 — a member without `orders.manage` still sees that the basket is
+   * digital and what the delivery gate is; the retry button is the only write on
+   * this card and is not painted for him.
+   */
+  readOnly?: boolean;
 }) {
   const { t, i18n } = useTranslation();
   const lang = normalizeLanguage(i18n.language);
@@ -119,21 +126,23 @@ export function OrderDigitalCard({
         <p className="text-caption text-muted-foreground">{t('merchant.digital.orderAwaitingPayment')}</p>
       ) : null}
 
-      <Button
-        type="button"
-        variant="outline"
-        size="sm"
-        className="w-full"
-        disabled={!deliverable || retryMutation.isPending}
-        onClick={() => retryMutation.mutate()}
-      >
-        <RefreshCw
-          className={retryMutation.isPending ? 'size-4 animate-spin' : 'size-4'}
-          strokeWidth={1.75}
-          aria-hidden="true"
-        />
-        {retryMutation.isPending ? t('merchant.digital.orderRetrying') : t('merchant.digital.orderRetry')}
-      </Button>
+      {readOnly ? null : (
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          className="w-full"
+          disabled={!deliverable || retryMutation.isPending}
+          onClick={() => retryMutation.mutate()}
+        >
+          <RefreshCw
+            className={retryMutation.isPending ? 'size-4 animate-spin' : 'size-4'}
+            strokeWidth={1.75}
+            aria-hidden="true"
+          />
+          {retryMutation.isPending ? t('merchant.digital.orderRetrying') : t('merchant.digital.orderRetry')}
+        </Button>
+      )}
 
       {failure ? (
         <p role="status" className="text-caption text-destructive-soft-foreground">

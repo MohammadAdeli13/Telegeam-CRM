@@ -1,0 +1,38 @@
+{
+  "name": "v080-invite-dead",
+  "session": {
+    "accessToken": "audit-token-v080-invite",
+    "expiresAt": "2027-01-01T00:00:00.000Z",
+    "user": {
+      "id": "11111111-1111-4111-8111-111111111112",
+      "telegramUserId": 100000002,
+      "firstName": "Sara",
+      "lastName": "Invitee",
+      "username": "invitee_audit",
+      "languageCode": "fa"
+    },
+    "tenants": [],
+    "activeTenant": null
+  },
+  "api": [
+    {
+      "method": "GET",
+      "path": "/api/v1/invitations/AbCdEfGhIjKlMnOpQrStUvWxYz0123456789-_abCDE/preview",
+      "status": 403,
+      "json": {
+        "type": "https://errors/forbidden",
+        "title": "Forbidden",
+        "status": 403,
+        "code": "invitation_invalid_or_expired"
+      }
+    }
+  ],
+  "expect": {
+    "selector": "[role=alert]",
+    "min": 1,
+    "url": null,
+    "forbid": [
+      "[data-testid=\"invite-share\"]"
+    ]
+  }
+}

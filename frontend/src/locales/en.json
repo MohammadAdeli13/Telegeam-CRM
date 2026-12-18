@@ -37,6 +37,10 @@
     "name": "Name"
   },
   "errors": {
+    "permission_denied": "You do not have permission to view or change this section.",
+    "not_a_tenant_member": "You are not a member of this shop, so this section is closed to you.",
+    "cannot_modify_owner": "The shop owner's access cannot be changed.",
+    "invitation_limit_reached": "This shop has reached its open-invitation limit; revoke one of the invitations first.",
     "variant_required": "This product has options - choose one first.",
     "variant_stock_managed": "This product's stock is managed per variant - set it in the variants section.",
     "variant_in_use": "This variant is used in an order or a stock movement - you can only deactivate it.",
@@ -214,6 +218,10 @@
       "groupOverview": "Overview",
       "groupSales": "Sales",
       "groupAccount": "Account & settings"
+    },
+    "noAccess": {
+      "title": "You cannot open this section",
+      "reason": "Your role in this shop does not include this page. If you need it, ask the shop owner to grant access."
     },
     "switchShop": "Switch shop",
     "previewStorefront": "Storefront",
@@ -473,6 +481,11 @@
     "settings": {
       "title": "Shop Settings",
       "subtitle": "Manage your shop profile, branding, shipping, payment, and storefront details.",
+      "staff": {
+        "title": "Shop staff",
+        "description": "Invite teammates, set their access and manage members.",
+        "summary": "Roles and access"
+      },
       "profileTitle": "Shop profile",
       "profileDesc": "Configure your shop name, default language, and display currency.",
       "shopNameLabel": "Shop name",

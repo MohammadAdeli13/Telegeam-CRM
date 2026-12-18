@@ -248,6 +248,16 @@ const PROBLEM_CODE_KEYS = {
   variant_in_use: 'errors.variant_in_use',
   last_active_variant: 'errors.last_active_variant',
   variant_limit_exceeded: 'errors.variant_limit_exceeded',
+  // v0.8.0 RBAC — the four codes a staff member or an owner can hit from the new
+  // surfaces: a revoked/absent permission (403 `permission_denied`, also what the
+  // removed member's next request answers together with `not_a_tenant_member`), the
+  // 409s of the staff sheet (deleting/editing the owner, the 20-open-invitation cap).
+  // The invitation-token codes stay out of this table on purpose: `/invite/:token`
+  // owns its copy in the lazy `staff.invite.*` namespace.
+  permission_denied: 'errors.permission_denied',
+  not_a_tenant_member: 'errors.not_a_tenant_member',
+  cannot_modify_owner: 'errors.cannot_modify_owner',
+  invitation_limit_reached: 'errors.invitation_limit_reached',
 } as const satisfies Record<string, string>;
 
 /** The sole allow-list; exported only so the all-code audit can iterate it. */

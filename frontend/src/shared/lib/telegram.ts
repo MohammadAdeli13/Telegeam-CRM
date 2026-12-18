@@ -330,7 +330,8 @@ export function initTelegramEnvironment(): TelegramEnvironment {
 export type StartParamTarget =
   | { kind: 'merchant' }
   | { kind: 'storefront'; slug: string }
-  | { kind: 'product'; slug: string; productToken: string };
+  | { kind: 'product'; slug: string; productToken: string }
+  | { kind: 'invitation'; token: string };
 
 /**
  * ADR-0003 §3.2: `shop_` prefix is case-insensitive, slug is lower-cased, the
@@ -340,6 +341,17 @@ export type StartParamTarget =
  * so a product link is never flattened to the storefront.
  */
 const START_PARAM_PATTERN = /^shop_([a-z0-9-]{3,40})(?:__p_([A-Za-z0-9_-]{22}))?$/i;
+
+/**
+ * v0.8.0 §5.3 — a staff invitation payload is `inv_` + the 43-character
+ * base64url token (32 random bytes, unpadded). Length is part of the grammar:
+ * the anchor plus the exact quantifier make `inv_abc` or a 44-character token an
+ * unrecognised start param that falls through to `{ kind: 'merchant' }`, instead
+ * of an invitation the API would have to reject. The prefix is case-sensitive on
+ * purpose — unlike `shop_`, nothing in the backend upper-cases it, and a
+ * case-insensitive match would silently accept a payload that is not a token.
+ */
+const INVITATION_START_PARAM_PATTERN = /^inv_([A-Za-z0-9_-]{43})$/;
 
 export function isInsideTelegram(): boolean {
   return readRawInitData() !== null;
@@ -377,6 +389,19 @@ export function parseStartParam(raw: string | null): StartParamTarget {
     return { kind: 'merchant' };
   }
 
+  // v0.8.0 §5.3 — the invitation branch is evaluated BEFORE the shop pattern and
+  // before the terminal `{ kind: 'merchant' }` return, because that return is a
+  // catch-all that would silently absorb an unrecognised payload: an invitation
+  // checked after it could never be reached.
+  const invitationMatch = INVITATION_START_PARAM_PATTERN.exec(normalized);
+  if (invitationMatch) {
+    const token = invitationMatch[1] ?? '';
+    if (token) {
+      return { kind: 'invitation', token };
+    }
+    return { kind: 'merchant' };
+  }
+
   const match = START_PARAM_PATTERN.exec(normalized);
   if (!match) {
     return { kind: 'merchant' };
@@ -402,7 +427,9 @@ export function parseStartParam(raw: string | null): StartParamTarget {
  */
 export function extractShopSlugFromStartParam(startParam: string | null): string | null {
   const target = parseStartParam(startParam);
-  return target.kind === 'merchant' ? null : target.slug;
+  // v0.8.0 §5.3 — an invitation payload names no shop, so it yields no slug here;
+  // the invitee plane reads the token from the route param, never from this helper.
+  return 'slug' in target ? target.slug : null;
 }
 
 /**

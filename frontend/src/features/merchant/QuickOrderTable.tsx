@@ -45,6 +45,12 @@ export interface QuickOrderTableProps {
   tenantKey: string;
   /** The page's already-serialized filter scope, fixed at `pageSize = 100`. */
   query: OrdersListQuery;
+  /**
+   * v0.8.0 §7.2 — `true` for a member without `orders.manage`: the grid keeps
+   * every column and every read, drops the tracking editor, and leaves the status
+   * select in the tree but inert so the cell keeps its shape.
+   */
+  readOnly?: boolean;
   /** Opens the full row detail (the page's expanded panel). */
   onOpenOrder?: (orderId: string) => void;
 }
@@ -69,7 +75,7 @@ function conflictCode(error: unknown): boolean {
  * The grid is a real `<table>` inside its own scroll container: the page itself
  * never scrolls sideways at 360 px, and the header stays put while the body scrolls.
  */
-export function QuickOrderTable({ tenantKey, query, onOpenOrder }: QuickOrderTableProps) {
+export function QuickOrderTable({ tenantKey, query, readOnly = false, onOpenOrder }: QuickOrderTableProps) {
   const { t, i18n } = useTranslation();
   const lang = normalizeLanguage(i18n.language);
   const queryClient = useQueryClient();
@@ -300,7 +306,7 @@ export function QuickOrderTable({ tenantKey, query, onOpenOrder }: QuickOrderTab
                           STATUS_CONTROL_TONE[(row.status in STATUS_CONTROL_TONE ? row.status : 'Pending') as OrderStatusValue],
                         )}
                         value={row.status}
-                        disabled={busy || next.length === 0}
+                        disabled={busy || next.length === 0 || readOnly}
                         onChange={(event) =>
                           statusMutation.mutate({
                             orderId: row.id,
@@ -403,6 +409,7 @@ export function QuickOrderTable({ tenantKey, query, onOpenOrder }: QuickOrderTab
                                 ) : null}
                               </span>
                             ) : null}
+                            {readOnly ? null : (
                             <Button
                               type="button"
                               variant="outline"
@@ -418,6 +425,7 @@ export function QuickOrderTable({ tenantKey, query, onOpenOrder }: QuickOrderTab
                                 ? t('merchant.orders.editTracking')
                                 : t('orders.quick.colTracking')}
                             </Button>
+                            )}
                           </div>
                         )}
                       </td>

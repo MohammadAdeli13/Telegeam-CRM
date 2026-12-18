@@ -34,7 +34,7 @@ describe('DESIGN_SPEC §7 bundle budget constants', () => {
     expect(constant('ENTRY_MAX')).toBe(130000);
   });
 
-  it('pins the total-JS ceiling to 378,000 B (measured + reserve)', () => {
+  it('pins the total-JS ceiling to 472,275 B (measured + reserve)', () => {
     // Wave 7 raised 285 kB → 300 kB (291,840 → 307,200 B) with the owner's explicit
     // approval, because the lazy-chunk sum was exhausted (768 B) while entry had
     // 15 kB free. v0.3.0-a1 raised 300 kB → 312.5 kB (307,200 → 320,000 B) for the four
@@ -86,7 +86,14 @@ describe('DESIGN_SPEC §7 bundle budget constants', () => {
     // this sweep lands 458,309 B on 76 files. Cap = `Math.min(460_000, measured + 1_000)` by the
     // contract's §7 allowance, so the hard 460,000 B wall still holds. Entry (127,957 B under
     // 130,000 B) and CSS (10,949 B under 13,000 B) did NOT move.
-    expect(constant('TOTAL_JS_MAX')).toBe(459309);
+    // v0.8.0 PR-2 (RBAC, ADR-0025) raised 459,309 → 472,275 B once, after the final
+    // measurement: the branch measures 458,326 B at `4be4989` and the final tree 471,275 B
+    // on 79 files. Cap = `Math.min(474_000, measured + 1_000)`, so the hard 474,000 B wall
+    // holds. All of it is lazy (`StaffSectionBody` 4,695 B, `i18n-v080-staff` 3,702 B,
+    // `InviteAcceptPage` 2,330 B); entry only moved 1,053 B (128,997 B under 130,000 B)
+    // and CSS did NOT move (11,029 B). The cap was re-derived from the final build after
+    // the owner-only `ownerLocked` review fix shifted the total by +88 B and the entry by −6 B.
+    expect(constant('TOTAL_JS_MAX')).toBe(472275);
     // The wave widened CSS only inside its ADR-0014 allocation (+768 B for the filter sheet,
     // bulk bar/dialog and the print stylesheet); entry keeps its 130,000 B ceiling untouched.
     expect(constant('CSS_MAX')).toBe(13000);
@@ -121,7 +128,7 @@ describe('DESIGN_SPEC §7 bundle budget constants', () => {
     // measured 127,623 B): the coupon module grew the eagerly-loaded route shell.
     // Both constants move in the same reviewed diff, or neither moves.
     expect(constant('ENTRY_MAX')).toBe(130000);
-    expect(constant('TOTAL_JS_MAX')).toBe(459309);
+    expect(constant('TOTAL_JS_MAX')).toBe(472275);
   });
 
   it('is wired to the `bundle:check` package script', () => {

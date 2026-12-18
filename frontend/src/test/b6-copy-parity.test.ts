@@ -117,8 +117,14 @@ describe('v0.3.0-b7 locale copy contract', () => {
     // (`errors.variant_required`, `variant_stock_managed`, `variant_in_use`,
     // `last_active_variant`) — they must live here because `problemMessage` resolves
     // allow-listed codes on the entry chunk. 1054 → 1059 (+ `variant_limit_exceeded`).
-    expect(english.size).toBe(1059);
-    expect(persian.size).toBe(1059);
+    // +9 base leaves v0.8.0 RBAC: the four error codes the staff surfaces can render
+    // (`errors.permission_denied`, `not_a_tenant_member`, `cannot_modify_owner`,
+    // `invitation_limit_reached` — all allow-listed in `PROBLEM_CODE_KEYS`), the two
+    // `merchant.noAccess.*` sentences of the in-shell no-permission panel, and the three
+    // `merchant.settings.staff.*` labels of the tenth settings section. The invitation
+    // tokens' own copy does NOT live here: it ships in the lazy overlay `v080-staff.*`.
+    expect(english.size).toBe(1068);
+    expect(persian.size).toBe(1068);
   });
 
   it('pins each bundle size so a leaf can only move by editing both sides', () => {
@@ -127,9 +133,10 @@ describe('v0.3.0-b7 locale copy contract', () => {
     // bundle (49 → 57); the merged total did not move. Pinning the split as well as the
     // sum makes a future "just move it back" edit visible as a test diff instead of an
     // unexplained bundle number.
-    // +5 base leaves (4 v0.7.0 problem codes + `errors.variant_limit_exceeded`) = 927.
-    expect(leaves(BASE_TREE_EN)).toHaveLength(927);
-    expect(leaves(BASE_TREE_FA)).toHaveLength(927);
+    // +5 base leaves (4 v0.7.0 problem codes + `errors.variant_limit_exceeded`) = 927,
+    // +9 v0.8.0 RBAC leaves (see the comment above) = 936.
+    expect(leaves(BASE_TREE_EN)).toHaveLength(936);
+    expect(leaves(BASE_TREE_FA)).toHaveLength(936);
     expect(leaves(V030C_TREE_EN)).toHaveLength(78);
     // `fa` is one higher on purpose: the Persian sheet's Jalali field needs its own
     // `dateHint` wording ("enter the Jalali date"), which overrides the base
