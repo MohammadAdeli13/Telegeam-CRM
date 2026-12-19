@@ -214,4 +214,38 @@ describe('MerchantProductVariantsPanel (v0.7.0 §3.3)', () => {
       }),
     );
   });
+
+  it('names the currency unit and renders Persian digits in the fa form (v0.8.1 §D7)', async () => {
+    const unlabelledImage = { ...sampleImage, id: 'img-2', altText: null, url: 'https://cdn.example/v2.jpg' };
+    renderPanel([makeVariant(1), makeVariant(2)], { 'p-1': [unlabelledImage] });
+
+    // The counter is «۲ از ۱۰۰», not the raw JS numbers `2` / `100`.
+    expect(await screen.findByText('۲ از ۱۰۰')).toBeInTheDocument();
+    // Row metadata localizes the stock figure as well (variant 1 has stock 3).
+    expect(screen.getByText(/موجودی: ۳/)).toBeInTheDocument();
+
+    const editButtons = await screen.findAllByRole('button', { name: 'ویرایش تنوع' });
+    await userEvent.click(editButtons[0]!);
+
+    // The price label names the unit («تومان»), never the wire code `IRT`.
+    expect(await screen.findByLabelText('قیمت (تومان)')).toBeInTheDocument();
+    expect(screen.queryByText(/IRT/)).toBeNull();
+    expect(screen.queryByLabelText(/IRT/)).toBeNull();
+    // An image without alt text is numbered with Persian digits.
+    expect(screen.getByRole('radio', { name: 'تصویر تنوع ۱' })).toBeInTheDocument();
+    // The option ceiling keeps its digit localized too.
+    expect(screen.getByText('حداکثر ۵ گزینه برای هر تنوع')).toBeInTheDocument();
+  });
+
+  it('renders the unit and digits in Latin form for an English shop', async () => {
+    setAppLanguage('en', { explicit: true });
+    renderPanel([makeVariant(1)], {
+      'p-1': [{ ...sampleImage, id: 'img-2', altText: null, url: 'https://cdn.example/v2.jpg' }],
+    });
+
+    expect(await screen.findByText('1 of 100')).toBeInTheDocument();
+    await userEvent.click(await screen.findByRole('button', { name: 'Edit variant' }));
+    expect(await screen.findByLabelText('Price (Toman)')).toBeInTheDocument();
+    expect(screen.getByRole('radio', { name: 'Variant image 1' })).toBeInTheDocument();
+  });
 });

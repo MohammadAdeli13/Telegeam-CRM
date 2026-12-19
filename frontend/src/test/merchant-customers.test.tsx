@@ -519,13 +519,14 @@ describe('MerchantCustomersPage (chunk-4 wave C4-C)', () => {
     const chips = within(chipGroup).getAllByRole('button');
     expect(chips).toHaveLength(2);
     // No duplicated chip for the already attached tag.
-    expect(within(chipGroup).getAllByRole('button', { name: '#VIP' })).toHaveLength(1);
-    expect(within(chipGroup).getByRole('button', { name: '#VIP' })).toHaveAttribute(
+    // The chip label is bidi-isolated (FSI/PDI), so match the visible hash + name.
+    expect(within(chipGroup).getAllByRole('button', { name: /#VIP/ })).toHaveLength(1);
+    expect(within(chipGroup).getByRole('button', { name: /#VIP/ })).toHaveAttribute(
       'aria-pressed',
       'true',
     );
 
-    await user.click(within(chipGroup).getByRole('button', { name: '#عمده' }));
+    await user.click(within(chipGroup).getByRole('button', { name: /#عمده/ }));
     await waitFor(() => {
       expect(postMock).toHaveBeenCalledWith('/api/v1/merchant/customers/{id}/tags', {
         params: { path: { id: CUSTOMER_ID } },
@@ -534,9 +535,9 @@ describe('MerchantCustomersPage (chunk-4 wave C4-C)', () => {
     });
 
     await waitFor(() => {
-      expect(within(chipGroup).getByRole('button', { name: '#VIP' })).not.toBeDisabled();
+      expect(within(chipGroup).getByRole('button', { name: /#VIP/ })).not.toBeDisabled();
     });
-    await user.click(within(chipGroup).getByRole('button', { name: '#VIP' }));
+    await user.click(within(chipGroup).getByRole('button', { name: /#VIP/ }));
     await user.click(await screen.findByRole('button', { name: 'تأیید' }));
     await waitFor(() => {
       expect(deleteMock).toHaveBeenCalledWith(
@@ -594,7 +595,7 @@ describe('MerchantCustomersPage (chunk-4 wave C4-C)', () => {
     await expandCustomer(0);
 
     const chipGroup = await screen.findByRole('group', { name: 'برچسب‌های مشتری' });
-    await user.click(within(chipGroup).getByRole('button', { name: '#VIP' }));
+    await user.click(within(chipGroup).getByRole('button', { name: /#VIP/ }));
 
     const dialog = await screen.findByRole('dialog', { name: 'حذف برچسب VIP' });
     expect(within(dialog).getByText('این برچسب از این مشتری برداشته می‌شود. ادامه می‌دهید؟')).toBeInTheDocument();
@@ -606,7 +607,7 @@ describe('MerchantCustomersPage (chunk-4 wave C4-C)', () => {
     });
     expect(deleteMock).not.toHaveBeenCalled();
 
-    await user.click(within(chipGroup).getByRole('button', { name: '#VIP' }));
+    await user.click(within(chipGroup).getByRole('button', { name: /#VIP/ }));
     await user.click(within(await screen.findByRole('dialog', { name: 'حذف برچسب VIP' })).getByRole('button', { name: 'تأیید' }));
     await waitFor(() => {
       expect(deleteMock).toHaveBeenCalledWith(
@@ -651,8 +652,10 @@ describe('MerchantCustomersPage (chunk-4 wave C4-C)', () => {
     expect(text).not.toContain(formatNumber(CUSTOMER_TELEGRAM_ID, 'fa', { useGrouping: false }));
     expect(text).not.toContain('telegram_id');
     expect(text).not.toContain('telegramUserId');
-    // The phone line under the name survives the duplicate-line removal.
-    expect(text).toContain(sara.phone);
+    // D4 — the phone lives once in the row header; the expanded region never repeats it.
+    expect(text).not.toContain(sara.phone);
+    const card = region.closest('li') as HTMLElement;
+    expect(card.textContent?.match(/09121234567/g)).toHaveLength(1);
   });
 
   it('falls back to the numeric telegram id when the customer has no username', async () => {
@@ -879,5 +882,78 @@ describe('MerchantCustomersPage (chunk-4 wave C4-C)', () => {
     fireEvent.click(chatLink);
     expect(openTelegramLinkMock).toHaveBeenCalledTimes(2);
     expect(postMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps each customer fact once: identity in the row header, stats only in «آمار خرید» (D4)', async () => {
+    const saraWithStats = {
+      ...sara,
+      stats: {
+        orderCount: 2,
+        totalSpent: 900_000,
+        currency: 'IRT',
+        lastOrderAt: '2026-11-27T09:30:00Z',
+        unconvertedOrderCount: 0,
+      },
+    };
+    mockApi(saraWithStats, [saraWithStats]);
+    renderPage();
+
+    const nameNode = await screen.findByText('سارا محمدی');
+    const row = nameNode.closest('li') as HTMLElement;
+
+    // Collapsed row: identity renders once, purchase stats are not duplicated here.
+    expect(row.textContent?.match(/سارا محمدی/g)).toHaveLength(1);
+    expect(row.textContent?.match(/09121234567/g)).toHaveLength(1);
+    expect(row.textContent?.match(/@sara_m/g)).toHaveLength(1);
+    expect(within(row).queryByText('تعداد سفارش')).toBeNull();
+    expect(within(row).queryByText('مجموع خرید')).toBeNull();
+
+    // D4 — long Latin handles and phone runs truncate with an ellipsis and are
+    // bidi-isolated, so they can never clip mid-glyph or reorder the row.
+    for (const value of ['@sara_m', '09121234567']) {
+      const span = within(row).getByText(value);
+      expect(span).toHaveAttribute('dir', 'ltr');
+      expect(span).toHaveClass(
+        'inline-block',
+        'max-w-full',
+        'truncate',
+        'align-bottom',
+        '[unicode-bidi:isolate]',
+      );
+    }
+
+    await expandCustomer(0);
+    const region = await screen.findByRole('region', { name: 'سارا محمدی' });
+    const card = region.closest('li') as HTMLElement;
+
+    // Expanded card: the inner profile header no longer repeats name or phone,
+    // and the purchase stats appear exactly once inside «آمار خرید».
+    expect(card.textContent?.match(/سارا محمدی/g)).toHaveLength(1);
+    expect(card.textContent?.match(/09121234567/g)).toHaveLength(1);
+    expect(region.textContent).not.toContain('09121234567');
+    expect(within(region).queryByText('سارا محمدی')).toBeNull();
+    expect(within(region).getByRole('heading', { name: 'آمار خرید' })).toBeInTheDocument();
+    expect(within(card).getAllByText('تعداد سفارش')).toHaveLength(1);
+    expect(within(card).getAllByText('مجموع خرید')).toHaveLength(1);
+  });
+
+  it('renders a Persian tag badge RTL and a Latin tag badge LTR, each isolated (D4)', async () => {
+    const tagged = {
+      ...sara,
+      tags: [
+        { id: 'tag-fixed', name: 'مشتری ثابت', createdAt: '2026-11-03T08:00:00Z' },
+        { id: 'tag-vip', name: 'VIP', createdAt: '2026-11-01T08:00:00Z' },
+      ],
+    };
+    mockApi(tagged, [tagged]);
+    renderPage();
+
+    const persian = await screen.findByText('#مشتری ثابت');
+    expect(persian).toHaveAttribute('dir', 'rtl');
+    expect(persian).toHaveClass('[unicode-bidi:isolate]');
+
+    const latin = screen.getByText('#VIP');
+    expect(latin).toHaveAttribute('dir', 'ltr');
+    expect(latin).toHaveClass('[unicode-bidi:isolate]');
   });
 });

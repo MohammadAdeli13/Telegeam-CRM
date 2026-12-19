@@ -32,8 +32,8 @@ export function CartCouponBox({ coupon, currency }: { coupon: CartCouponState; c
 
   return (
     <Card className="space-y-3" data-testid="cart-coupon-box">
-      <h2 className="text-section-title text-foreground">{t('storefront.coupon.title')}</h2>
-
+      {/* D6 — the field's own <Label> is the single «کد تخفیف» heading; the
+          duplicate card <h2> printed the same phrase twice. */}
       {applied ? (
         <div
           data-testid="cart-coupon-applied"

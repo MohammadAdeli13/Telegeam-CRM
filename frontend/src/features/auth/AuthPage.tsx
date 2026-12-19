@@ -23,6 +23,13 @@ import { ToolbarControls } from '@/shared/ui/toolbar-controls';
 import { useAuth } from './auth-context';
 
 /**
+ * v0.8.1 §C2 — the `/auth` brand wordmark is the Latin mark in both languages.
+ * It is a local constant on purpose: the global `app.name` («جرس» / JARAS) stays
+ * as it is for every other surface, so nothing else churns for this screen.
+ */
+const AUTH_BRAND = 'JARAS';
+
+/**
  * `/auth` — DESIGN_SPEC v1 rebuild (Chunk 1).
  *
  * Contract preserved: same routes/redirects, same three states, same handlers, the
@@ -113,7 +120,7 @@ export function AuthPage() {
             <Store className="size-5" strokeWidth={1.75} aria-hidden="true" />
           </span>
           <div className="min-w-0">
-            <h1 className="truncate text-card-title text-foreground">{t('app.name')}</h1>
+            <h1 className="truncate text-card-title text-foreground">{AUTH_BRAND}</h1>
             {/* Defect (a): full subtitle, two lines allowed — never an ellipsis at 375 px. */}
             <p className="line-clamp-2 text-caption text-muted-foreground">{t('app.tagline')}</p>
           </div>
@@ -262,6 +269,20 @@ export function AuthPage() {
                 >
                   {errorText}
                 </p>
+              ) : null}
+
+              {/* v0.8.1 §C1 — a failed cold start keeps the diagnostic on screen
+                  and offers an explicit retry that re-runs the same POST with the
+                  raw initData; the translated alert above carries the message. */}
+              {errorText && telegram.initDataRaw ? (
+                <Button
+                  type="button"
+                  variant="outline"
+                  className="w-full"
+                  onClick={() => void handleTelegramReSignIn()}
+                >
+                  {t('app.retry')}
+                </Button>
               ) : null}
 
               {telegram.initDataRaw ? (

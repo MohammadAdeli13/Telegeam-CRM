@@ -368,7 +368,7 @@ function DirectChatCta({ tenantKey, customer }: { tenantKey: string; customer: C
     return (
       <Button
         type="button"
-        className="w-full"
+        className="whitespace-nowrap"
         disabled
         aria-label={t('merchant.customers.refreshingTelegram')}
       >
@@ -379,7 +379,7 @@ function DirectChatCta({ tenantKey, customer }: { tenantKey: string; customer: C
   }
 
   return (
-    <Button asChild className="w-full">
+    <Button asChild className="whitespace-nowrap">
       <a href={chat.href} onClick={chat.onClick}>
         <MessageCircle className="size-4" aria-hidden="true" />
         <span>{t('merchant.customers.directChatCta')}</span>
@@ -389,41 +389,18 @@ function DirectChatCta({ tenantKey, customer }: { tenantKey: string; customer: C
 }
 
 /**
- * D-W3 — the compact stats line under a customer's row header. The count always
- * renders; a customer with no orders reads «هنوز خریدی ثبت نشده» instead of a
- * `0` total. The money run is `<bdi>` (never `dir="ltr"`, see the skill) with
- * `shrink-0`, so a long total can only push the count label to truncate, never
- * wrap the line at 375 px. `stats.currency` — the shop currency the API
- * normalised the total to — is the only unit used here.
+ * D4 — BiDi direction for a hashed tag name. Latin-only names keep `dir="ltr"`
+ * (`#VIP` must not render as `VIP#` in an RTL list); RTL scripts get `dir="rtl"`
+ * so the hash stays at the start of the run («#مشتری ثابت»).
  */
-function CustomerStatsLine({ stats, lang }: { stats: CustomerStats | undefined; lang: string }) {
-  const { t } = useTranslation();
-  const orderCount = toNumber(stats?.orderCount, 0);
+const LATIN_TAG_NAME = /^[A-Za-z0-9 _-]+$/;
 
-  return (
-    <p className="flex items-center justify-between gap-2 text-caption tabular-nums text-muted-foreground">
-      <span className="min-w-0 truncate">
-        {t('merchant.customers.statsOrders')}{' '}
-        <span className="font-semibold text-foreground">{formatNumber(orderCount, lang)}</span>
-      </span>
-      <span className="shrink-0 whitespace-nowrap">
-        {orderCount > 0 && stats ? (
-          <>
-            {t('merchant.customers.statsTotal')}{' '}
-            <bdi className="font-semibold text-foreground">
-              {formatMoney(stats.totalSpent, stats.currency, lang)}
-            </bdi>
-          </>
-        ) : (
-          t('merchant.customers.statsNone')
-        )}
-      </span>
-    </p>
-  );
+function tagDir(name: string): 'ltr' | 'rtl' {
+  return LATIN_TAG_NAME.test(name) ? 'ltr' : 'rtl';
 }
 
 export function MerchantCustomersPage() {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
   const { session } = useAuth();
   // v0.8.0 §7.2 — `customers.manage` paints the create/edit/tag controls;
   // `campaigns.manage` paints the campaigns entry. The list, the detail region,
@@ -434,7 +411,6 @@ export function MerchantCustomersPage() {
   const canCampaigns = can('campaigns.manage');
   const activeShop = session?.activeTenant;
   const tenantKey = activeShop?.id ?? 'none';
-  const lang = normalizeLanguage(i18n.language);
 
   const [searchTerm, setSearchTerm] = useState('');
   const [selectedTagId, setSelectedTagId] = useState<string | undefined>(undefined);
@@ -628,12 +604,18 @@ export function MerchantCustomersPage() {
                       </p>
                       <p className="text-caption flex flex-wrap items-center gap-x-2 text-muted-foreground">
                         {customer.telegramUsername ? (
-                          <span className="font-medium text-primary-text" dir="ltr">
+                          <span
+                            className="inline-block max-w-full truncate align-bottom font-medium text-primary-text [unicode-bidi:isolate]"
+                            dir="ltr"
+                          >
                             @{customer.telegramUsername}
                           </span>
                         ) : null}
                         {customer.phone ? (
-                          <span className="tabular-nums" dir="ltr">
+                          <span
+                            className="inline-block max-w-full truncate align-bottom tabular-nums [unicode-bidi:isolate]"
+                            dir="ltr"
+                          >
                             {customer.phone}
                           </span>
                         ) : null}
@@ -661,19 +643,18 @@ export function MerchantCustomersPage() {
                     </Button>
                   </div>
 
-                  {/* D-W3 — the compact purchase-stats line, full row width so
-                      neither column re-wraps at 375 px. */}
-                  <CustomerStatsLine stats={customer.stats} lang={lang} />
-
+                  {/* D4 — purchase stats live only in the expanded «آمار خرید»
+                      block, so the collapsed row never repeats them. */}
                   {customerTags.length > 0 ? (
                     <div className="flex flex-wrap gap-1.5">
                       {customerTags.map((tag) => (
-                        /* `dir="ltr"` + isolate: the badge is a single hashed tag, so
-                           `#VIP` must not render as `VIP#` in an RTL list. */
+                        /* D4 — Latin tags keep `dir="ltr"` (`#VIP`, never `VIP#`
+                           in an RTL list); Persian tags take `dir="rtl"` so
+                           «#مشتری ثابت» keeps the hash at the start. */
                         <Badge
                           key={tag.id}
                           variant="secondary"
-                          dir="ltr"
+                          dir={tagDir(tag.name)}
                           className="[unicode-bidi:isolate]"
                         >
                           #{tag.name}
@@ -1202,27 +1183,32 @@ function CustomerDetailRegion({
 
   return (
     <div className="space-y-4">
-      {/* Profile header with the bold direct-chat CTA and the edit entry. */}
+      {/* D4 — compact action row: identity (name/@username/phone) stays in the
+          row header above, so the expanded card never repeats it. */}
       <div className="space-y-3 rounded-control border border-border bg-muted p-3">
-        <div className="flex items-center gap-3">
-          <div className="flex size-12 shrink-0 items-center justify-center rounded-full bg-primary/15 text-primary-text">
-            <User className="size-6" aria-hidden="true" />
-          </div>
-          <div className="min-w-0 flex-1 space-y-0.5">
-            <p className="text-section-title truncate text-foreground">
-              {customer.displayName ?? t('orders.guestCustomer')}
-            </p>
-            {customer.phone ? (
-              <p className="text-caption tabular-nums text-muted-foreground" dir="ltr">
-                {customer.phone}
-              </p>
-            ) : null}
-          </div>
+        <div className="flex flex-wrap items-center gap-2">
+          {/* W6-3 — the bold CTA shares the row's handler: cached handle opens
+              synchronously, a numeric id refreshes first. */}
+          <DirectChatCta tenantKey={tenantKey} customer={customer} />
+
+          {/* W4-8 — a registered phone is a second, independent chat path: the
+              primary link never carries `tel:`, so an id-only customer is not
+              rerouted to a dialer. */}
+          {phoneChatHref ? (
+            <Button asChild variant="outline" className="whitespace-nowrap">
+              <a href={phoneChatHref} onClick={(event) => handleChatOpen(event, phoneChatHref)}>
+                <Phone className="size-4" aria-hidden="true" />
+                <span>{t('merchant.customers.chatByPhone')}</span>
+              </a>
+            </Button>
+          ) : null}
+
           {canManage ? (
             <Button
               type="button"
               variant="outline"
               size="sm"
+              className="shrink-0"
               onClick={() => onEdit(customer)}
             >
               <Pencil className="size-3.5" aria-hidden="true" />
@@ -1230,22 +1216,6 @@ function CustomerDetailRegion({
             </Button>
           ) : null}
         </div>
-
-        {/* W6-3 — the bold CTA shares the row's handler: cached handle opens
-            synchronously, a numeric id refreshes first. */}
-        <DirectChatCta tenantKey={tenantKey} customer={customer} />
-
-        {/* W4-8 — a registered phone is a second, independent chat path: the
-            primary link never carries `tel:`, so an id-only customer is not
-            rerouted to a dialer. */}
-        {phoneChatHref ? (
-          <Button asChild variant="outline" className="w-full">
-            <a href={phoneChatHref} onClick={(event) => handleChatOpen(event, phoneChatHref)}>
-              <Phone className="size-4" aria-hidden="true" />
-              <span>{t('merchant.customers.chatByPhone')}</span>
-            </a>
-          </Button>
-        ) : null}
 
         {/* Each column aligns label and value at its own start edge; the LTR run is
             isolated on the value span only, so it can never drag the block box. */}
@@ -1377,7 +1347,7 @@ function CustomerDetailRegion({
             ariaLabel={t('merchant.customers.customerTagsLabel')}
             options={allTags.map((tag) => ({
               value: tag.id,
-              label: `#${tagsById.get(tag.id)?.name ?? tag.name}`,
+              label: isolateBidi(`#${tagsById.get(tag.id)?.name ?? tag.name}`),
               disabled: togglingTag,
             }))}
             selected={[...attachedIds]}
@@ -1397,11 +1367,19 @@ function CustomerDetailRegion({
           /* Without `customers.manage` the tags are read-only: the chip row is a
              mutation surface, so it is replaced by the attached tag badges. */
           <div className="flex flex-wrap gap-1.5">
-            {[...attachedIds].map((tagId) => (
-              <Badge key={tagId} variant="secondary" dir="ltr" className="[unicode-bidi:isolate]">
-                #{tagsById.get(tagId)?.name ?? ''}
-              </Badge>
-            ))}
+            {[...attachedIds].map((tagId) => {
+              const name = tagsById.get(tagId)?.name ?? '';
+              return (
+                <Badge
+                  key={tagId}
+                  variant="secondary"
+                  dir={tagDir(name)}
+                  className="[unicode-bidi:isolate]"
+                >
+                  #{name}
+                </Badge>
+              );
+            })}
           </div>
         )}
       </div>

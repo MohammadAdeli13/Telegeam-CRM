@@ -114,6 +114,10 @@ const OWNER_ONLY_CONTROLS = [
   'chk-card-number',
   'chk-card-holder',
   'chk-bank-name',
+  // §4.3 — the storefront stock badge and its threshold live in the same
+  // `PATCH /shop` as the rest of the checkout block, so they follow the same gate.
+  'chk-show-stock-count',
+  'chk-low-stock-threshold',
   'setting-working-hours',
   'setting-shop-address',
   'setting-store-bio',
@@ -243,6 +247,30 @@ function expectOneHintIn(id: string) {
   expect({ id, hints: hints.length }).toEqual({ id, hints: 1 });
 }
 
+/**
+ * Every Save on this page is `disabled={!dirty || busy || disabled}`, so a Save
+ * asserted on a pristine form is disabled by `!dirty` alone and proves nothing
+ * about the permission gate. Dirtying the three forms through the UI first — the
+ * section's «ذخیره‌نشده» badge is the proof — leaves `disabled` as the only
+ * reason a Save can still be off for a member.
+ */
+async function dirtyEveryFormThroughUi() {
+  // Rows start from the server draft (`lowStockThreshold` defaults to 5), so a
+  // value that actually differs is required — React compares the tracked input
+  // value and skips `onChange` when it is unchanged.
+  fireEvent.change(await field('settings-shop-name'), { target: { value: 'Noor Gallery 2' } });
+  fireEvent.change(await field('chk-low-stock-threshold'), { target: { value: '9' } });
+  fireEvent.change(await field('setting-working-hours'), { target: { value: '9-17' } });
+
+  for (const id of ['profile', 'checkout', 'details']) {
+    await waitFor(() =>
+      expect(
+        within(section(id)).getByText(faLabel('merchant.settings.unsaved')),
+      ).toBeInTheDocument(),
+    );
+  }
+}
+
 beforeEach(() => {
   clearSession();
   setAppLanguage('fa');
@@ -307,6 +335,8 @@ describe('v0.8.0 PR-2 — settings surfaces per role (§7.2, ownerLocked)', () =
 
     // The commit buttons are inert too (they are the `PATCH /shop` + `PUT /settings`
     // writes the server would reject with `permission_denied { required: "owner" }`).
+    // Dirty all three forms first so `!dirty` cannot be what disables them.
+    await dirtyEveryFormThroughUi();
     expect(
       within(section('profile')).getByRole('button', {
         name: faLabel('merchant.settings.saveProfile'),
@@ -346,6 +376,7 @@ describe('v0.8.0 PR-2 — settings surfaces per role (§7.2, ownerLocked)', () =
     }
 
     await expectAllDisabled(OWNER_ONLY_CONTROLS);
+    await dirtyEveryFormThroughUi();
     expect(
       within(section('profile')).getByRole('button', {
         name: faLabel('merchant.settings.saveProfile'),
@@ -359,6 +390,16 @@ describe('v0.8.0 PR-2 — settings surfaces per role (§7.2, ownerLocked)', () =
     expect(
       within(section('details')).getByRole('button', { name: faLabel('common.save') }),
     ).toBeDisabled();
+
+    // The shop-link actions are gated only on having a link, never on the role: a
+    // member with zero codes can still copy the link and open it in Telegram. (These
+    // two buttons carry no `data-testid`, so they are found by accessible name.)
+    for (const name of [
+      faLabel('merchant.copyShopLink'),
+      faLabel('merchant.settings.openInTelegram'),
+    ]) {
+      expect(within(section('link')).getByRole('button', { name })).toBeEnabled();
+    }
 
     // No `settings.write`: the branding section is not registered at all, so its
     // pickers cannot be reached by any means.

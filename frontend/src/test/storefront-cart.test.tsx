@@ -521,6 +521,29 @@ describe('StorefrontCartPage staged checkout (v0.2.5 Wave 2B)', () => {
     });
   });
 
+  it('lifts the sticky bar above the tab bar without double-counting the safe area (D6)', async () => {
+    signIn();
+    seedCart();
+    renderCart();
+
+    await screen.findByRole('list', { name: 'مراحل تکمیل سفارش' });
+    const bar = Array.from(document.querySelectorAll<HTMLElement>('div')).find((el) =>
+      el.className.includes?.('bottom-[calc(3.5rem+var(--app-safe-bottom))]'),
+    );
+    expect(bar).toBeDefined();
+
+    const classes = (bar as HTMLElement).className.split(/\s+/);
+    // The bar's bottom edge sits exactly on the tab-bar top: nav height +
+    // the kit safe area. The kit's own `pb-[max(0.5rem,var(--app-safe-bottom))]`
+    // would add the safe area a second time, so an unprefixed `pb-2` overrides it.
+    expect(classes).toContain('bottom-[calc(3.5rem+var(--app-safe-bottom))]');
+    expect(classes.filter((c) => c.startsWith('pb-') && !c.includes(':'))).toEqual(['pb-2']);
+    expect(classes).not.toContain('pb-[max(0.5rem,var(--app-safe-bottom))]');
+    // Without a tab bar (lg), the kit default stays untouched.
+    expect(classes).toContain('lg:bottom-0');
+    expect(classes).toContain('lg:pb-[max(0.5rem,var(--app-safe-bottom))]');
+  });
+
   it('places the order with the unchanged payload, the Idempotency-Key header and no localStorage', async () => {
     const user = userEvent.setup();
     signIn();

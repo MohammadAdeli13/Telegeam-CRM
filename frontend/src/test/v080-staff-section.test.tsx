@@ -85,9 +85,7 @@ const deleteMock = vi.mocked(apiClient.DELETE);
 const TENANT_ID = '00000000-0000-0000-0000-000000000002';
 const OWNER_ID = '00000000-0000-4000-8000-0000000000a1';
 
-/** Contract §3.4 — the two caps the API never returns; the client states both. */
-const MAX_STAFF = 20;
-const MAX_OPEN_INVITATIONS = 20;
+/** Contract §3.4 — the two caps the API never returns; the client states both (fa => ۲۰). */
 
 /** uuid-shaped ids so a wrong `path.userId` / `path.invitationId` is visible. */
 function userId(index: number): string {
@@ -279,8 +277,8 @@ describe('StaffSectionBody (v0.8.0 PR-2)', () => {
 
     // Three members: the owner plus two seats — the owner is never a seat (§3.4).
     expect(rows).toHaveLength(3);
-    expect(screen.getByTestId('staff-count').textContent).toBe(`2 / ${MAX_STAFF}`);
-    expect(screen.getByTestId('invite-count').textContent).toBe(`2 / ${MAX_OPEN_INVITATIONS}`);
+    expect(screen.getByTestId('staff-count').textContent).toBe('۲ از ۲۰');
+    expect(screen.getByTestId('invite-count').textContent).toBe('۲ از ۲۰');
   });
 
   it('enables the create action at 19 seats and blocks it at the 20th', async () => {
@@ -291,7 +289,7 @@ describe('StaffSectionBody (v0.8.0 PR-2)', () => {
     const first = renderStaffSection();
     await screen.findAllByTestId('staff-row');
 
-    expect(screen.getByTestId('staff-count').textContent).toBe(`19 / ${MAX_STAFF}`);
+    expect(screen.getByTestId('staff-count').textContent).toBe('۱۹ از ۲۰');
     expect(screen.getByTestId('staff-create-invite')).toBeEnabled();
     expect(screen.queryByTestId('staff-create-blocked')).toBeNull();
     first.unmount();
@@ -303,7 +301,7 @@ describe('StaffSectionBody (v0.8.0 PR-2)', () => {
     renderStaffSection();
     await screen.findAllByTestId('staff-row');
 
-    expect(screen.getByTestId('staff-count').textContent).toBe(`20 / ${MAX_STAFF}`);
+    expect(screen.getByTestId('staff-count').textContent).toBe('۲۰ از ۲۰');
     expect(screen.getByTestId('staff-create-invite')).toBeDisabled();
     // The blocking reason is real copy from the overlay, not a raw key.
     expect(screen.getByTestId('staff-create-blocked').textContent).toBe(
@@ -319,8 +317,33 @@ describe('StaffSectionBody (v0.8.0 PR-2)', () => {
     const ownerRow = rowFor(rows, OWNER_ID);
     expect(within(ownerRow).queryByTestId('staff-remove')).toBeNull();
     expect(within(ownerRow).queryByTestId('staff-edit')).toBeNull();
+    // The owner is never summarised as eleven glued permission labels: one sentence.
+    const ownerSummary = within(ownerRow).getByTestId('staff-row-permissions');
+    expect(ownerSummary.textContent).toBe(faStaff.staff.owner.fullAccess);
+    expect(ownerSummary.textContent).not.toContain(
+      faStaff.staff.permissions.codes.orders.read.label,
+    );
+    expect(ownerSummary.textContent).not.toContain(
+      faStaff.staff.permissions.codes.products.read.label,
+    );
+    expect(ownerSummary.textContent).not.toContain('،');
     // One fewer destructive control than there are member rows: the owner is fixed.
     expect(screen.getAllByTestId('staff-remove')).toHaveLength(rows.length - 1);
+  });
+
+  it('renders the invitation expiry as a Jalali date with no trailing comma', async () => {
+    serveStaff([OWNER_MEMBER], [invitation(3, { expiresAt: '2026-12-25T08:00:00Z' })]);
+    renderStaffSection();
+    const rows = await screen.findAllByTestId('invite-row');
+
+    const expiryCell = Array.from(rows[0]?.querySelectorAll('p') ?? []).find((node) =>
+      (node.textContent ?? '').startsWith(faStaff.staff.expiry.field),
+    );
+    expect(expiryCell).toBeDefined();
+    expect(expiryCell?.textContent).toMatch(/۴ دی ۱۴۰۵/);
+    expect(expiryCell?.textContent).not.toContain('،');
+    expect(expiryCell?.textContent).not.toContain(',');
+    expect(expiryCell?.textContent).not.toContain('2026-12-25');
   });
 
   it('summarises a member row and opens the edit sheet with one toggle per code', async () => {
@@ -431,7 +454,9 @@ describe('StaffSectionBody (v0.8.0 PR-2)', () => {
 
     await user.click(presetChip(sheet, SALES_ADMIN.id));
     await user.type(within(sheet).getByLabelText(faStaff.staff.label.field), INVITE_LABEL);
-    await user.selectOptions(within(sheet).getByLabelText(faStaff.staff.expiry.field), '14');
+    const expirySelect = within(sheet).getByLabelText(faStaff.staff.expiry.field);
+    expect(Array.from(expirySelect.querySelectorAll('option')).map((node) => node.textContent ?? '').join(' ')).not.toMatch(/[0-9]/);
+    await user.selectOptions(expirySelect, '14');
     await user.click(submit);
 
     await waitFor(() => {
@@ -450,6 +475,15 @@ describe('StaffSectionBody (v0.8.0 PR-2)', () => {
     expect(link.textContent).toBe(INVITE_LINK);
     expect(within(sheet).getByTestId('invite-copy')).toBeInTheDocument();
     expect(within(sheet).getByTestId('invite-share')).toBeInTheDocument();
+
+    // The «link ready» panel states the expiry as a Jalali date, never the raw ISO string.
+    const createdExpiry = Array.from(sheet.querySelectorAll('p')).find((node) =>
+      (node.textContent ?? '').startsWith(faStaff.staff.expiry.field),
+    );
+    expect(createdExpiry).toBeDefined();
+    expect(createdExpiry?.textContent).toMatch(/دی ۱۴۰۵/);
+    expect(createdExpiry?.textContent).not.toMatch(/\d{4}-\d{2}-\d{2}T/);
+    expect(sheet.textContent ?? '').not.toMatch(/\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/);
 
     await user.click(within(sheet).getByTestId('invite-copy'));
     expect(clipboardMock).toHaveBeenCalledWith(INVITE_LINK);

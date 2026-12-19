@@ -25,9 +25,9 @@ import {
  * The merchant approves a post by looking at this preview, so the preview has to
  * be the server's composed markup read back, not a client-side re-composition.
  * These tests pin the corrected composer layout (a header of plain lines — title,
- * price, compare-at — outside every box, then the specs and description quote
- * boxes, then the CTA), the failure modes (unknown tag, injected value,
- * `javascript:` href) and the follow-up split.
+ * price, the v0.8.1 stock-status line, compare-at — outside every box, then the
+ * specs, variants and description quote boxes, then the CTA), the failure modes
+ * (unknown tag, injected value, `javascript:` href) and the follow-up split.
  */
 
 const EN = composePost(EN_FIXTURE);
@@ -46,23 +46,27 @@ function textOf(line: PreviewLine): string {
 }
 
 describe('parseCaptionHtml — the composer grammar', () => {
-  it('reads the English post into a three-line header, the specs box, the description box and the CTA', () => {
+  it('reads the English post into a four-line header, the specs box, the description box and the CTA', () => {
     const message = parseCaptionHtml(EN.captionHtml);
 
-    // The header is plain lines: title, price, compare-at — no quote box around
-    // the price, which is the corrected §A.2 layout.
+    // The header is plain lines: title, price, the stock-status line (v0.8.1),
+    // compare-at — no quote box around the price, which is the corrected §A.2 layout.
     const lines = linesOf(message);
     expect(lines.map(textOf)).toEqual([
       'Ceramic mug',
       'Price: 245,000 Toman',
+      '✅ In stock',
       'Was: 300,000 Toman',
     ]);
     expect(lines[0]?.runs.every((run) => run.bold === true)).toBe(true);
     expect(lines[1]?.runs.every((run) => run.bold === true)).toBe(true);
-    expect(lines[2]?.runs[0]?.strike).toBe(true);
-    expect(lines[2]?.runs[0]?.bold).toBeUndefined();
+    expect(lines[2]?.runs.every((run) => run.bold === true)).toBe(true);
+    expect(lines[2]?.runs[0]?.strike).toBeUndefined();
+    expect(lines[3]?.runs[0]?.strike).toBe(true);
+    expect(lines[3]?.runs[0]?.bold).toBeUndefined();
     // Blocks are in document order: header lines, then the two boxes.
     expect(message.blocks.map((block) => block.kind)).toEqual([
+      'line',
       'line',
       'line',
       'line',
@@ -96,6 +100,7 @@ describe('parseCaptionHtml — the composer grammar', () => {
     expect(linesOf(message).map(textOf)).toEqual([
       'ماگ سرامیکی دست‌ساز',
       'قیمت: ۲٬۴۵۰٬۰۰۰ تومان',
+      '✅ موجود',
       'قیمت پیشین: ۳٬۰۰۰٬۰۰۰ تومان',
     ]);
 
@@ -108,6 +113,49 @@ describe('parseCaptionHtml — the composer grammar', () => {
     expect(quotes[1]?.heading?.runs[0]?.text).toBe('توضیحات');
     expect(quotes[1]?.expandable).toBe(true);
     expect(message.cta).toEqual({ href: FA_DEEP_LINK, label: 'مشاهده و خرید محصول' });
+  });
+
+  it('renders the v0.8.1 fa variant quote heading «گزینه‌ها» and the «✅ موجود» status line', () => {
+    const html = [
+      '<b>ماگ سرامیکی دست‌ساز</b>',
+      '<b>قیمت: ۲٬۴۵۰٬۰۰۰ تومان</b>',
+      '<b>✅ موجود</b>',
+      '<s>قیمت پیشین: ۳٬۰۰۰٬۰۰۰ تومان</s>',
+      '',
+      '<blockquote><b>گزینه‌ها</b>\n• <b>رنگ:</b> قرمز\n• <b>اندازه:</b> بزرگ</blockquote>',
+      '',
+      `<a href="${FA_DEEP_LINK}"><b>مشاهده و خرید محصول</b></a>`,
+    ].join('\n');
+    const message = parseCaptionHtml(html);
+
+    // The status line sits directly between the price and the compare-at lines.
+    expect(linesOf(message).map(textOf)).toEqual([
+      'ماگ سرامیکی دست‌ساز',
+      'قیمت: ۲٬۴۵۰٬۰۰۰ تومان',
+      '✅ موجود',
+      'قیمت پیشین: ۳٬۰۰۰٬۰۰۰ تومان',
+    ]);
+
+    // The variant block is an ordinary quote box whose heading is server copy.
+    const quotes = quotesOf(message);
+    expect(quotes).toHaveLength(1);
+    expect(quotes[0]?.heading?.runs[0]?.text).toBe('گزینه‌ها');
+    expect(quotes[0]?.expandable).toBe(false);
+    expect(quotes[0]?.body.map(textOf)).toEqual(['• رنگ: قرمز', '• اندازه: بزرگ']);
+  });
+
+  it('reads an out-of-stock caption into its bold «❌ ناموجود» status line', () => {
+    const html = [
+      '<b>ماگ سرامیکی دست‌ساز</b>',
+      '<b>ناموجود</b>',
+      '<b>❌ ناموجود</b>',
+      '',
+      `<a href="${FA_DEEP_LINK}"><b>مشاهده و خرید محصول</b></a>`,
+    ].join('\n');
+    const lines = linesOf(parseCaptionHtml(html));
+
+    expect(lines.map(textOf)).toEqual(['ماگ سرامیکی دست‌ساز', 'ناموجود', '❌ ناموجود']);
+    expect(lines[2]?.runs.every((run) => run.bold === true)).toBe(true);
   });
 
   it('handles specs-only, description-only, both and neither', () => {
@@ -248,7 +296,7 @@ describe('buildChannelPostPreview — caption vs follow-up', () => {
     expect(preview.followUp).not.toBeNull();
     // The caption keeps the header and the CTA…
     expect(quotesOf(preview.caption)).toHaveLength(0);
-    expect(linesOf(preview.caption)).toHaveLength(3);
+    expect(linesOf(preview.caption)).toHaveLength(4);
     expect(preview.caption.cta?.href).toBe(EN_DEEP_LINK);
     // …and the follow-up carries the quote boxes that moved out.
     const followUp = preview.followUp as PreviewMessage;
@@ -320,17 +368,23 @@ describe('ChannelPostMessage — rendering parity', () => {
       expect(quote.className).toContain('bg-muted');
     }
 
-    // Header: three paragraphs that are direct children of the root, so the price
-    // and the compare-at are demonstrably not inside a box.
+    // Header: four paragraphs that are direct children of the root, so the price,
+    // the stock status and the compare-at are demonstrably not inside a box.
     const headerLines = Array.from(root.querySelectorAll(':scope > p'));
     expect(headerLines.map((line) => line.textContent)).toEqual([
       'Ceramic mug',
       'Price: 245,000 Toman',
+      '✅ In stock',
       'Was: 300,000 Toman',
     ]);
     expect(headerLines[1]?.querySelector('strong')?.textContent).toBe('Price: 245,000 Toman');
     expect(headerLines[1]?.closest('blockquote')).toBeNull();
-    const compareAt = headerLines[2]?.querySelector('s');
+    // The stock-status line is the bold paragraph right after the price and right
+    // before the compare-at, and carries no strike-through of its own.
+    expect(headerLines[2]?.querySelector('strong')?.textContent).toBe('✅ In stock');
+    expect(headerLines[2]?.querySelector('s')).toBeNull();
+    expect(headerLines[2]?.closest('blockquote')).toBeNull();
+    const compareAt = headerLines[3]?.querySelector('s');
     expect(compareAt?.textContent).toBe('Was: 300,000 Toman');
     expect(compareAt?.className).toContain('text-muted-foreground');
 

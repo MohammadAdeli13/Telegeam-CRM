@@ -4838,3 +4838,40 @@ Owner locked all three Gate-1 defaults (digital×variants mutual exclusion 422 b
 **Scope lock:** 25 modified + 26 untracked paths, all under `frontend/src|scripts|e2e` and `docs/`; `git status --porcelain` is empty for `backend/`, `contracts/`, `frontend/src/types/api.d.ts`, `infrastructure/`, `AGENTS.md`, `TASKS.md`, and no `.png/.jpg/.webp` is tracked.
 
 **Pending:** owner eyeball of the four 375 px sheets, then (separately authorised) devops commit/push + PR. **Nothing is committed — zero commits, zero pushes, no PR, no merge, no tag, no release, no deploy.**
+
+---
+
+## v0.8.1 — UX/UI stability wave (orders table, channel caption, auth cold-start)
+
+| Field | Value |
+| --- | --- |
+| Branch | `feat/v0.8.1-ui-stability-orders-table-channel` (uncommitted working tree, base `a73b8b2` on `main`) |
+| Spec | `docs/requests/v0.8.1-ui-stability-orders-table-channel.md` |
+| HARD STOP | No commit / push / PR / merge / tag / release / deploy until the owner signs off on the five 375 px sheets. |
+
+**Delivered**
+
+- **A — Channel caption:** `ChannelCaptionLabels.cs` gains `InStockLabel`/`OutOfStockLabel` (fa «✅ موجود» / «❌ ناموجود», en "✅ In stock" / "❌ Out of stock"); `ChannelPostCaption.cs:365` renders the stock line from the sum of active variants' stock, and `ProductVariantService.FindProductAsync` loads `Include(p => p.Variants)` so the automatic post-update path computes the same sum. «گونه‌ها» is gone everywhere — `VariantsHeading` is now «گزینه‌ها», the frontend preview and fa locales follow, and `ChannelPublishCaptionTests.cs` asserts both the stock line (present/absent) and `DoesNotContain("گونه‌ها")` on Html and Text. Caption `Signature()` / FormatVersion 3 and `caption-signature.vectors.json` are unchanged (IsSoldOut was already covered); the 7 golden vectors still match the JS mirror.
+- **B — Orders table on mobile:** shell and page clamp their own overflow (`MerchantLayout.tsx`, `overflow-x-clip`, `min-w-0`, nav locked to 100% viewport); only the dedicated `overflow-x-auto max-w-full` table wrapper scrolls; order-identity column sticky at inline-start with a sticky header; status is one control (single `<Select>`, no badge + menu duplicate, `w-40`, single line); Latin customer names get `dir="ltr"` + `[unicode-bidi:isolate]` + `truncate` (ellipsis at the Latin end, tested in `v040-orders-ops.test.tsx`); the red nav badge moved onto the tab so it no longer collides with the active indicator.
+- **C — Auth:** `AuthProvider.tsx` wraps `signInWithInitData` in `try/catch` and never leaves `status` on `bootstrapping`; `/auth` shows a localized alert + «تلاش مجدد» button (`app.retry`) — covered by the new `src/test/v081-f1-auth-cold-start.test.tsx`; `/auth` brand is JARAS and the placeholder is `rost-coffee`.
+- **D — Live-test findings:** `bottom-sheet.tsx` no longer adds extra top safe-area padding above the handle/×; `StaffSheet.tsx` shows the invitation expiry as a Jalali date (`formatDate`) and every counter/duration option uses Persian digits (`formatNumber`); `StaffSectionBody.tsx` renders «۱ از ۲۰» (`staff.owner.countOf`), «لینک» wording (not «پیوند»), and a single «دسترسی کامل به تمام بخش‌های فروشگاه» sentence for the owner instead of permission chips; expiry cell has no trailing comma; `MerchantSettingsPage.tsx` uses `isOwner()` for `staffVisible` and keeps the shipping section title on one line at 360; `MerchantCustomersPage.tsx` dropped the duplicated stats line / inner name+phone block (each fact once: identity in the row, stats in «آمار خرید»), renders Persian tags RTL (`#مشتری ثابت`) and truncates+isolates Latin @handles, and its detail action row wraps per button (`whitespace-nowrap`); `MerchantDashboardPage.tsx` distinguishes the urgent-review subtitle from the KPI; `CartCouponBox.tsx` renders «کد تخفیف» once with a persistent visible Label; `StorefrontCartPage.tsx` overrides the sticky bar's bottom padding so the safe-area is not counted twice above the tab bar.
+- **v0.8.0 LOW follow-ups closed:** AuthProvider try/catch, `check-bundle-budget.mjs` header ADR text, `OWNER_ONLY_CONTROLS` includes `chk-show-stock-count`/`chk-low-stock-threshold` plus the zero-code link-copy/open assertions, `staffVisible = isOwner`.
+- **Test infrastructure:** 18 audit fixtures still carried the pre-v0.8.0 `role: "owner"` and were redirected by the permission gate; they now carry `MerchantOwner` + permissions. `storefront-cart.json` gained a `favorites/summary` stub.
+
+**Gates (final tree, re-run after the last two edits)**
+
+- Frontend: `tokens:check` 0, `lint` 0, `typecheck` 0, vitest **152 files / 2,536 tests passed**, `build` 0, `bundle:check` **entry 129,098 ≤ 130,000 · total JS 471,538 ≤ 472,275 · CSS 11,048 ≤ 13,000** (ADR-0025 ceilings unchanged, no ADR-0026 needed).
+- Backend: `dotnet format --verify-no-changes` clean, `dotnet build -c Release -warnaserror` **0 warning / 0 error**, unit tests **927/927**, caption/publishing integration tests **102/102** on PostgreSQL 16.
+- Full-stack E2E (`PROXY_HTTP_PORT=8090`, `MOCK_HTTP_PORT=8091`, `APP_ENFORCE_TMA_ONLY=false`, `--profile e2e`): **7/7 suites, zero uncaught page errors, zero console errors, ALL E2E CHECKS PASSED**; `docker compose --profile e2e down -v` afterwards, no container/volume/port left.
+- Geometry audits (`ui-visual-audit.mjs`, 375 px and 360 px, fa/en × light/dark on the orders table): `no-horizontal-scroll`, `page-overflow` (**scrollWidth 375 = 375 and 360 = 360**), `nav-single-line` (5 tabs / 5 labels), `touch-targets`, `input-font-size`, `direction-and-images`, `sticky-header-z-order` all pass; probe on the orders route: nav rect 0..375 (width 375), status `<Select>` 144 px one line, table scroll section 343 px wide inside a 375 px page. Staff invite sheet, owner staff section, expanded customer card and cart each PASS with geometry at 375 px (fa + en for the invite sheet).
+
+**qasec (independent, read-only):** **APPROVE — 0 CRITICAL / 0 HIGH / 0 MEDIUM / 4 LOW.** It re-ran `dotnet build -c Release -warnaserror` itself (0 warnings), read the full diff, confirmed the scope lock (no `contracts/openapi.json`, `api.d.ts`, `AGENTS.md`, `TASKS.md`, `infrastructure/`, no migration, no secrets in added lines, no tracked images). The four LOWs and their disposition:
+
+1. Geometry ruler counts controls inside the intentional horizontal table scroller (`audit-geometry.mjs:133` checks viewport bounds before the clipping ancestor). Not a product defect — **waived here**: the only geometry FAIL on `/merchant/orders` is 3 `control-contained` offenders per mode, all row action buttons in off-screen columns of the scroll wrapper; page-overflow and nav checks pass numerically. A follow-up can teach the ruler about inline-axis scroll ancestors.
+2. Fixed after the verdict: `StaffSheet.tsx` «مدت اعتبار» `<option>`s now pass `formatNumber(days, lang, { useGrouping: false })`; new assertion in `v080-staff-section.test.tsx` fails on any Latin digit in the option labels.
+3. Fixed by this entry (the stale v0.8.0 "Pending" clause is closed above and the v0.8.1 record is here).
+4. Fixed: the temporary `crm-pg16-v081` PostgreSQL container was removed (`docker ps` empty).
+
+**Sheets for owner eyeball (375 px, fa, in `~/.hermes/cache/scratch/v081-sheets/`):** `1-orders-table-mobile.png`, `2-invite-sheet.png`, `3-staff-section.png`, `4-customer-card.png`, `5-cart.png`.
+
+**Pending:** owner eyeball of the five sheets, then (separately authorised) devops commit/push + PR. **Nothing is committed — zero commits, zero pushes, no PR, no merge, no tag, no release, no deploy.**

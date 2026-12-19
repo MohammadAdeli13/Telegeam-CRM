@@ -365,6 +365,12 @@ public static class ChannelPostCaption
             text.Append('\n').Append(input.Labels.PriceHeading).Append(": ").Append(input.PriceLabel);
         }
 
+        // v0.8.1: one bold stock-status line, right after the price / sold-out line. It lives in the header,
+        // which is a single unsplittable block, so it is always rendered and never pushed to a follow-up.
+        var stockLabel = input.IsSoldOut ? input.Labels.OutOfStockLabel : input.Labels.InStockLabel;
+        html.Append('\n').Append("<b>").Append(ChannelCaptionMarkup.Escape(stockLabel)).Append("</b>");
+        text.Append('\n').Append(stockLabel);
+
         // The strike-through survives «ناموجود»: it explains why the product is not worth buying right now.
         if (!string.IsNullOrEmpty(input.CompareAtLabel))
         {

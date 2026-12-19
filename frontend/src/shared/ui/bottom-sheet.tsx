@@ -87,7 +87,11 @@ export function BottomSheet({
         aria-describedby={description ? descriptionId : undefined}
         tabIndex={-1}
         className={cn(
-          'relative flex w-full max-w-lg flex-col rounded-t-card border-t border-border bg-card pt-[var(--app-safe-top)] text-foreground shadow-xl transition-[transform,opacity] duration-200 ease-out',
+          // v0.8.1 §D1 — a bottom-anchored sheet never touches the top safe area,
+          // so `pt-[var(--app-safe-top)]` was dead space above the drag handle;
+          // the panel starts at its own top edge and the close button rides the
+          // real top (`top-3`). The bottom floor stays on the footer/body.
+          'relative flex w-full max-w-lg flex-col rounded-t-card border-t border-border bg-card text-foreground shadow-xl transition-[transform,opacity] duration-200 ease-out',
           entered ? 'translate-y-0 opacity-100' : 'translate-y-full opacity-0',
           size === 'tall' ? 'max-h-[85dvh]' : 'max-h-[70dvh]',
           footer ? 'pb-0' : 'pb-[max(0.5rem,var(--app-safe-bottom))]',
@@ -123,7 +127,7 @@ export function BottomSheet({
           size="icon"
           onClick={onClose}
           aria-label={t('common.close')}
-          className="absolute end-3 top-[calc(0.75rem+var(--app-safe-top))]"
+          className="absolute end-3 top-3"
         >
           <X className="size-4" aria-hidden="true" />
         </Button>

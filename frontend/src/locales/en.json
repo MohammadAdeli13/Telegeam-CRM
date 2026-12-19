@@ -249,7 +249,8 @@
       "shopLinkHint": "Paste this link in your Telegram channel or bio so customers land straight in your storefront.",
       "shopLinkCopied": "Shop link copied and ready to send.",
       "loadError": "Dashboard data could not be loaded. Please try again.",
-      "urgentCount": "{{count}} awaiting action"
+      "urgentCount": "{{count}} awaiting action",
+      "urgentReviewCount": "{{count}} in the review queue"
     },
     "catalog": {
       "title": "Products & Categories",

@@ -10,6 +10,8 @@ import {
 } from '@/features/auth/permissions';
 import { OpenInTelegramPage } from '@/features/storefront/OpenInTelegramPage';
 import { apiClient, extractProblemCode, extractProblemMessage } from '@/shared/api/client';
+import { formatNumber } from '@/shared/lib/format';
+import { normalizeLanguage } from '@/shared/lib/i18n';
 import '@/shared/lib/i18n-v080-staff';
 import { Button } from '@/shared/ui/button';
 import { Card } from '@/shared/ui/card';
@@ -301,7 +303,8 @@ function PreviewCard({
   onAccept: () => void;
   onCancel: () => void;
 }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
+  const lang = normalizeLanguage(i18n.language);
   const codes = preview.permissions.filter(isPermissionCode);
   const remaining = remainingUntil(preview.expiresAt, Date.now());
   const days = remaining === null ? null : Math.ceil(remaining / DAY_MS);
@@ -345,7 +348,11 @@ function PreviewCard({
                 {t('staff.invite.facts.expiryLabel')}
               </dt>
               <dd className="text-body text-foreground tabular-nums">
-                <bdi>{t('staff.invite.facts.expiry', { days })}</bdi>
+                <bdi>
+                  {t('staff.invite.facts.expiry', {
+                    days: formatNumber(days, lang, { useGrouping: false }),
+                  })}
+                </bdi>
               </dd>
             </div>
           ) : null}

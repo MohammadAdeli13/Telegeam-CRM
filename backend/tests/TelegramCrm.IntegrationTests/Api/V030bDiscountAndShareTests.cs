@@ -508,14 +508,14 @@ public sealed class V030bDiscountAndShareTests : IClassFixture<CrmApiFactory>
         Assert.Equal(priceLabel, post.PriceLabel);
         Assert.Equal(deepLink, post.DeepLink);
 
-        // §A grammar for a product with no sheet and no description: a two-line HEADER (title, price — no quote around
-        // the price), one blank line, then the CTA outside every quote. The title, the price and the href are escaped;
-        // the CTA label is the contract literal.
+        // §A grammar for a product with no sheet and no description: a three-line HEADER (title, price, bold stock
+        // line — no quote around the price), one blank line, then the CTA outside every quote. The title, the price
+        // and the href are escaped; the CTA label is the contract literal.
         Assert.Equal(
-            $"<b>{escapedName}</b>\n<b>قیمت: {WebUtility.HtmlEncode(priceLabel)}</b>\n\n" +
+            $"<b>{escapedName}</b>\n<b>قیمت: {WebUtility.HtmlEncode(priceLabel)}</b>\n<b>✅ موجود</b>\n\n" +
             $"<a href=\"{WebUtility.HtmlEncode(deepLink)}\"><b>{linkLabel}</b></a>",
             post.CaptionHtml);
-        Assert.Equal($"{rawName}\nقیمت: {priceLabel}\n\n{linkLabel}: {deepLink}", post.CaptionText);
+        Assert.Equal($"{rawName}\nقیمت: {priceLabel}\n✅ موجود\n\n{linkLabel}: {deepLink}", post.CaptionText);
         Assert.DoesNotContain(rawName, post.CaptionHtml, StringComparison.Ordinal);
 
         // The image stays a relative same-origin path: the panel preview and the download control only.
@@ -677,7 +677,7 @@ public sealed class V030bDiscountAndShareTests : IClassFixture<CrmApiFactory>
 
             // The plain-text twin carries the same label as the caption, never a bare URL.
             Assert.Equal(
-                $"{rawName}\nPrice: {priceLabel}\n\nView and buy product: {deepLink}",
+                $"{rawName}\nPrice: {priceLabel}\n✅ In stock\n\nView and buy product: {deepLink}",
                 post.CaptionText);
         }
 

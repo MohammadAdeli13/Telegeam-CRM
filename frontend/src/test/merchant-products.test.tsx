@@ -403,6 +403,34 @@ describe('stock history sheet (§2.5)', () => {
     }
   });
 
+  it('joins the fa date and time with ` · ` and never a comma (v0.8.1 §D7c)', async () => {
+    setAppLanguage('fa');
+    const user = userEvent.setup();
+    renderPage();
+
+    await user.click(within(await productCard()).getByRole('button', { name: 'بیشتر: Handmade mug' }));
+    await user.click(await screen.findByRole('button', { name: 'تاریخچه موجودی' }));
+    const sheet = await screen.findByRole('dialog', { name: 'تاریخچه تغییرات موجودی' });
+    await within(sheet).findByText('+۵');
+
+    // The sheet formats the date and the time apart and joins them with the
+    // panel-wide ` · ` (U+00B7) — a single `dateStyle`+`timeStyle` formatter would
+    // put a locale comma between them.
+    const placedAt = new Date('2026-12-01T10:30:00Z');
+    const locale = 'fa-IR-u-ca-persian';
+    const day = new Intl.DateTimeFormat(locale, { dateStyle: 'short' }).format(placedAt);
+    const time = new Intl.DateTimeFormat(locale, { timeStyle: 'short' }).format(placedAt);
+
+    const placed = within(sheet).getAllByRole('listitem')[0] as HTMLElement;
+    const stamp = placed.querySelector('time')?.textContent ?? '';
+    expect(day).toMatch(/[\u06F0-\u06F9]/);
+    expect(stamp).toBe(`${day} · ${time}`);
+    expect(stamp.split(' · ')).toHaveLength(2);
+    expect(stamp).not.toContain(',');
+    expect(stamp).not.toContain('\u060C');
+    expect(within(placed).getByText(`${day} · ${time}`)).toBeInTheDocument();
+  });
+
   it('offers a quick-access button inside the stock sheet', async () => {
     const user = userEvent.setup();
     renderPage();

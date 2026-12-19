@@ -149,23 +149,24 @@ function MerchantNavLink({ item, variant, badge }: MerchantNavLinkProps) {
                 aria-hidden="true"
               />
             ) : null}
-            <span className="relative">
+            <span>
               <Icon className="size-5" aria-hidden="true" />
-              {/* v0.5.0 item 7 — anchored to the icon's top-end corner with a
-                  non-negative vertical offset. The active tab's purple underline
-                  owns the first 2 px of the link (`inset-x-4 top-0 h-0.5`) and the
-                  icon starts at least 6 px down (`py-1.5`), so `top-0` keeps the
-                  pill below the underline and inside the bar in both directions;
-                  `-end-1.5` keeps it over the icon rather than the tab edge. */}
-              {showBadge ? (
-                <span
-                  aria-hidden="true"
-                  className="absolute -end-1.5 top-0 flex min-w-4 items-center justify-center rounded-full bg-destructive px-1 text-caption leading-none text-destructive-foreground tabular-nums"
-                >
-                  {badge.digits}
-                </span>
-              ) : null}
             </span>
+            {/* v0.8.1 §B3 — the counter is anchored to the TAB (the `relative`
+                `NavLink`), not to the icon: `top-2` puts its top edge 8 px down,
+                clear of the 2 px active underline at `top-0`, and `end-1.5` is a
+                non-negative inset from the tab's inline end, so the pill stays
+                fully inside the tab in both directions. Previously `-end-1.5`
+                + `top-0` on the icon span let the pill crowd the underline and
+                poke past the tab's end edge at 360/375 px. */}
+            {showBadge ? (
+              <span
+                aria-hidden="true"
+                className="absolute end-1.5 top-2 flex min-w-4 items-center justify-center rounded-full bg-destructive px-1 text-caption leading-none text-destructive-foreground tabular-nums"
+              >
+                {badge.digits}
+              </span>
+            ) : null}
             <span className="text-caption w-full text-center leading-tight">{label}</span>
             {showBadge ? <span className="sr-only"> {badge.label}</span> : null}
           </>
@@ -253,7 +254,11 @@ export function MerchantLayout() {
   }
 
   return (
-    <div className="flex min-h-dvh flex-col bg-background text-foreground lg:flex-row">
+    // v0.8.1 §B1 — the shell is the outer clamp: every child column is
+    // width-bounded (`min-w-0 max-w-full`) and clips on the inline axis, so a wide
+    // child (the Orders table) scrolls inside its own box and can never push the
+    // page and the fixed bottom bar outside the WebView frame.
+    <div className="flex min-h-dvh w-full max-w-full min-w-0 flex-col overflow-x-clip bg-background text-foreground lg:flex-row">
       <a
         href="#main-content"
         className="sr-only focus:not-sr-only focus:fixed focus:start-4 focus:top-4 focus:z-50 focus:rounded-control focus:bg-primary focus:px-3 focus:py-2 focus:text-primary-foreground"
@@ -305,7 +310,7 @@ export function MerchantLayout() {
       </aside>
 
       {/* Main area */}
-      <div className="flex min-w-0 flex-1 flex-col">
+      <div className="flex min-w-0 max-w-full flex-1 flex-col overflow-x-clip">
         {/* Match the storefront rhythm: `safe-top` on the bar, one h-14 row inside. */}
         <header className="safe-top sticky top-0 z-30 border-b border-border bg-card/95 backdrop-blur-sm">
           <div className="flex h-14 w-full items-center justify-between gap-2 px-4">
@@ -359,15 +364,24 @@ export function MerchantLayout() {
           </div>
         </header>
 
-        <main id="main-content" className="mx-auto w-full max-w-5xl flex-1 px-4 pt-4 pb-28 lg:pb-10">
-          <Outlet />
+        <main
+          id="main-content"
+          className="mx-auto w-full max-w-full min-w-0 flex-1 overflow-x-clip"
+        >
+          {/* v0.8.1 §B1 — the reading-width cap lives on the inner box so `<main>`
+              itself carries both `max-w-full` and `min-w-0` (a max-w-5xl on the
+              same element would win the cascade and defeat the clamp). Padding
+              moved with the cap so the 1024px box is byte-for-byte the old one. */}
+          <div className="mx-auto w-full max-w-5xl min-w-0 px-4 pt-4 pb-28 lg:pb-10">
+            <Outlet />
+          </div>
         </main>
       </div>
 
       {/* Mobile bottom tab bar — five destinations or fewer, safe-area padded */}
       <nav
         aria-label={t('merchant.nav.ariaLabelMobile')}
-        className="safe-bottom fixed inset-x-0 bottom-0 z-30 border-t border-border bg-card/95 backdrop-blur-sm lg:hidden"
+        className="safe-bottom fixed inset-x-0 bottom-0 z-30 w-full max-w-full border-t border-border bg-card/95 backdrop-blur-sm lg:hidden"
       >
         <ul className="grid grid-cols-5" style={bottomBarStyle}>
           {navItems.map((item) => (

@@ -146,7 +146,7 @@
     "signInWithTelegram": "ورود با حساب تلگرام",
     "openStorefrontTitle": "دیدن ویترین یک فروشگاه",
     "shopSlugLabel": "آدرس فروشگاه",
-    "shopSlugPlaceholder": "coffee-shop",
+    "shopSlugPlaceholder": "rost-coffee",
     "openStorefrontCta": "دیدن ویترین",
     "devInitDataLabel": "ورود دستی (فقط در حالت توسعه)",
     "devInitDataPlaceholder": "کد ورود تلگرام را اینجا بچسبانید",
@@ -249,7 +249,8 @@
       "shopLinkHint": "این لینک را در کانال یا بیوی تلگرام بگذارید تا مشتری‌ها مستقیم وارد ویترین شوند.",
       "shopLinkCopied": "لینک فروشگاه کپی شد و آمادهٔ ارسال است.",
       "loadError": "اطلاعات داشبورد دریافت نشد. یک بار دیگر تلاش کنید.",
-      "urgentCount": "{{count}} مورد در انتظار اقدام"
+      "urgentCount": "{{count}} مورد در انتظار اقدام",
+      "urgentReviewCount": "{{count}} مورد در صف بررسی"
     },
     "catalog": {
       "title": "محصولات و دسته‌بندی‌ها",

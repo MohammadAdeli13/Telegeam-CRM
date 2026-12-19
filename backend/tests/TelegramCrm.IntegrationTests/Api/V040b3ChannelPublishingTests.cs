@@ -535,6 +535,47 @@ public sealed class V040b3ChannelPublishingTests : IClassFixture<CrmApiFactory>
         Assert.Equal(1, await CountOutboxAsync(second.TenantId, OutboxEventTypes.ChannelPostPublish));
     }
 
+    [PostgresFact]
+    public async Task VariantProduct_CaptionCarriesTheStockLine_AndVariantStockChangeEditsIt()
+    {
+        var merchant = await SetupConnectedAsync(95021, captionSync: true);
+        var productId = await SeedProductAsync(merchant.TenantId, "کتان گونه‌دار");
+        var variant = await V070VariantTestSupport.CreateVariantAsync(
+            merchant, productId, price: 50m, stock: 3, label: "سفید");
+        var chatId = ChatIdFor(95021);
+        var sendsBefore = _factory.TelegramSender.ChannelPostSends.Count;
+        var editsBefore = _factory.TelegramSender.ChannelEdits.Count;
+
+        using var publish = await PublishAsync(merchant, productId, Key());
+        Assert.Equal(HttpStatusCode.Accepted, publish.StatusCode);
+        await DrainOutboxAsync();
+
+        var send = Assert.Single(_factory.TelegramSender.ChannelPostSends.Skip(sendsBefore));
+        Assert.Contains("<b>✅ موجود</b>", send.CaptionHtml, StringComparison.Ordinal);
+        Assert.Contains("گزینه‌ها", send.CaptionHtml, StringComparison.Ordinal);
+        Assert.DoesNotContain("گونه‌ها", send.CaptionHtml, StringComparison.Ordinal);
+        Assert.Equal(0, await CountOutboxAsync(merchant.TenantId, OutboxEventTypes.ChannelPostUpdate));
+
+        // Variant stock 3 -> 0 through the merchant API: the active-variant sum is now zero, so the caption must
+        // flip to the out-of-stock line and the caption-sync queue must carry that change to the live post.
+        using (var patch = await V070VariantTestSupport.PatchVariantRawAsync(
+            merchant, productId, variant.Id, new { price = 50m, stock = 0 }))
+        {
+            Assert.Equal(HttpStatusCode.OK, patch.StatusCode);
+        }
+
+        Assert.Equal(1, await CountOutboxAsync(merchant.TenantId, OutboxEventTypes.ChannelPostUpdate));
+        await DrainOutboxAsync();
+
+        var edit = Assert.Single(_factory.TelegramSender.ChannelEdits.Skip(editsBefore));
+        Assert.Equal(chatId, edit.ChatId);
+        Assert.Contains("<b>❌ ناموجود</b>", edit.CaptionHtml, StringComparison.Ordinal);
+        Assert.DoesNotContain("<b>✅ موجود</b>", edit.CaptionHtml, StringComparison.Ordinal);
+
+        var post = Assert.Single(await ReadPostsAsync(merchant.TenantId, productId));
+        Assert.Equal(ChannelPost.StatusEdited, post.Status);
+    }
+
     private const int _channelSendAttempts = 6;
 
     /// <summary>

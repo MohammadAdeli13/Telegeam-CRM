@@ -4,6 +4,8 @@ import { useTranslation } from 'react-i18next';
 import { useAuth } from '@/features/auth/auth-context';
 import { isPermissionCode } from '@/features/auth/permissions';
 import { apiClient, extractProblemCode, extractProblemMessage } from '@/shared/api/client';
+import { formatDate, formatNumber } from '@/shared/lib/format';
+import { normalizeLanguage } from '@/shared/lib/i18n';
 import '@/shared/lib/i18n-v080-staff';
 import { copyTextToClipboard, openTelegramLink } from '@/shared/lib/telegram';
 import { BottomSheet } from '@/shared/ui/bottom-sheet';
@@ -79,7 +81,8 @@ function InviteSheet({
   mode: 'invite';
   onCreated?: (link: string) => void;
 }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
+  const lang = normalizeLanguage(i18n.language);
   const queryClient = useQueryClient();
   const { session } = useAuth();
   const tenantId = session?.activeTenant?.id ?? null;
@@ -216,7 +219,7 @@ function InviteSheet({
             {createdAt ? (
               <p className="text-caption text-muted-foreground">
                 {`${t('staff.expiry.field')}: `}
-                <bdi>{createdAt}</bdi>
+                <bdi>{formatDate(createdAt, lang)}</bdi>
               </p>
             ) : null}
             <div className="flex flex-wrap gap-2">
@@ -266,7 +269,9 @@ function InviteSheet({
                   {t('staff.label.maxLengthHint')}
                 </p>
                 <p data-testid="invite-label-counter" className="text-caption text-muted-foreground">
-                  {t('staff.label.counter', { count: label.length })}
+                  {t('staff.label.counter', {
+                    count: formatNumber(label.length, lang, { useGrouping: false }),
+                  })}
                 </p>
               </div>
               {labelTooLong ? (
@@ -285,7 +290,9 @@ function InviteSheet({
               >
                 {EXPIRY_CHOICES.map((days) => (
                   <option key={days} value={String(days)}>
-                    {t('staff.expiry.days', { count: days })}
+                    {t('staff.expiry.days', {
+                      count: formatNumber(days, lang, { useGrouping: false }),
+                    })}
                   </option>
                 ))}
               </Select>

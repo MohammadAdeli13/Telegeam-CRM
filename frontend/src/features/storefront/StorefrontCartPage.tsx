@@ -1573,7 +1573,7 @@ export function StorefrontCartPage() {
         <StickyActionBar
           hidden={overlayCount > 0}
           label={t('storefront.checkoutTitle')}
-          className="bottom-[calc(3.5rem+var(--app-safe-bottom))] lg:bottom-0"
+          className="bottom-[calc(3.5rem+var(--app-safe-bottom))] pb-2 lg:bottom-0 lg:pb-[max(0.5rem,var(--app-safe-bottom))]"
           summary={
             <div>
               <p className="text-caption text-muted-foreground">{t('orders.total')}</p>

@@ -123,8 +123,10 @@ describe('v0.3.0-b7 locale copy contract', () => {
     // `merchant.noAccess.*` sentences of the in-shell no-permission panel, and the three
     // `merchant.settings.staff.*` labels of the tenth settings section. The invitation
     // tokens' own copy does NOT live here: it ships in the lazy overlay `v080-staff.*`.
-    expect(english.size).toBe(1068);
-    expect(persian.size).toBe(1068);
+    // +1 v0.8.1 D5 leaf: `merchant.dashboard.urgentReviewCount` (the urgent card's
+    // review-queue subtitle, distinct from the nav badge's `urgentCount`).
+    expect(english.size).toBe(1069);
+    expect(persian.size).toBe(1069);
   });
 
   it('pins each bundle size so a leaf can only move by editing both sides', () => {
@@ -134,9 +136,10 @@ describe('v0.3.0-b7 locale copy contract', () => {
     // sum makes a future "just move it back" edit visible as a test diff instead of an
     // unexplained bundle number.
     // +5 base leaves (4 v0.7.0 problem codes + `errors.variant_limit_exceeded`) = 927,
-    // +9 v0.8.0 RBAC leaves (see the comment above) = 936.
-    expect(leaves(BASE_TREE_EN)).toHaveLength(936);
-    expect(leaves(BASE_TREE_FA)).toHaveLength(936);
+    // +9 v0.8.0 RBAC leaves (see the comment above) = 936; +1 v0.8.1 D5
+    // `urgentReviewCount` = 937.
+    expect(leaves(BASE_TREE_EN)).toHaveLength(937);
+    expect(leaves(BASE_TREE_FA)).toHaveLength(937);
     expect(leaves(V030C_TREE_EN)).toHaveLength(78);
     // `fa` is one higher on purpose: the Persian sheet's Jalali field needs its own
     // `dateHint` wording ("enter the Jalali date"), which overrides the base
