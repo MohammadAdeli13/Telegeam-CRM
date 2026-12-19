@@ -14,6 +14,7 @@ import '@/shared/lib/i18n-v060';
 // v0.7.0 variant copy («از X تومان» / "from X") — lazy bundle, same chunk.
 import '@/shared/lib/i18n-v070-variants';
 import { FavoriteHeart } from './FavoriteHeart';
+import { ProductImageFrame } from './ProductImageFrame';
 
 /**
  * Storefront product card — DESIGN_SPEC §6.8 (Saleor minimalism), the visual
@@ -203,12 +204,10 @@ export function ProductCardV2({
       {/* Media tile — decorative only, never the hit target. */}
       <div className="pointer-events-none relative aspect-square w-full overflow-hidden bg-muted">
         {product.imageUrl ? (
-          <img
+          <ProductImageFrame
             src={product.imageUrl}
             alt={product.name}
-            loading="lazy"
-            decoding="async"
-            className="pointer-events-none size-full object-cover"
+            imageClassName="pointer-events-none"
           />
         ) : (
           <div className="flex size-full flex-col items-center justify-center gap-1.5 text-muted-foreground">

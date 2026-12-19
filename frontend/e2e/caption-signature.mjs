@@ -11,13 +11,13 @@
 // WHAT IT MIRRORS (backend/src/TelegramCrm.Application/Merchant/)
 // --------------------------------------------------------------
 //   ChannelPostCaption.cs
-//     :483-510  Signature(ProductCaptionInput input, string title, string description)
+//     :589-642  Signature(ProductCaptionInput input, string title, string description)
 //               — the field list and its order: FormatVersion, title, price, compare-at, sold-out,
 //                 then `key` + value for every spec row, then description, then the CTA.
-//     :267-270  SpecValue(ProductSpecificationDto row, bool rightToLeft) — options joined, else value.
-//     :97       FormatVersion = 3
-//     :106      _signatureSeparator = U+001F
-//     :123-124  title/description are collapsed to one line before they reach Signature (see below).
+//     :334-337  SpecValue(ProductSpecificationDto row, bool rightToLeft) — options joined, else value.
+//     :106      FormatVersion = 4 (v0.8.2 — numeric-entity escape fix)
+//     :115      _signatureSeparator = U+001F
+//     :133-134  title/description are collapsed to one line before they reach Signature (see below).
 //   ChannelCaptionMarkup.cs
 //     :130-157  CollapseToSingleLine(string? value) — whitespace runs become one space, trimmed.
 //   ChannelPublishCaption.cs
@@ -39,7 +39,7 @@ import fs from 'node:fs';
 import { pathToFileURL } from 'node:url';
 
 /** ChannelPostCaption.cs:97 — bump together with the server or every post looks stale. */
-export const CAPTION_FORMAT_VERSION = 3;
+export const CAPTION_FORMAT_VERSION = 4;
 
 /** ChannelPostCaption.cs:106 — ASCII unit separator; it cannot occur in merchant text. */
 export const SIGNATURE_SEPARATOR = '\u001f';

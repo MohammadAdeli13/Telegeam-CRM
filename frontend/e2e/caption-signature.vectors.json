@@ -3,7 +3,7 @@
   "vectors": [
     {
       "id": "plain-post",
-      "formatVersion": 3,
+      "formatVersion": 4,
       "title": "کتان سفید",
       "priceLabel": "۵۰۰,۰۰۰ تومان",
       "compareAtLabel": "",
@@ -26,11 +26,11 @@
       "description": "دوخت دستی",
       "ctaLabel": "مشاهده و خرید محصول",
       "rightToLeft": true,
-      "expectedSignature": "161d68edfb6ae797d133ef80045a59064f212c7e84c40a2dd829f3b10d7f06dd"
+      "expectedSignature": "49ec9e367a0f7df1c1adf033041dd9b5ee612642bee1b434e376459d50bef683"
     },
     {
       "id": "collapsed-overlong-description",
-      "formatVersion": 3,
+      "formatVersion": 4,
       "title": "پاوربانک  ۲۰٬۰۰۰\nمیلی‌آمپر",
       "priceLabel": "۱,۲۵۰,۰۰۰ تومان",
       "compareAtLabel": "",
@@ -40,11 +40,11 @@
       "description": "  خط اول توضیحات\t که با \n\n سه خط و فاصله‌های   تکراری  آمده است. این متن عمداً بلند است تا از آستانهٔ بلوک نقل‌قول بازشو بگذرد و ثابت کند جمع‌شدن فاصله‌ها و خطوط در امضای محتوا روی هر دو پیاده‌سازی یکسان است: هر دنبالهٔ فاصله یک فاصلهٔ ساده می‌شود و ابتدا و انتهای متن بریده می‌شود، بی‌آنکه معنی یا ترتیب کلمات تغییر کند.  ",
       "ctaLabel": "مشاهده و خرید محصول",
       "rightToLeft": true,
-      "expectedSignature": "e2476a20c38084486345558e4fed6102af4cf854bac98868e70d3e372b1d6d88"
+      "expectedSignature": "78547d00a5932eac89c9d0a37a12f9e56fc8d6a76e1089a835d67ac4662e3fd9"
     },
     {
       "id": "sold-out",
-      "formatVersion": 3,
+      "formatVersion": 4,
       "title": "کفش ورزشی",
       "priceLabel": "۹۸۰,۰۰۰ تومان",
       "compareAtLabel": "",
@@ -59,11 +59,11 @@
       "description": "",
       "ctaLabel": "مشاهده و خرید محصول",
       "rightToLeft": true,
-      "expectedSignature": "d1b9f899da6b3ccc8ed3e5a85080ea39349bfaddcd8f8a64777ad39ff7a37b5c"
+      "expectedSignature": "989d0103a532499f1dc296549a44f8624c77913bfa3cb5085b41570735d4e98f"
     },
     {
       "id": "compare-at-price",
-      "formatVersion": 3,
+      "formatVersion": 4,
       "title": "هدفون بی‌سیم",
       "priceLabel": "۲,۴۰۰,۰۰۰ تومان",
       "compareAtLabel": "۲,۹۰۰,۰۰۰ تومان",
@@ -78,11 +78,11 @@
       "description": "کیفیت صدا و عایق صوتی خوب",
       "ctaLabel": "مشاهده و خرید محصول",
       "rightToLeft": true,
-      "expectedSignature": "75a3cc6dcc58c43c169162f0597403d42c006db7c67123677a29b9dff645ef5f"
+      "expectedSignature": "881758dac717e1ae685da72ca632aa37ecfecf709584541e1079e657038ebd15"
     },
     {
       "id": "many-spec-rows",
-      "formatVersion": 3,
+      "formatVersion": 4,
       "title": "لپ‌تاپ حرفه‌ای",
       "priceLabel": "۴۵,۰۰۰,۰۰۰ تومان",
       "compareAtLabel": "",
@@ -143,11 +143,11 @@
       "description": "مناسب کار سنگین و برنامه‌نویسی",
       "ctaLabel": "مشاهده و خرید محصول",
       "rightToLeft": true,
-      "expectedSignature": "9a7fdc75ef34c20a03ab36d2bbf8f697618b8846f2f0acf9595c92dfcbc8090f"
+      "expectedSignature": "1ee8d0edfe8fd689da5c35828c525b712e548ebf95e25c026d4382ee9b726788"
     },
     {
       "id": "no-specs-no-description",
-      "formatVersion": 3,
+      "formatVersion": 4,
       "title": "دفتر یادداشت",
       "priceLabel": "۱۲۰,۰۰۰ تومان",
       "compareAtLabel": "",
@@ -157,11 +157,11 @@
       "description": "",
       "ctaLabel": "مشاهده و خرید محصول",
       "rightToLeft": true,
-      "expectedSignature": "147f2bbfab1172032e00e5a38ac24706e4646acb8dd32795d0d329166a4022ec"
+      "expectedSignature": "4fa7388be390cd75d0f7b3020dfd6370fd98878a03ad001429a7dc0c68e62d3c"
     },
     {
       "id": "english-ltr-option-list",
-      "formatVersion": 3,
+      "formatVersion": 4,
       "title": "Wireless Headphones",
       "priceLabel": "IRR 2,400,000",
       "compareAtLabel": "",
@@ -184,7 +184,7 @@
       "description": "Over-ear, 30 h battery",
       "ctaLabel": "View and buy product",
       "rightToLeft": false,
-      "expectedSignature": "4934d20233895a8efbd0ad0a28754299a86cbef69c1a4806bcac997bbf2700c0"
+      "expectedSignature": "19bf9414da1e2dfa2bc11cbc7d492df4dd3956d911d59d5a170e093b628fe346"
     }
   ]
 }

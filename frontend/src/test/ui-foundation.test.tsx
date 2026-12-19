@@ -295,7 +295,7 @@ describe('Sheet', () => {
 
     const bottom = await screen.findByRole('dialog');
     expect(bottom).toHaveClass('inset-x-0', 'bottom-0', 'rounded-t-card');
-    expect(bottom.className).toContain('pt-[var(--app-safe-top)]');
+    expect(bottom.className).not.toContain('app-safe-top');
     expect(bottom.className).toContain('pb-[max(0.75rem,var(--app-safe-bottom))]');
   });
 });

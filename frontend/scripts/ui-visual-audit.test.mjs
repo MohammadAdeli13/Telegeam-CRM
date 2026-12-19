@@ -220,6 +220,65 @@ function pageOf(overrides = {}) {
   };
 }
 
+describe('geometry: surface-bounds — header, bottom nav and orders surface inside the viewport', () => {
+  it('passes anchored chrome flush to the viewport and ignores absent surfaces', () => {
+    const result = evaluateGeometry(
+      pageOf({
+        surfaceRects: [
+          { name: 'header', selector: 'header', present: true, left: 0, right: 375 },
+          { name: 'bottom-nav', selector: 'nav', present: true, left: 0, right: 375 },
+          { name: 'orders-surface', selector: '[data-testid="quick-orders-surface"]', present: true, left: 0, right: 375 },
+          { name: 'absent', selector: '[data-testid="absent"]', present: false },
+        ],
+      }),
+      { lightMode: true },
+    );
+
+    expect(result.checks['surface-bounds'].pass).toBe(true);
+    expect(result.checks['surface-bounds'].actuals.surfaces).toEqual({
+      header: { left: 0, right: 375 },
+      'bottom-nav': { left: 0, right: 375 },
+      'orders-surface': { left: 0, right: 375 },
+    });
+  });
+
+  it('FAILS a surface that stops short of the trailing edge (RTL width bug)', () => {
+    // v0.8.2 review fix (qasec M3) — `right <= innerWidth + ε` alone accepted a surface
+    // that collapsed short of the far edge; both edges are now ±1.
+    const result = evaluateGeometry(
+      pageOf({
+        surfaceRects: [
+          { name: 'orders-surface', selector: '[data-testid="quick-orders-surface"]', present: true, left: 0, right: 360 },
+        ],
+      }),
+      { lightMode: true },
+    );
+
+    expect(result.pass).toBe(false);
+    expect(result.checks['surface-bounds'].offenders.map((offender) => offender.selector)).toEqual([
+      '[data-testid="quick-orders-surface"]',
+    ]);
+  });
+
+  it('FAILS a surface that crosses the viewport edge or drifts left', () => {
+    const result = evaluateGeometry(
+      pageOf({
+        surfaceRects: [
+          { name: 'header', selector: 'header', present: true, left: 0, right: 390 },
+          { name: 'bottom-nav', selector: 'nav', present: true, left: -24, right: 351 },
+        ],
+      }),
+      { lightMode: false },
+    );
+
+    expect(result.pass).toBe(false);
+    expect(result.checks['surface-bounds'].offenders.map((offender) => offender.selector)).toEqual([
+      'header',
+      'nav',
+    ]);
+  });
+});
+
 describe('geometry: page-overflow and control-contained', () => {
   it('passes a clean page and records the numeric actuals', () => {
     const result = evaluateGeometry(pageOf({ controls: [boxedControl()] }), { lightMode: true });
@@ -233,6 +292,32 @@ describe('geometry: page-overflow and control-contained', () => {
     const result = evaluateGeometry(pageOf({ docScrollWidth: 381, bodyScrollWidth: 381 }), { lightMode: false });
 
     expect(result.pass).toBe(false);
+    expect(result.failures.map((failure) => failure.check)).toContain('geometry:page-overflow');
+  });
+
+  it.each([360, 375])('keeps the zero-waiver overflow and surface bounds contract at %dpx', (width) => {
+    const result = evaluateGeometry(
+      pageOf({
+        innerWidth: width,
+        docScrollWidth: width,
+        bodyScrollWidth: width,
+        surfaceRects: [
+          { name: 'header', selector: 'header', present: true, left: 0, right: width },
+          { name: 'bottom-nav', selector: 'nav', present: true, left: 0, right: width },
+          { name: 'orders-surface', selector: '[data-testid="quick-orders-surface"]', present: true, left: 0, right: width },
+        ],
+        requiredSurfaceNames: ['header', 'bottom-nav', 'orders-surface'],
+      }),
+      { lightMode: false },
+    );
+
+    expect(result.checks['page-overflow'].actuals.epsilon).toBe(0);
+    expect(result.checks['surface-bounds'].actuals.innerWidth).toBe(width);
+    expect(result.checks['surface-bounds'].pass).toBe(true);
+  });
+
+  it('fails even a fractional scroll-width overflow because the mobile gate has zero waiver', () => {
+    const result = evaluateGeometry(pageOf({ docScrollWidth: 375.25 }), { lightMode: false });
     expect(result.failures.map((failure) => failure.check)).toContain('geometry:page-overflow');
   });
 

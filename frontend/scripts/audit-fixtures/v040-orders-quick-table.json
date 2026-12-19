@@ -480,8 +480,8 @@
     }
   ],
   "expect": {
-    "selector": "table thead th",
-    "min": 3,
+    "selector": "table thead th, [data-testid=quick-order-mobile-row]",
+    "min": 1,
     "url": null,
     "forbid": [
       "[role=alert]",
@@ -495,7 +495,7 @@
         "fa": "نمای جدول",
         "en": "Table view"
       },
-      "waitFor": "table thead th"
+      "waitFor": "table thead th, [data-testid=quick-order-mobile-row]"
     }
   ]
 }

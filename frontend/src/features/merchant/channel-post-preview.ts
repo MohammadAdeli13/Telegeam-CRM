@@ -145,12 +145,24 @@ export function isAllowedLinkHref(raw: string | null | undefined): raw is string
 
 /**
  * Decodes the entities the composer escapes (`&amp;`, `&lt;`, `&gt;`, `&quot;`,
- * `&apos;`) and the ZWNJ the Persian copy uses. Numeric references are not
- * emitted by the composer, so an unknown entity stays literal text.
+ * `&apos;`), the ZWNJ the Persian copy uses, and decimal/hex numeric references
+ * (`&#39;`, `&#x1F1EE;`) so emoji flags and punctuation render as the character
+ * the server produced. Invalid numeric references degrade to U+FFFD instead of
+ * throwing or producing a lone surrogate; unknown named entities stay literal.
  */
 function decodeEntities(text: string): string {
-  return text.replace(/&(amp|lt|gt|quot|apos|zwnj);/gi, (raw: string, body: string) =>
-    NAMED_ENTITIES[body.toLowerCase()] ?? raw,
+  return text.replace(
+    /&(?:#([0-9]+)|#x([0-9a-f]+)|(amp|lt|gt|quot|apos|zwnj));/gi,
+    (raw: string, decimal: string | undefined, hexadecimal: string | undefined, named: string | undefined) => {
+      if (decimal !== undefined || hexadecimal !== undefined) {
+        const value = Number.parseInt(decimal ?? hexadecimal ?? '', decimal !== undefined ? 10 : 16);
+        if (!Number.isFinite(value) || value <= 0 || value > 0x10ffff || (value >= 0xd800 && value <= 0xdfff)) {
+          return '\uFFFD';
+        }
+        return String.fromCodePoint(value);
+      }
+      return NAMED_ENTITIES[(named ?? '').toLowerCase()] ?? raw;
+    },
   );
 }
 

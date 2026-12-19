@@ -194,6 +194,119 @@
         "page": 1,
         "pageSize": 20
       }
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/merchant/products/55555555-5555-4555-8555-555555555501/variants",
+      "status": 200,
+      "json": [
+        {
+          "id": "a7000000-0000-4000-8000-000000000001",
+          "label": "۲۵۰ گرم",
+          "sku": "ESP-250",
+          "price": 1850000,
+          "compareAtPrice": 2100000,
+          "costPrice": 1200000,
+          "stock": 12,
+          "isActive": true,
+          "sortOrder": 0,
+          "imageId": null,
+          "imageUrl": null,
+          "options": [
+            {
+              "name": "وزن",
+              "value": "۲۵۰ گرم"
+            },
+            {
+              "name": "آسیاب",
+              "value": "اسپرسو"
+            }
+          ],
+          "backInStockWaiterCount": 0,
+          "lowStockAlertState": null
+        },
+        {
+          "id": "a7000000-0000-4000-8000-000000000002",
+          "label": "۵۰۰ گرم",
+          "sku": "ESP-500",
+          "price": 3200000,
+          "compareAtPrice": null,
+          "costPrice": 2100000,
+          "stock": 4,
+          "isActive": true,
+          "sortOrder": 1,
+          "imageId": null,
+          "imageUrl": null,
+          "options": [
+            {
+              "name": "وزن",
+              "value": "۵۰۰ گرم"
+            },
+            {
+              "name": "آسیاب",
+              "value": "اسپرسو"
+            }
+          ],
+          "backInStockWaiterCount": 1,
+          "lowStockAlertState": null
+        },
+        {
+          "id": "a7000000-0000-4000-8000-000000000003",
+          "label": "۱ کیلوگرم",
+          "sku": "ESP-1K",
+          "price": 5900000,
+          "compareAtPrice": null,
+          "costPrice": 3900000,
+          "stock": 0,
+          "isActive": false,
+          "sortOrder": 2,
+          "imageId": null,
+          "imageUrl": null,
+          "options": [
+            {
+              "name": "وزن",
+              "value": "۱ کیلوگرم"
+            },
+            {
+              "name": "آسیاب",
+              "value": "اسپرسو"
+            }
+          ],
+          "backInStockWaiterCount": 0,
+          "lowStockAlertState": null
+        }
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/merchant/products/55555555-5555-4555-8555-555555555501/digital-delivery",
+      "status": 200,
+      "json": {
+        "enabled": false,
+        "deliveryType": "CodePool",
+        "staticContentText": null,
+        "deliveryNote": null,
+        "syncStockWithCodePool": false,
+        "file": null,
+        "freeCodeCount": 0,
+        "claimedCodeCount": 0
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/merchant/products/55555555-5555-4555-8555-555555555501/digital-codes",
+      "query": {
+        "page": 1,
+        "pageSize": 10,
+        "reveal": "false"
+      },
+      "status": 200,
+      "json": {
+        "items": [],
+        "total": 0,
+        "freeCount": 0,
+        "claimedCount": 0
+      }
     }
   ],
   "interact": [

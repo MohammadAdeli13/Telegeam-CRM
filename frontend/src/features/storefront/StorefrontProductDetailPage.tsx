@@ -44,6 +44,7 @@ import { Badge } from '@/shared/ui/badge';
 import { Button } from '@/shared/ui/button';
 import { ModalDialog } from '@/shared/ui/dialog';
 import { LightboxImage } from '@/shared/ui/lightbox-image';
+import { ProductImageFrame } from './ProductImageFrame';
 import { useOverlayCount } from '@/shared/ui/overlay-behaviour';
 import { SkeletonGroup } from '@/shared/ui/skeleton';
 import { ErrorState } from '@/shared/ui/state-views';
@@ -736,13 +737,12 @@ export function StorefrontProductDetailPage() {
                   data-testid="product-gallery-slide"
                   className="block size-full cursor-pointer bg-muted"
                 >
-                  <img
+                  <ProductImageFrame
                     key={currentSlide.id}
                     src={currentSlide.url}
                     alt={currentSlide.alt}
                     loading="eager"
-                    draggable={false}
-                    className="absolute inset-0 h-full w-full object-contain"
+                    fit="contain"
                   />
                 </button>
               </div>

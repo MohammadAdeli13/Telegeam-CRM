@@ -96,7 +96,11 @@ function renderQuote(quote: PreviewQuote, index: number): ReactNode {
   return (
     <blockquote key={index} data-expandable="true" className={SURFACE}>
       <details open>
-        <summary className="cursor-pointer">{heading}</summary>
+        {/* v0.8.2 §3 — the disclosure header is a real touch target: the ui-visual-audit
+            44×44 ruler measures <summary> (TOUCH_SELECTOR) and the bare line box was 27 px
+            tall, so the prepared-post sheet failed `touch-targets` at 360/375. Match the
+            MerchantSettingsPage disclosure: flex + min-h-11, text centred on the 44 px row. */}
+        <summary className="flex min-h-11 cursor-pointer items-center">{heading}</summary>
         {body}
       </details>
     </blockquote>

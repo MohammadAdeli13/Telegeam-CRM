@@ -4875,3 +4875,37 @@ Owner locked all three Gate-1 defaults (digital×variants mutual exclusion 422 b
 **Sheets for owner eyeball (375 px, fa, in `~/.hermes/cache/scratch/v081-sheets/`):** `1-orders-table-mobile.png`, `2-invite-sheet.png`, `3-staff-section.png`, `4-customer-card.png`, `5-cart.png`.
 
 **Pending:** owner eyeball of the five sheets, then (separately authorised) devops commit/push + PR. **Nothing is committed — zero commits, zero pushes, no PR, no merge, no tag, no release, no deploy.**
+
+## v0.8.2 — frontend resume (2026-12-19 UTC)
+
+- Completed mobile two-line order list with isolated/truncated customer name, full Jalali date and amount, single status select, and details action; desktop table remains scroll-contained. Added `body`/root/document overflow clipping, anchored shell nav constraints, removed sheet/dialog top safe padding, and retained bottom safe padding plus legitimate header/lightbox insets.
+- Added natural-dimension-aware `ProductImageFrame` and card/PDP wiring. Near-square images cover within 0.78–1.28; tall/wide images contain with aria-hidden blurred backdrop and light/dark contrast layer. PDP explicit contain and Lightbox remain. Upload path inspected: proportional longest-side compression only; no aspect-ratio rejection.
+- Added/updated entity, image frame, mobile list, foundation and geometry tests; updated the v040 audit fixture readback for mobile rows.
+- Geometry audit: `/merchant/orders`, 360/375 px × fa/en × light/dark — all 8 viewport-mode combinations pass. `scrollWidth == innerWidth`; header, bottom nav and orders surface rectangles are exactly 0..viewport width (±1 px contract), zero waivers. Four-mode audit exit 0. Audit screenshots/report: `docs/qa/v082-frontend/after/orders-final/`.
+- Required gate command: `cd frontend && pnpm tokens:check && pnpm lint && pnpm typecheck && pnpm test -- --reporter=dot && pnpm build && pnpm bundle:check`. Tokens, lint, typecheck, all tests and build passed; final bundle gate **failed**: entry 129,126 B / 130,000 (PASS); total JS 473,012 B / 472,275 (**737 B over**); CSS 11,160 B / 13,000 (PASS). No ceiling raised at that moment — **superseded by the FINAL entry below**: the wave's §3 allowance was applied as ADR-0026 (total JS cap 474,000 B) and the final chain passes at entry 129,132 / total 473,035 / CSS 11,160 with 154 files / 2552 tests.
+- Vision review was unavailable (auxiliary.vision returned Gemini HTTP 503). Telegram delivery/visual approval is pending because no Telegram-send tool is connected in this session. No commit, push or PR.
+
+## v0.8.2 — FINAL (2026-12-19 UTC) — all gates green, qasec APPROVE, HARD STOP
+
+**Branch** `fix/v0.8.2-channel-sync-orders-table-sheets-images` from `main@d430a0b`. **Nothing is committed — zero commits, zero pushes, no PR, no merge, no tag, no release, no deploy.** No DB migration. Protected paths untouched (`contracts/openapi.json`, `frontend/src/types/api.d.ts`, `infrastructure/`, `AGENTS.md`, `TASKS.md`).
+
+**4 axes implemented**
+1. Channel sync / caption entities: `ChannelPostCaption.FormatVersion` 3 → 4 (+ mirror `frontend/e2e/caption-signature.mjs`/`vectors`, 7/7 golden vectors match); `ChannelPublishCaption.ShouldEditCaption` skips only when `revision < PublishedRevision` or the hash is equal; `ChannelPostWorker` renders the live caption and edits + persists `CaptionHash`/`UpdatedAt` when `revision == PublishedRevision` with a stale hash (`ChannelPublishFlowTests.cs:108 EqualRevision_WithAnOldHash_RendersAndEditsTheLiveCaption`, `:150 Edit_OlderThanTheLivePost_IsSkipped`); backend `Escape` only escapes `& < > "`; frontend preview decodes decimal/hex numeric entities without `dangerouslySetInnerHTML`.
+2. Mobile orders table: <640 px two-line list (`quick-order-mobile-row`), ≥640 px desktop table; `quick-orders-surface` full-bleed on mobile.
+3. Dead top space removed from BottomSheet / Dialog / Sheet (`app-safe-top` off the sheets; `min-h-11` on the prepared-post `<summary>`).
+4. Adaptive `ProductImageFrame` (cover for near-square 0.78–1.28, contain + blurred `opacity-55` backdrop + light/dark contrast overlay for tall/wide), wired in `ProductCardV2` and PDP.
+
+**Budget:** ADR-0026 — `TOTAL_JS_MAX` 472,275 → **474,000 B** (measured 473,035 B on 80 files; +1,497 B vs v0.8.1's 471,538 B, spread over lazy chunks; wall binds: 473,035 + 1,000 = 474,035). Entry 130,000 and CSS 13,000 unchanged. Synced in `check-bundle-budget.mjs`, `bundle-budget.test.ts`, `docs/ui-reference/DESIGN_SPEC.md` §7 (headroom corrected to 868 B / 760 B over the old cap), `docs/decisions/ADR-0026-v082-bundle-budget.md`.
+
+**Gates (parent run, then independently re-run by qasec — same numbers)**
+- Backend: `dotnet format --verify-no-changes` 0 · `dotnet build -c Release -warnaserror` 0 warnings / 0 errors · UnitTests **930/930** · IntegrationTests Channel-filter **73/73** on temporary PG16 (`env -u APP_ENFORCE_TMA_ONLY`, `TEST_POSTGRES_CONNECTION_STRING`) (full unfiltered suite not completed inside qasec's 420 s timeout — 101 test files use PostgresFact).
+- Frontend (exact order): tokens:check 0 · lint 0 · typecheck 0 · **154 files / 2552 tests passed** · build 0 · bundle:check PASS — entry **129,132 / 130,000** (868 B), total **473,035 / 474,000** (965 B), CSS **11,160 / 13,000** (1,840 B).
+- Full-stack E2E on a compose stack rebuilt from this tree: `7/7 Zero uncaught page errors and zero console errors. ALL E2E CHECKS PASSED!` (exit 0); `docker compose … --profile e2e down -v` removed all containers/volumes; ports 8090/8091 free.
+
+**Geometry audit (zero waiver; `EXCEPTIONS = []`)** — 5 fixtures × 4 modes (fa/en × light/dark), 360 + 375 px: `orders`, `prepared-post` (numeric-entity flags), `product-edit`, `storefront` (adaptive), `prepared-post-base` — all PASS including `surface-bounds` with the tightened symmetric ±1 rule on both edges (qasec M3). Rendered-DOM probe confirmed 🇮🇷 🇺🇸 🇩🇪 ✅ and «گزینه‌ها» in all 4 modes with no raw `&#…;`. Artifacts (git-excluded via `.git/info/exclude`: `docs/qa/`): `docs/qa/v082-frontend/{final/*,sheets/*,fixtures/*}`; custom fixtures `v082-prepared-post-flag.json`, `v082-storefront-adaptive.json` also copied to `docs/qa/v082-frontend/fixtures/`.
+
+**qasec (read-only): VERDICT APPROVE — 0 CRITICAL / 0 HIGH / 3 MEDIUM / 7 LOW.** MEDIUM fixes applied before PR: (M1) this STATUS entry corrected; (M2) `merchant-product-edit.json` restored to 2-space indent (+113 lines only for the 3 new API stubs: variants, digital-delivery, digital-codes); (M3) `evaluateSurfaceBounds` now enforces `|right − innerWidth| ≤ 1` + unit test. LOW also fixed: caption-signature header refs (`:106 FormatVersion = 4`), DESIGN_SPEC headroom numbers. Remaining LOW left as-is/noted: PDP passes `fit="contain"` (adaptive default stays on cards); `ProductImageFrame.onLoad` cached-image fallback; `ChannelPostWorker.UpdateCaptionAsync` unused `captionHash` param docs; `v040-orders-quick-table.json` min 3→1 combined selector (reports still match 3 rows); `VisibleLength` astral entity counting (pre-existing).
+
+**Sheets for owner eyeball (375 px, fa-light, 2× DPR):** `docs/qa/v082-frontend/sheets/sheet-1-orders-mobile-375.png`, `-2-product-edit-sheet-375.png`, `-3-prepared-post-flag-375.png`, `-4-storefront-adaptive-375.png`.
+
+**Pending:** owner eyeball/approval of the 4 sheets (vision service unavailable — Gemini 503 in this session), then separately authorised `devops` commit/push + PR. `qasec-pg16` was removed (`docker ps` clean).

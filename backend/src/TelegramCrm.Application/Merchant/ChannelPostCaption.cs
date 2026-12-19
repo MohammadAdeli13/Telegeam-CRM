@@ -103,7 +103,7 @@ public static class ChannelPostCaption
     /// Version of the content model the hash is taken over (§A.2, §A.7). Bump it whenever a rendering rule changes what
     /// a reader sees for identical merchant data, so every live post is re-edited exactly once instead of never.
     /// </summary>
-    public const int FormatVersion = 3;
+    public const int FormatVersion = 4;
 
     /// <summary>
     /// A description longer than this many visible characters is rendered in an <c>expandable</c> blockquote

@@ -426,7 +426,19 @@ describe('quick order table structure (v0.4.0 QA sweep)', () => {
     // page root is width-bounded and clips on x, so the document itself can
     // never scroll sideways (RTL or LTR) and take the whole page with it.
     const section = table.closest('section') as HTMLElement;
-    expect(section).toHaveClass('w-full', 'max-w-full', 'min-w-0', 'overflow-x-clip');
+    // v0.8.2 — the orders surface is full-bleed (its own horizontal padding keeps the
+    // content where it was) so the geometry probe can anchor header, bottom nav and the
+    // orders surface to the same ±1 px viewport edge.
+    expect(section).toHaveClass(
+      '-mx-4',
+      'w-auto',
+      'max-w-none',
+      'min-w-0',
+      'overflow-x-clip',
+      'px-4',
+      'sm:mx-0',
+      'sm:w-full',
+    );
     expect(firstRow).toHaveClass('align-middle');
   });
 

@@ -228,6 +228,27 @@ public sealed class ChannelCaptionMarkupTests
     }
 
     [Fact]
+    public void Escape_PreservesUtf8EmojiAndEscapesOnlyMarkupCharacters()
+    {
+        const string value = "🇮🇷🇺🇸🇩🇪 & < > \" '";
+
+        var escaped = ChannelCaptionMarkup.Escape(value);
+
+        Assert.Equal("🇮🇷🇺🇸🇩🇪 &amp; &lt; &gt; &quot; '", escaped);
+        Assert.DoesNotContain("&#", escaped, StringComparison.Ordinal);
+        Assert.Contains("🇮🇷🇺🇸🇩🇪", escaped, StringComparison.Ordinal);
+        Assert.Equal(value.Length, ChannelPostCaption.VisibleLength(escaped));
+    }
+
+    [Fact]
+    public void VisibleLength_RecognisesDecimalAndHexNumericEntities()
+    {
+        Assert.Equal(1, ChannelCaptionMarkup.VisibleLength("&#60;"));
+        Assert.Equal(1, ChannelCaptionMarkup.VisibleLength("&#x1F1EE;"));
+        Assert.Equal(4, ChannelCaptionMarkup.VisibleLength("🇮🇷"));
+    }
+
+    [Fact]
     public void Escape_NeutralisesEveryMarkupCharacter()
     {
         var hostile = "<b>x</b></blockquote><a href=\"https://evil\">y</a>&";

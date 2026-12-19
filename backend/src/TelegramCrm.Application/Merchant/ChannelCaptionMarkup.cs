@@ -1,6 +1,5 @@
 using System.Diagnostics;
 using System.Globalization;
-using System.Net;
 using System.Text;
 
 namespace TelegramCrm.Application.Merchant;
@@ -120,8 +119,34 @@ public static class ChannelCaptionMarkup
     /// </summary>
     public static bool HasWellFormedMarkup(string html) => BalancedTags(html);
 
-    /// <summary>HTML-encodes a merchant value. Our own markup is added after this, never escaped by it.</summary>
-    public static string Escape(string? value) => WebUtility.HtmlEncode(value ?? string.Empty);
+    /// <summary>
+    /// Escapes a merchant value for Telegram HTML without translating valid Unicode text to numeric entities.
+    /// Only the four characters that can alter the markup grammar are escaped; apostrophes and non-ASCII code points
+    /// are safe in the text nodes and preserving them keeps UTF-8 emoji (including regional-indicator flags) intact.
+    /// Our own markup is added after this method, never escaped by it.
+    /// </summary>
+    public static string Escape(string? value)
+    {
+        if (string.IsNullOrEmpty(value))
+        {
+            return string.Empty;
+        }
+
+        var builder = new StringBuilder(value.Length);
+        foreach (var character in value)
+        {
+            builder.Append(character switch
+            {
+                '&' => "&amp;",
+                '<' => "&lt;",
+                '>' => "&gt;",
+                '\"' => "&quot;",
+                _ => character.ToString(),
+            });
+        }
+
+        return builder.ToString();
+    }
 
     /// <summary>
     /// Collapses every run of whitespace — newlines included — to a single space and trims (§A.2 G10). A value must

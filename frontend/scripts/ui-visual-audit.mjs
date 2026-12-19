@@ -1527,7 +1527,7 @@ const GEOMETRY_CONTROL_SELECTOR = [
 
 async function checkGeometry(page, options, mode) {
   const measured = await page.evaluate(
-    ({ controlSelector, navBand, navMinTabs, surfaceTokens }) => {
+    ({ controlSelector, navBand, navMinTabs, surfaceTokens, requiredSurfaceNames }) => {
       const helpers = window.__uiAudit;
       const innerWidth = window.innerWidth;
       const innerHeight = window.innerHeight;
@@ -1634,6 +1634,7 @@ async function checkGeometry(page, options, mode) {
       };
 
       let nav = { found: false, tabs: 0, labels: [] };
+      let navElement = null;
       for (const element of document.querySelectorAll('nav')) {
         const box = element.getBoundingClientRect();
         const atBottom = box.bottom >= innerHeight - navBand && box.top < innerHeight;
@@ -1657,8 +1658,29 @@ async function checkGeometry(page, options, mode) {
           });
         }
         nav = { found: true, tabs: tabs.length, labels };
+        navElement = element;
         break;
       }
+
+      // v0.8.2 — the three chrome anchors the RTL WebView overflow bug broke. Each
+      // reports its real rect; `evaluateSurfaceBounds` enforces ±1 px at the viewport.
+      const surfaceRects = [];
+      const measureSurface = (name, selector, element) => {
+        const target =
+          element ??
+          [...document.querySelectorAll(selector)].find(
+            (candidate) => isVisible(candidate) && candidate.getBoundingClientRect().width > 0,
+          );
+        if (!target) {
+          surfaceRects.push({ name, selector, present: false });
+          return;
+        }
+        const rect = target.getBoundingClientRect();
+        surfaceRects.push({ name, selector, present: true, left: rect.left, right: rect.right });
+      };
+      measureSurface('header', 'header');
+      measureSurface('bottom-nav', 'nav', navElement);
+      measureSurface('orders-surface', '[data-testid="quick-orders-surface"]');
 
       const style = getComputedStyle(document.documentElement);
       const surfaces = {};
@@ -1671,6 +1693,8 @@ async function checkGeometry(page, options, mode) {
         bodyScrollWidth: document.body ? document.body.scrollWidth : 0,
         controls,
         nav,
+        surfaceRects,
+        requiredSurfaceNames,
         surfaces,
       };
     },
@@ -1679,6 +1703,9 @@ async function checkGeometry(page, options, mode) {
       navBand: 120,
       navMinTabs: 4,
       surfaceTokens: ['--card', '--background', '--border'],
+      requiredSurfaceNames: options.route === '/merchant/orders'
+        ? ['header', 'bottom-nav', 'orders-surface']
+        : [],
     },
   );
 
@@ -1703,9 +1730,92 @@ async function checkGeometry(page, options, mode) {
     lightMode: mode.theme === 'light',
     baseline,
   });
+
+  const requiredSurfaceNames = options.route === '/merchant/orders'
+    ? ['header', 'bottom-nav', 'orders-surface']
+    : [];
+  const viewportChecks = [];
+  const viewportFailures = [];
+  for (const width of [360, 375]) {
+    await page.setViewportSize({ width, height: options.viewport.height });
+    await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => resolve(undefined))));
+    const narrowMeasured = await page.evaluate(() => {
+      const visible = (element) => {
+        const rect = element.getBoundingClientRect();
+        const style = getComputedStyle(element);
+        return rect.width > 0 && rect.height > 0 && style.display !== 'none' && style.visibility !== 'hidden';
+      };
+      const rectOf = (element) => {
+        if (!element || !visible(element)) return { present: false };
+        const rect = element.getBoundingClientRect();
+        return { present: true, left: rect.left, right: rect.right };
+      };
+      const bottomNav = [...document.querySelectorAll('nav')]
+        .find((element) => {
+          const rect = element.getBoundingClientRect();
+          return visible(element) && rect.bottom >= window.innerHeight - 120 && rect.top < window.innerHeight;
+        });
+      const style = getComputedStyle(document.documentElement);
+      const context = document.createElement('canvas').getContext('2d');
+      const mobileRows = [...document.querySelectorAll('[data-testid="quick-order-mobile-row"]')].map((row) => {
+        const first = row.querySelector('[data-testid="quick-order-row-line-1"]');
+        const second = row.querySelector('[data-testid="quick-order-row-line-2"]');
+        const select = row.querySelector('select');
+        const selectStyle = getComputedStyle(select);
+        context.font = selectStyle.font;
+        const textWidth = context.measureText(select.selectedOptions[0].textContent).width;
+        const available = select.clientWidth - parseFloat(selectStyle.paddingInlineStart) - parseFloat(selectStyle.paddingInlineEnd) - 20;
+        const leaves = [...row.querySelectorAll('time, [data-testid="quick-order-amount"]')];
+        const secondRects = [...second.querySelectorAll('select, button, bdi')].map((element) => element.getBoundingClientRect());
+        return {
+          lines: row.children.length,
+          firstHeight: first.getBoundingClientRect().height,
+          secondHeight: second.getBoundingClientRect().height,
+          selectTextWidth: textWidth,
+          selectAvailable: available,
+          fullText: leaves.every((element) => element.scrollWidth <= element.clientWidth),
+          nonOverlapping: secondRects.every((rect, index) => secondRects.every((other, otherIndex) => index === otherIndex || rect.right <= other.left || other.right <= rect.left)),
+        };
+      });
+      return {
+        mobileRows,
+        innerWidth: window.innerWidth,
+        docScrollWidth: document.documentElement.scrollWidth,
+        bodyScrollWidth: document.body?.scrollWidth ?? 0,
+        controls: [],
+        nav: { found: false, tabs: 0, labels: [] },
+        surfaceRects: [
+          { name: 'header', selector: 'header', ...rectOf(document.querySelector('header')) },
+          { name: 'bottom-nav', selector: 'nav', ...rectOf(bottomNav) },
+          { name: 'orders-surface', selector: '[data-testid="quick-orders-surface"]', ...rectOf(document.querySelector('[data-testid="quick-orders-surface"]')) },
+        ],
+        surfaces: {
+          '--card': style.getPropertyValue('--card').trim(),
+          '--background': style.getPropertyValue('--background').trim(),
+          '--border': style.getPropertyValue('--border').trim(),
+        },
+      };
+    });
+    narrowMeasured.requiredSurfaceNames = requiredSurfaceNames;
+    const viewportGeometry = evaluateGeometry(narrowMeasured, { lightMode: mode.theme === 'light' });
+    const checks = {
+      'page-overflow': viewportGeometry.checks['page-overflow'],
+      'surface-bounds': viewportGeometry.checks['surface-bounds'],
+    };
+    const failures = viewportGeometry.failures.filter(
+      (failure) => failure.check === 'geometry:page-overflow' || failure.check === 'geometry:surface-bounds',
+    ).map((failure) => ({ ...failure, detail: `[${width}px] ${failure.detail}` }));
+    viewportChecks.push({ width, pass: failures.length === 0, checks, mobileRows: narrowMeasured.mobileRows ?? [] });
+    viewportFailures.push(...failures);
+  }
+  await page.setViewportSize({ ...options.viewport });
+
   return {
     ...geometry,
+    pass: geometry.pass && viewportFailures.length === 0,
+    failures: [...geometry.failures, ...viewportFailures],
     skippedControls: measured.controls.length - controls.length,
+    viewportChecks,
     viewport: { ...options.viewport },
     mode: mode.name,
   };
@@ -2033,6 +2143,18 @@ async function auditMode(browser, options, mode) {
     let geometry = null;
     if (options.geometry) {
       geometry = await checkGeometry(page, options, mode);
+      if (options.route === '/merchant/orders') {
+        const rows = geometry.viewportChecks.flatMap(({ width, mobileRows }) => mobileRows.map((row) => ({ width, ...row })));
+        const rowFailures = rows.filter((row) =>
+          row.lines !== 2 || row.firstHeight <= 0 || row.secondHeight <= 0 ||
+          row.selectTextWidth > row.selectAvailable || !row.fullText || !row.nonOverlapping,
+        );
+        geometry.mobileRowChecks = { rows: rows.length, pass: rowFailures.length === 0, details: rows };
+        if (rowFailures.length > 0) {
+          geometry.pass = false;
+          geometry.failures.push({ check: 'geometry:orders-mobile-rows', selector: '[data-testid="quick-order-mobile-row"]', detail: JSON.stringify(rowFailures) });
+        }
+      }
       failures.push(...geometry.failures);
     }
 
