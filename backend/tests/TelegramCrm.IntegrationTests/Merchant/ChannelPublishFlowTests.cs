@@ -105,6 +105,48 @@ public sealed class ChannelPublishFlowTests
     }
 
     [PostgresFact]
+    public async Task EqualRevision_WithAnOldHash_RendersAndEditsTheLiveCaption()
+    {
+        using var factory = new CrmApiFactory();
+        var merchant = await MerchantTestClient.CreateAsync(factory, telegramUserId: 910000104);
+        var productId = await SeedPublishedProductAsync(factory, merchant.TenantId);
+
+        await RunWorkerAsync(
+            factory,
+            merchant.TenantId,
+            (worker, _) => worker.PublishAsync(productId, revision: 1, attempt: 0, lastError: null));
+
+        var before = await ReadPostAsync(factory, merchant.TenantId, productId, post => post);
+        const string oldHash = "old-caption-hash";
+        await using (var scope = factory.Services.CreateAsyncScope())
+        {
+            scope.ServiceProvider.GetRequiredService<ISystemTenantSetter>().SetSystemTenant(merchant.TenantId);
+            var db = scope.ServiceProvider.GetRequiredService<CrmDbContext>();
+            await db.ChannelPosts
+                .Where(post => post.Id == before.Id)
+                .ExecuteUpdateAsync(setters => setters.SetProperty(post => post.CaptionHash, oldHash));
+        }
+
+        var applied = await RunWorkerAsync(
+            factory,
+            merchant.TenantId,
+            (worker, _) => worker.UpdateCaptionAsync(
+                productId,
+                revision: before.PublishedRevision,
+                captionHash: oldHash,
+                attempt: 0,
+                lastError: null));
+
+        Assert.False(applied.Terminal);
+        var after = await ReadPostAsync(factory, merchant.TenantId, productId, post => post);
+        Assert.Equal(before.PublishedRevision, after.PublishedRevision);
+        Assert.NotEqual(oldHash, after.CaptionHash);
+        Assert.NotEqual(before.UpdatedAt, after.UpdatedAt);
+        Assert.Single(factory.TelegramSender.ChannelEdits);
+        Assert.Contains("کتان سفید", factory.TelegramSender.ChannelEdits[0].CaptionHtml, StringComparison.Ordinal);
+    }
+
+    [PostgresFact]
     public async Task Edit_OlderThanTheLivePost_IsSkipped()
     {
         using var factory = new CrmApiFactory();

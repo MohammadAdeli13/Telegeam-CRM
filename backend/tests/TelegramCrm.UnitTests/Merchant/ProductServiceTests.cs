@@ -112,6 +112,36 @@ public sealed class ProductServiceTests
         Assert.Empty(await bed.Db.OutboxMessages.IgnoreQueryFilters().ToListAsync());
     }
 
+    /// <summary>
+    /// v0.8.2 axis 1: revision equality is not staleness. A live post stamped with an old hash at the same revision
+    /// must still queue a caption repair through the sync service (the worker then edits Telegram and persists the
+    /// hash), while a lower revision must never be queued.
+    /// </summary>
+    [Fact]
+    public async Task CaptionSync_AtEqualRevision_WithAnOldHash_QueuesARepair_AndSkipsOlderRevisions()
+    {
+        await using var bed = await TestBed.CreateAsync();
+        var product = await bed.Db.Products.IgnoreQueryFilters().SingleAsync();
+        Assert.Equal(1, product.ChannelRevision);
+
+        var queued = await bed.CaptionSync.QueueUpdateAsync(product);
+
+        Assert.True(queued);
+        await bed.Db.SaveChangesAsync();
+        var update = Assert.Single(await bed.Db.OutboxMessages.IgnoreQueryFilters().ToListAsync());
+        Assert.Equal(OutboxEventTypes.ChannelPostUpdate, update.Type);
+        Assert.Contains(bed.ProductId.ToString(), update.Payload, StringComparison.Ordinal);
+        Assert.Contains("\"revision\":1", update.Payload, StringComparison.Ordinal);
+
+        // A stale event (revision below the live post's PublishedRevision) is still dropped before queueing.
+        var staleProduct = await bed.Db.Products.IgnoreQueryFilters().SingleAsync();
+        var post = await bed.Db.ChannelPosts.IgnoreQueryFilters().SingleAsync();
+        post.PublishedRevision = 2;
+        await bed.Db.SaveChangesAsync();
+        Assert.False(await bed.CaptionSync.QueueUpdateAsync(staleProduct));
+        Assert.Single(await bed.Db.OutboxMessages.IgnoreQueryFilters().ToListAsync());
+    }
+
     private sealed class TestBed : IAsyncDisposable
     {
         private TestBed(

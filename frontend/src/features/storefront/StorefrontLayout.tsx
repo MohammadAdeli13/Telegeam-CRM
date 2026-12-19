@@ -491,7 +491,7 @@ function StorefrontShell({ shopSlug }: { shopSlug: string }) {
 
       <main
         id="main-content"
-        className="mx-auto w-full max-w-md flex-1 px-4 pt-4 pb-28 lg:max-w-3xl lg:pb-10"
+        className="mx-auto w-full max-w-full min-w-0 flex-1 overflow-x-clip px-4 pt-4 pb-28 lg:max-w-3xl lg:pb-10"
       >
         {shopQuery.isLoading ? (
           <LoadingState rows={3} />
@@ -531,7 +531,7 @@ function StorefrontShell({ shopSlug }: { shopSlug: string }) {
       {shop ? (
         <nav
           aria-label={t('storefront.nav.label')}
-          className="safe-bottom fixed inset-x-0 bottom-0 z-30 border-t border-border bg-card lg:hidden"
+          className="safe-bottom fixed inset-x-0 bottom-0 z-30 w-full max-w-full border-t border-border bg-card lg:hidden"
         >
           <ul
             className={cn(

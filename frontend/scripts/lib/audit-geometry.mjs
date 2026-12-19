@@ -10,7 +10,7 @@
  * Ruler (per page state, measured after the fixture's readback gate resolved):
  *
  *   - `page-overflow`    documentElement + body scrollWidth never exceed the
- *                        viewport (0.5 px sub-pixel allowance);
+ *                        viewport (strict, zero waiver);
  *   - `control-contained` every visible control sits inside the viewport and
  *                        inside its nearest clipping ancestor;
  *   - `row-align`        same-row controls share one height (±2 px) and one
@@ -116,11 +116,11 @@ function isNestedPair(first, second) {
 
 function evaluatePageOverflow(measured) {
   const { innerWidth, docScrollWidth, bodyScrollWidth } = measured;
-  const okDoc = docScrollWidth <= innerWidth + GEOMETRY_EPSILON;
-  const okBody = bodyScrollWidth <= innerWidth + GEOMETRY_EPSILON;
+  const okDoc = docScrollWidth <= innerWidth;
+  const okBody = bodyScrollWidth <= innerWidth;
   return {
     pass: okDoc && okBody,
-    actuals: { innerWidth, docScrollWidth, bodyScrollWidth, epsilon: GEOMETRY_EPSILON },
+    actuals: { innerWidth, docScrollWidth, bodyScrollWidth, epsilon: 0 },
     detail: `documentElement.scrollWidth ${docScrollWidth} / body.scrollWidth ${bodyScrollWidth} vs innerWidth ${innerWidth}`,
     offenders: okDoc && okBody ? [] : [{ selector: 'html', detail: `${docScrollWidth}x${bodyScrollWidth} > ${innerWidth}` }],
   };
@@ -336,6 +336,52 @@ function evaluateSurfaceSeparation(measured, opts) {
 }
 
 /**
+ * v0.8.2 — app chrome must sit flush inside the viewport. A surface is measured
+ * by its real rect: its left edge may not drift inward/outward by more than 1 px
+ * and its right edge may not cross the viewport edge (+1 px slack). The header,
+ * the bottom nav and the orders surface are the three anchors that break first
+ * when an RTL WebView overflows sideways.
+ */
+export const SURFACE_BOUNDS_EPSILON = 1;
+
+function evaluateSurfaceBounds(measured) {
+  const { innerWidth, surfaceRects = [], requiredSurfaceNames = [] } = measured;
+  const offenders = [];
+  const actuals = { innerWidth, epsilon: SURFACE_BOUNDS_EPSILON, surfaces: {} };
+  const presentNames = new Set();
+  for (const surface of surfaceRects) {
+    if (!surface || surface.present === false) continue;
+    presentNames.add(surface.name);
+    actuals.surfaces[surface.name] = { left: round(surface.left), right: round(surface.right) };
+    const leftOk = Math.abs(surface.left) <= SURFACE_BOUNDS_EPSILON;
+    // v0.8.2 review fix (qasec M3) — the contract is full-bleed 0..innerWidth ±1 on BOTH
+    // edges. `right <= innerWidth + ε` alone let a surface that collapsed short of the
+    // trailing edge (an RTL width bug) still pass; demand it reach the far edge too.
+    const rightOk = Math.abs(surface.right - innerWidth) <= SURFACE_BOUNDS_EPSILON;
+    if (!leftOk || !rightOk) {
+      offenders.push({
+        selector: surface.selector ?? surface.name,
+        detail: `${surface.name} [${round(surface.left)},${round(surface.right)}] outside viewport ${innerWidth} (±${SURFACE_BOUNDS_EPSILON})`,
+      });
+    }
+  }
+  for (const name of requiredSurfaceNames) {
+    if (!presentNames.has(name)) {
+      offenders.push({ selector: name, detail: `${name} was not present for the required geometry probe` });
+    }
+  }
+  return {
+    pass: offenders.length === 0,
+    actuals,
+    detail:
+      offenders.length === 0
+        ? `${Object.keys(actuals.surfaces).length} anchored surface(s) inside the viewport`
+        : offenders.map((entry) => entry.detail).join('; '),
+    offenders,
+  };
+}
+
+/**
  * Judges one measured page state.
  *
  * @param measured  browser payload: `{ innerWidth, docScrollWidth, bodyScrollWidth,
@@ -352,6 +398,7 @@ export function evaluateGeometry(measured, opts = {}) {
     'row-align': evaluateRowAlign(measured),
     'row-overlap': evaluateRowOverlap(measured),
     'nav-single-line': evaluateNavSingleLine(measured),
+    'surface-bounds': evaluateSurfaceBounds(measured),
     'surface-separation': evaluateSurfaceSeparation(measured, { ...opts, lightMode }),
   };
 

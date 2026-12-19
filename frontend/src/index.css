@@ -30,11 +30,17 @@
   html {
     font-size: 16px;
     font-family: 'Inter', system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
+    overflow-x: clip;
   }
 
   html[lang='fa'] {
     font-family: 'Vazirmatn', 'Inter', system-ui, sans-serif;
     line-height: 1.7;
+  }
+
+  #root {
+    max-width: 100%;
+    overflow-x: clip;
   }
 
   body {

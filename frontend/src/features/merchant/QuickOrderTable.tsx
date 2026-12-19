@@ -1,6 +1,6 @@
 import '@/shared/lib/i18n-v040';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { apiClient } from '@/shared/api/client';
 import { cn } from '@/shared/lib/cn';
@@ -13,6 +13,7 @@ import {
 } from '@/shared/lib/format';
 import { normalizeLanguage } from '@/shared/lib/i18n';
 import { Button } from '@/shared/ui/button';
+import { ChevronRight } from '@/shared/ui/icons';
 import { Input } from '@/shared/ui/input';
 import { Label } from '@/shared/ui/label';
 import type { OrderStatusValue } from '@/shared/ui/status-badge';
@@ -89,10 +90,35 @@ function conflictCode(error: unknown): boolean {
  * The grid is a real `<table>` inside its own scroll container: the page itself
  * never scrolls sideways at 360 px, and the header stays put while the body scrolls.
  */
+/**
+ * The compact order list owns the narrow viewport. A media query (rather than
+ * duplicating both trees and hiding one with `display: none`) keeps one set of
+ * accessible controls in the DOM, so screen readers and keyboard order never
+ * see a hidden desktop table alongside the mobile rows.
+ */
+function useCompactOrders(): boolean {
+  const [compact, setCompact] = useState(() => {
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return false;
+    return window.matchMedia('(max-width: 639px)').matches;
+  });
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return;
+    const media = window.matchMedia('(max-width: 639px)');
+    const sync = () => setCompact(media.matches);
+    sync();
+    media.addEventListener?.('change', sync);
+    return () => media.removeEventListener?.('change', sync);
+  }, []);
+
+  return compact;
+}
+
 export function QuickOrderTable({ tenantKey, query, readOnly = false, onOpenOrder }: QuickOrderTableProps) {
   const { t, i18n } = useTranslation();
   const lang = normalizeLanguage(i18n.language);
   const queryClient = useQueryClient();
+  const compact = useCompactOrders();
   const [editingId, setEditingId] = useState<string | null>(null);
   const [carrier, setCarrier] = useState('');
   const [trackingCode, setTrackingCode] = useState('');
@@ -197,7 +223,11 @@ export function QuickOrderTable({ tenantKey, query, readOnly = false, onOpenOrde
   };
 
   return (
-    <section className="w-full max-w-full min-w-0 space-y-2 overflow-x-clip" aria-label={t('orders.quick.table')}>
+    <section
+      data-testid="quick-orders-surface"
+      className="-mx-4 w-auto max-w-none min-w-0 space-y-2 overflow-x-clip px-4 sm:mx-0 sm:w-full sm:max-w-full sm:px-0"
+      aria-label={t('orders.quick.table')}
+    >
       {notice ? (
         <p
           role={notice.tone === 'error' ? 'alert' : 'status'}
@@ -235,8 +265,94 @@ export function QuickOrderTable({ tenantKey, query, readOnly = false, onOpenOrde
         <p role="status" className="text-caption text-muted-foreground">
           {t('orders.empty')}
         </p>
-      ) : (
-        <div className="max-h-[70dvh] w-full max-w-full min-w-0 overflow-auto overflow-x-auto overscroll-contain rounded-control border border-border">
+      ) : compact ? (
+        <ul className="w-full min-w-0 space-y-2" aria-label={t('orders.quick.table')}>
+            {items.map((row) => {
+              const next = getNextOrderStatuses(row.status);
+              const customerName = row.customerDisplayName ?? t('orders.guestCustomer');
+              const latinName = isLatinOnlyName(customerName);
+              const orderCode = formatOrderCode(row.id, row.orderNumber, lang);
+              return (
+                <li
+                  key={row.id}
+                  data-testid="quick-order-mobile-row"
+                  className="min-w-0 w-full max-w-full rounded-control border border-border bg-card p-3"
+                >
+                  <div data-testid="quick-order-row-line-1" className="flex min-w-0 items-center gap-2">
+                    <button
+                      type="button"
+                      className="inline-flex min-h-11 min-w-11 shrink-0 items-center whitespace-nowrap tabular-nums text-label font-semibold text-primary-text underline-offset-2 hover:underline"
+                      onClick={() => onOpenOrder?.(row.id)}
+                    >
+                      <bdi dir="ltr">#{orderCode}</bdi>
+                    </button>
+                    <span
+                      data-testid="quick-order-customer"
+                      dir={latinName ? 'ltr' : 'auto'}
+                      className="min-w-0 flex-1 truncate text-caption text-muted-foreground [unicode-bidi:isolate]"
+                    >
+                      {customerName}
+                    </span>
+                    <time
+                      data-testid="quick-order-date"
+                      className="shrink-0 whitespace-nowrap text-caption tabular-nums text-muted-foreground"
+                      dateTime={row.placedAt}
+                    >
+                      {formatDate(row.placedAt, lang)}
+                    </time>
+                  </div>
+                  <div data-testid="quick-order-row-line-2" className="mt-1 flex min-w-0 items-center gap-2 border-t border-border pt-1">
+                    <Label className="sr-only" htmlFor={`quick-status-mobile-${row.id}`}>
+                      {t('orders.quick.colStatus')}
+                    </Label>
+                    <select
+                      id={`quick-status-mobile-${row.id}`}
+                      data-testid="quick-order-status"
+                      aria-label={`${t('orders.quick.colStatus')} #${orderCode}`}
+                      className={cn(
+                        'min-h-11 min-w-28 max-w-full flex-1 whitespace-nowrap rounded-control border ps-2 pe-1 text-base',
+                        STATUS_CONTROL_TONE[(row.status in STATUS_CONTROL_TONE ? row.status : 'Pending') as OrderStatusValue],
+                      )}
+                      value={row.status}
+                      disabled={busy || next.length === 0 || readOnly}
+                      onChange={(event) =>
+                        statusMutation.mutate({
+                          orderId: row.id,
+                          status: event.target.value as OrderStatusValue,
+                          rowVersion: row.rowVersion,
+                        })
+                      }
+                    >
+                      <option value={row.status}>{t(`orders.statuses.${row.status}`)}</option>
+                      {next.map((status) => (
+                        <option key={status} value={status}>
+                          {t(`orders.statuses.${status}`)}
+                        </option>
+                      ))}
+                    </select>
+                    <bdi
+                      data-testid="quick-order-amount"
+                      className="shrink-0 whitespace-nowrap text-label font-semibold tabular-nums"
+                    >
+                      {formatMoney(row.totalAmount, row.currency, lang)}
+                    </bdi>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      className="size-11 shrink-0 px-0"
+                      aria-label={`${t('orders.viewDetails')} #${orderCode}`}
+                      onClick={() => onOpenOrder?.(row.id)}
+                    >
+                      <ChevronRight className="size-4 rtl:rotate-180" aria-hidden="true" />
+                    </Button>
+                  </div>
+                </li>
+              );
+            })}
+          </ul>
+        ) : (
+          <div className="max-h-[70dvh] w-full max-w-full min-w-0 overflow-auto overflow-x-auto overscroll-contain rounded-control border border-border">
           {/*
             v0.5.0 item 6 + v0.4.0 QA §5.1 — two sticky axes on one `<table>`:
               · the header row pins to the block start (`sticky top-0`, z-20);
@@ -462,7 +578,7 @@ export function QuickOrderTable({ tenantKey, query, readOnly = false, onOpenOrde
               })}
             </tbody>
           </table>
-        </div>
+          </div>
       )}
 
       {listQuery.data ? (

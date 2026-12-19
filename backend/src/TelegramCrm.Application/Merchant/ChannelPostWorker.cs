@@ -253,23 +253,27 @@ public sealed partial class ChannelPostWorker
             return ChannelDispatchResult.Done();
         }
 
-        if (!ChannelPublishRules.ShouldEditCaption(revision, post.PublishedRevision, captionHash, post.CaptionHash))
-        {
-            LogCaptionSkipped(product.Id, revision);
-            return ChannelDispatchResult.Done();
-        }
-
         var deepLink = _miniAppLinks.BuildProductLink(tenant.Slug, product.Id);
         if (deepLink is null)
         {
             return ChannelDispatchResult.Done();
         }
 
+        // Render from the live product before deciding whether the event is stale. The event hash is only a
+        // coalescing hint; the persisted CaptionHash must be compared with the caption that would actually be sent.
+        // This is intentional for revision equality: a format/hash repair at the same Product.ChannelRevision still
+        // edits Telegram and persists the repaired hash.
+        var compose = ComposeBody(product, tenant, deepLink);
+        var caption = compose(post.HasMedia);
+        if (!ChannelPublishRules.ShouldEditCaption(revision, post.PublishedRevision, caption.Hash, post.CaptionHash))
+        {
+            LogCaptionSkipped(product.Id, revision);
+            return ChannelDispatchResult.Done();
+        }
+
         // The budget follows the message that is actually live, not today's photo list and not a guess from the ids:
         // a single photo is sent with sendPhoto and comes back with no album id and one message id. `HasMedia` was
         // stamped when the post was sent, which is the only place that fact was ever known (QA sweep §7.4).
-        var compose = ComposeBody(product, tenant, deepLink);
-        var caption = compose(post.HasMedia);
         return await EditAsync(product, post, caption, post.HasMedia, compose, revision, cancellationToken)
             .ConfigureAwait(false);
     }

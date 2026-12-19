@@ -190,6 +190,22 @@ describe('parseCaptionHtml — the composer grammar', () => {
     expect(quotesOf(message)[0]?.body[0]?.runs[2]?.bold).toBeUndefined();
   });
 
+  it('decodes decimal and hexadecimal numeric entities as text without re-parsing markup', () => {
+    const message = parseCaptionHtml(
+      '<b>&#x1F1EE;&#x1F1F7; &#x1F1FA;&#x1F1F8; &#127465;&#x1F1EA;</b> &#x2705; &#x3C;b&#x3E;options&#x3C;/b&#x3E;',
+    );
+    const line = linesOf(message)[0] as PreviewLine;
+    expect(textOf(line)).toBe('🇮🇷 🇺🇸 🇩🇪 ✅ <b>options</b>');
+    expect(line.runs).toHaveLength(2);
+    expect(line.runs[0]).toEqual({ text: '🇮🇷 🇺🇸 🇩🇪', bold: true });
+    expect(line.runs[1]).toEqual({ text: ' ✅ <b>options</b>' });
+  });
+
+  it('replaces invalid numeric code points safely', () => {
+    const message = parseCaptionHtml('&#0; &#xD800; &#x110000;');
+    expect(textOf(linesOf(message)[0] as PreviewLine)).toBe('� � �');
+  });
+
   it('treats every tag the composer does not emit as text', () => {
     const message = parseCaptionHtml(
       '<i>slanted</i><u>underlined</u><code>coded</code><strong>strong</strong><b>bold</b>',
@@ -421,6 +437,8 @@ describe('ChannelPostMessage — rendering parity', () => {
     expect(details).not.toBeNull();
     expect(details?.hasAttribute('open')).toBe(true);
     expect((expandable as HTMLElement).querySelector('summary')?.textContent).toBe('توضیحات');
+    // v0.8.2 §3 — the disclosure row is a ≥44 px touch target (ui-visual-audit TOUCH_SELECTOR).
+    expect((expandable as HTMLElement).querySelector('summary')).toHaveClass('min-h-11');
     expect(expandable).toHaveTextContent('لعاب سلادون');
     // The specs box is not a disclosure.
     expect(container.querySelectorAll('blockquote details')).toHaveLength(1);

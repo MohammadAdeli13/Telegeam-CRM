@@ -34,7 +34,7 @@ describe('DESIGN_SPEC §7 bundle budget constants', () => {
     expect(constant('ENTRY_MAX')).toBe(130000);
   });
 
-  it('pins the total-JS ceiling to 472,275 B (measured + reserve)', () => {
+  it('pins the total-JS ceiling to 474,000 B (measured + reserve, wall binds)', () => {
     // Wave 7 raised 285 kB → 300 kB (291,840 → 307,200 B) with the owner's explicit
     // approval, because the lazy-chunk sum was exhausted (768 B) while entry had
     // 15 kB free. v0.3.0-a1 raised 300 kB → 312.5 kB (307,200 → 320,000 B) for the four
@@ -93,7 +93,13 @@ describe('DESIGN_SPEC §7 bundle budget constants', () => {
     // `InviteAcceptPage` 2,330 B); entry only moved 1,053 B (128,997 B under 130,000 B)
     // and CSS did NOT move (11,029 B). The cap was re-derived from the final build after
     // the owner-only `ownerLocked` review fix shifted the total by +88 B and the entry by −6 B.
-    expect(constant('TOTAL_JS_MAX')).toBe(472275);
+    // v0.8.2 (focused fix pack, ADR-0026) raised 472,275 → 474,000 B once, after the final
+    // measurement: v0.8.1's tree measured 471,538 B; this wave lands 473,035 B on 80 files,
+    // 760 B over the old cap. Cap = `Math.min(474_000, measured + 1_000)` = 474,000 B — the
+    // 474,000 B wall binds (473,035 + 1,000 = 474,035), leaving 965 B headroom. The growth is
+    // the required behaviour spread over lazy chunks (ProductImageFrame +626 B, QuickOrderTable
+    // +561 B, cart +295 B), not a reshuffle; entry (129,132 B) and CSS (11,160 B) did NOT move.
+    expect(constant('TOTAL_JS_MAX')).toBe(474000);
     // The wave widened CSS only inside its ADR-0014 allocation (+768 B for the filter sheet,
     // bulk bar/dialog and the print stylesheet); entry keeps its 130,000 B ceiling untouched.
     expect(constant('CSS_MAX')).toBe(13000);
@@ -128,7 +134,7 @@ describe('DESIGN_SPEC §7 bundle budget constants', () => {
     // measured 127,623 B): the coupon module grew the eagerly-loaded route shell.
     // Both constants move in the same reviewed diff, or neither moves.
     expect(constant('ENTRY_MAX')).toBe(130000);
-    expect(constant('TOTAL_JS_MAX')).toBe(472275);
+    expect(constant('TOTAL_JS_MAX')).toBe(474000);
   });
 
   it('is wired to the `bundle:check` package script', () => {
