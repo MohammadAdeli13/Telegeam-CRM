@@ -448,8 +448,11 @@ export function MerchantDashboardPage() {
                   {t('merchant.dashboard.urgentTitle')}
                 </h2>
                 <div className="flex items-center gap-2">
+                  {/* D5 — the urgent card lists receipt-awaiting-review + new
+                      pending orders, so its subtitle names the review queue
+                      instead of reusing the KPI pending-orders total. */}
                   <p className="text-caption tabular-nums text-muted-foreground">
-                    {t('merchant.dashboard.urgentCount', {
+                    {t('merchant.dashboard.urgentReviewCount', {
                       count: formatNumber(urgentRows, lang),
                     })}
                   </p>

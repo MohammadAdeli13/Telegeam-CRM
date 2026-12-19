@@ -4,7 +4,7 @@ import { useTranslation } from 'react-i18next';
 import { useAuth } from '@/features/auth/auth-context';
 import { isPermissionCode } from '@/features/auth/permissions';
 import { apiClient, extractProblemCode, extractProblemMessage } from '@/shared/api/client';
-import { formatDate } from '@/shared/lib/format';
+import { formatDate, formatNumber } from '@/shared/lib/format';
 import { normalizeLanguage } from '@/shared/lib/i18n';
 // v0.8.0 §7.5 — this file is the lazy body, so the staff overlay loads here.
 import '@/shared/lib/i18n-v080-staff';
@@ -222,7 +222,10 @@ export default function StaffSectionBody() {
             data-testid="staff-count"
             className="rounded-full bg-muted px-2.5 py-0.5 text-caption text-foreground"
           >
-            {`${staffRows.length} / ${MAX_STAFF}`}
+            {t('staff.owner.countOf', {
+              count: formatNumber(staffRows.length, lang, { useGrouping: false }),
+              max: formatNumber(MAX_STAFF, lang, { useGrouping: false }),
+            })}
           </span>
           <span className="text-caption text-muted-foreground">
             {t('staff.owner.invitationsHeading')}
@@ -231,7 +234,10 @@ export default function StaffSectionBody() {
             data-testid="invite-count"
             className="rounded-full bg-muted px-2.5 py-0.5 text-caption text-foreground"
           >
-            {`${openInvitations.length} / ${MAX_OPEN_INVITATIONS}`}
+            {t('staff.owner.countOf', {
+              count: formatNumber(openInvitations.length, lang, { useGrouping: false }),
+              max: formatNumber(MAX_OPEN_INVITATIONS, lang, { useGrouping: false }),
+            })}
           </span>
         </div>
 
@@ -322,7 +328,9 @@ export default function StaffSectionBody() {
               data-testid="staff-row-permissions"
               className="text-caption text-foreground"
             >
-              {labelsOf(member.permissions)}
+              {member.isOwner
+                ? t('staff.owner.fullAccess')
+                : labelsOf(member.permissions)}
             </p>
 
             {member.isOwner ? (

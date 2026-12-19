@@ -14,10 +14,11 @@ import { setAppLanguage } from '@/shared/lib/i18n';
  * D-W3 (v0.3.0-b bundle 1) — per-customer purchase stats in the merchant panel.
  *
  * `GET /merchant/customers` and `/{id}` carry `stats { orderCount, totalSpent,
- * currency, lastOrderAt, unconvertedOrderCount }`. The page renders a compact
- * line per list row (count + total, or «هنوز خریدی ثبت نشده» when the customer
- * never bought) and a stats block in the expanded region (count, total, last
- * purchase date and the `unconvertedOrderCount` hint).
+ * currency, lastOrderAt, unconvertedOrderCount }`. The page renders a stats
+ * block in the expanded region (count, total, last purchase date and the
+ * `unconvertedOrderCount` hint). D4 removed the duplicate compact stats line
+ * from the collapsed row, so every fact now lives in exactly one place: the
+ * row header owns identity, «آمار خرید» owns the purchase stats.
  *
  * The unit tests pin three contract details that are easy to regress:
  *  - the number and the money run are locale-native (Persian digits + «تومان»
@@ -202,6 +203,14 @@ async function findRow(displayName: string): Promise<HTMLElement> {
   return row;
 }
 
+/** D4 — purchase stats render only once the row's «پروفایل» disclosure is open. */
+async function expandRow(displayName: string): Promise<HTMLElement> {
+  const user = userEvent.setup();
+  const row = await findRow(displayName);
+  await user.click(within(row).getByRole('button', { name: /پروفایل|Profile/ }));
+  return screen.findByRole('region', { name: displayName });
+}
+
 describe('merchant customer purchase stats (D-W3)', () => {
   beforeEach(() => {
     clearSession();
@@ -212,20 +221,27 @@ describe('merchant customer purchase stats (D-W3)', () => {
     vi.mocked(apiClient.DELETE).mockReset();
   });
 
-  it('renders the order count and the total with Persian digits and unit', async () => {
+  it('renders the order count and the total with Persian digits and unit in «آمار خرید»', async () => {
     mockApi([buyer]);
     renderPage();
 
     const row = await findRow('سارا محمدی');
+    // D4 — the collapsed row no longer duplicates the purchase stats.
+    expect(within(row).queryByText('تعداد سفارش')).toBeNull();
+    expect(within(row).queryByText('مجموع خرید')).toBeNull();
+
+    const expandedRow = await expandRow('سارا محمدی');
     const expectedTotal = formatMoney(1_200_000, 'IRT', 'fa');
 
     expect(expectedTotal).toBe('۱,۲۰۰,۰۰۰ تومان');
-    expect(row.textContent).toContain('تعداد سفارش');
+    expect(within(expandedRow).getByRole('heading', { name: 'آمار خرید' })).toBeInTheDocument();
+    // Each stat renders exactly once in the expanded card.
+    expect(within(row).getAllByText('تعداد سفارش')).toHaveLength(1);
     expect(row.textContent).toContain(formatNumber(3, 'fa'));
-    expect(row.textContent).toContain('مجموع خرید');
+    expect(within(row).getAllByText('مجموع خرید')).toHaveLength(1);
     expect(row.textContent).toContain(expectedTotal);
-    // The row total is a bdi isolate, never a forced LTR run.
-    expect(within(row).queryByText(expectedTotal)?.closest('bdi')).not.toBeNull();
+    // The total money run is a bdi isolate, never a forced LTR run.
+    expect(within(row).getByText(expectedTotal).closest('bdi')).not.toBeNull();
     // Zero-order copy must not appear for a paying customer.
     expect(within(row).queryByText('هنوز خریدی ثبت نشده')).toBeNull();
   });
@@ -236,14 +252,18 @@ describe('merchant customer purchase stats (D-W3)', () => {
     renderPage();
 
     const row = await findRow('Sara Dollars');
+    const expandedRow = await expandRow('Sara Dollars');
     const dollarTotal = formatMoney(12.5, 'USD', 'en');
 
     expect(dollarTotal).toBe('12.50 Dollar');
-    expect(row.textContent).toContain('Orders');
-    expect(row.textContent).toContain('Total spent');
-    // The unit comes from `stats.currency`: a USD total never reads in Toman.
-    expect(row.textContent).toContain(dollarTotal);
-    expect(row.textContent).not.toContain('Toman');
+    expect(expandedRow.textContent).toContain('Orders');
+    expect(expandedRow.textContent).toContain('Total spent');
+    // The unit comes from `stats.currency`: a USD total never reads in Toman
+    // inside «Purchase stats» (order history keeps the order's own currency label).
+    const statsList = expandedRow.querySelector('dl') as HTMLElement;
+    expect(statsList.textContent).toContain(dollarTotal);
+    expect(statsList.textContent).not.toContain('Toman');
+    expect(within(row).getAllByText('Total spent')).toHaveLength(1);
   });
 
   it('renders statsNone instead of a zero total for a customer without orders', async () => {
@@ -252,10 +272,16 @@ describe('merchant customer purchase stats (D-W3)', () => {
 
     const row = await findRow('مینا رضایی');
 
-    expect(within(row).getByText('هنوز خریدی ثبت نشده')).toBeInTheDocument();
+    expect(within(row).queryByText('هنوز خریدی ثبت نشده')).toBeNull();
+
+    const expandedRow = await expandRow('مینا رضایی');
+
+    // Both the total and the last-purchase cell read statsNone for a customer with no orders.
+    expect(within(expandedRow).getAllByText('هنوز خریدی ثبت نشده').length).toBeGreaterThan(0);
     // The count may still render, the total must not read `0`.
-    expect(row.textContent).toContain(formatNumber(0, 'fa'));
-    expect(row.textContent).not.toContain(formatMoney(0, 'IRT', 'fa'));
+    expect(expandedRow.textContent).toContain(formatNumber(0, 'fa'));
+    const statsList = expandedRow.querySelector('dl') as HTMLElement;
+    expect(statsList.textContent).not.toContain(formatMoney(0, 'IRT', 'fa'));
   });
 
   it('shows the last purchase date and the unconverted hint in the detail region', async () => {

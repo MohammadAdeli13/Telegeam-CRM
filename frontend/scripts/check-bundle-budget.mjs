@@ -10,13 +10,16 @@
  *                                        Raised in v0.3.0-b4 for the coupon module: the
  *                                        measured entry is 127,623 B, so the cap keeps a
  *                                        2,377 B reserve (ADR-0011 §budget policy).
- *   TOTAL_JS_MAX 459,309 B   (448.54 kB) — every emitted .js, entry included. v0.7.0 PR-2
- *                                        set 458,000 B (ADR-0023) at 457,309 B measured on 76
- *                                        files; the light-mode wave measured 458,309 B, so
- *                                        ADR-0024 sets cap = 458,309 + 1,000 B (owner rule:
- *                                        measurement + ≤1,000 B, hard ceiling 460,000 B).
- *                                        ENTRY_MAX and CSS_MAX did NOT move in that wave
- *                                        (127,957 B / 10,949 B at the time of the ADR).
+ *   TOTAL_JS_MAX 472,275 B   (461.21 kB) — every emitted .js, entry included. Latest raise:
+ *                                        v0.8.0 PR-2 (RBAC) 459,309 → 472,275 B (ADR-0025) at
+ *                                        471,275 B measured on 79 files; cap =
+ *                                        `Math.min(474_000, measurement + 1_000)` (owner rule:
+ *                                        ≤1,000 B headroom). ENTRY_MAX and CSS_MAX did NOT move in
+ *                                        that wave (128,997 B entry / 11,029 B CSS measured).
+ *                                        Earlier: 459,309 B from 458,000 B (ADR-0024) — the
+ *                                        ui-light-mode sweep; set 458,000 B from 449,000 B
+ *                                        (ADR-0023, v0.7.0 PR-2) at 457,309 B measured on 76
+ *                                        files.
  *                                        Earlier: 449,000 B from 438,000 B
  *                                        in the v0.4.0 QA sweep (ADR-0021): the five merged frontend
  *                                        lanes left 447,391 B on 74 files and consolidation measures
@@ -75,9 +78,9 @@ export const ENTRY_MAX = 130000;
 /** DESIGN_SPEC §7 total-JS ceiling. One raise per wave, always after the final measured build:
  *  v0.4.0 378,000 → 404,000 B (ADR-0018), v0.6.0 404,000 → 438,000 B (ADR-0019 §D3),
  *  the v0.4.0 QA sweep 438,000 → 449,000 B (ADR-0021), v0.7.0 PR-2 449,000 → 458,000 B
- *  (ADR-0023), the ui-light-mode sweep 458,000 → 459,309 B (ADR-0024), and this wave
+ *  (ADR-0023), the ui-light-mode sweep 458,000 → 459,309 B (ADR-0024), and v0.8.0 PR-2
  *  459,309 → 472,275 B (ADR-0025).
- *  The last raise is the ui-light-mode Phase 2 sweep: Phase 1's light-mode engine branch left the
+ *  The raise before the latest was the ui-light-mode Phase 2 sweep: Phase 1's light-mode engine branch left the
  *  tree at 458,354 B (354 B over 458,000) and the Phase 2 typography/radius/geometry sweep lands
  *  it on 458,309 B — cap = `Math.min(460_000, measurement + 1_000)` = 459,309 B (owner rule:
  *  ≤1,000 B headroom). The engine branch is the irreducible part: every light path has to resolve

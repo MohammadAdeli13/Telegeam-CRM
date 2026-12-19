@@ -121,7 +121,9 @@
       "removeMember": "Remove member",
       "revokeInvitation": "Revoke invitation",
       "joinDateLabel": "Joined",
-      "ownerOnlyHint": "Only the shop owner can change this section."
+      "ownerOnlyHint": "Only the shop owner can change this section.",
+      "countOf": "{{count}} of {{max}}",
+      "fullAccess": "Full access to every part of the shop"
     },
     "sheet": {
       "inviteTitle": "Invite a teammate",

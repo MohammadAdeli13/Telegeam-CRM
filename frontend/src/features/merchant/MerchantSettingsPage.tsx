@@ -627,7 +627,7 @@ function SettingsSection({
     >
       <summary
         data-testid={`settings-section-${id}`}
-        className="flex min-h-11 cursor-pointer list-none items-center gap-2 px-4 py-3 text-start"
+        className="flex min-h-11 cursor-pointer list-none items-start gap-2 px-4 py-3 text-start"
       >
         <span
           className="flex size-8 shrink-0 items-center justify-center rounded-control bg-primary/10 text-primary-text"
@@ -635,17 +635,19 @@ function SettingsSection({
         >
           <Icon className="size-4" strokeWidth={1.75} />
         </span>
-        <span className="min-w-0 flex-1 text-card-title text-foreground">{title}</span>
-        {summary ? (
-          <span className="ms-auto max-w-[45%] shrink-0 rounded-full bg-primary-soft px-2.5 py-0.5 text-caption text-primary-soft-foreground">
-            <bdi className="line-clamp-2 break-words">{summary}</bdi>
-          </span>
-        ) : null}
-        {dirty ? (
-          <span className="shrink-0 rounded-full bg-warning-soft px-2.5 py-0.5 text-caption text-warning-foreground">
-            {t('merchant.settings.unsaved')}
-          </span>
-        ) : null}
+        <span className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-1">
+          <span className="text-card-title text-foreground">{title}</span>
+          {dirty ? (
+            <span className="shrink-0 rounded-full bg-warning-soft px-2.5 py-0.5 text-caption text-warning-foreground">
+              {t('merchant.settings.unsaved')}
+            </span>
+          ) : null}
+          {summary ? (
+            <span className="ms-auto max-w-full shrink-0 rounded-full bg-primary-soft px-2.5 py-0.5 text-caption text-primary-soft-foreground">
+              <bdi className="line-clamp-2 break-words">{summary}</bdi>
+            </span>
+          ) : null}
+        </span>
         <ChevronDown
           className="size-4 shrink-0 transition-transform duration-150 group-open:rotate-180"
           strokeWidth={1.75}
@@ -827,13 +829,13 @@ export function MerchantSettingsPage() {
   const tenantKey = activeShop?.id ?? 'none';
   // v0.8.0 PR-2 — staff management is the owner's surface: `MerchantStaff` never
   // gets the section, so no `/staff` request is ever issued for them.
+  const { can, isOwner } = usePermissions();
   const [staffOpen, setStaffOpen] = useState(false);
-  const staffVisible = session?.activeTenant?.role === 'MerchantOwner';
+  const staffVisible = isOwner;
   // v0.8.0 §7.2 — one gate for the whole page. The route lets `settings.write` and
   // the owner in; every section below then follows the PR-2 predicate table:
   // owner-only sections disappear, write sections keep their fields with the commit
   // disabled and one hint, and `can()` is `true` for the owner by construction.
-  const { can, isOwner } = usePermissions();
   const canWriteSettings = can('settings.write');
   /**
    * v0.8.0 §7.2 / §2.3 row 3+5 — `profile`, `link`, `checkout` and `details` are the

@@ -249,6 +249,24 @@ describe('cart coupon box (v0.3.0-b4 W3)', () => {
     expect(input).toHaveClass('text-start');
   });
 
+  it('prints «کد تخفیف» once and keeps the visible label bound to the input (D6)', async () => {
+    signIn();
+    seedCart();
+    renderCart();
+
+    const box = await screen.findByTestId('cart-coupon-box');
+    const input = screen.getByTestId('cart-coupon-input');
+
+    // The duplicate card <h2> is gone: the field's <Label> is the only heading.
+    expect(within(box).getAllByText('کد تخفیف')).toHaveLength(1);
+    expect(screen.getByLabelText('کد تخفیف')).toBe(input);
+
+    const label = within(box).getByText('کد تخفیف');
+    expect(label.tagName).toBe('LABEL');
+    expect(label).toHaveAttribute('for', input.id);
+    expect(label).not.toHaveClass('sr-only');
+  });
+
   it('submits a lowercase code byte-identical without auto-casing or trimming', async () => {
     const user = userEvent.setup();
     signIn();

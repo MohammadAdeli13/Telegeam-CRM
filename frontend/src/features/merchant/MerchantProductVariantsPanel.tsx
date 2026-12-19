@@ -7,7 +7,7 @@ import { apiClient } from '@/shared/api/client';
 // is the first surface opened in a session (it is its own chunk, `ENTRY_MAX` untouched).
 import '@/shared/lib/i18n-v070-variants';
 import { cn } from '@/shared/lib/cn';
-import { formatMoney, toNumber } from '@/shared/lib/format';
+import { formatMoney, formatNumber, getCurrencyUnit, toNumber } from '@/shared/lib/format';
 import { BottomSheet } from '@/shared/ui/bottom-sheet';
 import { Button } from '@/shared/ui/button';
 import { ConfirmDialog } from '@/shared/ui/confirm-dialog';
@@ -421,7 +421,9 @@ export function MerchantProductVariantsPanel({
       next.label = t('variants.labelRequired');
     }
     if (draft.options.length > MAX_OPTIONS) {
-      next.options = t('variants.optionLimit', { max: MAX_OPTIONS });
+      next.options = t('variants.optionLimit', {
+        max: formatNumber(MAX_OPTIONS, lang, { useGrouping: false }),
+      });
     }
     const seen = new Set<string>();
     for (const option of options) {
@@ -468,7 +470,9 @@ export function MerchantProductVariantsPanel({
     }
   };
 
-  const stockCurrencyUnit = currency;
+  // The wire code (`IRT`/`IRR`/`USD`/`EUR`) is what the API speaks; the merchant
+  // only ever reads the localized unit («تومان» / «Toman»), never the code.
+  const stockCurrencyUnit = getCurrencyUnit(currency, lang);
 
   return (
     <>
@@ -476,7 +480,10 @@ export function MerchantProductVariantsPanel({
         open={open}
         onClose={onClose}
         title={t('variants.sectionTitle')}
-        description={t('variants.count', { count: variants.length, max: MAX_VARIANTS })}
+        description={t('variants.count', {
+          count: formatNumber(variants.length, lang, { useGrouping: false }),
+          max: formatNumber(MAX_VARIANTS, lang, { useGrouping: false }),
+        })}
         size="tall"
       >
         <p aria-live="polite" className="sr-only">
@@ -525,7 +532,8 @@ export function MerchantProductVariantsPanel({
                         <bdi>
                           {formatMoney(variant.price, currency, lang)}
                           {' · '}
-                          {t('variants.stock')}: {variant.stock}
+                          {t('variants.stock')}:{' '}
+                          {formatNumber(variant.stock, lang, { useGrouping: false })}
                         </bdi>
                       </p>
                       {variant.sku ? (
@@ -771,7 +779,9 @@ export function MerchantProductVariantsPanel({
                     ...productImages.map((image, index) => ({
                       id: image.id,
                       url: image.url,
-                      label: image.altText?.trim() || `${t('variants.image')} ${index + 1}`,
+                      label:
+                        image.altText?.trim() ||
+                        `${t('variants.image')} ${formatNumber(index + 1, lang, { useGrouping: false })}`,
                     })),
                   ].map((choice) => (
                     <button
@@ -796,7 +806,9 @@ export function MerchantProductVariantsPanel({
               <div className="mb-1.5 flex items-center justify-between gap-2">
                 <Label className="mb-0">{t('variants.optionsTitle')}</Label>
                 <span className="text-caption text-muted-foreground">
-                  {t('variants.optionLimit', { max: MAX_OPTIONS })}
+                  {t('variants.optionLimit', {
+                    max: formatNumber(MAX_OPTIONS, lang, { useGrouping: false }),
+                  })}
                 </span>
               </div>
               {draftErrors.options ? (

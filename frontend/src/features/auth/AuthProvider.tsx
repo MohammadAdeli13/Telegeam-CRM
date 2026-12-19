@@ -54,32 +54,44 @@ export function AuthProvider({
       setAuthError(null);
       setStatus('bootstrapping');
 
-      const { data, error } = await apiClient.POST('/api/v1/auth/telegram', {
-        body: { initData: trimmed },
-      });
-
-      if (error || !data) {
+      const fail = (error: unknown): null => {
         clearSession();
         setSessionState(null);
         setStatus('unauthenticated');
         // Chunk 1 defect (c) — store a code, not the raw English problem detail.
         setAuthError({ code: 'sign_in', detail: extractProblemMessage(error, '') || null });
         return null;
-      }
-
-      const nextSession: StoredSession = {
-        accessToken: data.accessToken,
-        expiresAt: data.expiresAt,
-        user: data.user,
-        tenants: data.tenants,
-        activeTenant: data.activeTenant ?? null,
       };
 
-      setSession(nextSession);
-      setSessionState(nextSession);
-      setStatus('authenticated');
-      void queryClient.invalidateQueries();
-      return nextSession;
+      try {
+        const { data, error } = await apiClient.POST('/api/v1/auth/telegram', {
+          body: { initData: trimmed },
+        });
+
+        if (error || !data) {
+          return fail(error);
+        }
+
+        const nextSession: StoredSession = {
+          accessToken: data.accessToken,
+          expiresAt: data.expiresAt,
+          user: data.user,
+          tenants: data.tenants,
+          activeTenant: data.activeTenant ?? null,
+        };
+
+        setSession(nextSession);
+        setSessionState(nextSession);
+        setStatus('authenticated');
+        void queryClient.invalidateQueries();
+        return nextSession;
+      } catch (thrown) {
+        // v0.8.1 §C1 — cold start owns its failure. A rejected transport promise
+        // (offline WebView, DNS, abort) used to escape the bootstrap effect and
+        // leave `status === 'bootstrapping'` on screen forever; `fail` resets the
+        // app to `unauthenticated` with the translatable error code.
+        return fail(thrown);
+      }
     },
     [queryClient],
   );
@@ -170,7 +182,9 @@ export function AuthProvider({
     bootstrappedRef.current = true;
 
     if (!session && telegram.initDataRaw) {
-      void signInWithInitData(telegram.initDataRaw);
+      // v0.8.1 §C1 — the guard lives at the call site too: a late transport
+      // rejection must not surface as an unhandled rejection out of cold start.
+      void signInWithInitData(telegram.initDataRaw).catch(() => undefined);
     }
   }, [session, signInWithInitData, telegram.initDataRaw]);
 

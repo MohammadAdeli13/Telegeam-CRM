@@ -318,7 +318,17 @@ describe('InviteAcceptPage (v0.8.0 §5.2 / §5.4)', () => {
     renderInvite();
 
     await screen.findByRole('heading', { level: 1, name: 'دعوت به همکاری' });
-    expect(factValue('مدت اعتبار')).toBe(`اعتبار: ${n} روز دیگر`);
+    expect(factValue('مدت اعتبار')).toBe('اعتبار: ۴ روز دیگر');
+  });
+
+  it('renders the whole-day count with locale digits, never a raw JS number', async () => {
+    mockPreview({ expiresAt: new Date(NOW + 6 * DAY_MS).toISOString() });
+    renderInvite();
+
+    await screen.findByRole('heading', { level: 1, name: 'دعوت به همکاری' });
+    const expiry = factValue('مدت اعتبار');
+    expect(expiry).toBe('اعتبار: ۶ روز دیگر');
+    expect(expiry ?? '').not.toMatch(/[0-9]/);
   });
 
   it('omits the expiry line entirely for a 20-hour expiry', async () => {

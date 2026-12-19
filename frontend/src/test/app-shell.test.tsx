@@ -75,7 +75,7 @@ describe('App Shell i18n, RTL/LTR and Theme controls', () => {
 
     expect(document.documentElement.dir).toBe('rtl');
     expect(document.documentElement.lang).toBe('fa');
-    expect(screen.getByText('جرس')).toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 1, name: 'JARAS' })).toBeInTheDocument();
 
     const langButton = screen.getByRole('button', { name: 'تغییر زبان' });
     await user.click(langButton);
@@ -132,6 +132,30 @@ describe('Merchant shell navigation (v0.2.5 Wave 3B)', () => {
     expect(header.textContent).not.toContain('سفارش');
     expect(header.textContent).not.toContain('داشبورد');
     expect(document.body.textContent).not.toContain('/s/');
+  });
+
+  it('clamps horizontal overflow at the shell so a wide table can never push the page sideways (v0.8.1 §B1)', async () => {
+    const { container } = renderMerchantShell('/merchant/orders');
+    await screen.findByText('orders-stub');
+
+    const shellRoot = container.firstElementChild as HTMLElement;
+    for (const el of [
+      shellRoot,
+      screen.getByRole('main'),
+      screen.getByRole('main').parentElement as HTMLElement,
+    ]) {
+      expect(el.className).toContain('min-w-0');
+      expect(el.className).toContain('max-w-full');
+      expect(el.className).toContain('overflow-x-clip');
+    }
+    // The reading-width cap stays as a child box — never on <main> itself.
+    const contentBox = screen.getByRole('main').firstElementChild as HTMLElement;
+    expect(contentBox.className).toContain('max-w-5xl');
+
+    const mobileNav = screen.getByRole('navigation', { name: 'منوی پنل در موبایل' });
+    for (const token of ['fixed', 'inset-x-0', 'bottom-0', 'w-full', 'max-w-full']) {
+      expect(mobileNav.className).toContain(token);
+    }
   });
 
   it('groups the desktop nav while the bottom bar stays a flat five-item row', async () => {

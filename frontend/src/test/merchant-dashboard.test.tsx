@@ -350,6 +350,15 @@ describe('MerchantDashboardPage (v0.2.5 Wave 3B)', () => {
     expect(screen.getByText('فیش‌های واریزی در انتظار تأیید')).toBeInTheDocument();
     expect(screen.getByText('سفارش‌های تازه در انتظار بررسی')).toBeInTheDocument();
 
+    // D5 — the urgent subtitle names the review queue (receipts + new pending,
+    // here 1 + 3 = 4) in Persian digits, so it can never be read as the KPI
+    // «سفارش‌های در انتظار» total (pendingTotal = 5, unchanged).
+    expect(screen.getByText(`${formatNumber(4, 'fa')} مورد در صف بررسی`)).toBeInTheDocument();
+    expect(screen.queryByText(/مورد در انتظار اقدام/)).toBeNull();
+    expect(screen.getByRole('link', { name: /سفارش‌های در انتظار/ })).toHaveTextContent(
+      formatNumber(5, 'fa'),
+    );
+
     // The receipt row carries the payment status badge and its one-tap action verb.
     // W6-5 shortened the label to «فیش در انتظار بررسی» (orders.paymentStatuses.ReceiptSubmitted).
     expect(screen.getAllByText('فیش در انتظار بررسی').length).toBeGreaterThanOrEqual(1);

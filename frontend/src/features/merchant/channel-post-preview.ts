@@ -1,14 +1,24 @@
 /**
  * Pre-send preview of the channel post — a deterministic HTML → block-model parser.
  *
- * v0.4.1 contract §A.8 (preview parity). The server composer
- * (`ChannelPostCaption.Compose`, §A.2) emits Telegram HTML with a fixed grammar:
+ * v0.4.1 contract §A.8 (preview parity), v0.8.1 §A.2 stock line. The server
+ * composer (`ChannelPostCaption.Compose`, §A.2) emits Telegram HTML with a fixed
+ * grammar (corrected §A.2 layout — the header lines sit OUTSIDE every quote):
  *
  *   <b>{title}</b>
- *   <blockquote><b>{price}</b>[<s>{compare-at}</s>]</blockquote>
+ *   [<b>{price heading}: {price}</b> | <b>{sold-out label}</b>]
+ *   <b>{stock status}</b>
+ *   [<s>{compare-at heading}: {compare-at}</s>]
+ *   <blockquote><b>{variants heading}</b>• <b>{label}:</b> {value}…</blockquote>
  *   <blockquote><b>{specs heading}</b>• <b>{label}:</b> {value}…</blockquote>
  *   <blockquote expandable><b>{description heading}</b>{description}</blockquote>
  *   <a href="{deepLink}"><b>{cta}</b></a>
+ *
+ * The stock-status line is v0.8.1: the server always emits ONE bold line right
+ * after the price (or sold-out) line and before the compare-at line — its own
+ * text, «✅ موجود» / «❌ ناموجود» (`✅ In stock` / `❌ Out of stock`), owned by the
+ * server labels, never composed here. Every heading and label is server copy too:
+ * the fa variant quote heading is «گزینه‌ها», the fa specs heading «مشخصات».
  *
  * Blocks are separated by exactly one blank line and never contain one. The
  * preview therefore does **not** re-compose anything: it parses the HTML the

@@ -190,3 +190,41 @@ describe('BottomSheet safe area (v0.3.0-b6)', () => {
     expect(footer.className.match(/app-safe-bottom/g) ?? []).toHaveLength(1);
   });
 });
+
+/**
+ * v0.8.1 §D1 — the sheet is bottom-anchored, so a top safe-area inset is dead
+ * space above the drag handle (visible on the invite-colleague and variants
+ * sheets). The panel starts at its own top edge, the close button rides that real
+ * top (`top-3`), and the bottom floor is untouched.
+ */
+describe('BottomSheet top edge (v0.8.1 §D1)', () => {
+  beforeEach(() => {
+    setAppLanguage('fa');
+  });
+
+  it('drops the top safe-area padding and anchors the close button to the real top', async () => {
+    const user = userEvent.setup();
+    const onClose = vi.fn();
+    renderSheet({ onClose });
+
+    const dialog = screen.getByRole('dialog');
+    expect(dialog.className).not.toContain('app-safe-top');
+    expect(dialog.className).not.toContain('pt-[');
+
+    const closeButton = screen
+      .getAllByRole('button', { name: CLOSE_LABEL })
+      .find((button) => button.className.includes('top-3')) as HTMLElement | undefined;
+    expect(closeButton).toBeDefined();
+    expect(closeButton?.className).toContain('end-3');
+    expect(closeButton?.className).not.toContain('app-safe-top');
+    // Still a ≥44px target, still labelled, still wired to onClose.
+    expect(closeButton).toHaveClass('size-11', 'min-h-11');
+    await user.click(closeButton as HTMLElement);
+    expect(onClose).toHaveBeenCalledTimes(1);
+
+    // The drag handle keeps its 44px row and the bottom floor stays on the panel.
+    const handle = screen.getAllByRole('button', { name: CLOSE_LABEL })[0] as HTMLElement;
+    expect(handle).toHaveClass('min-h-11');
+    expect(dialog.className).toContain('pb-[max(0.5rem,var(--app-safe-bottom))]');
+  });
+});

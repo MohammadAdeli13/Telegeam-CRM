@@ -41,6 +41,20 @@ const STATUS_CONTROL_TONE: Record<OrderStatusValue, string> = {
   Cancelled: 'border-destructive-soft-foreground/40 bg-destructive-soft text-destructive-soft-foreground',
 };
 
+/**
+ * v0.8.1 §B2 — a Latin customer name inside an RTL cell inherits the RTL flow,
+ * so `truncate` puts the ellipsis on the LEFT ("…mad Adeli"). Pinning the cell
+ * `dir="ltr"` + `[unicode-bidi:isolate]` moves the ellipsis to the Latin end, so
+ * the START of the name survives ("Mohammad A…"). Persian names (any Arabic
+ * script letter) keep the inherited RTL flow untouched.
+ */
+const RTL_SCRIPT = /[\u0590-\u06ff\u0750-\u077f\ufb50-\ufdff\ufe70-\ufeff]/;
+const LATIN_SCRIPT = /[A-Za-z]/;
+
+function isLatinOnlyName(value: string): boolean {
+  return LATIN_SCRIPT.test(value) && !RTL_SCRIPT.test(value);
+}
+
 export interface QuickOrderTableProps {
   tenantKey: string;
   /** The page's already-serialized filter scope, fixed at `pageSize = 100`. */
@@ -247,13 +261,16 @@ export function QuickOrderTable({ tenantKey, query, readOnly = false, onOpenOrde
               that column and squeeze its neighbours, which is how rows grew
               uneven heights and the status select was sliced at the fold.
               Status now sits third, ahead of Date, so Order+Customer+Status
-              (64+88+128px) always fit the 375px viewport's inner width and the
-              actionable column is never the one peeking from the scroll edge.
+              (64+88+160px) always fit the 360px viewport's inner width (328px)
+              and the actionable column is never the one peeking from the scroll
+              edge. v0.8.1 §B2 — the status column grew from 8rem to 10rem: the
+              8rem cell left the select 112px, which clipped «در انتظار تأیید»
+              (16px Persian label + padding + the native affordance ≈ 130px).
             */}
             <colgroup>
               <col className="w-16" />
               <col className="w-[5.5rem]" />
-              <col className="w-32" />
+              <col className="w-40" />
               <col className="w-24" />
               <col className="w-28" />
               <col className="w-[6.5rem]" />
@@ -280,6 +297,8 @@ export function QuickOrderTable({ tenantKey, query, readOnly = false, onOpenOrde
                 // a code: without either, there is nothing to track and the cell says so.
                 const trackable =
                   orderHasDeliveryAddress(row) || Boolean(row.trackingCode || row.carrierName);
+                const customerName = row.customerDisplayName ?? t('orders.guestCustomer');
+                const latinName = isLatinOnlyName(customerName);
                 return (
                   <tr key={row.id} className="align-middle">
                     <td className="sticky start-0 z-10 border-t border-e border-border bg-card px-2 py-2">
@@ -291,14 +310,22 @@ export function QuickOrderTable({ tenantKey, query, readOnly = false, onOpenOrde
                         <bdi dir="ltr">#{formatOrderCode(row.id, row.orderNumber, lang)}</bdi>
                       </button>
                     </td>
-                    <td className="min-w-0 truncate border-t border-border px-2 py-2">{row.customerDisplayName ?? t('orders.guestCustomer')}</td>
+                    <td
+                      dir={latinName ? 'ltr' : undefined}
+                      className={cn(
+                        'min-w-0 truncate border-t border-border px-2 py-2 text-start',
+                        latinName && '[unicode-bidi:isolate]',
+                      )}
+                    >
+                      {customerName}
+                    </td>
                     <td className="whitespace-nowrap border-t border-border px-2 py-2">
                       <Label className="sr-only" htmlFor={`quick-status-${row.id}`}>
                         {t('orders.quick.colStatus')}
                       </Label>
-                      {/* The fixed 8rem status column (see the colgroup) + this
+                      {/* The fixed 10rem status column (see the colgroup) + this
                           select's `min-w-28` keep the longest label («در انتظار
-                          تأیید») on one readable line instead of collapsing to «د ⌄». */}
+                          تأیید») on one readable line instead of clipping to «د ⌄». */}
                       <select
                         id={`quick-status-${row.id}`}
                         className={cn(

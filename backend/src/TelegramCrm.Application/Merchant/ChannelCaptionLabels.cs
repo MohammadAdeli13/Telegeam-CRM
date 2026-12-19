@@ -14,8 +14,10 @@ namespace TelegramCrm.Application.Merchant;
 /// Whether the caption is laid out right-to-left. It decides which values need bidi isolation and in which
 /// direction the plain-text twin is read; it is <em>not</em> used to reorder anything.
 /// </param>
-/// <param name="VariantsHeading">Bold heading of the variant quote (v0.7.0 §3.1): «گونه‌ها» / «Variants».</param>
+/// <param name="VariantsHeading">Bold heading of the variant quote (v0.7.0 §3.1, renamed v0.8.1): «گزینه‌ها» / «Variants».</param>
 /// <param name="FromPricePrefix">Prefix of a variant product's «from X» price: «از» / «from».</param>
+/// <param name="InStockLabel">Bold stock-status line when the product has stock (v0.8.1): «✅ موجود» / «✅ In stock».</param>
+/// <param name="OutOfStockLabel">Bold stock-status line when the product has no stock (v0.8.1): «❌ ناموجود» / «❌ Out of stock».</param>
 public sealed record ChannelCaptionLabels(
     string SpecificationsHeading,
     string DescriptionHeading,
@@ -27,7 +29,11 @@ public sealed record ChannelCaptionLabels(
     // v0.7.0 (§3.1): the variant block heading and the «from» prefix of a variant product's «from X» price.
     // Trailing optionals keep every existing positional construction (and hash vector) source-compatible.
     string VariantsHeading = "Variants",
-    string FromPricePrefix = "from")
+    string FromPricePrefix = "from",
+    // v0.8.1: the bold in-stock / out-of-stock status line. Not hashed by Signature() — the hash already
+    // covers IsSoldOut, so a stock flip still changes the signature.
+    string InStockLabel = "In stock",
+    string OutOfStockLabel = "Out of stock")
 {
     /// <summary>Persian caption copy — the default language of every shop on this platform.</summary>
     public static ChannelCaptionLabels Persian { get; } = new(
@@ -38,8 +44,10 @@ public sealed record ChannelCaptionLabels(
         SoldOutLabel: "ناموجود",
         CallToAction: MerchantShareService.DeepLinkLabel,
         IsRightToLeft: true,
-        VariantsHeading: "گونه‌ها",
-        FromPricePrefix: "از");
+        VariantsHeading: "گزینه‌ها",
+        FromPricePrefix: "از",
+        InStockLabel: "✅ موجود",
+        OutOfStockLabel: "❌ ناموجود");
 
     /// <summary>English caption copy, for a shop whose default language is not Persian.</summary>
     public static ChannelCaptionLabels English { get; } = new(
@@ -51,7 +59,9 @@ public sealed record ChannelCaptionLabels(
         CallToAction: "View and buy product",
         IsRightToLeft: false,
         VariantsHeading: "Variants",
-        FromPricePrefix: "from");
+        FromPricePrefix: "from",
+        InStockLabel: "✅ In stock",
+        OutOfStockLabel: "❌ Out of stock");
 
     /// <summary>The copy for a shop's default language.</summary>
     public static ChannelCaptionLabels For(bool isPersian) => isPersian ? Persian : English;

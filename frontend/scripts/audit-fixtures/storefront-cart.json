@@ -43,6 +43,15 @@
   },
   "api": [
     {
+      "method": "GET",
+      "path": "/api/v1/storefront/noor-gallery/favorites/summary",
+      "status": 200,
+      "json": {
+        "isFavoriteShop": false,
+        "favoriteProductCount": 0
+      }
+    },
+    {
       "method": "POST",
       "path": "/api/v1/auth/telegram",
       "status": 200,
@@ -167,6 +176,9 @@
     "selector": "li[data-step=\"1\"], main h1",
     "min": 2,
     "url": null,
-    "forbid": ["[role=alert]", "[aria-busy=true]"]
+    "forbid": [
+      "[role=alert]",
+      "[aria-busy=true]"
+    ]
   }
 }

@@ -157,7 +157,7 @@ describe('merchant bottom-nav pending counter (Wave 10 B-3)', () => {
     expect(written).toEqual([]);
   });
 
-  it('anchors the counter below the active-tab underline and inside the bar (v0.5.0 item 7)', async () => {
+  it('anchors the counter clear of the active-tab underline and inside the tab (v0.8.1 §B3)', async () => {
     mockPendingTotal(7);
     renderShell('/merchant/orders');
     await screen.findByText('orders-stub');
@@ -165,23 +165,27 @@ describe('merchant bottom-nav pending counter (Wave 10 B-3)', () => {
     const mobileNav = screen.getByRole('navigation', { name: 'منوی پنل در موبایل' });
     const ordersTab = within(mobileNav).getByRole('link', { name: /سفارش‌ها/ });
 
-    // The active tab owns the top 2 px of the link with its underline.
+    // The active tab owns the top 2 px of the link with its underline (`h-0.5`).
     const underline = ordersTab.querySelector('[class*="inset-x-4"]');
     expect(underline?.className).toContain('top-0');
+    expect(underline?.className).toContain('h-0.5');
 
     const badge = await within(ordersTab).findByText(formatNumber(7, 'fa'));
     // jsdom has no layout, so the geometry contract is asserted on the classes:
-    // no negative vertical offset (it would either overlap the underline or escape
-    // the bar's top edge), and logical `end` so RTL/LTR mirror correctly.
-    expect(badge.className).toContain('top-0');
+    // the pill is anchored to the TAB (the `relative` NavLink), `top-2` = 8 px
+    // clears the 2 px underline at `top-0`, and `end-1.5` is a NON-negative inset
+    // from the tab's inline end — so the pill never touches the underline and
+    // stays fully inside the tab, mirrored correctly under RTL/LTR. The old
+    // `-end-1.5 top-0` anchor on the icon pushed the pill past the tab edge.
+    expect(badge.className).toContain('top-2');
     expect(badge.className).not.toMatch(/-top-/);
-    expect(badge.className).toContain('-end-1.5');
+    expect(badge.className).toContain('end-1.5');
+    expect(badge.className).not.toMatch(/-end-/);
     expect(badge.className).not.toMatch(/-?(left|right)-/);
 
-    // Anchored to the icon, not the tab: the pill can never reach the tab's edge.
     const anchor = badge.parentElement as HTMLElement;
+    expect(anchor).toBe(ordersTab);
     expect(anchor.className).toContain('relative');
-    expect(anchor.querySelector('svg')).not.toBeNull();
     // The touch target and the screen-reader label are untouched by the move.
     expect(ordersTab.className).toContain('min-h-14');
     expect(ordersTab.textContent).toContain('مورد در انتظار اقدام');

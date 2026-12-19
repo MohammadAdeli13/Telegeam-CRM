@@ -1,5 +1,6 @@
 using TelegramCrm.Application.Common;
 using TelegramCrm.Application.Merchant;
+using TelegramCrm.Domain.Entities;
 
 namespace TelegramCrm.UnitTests.Merchant;
 
@@ -41,6 +42,7 @@ public sealed class ChannelPublishCaptionTests
         const string expected =
             "<b>کتان سفید</b>\n" +
             "<b>قیمت: ۵۰۰,۰۰۰ تومان</b>\n" +
+            "<b>✅ موجود</b>\n" +
             "\n" +
             "<blockquote><b>مشخصات</b>\n" +
             "• <b>جنس:</b> کتان\n" +
@@ -75,6 +77,7 @@ public sealed class ChannelPublishCaptionTests
         const string expected =
             "<b>Cotton shirt</b>\n" +
             "<b>Price: 500,000 IRR</b>\n" +
+            "<b>✅ In stock</b>\n" +
             "\n" +
             "<blockquote><b>Specifications</b>\n" +
             "• <b>Material:</b> cotton\n" +
@@ -103,7 +106,7 @@ public sealed class ChannelPublishCaptionTests
             description: null);
 
         Assert.StartsWith(
-            "<b>کتان سفید</b>\n<b>ناموجود</b>\n<s>قیمت پیشین: ۹۰۰,۰۰۰ تومان</s>\n\n",
+            "<b>کتان سفید</b>\n<b>ناموجود</b>\n<b>❌ ناموجود</b>\n<s>قیمت پیشین: ۹۰۰,۰۰۰ تومان</s>\n\n",
             caption.Html,
             StringComparison.Ordinal);
         Assert.DoesNotContain("قیمت: ", caption.Html, StringComparison.Ordinal);
@@ -124,6 +127,7 @@ public sealed class ChannelPublishCaptionTests
         const string expected =
             "<b>کتان سفید</b>\n" +
             "<b>قیمت: ۵۰۰,۰۰۰ تومان</b>\n" +
+            "<b>✅ موجود</b>\n" +
             "<s>قیمت پیشین: ۹۰۰,۰۰۰ تومان</s>\n" +
             "\n" +
             "<a href=\"" + _link + "\"><b>مشاهده و خرید محصول</b></a>";
@@ -150,7 +154,9 @@ public sealed class ChannelPublishCaptionTests
         Assert.DoesNotContain("<blockquote", caption.Html, StringComparison.Ordinal);
         Assert.Equal(1, Count(caption.Html, "<a "));
         Assert.Equal(1, Count(caption.Html, "\n\n"));
-        Assert.Equal($"<b>کتان سفید</b>\n<b>قیمت: ۵۰۰,۰۰۰ تومان</b>", caption.Html.Split("\n\n")[0]);
+        Assert.Equal(
+            $"<b>کتان سفید</b>\n<b>قیمت: ۵۰۰,۰۰۰ تومان</b>\n<b>✅ موجود</b>",
+            caption.Html.Split("\n\n")[0]);
     }
 
     [Fact]
@@ -482,8 +488,106 @@ public sealed class ChannelPublishCaptionTests
     }
 
     // ---------------------------------------------------------------------------------------------------------
+    // v0.8.1: bold stock-status line in the header, renamed variant heading, active-variant sold-out rule.
+    // ---------------------------------------------------------------------------------------------------------
+
+    [Fact]
+    public void Persian_StockLine_ShowsAvailable_AndSoldOutShowsOutOfStock()
+    {
+        var inStock = Compose(ChannelCaptionLabels.Persian, "کتان سفید", "۵۰۰,۰۰۰ تومان", [], null);
+        Assert.Contains("<b>✅ موجود</b>", inStock.Html, StringComparison.Ordinal);
+        Assert.DoesNotContain("❌ ناموجود", inStock.Html, StringComparison.Ordinal);
+        Assert.Contains("✅ موجود", inStock.Text, StringComparison.Ordinal);
+
+        var soldOut = Compose(
+            ChannelCaptionLabels.Persian,
+            "کتان سفید",
+            "۵۰۰,۰۰۰ تومان",
+            [],
+            null,
+            soldOut: true);
+        Assert.Contains("<b>❌ ناموجود</b>", soldOut.Html, StringComparison.Ordinal);
+        Assert.DoesNotContain("✅ موجود", soldOut.Html, StringComparison.Ordinal);
+        Assert.Contains("❌ ناموجود", soldOut.Text, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void English_StockLine_ShowsInStock_AndSoldOutShowsOutOfStock()
+    {
+        var inStock = Compose(ChannelCaptionLabels.English, "Cotton shirt", "500,000 IRR", [], null);
+        Assert.Contains("<b>✅ In stock</b>", inStock.Html, StringComparison.Ordinal);
+        Assert.DoesNotContain("❌ Out of stock", inStock.Html, StringComparison.Ordinal);
+
+        var soldOut = Compose(
+            ChannelCaptionLabels.English,
+            "Cotton shirt",
+            "500,000 IRR",
+            [],
+            null,
+            soldOut: true);
+        Assert.Contains("<b>❌ Out of stock</b>", soldOut.Html, StringComparison.Ordinal);
+        Assert.DoesNotContain("✅ In stock", soldOut.Html, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Persian_VariantCaption_UsesTheOptionHeading_AndNeverTheRetiredHeading()
+    {
+        var product = VariantProduct(("سفید", 500_000m, 3), ("کرم", 550_000m, 2));
+        var shop = new Tenant { DefaultLanguage = "fa", Currency = "IRT" };
+
+        var caption = ChannelPublishCaptionBuilder.Build(product, shop, _link, hasMedia: true);
+
+        Assert.Contains("گزینه‌ها", caption.Html, StringComparison.Ordinal);
+        Assert.Equal("گزینه‌ها", ChannelCaptionLabels.Persian.VariantsHeading);
+        Assert.DoesNotContain("گونه‌ها", caption.Html, StringComparison.Ordinal);
+        Assert.DoesNotContain("گونه‌ها", caption.Text, StringComparison.Ordinal);
+        Assert.Contains("<b>✅ موجود</b>", caption.Html, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void IsSoldOut_ForVariantProduct_UsesTheActiveVariantStockSum()
+    {
+        Assert.False(ChannelPublishCaptionBuilder.IsSoldOut(VariantProduct(("سفید", 500_000m, 5))));
+
+        var exhausted = VariantProduct(("سفید", 500_000m, 0), ("کرم", 550_000m, 0));
+        exhausted.Variants.Add(new ProductVariant
+        {
+            ProductId = exhausted.Id,
+            Label = "غیرفعال",
+            Price = 400_000m,
+            Stock = 9,
+            IsActive = false,
+        });
+        Assert.True(ChannelPublishCaptionBuilder.IsSoldOut(exhausted));
+
+        var shop = new Tenant { DefaultLanguage = "fa", Currency = "IRT" };
+        var caption = ChannelPublishCaptionBuilder.Build(exhausted, shop, _link, hasMedia: true);
+        Assert.Contains("<b>❌ ناموجود</b>", caption.Html, StringComparison.Ordinal);
+        Assert.DoesNotContain("✅ موجود", caption.Html, StringComparison.Ordinal);
+    }
+
+    // ---------------------------------------------------------------------------------------------------------
     // Helpers
     // ---------------------------------------------------------------------------------------------------------
+
+    private static Product VariantProduct(params (string Label, decimal Price, int Stock)[] rows)
+    {
+        var product = new Product { Name = "کتان سفید", Price = 500_000m, Stock = 0 };
+        for (var index = 0; index < rows.Length; index++)
+        {
+            product.Variants.Add(new ProductVariant
+            {
+                ProductId = product.Id,
+                Label = rows[index].Label,
+                Price = rows[index].Price,
+                Stock = rows[index].Stock,
+                IsActive = true,
+                SortOrder = index,
+            });
+        }
+
+        return product;
+    }
 
     private static ChannelPublishCaption Compose(
         ChannelCaptionLabels labels,

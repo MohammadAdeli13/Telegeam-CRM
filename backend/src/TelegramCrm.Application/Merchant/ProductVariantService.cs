@@ -745,7 +745,11 @@ public sealed class ProductVariantService : MerchantServiceBase
 
     private async Task<Product> FindProductAsync(Guid productId, bool tracking, CancellationToken cancellationToken)
     {
-        var query = tracking ? Db.Products.Include(p => p.Images) : Db.Products.AsNoTracking().Include(p => p.Images);
+        // v0.8.1: the caption-sync queue re-composes the variant-aware caption from this product, so the variant
+        // rows (the active-variant stock sum decides the stock line and the hash) must ride along.
+        var query = tracking
+            ? Db.Products.Include(p => p.Images).Include(p => p.Variants)
+            : Db.Products.AsNoTracking().Include(p => p.Images).Include(p => p.Variants);
         return await query
             .FirstOrDefaultAsync(p => p.Id == productId, cancellationToken)
             .ConfigureAwait(false)

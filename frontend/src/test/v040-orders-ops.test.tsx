@@ -310,6 +310,7 @@ describe('tracking import dialog', () => {
     // tab order, and never announced as a control of its own.
     expect(input).toHaveClass('sr-only');
     expect(input).toHaveAttribute('tabindex', '-1');
+    expect(input).toHaveAttribute('aria-hidden', 'true');
     expect(input).toHaveAttribute('type', 'file');
     expect(input).toHaveAttribute('accept', '.csv,.xlsx');
 
@@ -321,6 +322,26 @@ describe('tracking import dialog', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Remove the chosen file' }));
     expect(screen.queryByText('tracking.csv')).not.toBeInTheDocument();
     expect(input).toHaveValue('');
+  });
+
+  /**
+   * v0.8.1 §D7b — the regression this pins is the WebView's own raw file input
+   * ("Choose File / No file chosen") reappearing in the fa dialog. The visible
+   * control is the design-system button labelled «انتخاب فایل»; the native input
+   * is clipped, out of the tab order and hidden from the accessibility tree.
+   */
+  it('shows the Persian «انتخاب فایل» button and keeps the native input hidden', () => {
+    setAppLanguage('fa');
+    renderWithQuery(<TrackingImportDialog open tenantKey="tenant-1" onClose={() => undefined} />);
+
+    expect(screen.getByRole('button', { name: 'انتخاب فایل' })).toBeInTheDocument();
+    const input = document.querySelector('#tracking-import-file') as HTMLInputElement;
+    expect(input).toHaveClass('sr-only');
+    expect(input).toHaveAttribute('aria-hidden', 'true');
+    expect(input).toHaveAttribute('tabindex', '-1');
+    // Nothing in the dialog leaks the browser's untranslated file chrome.
+    expect(document.body.textContent ?? '').not.toContain('Choose File');
+    expect(document.body.textContent ?? '').not.toContain('No file chosen');
   });
 });
 
@@ -355,12 +376,30 @@ describe('quick order table structure (v0.4.0 QA sweep)', () => {
     const select = await screen.findByRole('combobox', { name: 'Status' });
     expect(select).toHaveClass('min-w-28', 'min-h-11', 'whitespace-nowrap');
     // The cell no longer declares its own min-width: the fixed-layout colgroup
-    // owns column widths (status is the 8rem third column), so no single cell
+    // owns column widths (v0.8.1 §B2 — status is the 10rem third column, wide
+    // enough for the full «در انتظار تأیید» label at 16px), so no single cell
     // can stretch its column and squeeze the neighbours.
     expect(select.closest('td')).not.toHaveClass('min-w-28');
     const tableEl = screen.getByRole('table', { name: 'Orders table' });
     expect(tableEl).toHaveClass('table-fixed');
-    expect(tableEl.querySelectorAll('col')[2]).toHaveClass('w-32');
+    expect(tableEl.querySelectorAll('col')[2]).toHaveClass('w-40');
+  });
+
+  it('isolates Latin customer names so end-truncation keeps the start of the name (v0.8.1 §B2)', async () => {
+    mockRows([
+      { ...ORDER, customerDisplayName: 'Mohammad Adeli' },
+      { ...ORDER, id: 'o2', orderNumber: 102, customerDisplayName: 'گالری نور' },
+    ]);
+    renderWithQuery(<QuickOrderTable tenantKey="tenant-1" query={QUICK_QUERY} />);
+
+    const latinCell = (await screen.findByText('Mohammad Adeli')).closest('td') as HTMLElement;
+    expect(latinCell).toHaveAttribute('dir', 'ltr');
+    expect(latinCell).toHaveClass('[unicode-bidi:isolate]', 'truncate', 'text-start', 'min-w-0');
+
+    const persianCell = screen.getByText('گالری نور').closest('td') as HTMLElement;
+    expect(persianCell).not.toHaveAttribute('dir');
+    expect(persianCell).not.toHaveClass('[unicode-bidi:isolate]');
+    expect(persianCell).toHaveClass('truncate');
   });
 
   it('pins an opaque order-number column above the rows it scrolls past', async () => {
