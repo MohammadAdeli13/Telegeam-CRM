@@ -25,15 +25,18 @@ public sealed class CurrencyChangeService : MerchantServiceBase
     private const int _maxSamples = 5;
 
     private readonly ICurrentUser _currentUser;
+    private readonly ChannelCaptionSyncService? _channelCaptionSync;
 
     public CurrencyChangeService(
         IAppDbContext db,
         ITenantContext tenantContext,
         IClock clock,
-        ICurrentUser currentUser)
+        ICurrentUser currentUser,
+        ChannelCaptionSyncService? channelCaptionSync = null)
         : base(db, tenantContext, clock)
     {
         _currentUser = currentUser;
+        _channelCaptionSync = channelCaptionSync;
     }
 
     /// <summary>Read-only projection of the change. Never calls <c>SaveChanges</c>.</summary>
@@ -163,6 +166,11 @@ public sealed class CurrencyChangeService : MerchantServiceBase
 
             if (!plan.IsIdentity)
             {
+                // v0.8.3: which products actually change money (product row or any variant row). Computed before
+                // the mutations below so «unchanged after rounding» rows are not bumped, and each product is
+                // bumped exactly once even when both its own price and its variants move.
+                var changedProducts = ChangedProducts(outcome);
+
                 foreach (var (product, newPrice, newCostPrice, newCompareAtPrice, newDiscountBasePrice) in outcome.ProductUpdates)
                 {
                     product.Price = newPrice;
@@ -199,6 +207,22 @@ public sealed class CurrencyChangeService : MerchantServiceBase
                     method.Price = newPrice;
                     method.FreeAboveAmount = newFreeAboveAmount;
                     method.UpdatedAt = now;
+                }
+
+                // v0.8.3: a price change is channel-visible, so every product whose money moved advances its
+                // revision and queues at most one caption update — before SaveChanges so the revision and the
+                // outbox row commit with the price write in this same transaction. The product was loaded with
+                // its Variants, so the composed caption hash reflects the new prices.
+                foreach (var product in changedProducts)
+                {
+                    if (_channelCaptionSync is not null)
+                    {
+                        await _channelCaptionSync.BumpAsync(product, cancellationToken).ConfigureAwait(false);
+                    }
+                    else
+                    {
+                        product.ChannelRevision++;
+                    }
                 }
             }
 
@@ -252,6 +276,39 @@ public sealed class CurrencyChangeService : MerchantServiceBase
                 await transaction.DisposeAsync().ConfigureAwait(false);
             }
         }
+    }
+
+    /// <summary>
+    /// v0.8.3: products whose product-level or variant-level money (price / compare-at / discount base) actually
+    /// changes under <paramref name="outcome"/>. Callers invoke this before applying the mutations so the old
+    /// values are compared against the plan's results; product order is the deterministic load order. Cost price
+    /// is not channel-visible (the card never shows it) and is intentionally excluded.
+    /// </summary>
+    private static List<Product> ChangedProducts(ConversionOutcome outcome)
+    {
+        var variantUpdates = outcome.VariantUpdates.ToDictionary(update => update.Variant.Id);
+        var changed = new List<Product>();
+
+        foreach (var (product, newPrice, _, newCompareAtPrice, newDiscountBasePrice) in outcome.ProductUpdates)
+        {
+            var productChanged =
+                product.Price != newPrice ||
+                product.CompareAtPrice != newCompareAtPrice ||
+                product.DiscountBasePrice != newDiscountBasePrice;
+
+            var variantChanged = product.Variants.Any(variant =>
+                variantUpdates.TryGetValue(variant.Id, out var update) &&
+                (variant.Price != update.NewPrice ||
+                 variant.CompareAtPrice != update.NewCompareAtPrice ||
+                 variant.DiscountBasePrice != update.NewDiscountBasePrice));
+
+            if (productChanged || variantChanged)
+            {
+                changed.Add(product);
+            }
+        }
+
+        return changed;
     }
 
     private static ConversionOutcome Compute(

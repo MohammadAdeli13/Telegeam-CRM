@@ -939,7 +939,15 @@ public sealed class ProductVariantService : MerchantServiceBase
 
         await _stockLifecycle
             .TrackChangeAsync(
-                productId, previousStock, newStock, StockMovementSource.ManualAdjustment, cancellationToken, variantId)
+                productId,
+                previousStock,
+                newStock,
+                StockMovementSource.ManualAdjustment,
+                cancellationToken,
+                variantId,
+                // v0.8.3: every caller of this helper already bumped the revision and queued the caption
+                // update via BumpChannelRevisionAsync in the same unit of work — exactly one bump per write.
+                skipChannelSync: true)
             .ConfigureAwait(false);
     }
 

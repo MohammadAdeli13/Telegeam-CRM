@@ -719,7 +719,9 @@ describe('publish and caption sync', () => {
     // v0.5.0 item 2 — the hint states the behaviour only, without the internal
     // "the badge shows the saved status" clause.
     expect(
-      screen.getByText('Price and stock edits update the published channel post automatically.'),
+      screen.getByText(
+        "Any change to the product specifications, price, stock, or options is automatically updated in the channel post.",
+      ),
     ).toBeInTheDocument();
     expect(
       screen.getByText(/Make it an administrator and try again\.$/),

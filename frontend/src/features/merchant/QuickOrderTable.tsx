@@ -266,7 +266,26 @@ export function QuickOrderTable({ tenantKey, query, readOnly = false, onOpenOrde
           {t('orders.empty')}
         </p>
       ) : compact ? (
-        <ul className="w-full min-w-0 space-y-2" aria-label={t('orders.quick.table')}>
+        /*
+          v0.8.3 axis 1 — one integrated mobile list, not a stack of cards: a single
+          bordered container holds a compact label header row plus the divided rows.
+          Each row is exactly two direct children (line 1 identity, line 2 actions) so
+          the audit's `row.children.length === 2` contract and the row height stay
+          predictable; row padding lives on the two lines, never on the <li>.
+        */
+        <div className="w-full min-w-0 overflow-hidden rounded-card border border-border bg-card">
+          <div
+            data-testid="quick-order-mobile-header"
+            className="flex items-center justify-between gap-2 border-b border-border bg-muted/40 px-3 py-2 text-[11px] font-medium text-muted-foreground"
+          >
+            <span className="min-w-0 truncate">
+              {`${t('orders.quick.headerCode')} / ${t('orders.quick.headerCustomer')}`}
+            </span>
+            <span className="shrink-0 whitespace-nowrap">
+              {`${t('orders.quick.headerDate')} / ${t('orders.quick.headerAmount')}`}
+            </span>
+          </div>
+          <ul className="w-full min-w-0 divide-y divide-border" aria-label={t('orders.quick.table')}>
             {items.map((row) => {
               const next = getNextOrderStatuses(row.status);
               const customerName = row.customerDisplayName ?? t('orders.guestCustomer');
@@ -276,32 +295,40 @@ export function QuickOrderTable({ tenantKey, query, readOnly = false, onOpenOrde
                 <li
                   key={row.id}
                   data-testid="quick-order-mobile-row"
-                  className="min-w-0 w-full max-w-full rounded-control border border-border bg-card p-3"
+                  className="w-full min-w-0 p-0"
                 >
-                  <div data-testid="quick-order-row-line-1" className="flex min-w-0 items-center gap-2">
-                    <button
-                      type="button"
-                      className="inline-flex min-h-11 min-w-11 shrink-0 items-center whitespace-nowrap tabular-nums text-label font-semibold text-primary-text underline-offset-2 hover:underline"
-                      onClick={() => onOpenOrder?.(row.id)}
-                    >
-                      <bdi dir="ltr">#{orderCode}</bdi>
-                    </button>
-                    <span
-                      data-testid="quick-order-customer"
-                      dir={latinName ? 'ltr' : 'auto'}
-                      className="min-w-0 flex-1 truncate text-caption text-muted-foreground [unicode-bidi:isolate]"
-                    >
-                      {customerName}
-                    </span>
+                  <div
+                    data-testid="quick-order-row-line-1"
+                    className="flex min-w-0 items-center justify-between gap-2 px-3 pt-2.5"
+                  >
+                    <div className="flex min-w-0 flex-1 items-center gap-2">
+                      <button
+                        type="button"
+                        className="inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center whitespace-nowrap px-0 tabular-nums text-label font-semibold text-primary-text underline-offset-2 hover:underline"
+                        onClick={() => onOpenOrder?.(row.id)}
+                      >
+                        <bdi dir="ltr">#{orderCode}</bdi>
+                      </button>
+                      <span
+                        data-testid="quick-order-customer"
+                        dir={latinName ? 'ltr' : 'auto'}
+                        className="min-w-0 flex-1 truncate text-sm text-foreground [unicode-bidi:isolate]"
+                      >
+                        {customerName}
+                      </span>
+                    </div>
                     <time
                       data-testid="quick-order-date"
-                      className="shrink-0 whitespace-nowrap text-caption tabular-nums text-muted-foreground"
+                      className="shrink-0 whitespace-nowrap text-xs tabular-nums text-muted-foreground"
                       dateTime={row.placedAt}
                     >
                       {formatDate(row.placedAt, lang)}
                     </time>
                   </div>
-                  <div data-testid="quick-order-row-line-2" className="mt-1 flex min-w-0 items-center gap-2 border-t border-border pt-1">
+                  <div
+                    data-testid="quick-order-row-line-2"
+                    className="mt-1.5 flex min-w-0 items-center justify-between gap-2 px-3 pb-2.5 pt-1.5"
+                  >
                     <Label className="sr-only" htmlFor={`quick-status-mobile-${row.id}`}>
                       {t('orders.quick.colStatus')}
                     </Label>
@@ -310,7 +337,7 @@ export function QuickOrderTable({ tenantKey, query, readOnly = false, onOpenOrde
                       data-testid="quick-order-status"
                       aria-label={`${t('orders.quick.colStatus')} #${orderCode}`}
                       className={cn(
-                        'min-h-11 min-w-28 max-w-full flex-1 whitespace-nowrap rounded-control border ps-2 pe-1 text-base',
+                        'w-auto min-w-[7.75rem] max-w-[9.75rem] min-h-[44px] whitespace-nowrap rounded-control border ps-2 pe-1 text-base',
                         STATUS_CONTROL_TONE[(row.status in STATUS_CONTROL_TONE ? row.status : 'Pending') as OrderStatusValue],
                       )}
                       value={row.status}
@@ -330,28 +357,31 @@ export function QuickOrderTable({ tenantKey, query, readOnly = false, onOpenOrde
                         </option>
                       ))}
                     </select>
-                    <bdi
-                      data-testid="quick-order-amount"
-                      className="shrink-0 whitespace-nowrap text-label font-semibold tabular-nums"
-                    >
-                      {formatMoney(row.totalAmount, row.currency, lang)}
-                    </bdi>
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="sm"
-                      className="size-11 shrink-0 px-0"
-                      aria-label={`${t('orders.viewDetails')} #${orderCode}`}
-                      onClick={() => onOpenOrder?.(row.id)}
-                    >
-                      <ChevronRight className="size-4 rtl:rotate-180" aria-hidden="true" />
-                    </Button>
+                    <div className="flex shrink-0 items-center gap-2">
+                      <bdi
+                        data-testid="quick-order-amount"
+                        className="whitespace-nowrap text-sm font-semibold tabular-nums"
+                      >
+                        {formatMoney(row.totalAmount, row.currency, lang)}
+                      </bdi>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        className="size-11 shrink-0 px-0"
+                        aria-label={`${t('orders.viewDetails')} #${orderCode}`}
+                        onClick={() => onOpenOrder?.(row.id)}
+                      >
+                        <ChevronRight className="size-4 rtl:rotate-180" aria-hidden="true" />
+                      </Button>
+                    </div>
                   </div>
                 </li>
               );
             })}
           </ul>
-        ) : (
+        </div>
+      ) : (
           <div className="max-h-[70dvh] w-full max-w-full min-w-0 overflow-auto overflow-x-auto overscroll-contain rounded-control border border-border">
           {/*
             v0.5.0 item 6 + v0.4.0 QA §5.1 — two sticky axes on one `<table>`:

@@ -72,10 +72,16 @@ public static class ChannelPublishCaptionBuilder
 
     /// <summary>True when the product cannot be bought right now, so the caption says «ناموجود» instead of a price.
     /// For a variant product (v0.7.0 §3.1) that is the active-variant aggregate: no active variant carries
-    /// stock. A variant-less product keeps the exact pre-variant rule.</summary>
+    /// stock. A variant-less product keeps the exact pre-variant rule. An inactive product (v0.8.3) is not
+    /// purchasable either, so hiding it also flips the live post to the sold-out line.</summary>
     public static bool IsSoldOut(Product product)
     {
         ArgumentNullException.ThrowIfNull(product);
+        if (!product.IsActive)
+        {
+            return true;
+        }
+
         return product.Variants.Count > 0
             ? product.Variants.Where(variant => variant.IsActive).Sum(variant => variant.Stock) <= 0
             : product.Stock <= 0;

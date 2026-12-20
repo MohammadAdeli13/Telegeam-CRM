@@ -223,6 +223,9 @@ public sealed class ProductService : MerchantServiceBase
     {
         var product = await Db.Products
             .Include(p => p.Images)
+            // v0.8.3: a variant product's caption is composed from the variant rows, so they ride along for the
+            // caption-sync queue below.
+            .Include(p => p.Variants)
             .FirstOrDefaultAsync(p => p.Id == id, cancellationToken)
             .ConfigureAwait(false)
             ?? throw NotFound(id);
@@ -238,10 +241,16 @@ public sealed class ProductService : MerchantServiceBase
 
         EnsureValidCompareAtPrice(effectivePrice, effectiveCompareAtPrice);
 
-        // Channel-visible content before the patch (v0.4.0-contract §5.1): only a title, price, compare-at price,
-        // specification line or description change advances the channel revision — a category, SKU, image or
-        // visibility edit must not.
-        var channelContent = (product.Name, product.Description, product.Price, product.CompareAtPrice, product.SpecificationsJson);
+        // Channel-visible content before the patch (v0.4.0-contract §5.1, extended by v0.8.3): a title, price,
+        // compare-at price, specification line, description or visibility change advances the channel revision —
+        // a category, SKU or image edit must not. (An inactive product renders as «ناموجود», see IsSoldOut.)
+        var channelContent = (
+            product.Name,
+            product.Description,
+            product.Price,
+            product.CompareAtPrice,
+            product.SpecificationsJson,
+            product.IsActive);
 
         if (request.CategoryId.HasValue && request.CategoryId.Value != product.CategoryId)
         {
@@ -323,15 +332,18 @@ public sealed class ProductService : MerchantServiceBase
             !string.Equals(channelContent.Description, product.Description, StringComparison.Ordinal) ||
             channelContent.Price != product.Price ||
             channelContent.CompareAtPrice != product.CompareAtPrice ||
-            SpecificationsChanged(channelContent.SpecificationsJson, product.SpecificationsJson);
+            SpecificationsChanged(channelContent.SpecificationsJson, product.SpecificationsJson) ||
+            channelContent.IsActive != product.IsActive;
 
         if (channelContentChanged)
         {
-            product.ChannelRevision++;
-
             if (_channelCaptionSync is not null)
             {
-                await _channelCaptionSync.QueueUpdateAsync(product, cancellationToken).ConfigureAwait(false);
+                await _channelCaptionSync.BumpAsync(product, cancellationToken).ConfigureAwait(false);
+            }
+            else
+            {
+                product.ChannelRevision++;
             }
         }
 
@@ -441,24 +453,6 @@ public sealed class ProductService : MerchantServiceBase
                 .FirstAsync(cancellationToken)
                 .ConfigureAwait(false);
 
-            // A stock change is channel-visible (the card shows availability), so it advances the revision and, with
-            // caption sync on, queues one caption edit — both inside this transaction (v0.4.0-contract §5.1).
-            if (_channelCaptionSync is not null)
-            {
-                await _channelCaptionSync.BumpStockAsync(id, cancellationToken).ConfigureAwait(false);
-            }
-            else
-            {
-                await Db.Products
-                    .Where(p => p.Id == id)
-                    .ExecuteUpdateAsync(
-                        setters => setters.SetProperty(
-                            p => p.ChannelRevision,
-                            p => p.ChannelRevision + 1),
-                        cancellationToken)
-                    .ConfigureAwait(false);
-            }
-
             // Same transaction as the update: the ledger can never disagree with Products.Stock.
             StockLedger.Add(Db, StockLedger.Record(
                 tenantId,
@@ -472,6 +466,8 @@ public sealed class ProductService : MerchantServiceBase
             // v0.6.0 §4: one shared hook owns the 0 → >0 back-in-stock trigger and the low-stock /
             // out-of-stock seller state machine. `stock - delta` is the measured value, because the
             // set-based UPDATE above bypassed the change tracker.
+            // v0.8.3: the same hook now also owns the single channel revision bump + caption update for a stock
+            // change (the card shows availability), so there is exactly one bump per adjustment.
             await _stockLifecycle
                 .TrackChangeAsync(id, stock - delta, stock, StockMovementSource.ManualAdjustment, cancellationToken)
                 .ConfigureAwait(false);

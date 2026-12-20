@@ -38,9 +38,16 @@ namespace TelegramCrm.Application.Merchant;
 /// </remarks>
 public sealed class BulkDiscountService : MerchantServiceBase
 {
-    public BulkDiscountService(IAppDbContext db, ITenantContext tenantContext, IClock clock)
+    private readonly ChannelCaptionSyncService? _channelCaptionSync;
+
+    public BulkDiscountService(
+        IAppDbContext db,
+        ITenantContext tenantContext,
+        IClock clock,
+        ChannelCaptionSyncService? channelCaptionSync = null)
         : base(db, tenantContext, clock)
     {
+        _channelCaptionSync = channelCaptionSync;
     }
 
     /// <summary>
@@ -91,6 +98,11 @@ public sealed class BulkDiscountService : MerchantServiceBase
         // PR-1 corrective F2: variant rows this batch actually rewrote (one per successful ExecuteUpdate).
         var affectedVariantCount = 0;
 
+        // v0.8.3: every product row this batch actually rewrote, bumped once after the writes (deduped) so each
+        // published channel post self-heals. Skipped/unchanged rows are never bumped.
+        var changedProductIds = new List<Guid>();
+        var changedProductIdsSeen = new HashSet<Guid>();
+
         foreach (var product in addressed)
         {
             var outcome = Evaluate(product, mode, value, roundingStep);
@@ -126,6 +138,11 @@ public sealed class BulkDiscountService : MerchantServiceBase
                         BulkDiscountLimits.StatusSkipped,
                         BulkDiscountLimits.ReasonNotFound));
                     continue;
+                }
+
+                if (changedProductIdsSeen.Add(product.Id))
+                {
+                    changedProductIds.Add(product.Id);
                 }
 
                 items.Add(new BulkDiscountItemDto(
@@ -168,6 +185,11 @@ public sealed class BulkDiscountService : MerchantServiceBase
                     continue;
                 }
 
+                if (changedProductIdsSeen.Add(product.Id))
+                {
+                    changedProductIds.Add(product.Id);
+                }
+
                 items.Add(new BulkDiscountItemDto(
                     product.Id,
                     product.Name,
@@ -186,6 +208,37 @@ public sealed class BulkDiscountService : MerchantServiceBase
                     BulkDiscountLimits.StatusSkipped,
                     outcome.Reason));
             }
+        }
+
+        // v0.8.3: a price write is channel-visible, so every rewritten product advances its revision and queues
+        // at most one caption update — inside the same transaction, before the commit. The bump re-reads the
+        // product AsNoTracking, so the price just written is what the caption hash is computed from; SaveChanges
+        // flushes the staged outbox rows (the product writes themselves went through ExecuteUpdate).
+        if (changedProductIds.Count > 0)
+        {
+            if (_channelCaptionSync is not null)
+            {
+                foreach (var productId in changedProductIds)
+                {
+                    await _channelCaptionSync.BumpAsync(productId, cancellationToken).ConfigureAwait(false);
+                }
+            }
+            else
+            {
+                foreach (var productId in changedProductIds)
+                {
+                    await Db.Products
+                        .Where(p => p.Id == productId && p.TenantId == tenantId)
+                        .ExecuteUpdateAsync(
+                            setters => setters.SetProperty(
+                                p => p.ChannelRevision,
+                                p => p.ChannelRevision + 1),
+                            cancellationToken)
+                        .ConfigureAwait(false);
+                }
+            }
+
+            await Db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
         }
 
         await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);

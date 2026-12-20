@@ -190,12 +190,14 @@ describe('StorefrontProductDetailPage (v0.2.5 Wave 2B)', () => {
     expect(track.className).not.toContain('overflow-x-auto');
 
     const image = within(track).getByRole('img');
-    // Wave 10 A-4: the primary image is absolutely locked to the square and contained, so its
-    // own aspect ratio can never stretch the gallery.
+    // v0.8.3: contain mode uses a centered flex wrapper with real p-1.5 insets; the image itself
+    // stays inside the fixed-aspect frame via max-h-full/max-w-full instead of absolute inset-0.
     expect(image.className).toContain('object-contain');
-    expect(image.className).toContain('absolute');
-    expect(image.className).toContain('inset-0');
+    expect(image.className).toContain('max-h-full');
+    expect(image.className).toContain('max-w-full');
+    expect(image.className).toContain('rounded-lg');
     expect(image.className).not.toContain('object-cover');
+    expect(image.className).not.toContain('absolute');
 
     expect(screen.queryByTestId('product-gallery-thumbnails')).toBeNull();
     expect(screen.queryByTestId('product-gallery-more')).toBeNull();

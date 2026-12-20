@@ -2,6 +2,7 @@ using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using TelegramCrm.Application.Common;
+using TelegramCrm.Application.Merchant;
 using TelegramCrm.Application.Telegram;
 using TelegramCrm.Domain.Entities;
 using TelegramCrm.Domain.Enums;
@@ -32,15 +33,18 @@ public sealed partial class StockLifecycleService : IStockLifecycleService
     private readonly IAppDbContext _db;
     private readonly IClock _clock;
     private readonly ILogger<StockLifecycleService> _logger;
+    private readonly ChannelCaptionSyncService? _channelCaptionSync;
 
     public StockLifecycleService(
         IAppDbContext db,
         IClock clock,
-        ILogger<StockLifecycleService> logger)
+        ILogger<StockLifecycleService> logger,
+        ChannelCaptionSyncService? channelCaptionSync = null)
     {
         _db = db;
         _clock = clock;
         _logger = logger;
+        _channelCaptionSync = channelCaptionSync;
     }
 
     public async Task TrackChangeAsync(
@@ -49,7 +53,8 @@ public sealed partial class StockLifecycleService : IStockLifecycleService
         int newStock,
         StockMovementSource? movementSource,
         CancellationToken cancellationToken,
-        Guid? variantId = null)
+        Guid? variantId = null,
+        bool skipChannelSync = false)
     {
         // Idempotent by construction: a write that did not move the number cannot be a transition, which is what
         // makes a repeated merchant edit (or a replayed ledger entry) message-free.
@@ -58,16 +63,35 @@ public sealed partial class StockLifecycleService : IStockLifecycleService
             return;
         }
 
+        // v0.8.3: the caption is recomposed from the live product, so its variant rows must ride along. The
+        // product is loaded after the caller's set-based stock write (same transaction), so the numbers the
+        // caption hash is built from are the post-write ones.
         var product = await _db.Products
+            .Include(p => p.Variants)
             .FirstOrDefaultAsync(p => p.Id == productId, cancellationToken)
             .ConfigureAwait(false);
 
-        // Gone, or outside the caller's tenant scope: the tenant query filter already answered «not mine».
+        // v0.8.3: set-based stock writes (ExecuteUpdate) change both the number and the xmin RowVersion behind
+        // any already-tracked entity. EF identity resolution would hand back the stale instance, so the channel
+        // bump below would race the stock write and fail SaveChanges with a concurrency exception when several
+        // orders in one bulk apply touch the same product. Reload only entities that are not carrying pending
+        // in-memory edits (the InMemory path mutates Stock first and must keep those edits).
+        if (product is not null)
+        {
+            await RefreshUnchangedAsync(product, cancellationToken).ConfigureAwait(false);
+        }
+
         if (product is null)
         {
             return;
         }
 
+        foreach (var trackedVariant in product.Variants)
+        {
+            await RefreshUnchangedAsync(trackedVariant, cancellationToken).ConfigureAwait(false);
+        }
+
+        // Gone, or outside the caller's tenant scope: the tenant query filter already answered «not mine».
         var tenant = await _db.Tenants
             .AsNoTracking()
             .FirstOrDefaultAsync(t => t.Id == product.TenantId, cancellationToken)
@@ -82,9 +106,18 @@ public sealed partial class StockLifecycleService : IStockLifecycleService
         // v0.7.0 §2.2 dual-level evaluation: a variant write brackets the variant row, never the product row.
         if (variantId is { } scopedVariantId)
         {
-            await TrackVariantChangeAsync(
+            var variantTracked = await TrackVariantChangeAsync(
                     product, tenant, scopedVariantId, previousStock, newStock, movementSource, now, cancellationToken)
                 .ConfigureAwait(false);
+
+            // v0.8.3: a stock move is channel-visible (the card shows availability), so it advances the revision
+            // and, with caption sync on, queues one caption edit — in the caller's transaction. Skipped only when
+            // the variant row did not exist, or when the caller already bumped for this same operation.
+            if (variantTracked && !skipChannelSync)
+            {
+                await BumpChannelRevisionAsync(product, cancellationToken).ConfigureAwait(false);
+            }
+
             return;
         }
 
@@ -101,7 +134,45 @@ public sealed partial class StockLifecycleService : IStockLifecycleService
         await ApplyLowStockStateMachineAsync(product, tenant, previousStock, newStock, now, cancellationToken)
             .ConfigureAwait(false);
 
+        if (!skipChannelSync)
+        {
+            await BumpChannelRevisionAsync(product, cancellationToken).ConfigureAwait(false);
+        }
+
         LogTracked(_logger, product.Id, previousStock, newStock, movementSource, product.LowStockAlertState);
+    }
+
+    /// <summary>
+    /// v0.8.3: refreshes an unchanged tracked entity from the database so a set-based stock write's new xmin
+    /// RowVersion is picked up before the channel bump marks the row modified. Pending in-memory edits are kept.
+    /// </summary>
+    private async Task RefreshUnchangedAsync<TEntity>(TEntity entity, CancellationToken cancellationToken)
+        where TEntity : class
+    {
+        var entry = _db.ChangeTracker.Entries<TEntity>()
+            .FirstOrDefault(candidate => ReferenceEquals(candidate.Entity, entity));
+        if (entry?.State == EntityState.Unchanged)
+        {
+            await entry.ReloadAsync(cancellationToken).ConfigureAwait(false);
+        }
+    }
+
+    /// <summary>
+    /// v0.8.3: advances <see cref="Product.ChannelRevision"/> and queues one caption update for the tracked product
+    /// (its <see cref="Product.Variants"/> were included by the load above). The revision bump happens even when no
+    /// sync service is wired, so the monotonic revision never regresses; nothing here saves — the caller owns the
+    /// transaction and its <c>SaveChangesAsync</c>.
+    /// </summary>
+    private async Task BumpChannelRevisionAsync(Product product, CancellationToken cancellationToken)
+    {
+        if (_channelCaptionSync is not null)
+        {
+            await _channelCaptionSync.BumpAsync(product, cancellationToken).ConfigureAwait(false);
+            return;
+        }
+
+        product.ChannelRevision++;
+        product.UpdatedAt = _clock.UtcNow;
     }
 
     /// <summary>
@@ -111,7 +182,7 @@ public sealed partial class StockLifecycleService : IStockLifecycleService
     /// variant-level machine already notified in this same transition. Back-in-stock waiters are scoped:
     /// variant rows notify only on the variant's own 0 → &gt;0, product rows only on the aggregate 0 → &gt;0.
     /// </summary>
-    private async Task TrackVariantChangeAsync(
+    private async Task<bool> TrackVariantChangeAsync(
         Product product,
         Tenant tenant,
         Guid variantId,
@@ -126,7 +197,7 @@ public sealed partial class StockLifecycleService : IStockLifecycleService
             .ConfigureAwait(false);
         if (variant is null)
         {
-            return;
+            return false;
         }
 
         var aggregateAfter = await _db.ProductVariants
@@ -159,6 +230,7 @@ public sealed partial class StockLifecycleService : IStockLifecycleService
             .ConfigureAwait(false);
 
         LogTracked(_logger, product.Id, previousStock, newStock, movementSource, product.LowStockAlertState);
+        return true;
     }
 
     /// <summary>The variant-level twin of <see cref="ApplyLowStockStateMachineAsync"/> over the variant's own
