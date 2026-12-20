@@ -106,6 +106,8 @@ const OWNER_MEMBER: StaffMemberDto = {
   permissions: [...PERMISSION_CODES],
   joinedAt: '2026-01-04T08:15:00Z',
   isOwner: true,
+  accessExpiresAtUtc: null,
+  isAccessExpired: false,
 };
 
 function staffMember(index: number, permissions: string[] = ['orders.read']): StaffMemberDto {
@@ -118,6 +120,8 @@ function staffMember(index: number, permissions: string[] = ['orders.read']): St
     permissions,
     joinedAt: '2026-11-02T10:00:00Z',
     isOwner: false,
+    accessExpiresAtUtc: null,
+    isAccessExpired: false,
   };
 }
 
@@ -145,6 +149,8 @@ const activeTenant = {
   defaultProductImageUrl: null,
   miniAppUrl: null,
   permissions: [...PERMISSION_CODES],
+  accessExpiresAtUtc: null,
+  isExpired: false,
 };
 
 const session = {

@@ -70,6 +70,8 @@ function tenant(slug: string, role: string) {
     defaultProductImageUrl: null,
     miniAppUrl: null,
     permissions: [],
+    accessExpiresAtUtc: null,
+    isExpired: false,
   };
 }
 

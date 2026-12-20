@@ -55,6 +55,8 @@ const tenant = {
   defaultProductImageUrl: null,
   miniAppUrl: null,
   permissions: [],
+  accessExpiresAtUtc: null,
+  isExpired: false,
 };
 
 const category = {

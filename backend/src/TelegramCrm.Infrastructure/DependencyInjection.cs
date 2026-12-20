@@ -112,6 +112,9 @@ public static class DependencyInjection
         services.AddScoped<UpsertProductVariantRequestValidator>();
         services.AddScoped<ReorderProductVariantsRequestValidator>();
         services.AddScoped<StockAdjustRequestValidator>();
+        services.AddScoped<BulkCreateVariantsRequestValidator>();
+        services.AddScoped<CreateProductVariantRequestValidator>();
+        services.AddScoped<BulkVariantOptionDtoValidator>();
         services.AddScoped<UpdateProductImageRequestValidator>();
         services.AddScoped<CreateCustomerRequestValidator>();
         services.AddScoped<UpdateCustomerRequestValidator>();

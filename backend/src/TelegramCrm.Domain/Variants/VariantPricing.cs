@@ -28,4 +28,12 @@ public static class VariantPricing
     /// </summary>
     public static bool HasPriceRange(decimal minEffectivePrice, decimal maxEffectivePrice) =>
         minEffectivePrice < maxEffectivePrice;
+
+    /// <summary>
+    /// The effective "on sale" test for one variant row (v0.9.0 Axis 2 §2.7): the captured bulk base (or
+    /// legacy compare-at) against <c>Price ?? productPrice</c>. Null-safe: a variant whose price is not set
+    /// inherits the product price, so an inheriting variant is on sale exactly when its product is.
+    /// </summary>
+    public static bool IsDiscounted(Entities.ProductVariant variant, decimal productPrice) =>
+        (variant.DiscountBasePrice ?? variant.CompareAtPrice) > EffectivePrice(variant.Price, productPrice);
 }

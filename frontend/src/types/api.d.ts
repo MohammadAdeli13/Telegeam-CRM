@@ -543,6 +543,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/merchant/products/{id}/variants/bulk": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["Merchant_ProductVariants_BulkCreate"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/merchant/products/{id}/variants/{variantId}": {
         parameters: {
             query?: never;
@@ -2118,6 +2134,11 @@ export interface components {
         BackInStockStatusDto: {
             subscribed: boolean;
         };
+        /** @description Body of `POST /merchant/products/{id}/variants/bulk`: one item per variant to create atomically. */
+        BulkCreateVariantsRequest: {
+            /** @description Maximum 100 items; each carries its own options, price (nullable → inherits product price), and stock. */
+            variants: components["schemas"]["CreateProductVariantRequest"][];
+        };
         /** @description One addressed product in a bulk-discount report. */
         BulkDiscountItemDto: {
             /**
@@ -2258,6 +2279,24 @@ export interface components {
              * @description Signed quantity change applied to `Product.Stock` when the transition runs.
              */
             delta: number | string;
+        };
+        /** @description One option row of a CreateProductVariantRequest. */
+        BulkVariantOptionDto: {
+            /** @description Option name, e.g. "Color". */
+            name: string;
+            /** @description Option value, e.g. "Red". */
+            value: string;
+            /** @description Optional attribute code. */
+            attributeCode?: null | string;
+            /** @description Optional option-value code. */
+            optionValueCode?: null | string;
+            /** @description Optional unit code. */
+            unitCode?: null | string;
+            /**
+             * Format: int32
+             * @description Option sort order.
+             */
+            sortOrder?: null | number | string;
         };
         /** @description Buyer-facing delivery card (DTO extension 21) — only ever populated for `Delivered` rows of the caller's own order. */
         BuyerDigitalDeliveryDto: {
@@ -2738,10 +2777,15 @@ export interface components {
         };
         /** @description Request body of `POST /api/v1/merchant/staff/invitations`. */
         CreateInvitationRequest: {
+            /** @description Permission codes to grant on accept. */
             permissions: string[];
+            /** @description Human-readable label for the invitation. */
             label?: null | string;
-            /** Format: int32 */
-            expiresInDays?: null | number | string;
+            /**
+             * Format: int32
+             * @description How long the accepted member's access lasts: `null` = no expiry (unlimited), or 1..3650 days.
+             */
+            accessDurationDays?: null | number | string;
         };
         /**
          * @description Response of `POST /api/v1/merchant/staff/invitations`. There is deliberately no `Token` member: the token
@@ -2779,6 +2823,47 @@ export interface components {
              * @description Legacy API input; omitted by the product form and null unless explicitly supplied.
              */
             compareAtPrice?: null | number | string;
+        };
+        /** @description One row of BulkCreateVariantsRequest. */
+        CreateProductVariantRequest: {
+            /** @description Display label (defaulted to options joined when blank). */
+            label?: null | string;
+            /** @description Variant SKU; must be unique across the tenant's products when not null. */
+            sku?: null | string;
+            /**
+             * Format: double
+             * @description Variant price; `null` inherits the product's price.
+             */
+            price?: null | number | string;
+            /**
+             * Format: int32
+             * @description Initial stock.
+             * @default 0
+             */
+            stock: number | string;
+            /**
+             * Format: double
+             * @description Optional compare-at price.
+             */
+            compareAtPrice?: null | number | string;
+            /**
+             * Format: double
+             * @description Optional cost price.
+             */
+            costPrice?: null | number | string;
+            /**
+             * @description Active flag.
+             * @default true
+             */
+            isActive: boolean;
+            /**
+             * Format: int32
+             * @description Display order.
+             * @default 0
+             */
+            sortOrder: number | string;
+            /** @description Variant option rows. */
+            options?: null | components["schemas"]["BulkVariantOptionDto"][];
         };
         /** @description Request body of `POST /merchant/shipping-methods`. */
         CreateShippingMethodRequest: {
@@ -3256,6 +3341,7 @@ export interface components {
             /** Format: uuid */
             variantId?: null | string;
             variantLabel?: null | string;
+            variantSku?: null | string;
             variantOptions?: null | components["schemas"]["OrderItemVariantOptionDto"][];
         };
         /**
@@ -3618,7 +3704,7 @@ export interface components {
             label: string;
             sku: null | string;
             /** Format: double */
-            price: number | string;
+            price: null | number | string;
             /** Format: double */
             compareAtPrice: null | number | string;
             /** Format: double */
@@ -3637,6 +3723,11 @@ export interface components {
             /** Format: int32 */
             backInStockWaiterCount: number | string;
             lowStockAlertState: components["schemas"]["ProductLowStockAlertState"];
+            /** Format: double */
+            effectivePrice: number | string;
+            inheritsBasePrice: boolean;
+            digitalDeliveryEnabled: boolean;
+            syncStockWithCodePool: boolean;
         };
         /** @description One free-form axis value of a variant, as returned to the merchant back-office. */
         ProductVariantOptionDto: {
@@ -3751,6 +3842,9 @@ export interface components {
             /** Format: date-time */
             joinedAt: string;
             isOwner: boolean;
+            /** Format: date-time */
+            accessExpiresAtUtc: null | string;
+            isAccessExpired: boolean;
         };
         /** @description Request body of `POST /merchant/products/{id}/stock-adjust`. */
         StockAdjustRequest: {
@@ -3818,6 +3912,13 @@ export interface components {
              * @description Present for order-driven movements, in the shop's own numbering.
              */
             orderNumber: null | number | string;
+            /**
+             * Format: uuid
+             * @description The variant this movement belongs to, when variant-scoped.
+             */
+            variantId?: null | string;
+            /** @description Snapshot of the variant label at movement time. */
+            variantLabel?: null | string;
         };
         /** @description Active category shown in the storefront. */
         StorefrontCategoryDto: {
@@ -3924,7 +4025,7 @@ export interface components {
             id: string;
             label: string;
             /** Format: double */
-            price: number | string;
+            price: null | number | string;
             /** Format: double */
             compareAtPrice: null | number | string;
             /** Format: int32 */
@@ -3933,6 +4034,13 @@ export interface components {
             options: components["schemas"]["StorefrontProductVariantOptionDto"][];
             /** @default false */
             isSubscribed: boolean;
+            /**
+             * Format: double
+             * @default 0
+             */
+            effectivePrice: number | string;
+            /** @default false */
+            inheritsBasePrice: boolean;
         };
         /**
          * @description One option axis value of a storefront variant (v0.7.0 §3.2). Merchant-only fields
@@ -4122,6 +4230,9 @@ export interface components {
             defaultProductImageUrl: null | string;
             miniAppUrl: null | string;
             permissions: string[];
+            /** Format: date-time */
+            accessExpiresAtUtc: null | string;
+            isExpired: boolean;
         };
         /**
          * @description Answer of `GET /api/v1/public/tma-redirect?shopSlug=` (ADR-0003 §3.4). Deliberately tiny:
@@ -4354,12 +4465,24 @@ export interface components {
          *     editing the same member converge instead of accumulating. An empty array is legal (§6.4).
          */
         UpdateStaffPermissionsRequest: {
+            /** @description New permission set (empty array clears all). */
             permissions: string[];
+            /**
+             * @description `null` = leave unchanged, `"unchanged"` = explicit no-op, `"unlimited"` = remove expiry,
+             *             `"days_from_now"` = set `AccessExpiresAtUtc` from `AccessDurationDays` below.
+             *             Owner members always keep unlimited access (no expiry).
+             */
+            accessDurationMode?: null | string;
+            /**
+             * Format: int32
+             * @description Days from now until expiry; required when mode is `"days_from_now"`, must be 1..3650.
+             */
+            accessDurationDays?: null | number | string;
         };
         /** @description Body of `POST /merchant/products/{id}/variants` and `PATCH …/{variantId}` (full upsert). */
         UpsertProductVariantRequest: {
             /** Format: double */
-            price: number | string;
+            price: null | number | string;
             /** Format: int32 */
             stock: number | string;
             label?: null | string;
@@ -6192,6 +6315,41 @@ export interface operations {
         responses: {
             /** @description OK */
             200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProductVariantDto"][];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["HttpValidationProblemDetails"];
+                };
+            };
+        };
+    };
+    Merchant_ProductVariants_BulkCreate: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BulkCreateVariantsRequest"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -9854,7 +10012,9 @@ export interface operations {
     };
     Merchant_DigitalDelivery_GetConfig: {
         parameters: {
-            query?: never;
+            query?: {
+                variantId?: string;
+            };
             header?: never;
             path: {
                 productId: string;
@@ -9885,7 +10045,9 @@ export interface operations {
     };
     Merchant_DigitalDelivery_UpdateConfig: {
         parameters: {
-            query?: never;
+            query?: {
+                variantId?: string;
+            };
             header?: never;
             path: {
                 productId: string;
@@ -9938,7 +10100,9 @@ export interface operations {
     };
     Merchant_DigitalDelivery_UploadFile: {
         parameters: {
-            query?: never;
+            query?: {
+                variantId?: string;
+            };
             header?: never;
             path: {
                 productId: string;
@@ -9994,6 +10158,7 @@ export interface operations {
     Merchant_DigitalCodes_List: {
         parameters: {
             query?: {
+                variantId?: string;
                 page?: number | string;
                 pageSize?: number | string;
                 claimed?: boolean;
@@ -10029,7 +10194,9 @@ export interface operations {
     };
     Merchant_DigitalCodes_Import: {
         parameters: {
-            query?: never;
+            query?: {
+                variantId?: string;
+            };
             header?: never;
             path: {
                 productId: string;
@@ -10073,7 +10240,9 @@ export interface operations {
     };
     Merchant_DigitalCodes_Delete: {
         parameters: {
-            query?: never;
+            query?: {
+                variantId?: string;
+            };
             header?: never;
             path: {
                 productId: string;

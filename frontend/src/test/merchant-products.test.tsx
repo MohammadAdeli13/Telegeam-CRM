@@ -71,6 +71,8 @@ const tenant = {
   defaultProductImageUrl: null,
   miniAppUrl: null,
   permissions: [],
+  accessExpiresAtUtc: null,
+  isExpired: false,
 };
 
 const stamp = '2026-11-01T00:00:00Z';

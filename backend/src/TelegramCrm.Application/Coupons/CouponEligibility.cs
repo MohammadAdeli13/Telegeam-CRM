@@ -2,6 +2,7 @@ using Microsoft.EntityFrameworkCore;
 using TelegramCrm.Application.Common;
 using TelegramCrm.Domain.Entities;
 using TelegramCrm.Domain.Exceptions;
+using TelegramCrm.Domain.Variants;
 
 namespace TelegramCrm.Application.Coupons;
 
@@ -29,11 +30,13 @@ public static class CouponEligibility
 
     /// <summary>
     /// The same single definition applied to one variant row (v0.7.0 §2.5): the variant's captured bulk base
-    /// (or its legacy compare-at) against the variant's own price. The formula is unchanged — only the row it
-    /// is evaluated on follows the purchased variant.
+    /// (or its legacy compare-at) against the variant's effective price — <c>Price ?? product.Price</c>
+    /// (v0.9.0 Axis 2 §2.2). A variant that inherits the base price is therefore discounted exactly when
+    /// the product row is.
     /// </summary>
-    public static bool IsDiscounted(ProductVariant variant) =>
-        (variant.DiscountBasePrice ?? variant.CompareAtPrice) > variant.Price;
+    public static bool IsDiscounted(Product product, ProductVariant variant) =>
+        (variant.DiscountBasePrice ?? variant.CompareAtPrice) >
+        VariantPricing.EffectivePrice(variant.Price, product.Price);
 
     /// <summary>
     /// The discounted-line check for one priced cart line: a variant line is judged on its variant row, a
@@ -41,7 +44,7 @@ public static class CouponEligibility
     /// disagree about whether «this cart line is discounted».
     /// </summary>
     public static bool IsDiscountedLine(Product product, ProductVariant? variant) =>
-        variant is not null ? IsDiscounted(variant) : IsDiscounted(product);
+        variant is not null ? IsDiscounted(product, variant) : IsDiscounted(product);
 
     /// <summary>
     /// Enforces the coupon's tag restriction. A missing customer row is treated as "does not hold the tag"

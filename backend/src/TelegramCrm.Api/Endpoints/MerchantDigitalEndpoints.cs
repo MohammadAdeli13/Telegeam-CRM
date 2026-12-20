@@ -25,7 +25,6 @@ public static class MerchantDigitalEndpoints
             .Produces<DigitalDeliveryConfigDto>(StatusCodes.Status200OK)
             .ProducesProblem(StatusCodes.Status404NotFound)
             .RequireAuthorization(PermissionPolicies.For("products.read"));
-
         product.MapPut("/", UpdateConfigAsync)
             .WithName("Merchant_DigitalDelivery_UpdateConfig")
             .WithSummary("Create or replace the digital-delivery configuration (delivery type, static text, note, stock sync).")
@@ -88,25 +87,28 @@ public static class MerchantDigitalEndpoints
 
     private static async Task<Ok<DigitalDeliveryConfigDto>> GetConfigAsync(
         Guid productId,
+        Guid? variantId,
         DigitalConfigService service,
         CancellationToken cancellationToken)
     {
-        var config = await service.GetAsync(productId, cancellationToken).ConfigureAwait(false);
+        var config = await service.GetAsync(productId, variantId, cancellationToken).ConfigureAwait(false);
         return TypedResults.Ok(config);
     }
 
     private static async Task<Ok<DigitalDeliveryConfigDto>> UpdateConfigAsync(
         Guid productId,
+        Guid? variantId,
         UpdateDigitalDeliveryRequest request,
         DigitalConfigService service,
         CancellationToken cancellationToken)
     {
-        var config = await service.UpdateAsync(productId, request, cancellationToken).ConfigureAwait(false);
+        var config = await service.UpdateAsync(productId, variantId, request, cancellationToken).ConfigureAwait(false);
         return TypedResults.Ok(config);
     }
 
     private static async Task<Ok<DigitalDeliveryConfigDto>> UploadFileAsync(
         Guid productId,
+        Guid? variantId,
         IFormFile file,
         DigitalConfigService service,
         CancellationToken cancellationToken)
@@ -115,7 +117,7 @@ public static class MerchantDigitalEndpoints
 
         await using var content = file.OpenReadStream();
         var config = await service
-            .UploadFileAsync(productId, file.FileName, file.ContentType, file.Length, content, cancellationToken)
+            .UploadFileAsync(productId, variantId, file.FileName, file.ContentType, file.Length, content, cancellationToken)
             .ConfigureAwait(false);
 
         return TypedResults.Ok(config);
@@ -123,16 +125,18 @@ public static class MerchantDigitalEndpoints
 
     private static async Task<Ok<AddDigitalCodesResult>> AddCodesAsync(
         Guid productId,
+        Guid? variantId,
         AddDigitalCodesRequest request,
         DigitalCodeService service,
         CancellationToken cancellationToken)
     {
-        var result = await service.AddAsync(productId, request, cancellationToken).ConfigureAwait(false);
+        var result = await service.AddAsync(productId, variantId, request, cancellationToken).ConfigureAwait(false);
         return TypedResults.Ok(result);
     }
 
     private static async Task<Ok<DigitalCodePageDto>> ListCodesAsync(
         Guid productId,
+        Guid? variantId,
         DigitalCodeService service,
         CancellationToken cancellationToken,
         int page = 1,
@@ -141,7 +145,7 @@ public static class MerchantDigitalEndpoints
         bool reveal = false)
     {
         var result = await service
-            .ListAsync(productId, page, pageSize, claimed, reveal, cancellationToken)
+            .ListAsync(productId, variantId, page, pageSize, claimed, reveal, cancellationToken)
             .ConfigureAwait(false);
 
         return TypedResults.Ok(result);
@@ -150,10 +154,11 @@ public static class MerchantDigitalEndpoints
     private static async Task<NoContent> DeleteCodeAsync(
         Guid productId,
         Guid codeId,
+        Guid? variantId,
         DigitalCodeService service,
         CancellationToken cancellationToken)
     {
-        await service.DeleteAsync(productId, codeId, cancellationToken).ConfigureAwait(false);
+        await service.DeleteAsync(productId, codeId, variantId, cancellationToken).ConfigureAwait(false);
         return TypedResults.NoContent();
     }
 

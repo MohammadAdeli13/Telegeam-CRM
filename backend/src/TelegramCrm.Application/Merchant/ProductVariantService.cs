@@ -26,10 +26,7 @@ namespace TelegramCrm.Application.Merchant;
 /// (<c>409 attribute_code_taken</c>), SKU collisions against both <see cref="Product.Sku"/> and other
 /// variant SKUs (<c>409 sku_taken</c>), image ownership resolved without an existence oracle
 /// (<c>404 product_image_not_found</c> / <c>422 variant_image_not_owned</c>), the last-active-variant guard
-/// (<c>422 last_active_variant</c>), digital mutual exclusion on create
-/// (<c>422 digital_product_variant_not_allowed</c>, the other direction lives in
-/// <see cref="TelegramCrm.Application.Digital.DigitalConfigService"/>) and the hard-delete guards
-/// (<c>409 variant_in_use</c>).
+/// (<c>422 last_active_variant</c>) and the hard-delete guards (<c>409 variant_in_use</c>).
 /// </para>
 /// <para>
 /// Product <see cref="Product.Price"/>/<see cref="Product.Stock"/> are never mutated here — they are derived
@@ -50,6 +47,9 @@ public sealed class ProductVariantService : MerchantServiceBase
 {
     /// <summary>Hard cap of variant rows per product (v0.7.0 §1.5).</summary>
     public const int MaxVariantsPerProduct = 100;
+
+    /// <summary>Hard cap of items in one bulk create request (§3.1 axis 3).</summary>
+    public const int MaxBulkVariantsPerRequest = 100;
 
     /// <summary>Hard cap of option axes per variant (v0.7.0 §1.2).</summary>
     public const int MaxOptionsPerVariant = 5;
@@ -93,8 +93,21 @@ public sealed class ProductVariantService : MerchantServiceBase
         var waiterCounts = await GetWaiterCountsAsync(
             variants.Select(v => v.Id).ToList(), cancellationToken).ConfigureAwait(false);
 
+        var variantConfigMap = await Db.ProductDigitalConfigs
+            .AsNoTracking()
+            .Where(c => variants.Select(v => v.Id).Contains(c.VariantId!.Value))
+            .Select(c => new { c.VariantId, c.Enabled, c.SyncStockWithCodePool })
+            .ToListAsync(cancellationToken)
+            .ConfigureAwait(false);
+        var configByVariant = variantConfigMap
+            .ToDictionary(c => c.VariantId!.Value, c => (c.Enabled, c.SyncStockWithCodePool));
+
         return variants
-            .Select(v => ToDto(v, product, defaultImageUrl, waiterCounts.GetValueOrDefault(v.Id)))
+            .Select(v =>
+            {
+                var (enabled, sync) = configByVariant.TryGetValue(v.Id, out var cfg) ? cfg : (false, true);
+                return ToDto(v, product, defaultImageUrl, waiterCounts.GetValueOrDefault(v.Id), enabled, sync);
+            })
             .ToList();
     }
 
@@ -102,17 +115,6 @@ public sealed class ProductVariantService : MerchantServiceBase
     public async Task<ProductVariantDto> CreateAsync(Guid productId, UpsertProductVariantRequest request, CancellationToken cancellationToken = default)
     {
         var product = await FindProductAsync(productId, tracking: true, cancellationToken).ConfigureAwait(false);
-
-        // Digital mutual exclusion, direction (a) (§2.6): a digital-enabled product never gains variants.
-        var digitalEnabled = await Db.ProductDigitalConfigs
-            .AnyAsync(c => c.ProductId == productId && c.Enabled, cancellationToken)
-            .ConfigureAwait(false);
-        if (digitalEnabled)
-        {
-            throw new DomainException(
-                "digital_product_variant_not_allowed",
-                "Variants cannot be added to a digital product. Disable digital delivery first.");
-        }
 
         var siblings = await Db.ProductVariants
             .AsNoTracking()
@@ -149,7 +151,7 @@ public sealed class ProductVariantService : MerchantServiceBase
             throw LastActiveVariant();
         }
 
-        EnsureCompareAtPriceIsValid(request.Price, request.CompareAtPrice);
+        EnsureCompareAtPriceIsValid(request.Price ?? product.Price, request.CompareAtPrice);
 
         var label = ResolveLabel(request.Label, options, fallback: null)
             ?? throw new DomainException(
@@ -228,6 +230,165 @@ public sealed class ProductVariantService : MerchantServiceBase
         return created;
     }
 
+    /// <summary>
+    /// Atomically creates up to 100 variants in a single transaction (§3.1 axis 3).
+    /// Throws 409 duplicate_variant_options when two items share the same option combination,
+    /// 409 sku_taken when any SKU collides with an existing product/variant SKU or another item in the batch.
+    /// Supports Price = null (inherits the product price). Bumps ChannelRevision once and enqueues one
+    /// outbox row for the whole batch.
+    /// </summary>
+    public async Task<IReadOnlyList<ProductVariantDto>> CreateBulkAsync(
+        Guid productId,
+        BulkCreateVariantsRequest request,
+        CancellationToken cancellationToken = default)
+    {
+        if (request.Variants is null || request.Variants.Count == 0)
+        {
+            throw new DomainException("validation_error", "At least one variant is required.");
+        }
+
+        var product = await FindProductAsync(productId, tracking: true, cancellationToken).ConfigureAwait(false);
+        var siblings = await Db.ProductVariants
+            .AsNoTracking()
+            .Where(v => v.ProductId == productId)
+            .Select(v => new { v.Id, v.Sku, v.SortOrder, Options = v.Options.Select(o => new { o.Name, o.Value }).ToList() })
+            .ToListAsync(cancellationToken)
+            .ConfigureAwait(false);
+
+        if (request.Variants.Count > MaxBulkVariantsPerRequest || siblings.Count + request.Variants.Count > MaxVariantsPerProduct)
+        {
+            throw new DomainException(
+                "variant_limit_exceeded",
+                $"A product may have at most {MaxBulkVariantsPerRequest} variants (already {siblings.Count}).");
+        }
+
+        var seenCombinations = new HashSet<string>();
+        var seenSkus = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var sku in siblings.Where(s => s.Sku is not null).Select(s => s.Sku!))
+        {
+            seenSkus.Add(sku);
+        }
+
+        var normalizedItems = new List<(CreateProductVariantRequest Raw, IReadOnlyList<NormalizedOption> Options, string? Sku, string Label)>();
+        foreach (var item in request.Variants)
+        {
+            var optionRequests = item.Options is null
+                ? null
+                : item.Options.Select(o => new ProductVariantOptionRequest(
+                    o.Name, o.Value, o.AttributeCode, o.OptionValueCode, o.UnitCode, o.SortOrder)).ToList();
+            var options = NormalizeOptions(optionRequests);
+            var comboKey = CombinationKey(options);
+            if (!seenCombinations.Add(comboKey))
+            {
+                throw new DomainException(
+                    "duplicate_variant_options",
+                    "Two bulk items define the same option combination.");
+            }
+
+            var sku = NormalizeSku(item.Sku);
+            if (sku is not null)
+            {
+                if (!seenSkus.Add(sku))
+                {
+                    throw new DomainException(
+                        "sku_taken",
+                        $"The SKU '{sku}' is used by more than one item in this bulk request.");
+                }
+                await EnsureSkuIsFreeAsync(sku, excludeVariantId: null, cancellationToken).ConfigureAwait(false);
+            }
+
+            var label = ResolveLabel(item.Label, options, fallback: null)
+                ?? throw new DomainException(
+                    "variant_label_required",
+                    "A variant label is required when it has no options to derive one from.");
+
+            EnsureCompareAtPriceIsValid(item.Price ?? product.Price, item.CompareAtPrice);
+
+            normalizedItems.Add((item, options, sku, label));
+        }
+
+        var createdVariants = new List<ProductVariant>(normalizedItems.Count);
+
+        foreach (var (raw, options, sku, label) in normalizedItems)
+        {
+            var variant = new ProductVariant
+            {
+                TenantId = TenantId,
+                ProductId = productId,
+                Label = label,
+                Sku = sku,
+                Price = raw.Price,
+                CompareAtPrice = raw.CompareAtPrice,
+                CostPrice = raw.CostPrice,
+                Stock = raw.Stock,
+                IsActive = raw.IsActive,
+                SortOrder = raw.SortOrder,
+                Options = options
+                    .Select((row, index) => new ProductVariantOption
+                    {
+                        TenantId = TenantId,
+                        Name = row.Name,
+                        Value = row.Value,
+                        AttributeCode = row.AttributeCode,
+                        OptionValueCode = row.OptionValueCode,
+                        UnitCode = row.UnitCode,
+                        SortOrder = row.SortOrder ?? index,
+                    })
+                    .ToList(),
+            };
+            createdVariants.Add(variant);
+            Db.ProductVariants.Add(variant);
+        }
+
+        await BumpChannelRevisionAsync(product, cancellationToken).ConfigureAwait(false);
+
+        var isInMemory = IsInMemory();
+        var transaction = isInMemory
+            ? null
+            : await Db.Database.BeginTransactionAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            await SaveChangesTranslatingRacesAsync(cancellationToken).ConfigureAwait(false);
+
+            foreach (var variant in createdVariants.Where(v => v.Stock > 0))
+            {
+                await TrackVariantStockChangeAsync(
+                    productId, variant.Id, previousStock: 0, newStock: variant.Stock, reason: null, cancellationToken)
+                    .ConfigureAwait(false);
+            }
+
+            await Db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+
+            if (transaction is not null)
+            {
+                await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
+            }
+        }
+        catch
+        {
+            if (transaction is not null)
+            {
+                await transaction.RollbackAsync(CancellationToken.None).ConfigureAwait(false);
+            }
+            throw;
+        }
+        finally
+        {
+            if (transaction is not null)
+            {
+                await transaction.DisposeAsync().ConfigureAwait(false);
+            }
+        }
+
+        var result = new List<ProductVariantDto>(createdVariants.Count);
+        foreach (var variant in createdVariants)
+        {
+            var dto = await ReloadForDtoAsync(productId, variant.Id, cancellationToken).ConfigureAwait(false);
+            result.Add(dto);
+        }
+        return result;
+    }
+
     /// <summary>Full upsert of one variant (PATCH semantics of §3.1; see <see cref="UpsertProductVariantRequest"/>).</summary>
     public async Task<ProductVariantDto> UpdateAsync(Guid productId, Guid variantId, UpsertProductVariantRequest request, CancellationToken cancellationToken = default)
     {
@@ -269,7 +430,7 @@ public sealed class ProductVariantService : MerchantServiceBase
         var compareAtPrice = request.ClearCompareAtPrice == true
             ? null
             : request.CompareAtPrice ?? variant.CompareAtPrice;
-        EnsureCompareAtPriceIsValid(request.Price, compareAtPrice);
+        EnsureCompareAtPriceIsValid(request.Price ?? product.Price, compareAtPrice);
 
         var costPrice = request.ClearCostPrice == true
             ? null
@@ -374,6 +535,19 @@ public sealed class ProductVariantService : MerchantServiceBase
         var delta = request.Delta;
         var now = Clock.UtcNow;
         var isInMemory = IsInMemory();
+
+        // Axis 1: when SyncStockWithCodePool is true on the variant's digital config, stock-adjust is forbidden.
+        var config = await Db.ProductDigitalConfigs
+            .AsNoTracking()
+            .FirstOrDefaultAsync(c => c.VariantId == variantId && c.TenantId == tenantId, cancellationToken)
+            .ConfigureAwait(false);
+        if (config is not null && config.SyncStockWithCodePool)
+        {
+            throw new DomainException(
+                "stock_managed_by_code_pool",
+                $"Variant '{variantId}' stock is managed by its code pool; direct stock adjust is forbidden.");
+        }
+
         var transaction = isInMemory
             ? null
             : await Db.Database.BeginTransactionAsync(cancellationToken).ConfigureAwait(false);
@@ -453,7 +627,10 @@ public sealed class ProductVariantService : MerchantServiceBase
 
         var inUse = await Db.OrderItems.AnyAsync(i => i.VariantId == variantId, cancellationToken).ConfigureAwait(false)
             || await Db.StockMovements.AnyAsync(m => m.VariantId == variantId, cancellationToken).ConfigureAwait(false)
-            || await Db.BackInStockSubscriptions.AnyAsync(s => s.VariantId == variantId, cancellationToken).ConfigureAwait(false);
+            || await Db.BackInStockSubscriptions.AnyAsync(s => s.VariantId == variantId, cancellationToken).ConfigureAwait(false)
+            || await Db.ProductDigitalConfigs.AnyAsync(c => c.VariantId == variantId, cancellationToken).ConfigureAwait(false)
+            || await Db.ProductDigitalCodes.AnyAsync(c => c.VariantId == variantId, cancellationToken).ConfigureAwait(false)
+            || await Db.OrderDigitalDeliveries.AnyAsync(d => d.VariantId == variantId, cancellationToken).ConfigureAwait(false);
         if (inUse)
         {
             throw new DomainException(
@@ -806,7 +983,7 @@ public sealed class ProductVariantService : MerchantServiceBase
         return string.IsNullOrWhiteSpace(shop) ? null : _storage.GetPublicUrl(shop);
     }
 
-    private ProductVariantDto ToDto(ProductVariant v, Product product, string? defaultImageUrl, int waiterCount)
+    private ProductVariantDto ToDto(ProductVariant v, Product product, string? defaultImageUrl, int waiterCount, bool digitalDeliveryEnabled, bool syncStockWithCodePool)
     {
         var primary = product.Images
             .OrderByDescending(i => i.IsPrimary)
@@ -842,7 +1019,9 @@ public sealed class ProductVariantService : MerchantServiceBase
             waiterCount,
             v.LowStockAlertState,
             VariantPricing.EffectivePrice(v.Price, product.Price),
-            v.Price is null);
+            v.Price is null,
+            digitalDeliveryEnabled,
+            syncStockWithCodePool);
     }
 
     // -- Persistence ------------------------------------------------------------

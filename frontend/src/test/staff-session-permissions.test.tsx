@@ -27,6 +27,8 @@ function tenant(overrides: Partial<TenantSummary> = {}): TenantSummary {
     defaultProductImageUrl: null,
     miniAppUrl: null,
     permissions: [],
+    accessExpiresAtUtc: null,
+    isExpired: false,
     ...overrides,
   };
 }

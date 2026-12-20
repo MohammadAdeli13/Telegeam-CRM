@@ -218,8 +218,9 @@ public sealed class StorefrontService
         {
             query = query.Where(p =>
                 (p.Variants.Any()
-                    ? ((p.Variants.Where(v => v.IsActive).Min(v => (decimal?)v.Price)
-                        ?? p.Variants.Min(v => (decimal?)v.Price)) ?? p.Price)
+                    ? ((p.Variants.Any(v => v.IsActive)
+                    ? p.Variants.Where(v => v.IsActive).Min(v => v.Price ?? p.Price)
+                    : p.Variants.Min(v => v.Price ?? p.Price)))
                     : p.Price) >= minPrice.Value);
         }
 
@@ -227,8 +228,9 @@ public sealed class StorefrontService
         {
             query = query.Where(p =>
                 (p.Variants.Any()
-                    ? ((p.Variants.Where(v => v.IsActive).Min(v => (decimal?)v.Price)
-                        ?? p.Variants.Min(v => (decimal?)v.Price)) ?? p.Price)
+                    ? ((p.Variants.Any(v => v.IsActive)
+                    ? p.Variants.Where(v => v.IsActive).Min(v => v.Price ?? p.Price)
+                    : p.Variants.Min(v => v.Price ?? p.Price)))
                     : p.Price) <= maxPrice.Value);
         }
 
@@ -238,7 +240,7 @@ public sealed class StorefrontService
         if (onSaleOnly == true)
         {
             query = query.Where(p => p.Variants.Any()
-                ? p.Variants.Any(v => v.IsActive && (v.DiscountBasePrice ?? v.CompareAtPrice) > v.Price)
+                ? p.Variants.Any(v => v.IsActive && (v.DiscountBasePrice ?? v.CompareAtPrice) > (v.Price ?? p.Price))
                 : (p.DiscountBasePrice ?? p.CompareAtPrice) > p.Price);
         }
 
@@ -258,14 +260,16 @@ public sealed class StorefrontService
             "newest" => query.OrderByDescending(p => p.CreatedAt).ThenBy(p => p.Name),
             "price_asc" => query.OrderBy(p =>
                     p.Variants.Any()
-                        ? ((p.Variants.Where(v => v.IsActive).Min(v => (decimal?)v.Price)
-                            ?? p.Variants.Min(v => (decimal?)v.Price)) ?? p.Price)
+                        ? (p.Variants.Any(v => v.IsActive)
+                            ? p.Variants.Where(v => v.IsActive).Min(v => v.Price ?? p.Price)
+                            : p.Variants.Min(v => v.Price ?? p.Price))
                         : p.Price)
                 .ThenBy(p => p.Name),
             "price_desc" => query.OrderByDescending(p =>
                     p.Variants.Any()
-                        ? ((p.Variants.Where(v => v.IsActive).Min(v => (decimal?)v.Price)
-                            ?? p.Variants.Min(v => (decimal?)v.Price)) ?? p.Price)
+                        ? (p.Variants.Any(v => v.IsActive)
+                            ? p.Variants.Where(v => v.IsActive).Min(v => v.Price ?? p.Price)
+                            : p.Variants.Min(v => v.Price ?? p.Price))
                         : p.Price)
                 .ThenBy(p => p.Name),
 
@@ -403,8 +407,8 @@ public sealed class StorefrontService
             .Select(v => new StorefrontProductVariantDto(
                 v.Id,
                 v.Label,
-                VariantPricing.EffectivePrice(v.Price, product.Price),
-                StorefrontProductSummaryMapper.EffectiveCompareAtPrice(v),
+                v.Price,
+                StorefrontProductSummaryMapper.EffectiveCompareAtPrice(v, product),
                 v.Stock,
                 v.Image is not null
                     ? _storage.GetPublicUrl(v.Image.StoragePath)
@@ -416,7 +420,7 @@ public sealed class StorefrontService
                         o.Id, o.Name, o.Value, o.AttributeCode, o.OptionValueCode, o.UnitCode, o.SortOrder))
                     .ToList(),
                 subscribedVariantIds.Contains(v.Id),
-                v.Price ?? product.Price,
+                VariantPricing.EffectivePrice(v.Price, product.Price),
                 v.Price is null))
             .ToList();
 
@@ -763,8 +767,13 @@ public sealed class StorefrontService
         }
 
         var variantQuery = IsInMemory() ? _db.ProductVariants : _db.ProductVariants.AsNoTracking();
-        return await variantQuery
-            .Where(v => variantIds.Contains(v.Id) && (v.DiscountBasePrice ?? v.CompareAtPrice) > v.Price)
+        var productQuery = IsInMemory() ? _db.Products : _db.Products.AsNoTracking();
+        return await (from variant in variantQuery
+                      join product in productQuery on variant.ProductId equals product.Id
+                      where variantIds.Contains(variant.Id)
+                          && (variant.DiscountBasePrice ?? variant.CompareAtPrice)
+                              > (variant.Price ?? product.Price)
+                      select variant.Id)
             .AnyAsync(cancellationToken)
             .ConfigureAwait(false);
     }
@@ -852,16 +861,6 @@ public sealed class StorefrontService
                     "The selected shipping method is not available.");
         }
 
-        // A physical method must carry a saved address; an order with no shipping method is physical.
-        // This runs before the transaction opens so a rejected checkout never touches stock.
-        var requiresAddress = shippingMethod?.RequiresAddress ?? true;
-        if (requiresAddress && request.AddressId is null)
-        {
-            throw new DomainException(
-                "delivery_address_required",
-                "This shipping method requires a delivery address.");
-        }
-
         var isInMemory = IsInMemory();
         var transaction = isInMemory
             ? null
@@ -901,6 +900,29 @@ public sealed class StorefrontService
                 .ConfigureAwait(false);
             var placedVariantsById = placedVariants.ToDictionary(v => v.Id);
             var placedVariantProductIds = placedVariants.Select(v => v.ProductId).ToHashSet();
+
+            // Checkout delivery requirements are line-scoped: a line is digital only when an enabled config
+            // matches its exact (ProductId, VariantId). Never inherit a product config for a variant line.
+            var configuredDigitalLines = await _db.ProductDigitalConfigs
+                .AsNoTracking()
+                .Where(c => c.TenantId == tenantId
+                    && c.Enabled
+                    && c.DeliveryType != DigitalDeliveryType.None
+                    && productIds.Contains(c.ProductId))
+                .Select(c => new { c.ProductId, c.VariantId })
+                .ToListAsync(cancellationToken)
+                .ConfigureAwait(false);
+            var digitalScopes = configuredDigitalLines
+                .Select(c => (c.ProductId, c.VariantId))
+                .ToHashSet();
+            var hasPhysicalLine = merged.Any(line => !digitalScopes.Contains((line.ProductId, line.VariantId)));
+            var requiresAddress = hasPhysicalLine && (shippingMethod?.RequiresAddress ?? true);
+            if (requiresAddress && request.AddressId is null)
+            {
+                throw new DomainException(
+                    "delivery_address_required",
+                    "This shipping method requires a delivery address.");
+            }
 
             var now = _clock.UtcNow;
             var orderItems = new List<OrderItem>(merged.Count);

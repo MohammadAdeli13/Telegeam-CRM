@@ -68,7 +68,7 @@ public sealed partial class StaffService : IStaffService
             .AsNoTracking()
             .OrderBy(m => m.Role)
             .ThenBy(m => m.CreatedAt)
-            .Select(m => new { m.UserId, m.Role, m.PermissionsJson, m.CreatedAt })
+            .Select(m => new { m.UserId, m.Role, m.PermissionsJson, m.CreatedAt, m.AccessExpiresAtUtc })
             .ToListAsync(cancellationToken)
             .ConfigureAwait(false);
 
@@ -85,6 +85,7 @@ public sealed partial class StaffService : IStaffService
         {
             users.TryGetValue(member.UserId, out var user);
             var isOwner = member.Role == MemberRole.MerchantOwner;
+            var expiresAt = member.AccessExpiresAtUtc;
             result.Add(new StaffMemberDto(
                 member.UserId,
                 user?.TelegramUserId ?? 0,
@@ -93,7 +94,9 @@ public sealed partial class StaffService : IStaffService
                 member.Role.ToString(),
                 isOwner ? PermissionCatalog.All : ReadPermissions(member.PermissionsJson),
                 member.CreatedAt,
-                isOwner));
+                isOwner,
+                expiresAt,
+                expiresAt is not null && expiresAt <= _clock.UtcNow));
         }
 
         return result;
@@ -110,13 +113,15 @@ public sealed partial class StaffService : IStaffService
         var tenantId = _tenantContext.TenantId
             ?? throw new DomainException("not_a_tenant_member", "The caller has no active shop.");
 
-        var expiresInDays = request.ExpiresInDays ?? DefaultExpiryDays;
-        if (expiresInDays < MinExpiryDays || expiresInDays > MaxExpiryDays)
+        // Invitations always expire exactly 24 hours from creation (§3.2 axis 4); AccessDurationDays governs the
+        // accepted member's access window, not the invitation's own lifetime.
+        var accessDurationDays = request.AccessDurationDays;
+        if (accessDurationDays is not null && (accessDurationDays < 1 || accessDurationDays > 3650))
         {
             throw new DomainException(
                 "validation_error",
-                $"expiresInDays must be between {MinExpiryDays} and {MaxExpiryDays}.",
-                new Dictionary<string, object?> { ["field"] = "expiresInDays" });
+                $"accessDurationDays must be between 1 and 3650.",
+                new Dictionary<string, object?> { ["field"] = "accessDurationDays" });
         }
 
         var label = request.Label?.Trim();
@@ -153,7 +158,8 @@ public sealed partial class StaffService : IStaffService
             TenantId = tenantId,
             TokenHash = HashToken(token),
             PermissionsJson = permissionsJson,
-            ExpiresAt = now.AddDays(expiresInDays),
+            ExpiresAt = now.AddHours(24),
+            AccessDurationDays = accessDurationDays,
             CreatedByUserId = createdByUserId,
             Label = label,
             CreatedAt = now,
@@ -264,10 +270,88 @@ public sealed partial class StaffService : IStaffService
             throw new DomainException("cannot_modify_owner", "The owner's access cannot be changed.");
         }
 
+        var priorExpiresAt = member.AccessExpiresAtUtc;
+        var wasExpired = priorExpiresAt is not null && priorExpiresAt <= _clock.UtcNow;
+
+        // AccessDurationMode: null/unchanged = leave expiry as-is; unlimited = clear expiry;
+        // days_from_now = set AccessExpiresAtUtc = now + AccessDurationDays (1..3650).
+        var mode = string.IsNullOrWhiteSpace(request.AccessDurationMode) ? null : request.AccessDurationMode;
+        switch (mode)
+        {
+            case null or "unchanged":
+                // leave AccessExpiresAtUtc untouched
+                break;
+            case "unlimited":
+                member.AccessExpiresAtUtc = null;
+                break;
+            case "days_from_now":
+                var days = request.AccessDurationDays;
+                if (days is null or < 1 or > 3650)
+                {
+                    throw new DomainException(
+                        "validation_error",
+                        "accessDurationDays must be between 1 and 3650 when mode is days_from_now.",
+                        new Dictionary<string, object?> { ["field"] = "accessDurationDays" });
+                }
+                member.AccessExpiresAtUtc = _clock.UtcNow.AddDays(days.Value);
+                break;
+            default:
+                throw new DomainException(
+                    "validation_error",
+                    $"Unknown accessDurationMode '{request.AccessDurationMode}'.",
+                    new Dictionary<string, object?> { ["field"] = "accessDurationMode" });
+        }
+
+        // A genuinely expired member must consume a seat again when this PATCH makes them active.
+        var now = _clock.UtcNow;
+        var willBeActive = member.AccessExpiresAtUtc is null || member.AccessExpiresAtUtc > now;
         var permissions = PermissionCatalog.Normalize(submitted);
         member.PermissionsJson = JsonSerializer.Serialize(permissions);
-        member.UpdatedAt = _clock.UtcNow;
-        await _db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+        member.UpdatedAt = now;
+
+        if (wasExpired && willBeActive)
+        {
+            await using var transaction = await BeginTransactionIfRelationalAsync(cancellationToken).ConfigureAwait(false);
+            try
+            {
+                await LockTenantRowAsync(member.TenantId, cancellationToken).ConfigureAwait(false);
+
+                var activeCount = await _db.TenantMembers
+                    .IgnoreQueryFilters()
+                    .CountAsync(
+                        m => m.TenantId == member.TenantId
+                            && m.Role == MemberRole.MerchantStaff
+                            && (m.AccessExpiresAtUtc == null || m.AccessExpiresAtUtc > now),
+                        cancellationToken)
+                    .ConfigureAwait(false);
+                if (activeCount >= MaxActiveStaff)
+                {
+                    throw new DomainException(
+                        "staff_limit_reached",
+                        $"A shop may keep at most {MaxActiveStaff} active staff members.",
+                        new Dictionary<string, object?> { ["field"] = "userId" });
+                }
+
+                await _db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+                if (transaction is not null)
+                {
+                    await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
+                }
+            }
+            catch
+            {
+                if (transaction is not null)
+                {
+                    await transaction.RollbackAsync(CancellationToken.None).ConfigureAwait(false);
+                }
+                _db.ChangeTracker.Clear();
+                throw;
+            }
+        }
+        else
+        {
+            await _db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+        }
 
         return await BuildMemberDtoAsync(member, cancellationToken).ConfigureAwait(false);
     }
@@ -369,7 +453,9 @@ public sealed partial class StaffService : IStaffService
             var activeStaff = await _db.TenantMembers
                 .IgnoreQueryFilters()
                 .CountAsync(
-                    m => m.TenantId == invitation.TenantId && m.Role == MemberRole.MerchantStaff,
+                    m => m.TenantId == invitation.TenantId
+                        && m.Role == MemberRole.MerchantStaff
+                        && (m.AccessExpiresAtUtc == null || m.AccessExpiresAtUtc > now),
                     cancellationToken)
                 .ConfigureAwait(false);
             if (activeStaff >= MaxActiveStaff)
@@ -410,6 +496,10 @@ public sealed partial class StaffService : IStaffService
                 UserId = callerUserId,
                 Role = MemberRole.MerchantStaff,
                 PermissionsJson = permissionsJson,
+                // §3.2 axis 4: the invitation's AccessDurationDays becomes the member's access window.
+                AccessExpiresAtUtc = invitation.AccessDurationDays is null
+                    ? null
+                    : now.AddDays(invitation.AccessDurationDays.Value),
                 CreatedAt = now,
                 UpdatedAt = now,
             });
@@ -488,6 +578,7 @@ public sealed partial class StaffService : IStaffService
             .ConfigureAwait(false);
 
         var isOwner = member.Role == MemberRole.MerchantOwner;
+        var expiresAt = member.AccessExpiresAtUtc;
         return new StaffMemberDto(
             member.UserId,
             user?.TelegramUserId ?? 0,
@@ -496,7 +587,9 @@ public sealed partial class StaffService : IStaffService
             member.Role.ToString(),
             isOwner ? PermissionCatalog.All : ReadPermissions(member.PermissionsJson),
             member.CreatedAt,
-            isOwner);
+            isOwner,
+            expiresAt,
+            expiresAt is not null && expiresAt <= _clock.UtcNow);
     }
 
     private async Task LockTenantRowAsync(Guid tenantId, CancellationToken cancellationToken)

@@ -42,11 +42,13 @@ public sealed class PermissionAuthorizationHandler : AuthorizationHandler<Permis
 
     private readonly IAppDbContext _db;
     private readonly IHttpContextAccessor _accessor;
+    private readonly IClock _clock;
 
-    public PermissionAuthorizationHandler(IAppDbContext db, IHttpContextAccessor accessor)
+    public PermissionAuthorizationHandler(IAppDbContext db, IHttpContextAccessor accessor, IClock clock)
     {
         _db = db;
         _accessor = accessor;
+        _clock = clock;
     }
 
     protected override async Task HandleRequirementAsync(
@@ -81,6 +83,22 @@ public sealed class PermissionAuthorizationHandler : AuthorizationHandler<Permis
         if (membership is null)
         {
             Deny(context, httpContext, requirement, "not_a_tenant_member");
+            return;
+        }
+
+        // §2.4 step 2: a staff member whose access window has elapsed is refused with staff_access_expired.
+        // This is checked before any role-based or permission-based decision, so an expired staff member
+        // cannot reach any merchant route (including switch-tenant and shop listing).
+        var memberRow = await _db.TenantMembers
+            .AsNoTracking()
+            .Where(m => m.TenantId == tenantId && m.UserId == userId)
+            .Select(m => new { m.AccessExpiresAtUtc })
+            .FirstOrDefaultAsync(cancellationToken)
+            .ConfigureAwait(false);
+
+        if (memberRow is not null && memberRow.AccessExpiresAtUtc is not null && memberRow.AccessExpiresAtUtc <= _clock.UtcNow)
+        {
+            Deny(context, httpContext, requirement, "staff_access_expired");
             return;
         }
 

@@ -14,7 +14,9 @@ public sealed record StaffMemberDto(
     string Role,
     IReadOnlyList<string> Permissions,
     DateTimeOffset JoinedAt,
-    bool IsOwner);
+    bool IsOwner,
+    DateTimeOffset? AccessExpiresAtUtc,
+    bool IsAccessExpired);
 
 /// <summary>
 /// One invitation as <c>GET /api/v1/merchant/staff/invitations</c> returns it. No token and no link: the raw token is
@@ -30,11 +32,13 @@ public sealed record InvitationDto(
     string Status);
 
 /// <summary>Request body of <c>POST /api/v1/merchant/staff/invitations</c>.</summary>
-/// Bounded range 1..30; omitted means the 7-day default (D6 as refined by §6.4).
+/// <param name="Permissions">Permission codes to grant on accept.</param>
+/// <param name="Label">Human-readable label for the invitation.</param>
+/// <param name="AccessDurationDays">How long the accepted member's access lasts: <c>null</c> = no expiry (unlimited), or 1..3650 days.</param>
 public sealed record CreateInvitationRequest(
     IReadOnlyList<string> Permissions,
     string? Label = null,
-    int? ExpiresInDays = null);
+    int? AccessDurationDays = null);
 
 /// <summary>
 /// Response of <c>POST /api/v1/merchant/staff/invitations</c>. There is deliberately no <c>Token</c> member: the token
@@ -46,7 +50,17 @@ public sealed record CreateInvitationResponse(InvitationDto Invitation, string L
 /// Request body of <c>PATCH /api/v1/merchant/staff/{userId}</c>. A full replacement, never a delta, so two owners
 /// editing the same member converge instead of accumulating. An empty array is legal (§6.4).
 /// </summary>
-public sealed record UpdateStaffPermissionsRequest(IReadOnlyList<string> Permissions);
+/// <param name="Permissions">New permission set (empty array clears all).</param>
+/// <param name="AccessDurationMode">
+/// <c>null</c> = leave unchanged, <c>"unchanged"</c> = explicit no-op, <c>"unlimited"</c> = remove expiry,
+/// <c>"days_from_now"</c> = set <c>AccessExpiresAtUtc</c> from <c>AccessDurationDays</c> below.
+/// Owner members always keep unlimited access (no expiry).
+/// </param>
+/// <param name="AccessDurationDays">Days from now until expiry; required when mode is <c>"days_from_now"</c>, must be 1..3650.</param>
+public sealed record UpdateStaffPermissionsRequest(
+    IReadOnlyList<string> Permissions,
+    string? AccessDurationMode = null,
+    int? AccessDurationDays = null);
 
 /// <summary>Response of <c>GET /api/v1/invitations/{token}/preview</c> — tenant-less and read-only (§6.3).</summary>
 /// /// A rendering hint for the screen copy, computed from the caller's own memberships. It grants nothing: the accept path

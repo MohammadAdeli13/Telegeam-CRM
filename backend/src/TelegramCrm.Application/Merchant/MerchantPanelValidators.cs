@@ -753,7 +753,8 @@ public sealed class UpsertProductVariantRequestValidator : AbstractValidator<Ups
     {
         RuleFor(x => x.Price)
             .GreaterThanOrEqualTo(0m)
-            .WithMessage("Price must not be negative.");
+            .WithMessage("Price must not be negative.")
+            .When(x => x.Price.HasValue);
         RuleFor(x => x.Stock)
             .GreaterThanOrEqualTo(0)
             .WithMessage("Stock must not be negative.");
@@ -835,5 +836,81 @@ public sealed class ReorderProductVariantsRequestValidator : AbstractValidator<R
             .Must(ids => ids is null || ids.All(id => id != Guid.Empty))
             .WithMessage("VariantIds must not contain empty identifiers.")
             .When(x => x.VariantIds is not null);
+    }
+}
+
+/// <summary>Shape rules for <see cref="BulkCreateVariantsRequest"/>.</summary>
+public sealed class BulkCreateVariantsRequestValidator : AbstractValidator<BulkCreateVariantsRequest>
+{
+    public BulkCreateVariantsRequestValidator()
+    {
+        RuleFor(x => x.Variants)
+            .NotNull()
+            .WithMessage("Variants is required.");
+        RuleFor(x => x.Variants)
+            .Must(items => items is not null && items.Count > 0)
+            .WithMessage("At least one variant is required.");
+        RuleFor(x => x.Variants)
+            .Must(items => items is null || items.Count <= 100)
+            .WithMessage("A bulk create may contain at most 100 variants.");
+        RuleForEach(x => x.Variants)
+            .SetValidator(new CreateProductVariantRequestValidator())
+            .When(x => x.Variants is not null);
+    }
+}
+
+/// <summary>Shape rules for one row of <see cref="BulkCreateVariantsRequest"/>.</summary>
+public sealed class CreateProductVariantRequestValidator : AbstractValidator<CreateProductVariantRequest>
+{
+    public CreateProductVariantRequestValidator()
+    {
+        RuleFor(x => x.Label)
+            .Must(label => label is null || label.Trim().Length <= 120)
+            .WithMessage("Label must be at most 120 characters after trimming.")
+            .When(x => x.Label is not null);
+        RuleFor(x => x.Sku)
+            .Must(sku => sku is null || sku.Trim().Length <= 64)
+            .WithMessage("Sku must be at most 64 characters after trimming.")
+            .When(x => x.Sku is not null);
+        RuleFor(x => x.Price)
+            .GreaterThanOrEqualTo(0m)
+            .WithMessage("Price must not be negative.")
+            .When(x => x.Price.HasValue);
+        RuleFor(x => x.Stock)
+            .GreaterThanOrEqualTo(0)
+            .WithMessage("Stock must not be negative.");
+        RuleFor(x => x.CompareAtPrice)
+            .GreaterThanOrEqualTo(0m)
+            .WithMessage("CompareAtPrice must not be negative.")
+            .When(x => x.CompareAtPrice.HasValue);
+        RuleFor(x => x.CompareAtPrice)
+            .Must((dto, compareAtPrice) => compareAtPrice is null)
+            .WithMessage("Send either compareAtPrice or clearCompareAtPrice, not both.")
+            .When(x => x.CompareAtPrice.HasValue);
+        RuleForEach(x => x.Options)
+            .SetValidator(new BulkVariantOptionDtoValidator())
+            .When(x => x.Options is not null);
+    }
+}
+
+/// <summary>Shape rules for one option row of <see cref="CreateProductVariantRequest"/>.</summary>
+public sealed class BulkVariantOptionDtoValidator : AbstractValidator<BulkVariantOptionDto>
+{
+    public BulkVariantOptionDtoValidator()
+    {
+        RuleFor(x => x.Name)
+            .NotEmpty()
+            .WithMessage("Option name is required.");
+        RuleFor(x => x.Value)
+            .NotEmpty()
+            .WithMessage("Option value is required.");
+        RuleFor(x => x.Name)
+            .Must(name => name is null || name.Trim().Length <= 100)
+            .WithMessage("Option name must be at most 100 characters after trimming.")
+            .When(x => x.Name is not null);
+        RuleFor(x => x.Value)
+            .Must(value => value is null || value.Trim().Length <= 100)
+            .WithMessage("Option value must be at most 100 characters after trimming.")
+            .When(x => x.Value is not null);
     }
 }

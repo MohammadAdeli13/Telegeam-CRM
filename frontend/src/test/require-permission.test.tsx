@@ -49,9 +49,10 @@ function tenant(role: string, permissions: string[]): TenantSummary {
     defaultProductImageUrl: null,
     miniAppUrl: 'https://t.me/example_bot/shop?startapp=shop_noor-gallery',
     permissions,
+    accessExpiresAtUtc: null,
+    isExpired: false,
   };
 }
-
 function setMembership(activeTenant: TenantSummary | null) {
   const session: StoredSession = {
     accessToken: 'header.payload.signature-for-tests',

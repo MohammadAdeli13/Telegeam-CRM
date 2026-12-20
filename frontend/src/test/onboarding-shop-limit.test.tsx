@@ -69,6 +69,8 @@ function tenant(index: number, role = 'MerchantOwner'): TenantSummary {
     defaultProductImageUrl: null,
     miniAppUrl: `https://t.me/audit_bot/${slug}`,
     permissions: [],
+    accessExpiresAtUtc: null,
+    isExpired: false,
   };
 }
 

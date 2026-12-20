@@ -160,12 +160,12 @@ public sealed partial class ExceptionHandlingMiddleware
         "init_data_user_missing" or "init_data_user_malformed" or "bot_token_not_configured"
             => StatusCodes.Status401Unauthorized,
 
-        "not_a_tenant_member" or "forbidden_role" or "feature_disabled" => StatusCodes.Status403Forbidden,
+        "not_a_tenant_member" or "forbidden_role" or "feature_disabled" or "staff_access_expired" => StatusCodes.Status403Forbidden,
 
         // v0.8.0-contract §4.4: a member without the required code, the four invitation-death causes (one body, one
         // status), and the owner-plane 404. None may fall through to 422.
         "permission_denied" or "invitation_invalid_or_expired" => StatusCodes.Status403Forbidden,
-        "not_found" => StatusCodes.Status404NotFound,
+        "not_found" or "variant_not_found" => StatusCodes.Status404NotFound,
         "already_shop_member" or "cannot_accept_own_invitation" or "staff_limit_reached"
             or "invitation_limit_reached" or "cannot_modify_owner" => StatusCodes.Status409Conflict,
 
@@ -186,7 +186,7 @@ public sealed partial class ExceptionHandlingMiddleware
             or "category_has_children" or "sku_taken" or "coupon_code_taken"
             // v0.7.0 §1: variant_in_use (ordered/moved variant hard-delete) and attribute_code_taken
             // (second row with the same taxonomy attribute code on one variant) conflict like sku_taken.
-            or "variant_in_use" or "attribute_code_taken"
+            or "variant_in_use" or "attribute_code_taken" or "duplicate_variant_options"
             or "idempotency_key_reused" or "idempotency_conflict"
             or "bulk_atomic_rejected" or "tracking_import_rejected"
             or "channel_already_linked" or "draft_not_editable" or "session_not_open"
@@ -212,6 +212,7 @@ public sealed partial class ExceptionHandlingMiddleware
             // v0.7.0 §2.1/§2.9 storefront + stock guards (PR-1 slice 2): a variant line that cannot be
             // resolved, or a product-level stock write against a variant-managed product, is a 422.
             or "variant_required" or "variant_not_applicable" or "variant_unavailable" or "variant_stock_managed"
+            or "stock_managed_by_code_pool"
             => StatusCodes.Status422UnprocessableEntity,
 
         // ADR D-W2-3: token missing, unusable Mini App link configuration, or a failing Bot API call all

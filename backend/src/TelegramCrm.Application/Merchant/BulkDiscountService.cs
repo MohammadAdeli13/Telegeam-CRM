@@ -108,15 +108,34 @@ public sealed class BulkDiscountService : MerchantServiceBase
             var outcome = Evaluate(product, mode, value, roundingStep);
             var reportOldPrice = EffectivePrice(product);
 
+            if (outcome.NewPrice is { } productNewPrice)
+            {
+                var affected = await Db.Products
+                    .Where(p => p.Id == product.Id && p.TenantId == tenantId)
+                    .ExecuteUpdateAsync(
+                        setters => setters
+                            .SetProperty(p => p.DiscountBasePrice, outcome.BasePrice)
+                            .SetProperty(p => p.Price, productNewPrice)
+                            .SetProperty(p => p.UpdatedAt, now),
+                        cancellationToken)
+                    .ConfigureAwait(false);
+                if (affected > 0)
+                {
+                    changedProductIdsSeen.Add(product.Id);
+                    if (!changedProductIds.Contains(product.Id))
+                    {
+                        changedProductIds.Add(product.Id);
+                    }
+                }
+            }
+
             if (outcome.VariantWrites is { Count: > 0 } variantWrites)
             {
-                // v0.7.0 §2.4: every write lands on the variant row; the base product row (Price included)
-                // is never touched for a variant product, and CompareAtPrice is never written at any level.
                 var updatedAny = false;
                 foreach (var write in variantWrites)
                 {
                     var affected = await Db.ProductVariants
-                        .Where(v => v.Id == write.VariantId && v.TenantId == tenantId)
+                        .Where(v => v.Id == write.VariantId && v.TenantId == tenantId && v.Price != null)
                         .ExecuteUpdateAsync(
                             setters => setters
                                 .SetProperty(v => v.DiscountBasePrice, write.BasePrice)
@@ -128,86 +147,31 @@ public sealed class BulkDiscountService : MerchantServiceBase
                     affectedVariantCount += affected;
                 }
 
-                if (!updatedAny)
-                {
-                    items.Add(new BulkDiscountItemDto(
-                        product.Id,
-                        product.Name,
-                        reportOldPrice,
-                        NewPrice: null,
-                        BulkDiscountLimits.StatusSkipped,
-                        BulkDiscountLimits.ReasonNotFound));
-                    continue;
-                }
-
-                if (changedProductIdsSeen.Add(product.Id))
+                if (updatedAny && changedProductIdsSeen.Add(product.Id))
                 {
                     changedProductIds.Add(product.Id);
                 }
+            }
 
+            if (outcome.NewPrice is not null || outcome.VariantWrites is { Count: > 0 })
+            {
                 items.Add(new BulkDiscountItemDto(
                     product.Id,
                     product.Name,
                     reportOldPrice,
-                    EffectivePriceAfter(product, variantWrites),
+                    EffectivePriceAfter(product, outcome),
                     BulkDiscountLimits.StatusUpdated,
                     Reason: null));
                 continue;
             }
 
-            if (outcome.NewPrice is { } newPrice)
-            {
-                // Apply writes the captured base; clear writes NULL (both statements own "the discount state"), so
-                // the column and the price can never disagree.
-                var baseToWrite = outcome.BasePrice;
-
-                var affected = await Db.Products
-                    .Where(p => p.Id == product.Id && p.TenantId == tenantId)
-                    .ExecuteUpdateAsync(
-                        setters => setters
-                            .SetProperty(p => p.DiscountBasePrice, baseToWrite)
-                            .SetProperty(p => p.Price, newPrice)
-                            .SetProperty(p => p.UpdatedAt, now),
-                        cancellationToken)
-                    .ConfigureAwait(false);
-
-                // The read and the write are two statements, so a row deleted in between matches nothing. Reporting it
-                // as updated would be a lie the panel then renders into a wrong price.
-                if (affected == 0)
-                {
-                    items.Add(new BulkDiscountItemDto(
-                        product.Id,
-                        product.Name,
-                        reportOldPrice,
-                        NewPrice: null,
-                        BulkDiscountLimits.StatusSkipped,
-                        BulkDiscountLimits.ReasonNotFound));
-                    continue;
-                }
-
-                if (changedProductIdsSeen.Add(product.Id))
-                {
-                    changedProductIds.Add(product.Id);
-                }
-
-                items.Add(new BulkDiscountItemDto(
-                    product.Id,
-                    product.Name,
-                    reportOldPrice,
-                    newPrice,
-                    BulkDiscountLimits.StatusUpdated,
-                    Reason: null));
-            }
-            else
-            {
-                items.Add(new BulkDiscountItemDto(
-                    product.Id,
-                    product.Name,
-                    reportOldPrice,
-                    NewPrice: null,
-                    BulkDiscountLimits.StatusSkipped,
-                    outcome.Reason));
-            }
+            items.Add(new BulkDiscountItemDto(
+                product.Id,
+                product.Name,
+                reportOldPrice,
+                NewPrice: null,
+                BulkDiscountLimits.StatusSkipped,
+                outcome.Reason));
         }
 
         // v0.8.3: a price write is channel-visible, so every rewritten product advances its revision and queues
@@ -273,32 +237,33 @@ public sealed class BulkDiscountService : MerchantServiceBase
         }
 
         var variants = product.Variants ?? [];
-        if (variants.Count > 0)
+        var productOutcome = EvaluateCore(product.Price, product.CompareAtPrice, product.DiscountBasePrice, mode, value, roundingStep);
+        if (variants.Count == 0)
         {
-            // v0.7.0 §2.4: the same per-row policy, evaluated independently on every variant row. A variant
-            // that cannot take the discount is skipped silently (the report is one row per product); only
-            // when NO variant was writable does the first deterministic reason surface as the product reason.
-            var writes = new List<VariantWrite>(variants.Count);
-            string? firstReason = null;
-            foreach (var variant in variants.OrderBy(v => v.Id))
-            {
-                var outcome = EvaluateCore(variant.EffectivePrice, variant.CompareAtPrice, variant.DiscountBasePrice, mode, value, roundingStep);
-                if (outcome.NewPrice is { } variantNewPrice)
-                {
-                    writes.Add(new VariantWrite(variant.Id, outcome.BasePrice, variantNewPrice));
-                }
-                else
-                {
-                    firstReason ??= outcome.Reason;
-                }
-            }
-
-            return writes.Count > 0
-                ? new DiscountOutcome(null, null, null, writes)
-                : DiscountOutcome.Skip(firstReason ?? BulkDiscountLimits.ReasonNoDiscount);
+            return productOutcome;
         }
 
-        return EvaluateCore(product.Price, product.CompareAtPrice, product.DiscountBasePrice, mode, value, roundingStep);
+        // Inheriting variants follow the product price and are never assigned a variant-level price/base.
+        var writes = new List<VariantWrite>(variants.Count);
+        string? firstReason = productOutcome.Reason;
+        foreach (var variant in variants.Where(v => v.Price is not null).OrderBy(v => v.Id))
+        {
+            var outcome = EvaluateCore(variant.Price!.Value, variant.CompareAtPrice, variant.DiscountBasePrice, mode, value, roundingStep);
+            if (outcome.NewPrice is { } variantNewPrice)
+            {
+                writes.Add(new VariantWrite(variant.Id, outcome.BasePrice, variantNewPrice));
+            }
+            else
+            {
+                firstReason ??= outcome.Reason;
+            }
+        }
+
+        return new DiscountOutcome(
+            productOutcome.BasePrice,
+            productOutcome.NewPrice,
+            productOutcome.NewPrice is null && writes.Count == 0 ? firstReason : null,
+            writes.Count == 0 ? null : writes);
     }
 
     /// <summary>
@@ -456,13 +421,18 @@ public sealed class BulkDiscountService : MerchantServiceBase
 
     /// <summary>The report's NewPrice after the variant writes of this batch: the same effective minimum,
     /// with each written variant at its new price and every other variant unchanged.</summary>
-    private static decimal EffectivePriceAfter(ProductRow product, IReadOnlyList<VariantWrite> writes)
+    private static decimal EffectivePriceAfter(ProductRow product, DiscountOutcome outcome)
     {
-        var newPriceByVariant = writes.ToDictionary(w => w.VariantId, w => w.NewPrice);
+        var newPriceByVariant = (outcome.VariantWrites ?? []).ToDictionary(w => w.VariantId, w => w.NewPrice);
         decimal PriceAfter(VariantRow variant) =>
-            newPriceByVariant.TryGetValue(variant.Id, out var newPrice) ? newPrice : variant.EffectivePrice;
+            newPriceByVariant.TryGetValue(variant.Id, out var newPrice) ? newPrice : variant.Price ?? outcome.NewPrice ?? product.Price;
 
         var variants = (product.Variants ?? []).ToList();
+        if (variants.Count == 0)
+        {
+            return outcome.NewPrice ?? product.Price;
+        }
+
         var active = variants.Where(v => v.IsActive).ToList();
         return (active.Count > 0 ? active : variants).Min(PriceAfter);
     }

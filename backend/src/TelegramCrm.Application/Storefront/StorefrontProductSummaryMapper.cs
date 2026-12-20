@@ -93,18 +93,28 @@ internal static class StorefrontProductSummaryMapper
         {
             var cheapest = product.Variants
                 .Where(v => v.IsActive)
-                .OrderBy(v => v.Price)
+                .OrderBy(v => VariantPricing.EffectivePrice(v.Price, product.Price))
                 .ThenBy(v => v.SortOrder)
                 .FirstOrDefault()
-                ?? product.Variants.OrderBy(v => v.Price).ThenBy(v => v.SortOrder).First();
-            return EffectiveCompareAtPrice(cheapest);
+                ?? product.Variants
+                    .OrderBy(v => VariantPricing.EffectivePrice(v.Price, product.Price))
+                    .ThenBy(v => v.SortOrder)
+                    .First();
+            return EffectiveCompareAtPrice(cheapest, product);
         }
 
         var compareAtPrice = product.DiscountBasePrice ?? product.CompareAtPrice;
         return compareAtPrice > product.Price ? compareAtPrice : null;
     }
 
-    /// <summary>Effective strikethrough price of one variant (§3.2).</summary>
+    /// <summary>Effective strikethrough price of one variant (§3.2); compared against the variant's effective price.</summary>
+    internal static decimal? EffectiveCompareAtPrice(ProductVariant variant, Product product)
+    {
+        var compareAtPrice = variant.DiscountBasePrice ?? variant.CompareAtPrice;
+        return compareAtPrice > VariantPricing.EffectivePrice(variant.Price, product.Price) ? compareAtPrice : null;
+    }
+
+    /// <summary>Effective strikethrough price of one variant without its owning product (no inheritance context).</summary>
     internal static decimal? EffectiveCompareAtPrice(ProductVariant variant)
     {
         var compareAtPrice = variant.DiscountBasePrice ?? variant.CompareAtPrice;

@@ -53,16 +53,14 @@ public sealed class DigitalCodeService : MerchantServiceBase
     /// </summary>
     public async Task<AddDigitalCodesResult> AddAsync(
         Guid productId,
+        Guid? variantId,
         AddDigitalCodesRequest request,
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(request);
 
         var product = await FindProductAsync(productId, cancellationToken).ConfigureAwait(false);
-
-        // v0.7.0: importing codes syncs Product.Stock — a write path that must never run for a
-        // variant-managed product (digital × variants are mutually exclusive, §2.6).
-        await EnsureNoVariantsAsync(product.Id, cancellationToken).ConfigureAwait(false);
+        await EnsureVariantBelongsToProductAsync(product.Id, variantId, cancellationToken).ConfigureAwait(false);
 
         if (request.Codes is null || request.Codes.Count == 0)
         {
@@ -105,12 +103,12 @@ public sealed class DigitalCodeService : MerchantServiceBase
 
         var config = await Db.ProductDigitalConfigs
             .AsNoTracking()
-            .FirstOrDefaultAsync(c => c.ProductId == product.Id, cancellationToken)
+            .FirstOrDefaultAsync(c => c.ProductId == product.Id && c.VariantId == variantId, cancellationToken)
             .ConfigureAwait(false);
 
         var existing = await Db.ProductDigitalCodes
             .AsNoTracking()
-            .Where(c => c.ProductId == product.Id && candidates.Contains(c.CodeValue))
+            .Where(c => c.ProductId == product.Id && c.VariantId == variantId && candidates.Contains(c.CodeValue))
             .Select(c => c.CodeValue)
             .ToListAsync(cancellationToken)
             .ConfigureAwait(false);
@@ -135,6 +133,7 @@ public sealed class DigitalCodeService : MerchantServiceBase
                     Id = Guid.NewGuid(),
                     TenantId = TenantId,
                     ProductId = product.Id,
+                    VariantId = variantId,
                     CodeValue = value,
                     IsClaimed = false,
                     CreatedAtUtc = now,
@@ -145,7 +144,46 @@ public sealed class DigitalCodeService : MerchantServiceBase
 
             var stockBefore = product.Stock;
 
-            if (config?.SyncStockWithCodePool == true && toInsert.Count > 0)
+            if (config?.SyncStockWithCodePool == true && toInsert.Count > 0 && variantId is not null)
+            {
+                // v0.9.0 Axis 1: a variant-scoped pool syncs the variant row, never Product.Stock.
+                var variant = await Db.ProductVariants
+                    .FirstOrDefaultAsync(
+                        v => v.Id == variantId.Value && v.ProductId == product.Id,
+                        cancellationToken)
+                    .ConfigureAwait(false)
+                    ?? throw new NotFoundException("variant_not_found", $"Variant '{variantId}' was not found.");
+
+                var variantStockBefore = variant.Stock;
+                for (var index = 0; index < toInsert.Count; index++)
+                {
+                    StockLedger.Add(
+                        Db,
+                        StockLedger.Record(
+                            TenantId,
+                            product.Id,
+                            1,
+                            variantStockBefore + index + 1,
+                            StockMovementSource.DigitalCodeAdded,
+                            now,
+                            "Digital code added to the pool.",
+                            variantId: variantId));
+                }
+
+                variant.Stock += toInsert.Count;
+                variant.UpdatedAt = Clock.UtcNow;
+
+                await _stockLifecycle
+                    .TrackChangeAsync(
+                        product.Id,
+                        variantStockBefore,
+                        variantStockBefore + toInsert.Count,
+                        StockMovementSource.DigitalCodeAdded,
+                        cancellationToken,
+                        variantId)
+                    .ConfigureAwait(false);
+            }
+            else if (config?.SyncStockWithCodePool == true && toInsert.Count > 0)
             {
                 for (var index = 0; index < toInsert.Count; index++)
                 {
@@ -158,7 +196,8 @@ public sealed class DigitalCodeService : MerchantServiceBase
                             stockBefore + index + 1,
                             StockMovementSource.DigitalCodeAdded,
                             now,
-                            "Digital code added to the pool."));
+                            "Digital code added to the pool.",
+                            variantId));
                 }
 
                 ApplyStock(product, toInsert.Count);
@@ -177,7 +216,7 @@ public sealed class DigitalCodeService : MerchantServiceBase
             }
 
             var freeCodeCount = await Db.ProductDigitalCodes
-                .CountAsync(c => c.ProductId == product.Id && !c.IsClaimed, cancellationToken)
+                .CountAsync(c => c.ProductId == product.Id && c.VariantId == variantId && !c.IsClaimed, cancellationToken)
                 .ConfigureAwait(false);
 
             return new AddDigitalCodesResult(toInsert.Count, duplicates, invalid, freeCodeCount);
@@ -203,6 +242,7 @@ public sealed class DigitalCodeService : MerchantServiceBase
     /// <summary>Endpoint 14. Values are masked (<c>••••1234</c>) unless <paramref name="reveal"/> is explicitly true.</summary>
     public async Task<DigitalCodePageDto> ListAsync(
         Guid productId,
+        Guid? variantId,
         int page,
         int pageSize,
         bool? claimed,
@@ -210,13 +250,14 @@ public sealed class DigitalCodeService : MerchantServiceBase
         CancellationToken cancellationToken = default)
     {
         var product = await FindProductAsync(productId, cancellationToken).ConfigureAwait(false);
+        await EnsureVariantBelongsToProductAsync(product.Id, variantId, cancellationToken).ConfigureAwait(false);
 
         page = page < 1 ? 1 : page;
         pageSize = pageSize < 1 ? _defaultPageSize : Math.Min(pageSize, _maxPageSize);
 
         var query = Db.ProductDigitalCodes
             .AsNoTracking()
-            .Where(c => c.ProductId == product.Id);
+            .Where(c => c.ProductId == product.Id && c.VariantId == variantId);
 
         if (claimed.HasValue)
         {
@@ -243,7 +284,7 @@ public sealed class DigitalCodeService : MerchantServiceBase
             .ConfigureAwait(false);
 
         var freeCount = await Db.ProductDigitalCodes
-            .CountAsync(c => c.ProductId == product.Id && !c.IsClaimed, cancellationToken)
+            .CountAsync(c => c.ProductId == product.Id && c.VariantId == variantId && !c.IsClaimed, cancellationToken)
             .ConfigureAwait(false);
 
         var items = rows
@@ -263,15 +304,13 @@ public sealed class DigitalCodeService : MerchantServiceBase
     /// Endpoint 15. Only an unclaimed code can be deleted: a claimed one is part of an order's history
     /// (<c>409 digital_code_claimed</c>).
     /// </summary>
-    public async Task DeleteAsync(Guid productId, Guid codeId, CancellationToken cancellationToken = default)
+    public async Task DeleteAsync(Guid productId, Guid codeId, Guid? variantId, CancellationToken cancellationToken = default)
     {
         var product = await FindProductAsync(productId, cancellationToken).ConfigureAwait(false);
-
-        // v0.7.0: deleting a pool code syncs Product.Stock — rejected for variant-managed products.
-        await EnsureNoVariantsAsync(product.Id, cancellationToken).ConfigureAwait(false);
+        await EnsureVariantBelongsToProductAsync(product.Id, variantId, cancellationToken).ConfigureAwait(false);
 
         var code = await Db.ProductDigitalCodes
-            .FirstOrDefaultAsync(c => c.Id == codeId && c.ProductId == product.Id, cancellationToken)
+            .FirstOrDefaultAsync(c => c.Id == codeId && c.ProductId == product.Id && c.VariantId == variantId, cancellationToken)
             .ConfigureAwait(false)
             ?? throw new NotFoundException("digital_code_not_found", $"Code '{codeId}' was not found.");
 
@@ -284,7 +323,7 @@ public sealed class DigitalCodeService : MerchantServiceBase
 
         var config = await Db.ProductDigitalConfigs
             .AsNoTracking()
-            .FirstOrDefaultAsync(c => c.ProductId == product.Id, cancellationToken)
+            .FirstOrDefaultAsync(c => c.ProductId == product.Id && c.VariantId == variantId, cancellationToken)
             .ConfigureAwait(false);
 
         var now = Clock.UtcNow;
@@ -299,27 +338,58 @@ public sealed class DigitalCodeService : MerchantServiceBase
 
             if (config?.SyncStockWithCodePool == true)
             {
-                // Deliberately not clamped at 0: a pool that outran its stock must surface as a data problem, not a
-                // silently inconsistent ledger. The clamp case is covered by the same conditional update as ProductService.
-                var stockBefore = product.Stock;
-                if (stockBefore > 0)
+                if (code.VariantId is not null)
                 {
-                    StockLedger.Add(
-                        Db,
-                        StockLedger.Record(
-                            TenantId,
-                            product.Id,
-                            -1,
-                            stockBefore - 1,
-                            StockMovementSource.DigitalCodeRemoved,
-                            now,
-                            "Digital code deleted from the pool."));
-
-                    ApplyStock(product, -1);
-
-                    await _stockLifecycle
-                        .TrackChangeAsync(product.Id, stockBefore, stockBefore - 1, StockMovementSource.DigitalCodeRemoved, cancellationToken)
+                    // Variant-scoped pool: decrement the variant's own stock, not the product's.
+                    var variant = await Db.ProductVariants
+                        .FirstOrDefaultAsync(v => v.Id == code.VariantId.Value && v.ProductId == product.Id, cancellationToken)
                         .ConfigureAwait(false);
+                    if (variant is not null && variant.Stock > 0)
+                    {
+                        StockLedger.Add(
+                            Db,
+                            StockLedger.Record(
+                                TenantId,
+                                product.Id,
+                                -1,
+                                variant.Stock - 1,
+                                StockMovementSource.DigitalCodeRemoved,
+                                now,
+                                "Digital code deleted from the pool.",
+                                variantId: code.VariantId));
+
+                        variant.Stock -= 1;
+                        variant.UpdatedAt = Clock.UtcNow;
+
+                        await _stockLifecycle
+                            .TrackChangeAsync(product.Id, variant.Stock + 1, variant.Stock, StockMovementSource.DigitalCodeRemoved, cancellationToken, variantId)
+                            .ConfigureAwait(false);
+                    }
+                }
+                else
+                {
+                    // Deliberately not clamped at 0: a pool that outran its stock must surface as a data problem, not a
+                    // silently inconsistent ledger. The clamp case is covered by the same conditional update as ProductService.
+                    var stockBefore = product.Stock;
+                    if (stockBefore > 0)
+                    {
+                        StockLedger.Add(
+                            Db,
+                            StockLedger.Record(
+                                TenantId,
+                                product.Id,
+                                -1,
+                                stockBefore - 1,
+                                StockMovementSource.DigitalCodeRemoved,
+                                now,
+                                "Digital code deleted from the pool."));
+
+                        ApplyStock(product, -1);
+
+                        await _stockLifecycle
+                            .TrackChangeAsync(product.Id, stockBefore, stockBefore - 1, StockMovementSource.DigitalCodeRemoved, cancellationToken)
+                            .ConfigureAwait(false);
+                    }
                 }
             }
 
@@ -366,23 +436,7 @@ public sealed class DigitalCodeService : MerchantServiceBase
         }
 
         product.Stock += delta;
-        product.ChannelRevision += 1;
         product.UpdatedAt = Clock.UtcNow;
-    }
-
-    /// <summary>v0.7.0: pool import/delete are product-level stock writes, so a product with variants is
-    /// refused outright (<c>422 variant_stock_managed</c>) before any code row or stock value can move.</summary>
-    private async Task EnsureNoVariantsAsync(Guid productId, CancellationToken cancellationToken)
-    {
-        var hasVariants = await Db.ProductVariants
-            .AnyAsync(v => v.ProductId == productId, cancellationToken)
-            .ConfigureAwait(false);
-        if (hasVariants)
-        {
-            throw new DomainException(
-                "variant_stock_managed",
-                "This product's stock is managed by its variants; digital code pools cannot change it.");
-        }
     }
 
     private async Task<Product> FindProductAsync(Guid productId, CancellationToken cancellationToken)
@@ -394,6 +448,30 @@ public sealed class DigitalCodeService : MerchantServiceBase
         return product ?? throw new NotFoundException(
             "product_not_found",
             $"Product '{productId}' was not found.");
+    }
+
+    /// <summary>
+    /// v0.9.0 Axis 1 §1.7: a provided <paramref name="variantId"/> must name a variant of this product in this
+    /// tenant; otherwise <c>404 variant_not_found</c> — never a cross-product or cross-tenant code pool.
+    /// </summary>
+    private async Task EnsureVariantBelongsToProductAsync(
+        Guid productId,
+        Guid? variantId,
+        CancellationToken cancellationToken)
+    {
+        if (variantId is not { } id)
+        {
+            return;
+        }
+
+        var exists = await Db.ProductVariants
+            .AsNoTracking()
+            .AnyAsync(v => v.Id == id && v.ProductId == productId, cancellationToken)
+            .ConfigureAwait(false);
+        if (!exists)
+        {
+            throw new NotFoundException("variant_not_found", $"Variant '{variantId}' was not found.");
+        }
     }
 
     /// <summary>«••••1234»: last four characters, so a seller can still tell two codes apart without seeing them.</summary>
