@@ -107,6 +107,15 @@ describe('QuickOrderTable mobile compact list (v0.8.2)', () => {
     expect(screen.queryByRole('table')).not.toBeInTheDocument();
     expect(screen.getByTestId('quick-orders-surface')).toBeInTheDocument();
 
+    // v0.8.3 axis 1 — one integrated table-like list with a compact label header, not separate cards.
+    const header = screen.getByTestId('quick-order-mobile-header');
+    expect(header).toHaveTextContent('شماره / مشتری');
+    expect(header).toHaveTextContent('تاریخ / مبلغ');
+    const list = screen.getByRole('list', { name: 'جدول سفارش‌ها' });
+    expect(list).toHaveClass('divide-y');
+    expect(list.contains(row)).toBe(true);
+    expect(row.children).toHaveLength(2);
+
     const line1 = row.querySelector('[data-testid="quick-order-row-line-1"]');
     const line2 = row.querySelector('[data-testid="quick-order-row-line-2"]');
     expect(line1).not.toBeNull();

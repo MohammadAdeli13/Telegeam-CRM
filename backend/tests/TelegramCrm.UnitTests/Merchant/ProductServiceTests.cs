@@ -298,7 +298,8 @@ public sealed class ProductServiceTests
             int newStock,
             StockMovementSource? movementSource,
             CancellationToken cancellationToken,
-            Guid? variantId = null) =>
+            Guid? variantId = null,
+            bool skipChannelSync = false) =>
             throw new NotSupportedException("A specification edit never changes stock.");
     }
 }

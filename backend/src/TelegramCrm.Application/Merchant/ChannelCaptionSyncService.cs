@@ -59,9 +59,27 @@ public sealed partial class ChannelCaptionSyncService
     }
 
     /// <summary>
-    /// Bumps the revision of a product changed by a set-based update (stock) and queues at most one caption update.
+    /// Advances the channel-visible revision of a tracked product (whose <c>Variants</c> must already be
+    /// loaded) and queues at most one caption update in the caller's unit of work. The revision bump is
+    /// unconditional — even with caption sync off — so a delayed delivery still loses against a newer post;
+    /// only enqueueing is gated on the flag and a live post. The caller owns <c>SaveChangesAsync</c>.
     /// </summary>
-    public async Task<bool> BumpStockAsync(Guid productId, CancellationToken cancellationToken = default)
+    public async Task<bool> BumpAsync(Product product, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(product);
+
+        product.ChannelRevision++;
+        product.UpdatedAt = _clock.UtcNow;
+
+        return await MaybeEnqueueAsync(product, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Bumps the revision of a product changed by a set-based update (stock, bulk discount) and queues at most one
+    /// caption update. The re-read is <c>AsNoTracking</c> so the fresh row — including the stock/price the
+    /// statement just wrote — is what the caption hash is computed from.
+    /// </summary>
+    public async Task<bool> BumpAsync(Guid productId, CancellationToken cancellationToken = default)
     {
         var affected = await _db.Products
             .Where(product => product.Id == productId)

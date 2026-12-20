@@ -22,6 +22,9 @@ public interface IStockLifecycleService
     /// bracket the <b>variant</b> row. <c>null</c> (the legacy product-level write) keeps the v0.6.0 behaviour
     /// byte-identical; a non-null value evaluates the variant-level transition and re-derives the previous
     /// aggregate (sum of active variant stocks) for the product-level machine.</param>
+    /// <param name="skipChannelSync">v0.8.3: when <c>true</c> the caller already bumped <c>Products.ChannelRevision</c>
+    /// and queued the caption update for this operation, so this hook must not bump a second time (one bump and one
+    /// outbox row per product-affecting write).</param>
     /// <remarks>
     /// Must run **inside the caller's transaction and before the caller's <c>SaveChangesAsync</c>**: the
     /// notification rows it stages are committed atomically with the stock change, so a customer can never be
@@ -33,5 +36,6 @@ public interface IStockLifecycleService
         int newStock,
         StockMovementSource? movementSource,
         CancellationToken cancellationToken,
-        Guid? variantId = null);
+        Guid? variantId = null,
+        bool skipChannelSync = false);
 }

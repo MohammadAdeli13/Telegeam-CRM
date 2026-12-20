@@ -1056,11 +1056,21 @@ public sealed class StorefrontService
             }
 
             // Coupon claim is the serialization point; only after it succeeds may stock be written.
+            // v0.8.3: one product may appear on several lines (e.g. two variants of the same product); the
+            // channel caption reflects the live product, so defer its single bump/enqueue to the product's
+            // LAST line — after every line's stock write — instead of bumping the stale in-between state.
+            var lastLineIndexByProduct = new Dictionary<Guid, int>();
+            for (var i = 0; i < merged.Count; i++)
+            {
+                lastLineIndexByProduct[merged[i].ProductId] = i;
+            }
+
             for (var lineIndex = 0; lineIndex < merged.Count; lineIndex++)
             {
                 var line = merged[lineIndex];
                 var product = products[line.ProductId];
                 var resolvedVariant = resolvedVariants[lineIndex];
+                var skipChannelSync = lastLineIndexByProduct[line.ProductId] != lineIndex;
 
                 if (resolvedVariant is not null)
                 {
@@ -1093,7 +1103,8 @@ public sealed class StorefrontService
                             previousVariantStock - line.Quantity,
                             StockMovementSource.OrderPlaced,
                             cancellationToken,
-                            resolvedVariant.Id)
+                            variantId: resolvedVariant.Id,
+                            skipChannelSync: skipChannelSync)
                         .ConfigureAwait(false);
                     continue;
                 }
@@ -1127,7 +1138,8 @@ public sealed class StorefrontService
                         previousStock,
                         previousStock - line.Quantity,
                         StockMovementSource.OrderPlaced,
-                        cancellationToken)
+                        cancellationToken,
+                        skipChannelSync: skipChannelSync)
                     .ConfigureAwait(false);
             }
 
