@@ -282,7 +282,7 @@ public sealed class BulkDiscountService : MerchantServiceBase
             string? firstReason = null;
             foreach (var variant in variants.OrderBy(v => v.Id))
             {
-                var outcome = EvaluateCore(variant.Price, variant.CompareAtPrice, variant.DiscountBasePrice, mode, value, roundingStep);
+                var outcome = EvaluateCore(variant.EffectivePrice, variant.CompareAtPrice, variant.DiscountBasePrice, mode, value, roundingStep);
                 if (outcome.NewPrice is { } variantNewPrice)
                 {
                     writes.Add(new VariantWrite(variant.Id, outcome.BasePrice, variantNewPrice));
@@ -437,7 +437,7 @@ public sealed class BulkDiscountService : MerchantServiceBase
                 p.DiscountBasePrice,
                 true,
                 p.Variants
-                    .Select(v => new VariantRow(v.Id, v.Price, v.CompareAtPrice, v.DiscountBasePrice, v.IsActive))
+                    .Select(v => new VariantRow(v.Id, v.Price, v.CompareAtPrice, v.DiscountBasePrice, v.IsActive, v.Price ?? p.Price))
                     .ToList()));
 
     /// <summary>The report's OldPrice for one row: the effective price the storefront cards show — the minimum
@@ -451,7 +451,7 @@ public sealed class BulkDiscountService : MerchantServiceBase
         }
 
         var active = variants.Where(v => v.IsActive).ToList();
-        return (active.Count > 0 ? active : variants.ToList()).Min(v => v.Price);
+        return (active.Count > 0 ? active : variants.ToList()).Min(v => v.EffectivePrice);
     }
 
     /// <summary>The report's NewPrice after the variant writes of this batch: the same effective minimum,
@@ -460,7 +460,7 @@ public sealed class BulkDiscountService : MerchantServiceBase
     {
         var newPriceByVariant = writes.ToDictionary(w => w.VariantId, w => w.NewPrice);
         decimal PriceAfter(VariantRow variant) =>
-            newPriceByVariant.TryGetValue(variant.Id, out var newPrice) ? newPrice : variant.Price;
+            newPriceByVariant.TryGetValue(variant.Id, out var newPrice) ? newPrice : variant.EffectivePrice;
 
         var variants = (product.Variants ?? []).ToList();
         var active = variants.Where(v => v.IsActive).ToList();
@@ -579,10 +579,11 @@ public sealed class BulkDiscountService : MerchantServiceBase
     /// <summary>One read-only variant money row of a bulk-discount target (v0.7.0 §2.4).</summary>
     internal sealed record VariantRow(
         Guid Id,
-        decimal Price,
+        decimal? Price,
         decimal? CompareAtPrice,
         decimal? DiscountBasePrice,
-        bool IsActive);
+        bool IsActive,
+        decimal EffectivePrice);
 
     /// <summary>One variant write of a bulk-discount batch: the base to store (NULL on clear) and the new price.</summary>
     internal sealed record VariantWrite(Guid VariantId, decimal? BasePrice, decimal NewPrice);

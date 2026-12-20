@@ -929,8 +929,14 @@ public sealed class ProductService : MerchantServiceBase
                 {
                     var all = group.ToList();
                     var active = all.Where(row => row.IsActive).ToList();
+                    // v0.9.0 axis 2: variants with a NULL Price inherit the product base price, so the
+                    // effective minimum is taken over EffectivePrice = variant.Price ?? product.Price.
+                    var productPrice = Db.Products
+                        .Where(p => p.Id == group.Key)
+                        .Select(p => p.Price)
+                        .First();
                     return new EffectiveValue(
-                        (active.Count > 0 ? active : all).Min(row => row.Price),
+                        (active.Count > 0 ? active : all).Min(row => row.Price ?? productPrice),
                         active.Sum(row => row.Stock));
                 });
     }

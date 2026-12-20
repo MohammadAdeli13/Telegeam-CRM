@@ -278,7 +278,7 @@ public sealed record ProductVariantDto(
     Guid ProductId,
     string Label,
     string? Sku,
-    decimal Price,
+    decimal? Price,
     decimal? CompareAtPrice,
     decimal? DiscountBasePrice,
     decimal? CostPrice,
@@ -289,7 +289,9 @@ public sealed record ProductVariantDto(
     string? ImageUrl,
     IReadOnlyList<ProductVariantOptionDto> Options,
     int BackInStockWaiterCount,
-    ProductLowStockAlertState LowStockAlertState);
+    ProductLowStockAlertState LowStockAlertState,
+    decimal EffectivePrice,
+    bool InheritsBasePrice);
 
 /// <summary>Body of <c>POST /merchant/products/{id}/variants</c> and <c>PATCH …/{variantId}</c> (full upsert).</summary>
 /// <remarks>

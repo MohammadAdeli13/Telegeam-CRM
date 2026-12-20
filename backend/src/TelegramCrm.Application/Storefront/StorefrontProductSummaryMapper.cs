@@ -1,6 +1,7 @@
 using TelegramCrm.Application.Abstractions;
 using TelegramCrm.Application.Common;
 using TelegramCrm.Domain.Entities;
+using TelegramCrm.Domain.Variants;
 
 namespace TelegramCrm.Application.Storefront;
 
@@ -61,15 +62,18 @@ internal static class StorefrontProductSummaryMapper
 
         var cheapestActive = product.Variants
             .Where(v => v.IsActive)
-            .OrderBy(v => v.Price)
+            .OrderBy(v => VariantPricing.EffectivePrice(v.Price, product.Price))
             .ThenBy(v => v.SortOrder)
             .FirstOrDefault();
         if (cheapestActive is not null)
         {
-            return cheapestActive.Price;
+            return VariantPricing.EffectivePrice(cheapestActive.Price, product.Price);
         }
 
-        return product.Variants.OrderBy(v => v.Price).ThenBy(v => v.SortOrder).First().Price;
+        return product.Variants
+            .OrderBy(v => VariantPricing.EffectivePrice(v.Price, product.Price))
+            .ThenBy(v => v.SortOrder)
+            .First().Price ?? product.Price;
     }
 
     /// <summary>Summed active variant stock; 0 when every variant is inactive.</summary>

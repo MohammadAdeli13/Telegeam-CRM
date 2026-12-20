@@ -86,6 +86,9 @@ public sealed class TenantMemberConfiguration : IEntityTypeConfiguration<TenantM
             .HasColumnType("jsonb")
             .HasDefaultValue("[]");
 
+        // v0.9.0 — when the staff membership's access lapses; NULL = no expiry.
+        builder.Property(e => e.AccessExpiresAtUtc);
+
         builder.ToTable(t =>
         {
             t.HasCheckConstraint(
@@ -96,6 +99,9 @@ public sealed class TenantMemberConfiguration : IEntityTypeConfiguration<TenantM
             t.HasCheckConstraint(
                 "CK_TenantMembers_PermissionsJson_MaxItems",
                 "CASE WHEN jsonb_typeof(\"PermissionsJson\") = 'array' THEN jsonb_array_length(\"PermissionsJson\") <= 16 ELSE false END");
+            t.HasCheckConstraint(
+                "CK_TenantMembers_OwnerNeverExpires",
+                "\"Role\" <> 'MerchantOwner' OR \"AccessExpiresAtUtc\" IS NULL");
         });
 
         builder.HasIndex(e => new { e.TenantId, e.UserId }).IsUnique();

@@ -12,6 +12,7 @@ using TelegramCrm.Application.Telegram;
 using TelegramCrm.Domain.Entities;
 using TelegramCrm.Domain.Enums;
 using TelegramCrm.Domain.Exceptions;
+using TelegramCrm.Domain.Variants;
 
 namespace TelegramCrm.Application.Storefront;
 
@@ -402,7 +403,7 @@ public sealed class StorefrontService
             .Select(v => new StorefrontProductVariantDto(
                 v.Id,
                 v.Label,
-                v.Price,
+                VariantPricing.EffectivePrice(v.Price, product.Price),
                 StorefrontProductSummaryMapper.EffectiveCompareAtPrice(v),
                 v.Stock,
                 v.Image is not null
@@ -414,7 +415,9 @@ public sealed class StorefrontService
                     .Select(o => new StorefrontProductVariantOptionDto(
                         o.Id, o.Name, o.Value, o.AttributeCode, o.OptionValueCode, o.UnitCode, o.SortOrder))
                     .ToList(),
-                subscribedVariantIds.Contains(v.Id)))
+                subscribedVariantIds.Contains(v.Id),
+                v.Price ?? product.Price,
+                v.Price is null))
             .ToList();
 
         return new StorefrontProductDetailDto(
@@ -595,14 +598,15 @@ public sealed class StorefrontService
                 var variantImageUrl = variant.Image is not null
                     ? _storage.GetPublicUrl(variant.Image.StoragePath)
                     : productImageUrl;
-                var variantLineTotal = variant.Price * line.Quantity;
+                var effectiveVariantPrice = VariantPricing.EffectivePrice(variant.Price, product.Price);
+                var variantLineTotal = effectiveVariantPrice * line.Quantity;
                 if (variant.Stock < line.Quantity)
                 {
                     allValid = false;
                     validatedLines.Add(new ValidatedCartLineDto(
                         product.Id,
                         product.Name,
-                        variant.Price,
+                        effectiveVariantPrice,
                         line.Quantity,
                         variant.Stock,
                         variantLineTotal,
@@ -620,7 +624,7 @@ public sealed class StorefrontService
                 validatedLines.Add(new ValidatedCartLineDto(
                     product.Id,
                     product.Name,
-                    variant.Price,
+                    effectiveVariantPrice,
                     line.Quantity,
                     variant.Stock,
                     variantLineTotal,
@@ -948,14 +952,15 @@ public sealed class StorefrontService
                         throw new DomainException("insufficient_stock", $"Insufficient stock for product '{product.Name}'.");
                     }
 
-                    subtotalAmount += variant.Price * line.Quantity;
+                    var effectiveVariantPrice = VariantPricing.EffectivePrice(variant.Price, product.Price);
+                    subtotalAmount += effectiveVariantPrice * line.Quantity;
                     orderItems.Add(new OrderItem
                     {
                         TenantId = tenantId,
                         OrderId = orderId,
                         ProductId = product.Id,
                         ProductNameSnapshot = product.Name,
-                        UnitPrice = variant.Price,
+                        UnitPrice = effectiveVariantPrice,
                         Quantity = line.Quantity,
                         VariantId = variant.Id,
                         VariantLabelSnapshot = variant.Label,

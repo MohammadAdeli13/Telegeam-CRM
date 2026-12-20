@@ -7,6 +7,7 @@ using TelegramCrm.Application.Abstractions;
 using TelegramCrm.Application.Common;
 using TelegramCrm.Domain.Entities;
 using TelegramCrm.Domain.Exceptions;
+using TelegramCrm.Domain.Variants;
 
 namespace TelegramCrm.Application.Telegram;
 
@@ -149,14 +150,14 @@ public sealed class PreparedShareService
             : null;
         var priceLine = cheapestVariant is null
             ? FormatPrice(product.Price, shop.Currency, isPersian)
-            : $"{labels.FromPricePrefix} {FormatPrice(cheapestVariant.Price, shop.Currency, isPersian)}";
+            : $"{labels.FromPricePrefix} {FormatPrice(cheapestVariant.EffectivePrice(), shop.Currency, isPersian)}";
 
         var messageText = $"{Anchor(url, product.Name)}\n{WebUtility.HtmlEncode(priceLine)}";
         foreach (var variant in orderedVariants.Take(Merchant.ChannelPublishCaptionBuilder.MaxVariantRows))
         {
             var value = variant.Stock <= 0
                 ? labels.SoldOutLabel
-                : FormatPrice(variant.Price, shop.Currency, isPersian);
+                : FormatPrice(variant.EffectivePrice(), shop.Currency, isPersian);
             messageText += $"\n{WebUtility.HtmlEncode(variant.Label)}: {WebUtility.HtmlEncode(value)}";
         }
 

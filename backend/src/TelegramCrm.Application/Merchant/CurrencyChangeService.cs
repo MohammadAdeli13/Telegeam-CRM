@@ -390,7 +390,11 @@ public sealed class CurrencyChangeService : MerchantServiceBase
             // is unchanged); a rounded variant amount still appears in the samples like any other row.
             foreach (var variant in product.Variants)
             {
-                var newVariantPrice = ConvertAmount(plan, variant.Price);
+                if (variant.Price is not { } variantPrice)
+                {
+                    continue;
+                }
+                var newVariantPrice = ConvertAmount(plan, variantPrice);
                 GuardRange(newVariantPrice, "variantId", variant.Id);
 
                 decimal? newVariantCostPrice = null;
@@ -436,14 +440,14 @@ public sealed class CurrencyChangeService : MerchantServiceBase
 
                 variantUpdates.Add((variant, newVariantPrice, newVariantCostPrice, newVariantCompareAtPrice, newVariantDiscountBasePrice));
 
-                if (!plan.IsIdentity && newVariantPrice != variant.Price * plan.ExchangeRate)
+                if (!plan.IsIdentity && newVariantPrice != variantPrice * plan.ExchangeRate)
                 {
                     samples.Add(new CurrencyChangeSampleDto(
                         "ProductVariant",
                         variant.Id,
                         variantDisplayName,
                         "Price",
-                        variant.Price,
+                        variantPrice,
                         newVariantPrice));
                 }
             }

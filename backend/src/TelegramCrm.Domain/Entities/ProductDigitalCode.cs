@@ -18,6 +18,10 @@ public class ProductDigitalCode : Entity, ITenantOwned
 
     public Guid ProductId { get; set; }
 
+    /// <summary>Variant this code belongs to; NULL = product-level pool row (v0.9.0).</summary>
+    public Guid? VariantId { get; set; }
+    public ProductVariant? Variant { get; set; }
+
     /// <summary>The licence key / activation code, trimmed. Never logged, never serialised to a non-buyer DTO.</summary>
     public string CodeValue { get; set; } = string.Empty;
 

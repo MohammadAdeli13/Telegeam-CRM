@@ -1091,6 +1091,9 @@ namespace TelegramCrm.Infrastructure.Persistence.Migrations
                     b.Property<DateTimeOffset>("UpdatedAt")
                         .HasColumnType("timestamp with time zone");
 
+                    b.Property<Guid?>("VariantId")
+                        .HasColumnType("uuid");
+
                     b.HasKey("Id");
 
                     b.HasIndex("OrderId");
@@ -1101,6 +1104,8 @@ namespace TelegramCrm.Infrastructure.Persistence.Migrations
 
                     b.HasIndex("TenantId")
                         .HasDatabaseName("IX_OrderDigitalDeliveries_TenantId");
+
+                    b.HasIndex("VariantId");
 
                     b.HasIndex("TenantId", "OrderId")
                         .HasDatabaseName("IX_OrderDigitalDeliveries_TenantOrder");
@@ -1422,6 +1427,9 @@ namespace TelegramCrm.Infrastructure.Persistence.Migrations
                     b.Property<DateTimeOffset>("UpdatedAt")
                         .HasColumnType("timestamp with time zone");
 
+                    b.Property<Guid?>("VariantId")
+                        .HasColumnType("uuid");
+
                     b.HasKey("Id");
 
                     b.HasIndex("ClaimedOrderId");
@@ -1433,6 +1441,8 @@ namespace TelegramCrm.Infrastructure.Persistence.Migrations
                     b.HasIndex("TenantId")
                         .HasDatabaseName("IX_ProductDigitalCodes_TenantId");
 
+                    b.HasIndex("VariantId");
+
                     b.HasIndex("TenantId", "ProductId", "CodeValue")
                         .IsUnique()
                         .HasDatabaseName("UX_ProductDigitalCodes_TenantProductCode");
@@ -1440,12 +1450,15 @@ namespace TelegramCrm.Infrastructure.Persistence.Migrations
                     b.HasIndex("TenantId", "ProductId", "IsClaimed", "CreatedAtUtc")
                         .HasDatabaseName("IX_ProductDigitalCodes_FreeClaim");
 
+                    b.HasIndex("TenantId", "ProductId", "VariantId", "IsClaimed")
+                        .HasDatabaseName("IX_ProductDigitalCodes_Tenant_Product_Variant_Claimed");
+
                     b.ToTable("ProductDigitalCodes", (string)null);
                 });
 
             modelBuilder.Entity("TelegramCrm.Domain.Entities.ProductDigitalConfig", b =>
                 {
-                    b.Property<Guid>("ProductId")
+                    b.Property<Guid>("Id")
                         .HasColumnType("uuid");
 
                     b.Property<DateTimeOffset>("CreatedAt")
@@ -1478,6 +1491,9 @@ namespace TelegramCrm.Infrastructure.Persistence.Migrations
                         .HasMaxLength(512)
                         .HasColumnType("character varying(512)");
 
+                    b.Property<Guid>("ProductId")
+                        .HasColumnType("uuid");
+
                     b.Property<string>("StaticContentText")
                         .HasMaxLength(4000)
                         .HasColumnType("character varying(4000)");
@@ -1493,10 +1509,23 @@ namespace TelegramCrm.Infrastructure.Persistence.Migrations
                     b.Property<DateTimeOffset>("UpdatedAt")
                         .HasColumnType("timestamp with time zone");
 
-                    b.HasKey("ProductId");
+                    b.Property<Guid?>("VariantId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ProductId");
 
                     b.HasIndex("TenantId")
                         .HasDatabaseName("IX_ProductDigitalConfigs_TenantId");
+
+                    b.HasIndex("VariantId");
+
+                    b.HasIndex("TenantId", "ProductId", "VariantId")
+                        .IsUnique()
+                        .HasDatabaseName("UX_ProductDigitalConfigs_Tenant_Product_Variant");
+
+                    NpgsqlIndexBuilderExtensions.AreNullsDistinct(b.HasIndex("TenantId", "ProductId", "VariantId"), false);
 
                     b.ToTable("ProductDigitalConfigs", null, t =>
                         {
@@ -1684,7 +1713,7 @@ namespace TelegramCrm.Infrastructure.Persistence.Migrations
                         .HasColumnType("integer")
                         .HasDefaultValue(0);
 
-                    b.Property<decimal>("Price")
+                    b.Property<decimal?>("Price")
                         .HasPrecision(18, 2)
                         .HasColumnType("numeric(18,2)");
 
@@ -1737,7 +1766,7 @@ namespace TelegramCrm.Infrastructure.Persistence.Migrations
 
                     b.ToTable("ProductVariants", null, t =>
                         {
-                            t.HasCheckConstraint("CK_ProductVariants_CompareAtPrice", "\"CompareAtPrice\" IS NULL OR \"CompareAtPrice\" > \"Price\"");
+                            t.HasCheckConstraint("CK_ProductVariants_CompareAtPrice", "\"Price\" IS NULL OR \"CompareAtPrice\" IS NULL OR \"CompareAtPrice\" > \"Price\"");
 
                             t.HasCheckConstraint("CK_ProductVariants_CostPrice", "\"CostPrice\" IS NULL OR \"CostPrice\" >= 0");
 
@@ -2134,6 +2163,9 @@ namespace TelegramCrm.Infrastructure.Persistence.Migrations
                     b.Property<Guid?>("AcceptedByUserId")
                         .HasColumnType("uuid");
 
+                    b.Property<int?>("AccessDurationDays")
+                        .HasColumnType("integer");
+
                     b.Property<DateTimeOffset>("CreatedAt")
                         .HasColumnType("timestamp with time zone");
 
@@ -2183,6 +2215,8 @@ namespace TelegramCrm.Infrastructure.Persistence.Migrations
 
                     b.ToTable("TenantInvitations", null, t =>
                         {
+                            t.HasCheckConstraint("CK_TenantInvitations_AccessDurationDays", "\"AccessDurationDays\" IS NULL OR (\"AccessDurationDays\" >= 1 AND \"AccessDurationDays\" <= 3650)");
+
                             t.HasCheckConstraint("CK_TenantInvitations_ExpiresAfterCreated", "\"ExpiresAt\" > \"CreatedAt\"");
 
                             t.HasCheckConstraint("CK_TenantInvitations_PermissionsJson_IsArray", "jsonb_typeof(\"PermissionsJson\") = 'array'");
@@ -2197,6 +2231,9 @@ namespace TelegramCrm.Infrastructure.Persistence.Migrations
                 {
                     b.Property<Guid>("Id")
                         .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset?>("AccessExpiresAtUtc")
+                        .HasColumnType("timestamp with time zone");
 
                     b.Property<DateTimeOffset>("CreatedAt")
                         .HasColumnType("timestamp with time zone");
@@ -2232,6 +2269,8 @@ namespace TelegramCrm.Infrastructure.Persistence.Migrations
 
                     b.ToTable("TenantMembers", null, t =>
                         {
+                            t.HasCheckConstraint("CK_TenantMembers_OwnerNeverExpires", "\"Role\" <> 'MerchantOwner' OR \"AccessExpiresAtUtc\" IS NULL");
+
                             t.HasCheckConstraint("CK_TenantMembers_PermissionsJson_IsArray", "jsonb_typeof(\"PermissionsJson\") = 'array'");
 
                             t.HasCheckConstraint("CK_TenantMembers_PermissionsJson_MaxItems", "CASE WHEN jsonb_typeof(\"PermissionsJson\") = 'array' THEN jsonb_array_length(\"PermissionsJson\") <= 16 ELSE false END");
@@ -2441,7 +2480,14 @@ namespace TelegramCrm.Infrastructure.Persistence.Migrations
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
 
+                    b.HasOne("TelegramCrm.Domain.Entities.ProductVariant", "Variant")
+                        .WithMany()
+                        .HasForeignKey("VariantId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
                     b.Navigation("Order");
+
+                    b.Navigation("Variant");
                 });
 
             modelBuilder.Entity("TelegramCrm.Domain.Entities.OrderItem", b =>
@@ -2508,14 +2554,21 @@ namespace TelegramCrm.Infrastructure.Persistence.Migrations
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
 
+                    b.HasOne("TelegramCrm.Domain.Entities.ProductVariant", "Variant")
+                        .WithMany()
+                        .HasForeignKey("VariantId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
                     b.Navigation("Product");
+
+                    b.Navigation("Variant");
                 });
 
             modelBuilder.Entity("TelegramCrm.Domain.Entities.ProductDigitalConfig", b =>
                 {
                     b.HasOne("TelegramCrm.Domain.Entities.Product", "Product")
-                        .WithOne()
-                        .HasForeignKey("TelegramCrm.Domain.Entities.ProductDigitalConfig", "ProductId")
+                        .WithMany()
+                        .HasForeignKey("ProductId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
 
@@ -2525,7 +2578,14 @@ namespace TelegramCrm.Infrastructure.Persistence.Migrations
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
 
+                    b.HasOne("TelegramCrm.Domain.Entities.ProductVariant", "Variant")
+                        .WithMany()
+                        .HasForeignKey("VariantId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
                     b.Navigation("Product");
+
+                    b.Navigation("Variant");
                 });
 
             modelBuilder.Entity("TelegramCrm.Domain.Entities.ProductImage", b =>

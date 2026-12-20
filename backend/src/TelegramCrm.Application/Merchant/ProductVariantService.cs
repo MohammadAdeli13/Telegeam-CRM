@@ -8,6 +8,7 @@ using TelegramCrm.Application.Inventory;
 using TelegramCrm.Domain.Entities;
 using TelegramCrm.Domain.Enums;
 using TelegramCrm.Domain.Exceptions;
+using TelegramCrm.Domain.Variants;
 
 namespace TelegramCrm.Application.Merchant;
 
@@ -839,7 +840,9 @@ public sealed class ProductVariantService : MerchantServiceBase
                     o.Id, o.Name, o.Value, o.AttributeCode, o.OptionValueCode, o.UnitCode, o.SortOrder))
                 .ToList(),
             waiterCount,
-            v.LowStockAlertState);
+            v.LowStockAlertState,
+            VariantPricing.EffectivePrice(v.Price, product.Price),
+            v.Price is null);
     }
 
     // -- Persistence ------------------------------------------------------------

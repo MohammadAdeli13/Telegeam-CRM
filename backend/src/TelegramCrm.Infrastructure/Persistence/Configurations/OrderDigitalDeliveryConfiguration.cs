@@ -17,6 +17,8 @@ public sealed class OrderDigitalDeliveryConfiguration : IEntityTypeConfiguration
 
         builder.Property(e => e.TenantId).IsRequired();
 
+        builder.Property(e => e.VariantId);
+
         builder.Property(e => e.DeliveryType).IsRequired().HasConversion<int>();
 
         builder.Property(e => e.Status)
@@ -69,6 +71,11 @@ public sealed class OrderDigitalDeliveryConfiguration : IEntityTypeConfiguration
         builder.HasOne<Product>()
             .WithMany()
             .HasForeignKey(e => e.ProductId)
+            .OnDelete(DeleteBehavior.Restrict);
+
+        builder.HasOne(e => e.Variant)
+            .WithMany()
+            .HasForeignKey(e => e.VariantId)
             .OnDelete(DeleteBehavior.Restrict);
 
         builder.HasOne<Tenant>()

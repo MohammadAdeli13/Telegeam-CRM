@@ -14,6 +14,9 @@ public sealed class TenantInvitationConfiguration : IEntityTypeConfiguration<Ten
         builder.Property(e => e.TokenHash).IsRequired().HasMaxLength(64);
         builder.Property(e => e.Label).HasMaxLength(60);
 
+        // v0.9.0 — optional access window (in days) granted to the accepted membership.
+        builder.Property(e => e.AccessDurationDays);
+
         // v0.8.0-contract §3.2 — the exact code array the accepted membership receives. Stored as jsonb text like
         // every other JSON column in this schema; parsed and filtered against the catalogue at the service boundary.
         builder.Property(e => e.PermissionsJson)
@@ -60,6 +63,9 @@ public sealed class TenantInvitationConfiguration : IEntityTypeConfiguration<Ten
             // Turns «we never store the raw token» into a database invariant: a 43-character base64url token cannot fit.
             t.HasCheckConstraint("CK_TenantInvitations_TokenHash_Hex64", "\"TokenHash\" ~ '^[0-9a-f]{64}$'");
             t.HasCheckConstraint("CK_TenantInvitations_ExpiresAfterCreated", "\"ExpiresAt\" > \"CreatedAt\"");
+            t.HasCheckConstraint(
+                "CK_TenantInvitations_AccessDurationDays",
+                "\"AccessDurationDays\" IS NULL OR (\"AccessDurationDays\" >= 1 AND \"AccessDurationDays\" <= 3650)");
         });
     }
 }

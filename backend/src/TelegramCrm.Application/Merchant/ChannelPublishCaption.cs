@@ -3,6 +3,7 @@ using System.Security.Cryptography;
 using System.Text;
 using TelegramCrm.Application.Common;
 using TelegramCrm.Domain.Entities;
+using TelegramCrm.Domain.Variants;
 
 namespace TelegramCrm.Application.Merchant;
 
@@ -121,13 +122,13 @@ public static class ChannelPublishCaptionBuilder
 
         var priceLabel = cheapestVariant is null
             ? CurrencyDisplay.FormatAmount(product.Price, shop.Currency, isPersian)
-            : $"{labels.FromPricePrefix} {CurrencyDisplay.FormatAmount(cheapestVariant.Price, shop.Currency, isPersian)}";
+            : $"{labels.FromPricePrefix} {CurrencyDisplay.FormatAmount(cheapestVariant.EffectivePrice(), shop.Currency, isPersian)}";
 
         decimal? compareAt = null;
         if (cheapestVariant is not null)
         {
             var variantCompareAt = cheapestVariant.DiscountBasePrice ?? cheapestVariant.CompareAtPrice;
-            compareAt = variantCompareAt > cheapestVariant.Price ? variantCompareAt : null;
+            compareAt = variantCompareAt > cheapestVariant.EffectivePrice() ? variantCompareAt : null;
         }
         else
         {
@@ -136,18 +137,18 @@ public static class ChannelPublishCaptionBuilder
         }
 
         var compareAtLabel = compareAt.HasValue
-            ? CurrencyDisplay.FormatAmount(compareAt.Value, shop.Currency, isPersian)
-            : null;
+        ? CurrencyDisplay.FormatAmount(compareAt.Value, shop.Currency, isPersian)
+        : null;
 
         var variantRows = orderedVariants.Count == 0
-            ? null
-            : orderedVariants
-                .Take(MaxVariantRows)
-                .Select(variant => new VariantCaptionRow(
-                    variant.Label,
-                    CurrencyDisplay.FormatAmount(variant.Price, shop.Currency, isPersian),
-                    variant.Stock <= 0))
-                .ToList();
+        ? null
+        : orderedVariants
+            .Take(MaxVariantRows)
+            .Select(variant => new VariantCaptionRow(
+                variant.Label,
+                CurrencyDisplay.FormatAmount(variant.EffectivePrice(), shop.Currency, isPersian),
+                variant.Stock <= 0))
+            .ToList();
 
         return new ProductCaptionInput(
             product.Name,

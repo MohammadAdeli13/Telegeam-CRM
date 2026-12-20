@@ -158,12 +158,14 @@ public sealed record StorefrontProductVariantOptionDto(
 public sealed record StorefrontProductVariantDto(
     Guid Id,
     string Label,
-    decimal Price,
+    decimal? Price,
     decimal? CompareAtPrice,
     int Stock,
     string? ImageUrl,
     IReadOnlyList<StorefrontProductVariantOptionDto> Options,
-    bool IsSubscribed = false);
+    bool IsSubscribed = false,
+    decimal EffectivePrice = 0m,
+    bool InheritsBasePrice = false);
 
 /// <summary>Full product detail returned by <c>GET /storefront/{shopSlug}/products/{id}</c>.</summary>
 public sealed record StorefrontProductDetailDto(
