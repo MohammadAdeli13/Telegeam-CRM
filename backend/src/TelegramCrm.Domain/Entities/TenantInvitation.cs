@@ -25,4 +25,10 @@ public sealed class TenantInvitation : Entity, ITenantOwned
     public Guid CreatedByUserId { get; set; }
 
     public string? Label { get; set; }
+
+    /// <summary>
+    /// Optional access window granted to the accepted membership, in days (v0.9.0). NULL = no expiry.
+    /// Bounded by <c>CK_TenantInvitations_AccessDurationDays</c> to [1, 3650].
+    /// </summary>
+    public int? AccessDurationDays { get; set; }
 }

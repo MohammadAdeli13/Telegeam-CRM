@@ -96,6 +96,8 @@ function tenant(overrides: Partial<TenantSummary> = {}): TenantSummary {
     defaultProductImageUrl: null,
     miniAppUrl: 'https://t.me/example_bot/shop?startapp=shop_noor-gallery',
     permissions: ['orders.read'],
+    accessExpiresAtUtc: null,
+    isExpired: false,
     ...overrides,
   };
 }

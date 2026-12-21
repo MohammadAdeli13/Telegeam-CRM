@@ -26,26 +26,30 @@ public sealed class DigitalConfigService : MerchantServiceBase
         _storage = storage;
     }
 
-    public async Task<DigitalDeliveryConfigDto> GetAsync(Guid productId, CancellationToken cancellationToken = default)
+    public async Task<DigitalDeliveryConfigDto> GetAsync(Guid productId, Guid? variantId = null, CancellationToken cancellationToken = default)
     {
         var product = await FindProductAsync(productId, cancellationToken).ConfigureAwait(false);
+        await EnsureVariantBelongsToProductAsync(product.Id, variantId, cancellationToken).ConfigureAwait(false);
         var config = await Db.ProductDigitalConfigs
-            .FirstOrDefaultAsync(c => c.ProductId == product.Id, cancellationToken)
+            .FirstOrDefaultAsync(c => c.ProductId == product.Id && c.VariantId == variantId, cancellationToken)
             .ConfigureAwait(false);
 
-        return await ToDtoAsync(product, config, cancellationToken).ConfigureAwait(false);
+        return await ToDtoAsync(product, config, variantId, cancellationToken).ConfigureAwait(false);
     }
 
     public async Task<DigitalDeliveryConfigDto> UpdateAsync(
         Guid productId,
+        Guid? variantId,
         UpdateDigitalDeliveryRequest request,
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(request);
 
         var product = await FindProductAsync(productId, cancellationToken).ConfigureAwait(false);
+        await EnsureVariantBelongsToProductAsync(product.Id, variantId, cancellationToken).ConfigureAwait(false);
+
         var config = await Db.ProductDigitalConfigs
-            .FirstOrDefaultAsync(c => c.ProductId == product.Id, cancellationToken)
+            .FirstOrDefaultAsync(c => c.ProductId == product.Id && c.VariantId == variantId, cancellationToken)
             .ConfigureAwait(false);
 
         var deliveryType = ParseDeliveryType(request.DeliveryType);
@@ -55,13 +59,6 @@ public sealed class DigitalConfigService : MerchantServiceBase
         if (request.Enabled && deliveryType == DigitalDeliveryType.None)
         {
             throw Invalid("A delivery type is required when digital delivery is enabled.");
-        }
-
-        // Digital/variant mutual exclusion (v0.7.0 §2.6): enabling digital delivery on a product that
-        // has variants is refused; the symmetric guard lives in ProductVariantService.CreateAsync.
-        if (request.Enabled)
-        {
-            await EnsureNoVariantsAsync(product.Id, cancellationToken).ConfigureAwait(false);
         }
 
         if (deliveryType == DigitalDeliveryType.StaticContent && string.IsNullOrWhiteSpace(staticContent))
@@ -81,6 +78,7 @@ public sealed class DigitalConfigService : MerchantServiceBase
             {
                 ProductId = product.Id,
                 TenantId = TenantId,
+                VariantId = variantId,
                 CreatedAt = Clock.UtcNow,
                 UpdatedAt = Clock.UtcNow,
             };
@@ -96,7 +94,7 @@ public sealed class DigitalConfigService : MerchantServiceBase
 
         await Db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
 
-        return await ToDtoAsync(product, config, cancellationToken).ConfigureAwait(false);
+        return await ToDtoAsync(product, config, variantId, cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -105,6 +103,7 @@ public sealed class DigitalConfigService : MerchantServiceBase
     /// </summary>
     public async Task<DigitalDeliveryConfigDto> UploadFileAsync(
         Guid productId,
+        Guid? variantId,
         string? fileName,
         string? contentType,
         long declaredLength,
@@ -112,9 +111,7 @@ public sealed class DigitalConfigService : MerchantServiceBase
         CancellationToken cancellationToken = default)
     {
         var product = await FindProductAsync(productId, cancellationToken).ConfigureAwait(false);
-
-        // Uploading a file enables digital delivery, so the §2.6 guard runs before any byte is stored.
-        await EnsureNoVariantsAsync(product.Id, cancellationToken).ConfigureAwait(false);
+        await EnsureVariantBelongsToProductAsync(product.Id, variantId, cancellationToken).ConfigureAwait(false);
 
         await using var buffer = await DigitalAssetValidator
             .ValidateAndBufferAsync(fileName, contentType, declaredLength, content, cancellationToken)
@@ -128,7 +125,7 @@ public sealed class DigitalConfigService : MerchantServiceBase
             .ConfigureAwait(false);
 
         var config = await Db.ProductDigitalConfigs
-            .FirstOrDefaultAsync(c => c.ProductId == product.Id, cancellationToken)
+            .FirstOrDefaultAsync(c => c.ProductId == product.Id && c.VariantId == variantId, cancellationToken)
             .ConfigureAwait(false);
 
         var previousPath = config?.FileStoragePath;
@@ -139,6 +136,7 @@ public sealed class DigitalConfigService : MerchantServiceBase
             {
                 ProductId = product.Id,
                 TenantId = TenantId,
+                VariantId = variantId,
                 CreatedAt = Clock.UtcNow,
             };
             Db.ProductDigitalConfigs.Add(config);
@@ -160,7 +158,7 @@ public sealed class DigitalConfigService : MerchantServiceBase
             await _storage.DeleteAsync(TenantId, previousPath, cancellationToken).ConfigureAwait(false);
         }
 
-        return await ToDtoAsync(product, config, cancellationToken).ConfigureAwait(false);
+        return await ToDtoAsync(product, config, variantId, cancellationToken).ConfigureAwait(false);
     }
 
     private async Task<Product> FindProductAsync(Guid productId, CancellationToken cancellationToken)
@@ -174,17 +172,43 @@ public sealed class DigitalConfigService : MerchantServiceBase
             $"Product '{productId}' was not found.");
     }
 
+    /// <summary>
+    /// Validates that <paramref name="variantId"/>, when present, names a variant of this product in this tenant
+    /// (v0.9.0 Axis 1 §1.7): omitted = product level, provided = must belong to the same product+tenant,
+    /// else <c>404 variant_not_found</c> (no existence oracle for another product's or tenant's variant).
+    /// </summary>
+    private async Task EnsureVariantBelongsToProductAsync(
+        Guid productId,
+        Guid? variantId,
+        CancellationToken cancellationToken)
+    {
+        if (variantId is not { } id)
+        {
+            return;
+        }
+
+        var exists = await Db.ProductVariants
+            .AsNoTracking()
+            .AnyAsync(v => v.Id == id && v.ProductId == productId, cancellationToken)
+            .ConfigureAwait(false);
+        if (!exists)
+        {
+            throw new NotFoundException("variant_not_found", $"Variant '{variantId}' was not found.");
+        }
+    }
+
     private async Task<DigitalDeliveryConfigDto> ToDtoAsync(
         Product product,
         ProductDigitalConfig? config,
+        Guid? variantId,
         CancellationToken cancellationToken)
     {
         var freeCount = await Db.ProductDigitalCodes
-            .CountAsync(c => c.ProductId == product.Id && !c.IsClaimed, cancellationToken)
+            .CountAsync(c => c.ProductId == product.Id && c.VariantId == variantId && !c.IsClaimed, cancellationToken)
             .ConfigureAwait(false);
 
         var claimedCount = await Db.ProductDigitalCodes
-            .CountAsync(c => c.ProductId == product.Id && c.IsClaimed, cancellationToken)
+            .CountAsync(c => c.ProductId == product.Id && c.VariantId == variantId && c.IsClaimed, cancellationToken)
             .ConfigureAwait(false);
 
         var file = config is null || string.IsNullOrWhiteSpace(config.FileName)
@@ -264,18 +288,4 @@ public sealed class DigitalConfigService : MerchantServiceBase
     private static string BuildStoredFileName(string? fileName, string baseName) => baseName + DigitalAssetValidator.GetExtension(fileName);
 
     private static DomainException Invalid(string message) => new("digital_config_invalid", message);
-
-    /// <summary>Digital/variant mutual exclusion (v0.7.0 §2.6), direction (b).</summary>
-    private async Task EnsureNoVariantsAsync(Guid productId, CancellationToken cancellationToken)
-    {
-        var hasVariants = await Db.ProductVariants
-            .AnyAsync(v => v.ProductId == productId, cancellationToken)
-            .ConfigureAwait(false);
-        if (hasVariants)
-        {
-            throw new DomainException(
-                "product_has_variants_digital_not_allowed",
-                "Digital delivery cannot be enabled on a product with variants. Delete its variants first.");
-        }
-    }
 }

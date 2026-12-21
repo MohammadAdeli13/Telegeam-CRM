@@ -1,7 +1,11 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using TelegramCrm.Application.Common;
 using TelegramCrm.Application.Telegram;
+using TelegramCrm.Infrastructure.Persistence;
 using TelegramCrm.IntegrationTests.Support;
 
 namespace TelegramCrm.IntegrationTests.Api;
@@ -133,11 +137,11 @@ public sealed class V070VariantGuardsMoneyAlertsTests : IClassFixture<CrmApiFact
     }
 
     [PostgresFact]
-    public async Task DigitalAndVariants_AreMutuallyExclusive_BothDirections422()
+    public async Task DigitalAndVariants_Coexist_PerV090Contract()
     {
         var merchant = await MerchantTestClient.CreateAsync(_factory, 930306);
 
-        // Digital first, then variants are refused.
+        // Digital first, then variants are allowed (§1 Axis 1: no mutual exclusion in v0.9.0).
         var digitalProduct = await V040TestSupport.SeedProductAsync(
             _factory, merchant.TenantId, "دیجیتال", stock: 10, price: 100m);
         using (var enable = await merchant.Client.PutAsJsonAsync(
@@ -154,20 +158,17 @@ public sealed class V070VariantGuardsMoneyAlertsTests : IClassFixture<CrmApiFact
             Assert.Equal(HttpStatusCode.OK, enable.StatusCode);
         }
 
-        using (var refused = await V070VariantTestSupport.CreateVariantRawAsync(
+        using (var created = await V070VariantTestSupport.CreateVariantRawAsync(
             merchant, digitalProduct, price: 100m, stock: 1).ConfigureAwait(false))
         {
-            Assert.Equal(HttpStatusCode.UnprocessableEntity, refused.StatusCode);
-            Assert.Equal(
-                "digital_product_variant_not_allowed",
-                await V070VariantTestSupport.ErrorCodeAsync(refused));
+            Assert.Equal(HttpStatusCode.Created, created.StatusCode);
         }
 
-        // Variants first, then digital delivery is refused.
+        // Variants first, then digital delivery is allowed.
         var variantProduct = await V040TestSupport.SeedProductAsync(
             _factory, merchant.TenantId, "فیزیکی", stock: 10, price: 100m);
         await V070VariantTestSupport.CreateVariantAsync(merchant, variantProduct, price: 100m, stock: 1);
-        using var refusedDigital = await merchant.Client.PutAsJsonAsync(
+        using var enabledDigital = await merchant.Client.PutAsJsonAsync(
             new Uri($"/api/v1/merchant/products/{variantProduct}/digital-delivery", UriKind.Relative),
             new
             {
@@ -177,10 +178,7 @@ public sealed class V070VariantGuardsMoneyAlertsTests : IClassFixture<CrmApiFact
                 deliveryNote = (string?)null,
                 syncStockWithCodePool = false,
             }).ConfigureAwait(false);
-        Assert.Equal(HttpStatusCode.UnprocessableEntity, refusedDigital.StatusCode);
-        Assert.Equal(
-            "product_has_variants_digital_not_allowed",
-            await V070VariantTestSupport.ErrorCodeAsync(refusedDigital));
+        Assert.Equal(HttpStatusCode.OK, enabledDigital.StatusCode);
     }
 
     [PostgresFact]
@@ -238,26 +236,87 @@ public sealed class V070VariantGuardsMoneyAlertsTests : IClassFixture<CrmApiFact
     // ---------------------------------------------------------------------------------------------
 
     [PostgresFact]
+    public async Task CheckoutAddressRequirement_UsesExactDigitalProductVariantScope()
+    {
+        var merchant = await MerchantTestClient.CreateAsync(_factory, 930316);
+        var productId = await V040TestSupport.SeedProductAsync(
+            _factory, merchant.TenantId, "دیجیتال با تنوع", stock: 10, price: 100m);
+        var variant = await V070VariantTestSupport.CreateVariantAsync(merchant, productId, price: 100m, stock: 3);
+        using (var productConfig = await merchant.Client.PutAsJsonAsync(
+            new Uri($"/api/v1/merchant/products/{productId}/digital-delivery", UriKind.Relative),
+            new { enabled = true, deliveryType = "CodePool", syncStockWithCodePool = false }).ConfigureAwait(false))
+        {
+            Assert.Equal(HttpStatusCode.OK, productConfig.StatusCode);
+        }
+
+        using var buyer = await V070VariantTestSupport.CreateCustomerAsync(_factory, 930416);
+        var (productScopeStatus, productScopeBody) = await PlaceWithoutAddressAsync(buyer, merchant.Slug, productId, variant.Id);
+        Assert.Equal(HttpStatusCode.BadRequest, productScopeStatus);
+        Assert.Equal("delivery_address_required", productScopeBody.GetProperty("code").GetString());
+
+        using (var variantConfig = await merchant.Client.PutAsJsonAsync(
+            new Uri($"/api/v1/merchant/products/{productId}/digital-delivery?variantId={variant.Id}", UriKind.Relative),
+            new { enabled = true, deliveryType = "CodePool", syncStockWithCodePool = false }).ConfigureAwait(false))
+        {
+            Assert.Equal(HttpStatusCode.OK, variantConfig.StatusCode);
+        }
+
+        var (variantScopeStatus, _) = await PlaceWithoutAddressAsync(buyer, merchant.Slug, productId, variant.Id);
+        Assert.Equal(HttpStatusCode.Created, variantScopeStatus);
+    }
+
+    private static async Task<(HttpStatusCode Status, JsonElement Body)> PlaceWithoutAddressAsync(
+        HttpClient buyer,
+        string slug,
+        Guid productId,
+        Guid variantId)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Post, $"/api/v1/storefront/{slug}/orders")
+        {
+            Content = JsonContent.Create(new
+            {
+                items = new[] { new { productId, variantId, quantity = 1 } },
+                phone = StorefrontOrderTestData.BuyerPhone,
+            }),
+        };
+        request.Headers.Add("Idempotency-Key", Guid.NewGuid().ToString("N"));
+        using var response = await buyer.SendAsync(request).ConfigureAwait(false);
+        var body = await response.Content.ReadFromJsonAsync<JsonElement>(V070VariantTestSupport.Json)
+            .ConfigureAwait(false);
+        return (response.StatusCode, body);
+    }
+
+    [PostgresFact]
     public async Task BulkDiscount_ApplyReapply_Clear_RestoresExactVariantPrices()
     {
         var merchant = await MerchantTestClient.CreateAsync(_factory, 930308);
         var productId = await V040TestSupport.SeedProductAsync(
             _factory, merchant.TenantId, "تخفیف گروهی", stock: 10, price: 1000m);
+        using var inheritedResponse = await merchant.Client.PostAsJsonAsync(
+            new Uri($"/api/v1/merchant/products/{productId}/variants", UriKind.Relative),
+            new { price = (decimal?)null, stock = 2, label = "inherits" }).ConfigureAwait(false);
+        Assert.Equal(HttpStatusCode.Created, inheritedResponse.StatusCode);
+        var inheritedBody = await inheritedResponse.Content.ReadFromJsonAsync<JsonElement>(V070VariantTestSupport.Json)
+            .ConfigureAwait(false);
+        var inherits = new V070VariantTestSupport.CreatedVariant(
+            inheritedBody.GetProperty("id").GetGuid(), inheritedBody.GetProperty("label").GetString()!);
         var a = await V070VariantTestSupport.CreateVariantAsync(merchant, productId, price: 800m, stock: 2);
-        var b = await V070VariantTestSupport.CreateVariantAsync(merchant, productId, price: 1000m, stock: 2);
 
         await BulkAsync(merchant, productId, mode: "percent", value: 10m);
+        await AssertProductPrice(merchant, productId, 900m, 1000m);
+        await AssertVariantInheritsPrice(_factory, merchant, productId, inherits.Id, 900m);
         await AssertVariantPrices(merchant, productId, a.Id, 720m, 800m);
-        await AssertVariantPrices(merchant, productId, b.Id, 900m, 1000m);
 
-        // Re-applying the same percent is a no-op: the captured base does not drift.
+        // Re-applying the same percent is a no-op: neither captured base drifts.
         await BulkAsync(merchant, productId, mode: "percent", value: 10m);
+        await AssertProductPrice(merchant, productId, 900m, 1000m);
+        await AssertVariantInheritsPrice(_factory, merchant, productId, inherits.Id, 900m);
         await AssertVariantPrices(merchant, productId, a.Id, 720m, 800m);
-        await AssertVariantPrices(merchant, productId, b.Id, 900m, 1000m);
 
         await BulkAsync(merchant, productId, mode: "clear", value: null);
+        await AssertProductPrice(merchant, productId, 1000m, expectedBase: null);
+        await AssertVariantInheritsPrice(_factory, merchant, productId, inherits.Id, 1000m);
         await AssertVariantPrices(merchant, productId, a.Id, 800m, null);
-        await AssertVariantPrices(merchant, productId, b.Id, 1000m, null);
     }
 
     [PostgresFact]
@@ -518,6 +577,46 @@ public sealed class V070VariantGuardsMoneyAlertsTests : IClassFixture<CrmApiFact
             new Uri("/api/v1/merchant/products/discount", UriKind.Relative),
             new { productIds = new[] { productId }, mode, value }).ConfigureAwait(false);
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+    }
+
+    private static async Task AssertProductPrice(
+        MerchantTestClient merchant,
+        Guid productId,
+        decimal expectedPrice,
+        decimal? expectedBase)
+    {
+        var product = await merchant.Client.GetFromJsonAsync<JsonElement>(
+            new Uri($"/api/v1/merchant/products/{productId}", UriKind.Relative),
+            V070VariantTestSupport.Json).ConfigureAwait(false);
+        Assert.Equal(expectedPrice, product.GetProperty("price").GetDecimal());
+        Assert.Equal(
+            expectedBase,
+            product.TryGetProperty("discountBasePrice", out var baseElement) && baseElement.ValueKind != JsonValueKind.Null
+                ? baseElement.GetDecimal()
+                : null);
+    }
+
+    private static async Task AssertVariantInheritsPrice(
+        CrmApiFactory factory,
+        MerchantTestClient merchant,
+        Guid productId,
+        Guid variantId,
+        decimal expectedEffectivePrice)
+    {
+        var list = await merchant.Client.GetFromJsonAsync<JsonElement>(
+            new Uri($"/api/v1/merchant/products/{productId}/variants", UriKind.Relative),
+            V070VariantTestSupport.Json).ConfigureAwait(false);
+        var row = list.EnumerateArray().Single(v => v.GetProperty("id").GetGuid() == variantId);
+        Assert.False(row.TryGetProperty("price", out var serializedPrice) && serializedPrice.ValueKind != JsonValueKind.Null);
+        Assert.True(row.GetProperty("inheritsBasePrice").GetBoolean());
+        Assert.Equal(expectedEffectivePrice, row.GetProperty("effectivePrice").GetDecimal());
+
+        using var scope = factory.Services.CreateScope();
+        scope.ServiceProvider.GetRequiredService<ISystemTenantSetter>().SetSystemTenant(merchant.TenantId);
+        var db = scope.ServiceProvider.GetRequiredService<CrmDbContext>();
+        var persistedVariant = await db.ProductVariants.AsNoTracking().SingleAsync(v => v.Id == variantId);
+        Assert.Null(persistedVariant.Price);
+        Assert.Null(persistedVariant.DiscountBasePrice);
     }
 
     private static async Task AssertVariantPrices(

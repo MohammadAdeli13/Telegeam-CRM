@@ -136,6 +136,17 @@ describe('MerchantProductVariantsPanel (v0.7.0 §3.3)', () => {
     ).toHaveLength(2);
   });
 
+  it('renders the effective price only when a variant price is null', async () => {
+    setAppLanguage('en', { explicit: true });
+    renderPanel([
+      makeVariant(1, { price: null, effectivePrice: 765432 }),
+      makeVariant(2, { price: 123456, effectivePrice: 987654 }),
+    ]);
+
+    expect(await screen.findByText(/765,432 Toman/)).toBeInTheDocument();
+    expect(screen.getByText(/123,456 Toman/)).toBeInTheDocument();
+  });
+
   it('posts a stock adjustment as {delta, reason} to the variant endpoint', async () => {
     renderPanel([makeVariant(1)]);
 

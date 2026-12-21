@@ -28,7 +28,8 @@ jobs:
   backend-build:
     name: backend-build
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    # 25m exceeded in PR #68 (Test step alone ~21-23m of a serial suite; main runs were already 22.4m).
+    timeout-minutes: 40
     services:
       postgres:
         image: postgres:16-alpine

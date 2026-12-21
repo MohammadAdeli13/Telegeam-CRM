@@ -530,7 +530,7 @@ export function MerchantProductVariantsPanel({
                       <p className="truncate text-body font-semibold text-foreground">{caption}</p>
                       <p className="mt-0.5 text-caption tabular-nums text-muted-foreground">
                         <bdi>
-                          {formatMoney(variant.price, currency, lang)}
+                          {formatMoney(variant.price ?? variant.effectivePrice, currency, lang)}
                           {' · '}
                           {t('variants.stock')}:{' '}
                           {formatNumber(variant.stock, lang, { useGrouping: false })}

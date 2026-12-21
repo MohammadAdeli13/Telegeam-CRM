@@ -7,6 +7,7 @@ using TelegramCrm.Application.Abstractions;
 using TelegramCrm.Application.Common;
 using TelegramCrm.Domain.Entities;
 using TelegramCrm.Domain.Exceptions;
+using TelegramCrm.Domain.Variants;
 
 namespace TelegramCrm.Application.Telegram;
 
@@ -145,18 +146,34 @@ public sealed class PreparedShareService
         }
 
         var cheapestVariant = displayVariants.Count > 0
-            ? displayVariants.OrderBy(variant => variant.Price).ThenBy(variant => variant.SortOrder).First()
+            ? displayVariants
+                .OrderBy(variant => VariantPricing.EffectivePrice(variant.Price, product.Price))
+                .ThenBy(variant => variant.SortOrder)
+                .First()
             : null;
-        var priceLine = cheapestVariant is null
-            ? FormatPrice(product.Price, shop.Currency, isPersian)
-            : $"{labels.FromPricePrefix} {FormatPrice(cheapestVariant.Price, shop.Currency, isPersian)}";
+
+        // v0.9.0 Axis 2 §2.3: «از X» only when the effective prices actually differ.
+        var effectivePrices = displayVariants
+            .Select(variant => VariantPricing.EffectivePrice(variant.Price, product.Price))
+            .ToList();
+        var hasPriceRange = effectivePrices.Count > 0 &&
+            VariantPricing.HasPriceRange(effectivePrices.Min(), effectivePrices.Max());
+        var priceLine = cheapestVariant is null || !hasPriceRange
+            ? FormatPrice(
+                cheapestVariant is null
+                    ? product.Price
+                    : VariantPricing.EffectivePrice(cheapestVariant.Price, product.Price),
+                shop.Currency,
+                isPersian)
+            : $"{labels.FromPricePrefix} {FormatPrice(VariantPricing.EffectivePrice(cheapestVariant.Price, product.Price), shop.Currency, isPersian)}";
 
         var messageText = $"{Anchor(url, product.Name)}\n{WebUtility.HtmlEncode(priceLine)}";
         foreach (var variant in orderedVariants.Take(Merchant.ChannelPublishCaptionBuilder.MaxVariantRows))
         {
             var value = variant.Stock <= 0
                 ? labels.SoldOutLabel
-                : FormatPrice(variant.Price, shop.Currency, isPersian);
+                : FormatPrice(
+                    VariantPricing.EffectivePrice(variant.Price, product.Price), shop.Currency, isPersian);
             messageText += $"\n{WebUtility.HtmlEncode(variant.Label)}: {WebUtility.HtmlEncode(value)}";
         }
 

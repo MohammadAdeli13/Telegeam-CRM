@@ -19,6 +19,8 @@ public sealed class ProductDigitalCodeConfiguration : IEntityTypeConfiguration<P
 
         builder.Property(e => e.CodeValue).IsRequired().HasMaxLength(2000);
 
+        builder.Property(e => e.VariantId);
+
         builder.Property(e => e.IsClaimed).IsRequired().HasDefaultValue(false);
 
         builder.Property(e => e.CreatedAtUtc).IsRequired();
@@ -35,10 +37,19 @@ public sealed class ProductDigitalCodeConfiguration : IEntityTypeConfiguration<P
         builder.HasIndex(e => e.TenantId)
             .HasDatabaseName("IX_ProductDigitalCodes_TenantId");
 
+        // v0.9.0 variant-scoped pools: per-tenant claim/import queries over one (product, variant) scope.
+        builder.HasIndex(e => new { e.TenantId, e.ProductId, e.VariantId, e.IsClaimed })
+            .HasDatabaseName("IX_ProductDigitalCodes_Tenant_Product_Variant_Claimed");
+
         builder.HasOne(e => e.Product)
             .WithMany()
             .HasForeignKey(e => e.ProductId)
             .OnDelete(DeleteBehavior.Cascade);
+
+        builder.HasOne(e => e.Variant)
+            .WithMany()
+            .HasForeignKey(e => e.VariantId)
+            .OnDelete(DeleteBehavior.Restrict);
 
         builder.HasOne<Tenant>()
             .WithMany()

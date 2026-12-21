@@ -6,8 +6,10 @@ using TelegramCrm.Domain.Enums;
 namespace TelegramCrm.Infrastructure.Persistence.Configurations;
 
 /// <summary>
-/// Digital delivery configuration mapping (v0.6.0 §2.6, migration <c>AddV060DigitalDelivery</c>). The row is keyed by
-/// <c>ProductId</c> (shared primary key, 1:1 with <c>Products</c>), so a product has at most one configuration.
+/// Digital delivery configuration mapping (v0.6.0 §2.6, variant scoping v0.9.0). The row owns its surrogate key;
+/// <c>ProductId</c> is a required FK and <c>VariantId</c> is NULL for a product-level configuration or set for a
+/// variant-level one. <c>UX_ProductDigitalConfigs_Tenant_Product_Variant</c> (NULLS NOT DISTINCT) is the
+/// at-most-one-per-scope guarantee that the 1:1 shared key used to provide.
 /// </summary>
 public sealed class ProductDigitalConfigConfiguration : IEntityTypeConfiguration<ProductDigitalConfig>
 {
@@ -27,10 +29,14 @@ public sealed class ProductDigitalConfigConfiguration : IEntityTypeConfiguration
                     "\"DeliveryType\" <> 3 OR (\"FileStoragePath\" IS NOT NULL AND \"FileName\" IS NOT NULL AND \"FileSizeBytes\" IS NOT NULL)");
             });
 
-        builder.HasKey(e => e.ProductId);
-        builder.Property(e => e.ProductId).ValueGeneratedNever();
+        builder.HasKey(e => e.Id);
+        builder.Property(e => e.Id).ValueGeneratedNever();
 
         builder.Property(e => e.TenantId).IsRequired();
+
+        builder.Property(e => e.ProductId).IsRequired();
+
+        builder.Property(e => e.VariantId);
 
         builder.Property(e => e.Enabled).IsRequired();
 
@@ -60,11 +66,24 @@ public sealed class ProductDigitalConfigConfiguration : IEntityTypeConfiguration
         builder.HasIndex(e => e.TenantId)
             .HasDatabaseName("IX_ProductDigitalConfigs_TenantId");
 
-        // Deleting a product takes its configuration with it; the tenant itself cannot be deleted while products exist.
+        // At most one configuration per scope: product-level rows (VariantId NULL) are NULLS NOT DISTINCT, so two
+        // of them conflict exactly like the pre-variant shared-PK rows did. Same pattern as WishlistConfigurations.
+        builder.HasIndex(e => new { e.TenantId, e.ProductId, e.VariantId })
+            .IsUnique()
+            .AreNullsDistinct(false)
+            .HasDatabaseName("UX_ProductDigitalConfigs_Tenant_Product_Variant");
+
+        // Deleting a product takes its configurations with it; the tenant itself cannot be deleted while products exist.
+        // WithMany (not WithOne): a product now has one row per scope, so ProductId must not carry a unique index.
         builder.HasOne(e => e.Product)
-            .WithOne()
-            .HasForeignKey<ProductDigitalConfig>(e => e.ProductId)
+            .WithMany()
+            .HasForeignKey(e => e.ProductId)
             .OnDelete(DeleteBehavior.Cascade);
+
+        builder.HasOne(e => e.Variant)
+            .WithMany()
+            .HasForeignKey(e => e.VariantId)
+            .OnDelete(DeleteBehavior.Restrict);
 
         builder.HasOne<Tenant>()
             .WithMany()

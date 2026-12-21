@@ -778,7 +778,7 @@ public sealed class OrderService : IOrderTrackingWriter
         var order = await query.FirstOrDefaultAsync(cancellationToken).ConfigureAwait(false)
             ?? throw NotFound(orderId);
 
-        return MapDetail(order);
+        return MapDetail(order, includeMerchantVariantSku: !requiredCustomerId.HasValue);
     }
 
     private async Task<OrderDetailDto> ExecuteTransitionAsync(
@@ -1104,7 +1104,7 @@ public sealed class OrderService : IOrderTrackingWriter
         }
     }
 
-    private OrderDetailDto MapDetail(Order order) =>
+    private OrderDetailDto MapDetail(Order order, bool includeMerchantVariantSku = true) =>
         new(
             order.Id,
             order.OrderNumber,
@@ -1149,6 +1149,7 @@ public sealed class OrderService : IOrderTrackingWriter
                     i.UnitPrice * i.Quantity,
                     i.VariantId,
                     i.VariantLabelSnapshot,
+                    includeMerchantVariantSku ? i.VariantSkuSnapshot : null,
                     DeserializeVariantOptions(i.VariantOptionsSnapshotJson)))
                 .ToList(),
             order.StatusHistory

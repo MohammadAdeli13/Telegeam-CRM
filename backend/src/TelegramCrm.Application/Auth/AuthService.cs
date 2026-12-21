@@ -108,6 +108,15 @@ public sealed class AuthService
                 "not_a_tenant_member",
                 "The caller is not a member of the requested tenant.");
 
+        // §2.4 step 2: an expired member cannot switch to any shop.
+        if (target.AccessExpiresAtUtc is not null && target.AccessExpiresAtUtc <= _clock.UtcNow)
+        {
+            throw new DomainException(
+                "staff_access_expired",
+                "This member's access window has elapsed.",
+                new Dictionary<string, object?> { ["field"] = "userId" });
+        }
+
         return BuildResponse(user, memberships, target);
     }
 
@@ -140,7 +149,9 @@ public sealed class AuthService
                 ToPublicUrl(x.Tenant.LogoStoragePath),
                 ToPublicUrl(x.Tenant.DefaultProductImageStoragePath),
                 _miniAppLinks.BuildShopLink(x.Tenant.Slug),
-                ResolvePermissions(x.Member)))
+                ResolvePermissions(x.Member),
+                x.Member.AccessExpiresAtUtc,
+                x.Member.AccessExpiresAtUtc is not null && x.Member.AccessExpiresAtUtc <= _clock.UtcNow))
             .ToList();
     }
 

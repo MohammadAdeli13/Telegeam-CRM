@@ -127,7 +127,7 @@ public sealed class ProductVariantConfiguration : IEntityTypeConfiguration<Produ
         EntityMapping.MapTenant(builder);
 
         builder.Property(e => e.Label).IsRequired().HasMaxLength(120);
-        builder.Property(e => e.Price).HasPrecision(18, 2).IsRequired();
+        builder.Property(e => e.Price).HasPrecision(18, 2);
         builder.Property(e => e.CompareAtPrice).HasPrecision(18, 2);
         builder.Property(e => e.DiscountBasePrice).HasPrecision(18, 2);
         builder.Property(e => e.CostPrice).HasPrecision(18, 2);
@@ -178,7 +178,7 @@ public sealed class ProductVariantConfiguration : IEntityTypeConfiguration<Produ
             t.HasCheckConstraint("CK_ProductVariants_Price", "\"Price\" >= 0");
             t.HasCheckConstraint(
                 "CK_ProductVariants_CompareAtPrice",
-                "\"CompareAtPrice\" IS NULL OR \"CompareAtPrice\" > \"Price\"");
+                "\"Price\" IS NULL OR \"CompareAtPrice\" IS NULL OR \"CompareAtPrice\" > \"Price\"");
             t.HasCheckConstraint("CK_ProductVariants_CostPrice", "\"CostPrice\" IS NULL OR \"CostPrice\" >= 0");
             t.HasCheckConstraint("CK_ProductVariants_Stock", "\"Stock\" >= 0");
         });

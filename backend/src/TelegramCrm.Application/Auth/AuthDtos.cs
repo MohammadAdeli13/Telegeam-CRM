@@ -14,7 +14,9 @@ public sealed record TenantSummary(
     string? LogoUrl,
     string? DefaultProductImageUrl,
     string? MiniAppUrl,
-    IReadOnlyList<string> Permissions);
+    IReadOnlyList<string> Permissions,
+    DateTimeOffset? AccessExpiresAtUtc,
+    bool IsExpired);
 
 /// <summary>The authenticated user as exposed to the client.</summary>
 public sealed record AuthUserDto(

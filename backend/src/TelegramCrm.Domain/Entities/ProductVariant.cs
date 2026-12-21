@@ -33,7 +33,11 @@ public class ProductVariant : Entity, ITenantOwned
     /// </summary>
     public string? Sku { get; set; }
 
-    public decimal Price { get; set; }
+    /// <summary>
+    /// Variant price, or NULL to inherit the product base price (v0.9.0). The effective price is
+    /// <c>Price ?? Product.Price</c> (see <c>VariantPricing.EffectivePrice</c>).
+    /// </summary>
+    public decimal? Price { get; set; }
 
     /// <summary>
     /// The pre-discount price shown struck through beside <see cref="Price"/>. When set it must be strictly

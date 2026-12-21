@@ -420,6 +420,21 @@ public sealed class ProductService : MerchantServiceBase
                     "This product's stock is managed by its variants; adjust the variant stock instead.");
             }
 
+            // v0.9.0 Axis 1 §1.5: when the product-level digital config syncs stock with its code pool, the
+            // pool owns the number — a manual adjustment would silently drift the ledger from the code count.
+            var digitalConfig = await Db.ProductDigitalConfigs
+                .AsNoTracking()
+                .Where(c => c.ProductId == id && c.VariantId == null)
+                .Select(c => new { c.SyncStockWithCodePool })
+                .FirstOrDefaultAsync(cancellationToken)
+                .ConfigureAwait(false);
+            if (digitalConfig?.SyncStockWithCodePool == true)
+            {
+                throw new DomainException(
+                    "stock_managed_by_code_pool",
+                    "This product's stock is managed by its digital code pool; direct stock adjust is forbidden.");
+            }
+
             var affected = await Db.Products
                 .Where(p => p.Id == id && p.TenantId == tenantId && p.Stock + delta >= 0)
                 .ExecuteUpdateAsync(
@@ -542,6 +557,7 @@ public sealed class ProductService : MerchantServiceBase
         var (normalizedPage, normalizedSize) = Paging.Normalize(page, pageSize);
         var query = applyFilter(Db.StockMovements
             .AsNoTracking()
+            .Include(m => m.Variant)
             .Where(m => m.TenantId == tenantId && m.ProductId == id));
 
         var total = await query.CountAsync(cancellationToken).ConfigureAwait(false);
@@ -559,7 +575,9 @@ public sealed class ProductService : MerchantServiceBase
                 m.Source.ToString(),
                 m.Reason,
                 m.OrderId,
-                m.OrderNumber))
+                m.OrderNumber,
+                m.VariantId,
+                m.Variant!.Label))
             .ToListAsync(cancellationToken)
             .ConfigureAwait(false);
 
@@ -929,8 +947,14 @@ public sealed class ProductService : MerchantServiceBase
                 {
                     var all = group.ToList();
                     var active = all.Where(row => row.IsActive).ToList();
+                    // v0.9.0 axis 2: variants with a NULL Price inherit the product base price, so the
+                    // effective minimum is taken over EffectivePrice = variant.Price ?? product.Price.
+                    var productPrice = Db.Products
+                        .Where(p => p.Id == group.Key)
+                        .Select(p => p.Price)
+                        .First();
                     return new EffectiveValue(
-                        (active.Count > 0 ? active : all).Min(row => row.Price),
+                        (active.Count > 0 ? active : all).Min(row => row.Price ?? productPrice),
                         active.Sum(row => row.Stock));
                 });
     }

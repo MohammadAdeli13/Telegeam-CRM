@@ -350,10 +350,16 @@ public sealed partial class DigitalDeliveryService : IDigitalDeliveryTrigger
             .IgnoreQueryFilters()
             .AsNoTracking()
             .Where(c => c.TenantId == tenantId && productIds.Contains(c.ProductId) && c.Enabled)
-            .ToDictionaryAsync(c => c.ProductId, cancellationToken)
+            .ToListAsync(cancellationToken)
             .ConfigureAwait(false);
 
-        if (configs.Count == 0)
+        // v0.9.0 Axis 1 §1.3: configs are keyed by (ProductId, VariantId) with zero fallback — a variant line
+        // reads only its own variant-scoped config, a simple-product line reads only the VariantId IS NULL row.
+        var configsByScope = configs
+            .GroupBy(c => (c.ProductId, c.VariantId))
+            .ToDictionary(g => g.Key, g => g.First());
+
+        if (configsByScope.Count == 0)
         {
             return new DigitalDeliveryPassResult(0, 0, 0);
         }
@@ -378,7 +384,8 @@ public sealed partial class DigitalDeliveryService : IDigitalDeliveryTrigger
 
         foreach (var item in items)
         {
-            if (!configs.TryGetValue(item.ProductId, out var config) || config.DeliveryType == DigitalDeliveryType.None)
+            if (!configsByScope.TryGetValue((item.ProductId, item.VariantId), out var config)
+                || config.DeliveryType == DigitalDeliveryType.None)
             {
                 continue;
             }
@@ -476,21 +483,48 @@ public sealed partial class DigitalDeliveryService : IDigitalDeliveryTrigger
         var quantity = item.Quantity;
         var now = _clock.UtcNow;
 
+        // Inventory is reserved in the order-placement transaction (source OrderPlaced): that write already changes
+        // the exact Product/Variant stock, records StockMovement with VariantId, and runs the lifecycle/channel sync.
+        // Do not decrement again here: this post-payment claim only converts that reservation into delivered code rows.
+        // A failed/short claim rolls its code locks back, while delivered codes remain claimed on later order cancel;
+        // cancellation restores the reservation through the ordinary stock lifecycle rather than recycling a code.
         var transaction = await _db.Database.BeginTransactionAsync(cancellationToken).ConfigureAwait(false);
         try
         {
             // Exact claim query from §3.2: order by creation, lock the rows, skip whatever another transaction holds.
-            FormattableString claimSql = $"""
-                SELECT c."Id"
-                FROM "ProductDigitalCodes" AS c
-                WHERE c."TenantId" = {tenantId}
-                  AND c."ProductId" = {item.ProductId}
-                  AND c."IsClaimed" = FALSE
-                ORDER BY c."CreatedAtUtc", c."Id"
-                FOR UPDATE SKIP LOCKED
-                LIMIT {quantity}
-                """;
-
+            // Strict isolation: VariantId != null draws only codes matching the same VariantId — falling back to the
+            // VariantId IS NULL pool is forbidden (§1 Axis 1, §3).
+            // Two separate FormattableString queries so EF Core parameterises every value correctly.
+            // VariantId IS NULL vs VariantId = <guid> are two distinct query shapes.
+            FormattableString claimSql;
+            if (item.VariantId is not null)
+            {
+                claimSql = $"""
+                    SELECT c."Id"
+                    FROM "ProductDigitalCodes" AS c
+                    WHERE c."TenantId" = {tenantId}
+                      AND c."ProductId" = {item.ProductId}
+                      AND c."VariantId" = {item.VariantId.Value}
+                      AND c."IsClaimed" = FALSE
+                    ORDER BY c."CreatedAtUtc", c."Id"
+                    FOR UPDATE SKIP LOCKED
+                    LIMIT {quantity}
+                    """;
+            }
+            else
+            {
+                claimSql = $"""
+                    SELECT c."Id"
+                    FROM "ProductDigitalCodes" AS c
+                    WHERE c."TenantId" = {tenantId}
+                      AND c."ProductId" = {item.ProductId}
+                      AND c."VariantId" IS NULL
+                      AND c."IsClaimed" = FALSE
+                    ORDER BY c."CreatedAtUtc", c."Id"
+                    FOR UPDATE SKIP LOCKED
+                    LIMIT {quantity}
+                    """;
+            }
             var ids = await _db.Database
                 .SqlQuery<Guid>(claimSql)
                 .ToListAsync(cancellationToken)
@@ -644,10 +678,15 @@ public sealed partial class DigitalDeliveryService : IDigitalDeliveryTrigger
     {
         var now = _clock.UtcNow;
 
-        var freeCodeCount = await _db.ProductDigitalCodes
+        var freeCodesQuery = _db.ProductDigitalCodes
             .IgnoreQueryFilters()
             .AsNoTracking()
-            .CountAsync(c => c.TenantId == tenantId && c.ProductId == item.ProductId && !c.IsClaimed, cancellationToken)
+            .Where(c => c.TenantId == tenantId && c.ProductId == item.ProductId && !c.IsClaimed);
+        freeCodesQuery = item.VariantId is { } variantId
+            ? freeCodesQuery.Where(c => c.VariantId == variantId)
+            : freeCodesQuery.Where(c => c.VariantId == null);
+        var freeCodeCount = await freeCodesQuery
+            .CountAsync(cancellationToken)
             .ConfigureAwait(false);
 
         var delivery = row ?? new OrderDigitalDelivery
@@ -657,6 +696,7 @@ public sealed partial class DigitalDeliveryService : IDigitalDeliveryTrigger
             OrderId = order.Id,
             OrderItemId = item.Id,
             ProductId = item.ProductId,
+            VariantId = item.VariantId,
             DeliveryType = DigitalDeliveryType.CodePool,
             CreatedAt = now,
         };
@@ -729,6 +769,7 @@ public sealed partial class DigitalDeliveryService : IDigitalDeliveryTrigger
             OrderId = order.Id,
             OrderItemId = item.Id,
             ProductId = item.ProductId,
+            VariantId = item.VariantId,
             DeliveryType = config.DeliveryType,
             CreatedAt = now,
             UpdatedAt = now,

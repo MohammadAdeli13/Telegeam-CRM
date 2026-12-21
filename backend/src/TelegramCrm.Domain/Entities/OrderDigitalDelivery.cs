@@ -24,6 +24,9 @@ public class OrderDigitalDelivery : Entity, ITenantOwned
 
     public Guid ProductId { get; set; }
 
+    /// <summary>Variant the delivered item came from; NULL = product-level delivery (v0.9.0).</summary>
+    public Guid? VariantId { get; set; }
+
     public DigitalDeliveryType DeliveryType { get; set; }
 
     public DigitalDeliveryStatus Status { get; set; } = DigitalDeliveryStatus.Pending;
@@ -51,4 +54,7 @@ public class OrderDigitalDelivery : Entity, ITenantOwned
     public string? FailureReason { get; set; }
 
     public Order? Order { get; set; }
+
+    /// <summary>Variant the delivered item came from; NULL for product-level deliveries (v0.9.0).</summary>
+    public ProductVariant? Variant { get; set; }
 }

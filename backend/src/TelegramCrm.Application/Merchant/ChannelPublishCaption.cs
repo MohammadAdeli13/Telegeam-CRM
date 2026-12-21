@@ -3,6 +3,7 @@ using System.Security.Cryptography;
 using System.Text;
 using TelegramCrm.Application.Common;
 using TelegramCrm.Domain.Entities;
+using TelegramCrm.Domain.Variants;
 
 namespace TelegramCrm.Application.Merchant;
 
@@ -116,18 +117,35 @@ public static class ChannelPublishCaptionBuilder
                 : orderedVariants)
             : [];
         var cheapestVariant = displayVariants.Count > 0
-            ? displayVariants.OrderBy(variant => variant.Price).ThenBy(variant => variant.SortOrder).First()
+            ? displayVariants
+                .OrderBy(variant => VariantPricing.EffectivePrice(variant.Price, product.Price))
+                .ThenBy(variant => variant.SortOrder)
+                .First()
             : null;
 
-        var priceLabel = cheapestVariant is null
-            ? CurrencyDisplay.FormatAmount(product.Price, shop.Currency, isPersian)
-            : $"{labels.FromPricePrefix} {CurrencyDisplay.FormatAmount(cheapestVariant.Price, shop.Currency, isPersian)}";
+        // v0.9.0 Axis 2 §2.3: «از X» only when the effective prices actually differ; a product whose
+        // variants all inherit (or match) the base price renders a single price without the prefix.
+        var effectivePrices = displayVariants
+            .Select(variant => VariantPricing.EffectivePrice(variant.Price, product.Price))
+            .ToList();
+        var hasPriceRange = effectivePrices.Count > 0 &&
+            VariantPricing.HasPriceRange(effectivePrices.Min(), effectivePrices.Max());
+
+        var priceLabel = cheapestVariant is null || !hasPriceRange
+            ? CurrencyDisplay.FormatAmount(
+                cheapestVariant is null
+                    ? product.Price
+                    : VariantPricing.EffectivePrice(cheapestVariant.Price, product.Price),
+                shop.Currency,
+                isPersian)
+            : $"{labels.FromPricePrefix} {CurrencyDisplay.FormatAmount(VariantPricing.EffectivePrice(cheapestVariant.Price, product.Price), shop.Currency, isPersian)}";
 
         decimal? compareAt = null;
         if (cheapestVariant is not null)
         {
             var variantCompareAt = cheapestVariant.DiscountBasePrice ?? cheapestVariant.CompareAtPrice;
-            compareAt = variantCompareAt > cheapestVariant.Price ? variantCompareAt : null;
+            var cheapestEffective = VariantPricing.EffectivePrice(cheapestVariant.Price, product.Price);
+            compareAt = variantCompareAt > cheapestEffective ? variantCompareAt : null;
         }
         else
         {
@@ -136,18 +154,19 @@ public static class ChannelPublishCaptionBuilder
         }
 
         var compareAtLabel = compareAt.HasValue
-            ? CurrencyDisplay.FormatAmount(compareAt.Value, shop.Currency, isPersian)
-            : null;
+        ? CurrencyDisplay.FormatAmount(compareAt.Value, shop.Currency, isPersian)
+        : null;
 
         var variantRows = orderedVariants.Count == 0
-            ? null
-            : orderedVariants
-                .Take(MaxVariantRows)
-                .Select(variant => new VariantCaptionRow(
-                    variant.Label,
-                    CurrencyDisplay.FormatAmount(variant.Price, shop.Currency, isPersian),
-                    variant.Stock <= 0))
-                .ToList();
+        ? null
+        : orderedVariants
+            .Take(MaxVariantRows)
+            .Select(variant => new VariantCaptionRow(
+                variant.Label,
+                CurrencyDisplay.FormatAmount(
+                    VariantPricing.EffectivePrice(variant.Price, product.Price), shop.Currency, isPersian),
+                variant.Stock <= 0))
+            .ToList();
 
         return new ProductCaptionInput(
             product.Name,

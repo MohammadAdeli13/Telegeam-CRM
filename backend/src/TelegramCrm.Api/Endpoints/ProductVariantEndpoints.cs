@@ -31,6 +31,12 @@ public static class ProductVariantEndpoints
             .Produces<ProductVariantDto>(StatusCodes.Status201Created)
             .RequireAuthorization(PermissionPolicies.For("products.manage"));
 
+        // PR-1: atomic multi-variant create in one transaction (perm: products.manage).
+        group.MapPost("/{id:guid}/variants/bulk", BulkCreateAsync)
+            .WithName("Merchant_ProductVariants_BulkCreate")
+            .Produces<IReadOnlyList<ProductVariantDto>>(StatusCodes.Status201Created)
+            .RequireAuthorization(PermissionPolicies.For("products.manage"));
+
         group.MapPatch("/{id:guid}/variants/{variantId:guid}", UpdateAsync)
             .WithName("Merchant_ProductVariants_Update")
             .Produces<ProductVariantDto>()
@@ -52,7 +58,7 @@ public static class ProductVariantEndpoints
             .RequireAuthorization(PermissionPolicies.For("products.manage"));
 
         // PR-1 corrective F1: the variant-scoped twin of POST /{id}/stock-adjust (which answers
-        // 422 variant_stock_managed for a variant product).
+        // 422 stock_managed_by_code_pool for a variant product when SyncStockWithCodePool is true).
         group.MapPost("/{id:guid}/variants/{variantId:guid}/stock-adjust", AdjustStockAsync)
             .WithName("Merchant_ProductVariants_AdjustStock")
             .WithSummary("Atomically adjust one variant's stock; 409 insufficient_stock if it would go negative.")
@@ -172,5 +178,25 @@ public static class ProductVariantEndpoints
 
         var variant = await service.AdjustStockAsync(id, variantId, request, cancellationToken).ConfigureAwait(false);
         return TypedResults.Ok(variant);
+    }
+
+    private static async Task<Results<Created<IReadOnlyList<ProductVariantDto>>, ValidationProblem>> BulkCreateAsync(
+        Guid id,
+        BulkCreateVariantsRequest request,
+        BulkCreateVariantsRequestValidator validator,
+        ProductVariantService service,
+        CancellationToken cancellationToken)
+    {
+        var validationResult = await validator.ValidateAsync(request, cancellationToken).ConfigureAwait(false);
+        if (!validationResult.IsValid)
+        {
+            throw new TelegramCrm.Domain.Exceptions.DomainException(
+                "validation_error",
+                "One or more validation errors failed.",
+                new Dictionary<string, object?> { ["errors"] = validationResult.ToDictionary() });
+        }
+
+        var created = await service.CreateBulkAsync(id, request, cancellationToken).ConfigureAwait(false);
+        return TypedResults.Created($"/api/v1/merchant/products/{id}/variants/bulk", created);
     }
 }

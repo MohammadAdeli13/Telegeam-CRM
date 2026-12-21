@@ -278,7 +278,7 @@ public sealed record ProductVariantDto(
     Guid ProductId,
     string Label,
     string? Sku,
-    decimal Price,
+    decimal? Price,
     decimal? CompareAtPrice,
     decimal? DiscountBasePrice,
     decimal? CostPrice,
@@ -289,7 +289,11 @@ public sealed record ProductVariantDto(
     string? ImageUrl,
     IReadOnlyList<ProductVariantOptionDto> Options,
     int BackInStockWaiterCount,
-    ProductLowStockAlertState LowStockAlertState);
+    ProductLowStockAlertState LowStockAlertState,
+    decimal EffectivePrice,
+    bool InheritsBasePrice,
+    bool DigitalDeliveryEnabled,
+    bool SyncStockWithCodePool);
 
 /// <summary>Body of <c>POST /merchant/products/{id}/variants</c> and <c>PATCH …/{variantId}</c> (full upsert).</summary>
 /// <remarks>
@@ -301,7 +305,7 @@ public sealed record ProductVariantDto(
 /// clears it on update.
 /// </remarks>
 public sealed record UpsertProductVariantRequest(
-    decimal Price,
+    decimal? Price,
     int Stock,
     string? Label = null,
     string? Sku = null,
@@ -327,6 +331,46 @@ public sealed record ProductVariantOptionRequest(
 /// <summary>Body of <c>POST /merchant/products/{id}/variants/reorder</c>: the new <c>SortOrder</c> sequence.</summary>
 public sealed record ReorderProductVariantsRequest(IReadOnlyList<Guid> VariantIds);
 
+/// <summary>Body of <c>POST /merchant/products/{id}/variants/bulk</c>: one item per variant to create atomically.</summary>
+/// <param name="Variants">Maximum 100 items; each carries its own options, price (nullable → inherits product price), and stock.</param>
+public sealed record BulkCreateVariantsRequest(IReadOnlyList<CreateProductVariantRequest> Variants);
+
+/// <summary>One row of <see cref="BulkCreateVariantsRequest"/>.</summary>
+/// <param name="Label">Display label (defaulted to options joined when blank).</param>
+/// <param name="Sku">Variant SKU; must be unique across the tenant's products when not null.</param>
+/// <param name="Price">Variant price; <c>null</c> inherits the product's price.</param>
+/// <param name="Stock">Initial stock.</param>
+/// <param name="CompareAtPrice">Optional compare-at price.</param>
+/// <param name="CostPrice">Optional cost price.</param>
+/// <param name="IsActive">Active flag.</param>
+/// <param name="SortOrder">Display order.</param>
+/// <param name="Options">Variant option rows.</param>
+public sealed record CreateProductVariantRequest(
+    string? Label = null,
+    string? Sku = null,
+    decimal? Price = null,
+    int Stock = 0,
+    decimal? CompareAtPrice = null,
+    decimal? CostPrice = null,
+    bool IsActive = true,
+    int SortOrder = 0,
+    IReadOnlyList<BulkVariantOptionDto>? Options = null);
+
+/// <summary>One option row of a <see cref="CreateProductVariantRequest"/>.</summary>
+/// <param name="Name">Option name, e.g. "Color".</param>
+/// <param name="Value">Option value, e.g. "Red".</param>
+/// <param name="AttributeCode">Optional attribute code.</param>
+/// <param name="OptionValueCode">Optional option-value code.</param>
+/// <param name="UnitCode">Optional unit code.</param>
+/// <param name="SortOrder">Option sort order.</param>
+public sealed record BulkVariantOptionDto(
+    string Name,
+    string Value,
+    string? AttributeCode = null,
+    string? OptionValueCode = null,
+    string? UnitCode = null,
+    int? SortOrder = null);
+
 /// <summary>One row of <c>GET /merchant/products/{id}/stock-history</c> (v0.3.0-b7 §1.4).</summary>
 /// <param name="Id">Row id.</param>
 /// <param name="CreatedAtUtc">Event time, the ordering key.</param>
@@ -337,6 +381,8 @@ public sealed record ReorderProductVariantsRequest(IReadOnlyList<Guid> VariantId
 /// <param name="Reason">Merchant-entered reason, when one was given.</param>
 /// <param name="OrderId">Order that caused the change, when any.</param>
 /// <param name="OrderNumber">Present for order-driven movements, in the shop's own numbering.</param>
+/// <param name="VariantId">The variant this movement belongs to, when variant-scoped.</param>
+/// <param name="VariantLabel">Snapshot of the variant label at movement time.</param>
 public sealed record StockMovementDto(
     Guid Id,
     DateTimeOffset CreatedAtUtc,
@@ -346,7 +392,9 @@ public sealed record StockMovementDto(
     string Source,
     string? Reason,
     Guid? OrderId,
-    int? OrderNumber);
+    int? OrderNumber,
+    Guid? VariantId = null,
+    string? VariantLabel = null);
 
 /// <summary>Paged stock ledger of one product.</summary>
 public sealed record StockHistoryDto(

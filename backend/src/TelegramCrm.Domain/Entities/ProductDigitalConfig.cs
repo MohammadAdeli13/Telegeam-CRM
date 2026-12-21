@@ -4,20 +4,24 @@ using TelegramCrm.Domain.Enums;
 namespace TelegramCrm.Domain.Entities;
 
 /// <summary>
-/// Per-product digital delivery configuration (v0.6.0 §2.6). One row at most per product, keyed by the product itself
-/// (shared primary key, 1:1) so a product can never end up with two competing configurations.
+/// Per-product (or per-variant, v0.9.0) digital delivery configuration (v0.6.0 §2.6). Product-level rows keep
+/// <c>VariantId = NULL</c>; variant-scoped rows point at exactly one variant. The unique index
+/// <c>UX_ProductDigitalConfigs_Tenant_Product_Variant</c> guarantees at most one configuration per scope.
 /// </summary>
 /// <remarks>
 /// The row is optional: a product without a row is "no digital delivery" (<see cref="DigitalDeliveryType.None"/>).
 /// It is never encrypted — the secret material is the code pool and the uploaded file, both of which are protected by
 /// DTO isolation and ownership checks, not by container-local DataProtection keys (§3.0 of the request document).
 /// </remarks>
-public class ProductDigitalConfig : ITenantOwned
+public class ProductDigitalConfig : Entity, ITenantOwned
 {
-    /// <summary>Shared primary key with <see cref="Product"/>.</summary>
+    public Guid TenantId { get; set; }
+
+    /// <summary>Required FK to <see cref="Product"/> (no longer the primary key, v0.9.0).</summary>
     public Guid ProductId { get; set; }
 
-    public Guid TenantId { get; set; }
+    /// <summary>NULL = product-level configuration; non-NULL = variant-scoped configuration (v0.9.0).</summary>
+    public Guid? VariantId { get; set; }
 
     /// <summary>Master switch; <c>false</c> hides every digital surface for the product.</summary>
     public bool Enabled { get; set; }
@@ -42,9 +46,8 @@ public class ProductDigitalConfig : ITenantOwned
 
     public long? FileSizeBytes { get; set; }
 
-    public DateTimeOffset CreatedAt { get; set; }
-
-    public DateTimeOffset UpdatedAt { get; set; }
-
     public Product? Product { get; set; }
+
+    /// <summary>Variant this configuration is scoped to; NULL for product-level rows (v0.9.0).</summary>
+    public ProductVariant? Variant { get; set; }
 }

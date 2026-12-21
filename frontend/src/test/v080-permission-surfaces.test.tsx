@@ -157,6 +157,8 @@ function seedSession(role: 'MerchantOwner' | 'MerchantStaff', permissions: strin
     defaultProductImageUrl: null,
     miniAppUrl: 'https://t.me/test_bot/app?startapp=shop_noor-gallery',
     permissions,
+    accessExpiresAtUtc: null,
+    isExpired: false,
   };
   setSession({
     accessToken: 'test-token',

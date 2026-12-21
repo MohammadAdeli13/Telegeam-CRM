@@ -33,6 +33,7 @@ public sealed record OrderItemDto(
     decimal LineTotal,
     Guid? VariantId = null,
     string? VariantLabel = null,
+    string? VariantSku = null,
     IReadOnlyList<OrderItemVariantOptionDto>? VariantOptions = null);
 
 /// <summary>One frozen variant option of an order line (v0.7.0 §2.1), deserialized from the immutable

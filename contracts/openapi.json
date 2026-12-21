@@ -2547,6 +2547,65 @@
         ]
       }
     },
+    "/api/v1/merchant/products/{id}/variants/bulk": {
+      "post": {
+        "tags": [
+          "Merchant Products"
+        ],
+        "operationId": "Merchant_ProductVariants_BulkCreate",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BulkCreateVariantsRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/ProductVariantDto"
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HttpValidationProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "Bearer": [ ]
+          }
+        ]
+      }
+    },
     "/api/v1/merchant/products/{id}/variants/{variantId}": {
       "patch": {
         "tags": [
@@ -8191,6 +8250,14 @@
               "type": "string",
               "format": "uuid"
             }
+          },
+          {
+            "name": "variantId",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
           }
         ],
         "responses": {
@@ -8232,6 +8299,14 @@
             "name": "productId",
             "in": "path",
             "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "variantId",
+            "in": "query",
             "schema": {
               "type": "string",
               "format": "uuid"
@@ -8309,6 +8384,14 @@
             "name": "productId",
             "in": "path",
             "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "variantId",
+            "in": "query",
             "schema": {
               "type": "string",
               "format": "uuid"
@@ -8398,6 +8481,14 @@
               "type": "string",
               "format": "uuid"
             }
+          },
+          {
+            "name": "variantId",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
           }
         ],
         "requestBody": {
@@ -8459,6 +8550,14 @@
             "name": "productId",
             "in": "path",
             "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "variantId",
+            "in": "query",
             "schema": {
               "type": "string",
               "format": "uuid"
@@ -8556,6 +8655,14 @@
             "name": "codeId",
             "in": "path",
             "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "variantId",
+            "in": "query",
             "schema": {
               "type": "string",
               "format": "uuid"
@@ -9331,6 +9438,22 @@
         },
         "description": "«خبرم کن موجود شد» state of the signed-in customer for one product."
       },
+      "BulkCreateVariantsRequest": {
+        "required": [
+          "variants"
+        ],
+        "type": "object",
+        "properties": {
+          "variants": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CreateProductVariantRequest"
+            },
+            "description": "Maximum 100 items; each carries its own options, price (nullable → inherits product price), and stock."
+          }
+        },
+        "description": "Body of `POST /merchant/products/{id}/variants/bulk`: one item per variant to create atomically."
+      },
       "BulkDiscountItemDto": {
         "required": [
           "productId",
@@ -9766,6 +9889,55 @@
           }
         },
         "description": "Stock that a previewed transition would move, per product."
+      },
+      "BulkVariantOptionDto": {
+        "required": [
+          "name",
+          "value"
+        ],
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "Option name, e.g. \"Color\"."
+          },
+          "value": {
+            "type": "string",
+            "description": "Option value, e.g. \"Red\"."
+          },
+          "attributeCode": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "Optional attribute code."
+          },
+          "optionValueCode": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "Optional option-value code."
+          },
+          "unitCode": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "Optional unit code."
+          },
+          "sortOrder": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "description": "Option sort order.",
+            "format": "int32"
+          }
+        },
+        "description": "One option row of a CreateProductVariantRequest."
       },
       "BuyerDigitalDeliveryDto": {
         "required": [
@@ -11594,21 +11766,24 @@
             "type": "array",
             "items": {
               "type": "string"
-            }
+            },
+            "description": "Permission codes to grant on accept."
           },
           "label": {
             "type": [
               "null",
               "string"
-            ]
+            ],
+            "description": "Human-readable label for the invitation."
           },
-          "expiresInDays": {
+          "accessDurationDays": {
             "pattern": "^-?(?:0|[1-9]\\d*)$",
             "type": [
               "null",
               "integer",
               "string"
             ],
+            "description": "How long the accepted member's access lasts: `null` = no expiry (unlimited), or 1..3650 days.",
             "format": "int32"
           }
         },
@@ -11749,6 +11924,91 @@
           }
         },
         "description": "Request body of `POST /merchant/products`."
+      },
+      "CreateProductVariantRequest": {
+        "type": "object",
+        "properties": {
+          "label": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "Display label (defaulted to options joined when blank)."
+          },
+          "sku": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "Variant SKU; must be unique across the tenant's products when not null."
+          },
+          "price": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "null",
+              "number",
+              "string"
+            ],
+            "description": "Variant price; `null` inherits the product's price.",
+            "format": "double"
+          },
+          "stock": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "description": "Initial stock.",
+            "format": "int32",
+            "default": 0
+          },
+          "compareAtPrice": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "null",
+              "number",
+              "string"
+            ],
+            "description": "Optional compare-at price.",
+            "format": "double"
+          },
+          "costPrice": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "null",
+              "number",
+              "string"
+            ],
+            "description": "Optional cost price.",
+            "format": "double"
+          },
+          "isActive": {
+            "type": "boolean",
+            "description": "Active flag.",
+            "default": true
+          },
+          "sortOrder": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "description": "Display order.",
+            "format": "int32",
+            "default": 0
+          },
+          "options": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/BulkVariantOptionDto"
+            },
+            "description": "Variant option rows."
+          }
+        },
+        "description": "One row of BulkCreateVariantsRequest."
       },
       "CreateShippingMethodRequest": {
         "required": [
@@ -13489,6 +13749,12 @@
               "string"
             ]
           },
+          "variantSku": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
           "variantOptions": {
             "type": [
               "null",
@@ -14797,7 +15063,11 @@
           "imageUrl",
           "options",
           "backInStockWaiterCount",
-          "lowStockAlertState"
+          "lowStockAlertState",
+          "effectivePrice",
+          "inheritsBasePrice",
+          "digitalDeliveryEnabled",
+          "syncStockWithCodePool"
         ],
         "type": "object",
         "properties": {
@@ -14821,6 +15091,7 @@
           "price": {
             "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
             "type": [
+              "null",
               "number",
               "string"
             ],
@@ -14901,6 +15172,23 @@
           },
           "lowStockAlertState": {
             "$ref": "#/components/schemas/ProductLowStockAlertState"
+          },
+          "effectivePrice": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "inheritsBasePrice": {
+            "type": "boolean"
+          },
+          "digitalDeliveryEnabled": {
+            "type": "boolean"
+          },
+          "syncStockWithCodePool": {
+            "type": "boolean"
           }
         },
         "description": "A variant as returned by the merchant back-office. `Sku`/`CostPrice` are merchant-only and\nnever appear in a storefront response (§3.4). `ImageUrl` resolves variant image → product primary\nimage → tenant default, mirroring string? ProductDto.PrimaryImageUrl."
@@ -15237,7 +15525,9 @@
           "role",
           "permissions",
           "joinedAt",
-          "isOwner"
+          "isOwner",
+          "accessExpiresAtUtc",
+          "isAccessExpired"
         ],
         "type": "object",
         "properties": {
@@ -15276,6 +15566,16 @@
             "format": "date-time"
           },
           "isOwner": {
+            "type": "boolean"
+          },
+          "accessExpiresAtUtc": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "isAccessExpired": {
             "type": "boolean"
           }
         },
@@ -15457,6 +15757,21 @@
             ],
             "description": "Present for order-driven movements, in the shop's own numbering.",
             "format": "int32"
+          },
+          "variantId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "The variant this movement belongs to, when variant-scoped.",
+            "format": "uuid"
+          },
+          "variantLabel": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "Snapshot of the variant label at movement time."
           }
         },
         "description": "One row of `GET /merchant/products/{id}/stock-history` (v0.3.0-b7 §1.4)."
@@ -15848,6 +16163,7 @@
           "price": {
             "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
             "type": [
+              "null",
               "number",
               "string"
             ],
@@ -15883,6 +16199,19 @@
             }
           },
           "isSubscribed": {
+            "type": "boolean",
+            "default": false
+          },
+          "effectivePrice": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "number",
+              "string"
+            ],
+            "format": "double",
+            "default": 0
+          },
+          "inheritsBasePrice": {
             "type": "boolean",
             "default": false
           }
@@ -16717,7 +17046,9 @@
           "logoUrl",
           "defaultProductImageUrl",
           "miniAppUrl",
-          "permissions"
+          "permissions",
+          "accessExpiresAtUtc",
+          "isExpired"
         ],
         "type": "object",
         "properties": {
@@ -16763,6 +17094,16 @@
             "items": {
               "type": "string"
             }
+          },
+          "accessExpiresAtUtc": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "isExpired": {
+            "type": "boolean"
           }
         },
         "description": "A shop the caller belongs to, as returned by the auth and merchant endpoints."
@@ -17687,7 +18028,25 @@
             "type": "array",
             "items": {
               "type": "string"
-            }
+            },
+            "description": "New permission set (empty array clears all)."
+          },
+          "accessDurationMode": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "`null` = leave unchanged, `\"unchanged\"` = explicit no-op, `\"unlimited\"` = remove expiry,\n        `\"days_from_now\"` = set `AccessExpiresAtUtc` from `AccessDurationDays` below.\n        Owner members always keep unlimited access (no expiry)."
+          },
+          "accessDurationDays": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "description": "Days from now until expiry; required when mode is `\"days_from_now\"`, must be 1..3650.",
+            "format": "int32"
           }
         },
         "description": "Request body of `PATCH /api/v1/merchant/staff/{userId}`. A full replacement, never a delta, so two owners\nediting the same member converge instead of accumulating. An empty array is legal (§6.4)."
@@ -17702,6 +18061,7 @@
           "price": {
             "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
             "type": [
+              "null",
               "number",
               "string"
             ],

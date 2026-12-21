@@ -104,6 +104,8 @@ function seedMerchantSession() {
         defaultProductImageUrl: null,
         miniAppUrl: null,
         permissions: [],
+        accessExpiresAtUtc: null,
+        isExpired: false,
       },
     ],
     activeTenant: {
@@ -117,6 +119,8 @@ function seedMerchantSession() {
       defaultProductImageUrl: null,
       miniAppUrl: null,
       permissions: [],
+        accessExpiresAtUtc: null,
+        isExpired: false,
     },
   });
 }

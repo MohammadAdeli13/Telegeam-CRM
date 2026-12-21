@@ -14,6 +14,12 @@ public class TenantMember : Entity, ITenantOwned
 
     public string PermissionsJson { get; set; } = "[]";
 
+    /// <summary>
+    /// When the staff membership's access lapses (v0.9.0); NULL = no expiry. Owner rows are invariantly
+    /// NULL via <c>CK_TenantMembers_OwnerNeverExpires</c>.
+    /// </summary>
+    public DateTimeOffset? AccessExpiresAtUtc { get; set; }
+
     public Tenant? Tenant { get; set; }
 
     public User? User { get; set; }
