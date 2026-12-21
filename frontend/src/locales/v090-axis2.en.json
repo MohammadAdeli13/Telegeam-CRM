@@ -1,0 +1,21 @@
+{
+  "variants": {
+    "inheritPrice": "Use product price",
+    "customPrice": "Set a custom price",
+    "bulkTitle": "Build variants in bulk",
+    "bulkOpen": "Build variants in bulk",
+    "bulkOptionName": "Option name",
+    "bulkOptionValues": "Option values",
+    "bulkAddOption": "Add option",
+    "bulkPreview": "Preview",
+    "bulkCount": "{{count}} variants will be created",
+    "bulkLimit": "The matrix exceeds the 100 variant limit.",
+    "bulkConfirm": "Create {{count}} variants",
+    "bulkCreated": "Created {{count}} variants.",
+    "bulkErrorDuplicate": "Some option combinations already exist.",
+    "bulkErrorSku": "A SKU is already in use.",
+    "bulkErrorLimit": "The product has reached the 100 variant limit.",
+    "bulkErrorValidation": "Check the option names and values, then try again.",
+    "bulkErrorGeneric": "Variants could not be created. Try again."
+  }
+}

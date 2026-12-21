@@ -31,13 +31,15 @@ export function RequirePermission({
   code: PermissionCode;
   children: ReactNode;
 }) {
-  const { can } = usePermissions();
+  const { isAccessExpired, can } = usePermissions();
   const { t } = useTranslation();
   const headingId = useId();
 
-  if (can(code)) {
+  if (!isAccessExpired && can(code)) {
     return <>{children}</>;
   }
+
+  const message = isAccessExpired ? t('errors.staff_access_expired') : t('merchant.noAccess.reason');
 
   return (
     <Card className="p-4">
@@ -46,7 +48,7 @@ export function RequirePermission({
           <h2 id={headingId} className="text-section-title text-foreground">
             {t('merchant.noAccess.title')}
           </h2>
-          <p className="text-body text-muted-foreground">{t('merchant.noAccess.reason')}</p>
+          <p className="text-body text-muted-foreground">{message}</p>
         </div>
         <Button asChild variant="outline">
           <Link to="/merchant">{t('merchant.nav.dashboard')}</Link>

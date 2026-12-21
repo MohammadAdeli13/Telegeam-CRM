@@ -28,12 +28,14 @@ import { FileCheck, Trash2, Upload } from '@/shared/ui/icons';
  */
 export function DigitalFileField({
   productId,
+  variantId,
   file,
   busy,
   onUploaded,
   onRemove,
 }: {
   productId: string;
+  variantId?: string;
   file: DigitalFileDto | null;
   busy: boolean;
   onUploaded: (config: DigitalDeliveryConfigDto) => void;
@@ -63,7 +65,7 @@ export function DigitalFileField({
 
     setErrorKey(null);
     setUploading(true);
-    const result = await uploadDigitalFile(productId, picked);
+    const result = await uploadDigitalFile(productId, picked, variantId);
     setUploading(false);
 
     if (result.error || !result.data) {

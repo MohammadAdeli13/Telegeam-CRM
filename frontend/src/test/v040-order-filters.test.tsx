@@ -1,6 +1,6 @@
 import { DirectionProvider } from '@radix-ui/react-direction';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { render, screen, within } from '@testing-library/react';
+import { act, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { MAX_CARRIER_LENGTH, MAX_STATUS_FILTERS, OrderFilterSheet } from '@/features/merchant/OrderFilterSheet';
@@ -83,8 +83,13 @@ describe('order filter sheet — v0.4.0 axes', () => {
     expect(lastAdvanced(handlers.onAdvancedChange)).toMatchObject({ hasTracking: 'with' });
   });
 
-  it('renders the carrier draft and caps the field at 64 characters', () => {
+  it('renders the carrier draft and caps the field at 64 characters', async () => {
+    vi.useFakeTimers();
     setup({ carrier: 'Post Pishtaz' });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(300);
+    });
+    vi.useRealTimers();
     const carrier = screen.getByLabelText('Carrier') as HTMLInputElement;
 
     expect(carrier.value).toBe('Post Pishtaz');
@@ -92,9 +97,14 @@ describe('order filter sheet — v0.4.0 axes', () => {
     expect(carrier.maxLength).toBe(MAX_CARRIER_LENGTH);
   });
 
-  it('disables further multi-status chips once six are chosen', () => {
+  it('disables further multi-status chips once six are chosen', async () => {
+    vi.useFakeTimers();
     const chosen = STATUS_OPTIONS.slice(0, MAX_STATUS_FILTERS).map((option) => option.value);
     setup({ statuses: chosen });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(300);
+    });
+    vi.useRealTimers();
 
     // The seventh chip must not be clickable: the server rejects `invalid_filter`
     // above six, and the drawer never lets the draft reach that state.

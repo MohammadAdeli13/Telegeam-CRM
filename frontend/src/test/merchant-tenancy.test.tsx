@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react';
+import { render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AppProviders } from '@/app/providers';
@@ -201,11 +201,12 @@ describe('merchant tenancy and error surfaces (chunk-4 wave C4-C)', () => {
     renderPage();
 
     await screen.findByText('مشکلی پیش آمد', {}, { timeout: 3000 });
-    // Bounded: the app's retry policy allows initial + 1 per query, then quiet.
+    // Let every mounted query complete its configured one retry. `waitFor` keeps
+    // React state updates from the retry timers inside Testing Library's act scope.
+    await waitFor(() => expect(ordersPathCalls()).toHaveLength(7 * 2), { timeout: 3000 });
     const settled = ordersPathCalls().length;
     expect(settled).toBeGreaterThan(0);
     expect(settled).toBeLessThanOrEqual(7 * 2);
-    await new Promise((resolve) => setTimeout(resolve, 250));
     expect(ordersPathCalls().length).toBe(settled);
 
     // An authorization failure on one shop is not a logout — only 401 clears.

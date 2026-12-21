@@ -2,6 +2,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
   apiClient,
+  extractProblemCode,
   extractProblemMessage,
   registerAuthHandlers,
 } from '@/shared/api/client';
@@ -104,7 +105,8 @@ export function AuthProvider({
       });
 
       if (error || !data) {
-        setAuthError({ code: 'switch_shop', detail: extractProblemMessage(error, '') || null });
+        const code = extractProblemCode(error);
+        setAuthError({ code: code === 'staff_access_expired' ? code : 'switch_shop', detail: null });
         return null;
       }
 

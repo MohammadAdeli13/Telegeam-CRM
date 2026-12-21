@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   absoluteImageUrl,
   downloadImage,
@@ -17,7 +17,12 @@ import {
  */
 
 describe('image download URL guard (W8-1)', () => {
+  beforeEach(() => {
+    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => undefined);
+  });
+
   afterEach(() => {
+    vi.restoreAllMocks();
     window.history.replaceState({}, '', '/');
   });
 
@@ -52,18 +57,12 @@ describe('image download URL guard (W8-1)', () => {
 
   it('never issues a click for an unsafe URL', () => {
     let clicked = 0;
-    const anchorClick = HTMLAnchorElement.prototype.click;
-    HTMLAnchorElement.prototype.click = function click() {
+    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {
       clicked += 1;
-      anchorClick.call(this);
-    };
+    });
 
-    try {
-      downloadImage('javascript:alert(1)', 'name.png');
-      expect(clicked).toBe(0);
-    } finally {
-      HTMLAnchorElement.prototype.click = anchorClick;
-    }
+    downloadImage('javascript:alert(1)', 'name.png');
+    expect(clicked).toBe(0);
   });
 
   it('derives a safe file name from the title and keeps the source extension', () => {
@@ -138,6 +137,10 @@ describe('image download bridge gate (Wave 9 item 4, Wave 10 A-5)', () => {
   /** Every sink must receive this URL, never the bare image URL. */
   const DOWNLOAD = 'https://cdn.example.com/product.png?download=1';
   const FILE = 'product-1.png';
+
+  beforeEach(() => {
+    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => undefined);
+  });
 
   interface BridgeOptions {
     version?: boolean | 'throw';

@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react';
+import { act, render, screen } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import {
   getNextOrderStatuses,
@@ -39,12 +39,16 @@ describe('merchant state machine and settings helpers', () => {
     );
   });
 
-  it('renders localized OrderStatusBadge in both FA and EN', () => {
-    setAppLanguage('fa');
+  it('renders localized OrderStatusBadge in both FA and EN', async () => {
+    await act(async () => {
+      setAppLanguage('fa');
+    });
     const { rerender } = render(<OrderStatusBadge status="Pending" />);
     expect(screen.getByText('در انتظار تأیید')).toBeInTheDocument();
 
-    setAppLanguage('en');
+    await act(async () => {
+      setAppLanguage('en');
+    });
     rerender(<OrderStatusBadge status="Shipped" />);
     expect(screen.getByText('Shipped')).toBeInTheDocument();
   });

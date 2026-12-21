@@ -4968,3 +4968,13 @@ Owner locked all three Gate-1 defaults (digital×variants mutual exclusion 422 b
 - **qasec:** first read-only audit returned `REQUEST_CHANGES` (staff renewal cap timing, `IsAccessExpired` naming, tautological N25 assertion, missing no-fallback / in-use / order-JSON coverage, inherited-price display). All items were fixed; the second read-only audit returned **APPROVE — 0 CRITICAL / 0 HIGH / 0 MEDIUM / 0 LOW**.
 
 **Hard stop:** nothing merged, tagged, released or deployed.
+
+## v0.9.0 — PR-2 frontend verification (visual-review stop)
+
+- Branch: `feat/v0.9.0-variants-digital-rbac-frontend`, based on `41ab7ce6609911a100208f645be2ab6ce7c200a3`.
+- Frontend gates (required order, observed 2026-12-21): `tokens:check` PASS (0 errors / 0 warnings); `lint` PASS with no warnings; `typecheck` PASS; Vitest **155 files / 2,620 tests passed**; production build PASS; `bundle:check` PASS. Full log: `/home/ubuntu/.hermes/cache/scratch/pr2-bulk-final-gates.log`.
+- Final gzip-9 bundle: entry JS **129,357 / 130,000 B** (643 B headroom); total JS **481,302 / 482,132 B** (830 B headroom, 83 files); CSS **11,160 / 13,000 B** (1,840 B headroom). Ceilings remain unchanged. ADR-0027, `DESIGN_SPEC.md` §7, checker, and pinned unit test retain the same limits; ADR-0027 and DESIGN_SPEC now record the fresh measured bundle and explicitly supersede the owner-locked request's older `measured + ≤1,000 B` sentence at line 172.
+- UI audit reports/contact sheets in `/tmp`: five surfaces × two viewport widths × four locale/theme modes = **40/40 PASS**. Combined contact sheets: `/tmp/pr2-contact-sheet-360.png` and `/tmp/pr2-contact-sheet-375.png`.
+- Full-stack E2E: previously verified **PASS** in `/home/ubuntu/.hermes/cache/scratch/pr2-e2e-final.log`, all seven phases and zero uncaught page/console errors, followed by successful `down -v` cleanup. E2E was not rerun: `v090-verification.mjs` directly tests the API and does not exercise `VariantBulkBuilder` UI; the new focused unit test covers the component fix.
+- qasec: fresh read-only delta confirm returned **APPROVE — 0 CRITICAL / 0 HIGH / 0 MEDIUM / 0 LOW**. Original bounded-Cartesian MEDIUM and the stale-measurement MEDIUM are both closed; qasec found no new findings. The reviewer confirmed fresh bundle figures, unchanged ceilings and zero protected backend/contract/infrastructure/API-type diffs.
+- Owner visual review approved. Protected paths remain untouched; `git diff --check` passed. Delivery is authorized for one commit on this branch, push, and PR to `main`; merge, tag, release, and deploy remain unauthorized.

@@ -183,6 +183,12 @@ const EMPTY_CONTACT: ContactDraft = {
 const IMAGE_ACCEPT = 'image/jpeg,image/png,image/webp,image/gif';
 const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
 
+function formatCardNumber(raw: string): string {
+  const digits = toLatinDigits(raw).replace(/[\s-]/gu, '').replace(/\D/gu, '').slice(0, 16);
+  return digits.match(/.{1,4}/gu)?.join(' ') ?? '';
+}
+
+
 /**
  * W8-7 — the custom-field NAME is buyer-facing copy now, not a slug. This mirrors the
  * backend gate in `backend/src/TelegramCrm.Application/Storefront/StorefrontAboutProjection.cs`
@@ -1326,7 +1332,7 @@ export function MerchantSettingsPage() {
         enableCardToCard: checkout.enableCardToCard,
         showStockCount: checkout.showStockCount,
         lowStockThreshold: parsedThreshold,
-        cardNumber: toLatinDigits(checkout.cardNumber).trim(),
+        cardNumber: toLatinDigits(checkout.cardNumber).replace(/[\s-]/gu, ''),
         cardHolderName: checkout.cardHolderName.trim(),
         bankName: checkout.bankName.trim(),
       },
@@ -1839,13 +1845,14 @@ export function MerchantSettingsPage() {
                       id="chk-card-number"
                       dir="ltr"
                       inputMode="numeric"
-                      maxLength={25}
-                      value={checkout.cardNumber}
+                      maxLength={19}
+                      value={formatCardNumber(checkout.cardNumber)}
+                      autoComplete="cc-number"
                       disabled={ownerLocked}
                       aria-invalid={checkoutMsg ? !checkoutMsg.ok : undefined}
                       aria-describedby={checkoutMsg && !checkoutMsg.ok ? 'chk-card-number-error' : undefined}
                       onChange={(event) => {
-                        setCheckout((prev) => ({ ...prev, cardNumber: event.target.value }));
+                        setCheckout((prev) => ({ ...prev, cardNumber: formatCardNumber(event.target.value) }));
                         setCheckoutDirty(true);
                       }}
                     />

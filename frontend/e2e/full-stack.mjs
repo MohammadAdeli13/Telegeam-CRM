@@ -11,6 +11,7 @@ import { runV060 } from './v060.mjs';
 import { runV070Variants } from './v070-variants.mjs';
 import { runCouponJalali } from './coupon-jalali.mjs';
 import { runV080Rbac } from './v080-rbac.mjs';
+import { runV090Verification } from './v090-verification.mjs';
 
 const BASE_URL = (process.env.E2E_BASE_URL || 'http://localhost:8080').replace(/\/$/, '');
 const BOT_TOKEN = process.env.TELEGRAM_BOT_TOKEN;
@@ -1010,6 +1011,9 @@ async function run() {
       attachErrorListeners,
       consoleErrors: sameOriginConsoleErrors,
     });
+
+    // v0.9.0 — verify the frozen bulk-create inheritance and storefront privacy contracts.
+    await runV090Verification({ baseUrl: BASE_URL, botToken: BOT_TOKEN });
 
     // v0.4.1 §4 / contract §D.8 — the reported regression: the bell survives a full reload and a
     // brand-new context, the restock DM reaches the waiting chat exactly once (buyer *and* owner).

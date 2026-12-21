@@ -460,9 +460,10 @@ describe('StaffSectionBody (v0.8.0 PR-2)', () => {
 
     await user.click(presetChip(sheet, SALES_ADMIN.id));
     await user.type(within(sheet).getByLabelText(faStaff.staff.label.field), INVITE_LABEL);
-    const expirySelect = within(sheet).getByLabelText(faStaff.staff.expiry.field);
-    expect(Array.from(expirySelect.querySelectorAll('option')).map((node) => node.textContent ?? '').join(' ')).not.toMatch(/[0-9]/);
-    await user.selectOptions(expirySelect, '14');
+    const durationSelect = within(sheet).getByLabelText(faStaff.staff.accessDuration.field);
+    await user.selectOptions(durationSelect, 'custom');
+    await user.type(within(sheet).getByLabelText(faStaff.staff.accessDuration.daysField), '14');
+    expect(within(sheet).getByText(faStaff.staff.invite.linkValidity24Hours)).toBeInTheDocument();
     await user.click(submit);
 
     await waitFor(() => {
@@ -473,7 +474,7 @@ describe('StaffSectionBody (v0.8.0 PR-2)', () => {
       body: {
         permissions: [...SALES_ADMIN.codes],
         label: INVITE_LABEL,
-        expiresInDays: 14,
+        accessDurationDays: 14,
       },
     });
 
@@ -514,14 +515,14 @@ describe('StaffSectionBody (v0.8.0 PR-2)', () => {
       await user.click(screen.getByTestId('staff-create-invite'));
       const sheet = await screen.findByTestId('staff-sheet');
       await user.click(presetChip(sheet, SALES_ADMIN.id));
-      // Empty label is sent as `null`, and the default lifetime is 7 days.
+      // Empty label is sent as `null`; the default access duration is one month.
       await user.click(within(sheet).getByTestId('invite-submit'));
 
       await waitFor(() => {
         expect(postMock).toHaveBeenCalledTimes(1);
       });
       expect(postMock).toHaveBeenCalledWith('/api/v1/merchant/staff/invitations', {
-        body: { permissions: [...SALES_ADMIN.codes], label: null, expiresInDays: 7 },
+        body: { permissions: [...SALES_ADMIN.codes], label: null, accessDurationDays: 30 },
       });
 
       const link = await within(sheet).findByTestId('invite-link');

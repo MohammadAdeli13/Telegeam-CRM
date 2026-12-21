@@ -229,6 +229,23 @@ export async function runV070Variants({
   const panel = merchantPage.getByRole('dialog').last();
   await panel.waitFor({ state: 'visible', timeout: 10000 });
   await panel.getByRole('button', { name: 'Add variant' }).first().waitFor({ timeout: 10000 });
+  const panelGeometry = await merchantPage.evaluate(() => ({
+    scrollWidth: document.documentElement.scrollWidth,
+    viewportWidth: window.innerWidth,
+    buttons: [...document.querySelectorAll('[role="dialog"] button')]
+      .filter((button) => {
+        const style = window.getComputedStyle(button);
+        return button.getClientRects().length > 0 && style.visibility !== 'hidden' && style.display !== 'none';
+      })
+      .map((button) => {
+        const rect = button.getBoundingClientRect();
+        return { name: button.textContent?.trim(), width: rect.width, height: rect.height };
+      }),
+  }));
+  assert.ok(panelGeometry.scrollWidth <= panelGeometry.viewportWidth, `Variant panel overflows horizontally: ${panelGeometry.scrollWidth} > ${panelGeometry.viewportWidth}`);
+  for (const button of panelGeometry.buttons) {
+    assert.ok(button.width >= 44 && button.height >= 44, `Variant panel button must meet 44×44 CSS px: ${JSON.stringify(button)}`);
+  }
 
   const created = [
     { label: '250 g', price: 1850000, stock: 5, option: '250 g' },
@@ -245,6 +262,7 @@ export async function runV070Variants({
     }
     await panel.locator('#variant-label').waitFor({ state: 'visible', timeout: 5000 });
     await panel.locator('#variant-label').fill(variant.label);
+    await panel.getByRole('button', { name: 'Set a custom price' }).click();
     await panel.locator('#variant-price').fill(String(variant.price));
     await panel.locator('#variant-stock').fill(String(variant.stock));
     await panel.locator('input[id^="variant-option-name-"]').first().fill('Weight');
@@ -492,17 +510,111 @@ export async function runV070Variants({
   await adjustPanel.locator('ul.mb-4.space-y-2 > li').nth(1).waitFor({ state: 'visible', timeout: 10000 });
 
   const row250 = adjustPanel.locator('ul.mb-4.space-y-2 > li').filter({ hasText: '250 g' }).first();
-  await row250.getByRole('button', { name: 'Adjust variant stock' }).click();
+  const managedAdjustButton = row250.getByRole('button', { name: 'Adjust variant stock' });
+  assert.equal(
+    await managedAdjustButton.isDisabled(),
+    true,
+    'The variant stock-adjust control must be disabled while code-pool sync manages stock',
+  );
+  assert.equal(
+    await managedAdjustButton.getAttribute('aria-describedby'),
+    `variant-stock-managed-${v250.id}`,
+    'The disabled variant stock-adjust control must point to its code-pool management note',
+  );
+  assert.equal(
+    await row250.getByRole('note').isVisible(),
+    true,
+    'The managed variant row must explain that its stock comes from the code pool',
+  );
 
   const adjustUrl = `/api/v1/merchant/products/${product.id}/variants/${v250.id}/stock-adjust`;
-  await row250.locator(`#variant-delta-${v250.id}`).fill('3');
-  await row250.locator(`#variant-reason-${v250.id}`).fill('v070 e2e stock count correction');
+  await row250.getByRole('button', { name: 'Manage digital delivery' }).click();
+  const digitalSheet = adjustPage.getByRole('dialog').last();
+  await digitalSheet.getByRole('button', { name: /Automatic digital delivery/ }).click();
+  await digitalSheet.getByRole('switch', { name: 'Sync stock with the code count' }).waitFor({ state: 'visible', timeout: 10000 });
+  const syncSwitch = digitalSheet.getByRole('switch', { name: 'Sync stock with the code count' });
+  await digitalSheet.getByRole('radio', { name: 'Code pool' }).click();
+  assert.equal(await syncSwitch.isChecked(), true, 'The variant digital sheet must expose code-pool sync as enabled');
+
+  const digitalConfigUrl = `${API}/merchant/products/${product.id}/digital-delivery?variantId=${v250.id}`;
+  const [digitalEnableResult] = await Promise.all([
+    adjustPage.waitForResponse(
+      (response) => response.url().includes(digitalConfigUrl) && response.request().method() === 'PUT',
+      { timeout: 15000 },
+    ),
+    digitalSheet.getByRole('button', { name: 'Save digital delivery' }).click(),
+  ]);
+  assert.equal(
+    digitalEnableResult.status(),
+    200,
+    `PUT ${digitalConfigUrl} enabling code-pool sync: expected 200, got ${digitalEnableResult.status()}`,
+  );
+  const enabledDigitalConfig = await checked(baseUrl, digitalConfigUrl, { token }, 200);
+  assert.equal(
+    enabledDigitalConfig.syncStockWithCodePool,
+    true,
+    `The variant digital config must report syncStockWithCodePool: true before the guard check, got ${JSON.stringify(enabledDigitalConfig)?.slice(0, 300)}`,
+  );
+
+  const blockedVariantAdjust = await request(baseUrl, adjustUrl, {
+    token,
+    method: 'POST',
+    body: { delta: 1, reason: 'must be refused while code-pool sync is on' },
+  });
+  assert.equal(
+    blockedVariantAdjust.status,
+    422,
+    `Variant-level stock-adjust while sync is on must be 422, got ${blockedVariantAdjust.status}`,
+  );
+  assert.equal(
+    blockedVariantAdjust.body.code,
+    'stock_managed_by_code_pool',
+    `Variant-level stock-adjust must preserve the v0.9 stock guard code, got ${JSON.stringify(blockedVariantAdjust.body)?.slice(0, 300)}`,
+  );
+
+  await syncSwitch.click();
+  assert.equal(await syncSwitch.isChecked(), false, 'The variant digital sheet must allow code-pool sync to be disabled');
+  const [digitalSaveResult] = await Promise.all([
+    adjustPage.waitForResponse(
+      (response) => response.url().includes(digitalConfigUrl) && response.request().method() === 'PUT',
+      { timeout: 15000 },
+    ),
+    digitalSheet.getByRole('button', { name: 'Save digital delivery' }).click(),
+  ]);
+  assert.equal(
+    digitalSaveResult.status(),
+    200,
+    `PUT ${digitalConfigUrl} disabling code-pool sync: expected 200, got ${digitalSaveResult.status()}`,
+  );
+  const savedDigitalConfig = await checked(baseUrl, digitalConfigUrl, { token }, 200);
+  assert.equal(
+    savedDigitalConfig.syncStockWithCodePool,
+    false,
+    `The variant digital config must report syncStockWithCodePool: false, got ${JSON.stringify(savedDigitalConfig)?.slice(0, 300)}`,
+  );
+
+  await digitalSheet.getByRole('button', { name: 'Close' }).first().click();
+  await adjustPanel.getByRole('button', { name: 'Close' }).first().click();
+  await adjustPage.getByRole('button', { name: 'Manage variants' }).click();
+  const reopenedPanel = adjustPage.getByRole('dialog').last();
+  const reopenedRow250 = reopenedPanel.locator('ul.mb-4.space-y-2 > li').filter({ hasText: '250 g' }).first();
+  await reopenedRow250.waitFor({ state: 'visible', timeout: 10000 });
+  const manualAdjustButton = reopenedRow250.getByRole('button', { name: 'Adjust variant stock' });
+  assert.equal(
+    await manualAdjustButton.isDisabled(),
+    false,
+    'The variant stock-adjust control must re-enable after code-pool sync is turned off',
+  );
+  await manualAdjustButton.click();
+
+  await reopenedRow250.locator(`#variant-delta-${v250.id}`).fill('3');
+  await reopenedRow250.locator(`#variant-reason-${v250.id}`).fill('v070 e2e stock count correction');
   const [adjustResult] = await Promise.all([
     adjustPage.waitForResponse(
       (response) => response.url().includes(adjustUrl) && response.request().method() === 'POST',
       { timeout: 15000 },
     ),
-    row250.getByRole('button', { name: 'Apply' }).click(),
+    reopenedRow250.getByRole('button', { name: 'Apply' }).click(),
   ]);
   assert.equal(
     adjustResult.status(),

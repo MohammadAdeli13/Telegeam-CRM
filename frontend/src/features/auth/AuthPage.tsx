@@ -173,6 +173,18 @@ export function AuthPage() {
                 ) : null}
               </CardHeader>
 
+              {authError ? (
+                <p
+                  role="alert"
+                  data-error-detail={authError.detail ?? undefined}
+                  className="mx-4 rounded-control border border-destructive-soft bg-destructive-soft px-3 py-2 text-body text-destructive-soft-foreground"
+                >
+                  {authError.code === 'staff_access_expired'
+                    ? t('errors.staff_access_expired')
+                    : t(`auth.errors.${authError.code}`)}
+                </p>
+              ) : null}
+
               <div className="flex flex-col gap-4 px-4 pb-4">
                 {session.tenants.length > 0 ? (
                   <ul className="flex flex-col gap-2">

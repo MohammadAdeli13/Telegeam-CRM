@@ -44,10 +44,12 @@ function splitCodeDraft(draft: string): string[] {
 export function DigitalCodesPanel({
   tenantKey,
   productId,
+  variantId,
   disabled,
 }: {
   tenantKey: string;
   productId: string;
+  variantId?: string;
   disabled: boolean;
 }) {
   const { t, i18n } = useTranslation();
@@ -68,9 +70,11 @@ export function DigitalCodesPanel({
   const tooMany = pending.length > DIGITAL_MAX_CODE_LINES;
 
   const codesQuery = useQuery({
-    queryKey: ['merchant', tenantKey, 'digital-codes', productId, page, reveal],
+    queryKey: variantId
+      ? ['merchant', tenantKey, 'digital-codes', productId, variantId, page, reveal]
+      : ['merchant', tenantKey, 'digital-codes', productId, page, reveal],
     queryFn: async () => {
-      const response = await listDigitalCodes(productId, { page, pageSize: PAGE_SIZE, reveal });
+      const response = await listDigitalCodes(productId, { page, pageSize: PAGE_SIZE, reveal, variantId });
       if (response.error || !response.data) {
         throw response.error ?? new Error('digital codes failed');
       }
@@ -80,7 +84,7 @@ export function DigitalCodesPanel({
 
   const importMutation = useMutation({
     mutationFn: async (codes: string[]) => {
-      const response = await addDigitalCodes(productId, codes);
+      const response = await addDigitalCodes(productId, codes, variantId);
       if (response.error || !response.data) {
         throw response.error ?? new Error('digital codes import failed');
       }
@@ -102,7 +106,7 @@ export function DigitalCodesPanel({
 
   const deleteMutation = useMutation({
     mutationFn: async (codeId: string) => {
-      const response = await deleteDigitalCode(productId, codeId);
+      const response = await deleteDigitalCode(productId, codeId, variantId);
       if (response.error) {
         throw response.error;
       }

@@ -34,7 +34,7 @@ export function OrderDigitalCard({
 }: {
   tenantKey: string;
   orderId: string;
-  items: { productId: string; productNameSnapshot: string; quantity: number }[];
+  items: { productId: string; productNameSnapshot: string; quantity: number; variantId?: string | null; variantLabel?: string | null }[];
   paymentStatus: string;
   /**
    * v0.8.0 §7.2 — a member without `orders.manage` still sees that the basket is
@@ -49,15 +49,17 @@ export function OrderDigitalCard({
   const [result, setResult] = useState<{ retried: number; delivered: number; outOfStock: number } | null>(null);
   const [failure, setFailure] = useState<string | null>(null);
 
-  const productIds = [...new Set(items.map((item) => item.productId))];
+  const digitalTargets = [...new Map(items.map((item) => [`${item.productId}:${item.variantId ?? ''}`, item])).values()];
 
   const configQueries = useQueries({
-    queries: productIds.map((productId) => ({
-      queryKey: ['merchant', tenantKey, 'digital-config', productId],
+    queries: digitalTargets.map((item) => ({
+      queryKey: item.variantId
+        ? ['merchant', tenantKey, 'digital-config', item.productId, item.variantId]
+        : ['merchant', tenantKey, 'digital-config', item.productId],
       staleTime: 5 * 60_000,
       retry: false,
       queryFn: async () => {
-        const response = await getDigitalConfig(productId);
+        const response = await getDigitalConfig(item.productId, item.variantId ?? undefined);
         if (response.error || !response.data) {
           throw response.error ?? new Error('digital config failed');
         }
@@ -67,14 +69,14 @@ export function OrderDigitalCard({
   });
 
   const configs = new Map<string, NonNullable<(typeof configQueries)[number]['data']>>();
-  productIds.forEach((productId, index) => {
+  digitalTargets.forEach((item, index) => {
     const data = configQueries[index]?.data;
     if (data) {
-      configs.set(productId, data);
+      configs.set(`${item.productId}:${item.variantId ?? ''}`, data);
     }
   });
 
-  const digitalItems = items.filter((item) => configs.get(item.productId)?.enabled);
+  const digitalItems = items.filter((item) => configs.get(`${item.productId}:${item.variantId ?? ''}`)?.enabled);
   const loading = configQueries.some((query) => query.isPending);
 
   const retryMutation = useMutation({
@@ -125,6 +127,17 @@ export function OrderDigitalCard({
       {!deliverable ? (
         <p className="text-caption text-muted-foreground">{t('merchant.digital.orderAwaitingPayment')}</p>
       ) : null}
+
+      <ul className="space-y-1 text-caption text-muted-foreground">
+        {digitalItems.map((item) => (
+          <li key={`${item.productId}:${item.variantId ?? ''}`}>
+            {item.productNameSnapshot}
+            {item.variantLabel ? ` · ${item.variantLabel}` : ''}
+            {' · '}
+            <bdi>{formatNumber(item.quantity, lang)}</bdi>
+          </li>
+        ))}
+      </ul>
 
       {readOnly ? null : (
         <Button

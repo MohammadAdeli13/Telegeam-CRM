@@ -1,11 +1,13 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useEffect, useMemo, useState } from 'react';
+import { lazy, Suspense, useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { problemMessage } from '@/shared/api/client';
 import { apiClient } from '@/shared/api/client';
 // v0.7.0 variant copy — lazy bundle. Imported here so the sheet keeps working when it
 // is the first surface opened in a session (it is its own chunk, `ENTRY_MAX` untouched).
 import '@/shared/lib/i18n-v070-variants';
+import '@/shared/lib/i18n-v090-axis1';
+import '@/shared/lib/i18n-v090-axis2';
 import { cn } from '@/shared/lib/cn';
 import { formatMoney, formatNumber, getCurrencyUnit, toNumber } from '@/shared/lib/format';
 import { BottomSheet } from '@/shared/ui/bottom-sheet';
@@ -21,8 +23,13 @@ import type { components } from '@/types/api';
 type ProductVariantDto = components['schemas']['ProductVariantDto'];
 type ProductImageDto = components['schemas']['ProductImageDto'];
 type UpsertProductVariantRequest = components['schemas']['UpsertProductVariantRequest'];
-type ProductVariantOptionRequest = components['schemas']['ProductVariantOptionRequest'];
 
+const VariantDigitalDeliverySheetContent = lazy(
+  () => import('@/features/merchant/digital/VariantDigitalDeliverySheetContent'),
+);
+const VariantBulkBuilder = lazy(() => import('@/features/merchant/VariantBulkBuilder').then((module) => ({ default: module.VariantBulkBuilder })));
+
+type ProductVariantOptionRequest = components['schemas']['ProductVariantOptionRequest'];
 /** §3.2 — server-enforced ceilings, mirrored so the UI can stop before the round trip. */
 const MAX_VARIANTS = 100;
 const MAX_OPTIONS = 5;
@@ -57,6 +64,15 @@ function emptyOption(): OptionDraft {
   return { key: `opt-${optionSeq}`, name: '', value: '' };
 }
 
+function normalizeNumericDraft(value: string): string {
+  const ascii = value.replace(/[۰-۹٠-٩]/gu, (digit) => {
+    const persian = '۰۱۲۳۴۵۶۷۸۹'.indexOf(digit);
+    const arabic = '٠١٢٣٤٥٦٧٨٩'.indexOf(digit);
+    return String(persian >= 0 ? persian : arabic);
+  });
+  return ascii.replace(/[٬،,]/gu, '').replace(/\s/gu, '').replace(/[٫]/gu, '.').replace(/[−–—]/gu, '-');
+}
+
 function emptyDraft(): VariantDraft {
   return {
     label: '',
@@ -75,7 +91,7 @@ function draftFromVariant(variant: ProductVariantDto): VariantDraft {
   return {
     label: variant.label ?? '',
     sku: variant.sku ?? '',
-    price: String(toNumber(variant.price)),
+    price: variant.price === null || variant.price === undefined ? '' : String(toNumber(variant.price)),
     compareAtPrice:
       variant.compareAtPrice === null || variant.compareAtPrice === undefined
         ? ''
@@ -188,11 +204,14 @@ export function MerchantProductVariantsPanel({
   const [creating, setCreating] = useState(false);
   const [draft, setDraft] = useState<VariantDraft>(emptyDraft);
   const [draftErrors, setDraftErrors] = useState<Record<string, string>>({});
+  const [priceOverridden, setPriceOverridden] = useState(false);
+  const [bulkOpen, setBulkOpen] = useState(false);
   const [serverError, setServerError] = useState<string | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<ProductVariantDto | null>(null);
   const [adjustId, setAdjustId] = useState<string | null>(null);
   const [adjustDelta, setAdjustDelta] = useState('');
   const [adjustReason, setAdjustReason] = useState('');
+  const [digitalVariant, setDigitalVariant] = useState<ProductVariantDto | null>(null);
   const [announcement, setAnnouncement] = useState('');
 
   const list = useQuery({
@@ -254,6 +273,7 @@ export function MerchantProductVariantsPanel({
     setEditingId(null);
     setCreating(true);
     setDraft(emptyDraft());
+    setPriceOverridden(false);
     setDraftErrors({});
     setServerError(null);
   };
@@ -262,6 +282,7 @@ export function MerchantProductVariantsPanel({
     setEditingId(variant.id);
     setCreating(false);
     setDraft(draftFromVariant(variant));
+    setPriceOverridden(variant.price !== null && variant.price !== undefined);
     setDraftErrors({});
     setServerError(null);
   };
@@ -402,10 +423,10 @@ export function MerchantProductVariantsPanel({
   const validateDraft = (): UpsertProductVariantRequest | null => {
     const next: Record<string, string> = {};
     const options = optionsForBody(draft.options);
-    const price = toNumber(draft.price, Number.NaN);
-    const stock = Math.trunc(toNumber(draft.stock, Number.NaN));
+    const price = draft.price.trim().length > 0 ? toNumber(normalizeNumericDraft(draft.price), Number.NaN) : null;
+    const stock = Math.trunc(toNumber(normalizeNumericDraft(draft.stock), Number.NaN));
 
-    if (!Number.isFinite(price) || price < 0) {
+    if (priceOverridden && (price === null || !Number.isFinite(price) || price < 0)) {
       next.price = t('merchant.catalog.validationPrice');
     }
     if (!Number.isFinite(stock) || stock < 0) {
@@ -413,7 +434,7 @@ export function MerchantProductVariantsPanel({
     }
     if (draft.compareAtPrice.trim().length > 0) {
       const compareAt = toNumber(draft.compareAtPrice, Number.NaN);
-      if (!Number.isFinite(compareAt) || compareAt <= price) {
+      if (!Number.isFinite(compareAt) || (price !== null && compareAt <= price)) {
         next.compareAtPrice = t('variants.compareAtInvalid');
       }
     }
@@ -441,7 +462,7 @@ export function MerchantProductVariantsPanel({
     }
 
     return {
-      price,
+      price: priceOverridden && draft.price.trim().length > 0 ? price : null,
       stock,
       label: draft.label.trim().length > 0 ? draft.label.trim() : null,
       sku: draft.sku.trim().length > 0 ? draft.sku.trim() : null,
@@ -516,6 +537,11 @@ export function MerchantProductVariantsPanel({
         ) : null}
 
         {variants.length > 0 ? (
+          <div className="mb-3 flex justify-end">
+            <Button type="button" variant="outline" className="min-h-11" disabled={atCap} onClick={() => setBulkOpen(true)}>{t('variants.bulkOpen')}</Button>
+          </div>
+        ) : null}
+        {variants.length > 0 ? (
           <ul className="mb-4 space-y-2">
             {variants.map((variant, index) => {
               const caption = variantCaption(variant) || variant.label || '—';
@@ -530,7 +556,7 @@ export function MerchantProductVariantsPanel({
                       <p className="truncate text-body font-semibold text-foreground">{caption}</p>
                       <p className="mt-0.5 text-caption tabular-nums text-muted-foreground">
                         <bdi>
-                          {formatMoney(variant.price ?? variant.effectivePrice, currency, lang)}
+                          {formatMoney(variant.effectivePrice, currency, lang)}
                           {' · '}
                           {t('variants.stock')}:{' '}
                           {formatNumber(variant.stock, lang, { useGrouping: false })}
@@ -600,10 +626,29 @@ export function MerchantProductVariantsPanel({
                       </Button>
                       <Button
                         type="button"
+                        variant="outline"
+                        size="sm"
+                        className="min-h-11"
+                        onClick={() => setDigitalVariant(variant)}
+                      >
+                        {t('variants.digitalManage')}
+                      </Button>
+                      <Button
+                        type="button"
                         variant="ghost"
                         size="sm"
                         className="min-h-11"
+                        disabled={variant.syncStockWithCodePool === true}
+                        aria-describedby={
+                          variant.syncStockWithCodePool === true
+                            ? `variant-stock-managed-${variant.id}`
+                            : undefined
+                        }
                         onClick={() => {
+                          if (variant.syncStockWithCodePool === true) {
+                            setServerError(t('variants.stockManagedByCodePool'));
+                            return;
+                          }
                           setAdjustId(isAdjusting ? null : variant.id);
                           setAdjustDelta('');
                           setAdjustReason('');
@@ -623,6 +668,15 @@ export function MerchantProductVariantsPanel({
                     </div>
                   </div>
 
+                  {variant.syncStockWithCodePool === true ? (
+                    <p
+                      id={`variant-stock-managed-${variant.id}`}
+                      className="mt-2 text-caption text-muted-foreground"
+                      role="note"
+                    >
+                      {t('variants.stockManagedByCodePool')}
+                    </p>
+                  ) : null}
                   {isAdjusting ? (
                     <div className="mt-3 space-y-2 border-t border-border pt-3">
                       <Field id={`variant-delta-${variant.id}`} label={t('variants.delta')}>
@@ -648,17 +702,22 @@ export function MerchantProductVariantsPanel({
                         size="sm"
                         className="min-h-11 w-full"
                         disabled={
+                          variant.syncStockWithCodePool === true ||
                           stockMutation.isPending ||
                           Math.trunc(toNumber(adjustDelta, Number.NaN)) === 0 ||
                           adjustReason.trim().length === 0
                         }
-                        onClick={() =>
+                        onClick={() => {
+                          if (variant.syncStockWithCodePool === true) {
+                            setServerError(t('variants.stockManagedByCodePool'));
+                            return;
+                          }
                           stockMutation.mutate({
                             id: variant.id,
                             delta: Math.trunc(toNumber(adjustDelta)),
                             reason: adjustReason.trim(),
-                          })
-                        }
+                          });
+                        }}
                       >
                         {t('variants.apply')}
                       </Button>
@@ -697,16 +756,14 @@ export function MerchantProductVariantsPanel({
               />
             </Field>
 
+            <div className="flex flex-wrap gap-2">
+              <Button type="button" variant={!priceOverridden ? 'default' : 'outline'} className="min-h-11" aria-pressed={!priceOverridden} onClick={() => { setPriceOverridden(false); setDraft({ ...draft, price: '' }); }}>{t('variants.inheritPrice')}</Button>
+              <Button type="button" variant={priceOverridden ? 'default' : 'outline'} className="min-h-11" aria-pressed={priceOverridden} onClick={() => setPriceOverridden(true)}>{t('variants.customPrice')}</Button>
+            </div>
             <div className="grid grid-cols-2 gap-3">
-              <Field id="variant-price" label={`${t('variants.price')} (${stockCurrencyUnit})`}>
-                <MoneyInput
-                  id="variant-price"
-                  currency={currency}
-                  value={draft.price}
-                  onChange={(raw) => setDraft({ ...draft, price: raw })}
-                  aria-invalid={Boolean(draftErrors.price)}
-                />
-              </Field>
+              {priceOverridden ? <Field id="variant-price" label={`${t('variants.price')} (${stockCurrencyUnit})`} error={draftErrors.price ?? null}>
+                <MoneyInput id="variant-price" currency={currency} value={draft.price} onChange={(raw) => setDraft({ ...draft, price: raw })} aria-invalid={Boolean(draftErrors.price)} />
+              </Field> : <p role="status" className="self-end text-caption text-muted-foreground">{t('variants.inheritPrice')}</p>}
               <Field id="variant-stock" label={t('variants.stock')} error={draftErrors.stock ?? null}>
                 <Input
                   id="variant-stock"
@@ -911,6 +968,24 @@ export function MerchantProductVariantsPanel({
           </Button>
         )}
       </BottomSheet>
+
+      {bulkOpen ? <Suspense fallback={<p role="status" className="px-4 py-3 text-caption text-muted-foreground">{t('common.loading')}</p>}><VariantBulkBuilder open productId={productId} tenantKey={tenantKey} existingCount={variants.length} onClose={() => setBulkOpen(false)} onCreated={(count) => setAnnouncement(t('variants.bulkCreated', { count: formatNumber(count, lang, { useGrouping: false }) }))} /></Suspense> : null}
+      {digitalVariant ? (
+        <Suspense
+          fallback={
+            <p role="status" className="px-4 py-3 text-caption text-muted-foreground">
+              {t('common.loading')}
+            </p>
+          }
+        >
+          <VariantDigitalDeliverySheetContent
+            tenantKey={tenantKey}
+            productId={productId}
+            variantId={digitalVariant.id}
+            onClose={() => setDigitalVariant(null)}
+          />
+        </Suspense>
+      ) : null}
 
       <ConfirmDialog
         open={deleteTarget !== null}

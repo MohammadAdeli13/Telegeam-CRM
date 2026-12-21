@@ -241,8 +241,10 @@ export async function runV080Rbac({
   // inside it — the label input only exists while the invite form is open.
   await owner.page.locator('#staff-invite-label').waitFor({ state: 'visible', timeout: 15000 });
   await owner.page.locator('#staff-invite-label').fill(`V080 invite ${suffix}`);
-  await owner.page.locator('#staff-invite-expiry').selectOption('7');
+  await owner.page.locator('#staff-access-duration').selectOption('custom');
+  await owner.page.locator('#staff-access-duration-days').fill('7');
   await owner.page.locator('[data-testid="staff-preset-chip"][data-preset="sales_admin"]').click();
+  const inviteCreateStartedAt = Date.now();
   const [createResponse] = await Promise.all([
     owner.page.waitForResponse(
       (response) =>
@@ -252,6 +254,13 @@ export async function runV080Rbac({
     owner.page.locator('[data-testid="invite-submit"]').click(),
   ]);
   assert.equal(createResponse.status(), 200, `POST /merchant/staff/invitations: expected 200, got ${createResponse.status()}`);
+  const createRequestBody = createResponse.request().postDataJSON();
+  assert.equal(createRequestBody.accessDurationDays, 7, 'the create request must send accessDurationDays: 7');
+  assert.equal(
+    Object.hasOwn(createRequestBody, 'expiresInDays'),
+    false,
+    'the create request must not send the removed expiresInDays field',
+  );
   const created = await createResponse.json();
   assert.deepEqual(
     Object.keys(created).sort(),
@@ -260,6 +269,15 @@ export async function runV080Rbac({
   );
   assert.equal(created.token, undefined, 'the raw token must never be part of the create response');
   assert.match(created.link, /startapp=inv_[A-Za-z0-9_-]{43}$/, `unexpected invitation link ${created.link}`);
+  const inviteExpiresAt = Date.parse(created.invitation.expiresAt);
+  assert.ok(Number.isFinite(inviteExpiresAt), 'the create response must include a valid invitation.expiresAt');
+  const expectedInviteExpiryMs = 24 * 60 * 60 * 1000;
+  const inviteExpiryToleranceMs = 2 * 60 * 1000; // Allow up to two minutes for clock skew and request/network latency.
+  const actualInviteLifetimeMs = inviteExpiresAt - inviteCreateStartedAt;
+  assert.ok(
+    Math.abs(actualInviteLifetimeMs - expectedInviteExpiryMs) <= inviteExpiryToleranceMs,
+    `invitation.expiresAt must be approximately 24 hours after creation (±${inviteExpiryToleranceMs} ms), got ${actualInviteLifetimeMs} ms`,
+  );
 
   await owner.page.locator('[data-testid="invite-link"]').waitFor({ state: 'visible', timeout: 15000 });
   const renderedLink = (await owner.page.locator('[data-testid="invite-link"]').innerText()).trim();
