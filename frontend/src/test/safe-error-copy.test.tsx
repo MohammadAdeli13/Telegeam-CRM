@@ -393,6 +393,11 @@ const ALLOWED: Array<[string, string, string]> = [
     "This shop has reached its open-invitation limit; revoke one of the invitations first.",
     "ظرفیت دعوت\u200cهای باز فروشگاه پر شده است؛ ابتدا یکی از دعوت\u200cها را لغو کنید.",
   ],
+  [
+    'staff_access_expired',
+    'Your access to this shop has expired. Ask the shop owner to extend it or choose another shop.',
+    'دسترسی شما به این فروشگاه منقضی شده است. از مالک فروشگاه بخواهید دسترسی را تمدید کند یا فروشگاه دیگری انتخاب کنید.',
+  ],
 ];
 
 describe('problemMessage — allow-listed codes only', () => {

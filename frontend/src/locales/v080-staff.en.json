@@ -81,6 +81,7 @@
     },
     "invite": {
       "title": "Staff invitation",
+      "linkValidity24Hours": "The invitation link is valid for 24 hours. Staff access duration begins after the invitation is accepted.",
       "facts": {
         "shopName": "Shop name",
         "permissions": "Access",
@@ -145,8 +146,22 @@
       "counter": "{{count}}/60"
     },
     "expiry": {
-      "field": "Valid for",
+      "field": "Invitation expires",
       "days": "{{count}} days"
+    },
+    "accessDuration": {
+      "field": "Staff access duration",
+      "unlimited": "Unlimited",
+      "month": "1 month",
+      "year": "1 year",
+      "custom": "Custom days",
+      "daysField": "Number of days (1–3,650)",
+      "invalid": "Enter a whole number from 1 to 3,650.",
+      "renewed": "Staff access was renewed."
+    },
+    "accessExpired": {
+      "badge": "Access expired",
+      "extend": "Extend access"
     },
     "linkReady": {
       "copy": "Copy link",

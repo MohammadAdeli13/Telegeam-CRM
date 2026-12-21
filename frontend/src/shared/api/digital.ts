@@ -305,9 +305,10 @@ async function request<T>(
 const MERCHANT = '/api/v1/merchant';
 const STOREFRONT = '/api/v1/storefront';
 
-export function getDigitalConfig(productId: string): Promise<DigitalResult<DigitalDeliveryConfigDto>> {
+export function getDigitalConfig(productId: string, variantId?: string): Promise<DigitalResult<DigitalDeliveryConfigDto>> {
+  const query = variantId ? `?variantId=${encodeURIComponent(variantId)}` : '';
   return request<DigitalDeliveryConfigDto>(
-    `${MERCHANT}/products/${encodeURIComponent(productId)}/digital-delivery`,
+    `${MERCHANT}/products/${encodeURIComponent(productId)}/digital-delivery${query}`,
     { method: 'GET' },
   );
 }
@@ -315,9 +316,11 @@ export function getDigitalConfig(productId: string): Promise<DigitalResult<Digit
 export function updateDigitalConfig(
   productId: string,
   body: UpdateDigitalDeliveryRequest,
+  variantId?: string,
 ): Promise<DigitalResult<DigitalDeliveryConfigDto>> {
+  const query = variantId ? `?variantId=${encodeURIComponent(variantId)}` : '';
   return request<DigitalDeliveryConfigDto>(
-    `${MERCHANT}/products/${encodeURIComponent(productId)}/digital-delivery`,
+    `${MERCHANT}/products/${encodeURIComponent(productId)}/digital-delivery${query}`,
     { method: 'PUT', body },
   );
 }
@@ -329,13 +332,14 @@ export function updateDigitalConfig(
 export async function uploadDigitalFile(
   productId: string,
   file: File,
+  variantId?: string,
 ): Promise<DigitalResult<DigitalDeliveryConfigDto>> {
   const form = new FormData();
   form.append('file', file, file.name);
 
   try {
     const response = await fetch(
-      `${MERCHANT}/products/${encodeURIComponent(productId)}/digital-delivery/file`,
+      `${MERCHANT}/products/${encodeURIComponent(productId)}/digital-delivery/file${variantId ? `?variantId=${encodeURIComponent(variantId)}` : ''}`,
       { method: 'POST', headers: bearerHeaders(false), body: form },
     );
     if (!response.ok) {
@@ -350,16 +354,18 @@ export async function uploadDigitalFile(
 export function addDigitalCodes(
   productId: string,
   codes: string[],
+  variantId?: string,
 ): Promise<DigitalResult<AddDigitalCodesResult>> {
+  const query = variantId ? `?variantId=${encodeURIComponent(variantId)}` : '';
   return request<AddDigitalCodesResult>(
-    `${MERCHANT}/products/${encodeURIComponent(productId)}/digital-codes`,
+    `${MERCHANT}/products/${encodeURIComponent(productId)}/digital-codes${query}`,
     { method: 'POST', body: { codes } },
   );
 }
 
 export function listDigitalCodes(
   productId: string,
-  options: { page: number; pageSize: number; reveal: boolean; claimed?: boolean | null },
+  options: { page: number; pageSize: number; reveal: boolean; claimed?: boolean | null; variantId?: string },
 ): Promise<DigitalResult<DigitalCodePageDto>> {
   const params = new URLSearchParams({
     page: String(options.page),
@@ -369,15 +375,19 @@ export function listDigitalCodes(
   if (typeof options.claimed === 'boolean') {
     params.set('claimed', options.claimed ? 'true' : 'false');
   }
+  if (options.variantId) {
+    params.set('variantId', options.variantId);
+  }
   return request<DigitalCodePageDto>(
     `${MERCHANT}/products/${encodeURIComponent(productId)}/digital-codes?${params.toString()}`,
     { method: 'GET' },
   );
 }
 
-export function deleteDigitalCode(productId: string, codeId: string): Promise<DigitalResult<unknown>> {
+export function deleteDigitalCode(productId: string, codeId: string, variantId?: string): Promise<DigitalResult<unknown>> {
+  const query = variantId ? `?variantId=${encodeURIComponent(variantId)}` : '';
   return request<unknown>(
-    `${MERCHANT}/products/${encodeURIComponent(productId)}/digital-codes/${encodeURIComponent(codeId)}`,
+    `${MERCHANT}/products/${encodeURIComponent(productId)}/digital-codes/${encodeURIComponent(codeId)}${query}`,
     { method: 'DELETE' },
   );
 }

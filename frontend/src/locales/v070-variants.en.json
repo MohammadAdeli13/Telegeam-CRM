@@ -47,6 +47,7 @@
     "retry": "Try again",
     "digitalBlocked": "This product delivers digital codes and cannot have variants. Turn off digital delivery first.",
     "digitalManagedHint": "This product has variants, so digital code delivery is not available for it.",
+    "stockManagedByCodePool": "Stock is managed by this variant’s code pool. Add or remove codes to change stock.",
     "waiterCount": "{{count}} waiting for restock",
     "rowActions": "Actions for variant {{label}}",
     "inUseHint": "This variant is used in an order or a stock movement — you can only deactivate it.",

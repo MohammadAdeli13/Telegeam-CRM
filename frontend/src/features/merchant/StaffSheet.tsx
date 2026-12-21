@@ -4,7 +4,7 @@ import { useTranslation } from 'react-i18next';
 import { useAuth } from '@/features/auth/auth-context';
 import { isPermissionCode } from '@/features/auth/permissions';
 import { apiClient, extractProblemCode, extractProblemMessage } from '@/shared/api/client';
-import { formatDate, formatNumber } from '@/shared/lib/format';
+import { formatDate, formatNumber, toLatinDigits } from '@/shared/lib/format';
 import { normalizeLanguage } from '@/shared/lib/i18n';
 import '@/shared/lib/i18n-v080-staff';
 import { copyTextToClipboard, openTelegramLink } from '@/shared/lib/telegram';
@@ -21,15 +21,9 @@ type StaffMemberDto = components['schemas']['StaffMemberDto'];
 
 /** Contract §6.3 — the label cap the server enforces; the counter mirrors it. */
 const LABEL_MAX = 60;
-/** Contract §3.4 — an invitation lives between 1 and 30 days. */
-const EXPIRY_MIN_DAYS = 1;
-const EXPIRY_MAX_DAYS = 30;
-const EXPIRY_DEFAULT_DAYS = 7;
-
-const EXPIRY_CHOICES: number[] = Array.from(
-  { length: EXPIRY_MAX_DAYS - EXPIRY_MIN_DAYS + 1 },
-  (_unused, index) => EXPIRY_MIN_DAYS + index,
-);
+/** Contract §3 — staff access duration is distinct from the fixed invite-link lifetime. */
+const ACCESS_DURATION_MAX_DAYS = 3650;
+type AccessDurationChoice = 'unlimited' | '30' | '365' | 'custom';
 
 /**
  * A failed staff call carries the RFC 7807 `code` so the caller can localize it
@@ -56,7 +50,7 @@ function readUnknownCodes(error: unknown): string[] {
 
 export type StaffSheetProps =
   | { open: boolean; onClose: () => void; mode: 'invite'; onCreated?: (link: string) => void }
-  | { open: boolean; onClose: () => void; mode: 'edit'; member: StaffMemberDto };
+  | { open: boolean; onClose: () => void; mode: 'edit'; member: StaffMemberDto; renewAccess?: boolean };
 
 /**
  * v0.8.0 PR-2 §5.1 — one sheet, two modes.
@@ -90,7 +84,8 @@ function InviteSheet({
 
   const [label, setLabel] = useState('');
   const [codes, setCodes] = useState<string[]>([]);
-  const [expiresInDays, setExpiresInDays] = useState<number>(EXPIRY_DEFAULT_DAYS);
+  const [durationChoice, setDurationChoice] = useState<AccessDurationChoice>('30');
+  const [customDurationDays, setCustomDurationDays] = useState('');
   const [createdLink, setCreatedLink] = useState<string | null>(null);
   const [createdAt, setCreatedAt] = useState<string | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
@@ -105,13 +100,24 @@ function InviteSheet({
     setCreatedAt(null);
     setLabel('');
     setCodes([]);
-    setExpiresInDays(EXPIRY_DEFAULT_DAYS);
+    setDurationChoice('30');
+    setCustomDurationDays('');
     setFormError(null);
     setCopyState('idle');
   }, [open]);
 
   const labelTooLong = label.trim().length > LABEL_MAX;
-  const valid = codes.length > 0 && !labelTooLong;
+  const normalizedCustomDays = toLatinDigits(customDurationDays).replace(/[\s\u066c,،]/gu, '');
+  const customDays = Number(normalizedCustomDays);
+  const durationInvalid = durationChoice === 'custom' && (
+    normalizedCustomDays === '' || !Number.isInteger(customDays) || customDays < 1 || customDays > ACCESS_DURATION_MAX_DAYS
+  );
+  const accessDurationDays = durationChoice === 'unlimited'
+    ? null
+    : durationChoice === 'custom'
+      ? customDays
+      : Number(durationChoice);
+  const valid = codes.length > 0 && !labelTooLong && !durationInvalid;
 
   const createMutation = useMutation({
     mutationFn: async () => {
@@ -119,7 +125,7 @@ function InviteSheet({
         body: {
           permissions: codes,
           label: label.trim() === '' ? null : label.trim(),
-          expiresInDays,
+          accessDurationDays,
         },
       });
       if (error || !data) {
@@ -157,7 +163,7 @@ function InviteSheet({
       setFormError(
         code === 'invitation_limit_reached'
           ? t('errors.invitation_limit_reached')
-          : extractProblemMessage(error, t('staff.invite.states.network')),
+          : t('staff.invite.states.network'),
       );
     },
   });
@@ -281,22 +287,40 @@ function InviteSheet({
               ) : null}
             </div>
 
+            <p className="rounded-control border border-border bg-muted p-3 text-caption text-foreground" role="note">
+              {t('staff.invite.linkValidity24Hours')}
+            </p>
             <div>
-              <Label htmlFor="staff-invite-expiry">{t('staff.expiry.field')}</Label>
+              <Label htmlFor="staff-access-duration">{t('staff.accessDuration.field')}</Label>
               <Select
-                id="staff-invite-expiry"
-                value={String(expiresInDays)}
-                onChange={(event) => setExpiresInDays(Number(event.target.value))}
+                id="staff-access-duration"
+                value={durationChoice}
+                onChange={(event) => setDurationChoice(event.target.value as AccessDurationChoice)}
               >
-                {EXPIRY_CHOICES.map((days) => (
-                  <option key={days} value={String(days)}>
-                    {t('staff.expiry.days', {
-                      count: formatNumber(days, lang, { useGrouping: false }),
-                    })}
-                  </option>
-                ))}
+                <option value="unlimited">{t('staff.accessDuration.unlimited')}</option>
+                <option value="30">{t('staff.accessDuration.month')}</option>
+                <option value="365">{t('staff.accessDuration.year')}</option>
+                <option value="custom">{t('staff.accessDuration.custom')}</option>
               </Select>
             </div>
+            {durationChoice === 'custom' ? (
+              <div>
+                <Label htmlFor="staff-access-duration-days">{t('staff.accessDuration.daysField')}</Label>
+                <Input
+                  id="staff-access-duration-days"
+                  inputMode="numeric"
+                  value={customDurationDays}
+                  aria-invalid={durationInvalid}
+                  aria-describedby={durationInvalid ? 'staff-access-duration-error' : undefined}
+                  onChange={(event) => setCustomDurationDays(event.target.value)}
+                />
+                {durationInvalid ? (
+                  <p id="staff-access-duration-error" role="alert" className="mt-1 text-caption text-destructive-soft-foreground">
+                    {t('staff.accessDuration.invalid')}
+                  </p>
+                ) : null}
+              </div>
+            ) : null}
 
             <StaffPermissionToggles
               value={codes}
@@ -330,11 +354,13 @@ function EditSheet({
   open,
   onClose,
   member,
+  renewAccess = false,
 }: {
   open: boolean;
   onClose: () => void;
   mode: 'edit';
   member: StaffMemberDto;
+  renewAccess?: boolean;
 }) {
   const { t } = useTranslation();
   const queryClient = useQueryClient();
@@ -344,15 +370,30 @@ function EditSheet({
   const [codes, setCodes] = useState<string[]>(() =>
     member.permissions.filter(isPermissionCode),
   );
+  const [durationChoice, setDurationChoice] = useState<AccessDurationChoice>(renewAccess ? '30' : 'unlimited');
+  const [durationMode, setDurationMode] = useState<'unchanged' | 'unlimited' | 'days_from_now'>(renewAccess ? 'days_from_now' : 'unchanged');
+  const [customDurationDays, setCustomDurationDays] = useState('');
+  const [renewed, setRenewed] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
   const [confirmRemove, setConfirmRemove] = useState(false);
 
   // A different member (or a reopened sheet) starts from that member's own set.
   useEffect(() => {
     setCodes(member.permissions.filter(isPermissionCode));
+    setDurationChoice(renewAccess ? '30' : 'unlimited');
+    setDurationMode(renewAccess ? 'days_from_now' : 'unchanged');
+    setCustomDurationDays('');
+    setRenewed(false);
     setFormError(null);
     setConfirmRemove(false);
-  }, [member.userId, member.permissions, open]);
+  }, [member.userId, member.permissions, open, renewAccess]);
+
+  const normalizedCustomDays = toLatinDigits(customDurationDays).replace(/[\s\u066c,،]/gu, '');
+  const customDays = Number(normalizedCustomDays);
+  const durationInvalid = durationMode === 'days_from_now' && durationChoice === 'custom' && (
+    normalizedCustomDays === '' || !Number.isInteger(customDays) || customDays < 1 || customDays > ACCESS_DURATION_MAX_DAYS
+  );
+  const daysFromNow = durationChoice === 'custom' ? customDays : Number(durationChoice);
 
   const refresh = () => {
     if (tenantId) {
@@ -364,8 +405,14 @@ function EditSheet({
     mutationFn: async () => {
       const { data, error } = await apiClient.PATCH('/api/v1/merchant/staff/{userId}', {
         params: { path: { userId: member.userId } },
-        // Full replacement, never a delta (§4.3).
-        body: { permissions: codes },
+        body: {
+          permissions: codes,
+          ...(durationMode === 'days_from_now'
+            ? { accessDurationMode: durationMode, accessDurationDays: daysFromNow }
+            : durationMode === 'unlimited'
+              ? { accessDurationMode: durationMode }
+              : {}),
+        },
       });
       if (error || !data) {
         throw new StaffRequestFailure(extractProblemCode(error), extractProblemMessage(error, ''));
@@ -374,9 +421,10 @@ function EditSheet({
     },
     retry: false,
     onSuccess: () => {
+      setRenewed(durationMode !== 'unchanged');
       setFormError(null);
       refresh();
-      onClose();
+      if (durationMode === 'unchanged') onClose();
     },
     onError: (error) => {
       const code = error instanceof StaffRequestFailure ? error.code : null;
@@ -428,7 +476,7 @@ function EditSheet({
               type="button"
               data-testid="staff-sheet-save"
               className="min-h-11 w-full"
-              disabled={saveMutation.isPending || codes.length === 0}
+              disabled={saveMutation.isPending || codes.length === 0 || durationInvalid}
               onClick={() => saveMutation.mutate()}
             >
               {saveMutation.isPending ? t('common.saving') : t('staff.sheet.save')}
@@ -468,6 +516,39 @@ function EditSheet({
             </p>
           ) : null}
 
+          {renewAccess ? (
+            <fieldset className="space-y-2 rounded-control border border-border p-3">
+              <legend className="px-1 text-label text-foreground">{t('staff.accessDuration.field')}</legend>
+              <Select
+                aria-label={t('staff.accessDuration.field')}
+                value={durationChoice}
+                onChange={(event) => {
+                  const choice = event.target.value as AccessDurationChoice;
+                  setDurationChoice(choice);
+                  setDurationMode(choice === 'unlimited' ? 'unlimited' : 'days_from_now');
+                }}
+              >
+                <option value="unlimited">{t('staff.accessDuration.unlimited')}</option>
+                <option value="30">{t('staff.accessDuration.month')}</option>
+                <option value="365">{t('staff.accessDuration.year')}</option>
+                <option value="custom">{t('staff.accessDuration.custom')}</option>
+              </Select>
+              {durationChoice === 'custom' ? (
+                <div>
+                  <Label htmlFor="staff-renew-duration-days">{t('staff.accessDuration.daysField')}</Label>
+                  <Input
+                    id="staff-renew-duration-days"
+                    inputMode="numeric"
+                    value={customDurationDays}
+                    aria-invalid={durationInvalid}
+                    onChange={(event) => setCustomDurationDays(event.target.value)}
+                  />
+                </div>
+              ) : null}
+              {durationInvalid ? <p role="alert" className="text-caption text-destructive-soft-foreground">{t('staff.accessDuration.invalid')}</p> : null}
+            </fieldset>
+          ) : null}
+          {renewed ? <p role="status" className="text-caption text-success-soft-foreground">{t('staff.accessDuration.renewed')}</p> : null}
           {formError ? (
             <p
               data-testid="staff-sheet-error"

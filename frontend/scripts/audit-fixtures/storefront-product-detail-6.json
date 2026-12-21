@@ -44,6 +44,19 @@
       }
     },
     {
+      "method": "GET",
+      "path": "/api/v1/storefront/noor-gallery/favorites/summary",
+      "status": 200,
+      "json": { "isFavoriteShop": false, "favoriteProductCount": 0 }
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/storefront/noor-gallery/favorites/products",
+      "query": { "page": 1, "pageSize": 50 },
+      "status": 200,
+      "json": { "items": [], "total": 0, "page": 1, "pageSize": 50, "productIds": [] }
+    },
+    {
       "method": "POST",
       "path": "/api/v1/telegram/prepared-share",
       "status": 200,

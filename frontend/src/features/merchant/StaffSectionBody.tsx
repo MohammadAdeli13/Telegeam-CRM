@@ -10,6 +10,7 @@ import { normalizeLanguage } from '@/shared/lib/i18n';
 import '@/shared/lib/i18n-v080-staff';
 import { copyTextToClipboard, openTelegramLink } from '@/shared/lib/telegram';
 import { Badge } from '@/shared/ui/badge';
+import { ShieldAlert } from '@/shared/ui/icons';
 import { Button } from '@/shared/ui/button';
 import { ConfirmDialog } from '@/shared/ui/confirm-dialog';
 import { LoadingState } from '@/shared/ui/state-views';
@@ -40,16 +41,12 @@ class StaffRequestFailure extends Error {
 /** `403` answers that mean "this surface is not yours" — one message, then stop. */
 function stopCodeOf(error: unknown): string | null {
   const code = error instanceof StaffRequestFailure ? error.code : null;
-  return code === 'permission_denied' || code === 'not_a_tenant_member' ? code : null;
-}
-
-function detailOf(error: unknown): string {
-  return error instanceof Error ? error.message : '';
+  return code === 'permission_denied' || code === 'not_a_tenant_member' || code === 'staff_access_expired' ? code : null;
 }
 
 type SheetState =
   | { mode: 'invite' }
-  | { mode: 'edit'; member: StaffMemberDto }
+  | { mode: 'edit'; member: StaffMemberDto; renewAccess?: boolean }
   | null;
 
 /**
@@ -153,7 +150,6 @@ export default function StaffSectionBody() {
     return (
       <p
         data-testid="staff-error"
-        data-error-detail={detailOf(stopped)}
         role="alert"
         className="rounded-control bg-destructive/10 p-3 text-caption text-destructive-soft-foreground"
       >
@@ -171,7 +167,6 @@ export default function StaffSectionBody() {
     return (
       <p
         data-testid="staff-error"
-        data-error-detail={detailOf(otherError)}
         role="alert"
         className="rounded-control bg-destructive/10 p-3 text-caption text-destructive-soft-foreground"
       >
@@ -317,6 +312,12 @@ export default function StaffSectionBody() {
                 </bdi>
               ) : null}
               <Badge>{t(member.isOwner ? 'roles.MerchantOwner' : 'roles.MerchantStaff')}</Badge>
+              {member.isAccessExpired ? (
+                <Badge variant="destructive">
+                  <ShieldAlert aria-hidden="true" className="me-1 size-3.5" />
+                  {t('staff.accessExpired.badge')}
+                </Badge>
+              ) : null}
             </div>
 
             <p className="text-caption text-muted-foreground">
@@ -353,6 +354,19 @@ export default function StaffSectionBody() {
                 >
                   {t('staff.owner.editAccess')}
                 </Button>
+                {member.isAccessExpired ? (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    data-testid="staff-extend-access"
+                    aria-haspopup="dialog"
+                    className="min-h-11"
+                    onClick={() => setSheet({ mode: 'edit', member, renewAccess: true })}
+                  >
+                    {t('staff.accessExpired.extend')}
+                  </Button>
+                ) : null}
                 <Button
                   type="button"
                   variant="ghost"
@@ -458,7 +472,7 @@ export default function StaffSectionBody() {
           }}
         />
       ) : (
-        <StaffSheet open mode="edit" member={sheet.member} onClose={() => setSheet(null)} />
+        <StaffSheet open mode="edit" member={sheet.member} renewAccess={sheet.renewAccess} onClose={() => setSheet(null)} />
       )}
     </div>
   );

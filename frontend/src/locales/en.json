@@ -39,6 +39,7 @@
   "errors": {
     "permission_denied": "You do not have permission to view or change this section.",
     "not_a_tenant_member": "You are not a member of this shop, so this section is closed to you.",
+    "staff_access_expired": "Your access to this shop has expired. Ask the shop owner to extend it or choose another shop.",
     "cannot_modify_owner": "The shop owner's access cannot be changed.",
     "invitation_limit_reached": "This shop has reached its open-invitation limit; revoke one of the invitations first.",
     "variant_required": "This product has options - choose one first.",

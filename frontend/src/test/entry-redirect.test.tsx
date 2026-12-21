@@ -1,6 +1,7 @@
 import { render, screen } from '@testing-library/react';
 import { MemoryRouter, Route, Routes, useParams } from 'react-router';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import '@/shared/lib/i18n';
 import { EntryRedirect } from '@/app/EntryRedirect';
 import type { AuthContextValue, AuthStatus } from '@/features/auth/auth-context';
 import type { StoredSession } from '@/shared/api/session';

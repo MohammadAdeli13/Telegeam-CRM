@@ -258,6 +258,9 @@ const PROBLEM_CODE_KEYS = {
   not_a_tenant_member: 'errors.not_a_tenant_member',
   cannot_modify_owner: 'errors.cannot_modify_owner',
   invitation_limit_reached: 'errors.invitation_limit_reached',
+  // v0.9.0 staff membership expiry is rendered by AuthPage and RequirePermission
+  // before any lazy staff overlay is loaded, so its localized copy stays eager.
+  staff_access_expired: 'errors.staff_access_expired',
 } as const satisfies Record<string, string>;
 
 /** The sole allow-list; exported only so the all-code audit can iterate it. */

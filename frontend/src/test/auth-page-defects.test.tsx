@@ -265,6 +265,33 @@ describe('/auth — shop picker (Wave 1 item 7)', () => {
     expect(backIcon?.querySelector('path')).toHaveAttribute('d', 'M14 17L19 12L14 7M19 12H5');
   });
 
+  it('renders localized staff-expired feedback after a tenant switch fails', async () => {
+    const otherTenant = { ...pickerTenant, id: '33333333-3333-4333-8333-333333333333', name: 'فروشگاه دوم' };
+    setSession({ ...pickerSession, tenants: [pickerTenant, otherTenant] });
+    postMock.mockImplementationOnce(async () => ({
+      data: undefined,
+      error: { code: 'staff_access_expired', detail: 'access expired in backend' },
+      response: new Response(null, { status: 403 }),
+    }));
+    const user = userEvent.setup();
+
+    render(
+      <AppProviders telegram={telegramOutside}>
+        <MemoryRouter>
+          <AuthPage />
+        </MemoryRouter>
+      </AppProviders>,
+    );
+
+    await user.click(await screen.findByRole('button', { name: /فروشگاه دوم/ }));
+
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent(
+      'دسترسی شما به این فروشگاه منقضی شده است. از مالک فروشگاه بخواهید دسترسی را تمدید کند یا فروشگاه دیگری انتخاب کنید.',
+    );
+    expect(alert.textContent).not.toContain('access expired in backend');
+  });
+
   it('keeps the shop name alone on the start line and stacks the status badges at the end', async () => {
     setSession(pickerSession);
 

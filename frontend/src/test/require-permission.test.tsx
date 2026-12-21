@@ -37,7 +37,7 @@ const TELEGRAM: TelegramEnvironment = {
   userLanguageCode: 'fa',
 };
 
-function tenant(role: string, permissions: string[]): TenantSummary {
+function tenant(role: string, permissions: string[], isExpired = false): TenantSummary {
   return {
     id: '00000000-0000-4000-8000-000000000002',
     slug: 'noor-gallery',
@@ -50,7 +50,7 @@ function tenant(role: string, permissions: string[]): TenantSummary {
     miniAppUrl: 'https://t.me/example_bot/shop?startapp=shop_noor-gallery',
     permissions,
     accessExpiresAtUtc: null,
-    isExpired: false,
+    isExpired,
   };
 }
 function setMembership(activeTenant: TenantSummary | null) {
@@ -151,6 +151,20 @@ describe('RequirePermission (v0.8.0 §7.2 / §8.4 F7)', () => {
     renderGuarded();
 
     expectDenied();
+  });
+
+  it('shows localized expired-access guidance even when the membership has the required code', () => {
+    setMembership(tenant('MerchantStaff', ['orders.read'], true));
+
+    renderGuarded();
+
+    expect(screen.queryByText('orders-body')).toBeNull();
+    expect(
+      screen.getByText(
+        'دسترسی شما به این فروشگاه منقضی شده است. از مالک فروشگاه بخواهید دسترسی را تمدید کند یا فروشگاه دیگری انتخاب کنید.',
+      ),
+    ).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: DASHBOARD_CTA })).toHaveAttribute('href', '/merchant');
   });
 
   it('passes a staff member holding exactly the code through to the children', () => {

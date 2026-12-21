@@ -150,6 +150,31 @@ describe('merchant digital-delivery section', () => {
     expect(fetchMock.mock.calls.some(([url]) => String(url).endsWith('/digital-delivery/file'))).toBe(false);
   });
 
+  it('scopes variant file uploads to the selected variant', async () => {
+    const variantId = 'variant-file-9';
+    routes.set(`GET ${BASE}/digital-delivery?variantId=${variantId}`, () =>
+      json(config({ deliveryType: 'FileAsset' })),
+    );
+    routes.set(
+      `POST ${BASE}/digital-delivery/file?variantId=${variantId}`,
+      () => json(config({ deliveryType: 'FileAsset', file: { fileName: 'guide.pdf', sizeBytes: 128, contentType: 'application/pdf' } })),
+    );
+    const user = userEvent.setup();
+    renderWithQuery(
+      <DigitalDeliverySection tenantKey={TENANT_KEY} productId={PRODUCT_ID} variantId={variantId} />,
+    );
+    await openSection(user);
+    await user.upload(
+      screen.getByTestId('digital-file-input'),
+      new File(['guide'], 'guide.pdf', { type: 'application/pdf' }),
+    );
+
+    expect(await screen.findByText('guide.pdf')).toBeInTheDocument();
+    expect(fetchMock.mock.calls.some(([url, init]) =>
+      String(url) === `${BASE}/digital-delivery/file?variantId=${variantId}` && (init as RequestInit).method === 'POST',
+    )).toBe(true);
+  });
+
   it('imports exactly the typed lines and never sends a masked value back', async () => {
     const user = userEvent.setup();
     routes.set(`GET ${BASE}/digital-codes?page=1&pageSize=10&reveal=false`, () =>
@@ -176,6 +201,8 @@ describe('merchant digital-delivery section', () => {
       expect(JSON.parse(String((post?.[1] as RequestInit).body))).toEqual({ codes: ['K-1', 'K-2'] });
     });
 
+    expect(await screen.findByRole('status')).toHaveTextContent(/Added\s*2/);
+
     /* DTO isolation (§5.1): a masked value is display-only and must never travel back. */
     const serialised = fetchMock.mock.calls.map(([, init]) => String((init as RequestInit | undefined)?.body ?? ''));
     expect(serialised.some((body) => body.includes('••••') || body.includes('1234'))).toBe(false);
@@ -189,6 +216,28 @@ describe('merchant digital-delivery section', () => {
 
     expect(await screen.findByText('Auto delivery')).toBeInTheDocument();
     expect(screen.getByText('No codes left')).toBeInTheDocument();
+  });
+
+  it('scopes variant delivery reads and code-pool writes without a product-level fallback', async () => {
+    const variantId = 'variant-7';
+    const scopedBase = `${BASE}/digital-delivery?variantId=${variantId}`;
+    routes.set(`GET ${scopedBase}`, () => json(config()));
+    routes.set(
+      `GET ${BASE}/digital-codes?page=1&pageSize=10&reveal=false&variantId=${variantId}`,
+      () => json({ items: [], total: 0, freeCount: 0, claimedCount: 0 }),
+    );
+    const user = userEvent.setup();
+    renderWithQuery(
+      <DigitalDeliverySection tenantKey={TENANT_KEY} productId={PRODUCT_ID} variantId={variantId} />,
+    );
+    await openSection(user);
+    expect(fetchMock.mock.calls.some(([url]) => String(url) === scopedBase)).toBe(true);
+    expect(fetchMock.mock.calls.some(([url]) => String(url) === `${BASE}/digital-delivery`)).toBe(false);
+    await user.click(screen.getByRole('radio', { name: 'Code pool' }));
+    await waitFor(() =>
+      expect(fetchMock.mock.calls.some(([url]) => String(url).includes(`digital-codes?page=1&pageSize=10&reveal=false&variantId=${variantId}`))).toBe(true),
+    );
+    expect(fetchMock.mock.calls.some(([url]) => String(url).includes('/digital-codes?page=1&pageSize=10&reveal=false') && !String(url).includes('variantId='))).toBe(false);
   });
 
   it('keeps the retry action disabled while in flight and reports the counts', async () => {

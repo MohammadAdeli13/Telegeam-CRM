@@ -1568,6 +1568,8 @@ function OrderDetailRegion({
           productId: item.productId,
           productNameSnapshot: item.productNameSnapshot,
           quantity: toNumber(item.quantity),
+          variantId: item.variantId ?? null,
+          variantLabel: item.variantLabel ?? null,
         }))}
         paymentStatus={order.paymentStatus}
         readOnly={readOnly}

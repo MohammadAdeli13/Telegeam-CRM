@@ -68,9 +68,11 @@ const TYPE_COPY: Record<DigitalDeliveryType, { label: string; hint: string }> = 
 export function DigitalDeliverySection({
   tenantKey,
   productId,
+  variantId,
 }: {
   tenantKey: string;
   productId: string;
+  variantId?: string;
 }) {
   const { t, i18n } = useTranslation();
   const lang = normalizeLanguage(i18n.language);
@@ -88,13 +90,15 @@ export function DigitalDeliverySection({
   const [saved, setSaved] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
 
-  const configKey = ['merchant', tenantKey, 'digital-config', productId] as const;
+  const configKey = variantId
+    ? (['merchant', tenantKey, 'digital-config', productId, variantId] as const)
+    : (['merchant', tenantKey, 'digital-config', productId] as const);
 
   const configQuery = useQuery({
     queryKey: configKey,
     staleTime: 30_000,
     queryFn: async () => {
-      const response = await getDigitalConfig(productId);
+      const response = await getDigitalConfig(productId, variantId);
       if (response.error || !response.data) {
         throw response.error ?? new Error('digital config failed');
       }
@@ -115,13 +119,13 @@ export function DigitalDeliverySection({
 
   const saveMutation = useMutation({
     mutationFn: async (body: UpdateDigitalDeliveryRequest) => {
-      const response = await updateDigitalConfig(productId, body);
+      const response = await updateDigitalConfig(productId, body, variantId);
       if (response.error || !response.data) {
         throw response.error ?? new Error('digital config save failed');
       }
       return response.data;
     },
-    onSuccess: (data) => {
+    onSuccess: async (data) => {
       triggerHaptic('success');
       queryClient.setQueryData(configKey, data);
       setDraft(null);
@@ -130,6 +134,11 @@ export function DigitalDeliverySection({
       setSaved(true);
       void queryClient.invalidateQueries({ queryKey: ['merchant', tenantKey, 'products'] });
       void queryClient.invalidateQueries({ queryKey: ['merchant', tenantKey, 'kpi-products'] });
+      if (variantId) {
+        await queryClient.invalidateQueries({
+          queryKey: ['merchant', tenantKey, 'product-variants', productId],
+        });
+      }
     },
     onError: (error) => {
       triggerHaptic('error');
@@ -252,6 +261,7 @@ export function DigitalDeliverySection({
                 <DigitalCodesPanel
                   tenantKey={tenantKey}
                   productId={productId}
+                  variantId={variantId}
                   disabled={saveMutation.isPending}
                 />
               </>
@@ -286,6 +296,7 @@ export function DigitalDeliverySection({
               <>
                 <DigitalFileField
                   productId={productId}
+                  variantId={variantId}
                   file={config?.file ?? null}
                   busy={saveMutation.isPending}
                   onUploaded={handleUploaded}

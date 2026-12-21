@@ -1,0 +1,21 @@
+{
+  "variants": {
+    "inheritPrice": "قیمت محصول",
+    "customPrice": "قیمت اختصاصی",
+    "bulkTitle": "ساخت گروهی تنوع‌ها",
+    "bulkOpen": "ساخت گروهی تنوع‌ها",
+    "bulkOptionName": "نام گزینه",
+    "bulkOptionValues": "مقادیر گزینه",
+    "bulkAddOption": "افزودن گزینه",
+    "bulkPreview": "پیش‌نمایش",
+    "bulkCount": "{{count}} تنوع ساخته می‌شود",
+    "bulkLimit": "تعداد ترکیب‌ها از سقف ۱۰۰ تنوع بیشتر است.",
+    "bulkConfirm": "ساخت {{count}} تنوع",
+    "bulkCreated": "{{count}} تنوع ساخته شد.",
+    "bulkErrorDuplicate": "بعضی از ترکیب گزینه‌ها از قبل وجود دارند.",
+    "bulkErrorSku": "شناسهٔ یک تنوع از قبل استفاده شده است.",
+    "bulkErrorLimit": "این محصول به سقف ۱۰۰ تنوع رسیده است.",
+    "bulkErrorValidation": "نام و مقدار گزینه‌ها را بررسی کنید و دوباره تلاش کنید.",
+    "bulkErrorGeneric": "ساخت تنوع‌ها انجام نشد. دوباره تلاش کنید."
+  }
+}

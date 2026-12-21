@@ -22,7 +22,7 @@ export type ActiveTenantPatch = Partial<
  * language re-renders the banner in the new language, and a raw English backend
  * `detail` can only ever reach a `data-error-detail` attribute.
  */
-export type AuthErrorCode = 'sign_in' | 'switch_shop' | 'tma_required';
+export type AuthErrorCode = 'sign_in' | 'switch_shop' | 'tma_required' | 'staff_access_expired';
 
 export interface AuthErrorState {
   code: AuthErrorCode;

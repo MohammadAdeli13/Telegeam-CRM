@@ -181,6 +181,7 @@ export function StockHistorySheet({
                     </div>
 
                     <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-caption text-foreground">
+                      {item.variantId ? <span>{item.variantLabel ?? ''} <bdi dir="ltr" className="inline-block [unicode-bidi:isolate]">{item.variantId}</bdi></span> : null}
                       <bdi className="tabular-nums">{formatNumber(before, lang)}</bdi>
                       <ArrowLeft
                         className="size-3.5 shrink-0 text-muted-foreground rtl:rotate-0 ltr:rotate-180"
@@ -198,6 +199,12 @@ export function StockHistorySheet({
                       ) : null}
                     </div>
 
+                    {item.variantId ? (
+                      <p className="text-caption text-muted-foreground">
+                        {item.variantLabel ?? ''}{' '}
+                        <bdi dir="ltr" className="inline-block [unicode-bidi:isolate]">{item.variantId}</bdi>
+                      </p>
+                    ) : null}
                     {item.reason ? (
                       <p className="text-caption text-muted-foreground">
                         {t('merchant.catalog.stockHistoryReason', { reason: item.reason })}

@@ -67,6 +67,7 @@ export interface ActiveMembership {
   /** `TenantSummary.Role` for the active shop, or `null` when no shop is active. */
   role: string | null;
   isOwner: boolean;
+  isAccessExpired: boolean;
   /** Effective codes for the active shop; `[]` when the field is absent (§6.5/F5). */
   permissions: readonly string[];
 }
@@ -80,14 +81,15 @@ export function useActiveMembership(): ActiveMembership {
   const { session } = useAuth();
   const activeTenant = session?.activeTenant ?? null;
   const role = activeTenant?.role ?? null;
+  const isAccessExpired = activeTenant?.isExpired ?? false;
   const permissions = useMemo<readonly string[]>(
     () => (Array.isArray(activeTenant?.permissions) ? activeTenant.permissions : []),
     [activeTenant],
   );
 
   return useMemo(
-    () => ({ role, isOwner: isOwner(role), permissions }),
-    [permissions, role],
+    () => ({ role, isOwner: isOwner(role), isAccessExpired, permissions }),
+    [isAccessExpired, permissions, role],
   );
 }
 
