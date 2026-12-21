@@ -601,7 +601,43 @@ export async function runV060({
   );
   console.log(`[E2E] v060 3b PASS: each order claimed one distinct code (…${firstValues[0].slice(-4)}, …${secondValues[0].slice(-4)}).`);
 
-  // The shelf is empty and the pool is empty: one more unit arrives, the pool does not.
+  // The shelf is empty and the pool is empty. v0.9.0-contract §1.5: while SyncStockWithCodePool is on, the
+  // code pool owns the stock number, so a manual adjustment must be refused with 422 stock_managed_by_code_pool.
+  const blockedRestock = await checked(
+    baseUrl,
+    `${API}/merchant/products/${digitalProduct.id}/stock-adjust`,
+    { token, method: 'POST', body: { delta: 1, reason: 'v060 e2e restock' } },
+    422,
+  );
+  assert.equal(
+    blockedRestock.code,
+    'stock_managed_by_code_pool',
+    `a manual adjust on a code-pool-synced product must be refused with stock_managed_by_code_pool, got ${JSON.stringify(blockedRestock)?.slice(0, 300)}`,
+  );
+
+  // Turn stock sync off, so one manual unit can land on the shelf without touching the (still empty) pool.
+  const unsynced = await checked(
+    baseUrl,
+    `${API}/merchant/products/${digitalProduct.id}/digital-delivery`,
+    {
+      token,
+      method: 'PUT',
+      body: {
+        enabled: true,
+        deliveryType: 'CodePool',
+        staticContentText: null,
+        deliveryNote: null,
+        syncStockWithCodePool: false,
+      },
+    },
+    200,
+  );
+  assert.equal(
+    unsynced.syncStockWithCodePool,
+    false,
+    `the saved config must report syncStockWithCodePool: false, got ${JSON.stringify(unsynced)?.slice(0, 300)}`,
+  );
+
   const restock = await checked(
     baseUrl,
     `${API}/merchant/products/${digitalProduct.id}/stock-adjust`,
