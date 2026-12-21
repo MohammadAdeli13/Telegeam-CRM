@@ -4980,3 +4980,10 @@ Owner locked all three Gate-1 defaults (digital×variants mutual exclusion 422 b
 - **Node 20 CI follow-up:** The first PR-2 CI run failed because the test script unconditionally passed `NODE_OPTIONS=--no-experimental-webstorage` to Node 20.20.2. `frontend/package.json` now uses portable `vitest run`; `frontend/src/test/setup.ts` guards Node 26+'s lazy localStorage getter before installing the existing in-memory fallback. Full local gates passed with `NODE_OPTIONS` unset (155 files / 2,620 tests); bundle ceilings unchanged (entry 129,357/130,000 B, total JS 481,302/482,132 B, CSS 11,160/13,000 B). qasec delta: **APPROVE — 0 CRITICAL / 0 HIGH / 0 MEDIUM**. Direct Node 20 execution remains to be verified by PR CI.
 
 **Delivery follow-up:** one additional clean commit authorized on `feat/v0.9.0-variants-digital-rbac-frontend`, push to origin and monitor PR #69 CI. Merge, tag, release, and deploy remain unauthorized.
+
+## PR #69 merged — timer cleanup follow-up
+
+- PR #69 merged cleanly to `main` at `5288e2d88ef546b8f6b0a897248cbef65861cb80`; post-merge CI `50862412588` passed backend/lint/contract/compose checks and failed `frontend-build` after 155 files / 2,620 tests passed due to a post-teardown `window` timer error.
+- Follow-up branch: `fix/merchant-settings-timer-cleanup`. Track all six MerchantSettingsPage UI timers, replace same-key timers before rescheduling, and clear all on unmount; add a focused teardown regression test.
+- Focused test: 10 consecutive runs, all pass (16/16 tests each). Frontend gates: tokens:check, lint, typecheck, vitest, build, bundle:check all pass. Bundle (gzip-9): entry 129,362/130,000 B; total JS 481,550/482,132 B; CSS 11,160/13,000 B. qasec: **APPROVE — 0 CRITICAL / 0 HIGH / 0 MEDIUM / 1 LOW** (the LOW notes only the other five timer call sites and repeated-key rescheduling are verified by inspection rather than separate tests).
+- Scope: only `frontend/src/features/merchant/MerchantSettingsPage.tsx`, `frontend/src/test/merchant-settings-custom-fields.test.tsx`, and this `STATUS.md` entry. No merge, tag, release, or deploy authorized.
