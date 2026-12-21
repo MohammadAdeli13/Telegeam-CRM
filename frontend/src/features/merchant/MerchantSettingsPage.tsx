@@ -914,6 +914,33 @@ export function MerchantSettingsPage() {
   const [webLinkCopied, setWebLinkCopied] = useState(false);
   const [catalogMsg, setCatalogMsg] = useState<Msg | null>(null);
 
+  const uiTimersRef = useRef(new Map<string, number>());
+  const isMountedRef = useRef(false);
+  useEffect(() => {
+    const uiTimers = uiTimersRef.current;
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+      for (const timer of uiTimers.values()) {
+        window.clearTimeout(timer);
+      }
+      uiTimers.clear();
+    };
+  }, []);
+  const scheduleUiTimeout = useCallback((key: string, callback: () => void, delay: number) => {
+    const existingTimer = uiTimersRef.current.get(key);
+    if (existingTimer !== undefined) {
+      window.clearTimeout(existingTimer);
+    }
+    const timer = window.setTimeout(() => {
+      uiTimersRef.current.delete(key);
+      if (isMountedRef.current) {
+        callback();
+      }
+    }, delay);
+    uiTimersRef.current.set(key, timer);
+  }, []);
+
   /**
    * W7-2 — the `<details>` elements are uncontrolled, so a section is re-opened by
    * writing the DOM property (never the React `open` prop, which the browser's own
@@ -1120,7 +1147,7 @@ export function MerchantSettingsPage() {
       void queryClient.invalidateQueries({ queryKey: ['storefront-shop', updated.slug] });
       if (vars.section === 'webCatalog') {
         setCatalogMsg({ ok: true, text: t('merchant.allowPublicWebCatalog.saved') });
-        window.setTimeout(() => setCatalogMsg(null), 2500);
+        scheduleUiTimeout('catalogMsg', () => setCatalogMsg(null), 2500);
         return;
       }
       const done: Msg = {
@@ -1133,11 +1160,11 @@ export function MerchantSettingsPage() {
       if (vars.section === 'profile') {
         setProfileDirty(false);
         setProfileMsg(done);
-        window.setTimeout(() => setProfileMsg(null), 2500);
+        scheduleUiTimeout('profileMsg', () => setProfileMsg(null), 2500);
       } else {
         setCheckoutDirty(false);
         setCheckoutMsg(done);
-        window.setTimeout(() => setCheckoutMsg(null), 2500);
+        scheduleUiTimeout('checkoutMsg', () => setCheckoutMsg(null), 2500);
       }
     },
     onError: (err, vars) => {
@@ -1210,7 +1237,7 @@ export function MerchantSettingsPage() {
       triggerHaptic('success');
       setDetailsDirty(false);
       setDetailsMsg({ ok: true, text: t('common.saved') });
-      window.setTimeout(() => setDetailsMsg(null), 2500);
+      scheduleUiTimeout('detailsMsg', () => setDetailsMsg(null), 2500);
       void queryClient.invalidateQueries({ queryKey: ['merchant', tenantKey, 'settings'] });
       // W3-5 — the merchant-authored About fields live in these settings, so the
       // buyer's cached `['storefront-shop', slug]` entry must be refreshed too.
@@ -1363,7 +1390,7 @@ export function MerchantSettingsPage() {
     if (ok) {
       triggerHaptic('success');
       setLinkCopied(true);
-      window.setTimeout(() => setLinkCopied(false), 2000);
+      scheduleUiTimeout('linkCopied', () => setLinkCopied(false), 2000);
     }
   };
 
@@ -1511,7 +1538,7 @@ export function MerchantSettingsPage() {
     if (ok) {
       triggerHaptic('success');
       setWebLinkCopied(true);
-      window.setTimeout(() => setWebLinkCopied(false), 2000);
+      scheduleUiTimeout('webLinkCopied', () => setWebLinkCopied(false), 2000);
     }
   };
   const logoUrl = shopProfile?.logoUrl ?? activeShop?.logoUrl ?? null;

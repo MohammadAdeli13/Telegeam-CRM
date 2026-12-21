@@ -187,6 +187,32 @@ async function addCustomRow(
 }
 
 describe('merchant settings — custom field keys (W4-6 / W8-7)', () => {
+  it('clears the settings success timer when the page unmounts', async () => {
+    const user = userEvent.setup();
+    const { unmount } = renderSettings();
+    await openSection(user, 'details');
+    await addCustomRow(user, 'Gift_wrap', 'yes');
+
+    const timeoutSpy = vi.spyOn(window, 'setTimeout');
+    const clearTimeoutSpy = vi.spyOn(window, 'clearTimeout');
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    await screen.findByText('Changes saved.');
+
+    const saveTimer = timeoutSpy.mock.results.find(
+      (_result, index) => timeoutSpy.mock.calls[index]?.[1] === 2500,
+    )?.value;
+    expect(saveTimer).toBeDefined();
+
+    unmount();
+    try {
+      expect(clearTimeoutSpy).toHaveBeenCalledWith(saveTimer);
+    } finally {
+      window.clearTimeout(saveTimer);
+      timeoutSpy.mockRestore();
+      clearTimeoutSpy.mockRestore();
+    }
+  });
+
   it('trims the key but stores the merchant spelling verbatim (no lower-casing)', async () => {
     const user = userEvent.setup();
     renderSettings();
