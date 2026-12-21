@@ -14,6 +14,14 @@ configure({ asyncUtilTimeout: 5000 });
  * crash on `undefined.clear()`. Provide a real in-memory Storage when missing.
  */
 function ensureLocalStorage(): void {
+  const localStorageDescriptor = Object.getOwnPropertyDescriptor(window, 'localStorage');
+  if (Number.parseInt(process.versions.node, 10) >= 26 && localStorageDescriptor?.get) {
+    Object.defineProperty(window, 'localStorage', {
+      value: undefined,
+      configurable: true,
+    });
+  }
+
   try {
     if (window.localStorage && typeof window.localStorage.clear === 'function') {
       return;
