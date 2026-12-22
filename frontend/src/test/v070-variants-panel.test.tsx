@@ -97,6 +97,9 @@ function renderPanel(
     if (path === '/api/v1/merchant/products/{id}/variants') {
       return { data: variants, response: new Response() } as never;
     }
+    if (path === '/api/v1/merchant/products/{id}/variants/preset-axes') {
+      return { data: { axes: [{ attributeCode: 'color', titleFa: 'رنگ', unitCode: null, options: [{ code: 'red', labelFa: 'قرمز', sortOrder: 0 }] }] }, response: new Response() } as never;
+    }
     if (path === '/api/v1/merchant/products/{productId}/images') {
       const params = (init as { params?: { path?: { productId?: string } } } | undefined)?.params;
       const productId = params?.path?.productId ?? '';
@@ -158,10 +161,33 @@ describe('MerchantProductVariantsPanel (v0.7.0 §3.3)', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Save variant' }));
     await waitFor(() => expect(postMock).toHaveBeenCalledWith(
       '/api/v1/merchant/products/{id}/variants',
-      expect.objectContaining({ body: expect.objectContaining({ price: null }) }),
+      expect.objectContaining({ body: expect.objectContaining({ price: null, options: [] }) }),
     ));
+    expect(postMock.mock.calls[0]?.[1]).not.toHaveProperty('body.presetAxes');
   });
 
+  it('loads linked taxonomy axes and submits single variants in preset mode', async () => {
+    setAppLanguage('en', { explicit: true });
+    renderPanel([]);
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Add variant' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Use standard options' }));
+    await waitFor(() => expect(getMock).toHaveBeenCalledWith(
+      '/api/v1/merchant/products/{id}/variants/preset-axes',
+      expect.objectContaining({ params: { path: { id: 'p-1' } } }),
+    ));
+
+    await userEvent.click(screen.getByRole('button', { name: 'Save variant' }));
+    await waitFor(() => expect(postMock).toHaveBeenCalledWith(
+      '/api/v1/merchant/products/{id}/variants',
+      expect.objectContaining({
+        body: expect.objectContaining({
+          presetAxes: true,
+          options: [expect.objectContaining({ name: 'رنگ', value: 'قرمز', attributeCode: 'color', optionCode: 'red' })],
+        }),
+      }),
+    ));
+  });
   it.each([
     ['whitespace', '1 2', 12],
     ['ASCII comma', '1,234', 1234],

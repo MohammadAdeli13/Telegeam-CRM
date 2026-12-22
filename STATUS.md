@@ -4998,3 +4998,20 @@ Owner locked all three Gate-1 defaults (digital×variants mutual exclusion 422 b
 - Frontend compatibility chain passed in required order: `tokens:check` (0 errors / 0 warnings), lint, typecheck, tests (155 files / 2,621 tests), production build, bundle check. Gzip-9 bundle: entry JS 129,362 / 130,000 B (638 B headroom); total JS 481,550 / 482,132 B (582 B headroom, 83 files); CSS 11,160 / 13,000 B (1,840 B headroom). Limits unchanged.
 - Independent read-only qasec audit: **APPROVE — 0 CRITICAL / 0 HIGH / 0 MEDIUM**, 1 LOW non-blocking note on bundle headroom. No protected-path or tenant-filter changes were found.
 - **Hard stop:** PR-1 delivery only. Do not merge, tag, release, deploy, or start PR-2.
+
+## 2026-12-22 — v0.10.0 PR-2 frontend verification (owner visual-signoff hold)
+
+- Base: `main@55444a63` (PR #71 merge); work remains on `feat/v0.10.0-global-taxonomy-frontend`, uncommitted. No commit, push, or PR.
+- Final ordered frontend gates: `tokens:check` 0 errors / 0 warnings; lint, typecheck, build, and `bundle:check` passed; Vitest **156 files / 2,640 tests passed**.
+- Production gzip-9 bundle: entry **129,922 / 130,000 B** (78 B headroom); total JS **488,370 / 489,596 B** (1,226 B headroom; 86 files); CSS **11,184 / 13,000 B** (1,816 B headroom). ADR-0028, DESIGN_SPEC, checker comments, and pinned test comments synchronized; ceilings unchanged.
+- Visual audit: **40/40 PASS**, mounted true; overflow, touch target, input font, and sticky-header checks each **40/40** across 5 states × 2 widths × 4 locale/theme modes. Five 375px contact sheets are under `/tmp/v100-pr2-audit/final/verified-batchA` and `verified-batchB`.
+- Post-fix `v100-taxonomy.mjs` E2E **EXIT 0**; Compose `down -v` completed, with zero project containers/volumes left.
+- Read-only qasec: **APPROVE — 0 CRITICAL / 0 HIGH / 0 MEDIUM**. Protected-path diff is zero.
+- **Hard stop (superseded by owner delivery authorization below):** await owner visual sign-off on the five contact sheets before any devops handoff or delivery action.
+
+## 2026-12-22T15:23:04Z — devops — v0.10.0 PR-2 delivery authorization and preflight
+
+- Owner visual sign-off granted; commit/push/PR and CI monitoring authorized on `feat/v0.10.0-global-taxonomy-frontend` only. No merge, tag, release, or deploy authorized.
+- Preflight: branch HEAD, local main, and remote main all `55444a636059b46ae58a98ca58456ede7513b956`; `git diff --check` exit 0; protected-path diff empty. No stray image/log or audit artifacts in the change set; existing tracked application PNG assets remain untouched.
+- Delivery scope: current PR-2 frontend implementation/tests/locales/API client, focused E2E, ADR-0028, DESIGN_SPEC, bundle checker/pinned test, and STATUS.md. No application edits by devops; no additional local tests/builds run per owner instruction. Verification evidence is recorded above and supplied in the delivery authorization; GitHub CI remains the delivery gate.
+- Rollback: PR remains unmerged; close the PR to withdraw delivery. No production state is changed. Stop immediately on the first CI failure without fixes or another push.

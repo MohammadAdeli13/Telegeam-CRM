@@ -10,8 +10,13 @@
  *                                        Raised in v0.3.0-b4 for the coupon module: the
  *                                        measured entry is 127,623 B, so the cap keeps a
  *                                        2,377 B reserve (ADR-0011 §budget policy).
- *   TOTAL_JS_MAX 482,132 B   (470.83 kB) — every emitted .js, entry included. Latest raise:
- *                                        v0.9.0 PR-2 474,000 → 482,132 B (ADR-0027) at
+ *   TOTAL_JS_MAX 489,596 B   (478.12 kB) — every emitted .js, entry included. Latest raise:
+ *                                        v0.10.0 PR-2 482,132 → 489,596 B (ADR-0028) at
+ *                                        488,370 B observed on 86 files; 1,226 B headroom.
+ *                                        Entry measures 129,922 B (78 B headroom) and CSS
+ *                                        11,184 B (1,816 B headroom); ENTRY_MAX and CSS_MAX
+ *                                        did NOT move. Per-chunk gzip -9 bytes can vary by build; the aggregate above ADR-0028 is the synchronized baseline.
+ *                                        Prior: v0.9.0 PR-2 474,000 → 482,132 B (ADR-0027) at
  *                                        481,302 B measured on 83 files; the retained ceiling
  *                                        leaves 830 B headroom (within the requested ≤1,500 B).
  *                                        Entry measures 129,357 B (643 B headroom) and CSS
@@ -86,7 +91,8 @@ export const ENTRY_MAX = 130000;
  *  v0.4.0 378,000 → 404,000 B (ADR-0018), v0.6.0 404,000 → 438,000 B (ADR-0019 §D3),
  *  the v0.4.0 QA sweep 438,000 → 449,000 B (ADR-0021), v0.7.0 PR-2 449,000 → 458,000 B
  *  (ADR-0023), the ui-light-mode sweep 458,000 → 459,309 B (ADR-0024), and v0.8.0 PR-2
- *  459,309 → 472,275 B (ADR-0025).
+ *  459,309 → 472,275 B (ADR-0025), v0.8.2 472,275 → 474,000 B (ADR-0026), v0.9.0 PR-2
+ *  474,000 → 482,132 B (ADR-0027), and v0.10.0 PR-2 482,132 → 489,596 B (ADR-0028).
  *  The raise before the latest was the ui-light-mode Phase 2 sweep: Phase 1's light-mode engine branch left the
  *  tree at 458,354 B (354 B over 458,000) and the Phase 2 typography/radius/geometry sweep lands
  *  it on 458,309 B — cap = `Math.min(460_000, measurement + 1_000)` = 459,309 B (owner rule:
@@ -112,15 +118,17 @@ export const ENTRY_MAX = 130000;
  *  v0.8.1 tree (471,538 B) is the mandatory behaviour in `ProductImageFrame` (+626 B),
  *  `QuickOrderTable` (+561 B), `cart` (+295 B) and the caption decoder/remaining wiring.
  *  ENTRY_MAX (129,132 B measured, 868 B headroom) and CSS_MAX (11,160 B measured) did NOT move.
- *  v0.9.0 PR-2 (ADR-0027): final production output measures 481,302 B on 83 JS files;
- *  the 482,132 B ceiling is retained, leaving 830 B headroom (within the requested 1,500 B).
- *  Entry measures 129,357 B (643 B headroom) and CSS 11,160 B (1,840 B headroom); their
- *  130,000 B and 13,000 B ceilings remain unchanged. The variant bulk builder and digital
- *  delivery sheet stay lazy-loaded.
+ *  v0.10.0 PR-2 (ADR-0028): the observed final production output is 488,370 B on 86 JS files;
+ *  the 489,596 B ceiling leaves 1,226 B headroom. Entry measures 129,922 B
+ *  (78 B headroom) and CSS 11,184 B (1,816 B headroom); their 130,000 B and 13,000 B
+ *  ceilings remain unchanged. Per-chunk gzip -9 bytes vary by build; this aggregate is the baseline.
+ *  v0.9.0 PR-2 (ADR-0027): final production output measured 481,302 B on 83 JS files;
+ *  the 482,132 B ceiling left 830 B headroom. Entry measured 129,357 B (643 B headroom)
+ *  and CSS 11,160 B (1,840 B headroom); their ceilings did not move.
  *  Every raise is its own reviewed diff: ADR-0006 / ADR-0007 / ADR-0011 / ADR-0012 / ADR-0013 /
  *  ADR-0014 / ADR-0016 / ADR-0018 / ADR-0019 / ADR-0021 / ADR-0023 / ADR-0024 / ADR-0025 /
- *  ADR-0026 / ADR-0027. */
-export const TOTAL_JS_MAX = 482132;
+ *  ADR-0026 / ADR-0027 / ADR-0028. */
+export const TOTAL_JS_MAX = 489596;
 /** DESIGN_SPEC §7 12.70 kB CSS ceiling. v0.6.0 raised 10,496 → 13,000 B (+2,504 B) for the
  *  colorblind-safe palette blocks, the four-tab storefront bar, the wishlist surface, the
  *  digital-delivery panels and the campaign composer (ADR-0019 §D3); measures 10,849 B. */

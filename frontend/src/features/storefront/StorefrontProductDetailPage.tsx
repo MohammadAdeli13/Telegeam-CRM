@@ -32,6 +32,8 @@ import '@/shared/lib/i18n-v060';
 import '@/shared/lib/i18n-v070-variants';
 // v0.4.0 QA-sweep copy (gallery counter, out-of-stock bar, clear-cart confirm) — lazy bundle.
 import '@/shared/lib/i18n-v070-storefront';
+// v0.10.0 taxonomy specification copy — lazy bundle shared with merchant taxonomy UI.
+import '@/shared/lib/i18n-v100-taxonomy';
 import { swipeDirection } from '@/shared/lib/swipe';
 import {
   canShareMessage,
@@ -360,6 +362,7 @@ export function StorefrontProductDetailPage() {
     : t('storefront.limitedStock');
   const categoryPath = product.categoryPath ?? [];
   const specifications = product.specifications ?? [];
+  const globalSpecificationGroups = product.globalSpecificationGroups ?? [];
 
   const productSlides: GallerySlide[] =
     product.images.length > 0
@@ -964,7 +967,7 @@ export function StorefrontProductDetailPage() {
             is no «کلید/مقدار» header anywhere. Each value is a text node inside
             `<bdi>` (never `dangerouslySetInnerHTML`), and boolean-ish values render
             a `Check` / `X` icon with an `sr-only` label instead of raw ✅/❌. */}
-        {specifications.length > 0 ? (
+        {specifications.length > 0 || globalSpecificationGroups.length > 0 ? (
           <section
             data-testid="pdp-spec-sheet"
             className="overflow-hidden rounded-card border border-border bg-card pt-3"
@@ -972,61 +975,101 @@ export function StorefrontProductDetailPage() {
             <h2 className="px-4 pb-2 text-card-title text-foreground">
               {t('storefront.specificationsTitle')}
             </h2>
-            <table className="w-full table-fixed border-collapse text-start">
-              <tbody>
-                {specifications.map((specification, index) => {
-                  const isLast = index === specifications.length - 1;
-                  const value = specification.values?.length
-                    ? specification.values.join('، ')
-                    : specification.value;
-                  const booleanValue = specBoolean(value);
-                  return (
-                    <tr key={`${specification.key}-${index}`} className="align-top">
-                      <th
-                        scope="row"
-                        className={cn(
-                          'w-[38%] bg-muted/50 ps-3 pe-2 py-2.5 text-start align-top text-sm font-normal text-foreground',
-                          !isLast && 'border-b border-border',
-                        )}
-                      >
-                        <bdi>{specification.key}</bdi>
-                      </th>
-                      <td
-                        className={cn(
-                          'w-[62%] py-2.5 pe-3 align-top text-sm whitespace-normal break-words text-muted-foreground',
-                          !isLast && 'border-b border-border',
-                        )}
-                      >
-                        {booleanValue === null ? (
-                          <bdi>{value}</bdi>
-                        ) : (
-                          <span className="inline-flex items-center">
-                            {booleanValue ? (
-                              <Check
-                                className="size-4 shrink-0 text-success-foreground"
-                                strokeWidth={1.75}
-                                aria-hidden="true"
-                              />
-                            ) : (
-                              <X
-                                className="size-4 shrink-0 text-muted-foreground"
-                                strokeWidth={1.75}
-                                aria-hidden="true"
-                              />
-                            )}
-                            <span className="sr-only">
-                              {booleanValue
-                                ? t('merchant.catalog.specYes')
-                                : t('merchant.catalog.specNo')}
+            {globalSpecificationGroups.length > 0 ? (
+              <div
+                data-testid="pdp-global-specifications"
+                role="group"
+                aria-label={t('taxonomy.specifications')}
+                className="space-y-3 px-4 pb-3"
+              >
+                {globalSpecificationGroups.map((group, groupIndex) => (
+                  <section key={`${group.groupFa}-${groupIndex}`}>
+                    <h3 className="pb-1 text-label text-foreground">{group.groupFa}</h3>
+                    <dl className="divide-y divide-border">
+                      {group.items.map((item) => {
+                        const label = item.optionLabelFa?.trim() || item.displayValue?.trim() || '';
+                        const unitSymbol = item.unitSymbol?.trim();
+                        const value =
+                          unitSymbol && label && !label.endsWith(unitSymbol)
+                            ? `${label} ${unitSymbol}`
+                            : label;
+                        if (!value) {
+                          return null;
+                        }
+                        return (
+                          <div
+                            key={item.attributeCode}
+                            className="grid grid-cols-[38%_1fr] gap-x-3 py-2.5 text-sm"
+                          >
+                            <dt className="text-foreground">{item.titleFa}</dt>
+                            <dd className="break-words text-muted-foreground">
+                              <bdi>{value}</bdi>
+                            </dd>
+                          </div>
+                        );
+                      })}
+                    </dl>
+                  </section>
+                ))}
+              </div>
+            ) : null}
+            {specifications.length > 0 ? (
+              <table className="w-full table-fixed border-collapse text-start">
+                <tbody>
+                  {specifications.map((specification, index) => {
+                    const isLast = index === specifications.length - 1;
+                    const value = specification.values?.length
+                      ? specification.values.join('، ')
+                      : specification.value;
+                    const booleanValue = specBoolean(value);
+                    return (
+                      <tr key={`${specification.key}-${index}`} className="align-top">
+                        <th
+                          scope="row"
+                          className={cn(
+                            'w-[38%] bg-muted/50 ps-3 pe-2 py-2.5 text-start align-top text-sm font-normal text-foreground',
+                            !isLast && 'border-b border-border',
+                          )}
+                        >
+                          <bdi>{specification.key}</bdi>
+                        </th>
+                        <td
+                          className={cn(
+                            'w-[62%] py-2.5 pe-3 align-top text-sm whitespace-normal break-words text-muted-foreground',
+                            !isLast && 'border-b border-border',
+                          )}
+                        >
+                          {booleanValue === null ? (
+                            <bdi>{value}</bdi>
+                          ) : (
+                            <span className="inline-flex items-center">
+                              {booleanValue ? (
+                                <Check
+                                  className="size-4 shrink-0 text-success-foreground"
+                                  strokeWidth={1.75}
+                                  aria-hidden="true"
+                                />
+                              ) : (
+                                <X
+                                  className="size-4 shrink-0 text-muted-foreground"
+                                  strokeWidth={1.75}
+                                  aria-hidden="true"
+                                />
+                              )}
+                              <span className="sr-only">
+                                {booleanValue
+                                  ? t('merchant.catalog.specYes')
+                                  : t('merchant.catalog.specNo')}
+                              </span>
                             </span>
-                          </span>
-                        )}
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
+                          )}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            ) : null}
           </section>
         ) : null}
       </div>

@@ -173,7 +173,19 @@ function renderPage() {
 }
 
 const postMock = vi.mocked(apiClient.POST);
+const patchMock = vi.mocked(apiClient.PATCH);
 const getMock = vi.mocked(apiClient.GET);
+
+function taxonomySearchTerms(): unknown[] {
+  const calls = (
+    apiClient.GET as unknown as {
+      mock: { calls: Array<[string, { params?: { query?: Record<string, unknown> } }?]> };
+    }
+  ).mock.calls;
+  return calls
+    .filter(([path]) => path === '/api/v1/taxonomy/leaves')
+    .map(([, init]) => init?.params?.query?.search);
+}
 
 /** The generated client is mocked at runtime, so read its calls through one cast. */
 function historyFilterCalls(): (string | undefined)[] {
@@ -475,6 +487,115 @@ describe('specifications table (§2.6)', () => {
     // The first (start-side) column is the narrow one.
     const firstCol = table.querySelector('col');
     expect(firstCol?.className).toContain('w-[38%]');
+  });
+});
+
+describe('taxonomy product payload bridge (§5)', () => {
+  it('hydrates a linked product and retains its other structured values when editing one', async () => {
+    const { globalCategoryIdFromSlug } = await import('@/features/merchant/taxonomy-api');
+    const globalCategoryId = await globalCategoryIdFromSlug('smartphones');
+    const linkedProduct = {
+      ...mug,
+      globalCategoryId,
+      globalCategoryPathFa: 'Electronics / Phones / Smartphones',
+      hasStructuredValues: true,
+      structuredAttributeValues: [
+        { attributeCode: 'color', dataType: 'text', textValue: 'Blue' },
+        { attributeCode: 'weight', dataType: 'number', numberValue: 250 },
+      ],
+    };
+    mockRoutes['/api/v1/merchant/products'] = { items: [linkedProduct], page: 1, pageSize: 20, total: 1 };
+    mockRoutes['/api/v1/taxonomy/tree'] = [{ slug: 'electronics', titleFa: 'Electronics', depth: 1, children: [{ slug: 'phones', titleFa: 'Phones', depth: 2 }] }];
+    mockRoutes['/api/v1/taxonomy/categories/{key}/children'] = [{ slug: 'smartphones', titleFa: 'Smartphones', depth: 3 }];
+    mockRoutes['/api/v1/taxonomy/leaves'] = [{ slug: 'smartphones', titleFa: 'Smartphones', pathFa: linkedProduct.globalCategoryPathFa, attributeCount: 2 }];
+    mockRoutes['/api/v1/taxonomy/leaves/{slug}'] = {
+      slug: 'smartphones',
+      titleFa: 'Smartphones',
+      pathFa: linkedProduct.globalCategoryPathFa,
+      groups: [{
+        groupFa: 'Specifications',
+        attributes: [
+          { code: 'color', titleFa: 'Color', dataType: 'text', isRequired: false, isVariant: false, unitCode: null, unit: null, options: [] },
+          { code: 'weight', titleFa: 'Weight', dataType: 'number', isRequired: false, isVariant: false, unitCode: null, unit: null, options: [] },
+        ],
+      }],
+    };
+
+    const user = userEvent.setup();
+    renderPage();
+    await user.click(within(await productCard()).getByRole('button', { name: 'Edit product' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Edit product' });
+    const color = await within(dialog).findByLabelText('Color');
+    expect(color).toHaveValue('Blue');
+    expect(within(dialog).getByLabelText('Weight')).toHaveValue(250);
+    await waitFor(() => expect(taxonomySearchTerms()).toContain('Smartphones'));
+
+    await user.click(within(dialog).getByRole('button', { name: 'Change' }));
+    await user.click(await screen.findByRole('button', { name: 'Electronics' }));
+    await user.click(await screen.findByRole('button', { name: /Phones/ }));
+    await user.click(await screen.findByRole('button', { name: 'Smartphones' }));
+    await user.clear(color);
+    await user.type(color, 'Green');
+    await user.click(within(dialog).getByRole('button', { name: 'Save' }));
+
+    await waitFor(() => expect(patchMock).toHaveBeenCalled());
+    const patchCall = (patchMock.mock.calls as unknown as Array<[string, { body?: Record<string, unknown> }]>).find(([path]) => path === '/api/v1/merchant/products/{id}');
+    const body = patchCall?.[1].body ?? {};
+    expect(body.globalCategoryId).toBe(linkedProduct.globalCategoryId);
+    expect(body.structuredAttributeValues).toEqual(expect.arrayContaining([
+      { attributeCode: 'color', textValue: 'Green' },
+      { attributeCode: 'weight', numberValue: 250 },
+    ]));
+    expect(body.structuredAttributeValues).toHaveLength(2);
+  });
+
+  it('sends explicit null category and [] structured values after unlinking a hydrated UUID', async () => {
+    const { globalCategoryIdFromSlug } = await import('@/features/merchant/taxonomy-api');
+    const globalCategoryId = await globalCategoryIdFromSlug('smartphones');
+    const linkedProduct = {
+      ...mug,
+      globalCategoryId,
+      globalCategoryPathFa: 'Electronics / Phones / Smartphones',
+      hasStructuredValues: true,
+      structuredAttributeValues: [
+        { attributeCode: 'color', dataType: 'text', textValue: 'Blue' },
+      ],
+    };
+    mockRoutes['/api/v1/merchant/products'] = { items: [linkedProduct], page: 1, pageSize: 20, total: 1 };
+    mockRoutes['/api/v1/taxonomy/tree'] = [{ slug: 'electronics', titleFa: 'Electronics', depth: 1, children: [{ slug: 'phones', titleFa: 'Phones', depth: 2 }] }];
+    mockRoutes['/api/v1/taxonomy/categories/{key}/children'] = [{ slug: 'smartphones', titleFa: 'Smartphones', depth: 3 }];
+    mockRoutes['/api/v1/taxonomy/leaves'] = [{ slug: 'smartphones', titleFa: 'Smartphones', pathFa: linkedProduct.globalCategoryPathFa, attributeCount: 1 }];
+    mockRoutes['/api/v1/taxonomy/leaves/{slug}'] = {
+      slug: 'smartphones',
+      titleFa: 'Smartphones',
+      pathFa: linkedProduct.globalCategoryPathFa,
+      groups: [{
+        groupFa: 'Specifications',
+        attributes: [{ code: 'color', titleFa: 'Color', dataType: 'text', isRequired: false, isVariant: false, unitCode: null, unit: null, options: [] }],
+      }],
+    };
+
+    const user = userEvent.setup();
+    renderPage();
+    await user.click(within(await productCard()).getByRole('button', { name: 'Edit product' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Edit product' });
+    const color = await within(dialog).findByLabelText('Color');
+    await waitFor(() => expect(taxonomySearchTerms()).toContain('Smartphones'));
+
+    await user.click(within(dialog).getByRole('button', { name: 'Change' }));
+    await user.click(await screen.findByRole('button', { name: 'Electronics' }));
+    await user.click(await screen.findByRole('button', { name: /Phones/ }));
+    await user.click(await screen.findByRole('button', { name: 'Smartphones' }));
+    expect(color).toHaveValue('Blue');
+    await user.click(await screen.findByRole('button', { name: 'Unlink' }));
+    expect(within(dialog).getByRole('region', { name: 'Global category' })).not.toHaveTextContent('Electronics / Phones / Smartphones');
+    await user.click(within(dialog).getByRole('button', { name: 'Save' }));
+
+    await waitFor(() => expect(patchMock).toHaveBeenCalled());
+    const updateCall = (patchMock.mock.calls as unknown as Array<[string, { body?: Record<string, unknown> }]>).find(([path]) => path === '/api/v1/merchant/products/{id}');
+    const body = updateCall?.[1].body ?? {};
+    expect(body.globalCategoryId).toBeNull();
+    expect(body.structuredAttributeValues).toEqual([]);
   });
 });
 

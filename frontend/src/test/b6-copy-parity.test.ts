@@ -127,8 +127,9 @@ describe('v0.3.0-b7 locale copy contract', () => {
     // +1 base leaf: `errors.staff_access_expired` stays eager because AuthPage and
     // RequirePermission render it before lazy staff copy is loaded. The v0.9.0
     // code-pool stock message is owned by lazy `variants.stockManagedByCodePool`.
-    expect(english.size).toBe(1070);
-    expect(persian.size).toBe(1070);
+    // +9 eager `errors.<code>` leaves shared by both base locales: 1070 → 1079.
+    expect(english.size).toBe(1079);
+    expect(persian.size).toBe(1079);
   });
 
   it('pins each bundle size so a leaf can only move by editing both sides', () => {
@@ -137,10 +138,11 @@ describe('v0.3.0-b7 locale copy contract', () => {
     // bundle (49 → 57); the merged total did not move. Pinning the split as well as the
     // sum makes a future "just move it back" edit visible as a test diff instead of an
     // unexplained bundle number.
-    // Base = 937 pinned leaves + eager `errors.staff_access_expired` = 938.
+    // Base = 937 pinned leaves + eager `errors.staff_access_expired` + 9 shared
+    // `errors.<code>` leaves = 947.
     // Code-pool stock copy remains in the lazy variants bundle, not `errors.*`.
-    expect(leaves(BASE_TREE_EN)).toHaveLength(938);
-    expect(leaves(BASE_TREE_FA)).toHaveLength(938);
+    expect(leaves(BASE_TREE_EN)).toHaveLength(947);
+    expect(leaves(BASE_TREE_FA)).toHaveLength(947);
     expect(leaves(V030C_TREE_EN)).toHaveLength(78);
     // `fa` is one higher on purpose: the Persian sheet's Jalali field needs its own
     // `dateHint` wording ("enter the Jalali date"), which overrides the base

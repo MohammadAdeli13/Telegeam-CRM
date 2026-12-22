@@ -275,6 +275,15 @@ const ALLOWED: Array<[string, string, string]> = [
   ['channel_partial_send_failed', 'Part of the post was published to the channel, but sending did not complete. To avoid duplicates, do not send it again.', 'بخشی از پست در کانال منتشر شد، اما ارسال کامل نشد. برای جلوگیری از تکرار، دوباره ارسال نکنید.'],
   ['invalid_specification_definition', 'Review the specification definitions and try again.', 'تعریف مشخصات را بررسی کنید و دوباره تلاش کنید.'],
   ['spec_option_invalid', 'Choose only options listed for this specification.', 'فقط گزینه‌های تعریف‌شده برای این مشخصه را انتخاب کنید.'],
+  ['taxonomy_not_found', 'The selected taxonomy category was not found.', 'دسته‌بندی جهانی انتخاب‌شده یافت نشد.'],
+  ['taxonomy_not_leaf', 'Choose a leaf taxonomy category.', 'یک دسته‌بندی نهایی جهانی انتخاب کنید.'],
+  ['taxonomy_cross_leaf_attribute', 'Taxonomy attributes must belong to the selected category.', 'ویژگی‌ها باید متعلق به دسته‌بندی جهانی انتخاب‌شده باشند.'],
+  ['taxonomy_invalid_option_code', 'One of the selected taxonomy options is no longer valid.', 'یکی از گزینه‌های ویژگی انتخاب‌شده دیگر معتبر نیست.'],
+  ['taxonomy_wrong_data_type', 'A taxonomy value has an invalid format.', 'قالب یکی از مقادیر ویژگی معتبر نیست.'],
+  ['taxonomy_attribute_required', 'Complete all required taxonomy attributes.', 'همه ویژگی‌های الزامی دسته‌بندی جهانی را تکمیل کنید.'],
+  ['taxonomy_unit_missing', 'A required taxonomy unit is missing.', 'واحد الزامی ویژگی وارد نشده است.'],
+  ['product_attribute_value_conflict', 'The product attribute values conflict with the selected category.', 'مقادیر ویژگی‌های محصول با دسته انتخاب‌شده سازگار نیستند.'],
+  ['variant_axis_duplicate', 'Variant axes must be unique.', 'محورهای تنوع باید یکتا باشند.'],
   // v0.3.0-b — bulk discount + QR surface.
   [
     'discount_target_required',

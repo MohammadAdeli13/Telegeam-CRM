@@ -2094,6 +2094,36 @@ function ProductPanel({
   const lang = normalizeLanguage(i18n.language);
   const currencyUnit = getCurrencyUnit(currency, lang);
   const [serverError, setServerError] = useState<string | null>(null);
+  const [globalCategoryPath, setGlobalCategoryPath] = useState<string | null>(() => editing?.globalCategoryPathFa ?? null);
+  const [globalCategorySlug, setGlobalCategorySlug] = useState<string | null>(null);
+  const [taxonomyTouched, setTaxonomyTouched] = useState(false);
+  const linkedCategoryPath = editing?.globalCategoryPathFa ?? '';
+  const linkedCategorySearch = useQuery({
+    queryKey: ['global-taxonomy', 'leaves', linkedCategoryPath],
+    enabled: Boolean(editing?.globalCategoryId && linkedCategoryPath && !globalCategorySlug && !taxonomyTouched),
+    queryFn: async () => {
+      const { globalCategoryIdFromSlug, searchTaxonomyLeaves } = await import('./taxonomy-api');
+      const linkedCategoryTitle = linkedCategoryPath.split('/').at(-1)?.trim() ?? '';
+      const leaves = await searchTaxonomyLeaves(linkedCategoryTitle);
+      const linkedLeaf = leaves.find((leaf) => leaf.pathFa === linkedCategoryPath);
+      if (!linkedLeaf || await globalCategoryIdFromSlug(linkedLeaf.slug) !== editing?.globalCategoryId) return null;
+      return linkedLeaf;
+    },
+    staleTime: 60_000,
+  });
+  useEffect(() => {
+    if (taxonomyTouched || !editing?.globalCategoryId || globalCategorySlug || !linkedCategorySearch.data) return;
+    setGlobalCategorySlug(linkedCategorySearch.data.slug);
+  }, [editing?.globalCategoryId, globalCategorySlug, linkedCategorySearch.data, taxonomyTouched]);
+  const [structuredValues, setStructuredValues] = useState<Record<string, string | number | boolean>>(() =>
+    Object.fromEntries((editing?.structuredAttributeValues ?? []).flatMap((item) => {
+      const value = item.optionCode ?? item.numberValue ?? item.booleanValue ?? item.textValue;
+      return value == null ? [] : [[item.attributeCode, value]];
+    })),
+  );
+  const [structuredTypes, setStructuredTypes] = useState<Record<string, string>>(() =>
+    Object.fromEntries((editing?.structuredAttributeValues ?? []).map((item) => [item.attributeCode, item.dataType])),
+  );
   /**
    * §2.9 — the spec editor lives in local state until Save. `specTouched` is what decides
    * between «send the array» (touched, `[]` clears) and «omit the field» (never touched).
@@ -2223,6 +2253,22 @@ function ProductPanel({
       const specifications: ProductSpecificationDto[] | null = specTouched
         ? effectiveSpecRows.map((row) => ({ key: row.key.trim(), value: row.definition?.type === 'choice' ? row.values.join(SPEC_CHOICE_JOIN) : row.value.trim(), ...(row.definition?.type === 'choice' && row.values.length ? { values: row.values } : {}) }))
         : null;
+      const taxonomyPayload = taxonomyTouched
+        ? {
+            globalCategoryId: globalCategorySlug
+              ? await import('./taxonomy-api').then(({ globalCategoryIdFromSlug }) => globalCategoryIdFromSlug(globalCategorySlug))
+              : null,
+            structuredAttributeValues: globalCategorySlug
+              ? Object.entries(structuredValues).map(([attributeCode, value]) => {
+                  const dataType = structuredTypes[attributeCode];
+                  if (dataType === 'boolean') return { attributeCode, booleanValue: value === true };
+                  if (dataType === 'number') return { attributeCode, numberValue: Number(value) };
+                  if (dataType === 'select') return { attributeCode, optionCode: String(value) };
+                  return { attributeCode, textValue: String(value) };
+                })
+              : [],
+          }
+        : {};
       const body = {
         categoryId: values.categoryId,
         name: values.name,
@@ -2230,6 +2276,7 @@ function ProductPanel({
         description: values.description.trim() || null,
         price: Number(toLatinDigits(values.price)),
         isActive: values.isActive,
+        ...taxonomyPayload,
       };
 
       // §2.5 — absent keeps, a value sets, and an explicit clear is its own flag: a SKU or
@@ -2415,6 +2462,26 @@ function ProductPanel({
           Rows submit in the order they are rendered; the whole array goes only once touched.
           b7 §2.6 — a header-less two-column table: the placeholders carry the column
           meaning, so neither «کلید» nor «مقدار» appears anywhere in the editor. */}
+      <Suspense fallback={<p role="status" className="text-caption text-muted-foreground">{t('taxonomy.loading')}</p>}>
+        <LazyTaxonomyPicker
+          value={globalCategorySlug ?? (taxonomyTouched ? null : editing?.globalCategoryId ?? null)}
+          displayPath={globalCategoryPath}
+          onChange={(slug, path) => {
+            if (slug !== null && (slug === globalCategorySlug || path === globalCategoryPath)) {
+              setGlobalCategorySlug(slug);
+              setGlobalCategoryPath(path);
+              return;
+            }
+            setTaxonomyTouched(true);
+            setGlobalCategorySlug(slug);
+            setGlobalCategoryPath(path);
+            setStructuredValues({});
+            setStructuredTypes({});
+          }}
+        />
+        <LazyTaxonomyAttributes leafSlug={globalCategorySlug} values={structuredValues} onChange={(next, types) => { setTaxonomyTouched(true); setStructuredValues(next); if (types) setStructuredTypes((current) => ({ ...current, ...types })); }} />
+      </Suspense>
+
       <fieldset className="min-w-0 space-y-2">
         <legend className="text-label text-foreground">{t('merchant.catalog.specificationsLabel')}</legend>
         <div data-testid="specification-rows" className="min-w-0 overflow-x-auto pb-24 scroll-mb-24">
@@ -2514,6 +2581,14 @@ function ProductPanel({
  * v0.7.0 A.1 — the collapsed «گزینهها و تنوع» section. The editor chunk is requested
  * only when the merchant opens it, which is what keeps `ENTRY_MAX` untouched.
  */
+const LazyTaxonomyPicker = lazy(async () => {
+  const module = await import('./TaxonomyFields');
+  return { default: module.TaxonomyPicker };
+});
+const LazyTaxonomyAttributes = lazy(async () => {
+  const module = await import('./TaxonomyFields');
+  return { default: module.TaxonomyAttributes };
+});
 const LazyVariantsPanel = lazy(() => import('./MerchantProductVariantsPanel'));
 
 function VariantsSection({
