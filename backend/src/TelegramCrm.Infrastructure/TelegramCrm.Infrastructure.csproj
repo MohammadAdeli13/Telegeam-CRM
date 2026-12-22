@@ -27,6 +27,11 @@
   </ItemGroup>
 
   <ItemGroup>
+    <!-- Locked v4.0.4 global taxonomy dataset (v0.10.0 contract §2-1): embedded so no filesystem path is needed. -->
+    <EmbeddedResource Include="Persistence/SeedData/*.clean.json" />
+  </ItemGroup>
+
+  <ItemGroup>
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
   </ItemGroup>
 

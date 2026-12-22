@@ -193,7 +193,41 @@ public sealed record ProductDto(
     // active). Nullable and omitted when null, so a variant-less product serializes byte-identically
     // to its pre-variant payload; the base Price/Stock above stay the stored product-row values.
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] decimal? EffectivePrice = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? EffectiveStock = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? EffectiveStock = null,
+    // v0.10.0 §4.2: global taxonomy link + structured specification values (§3.1-3.2). Additive and
+    // nullable/omitted when absent so a product with no taxonomy link serializes as before.
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Guid? GlobalCategoryId = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? GlobalCategoryPathFa = null,
+    bool HasStructuredValues = false,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<StructuredAttributeValueDto>? StructuredAttributeValues = null);
+
+/// <summary>One stored structured specification value of a product as returned by the merchant API (§4.2).</summary>
+/// <param name="AttributeCode">Global attribute code (e.g. <c>color</c>).</param>
+/// <param name="DataType">Snapshot data type of the attribute: <c>select</c>, <c>number</c>, <c>boolean</c> or <c>text</c>.</param>
+/// <param name="TextValue">Populated for <c>text</c> attributes.</param>
+/// <param name="NumberValue">Populated for <c>number</c> attributes.</param>
+/// <param name="BooleanValue">Populated for <c>boolean</c> attributes.</param>
+/// <param name="OptionCode">Populated for <c>select</c> attributes.</param>
+public sealed record StructuredAttributeValueDto(
+    string AttributeCode,
+    string DataType,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? TextValue = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] decimal? NumberValue = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? BooleanValue = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? OptionCode = null);
+
+/// <summary>One row of a submitted structured specification value set (§4.2, §3.2).</summary>
+/// <param name="AttributeCode">Code of an attribute on the product's linked leaf.</param>
+/// <param name="OptionCode">Option code for <c>select</c> attributes.</param>
+/// <param name="NumberValue">Value for <c>number</c> attributes (numeric(18,4)).</param>
+/// <param name="BooleanValue">Value for <c>boolean</c> attributes.</param>
+/// <param name="TextValue">Value for <c>text</c> attributes.</param>
+public sealed record StructuredAttributeValueInputDto(
+    string AttributeCode,
+    string? OptionCode = null,
+    decimal? NumberValue = null,
+    bool? BooleanValue = null,
+    string? TextValue = null);
 
 /// <summary>Request body of <c>POST /merchant/products</c>.</summary>
 /// <remarks>
@@ -212,7 +246,9 @@ public sealed record CreateProductRequest(
     bool? IsActive,
     string? Sku = null,
     decimal? CostPrice = null,
-    IReadOnlyList<ProductSpecificationDto>? Specifications = null)
+    IReadOnlyList<ProductSpecificationDto>? Specifications = null,
+    Guid? GlobalCategoryId = null,
+    IReadOnlyList<StructuredAttributeValueInputDto>? StructuredAttributeValues = null)
 {
     /// <summary>Legacy API input; omitted by the product form and null unless explicitly supplied.</summary>
     public decimal? CompareAtPrice { get; init; }
@@ -245,7 +281,51 @@ public sealed record UpdateProductRequest(
     decimal? CostPrice = null,
     IReadOnlyList<ProductSpecificationDto>? Specifications = null,
     bool? ClearSku = null,
-    bool? ClearCostPrice = null);
+    bool? ClearCostPrice = null)
+{
+    private Guid? _globalCategoryId;
+    private IReadOnlyList<StructuredAttributeValueInputDto>? _structuredAttributeValues;
+
+    /// <summary>
+    /// True when the JSON body carried <c>globalCategoryId</c> (even as an explicit <c>null</c>).
+    /// <c>System.Text.Json</c> only invokes an <c>init</c> setter for a property present in the
+    /// payload, so this distinguishes "absent = unchanged" from "present-and-null = clear".
+    /// </summary>
+    [JsonIgnore]
+    public bool GlobalCategoryIdSpecified { get; private set; }
+
+    /// <summary>
+    /// Link to a depth-3 global taxonomy leaf (v0.10.0 §3.1). Present-and-null clears the link and
+    /// deletes all structured value rows atomically; omitted leaves the link untouched.
+    /// </summary>
+    public Guid? GlobalCategoryId
+    {
+        get => _globalCategoryId;
+        init
+        {
+            _globalCategoryId = value;
+            GlobalCategoryIdSpecified = true;
+        }
+    }
+
+    /// <summary>True when the JSON body carried <c>structuredAttributeValues</c> (even as <c>[]</c>).</summary>
+    [JsonIgnore]
+    public bool StructuredAttributeValuesSpecified { get; private set; }
+
+    /// <summary>
+    /// Complete desired structured value set (v0.10.0 §3.2): omitted leaves the stored rows
+    /// untouched, present (including an empty array) replaces the whole set atomically.
+    /// </summary>
+    public IReadOnlyList<StructuredAttributeValueInputDto>? StructuredAttributeValues
+    {
+        get => _structuredAttributeValues;
+        init
+        {
+            _structuredAttributeValues = value;
+            StructuredAttributeValuesSpecified = true;
+        }
+    }
+}
 
 
 /// <summary>Request body of <c>POST /merchant/products/{id}/stock-adjust</c>.</summary>
@@ -317,23 +397,28 @@ public sealed record UpsertProductVariantRequest(
     int? SortOrder = null,
     Guid? ImageId = null,
     bool? ClearImage = null,
-    IReadOnlyList<ProductVariantOptionRequest>? Options = null);
+    IReadOnlyList<ProductVariantOptionRequest>? Options = null,
+    bool? PresetAxes = null);
 
 /// <summary>One option row of an <see cref="UpsertProductVariantRequest"/>.</summary>
 public sealed record ProductVariantOptionRequest(
-    string Name,
-    string Value,
+    string Name = "",
+    string Value = "",
     string? AttributeCode = null,
     string? OptionValueCode = null,
     string? UnitCode = null,
-    int? SortOrder = null);
+    int? SortOrder = null,
+    string? OptionCode = null);
 
 /// <summary>Body of <c>POST /merchant/products/{id}/variants/reorder</c>: the new <c>SortOrder</c> sequence.</summary>
 public sealed record ReorderProductVariantsRequest(IReadOnlyList<Guid> VariantIds);
 
 /// <summary>Body of <c>POST /merchant/products/{id}/variants/bulk</c>: one item per variant to create atomically.</summary>
 /// <param name="Variants">Maximum 100 items; each carries its own options, price (nullable → inherits product price), and stock.</param>
-public sealed record BulkCreateVariantsRequest(IReadOnlyList<CreateProductVariantRequest> Variants);
+/// <param name="PresetAxes">v0.10.0 §3.3 strict taxonomy-validated mode; <c>true</c> enables it, while absent, <c>null</c>, or <c>false</c> keeps the free-form path unchanged.</param>
+public sealed record BulkCreateVariantsRequest(
+    IReadOnlyList<CreateProductVariantRequest> Variants,
+    bool? PresetAxes = null);
 
 /// <summary>One row of <see cref="BulkCreateVariantsRequest"/>.</summary>
 /// <param name="Label">Display label (defaulted to options joined when blank).</param>
@@ -345,6 +430,7 @@ public sealed record BulkCreateVariantsRequest(IReadOnlyList<CreateProductVarian
 /// <param name="IsActive">Active flag.</param>
 /// <param name="SortOrder">Display order.</param>
 /// <param name="Options">Variant option rows.</param>
+/// <param name="PresetAxes">When true, strict preset-axis mode: each option must carry <c>attributeCode</c> + <c>optionCode</c> from the product's linked leaf (§3.3); default free-form.</param>
 public sealed record CreateProductVariantRequest(
     string? Label = null,
     string? Sku = null,
@@ -354,7 +440,8 @@ public sealed record CreateProductVariantRequest(
     decimal? CostPrice = null,
     bool IsActive = true,
     int SortOrder = 0,
-    IReadOnlyList<BulkVariantOptionDto>? Options = null);
+    IReadOnlyList<BulkVariantOptionDto>? Options = null,
+    bool? PresetAxes = null);
 
 /// <summary>One option row of a <see cref="CreateProductVariantRequest"/>.</summary>
 /// <param name="Name">Option name, e.g. "Color".</param>
@@ -363,13 +450,15 @@ public sealed record CreateProductVariantRequest(
 /// <param name="OptionValueCode">Optional option-value code.</param>
 /// <param name="UnitCode">Optional unit code.</param>
 /// <param name="SortOrder">Option sort order.</param>
+/// <param name="OptionCode">Strict preset-axis option code (v0.10.0 §3.3); optional in free-form.</param>
 public sealed record BulkVariantOptionDto(
-    string Name,
-    string Value,
+    string Name = "",
+    string Value = "",
     string? AttributeCode = null,
     string? OptionValueCode = null,
     string? UnitCode = null,
-    int? SortOrder = null);
+    int? SortOrder = null,
+    string? OptionCode = null);
 
 /// <summary>One row of <c>GET /merchant/products/{id}/stock-history</c> (v0.3.0-b7 §1.4).</summary>
 /// <param name="Id">Row id.</param>

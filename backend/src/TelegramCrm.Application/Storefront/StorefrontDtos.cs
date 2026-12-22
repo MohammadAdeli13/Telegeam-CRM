@@ -167,6 +167,22 @@ public sealed record StorefrontProductVariantDto(
     decimal EffectivePrice = 0m,
     bool InheritsBasePrice = false);
 
+/// <summary>One structured specification item on the storefront PDP (v0.10.0 §4.3).
+/// Unset optional fields are omitted from JSON (<c>WhenWritingNull</c>).</summary>
+public sealed record StorefrontGlobalSpecificationItemDto(
+    string AttributeCode,
+    string TitleFa,
+    string DataType,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? OptionLabelFa = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? DisplayValue = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? UnitCode = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? UnitSymbol = null);
+
+/// <summary>One <c>GroupFa</c> bucket of the storefront PDP structured specification table (v0.10.0 §4.3).</summary>
+public sealed record StorefrontGlobalSpecificationGroupDto(
+    string GroupFa,
+    IReadOnlyList<StorefrontGlobalSpecificationItemDto> Items);
+
 /// <summary>Full product detail returned by <c>GET /storefront/{shopSlug}/products/{id}</c>.</summary>
 public sealed record StorefrontProductDetailDto(
     Guid Id,
@@ -183,7 +199,8 @@ public sealed record StorefrontProductDetailDto(
     IReadOnlyList<StorefrontCategoryDto> CategoryPath,
     IReadOnlyList<ProductSpecificationDto> Specifications,
     bool IsSubscribed = false,
-    IReadOnlyList<StorefrontProductVariantDto>? Variants = null);
+    IReadOnlyList<StorefrontProductVariantDto>? Variants = null,
+    IReadOnlyList<StorefrontGlobalSpecificationGroupDto>? GlobalSpecificationGroups = null);
 
 /// <summary>One product/quantity line in a cart validation or checkout request. <c>VariantId</c> is the
 /// additive v0.7.0 trailing field: required when the product has variants, <c>null</c> otherwise.</summary>

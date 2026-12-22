@@ -20,6 +20,7 @@ using TelegramCrm.Application.Telegram;
 using TelegramCrm.Infrastructure.Auth;
 using TelegramCrm.Infrastructure.Orders;
 using TelegramCrm.Infrastructure.Persistence;
+using TelegramCrm.Infrastructure.Persistence.Seeding;
 using TelegramCrm.Infrastructure.Storage;
 using TelegramCrm.Infrastructure.Telegram;
 
@@ -78,6 +79,8 @@ public static class DependencyInjection
         });
 
         services.AddScoped<IAppDbContext>(sp => sp.GetRequiredService<CrmDbContext>());
+        services.AddScoped<IGlobalTaxonomySeeder, GlobalTaxonomySeeder>();
+        services.AddScoped<TelegramCrm.Infrastructure.Taxonomy.GlobalTaxonomyService>();
 
         services.AddScoped<IJwtTokenService, JwtTokenService>();
         services.AddScoped<TelegramInitDataValidator>();
@@ -92,6 +95,7 @@ public static class DependencyInjection
         services.AddScoped<ShippingMethodService>();
         services.AddScoped<CategoryService>();
         services.AddScoped<ProductService>();
+        services.AddScoped<ProductAttributeValueService>();
         services.AddScoped<ProductVariantService>();
         services.AddScoped<ProductImageService>();
         services.AddScoped<BulkDiscountService>();

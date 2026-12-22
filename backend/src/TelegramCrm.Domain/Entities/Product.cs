@@ -13,6 +13,13 @@ public class Product : Entity, ITenantOwned
 
     public Guid CategoryId { get; set; }
 
+    /// <summary>
+    /// Optional link to a global taxonomy leaf (v0.10.0 contract §3.1). Nullable, no default; the
+    /// service layer enforces that the target is a depth-3 leaf. Deleting a referenced leaf is blocked
+    /// by <c>FK_Products_GlobalCategory</c> (<c>ON DELETE RESTRICT</c>).
+    /// </summary>
+    public Guid? GlobalCategoryId { get; set; }
+
     public string Name { get; set; } = string.Empty;
 
     public string? NameEn { get; set; }
@@ -77,6 +84,8 @@ public class Product : Entity, ITenantOwned
     public uint RowVersion { get; set; }
 
     public Category? Category { get; set; }
+
+    public GlobalCategory? GlobalCategory { get; set; }
 
     public ICollection<ProductImage> Images { get; set; } = new List<ProductImage>();
 

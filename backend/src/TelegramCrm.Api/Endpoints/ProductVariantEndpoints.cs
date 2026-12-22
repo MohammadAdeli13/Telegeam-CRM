@@ -1,6 +1,7 @@
 using Microsoft.AspNetCore.Http.HttpResults;
 using TelegramCrm.Api.Authorization;
 using TelegramCrm.Application.Merchant;
+using TelegramCrm.Application.Taxonomy;
 
 namespace TelegramCrm.Api.Endpoints;
 
@@ -19,6 +20,12 @@ public static class ProductVariantEndpoints
         group.MapGet("/{id:guid}/variants", ListAsync)
             .WithName("Merchant_ProductVariants_List")
             .Produces<IReadOnlyList<ProductVariantDto>>()
+            .RequireAuthorization(PermissionPolicies.For("products.read"));
+
+        // v0.10.0 §3.3: static literal under /variants declared before any parameterized variant route.
+        group.MapGet("/{id:guid}/variants/preset-axes", GetPresetAxesAsync)
+            .WithName("Merchant_ProductVariants_PresetAxes")
+            .Produces<PresetAxesDto>()
             .RequireAuthorization(PermissionPolicies.For("products.read"));
 
         group.MapPost("/{id:guid}/variants/reorder", ReorderAsync)
@@ -77,6 +84,15 @@ public static class ProductVariantEndpoints
         CancellationToken cancellationToken)
     {
         var result = await service.ListAsync(id, cancellationToken).ConfigureAwait(false);
+        return TypedResults.Ok(result);
+    }
+
+    private static async Task<Ok<PresetAxesDto>> GetPresetAxesAsync(
+        Guid id,
+        ProductVariantService service,
+        CancellationToken cancellationToken)
+    {
+        var result = await service.GetPresetAxesAsync(id, cancellationToken).ConfigureAwait(false);
         return TypedResults.Ok(result);
     }
 

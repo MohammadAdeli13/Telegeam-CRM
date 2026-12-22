@@ -146,6 +146,12 @@ public sealed class CreateProductRequestValidator : AbstractValidator<CreateProd
         RuleFor(x => x.Description).MaximumLength(4000);
         RuleFor(x => x.Price).GreaterThanOrEqualTo(0m);
         RuleFor(x => x.Stock).GreaterThanOrEqualTo(0);
+        // v0.10.0 §3.1: taxonomy link + structured value set shape (semantic rules live in the service).
+        RuleFor(x => x.GlobalCategoryId)
+            .Must(id => id is null || id.Value != Guid.Empty)
+            .WithMessage("GlobalCategoryId must not be an empty identifier.");
+        RuleFor(x => x.StructuredAttributeValues)
+            .Custom(StructuredValueShapeValidation.ValidateRows);
         // A SKU that is present but blank is a 400 on `sku` — never a silent null (contract §2.3).
         RuleFor(x => x.Sku)
             .NotEmpty()
@@ -236,6 +242,12 @@ public sealed class UpdateProductRequestValidator : AbstractValidator<UpdateProd
         RuleFor(x => x.NameEn).MaximumLength(200);
         RuleFor(x => x.Description).MaximumLength(4000);
         RuleFor(x => x.Price).GreaterThanOrEqualTo(0m).When(x => x.Price.HasValue);
+        // v0.10.0 §3.1: PATCH is a replace-set; shape rules mirror create, semantics in the service.
+        RuleFor(x => x.GlobalCategoryId)
+            .Must(id => id is null || id.Value != Guid.Empty)
+            .WithMessage("GlobalCategoryId must not be an empty identifier.");
+        RuleFor(x => x.StructuredAttributeValues)
+            .Custom(StructuredValueShapeValidation.ValidateRows);
         // A SKU that is present but blank is a 400 on `sku` — never a silent null (contract §2.5).
         RuleFor(x => x.Sku)
             .NotEmpty()
@@ -805,21 +817,36 @@ public sealed class UpsertProductVariantRequestValidator : AbstractValidator<Ups
             .ChildRules(row =>
             {
                 row.RuleFor(option => option.Name)
-                    .NotEmpty()
-                    .WithMessage("Option name is required.")
                     .MaximumLength(120)
                     .WithMessage("Option name must be at most 120 characters.");
                 row.RuleFor(option => option.Value)
-                    .NotEmpty()
-                    .WithMessage("Option value is required.")
                     .MaximumLength(200)
                     .WithMessage("Option value must be at most 200 characters.");
                 row.RuleFor(option => option.AttributeCode).MaximumLength(64);
                 row.RuleFor(option => option.OptionValueCode).MaximumLength(64);
+                row.RuleFor(option => option.OptionCode).MaximumLength(64);
                 row.RuleFor(option => option.UnitCode).MaximumLength(32);
                 row.RuleFor(option => option.SortOrder)
                     .GreaterThanOrEqualTo(0)
                     .When(option => option.SortOrder.HasValue);
+            });
+
+        // v0.10.0 §3.3: in strict presetAxes mode the server defaults name/value from the axis
+        // TitleFa / option LabelFa, so the free-form "must not be blank" rule only applies otherwise.
+        When(
+            x => x.Options is not null && x.PresetAxes != true,
+            () =>
+            {
+                RuleForEach(x => x.Options)
+                    .ChildRules(row =>
+                    {
+                        row.RuleFor(option => option.Name)
+                            .NotEmpty()
+                            .WithMessage("Option name is required.");
+                        row.RuleFor(option => option.Value)
+                            .NotEmpty()
+                            .WithMessage("Option value is required.");
+                    });
             });
     }
 }
@@ -854,15 +881,18 @@ public sealed class BulkCreateVariantsRequestValidator : AbstractValidator<BulkC
             .Must(items => items is null || items.Count <= 100)
             .WithMessage("A bulk create may contain at most 100 variants.");
         RuleForEach(x => x.Variants)
+            .SetValidator(new CreateProductVariantRequestValidator(presetAxes: true))
+            .When(x => x.Variants is not null && x.PresetAxes == true);
+        RuleForEach(x => x.Variants)
             .SetValidator(new CreateProductVariantRequestValidator())
-            .When(x => x.Variants is not null);
+            .When(x => x.Variants is not null && x.PresetAxes != true);
     }
 }
 
 /// <summary>Shape rules for one row of <see cref="BulkCreateVariantsRequest"/>.</summary>
 public sealed class CreateProductVariantRequestValidator : AbstractValidator<CreateProductVariantRequest>
 {
-    public CreateProductVariantRequestValidator()
+    public CreateProductVariantRequestValidator(bool presetAxes = false)
     {
         RuleFor(x => x.Label)
             .Must(label => label is null || label.Trim().Length <= 120)
@@ -890,6 +920,23 @@ public sealed class CreateProductVariantRequestValidator : AbstractValidator<Cre
         RuleForEach(x => x.Options)
             .SetValidator(new BulkVariantOptionDtoValidator())
             .When(x => x.Options is not null);
+        // v0.10.0 §3.3: presetAxes (request-level or item-level) lets the server default
+        // name/value from the axis TitleFa / option LabelFa; free-form keeps the required fields.
+        When(
+            x => x.Options is not null && !presetAxes && x.PresetAxes != true,
+            () =>
+            {
+                RuleForEach(x => x.Options)
+                    .ChildRules(row =>
+                    {
+                        row.RuleFor(option => option.Name)
+                            .NotEmpty()
+                            .WithMessage("Option name is required.");
+                        row.RuleFor(option => option.Value)
+                            .NotEmpty()
+                            .WithMessage("Option value is required.");
+                    });
+            });
     }
 }
 
@@ -899,12 +946,6 @@ public sealed class BulkVariantOptionDtoValidator : AbstractValidator<BulkVarian
     public BulkVariantOptionDtoValidator()
     {
         RuleFor(x => x.Name)
-            .NotEmpty()
-            .WithMessage("Option name is required.");
-        RuleFor(x => x.Value)
-            .NotEmpty()
-            .WithMessage("Option value is required.");
-        RuleFor(x => x.Name)
             .Must(name => name is null || name.Trim().Length <= 100)
             .WithMessage("Option name must be at most 100 characters after trimming.")
             .When(x => x.Name is not null);
@@ -912,5 +953,67 @@ public sealed class BulkVariantOptionDtoValidator : AbstractValidator<BulkVarian
             .Must(value => value is null || value.Trim().Length <= 100)
             .WithMessage("Option value must be at most 100 characters after trimming.")
             .When(x => x.Value is not null);
+        RuleFor(x => x.OptionCode).MaximumLength(64);
+        RuleFor(x => x.AttributeCode).MaximumLength(64);
+        RuleFor(x => x.OptionValueCode).MaximumLength(64);
+        RuleFor(x => x.UnitCode).MaximumLength(32);
+    }
+}
+
+/// <summary>
+/// Shared shape validation for <c>structuredAttributeValues</c> arrays on product create/patch
+/// (v0.10.0 §3.1). A null row is a well-formed 400 under the indexed key, never a 500; semantic
+/// rules (leaf membership, data types, required attributes) belong to <c>ProductAttributeValueService</c>.
+/// </summary>
+internal static class StructuredValueShapeValidation
+{
+    public static void ValidateRows<T>(
+        IReadOnlyList<StructuredAttributeValueInputDto>? rows,
+        ValidationContext<T> context)
+    {
+        if (rows is null)
+        {
+            return;
+        }
+
+        for (var index = 0; index < rows.Count; index++)
+        {
+            var row = rows[index];
+            if (row is null)
+            {
+                context.AddFailure(
+                    $"structuredAttributeValues[{index}]",
+                    "Every structured value row is required.");
+                continue;
+            }
+
+            var code = row.AttributeCode;
+            if (string.IsNullOrWhiteSpace(code))
+            {
+                context.AddFailure(
+                    $"structuredAttributeValues[{index}].attributeCode",
+                    "AttributeCode is required.");
+            }
+            else if (code.Trim().Length > 64)
+            {
+                context.AddFailure(
+                    $"structuredAttributeValues[{index}].attributeCode",
+                    "AttributeCode must be at most 64 characters.");
+            }
+
+            if (row.OptionCode is not null && row.OptionCode.Trim().Length > 64)
+            {
+                context.AddFailure(
+                    $"structuredAttributeValues[{index}].optionCode",
+                    "OptionCode must be at most 64 characters.");
+            }
+
+            if (row.TextValue is not null && row.TextValue.Trim().Length > 4000)
+            {
+                context.AddFailure(
+                    $"structuredAttributeValues[{index}].textValue",
+                    "TextValue must be at most 4000 characters.");
+            }
+        }
     }
 }

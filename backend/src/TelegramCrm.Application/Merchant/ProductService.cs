@@ -30,6 +30,7 @@ public sealed class ProductService : MerchantServiceBase
     private readonly MiniAppLinkBuilder _miniAppLinks;
     private readonly ChannelCaptionSyncService? _channelCaptionSync;
     private readonly IStockLifecycleService _stockLifecycle;
+    private readonly ProductAttributeValueService _attributeValues;
 
     public ProductService(
         IAppDbContext db,
@@ -38,13 +39,15 @@ public sealed class ProductService : MerchantServiceBase
         IFileStorageService storage,
         MiniAppLinkBuilder miniAppLinks,
         IStockLifecycleService stockLifecycle,
-        ChannelCaptionSyncService? channelCaptionSync = null)
+        ChannelCaptionSyncService? channelCaptionSync = null,
+        ProductAttributeValueService? attributeValues = null)
         : base(db, tenantContext, clock)
     {
         _storage = storage;
         _miniAppLinks = miniAppLinks;
         _channelCaptionSync = channelCaptionSync;
         _stockLifecycle = stockLifecycle;
+        _attributeValues = attributeValues ?? new ProductAttributeValueService(db);
     }
 
     /// <summary>
@@ -141,6 +144,11 @@ public sealed class ProductService : MerchantServiceBase
                 products.Select(p => p.Id).ToList(), cancellationToken)
             .ConfigureAwait(false);
 
+        // v0.10.0 §4.2: one batched read for the whole page carries the taxonomy link path and the
+        // structured value rows (never a query per row).
+        var structured = await LoadStructuredProjectionsAsync(products, cancellationToken)
+            .ConfigureAwait(false);
+
         return new PagedResult<ProductDto>(
             products
                 .Select(p => ToDto(
@@ -148,7 +156,8 @@ public sealed class ProductService : MerchantServiceBase
                     shop,
                     waiterCounts.GetValueOrDefault(p.Id),
                     effectiveValues.TryGetValue(p.Id, out var effective) ? effective.EffectivePrice : null,
-                    effectiveValues.TryGetValue(p.Id, out var effectiveStock) ? effectiveStock.EffectiveStock : null))
+                    effectiveValues.TryGetValue(p.Id, out var effectiveStock) ? effectiveStock.EffectiveStock : null,
+                    structured.GetValueOrDefault(p.Id)))
                 .ToList(),
             total,
             normalizedPage,
@@ -167,13 +176,16 @@ public sealed class ProductService : MerchantServiceBase
         var waiterCounts = await BackInStockWaiterCountsAsync([product.Id], cancellationToken)
             .ConfigureAwait(false);
         var effective = await EffectiveValueAsync(id, cancellationToken).ConfigureAwait(false);
+        var structured = await LoadStructuredProjectionsAsync([product], cancellationToken)
+            .ConfigureAwait(false);
 
         return ToDto(
             product,
             await GetShopAsync(cancellationToken).ConfigureAwait(false),
             waiterCounts.GetValueOrDefault(product.Id),
             effective?.EffectivePrice,
-            effective?.EffectiveStock);
+            effective?.EffectiveStock,
+            structured.GetValueOrDefault(product.Id));
     }
 
     public async Task<ProductDto> CreateAsync(
@@ -184,6 +196,25 @@ public sealed class ProductService : MerchantServiceBase
         EnsureValidCompareAtPrice(request.Price, request.CompareAtPrice);
         var specifications = await ValidateSpecificationsAsync(
             request.CategoryId, request.Specifications, cancellationToken).ConfigureAwait(false);
+
+        // v0.10.0 §3.1-3.2: resolve the depth-3 leaf (404 taxonomy_not_found / 422 taxonomy_not_leaf)
+        // and validate the complete submitted value set before touching the context. The product row
+        // and its attribute values share one SaveChanges = one transaction (all-or-nothing).
+        ProductAttributeValueService.LeafInfo? leaf = null;
+        if (request.GlobalCategoryId.HasValue)
+        {
+            leaf = await _attributeValues
+                .ResolveLeafAsync(request.GlobalCategoryId.Value, cancellationToken)
+                .ConfigureAwait(false);
+        }
+
+        IReadOnlyList<ProductAttributeValue> validatedValues = [];
+        if (request.StructuredAttributeValues is not null)
+        {
+            validatedValues = await _attributeValues.BuildValidatedValuesAsync(
+                    TenantId, Guid.Empty, leaf?.Id, request.StructuredAttributeValues, cancellationToken)
+                .ConfigureAwait(false);
+        }
 
         var sku = NormalizeSku(request.Sku);
         if (sku is not null)
@@ -196,6 +227,7 @@ public sealed class ProductService : MerchantServiceBase
         {
             TenantId = TenantId,
             CategoryId = request.CategoryId,
+            GlobalCategoryId = leaf?.Id,
             Name = request.Name.Trim(),
             NameEn = request.NameEn?.Trim(),
             Description = request.Description,
@@ -211,9 +243,20 @@ public sealed class ProductService : MerchantServiceBase
         };
 
         Db.Products.Add(product);
+        foreach (var value in validatedValues)
+        {
+            value.ProductId = product.Id;
+            Db.ProductAttributeValues.Add(value);
+        }
+
         await SaveChangesTranslatingSkuRaceAsync(cancellationToken).ConfigureAwait(false);
 
-        return ToDto(product, await GetShopAsync(cancellationToken).ConfigureAwait(false));
+        var createdStructured = await LoadStructuredProjectionsAsync([product], cancellationToken)
+            .ConfigureAwait(false);
+        return ToDto(
+            product,
+            await GetShopAsync(cancellationToken).ConfigureAwait(false),
+            structured: createdStructured.GetValueOrDefault(product.Id));
     }
 
     public async Task<ProductDto> UpdateAsync(
@@ -240,6 +283,43 @@ public sealed class ProductService : MerchantServiceBase
             : request.CompareAtPrice ?? product.CompareAtPrice;
 
         EnsureValidCompareAtPrice(effectivePrice, effectiveCompareAtPrice);
+
+        // v0.10.0 §3.1-3.2 (PATCH semantics):
+        //  - globalCategoryId omitted        -> link unchanged;
+        //  - globalCategoryId present + null -> clear the link and delete all value rows atomically;
+        //  - globalCategoryId present + id   -> must resolve to a depth-3 leaf (404/422 otherwise).
+        //  - structuredAttributeValues present (incl. []) -> full replace-set validation;
+        //  - structuredAttributeValues omitted + leaf changed/cleared -> drop now-invalid rows atomically.
+        var targetGlobalCategoryId = product.GlobalCategoryId;
+        var globalLeafChanged = false;
+        if (request.GlobalCategoryIdSpecified)
+        {
+            if (request.GlobalCategoryId.HasValue)
+            {
+                var resolvedLeaf = await _attributeValues
+                    .ResolveLeafAsync(request.GlobalCategoryId.Value, cancellationToken)
+                    .ConfigureAwait(false);
+                targetGlobalCategoryId = resolvedLeaf.Id;
+            }
+            else
+            {
+                targetGlobalCategoryId = null;
+            }
+
+            globalLeafChanged = targetGlobalCategoryId != product.GlobalCategoryId;
+        }
+
+        IReadOnlyList<ProductAttributeValue>? validatedValues = null;
+        if (request.StructuredAttributeValuesSpecified)
+        {
+            // PATCH empty is an explicit clear, not an attempt to submit a partially populated
+            // leaf value set; required-attribute checks apply to non-empty submissions only.
+            validatedValues = request.StructuredAttributeValues is { Count: 0 }
+                ? []
+                : await _attributeValues.BuildValidatedValuesAsync(
+                        TenantId, product.Id, targetGlobalCategoryId, request.StructuredAttributeValues, cancellationToken)
+                    .ConfigureAwait(false);
+        }
 
         // Channel-visible content before the patch (v0.4.0-contract §5.1, extended by v0.8.3): a title, price,
         // compare-at price, specification line, description or visibility change advances the channel revision —
@@ -322,6 +402,23 @@ public sealed class ProductService : MerchantServiceBase
             product.SpecificationsJson = ProductSpecifications.Serialize(specifications);
         }
 
+        if (request.GlobalCategoryIdSpecified)
+        {
+            product.GlobalCategoryId = targetGlobalCategoryId;
+        }
+
+        if (request.StructuredAttributeValuesSpecified || globalLeafChanged)
+        {
+            var existingValues = await _attributeValues
+                .LoadForProductAsync(product.Id, cancellationToken)
+                .ConfigureAwait(false);
+            var desiredValues = validatedValues
+                ?? await _attributeValues
+                    .KeepLeafValidAsync(existingValues, targetGlobalCategoryId, cancellationToken)
+                    .ConfigureAwait(false);
+            _attributeValues.Replace(existingValues, desiredValues);
+        }
+
         if (request.IsActive.HasValue)
         {
             product.IsActive = request.IsActive.Value;
@@ -354,12 +451,15 @@ public sealed class ProductService : MerchantServiceBase
         // (min active price / sum of active stocks) alongside the untouched base Price/Stock; a plain
         // product's stays byte-identical (both fields omitted).
         var effective = await EffectiveValueAsync(id, cancellationToken).ConfigureAwait(false);
+        var updatedStructured = await LoadStructuredProjectionsAsync([product], cancellationToken)
+            .ConfigureAwait(false);
 
         return ToDto(
             product,
             await GetShopAsync(cancellationToken).ConfigureAwait(false),
             effectivePrice: effective?.EffectivePrice,
-            effectiveStock: effective?.EffectiveStock);
+            effectiveStock: effective?.EffectiveStock,
+            structured: updatedStructured.GetValueOrDefault(product.Id));
     }
 
     public async Task DeleteAsync(Guid id, CancellationToken cancellationToken = default)
@@ -796,7 +896,24 @@ public sealed class ProductService : MerchantServiceBase
         {
             throw SkuTaken(sku: null);
         }
+        catch (DbUpdateException exception) when (IsProductAttributeValueConflict(exception))
+        {
+            // Lost race on UX_ProductAttributeValues_Product_Attribute (23505): one value per
+            // (product, global attribute), deterministic 409 per §4.4.
+            throw new DomainException(
+                "product_attribute_value_conflict",
+                "Each global specification attribute may hold at most one value per product.");
+        }
     }
+
+    /// <summary>
+    /// Recognises a lost race on <c>UX_ProductAttributeValues_Product_Attribute</c>. Npgsql is not
+    /// referenced by the Application layer, so the constraint name is matched on the exception text
+    /// (the SQLSTATE alone would also catch unrelated unique indexes).
+    /// </summary>
+    private static bool IsProductAttributeValueConflict(DbUpdateException exception) =>
+        exception.InnerException is DbException { SqlState: UniqueViolationSqlState } inner
+        && inner.Message.Contains("UX_ProductAttributeValues_Product_Attribute", StringComparison.Ordinal);
 
     private static bool IsProductsSkuRace(DbUpdateException exception) =>
         exception.InnerException is DbException { SqlState: UniqueViolationSqlState }
@@ -879,12 +996,15 @@ public sealed class ProductService : MerchantServiceBase
         ShopProjection shop,
         int backInStockWaiterCount = 0,
         decimal? effectivePrice = null,
-        int? effectiveStock = null)
+        int? effectiveStock = null,
+        ProductStructuredProjection? structured = null)
     {
         var primary = p.Images
             .OrderByDescending(i => i.IsPrimary)
             .ThenBy(i => i.SortOrder)
             .FirstOrDefault();
+
+        var structuredValues = structured is { Values.Count: > 0 } ? structured.Values : null;
 
         return new ProductDto(
             p.Id,
@@ -907,7 +1027,128 @@ public sealed class ProductService : MerchantServiceBase
             p.DiscountBasePrice,
             backInStockWaiterCount,
             effectivePrice,
-            effectiveStock);
+            effectiveStock,
+            p.GlobalCategoryId,
+            structured?.PathFa,
+            structuredValues is not null,
+            structuredValues);
+    }
+
+    /// <summary>Per-product taxonomy projection carried into <see cref="ToDto"/> (§4.2).</summary>
+    private sealed record ProductStructuredProjection(
+        string? PathFa,
+        IReadOnlyList<StructuredAttributeValueDto> Values);
+
+    /// <summary>
+    /// Batched read for a product page: the leaf <c>PathFa</c> values and the structured value rows
+    /// joined to their live attribute code/sort-order (tenant rows stay behind the global query
+    /// filter; the reference tables are non-tenant <c>AsNoTracking</c> reads). One query per table,
+    /// never one per product.
+    /// </summary>
+    private async Task<Dictionary<Guid, ProductStructuredProjection>> LoadStructuredProjectionsAsync(
+        List<Product> products,
+        CancellationToken cancellationToken)
+    {
+        var result = new Dictionary<Guid, ProductStructuredProjection>(products.Count);
+        if (products.Count == 0)
+        {
+            return result;
+        }
+
+        var productIds = products.Select(p => p.Id).ToList();
+        var leafIds = products
+            .Where(p => p.GlobalCategoryId.HasValue)
+            .Select(p => p.GlobalCategoryId!.Value)
+            .Distinct()
+            .ToList();
+
+        var pathsByLeaf = new Dictionary<Guid, string>();
+        if (leafIds.Count > 0)
+        {
+            var leaves = await Db.GlobalCategories
+                .AsNoTracking()
+                .Where(c => leafIds.Contains(c.Id))
+                .Select(c => new { c.Id, c.PathFa })
+                .ToListAsync(cancellationToken)
+                .ConfigureAwait(false);
+            pathsByLeaf = leaves.ToDictionary(c => c.Id, c => c.PathFa);
+        }
+
+        var storedValues = await Db.ProductAttributeValues
+            .AsNoTracking()
+            .Where(v => productIds.Contains(v.ProductId))
+            .Select(v => new
+            {
+                v.ProductId,
+                v.AttributeId,
+                v.DataType,
+                v.TextValue,
+                v.NumberValue,
+                v.BooleanValue,
+                v.OptionCode,
+            })
+            .ToListAsync(cancellationToken)
+            .ConfigureAwait(false);
+
+        var attributeIds = storedValues.Select(v => v.AttributeId).Distinct().ToList();
+        var attributesById = new Dictionary<Guid, (string Code, int SortOrder, Guid CategoryId)>();
+        if (attributeIds.Count > 0)
+        {
+            var attributes = await Db.GlobalCategoryAttributes
+                .AsNoTracking()
+                .Where(a => attributeIds.Contains(a.Id))
+                .Select(a => new { a.Id, a.Code, a.SortOrder, a.CategoryId })
+                .ToListAsync(cancellationToken)
+                .ConfigureAwait(false);
+            attributesById = attributes.ToDictionary(
+                a => a.Id,
+                a => (a.Code, a.SortOrder, a.CategoryId));
+        }
+
+        var valuesByProduct = storedValues
+            .GroupBy(v => v.ProductId)
+            .ToDictionary(group => group.Key, group => group.ToList());
+
+        foreach (var product in products)
+        {
+            var pathFa = product.GlobalCategoryId is { } ownLeaf
+                ? pathsByLeaf.GetValueOrDefault(ownLeaf)
+                : null;
+
+            var values = new List<(int SortOrder, StructuredAttributeValueDto Value)>();
+            if (product.GlobalCategoryId is { } leafId
+                && valuesByProduct.TryGetValue(product.Id, out var rows))
+            {
+                foreach (var row in rows)
+                {
+                    // A row is only surfaced when its attribute still belongs to the product's leaf.
+                    if (!attributesById.TryGetValue(row.AttributeId, out var attribute)
+                        || attribute.CategoryId != leafId)
+                    {
+                        continue;
+                    }
+
+                    values.Add((
+                        attribute.SortOrder,
+                        new StructuredAttributeValueDto(
+                            attribute.Code,
+                            row.DataType,
+                            row.TextValue,
+                            row.NumberValue,
+                            row.BooleanValue,
+                            row.OptionCode)));
+                }
+            }
+
+            var ordered = values
+                .OrderBy(v => v.SortOrder)
+                .ThenBy(v => v.Value.AttributeCode, StringComparer.Ordinal)
+                .Select(v => v.Value)
+                .ToList();
+            result[product.Id] = new ProductStructuredProjection(pathFa, ordered);
+        }
+
+        return result;
     }
 
     /// <summary>One product's derived display values (§1.5), or <c>null</c> when it has no variant rows.</summary>

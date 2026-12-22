@@ -5,6 +5,7 @@ using Microsoft.EntityFrameworkCore.Storage;
 using TelegramCrm.Application.Abstractions;
 using TelegramCrm.Application.Common;
 using TelegramCrm.Application.Inventory;
+using TelegramCrm.Application.Taxonomy;
 using TelegramCrm.Domain.Entities;
 using TelegramCrm.Domain.Enums;
 using TelegramCrm.Domain.Exceptions;
@@ -129,7 +130,9 @@ public sealed class ProductVariantService : MerchantServiceBase
                 $"A product may have at most {MaxVariantsPerProduct} variants.");
         }
 
-        var options = NormalizeOptions(request.Options);
+        var options = request.PresetAxes == true
+            ? await ResolvePresetOptionsAsync(product, ToPresetInputs(request.Options), cancellationToken).ConfigureAwait(false)
+            : NormalizeOptions(request.Options);
         await EnsureCombinationIsFreeAsync(productId, options, excludeVariantId: null, cancellationToken).ConfigureAwait(false);
 
         var sku = NormalizeSku(request.Sku);
@@ -272,11 +275,23 @@ public sealed class ProductVariantService : MerchantServiceBase
         var normalizedItems = new List<(CreateProductVariantRequest Raw, IReadOnlyList<NormalizedOption> Options, string? Sku, string Label)>();
         foreach (var item in request.Variants)
         {
-            var optionRequests = item.Options is null
-                ? null
-                : item.Options.Select(o => new ProductVariantOptionRequest(
-                    o.Name, o.Value, o.AttributeCode, o.OptionValueCode, o.UnitCode, o.SortOrder)).ToList();
-            var options = NormalizeOptions(optionRequests);
+            IReadOnlyList<NormalizedOption> options;
+            if (request.PresetAxes == true || item.PresetAxes == true)
+            {
+                var presetInputs = item.Options?
+                    .Select(o => new PresetOptionInput(o.Name, o.Value, o.AttributeCode, o.OptionValueCode, o.OptionCode, o.SortOrder))
+                    .ToList();
+                options = await ResolvePresetOptionsAsync(product, presetInputs, cancellationToken).ConfigureAwait(false);
+            }
+            else
+            {
+                var optionRequests = item.Options is null
+                    ? null
+                    : item.Options.Select(o => new ProductVariantOptionRequest(
+                        o.Name, o.Value, o.AttributeCode, o.OptionValueCode, o.UnitCode, o.SortOrder, o.OptionCode)).ToList();
+                options = NormalizeOptions(optionRequests);
+            }
+
             var comboKey = CombinationKey(options);
             if (!seenCombinations.Add(comboKey))
             {
@@ -395,7 +410,11 @@ public sealed class ProductVariantService : MerchantServiceBase
         var product = await FindProductAsync(productId, tracking: true, cancellationToken).ConfigureAwait(false);
         var variant = await FindVariantAsync(productId, variantId, cancellationToken).ConfigureAwait(false);
 
-        var options = request.Options is null ? null : NormalizeOptions(request.Options);
+        var options = request.Options is null
+            ? null
+            : request.PresetAxes == true
+                ? await ResolvePresetOptionsAsync(product, ToPresetInputs(request.Options), cancellationToken).ConfigureAwait(false)
+                : NormalizeOptions(request.Options);
         if (options is not null)
         {
             await EnsureCombinationIsFreeAsync(productId, options, variantId, cancellationToken).ConfigureAwait(false);
@@ -842,6 +861,146 @@ public sealed class ProductVariantService : MerchantServiceBase
     // -- Normalisation --------------------------------------------------------
 
     private sealed record NormalizedOption(string Name, string Value, string? AttributeCode, string? OptionValueCode, string? UnitCode, int? SortOrder);
+
+    /// <summary>Shape-neutral input used by the strict <c>presetAxes</c> resolver for single and bulk creates.</summary>
+    private sealed record PresetOptionInput(
+        string? Name,
+        string? Value,
+        string? AttributeCode,
+        string? OptionValueCode,
+        string? OptionCode,
+        int? SortOrder);
+
+    /// <summary>
+    /// Read path of <c>GET /merchant/products/{id}/variants/preset-axes</c> (§3.3): the
+    /// <c>IsVariant</c> attributes of the product's linked leaf, or an empty list when the product
+    /// has no leaf link. Unknown/cross-tenant product ids surface 404 <c>product_not_found</c>.
+    /// </summary>
+    public async Task<PresetAxesDto> GetPresetAxesAsync(Guid productId, CancellationToken cancellationToken = default)
+    {
+        var product = await FindProductAsync(productId, tracking: false, cancellationToken).ConfigureAwait(false);
+        if (product.GlobalCategoryId is not { } leafId)
+        {
+            return new PresetAxesDto([]);
+        }
+
+        return await TaxonomyAxisReader.LoadPresetAxesAsync(Db, leafId, cancellationToken).ConfigureAwait(false);
+    }
+
+    private static List<PresetOptionInput>? ToPresetInputs(IReadOnlyList<ProductVariantOptionRequest>? options) =>
+        options?
+            .Select(o => new PresetOptionInput(
+                o.Name, o.Value, o.AttributeCode, o.OptionValueCode, o.OptionCode, o.SortOrder))
+            .ToList();
+
+    /// <summary>
+    /// Strict <c>presetAxes = true</c> resolution (v0.10.0 §3.3): every submitted option must carry
+    /// an <c>attributeCode</c> + <c>optionCode</c> that resolves to an <c>IsVariant</c> attribute of
+    /// the product's linked leaf. The server stamps the canonical attribute/option codes and the
+    /// axis <c>UnitCode</c>, and falls back to <c>TitleFa</c>/<c>LabelFa</c> for a missing
+    /// <c>name</c>/<c>value</c>. Errors: 422 <c>taxonomy_cross_leaf_attribute</c> (no link, unknown
+    /// or non-variant attribute, missing codes), 422 <c>taxonomy_invalid_option_code</c>, 422
+    /// <c>variant_axis_duplicate</c> (same axis twice in one variant).
+    /// </summary>
+    private async Task<List<NormalizedOption>> ResolvePresetOptionsAsync(
+        Product product,
+        IReadOnlyList<PresetOptionInput>? options,
+        CancellationToken cancellationToken)
+    {
+        if (options is null)
+        {
+            return [];
+        }
+
+        if (options.Count > MaxOptionsPerVariant)
+        {
+            throw new DomainException(
+                "variant_option_limit_exceeded",
+                $"A variant may have at most {MaxOptionsPerVariant} options.");
+        }
+
+        if (product.GlobalCategoryId is not { } leafId)
+        {
+            throw PresetCrossLeaf(
+                options.Count > 0 ? TaxonomyAxisReader.NormalizeCode(options[0].AttributeCode) : null,
+                "A presetAxes variant requires the product to be linked to a global taxonomy leaf.");
+        }
+
+        var axes = await TaxonomyAxisReader.LoadPresetAxesAsync(Db, leafId, cancellationToken)
+            .ConfigureAwait(false);
+        var axisByCode = axes.Axes.ToDictionary(a => a.AttributeCode, StringComparer.Ordinal);
+
+        var seenAttributeCodes = new HashSet<string>(StringComparer.Ordinal);
+        var normalized = new List<NormalizedOption>(options.Count);
+        for (var index = 0; index < options.Count; index++)
+        {
+            var row = options[index];
+            var attributeCode = TaxonomyAxisReader.NormalizeCode(row.AttributeCode);
+            if (attributeCode is null || !axisByCode.TryGetValue(attributeCode, out var axis))
+            {
+                throw PresetCrossLeaf(
+                    attributeCode,
+                    $"Attribute '{attributeCode}' is not a variant axis of the product's linked global taxonomy leaf.");
+            }
+
+            if (!seenAttributeCodes.Add(attributeCode))
+            {
+                throw new DomainException(
+                    "variant_axis_duplicate",
+                    $"Axis '{attributeCode}' appears more than once in one variant.",
+                    new Dictionary<string, object?> { ["attributeCode"] = attributeCode });
+            }
+
+            var optionCode = TaxonomyAxisReader.NormalizeCode(row.OptionCode)
+                ?? TaxonomyAxisReader.NormalizeCode(row.OptionValueCode);
+            if (optionCode is null)
+            {
+                throw PresetCrossLeaf(
+                    attributeCode,
+                    $"Option code is required for preset axis '{attributeCode}'.");
+            }
+
+            var option = axis.Options
+                .FirstOrDefault(o => string.Equals(o.Code, optionCode, StringComparison.Ordinal));
+            if (option is null)
+            {
+                throw new DomainException(
+                    "taxonomy_invalid_option_code",
+                    $"Option code '{optionCode}' is not valid for axis '{attributeCode}'.",
+                    new Dictionary<string, object?>
+                    {
+                        ["attributeCode"] = attributeCode,
+                        ["optionCode"] = optionCode,
+                    });
+            }
+
+            var name = string.IsNullOrWhiteSpace(row.Name) ? axis.TitleFa : row.Name.Trim();
+            var value = string.IsNullOrWhiteSpace(row.Value) ? option.LabelFa : row.Value.Trim();
+            normalized.Add(new NormalizedOption(
+                name,
+                value,
+                axis.AttributeCode,
+                option.Code,
+                axis.UnitCode,
+                row.SortOrder ?? index));
+        }
+
+        var names = normalized.Select(o => o.Name).ToList();
+        if (names.Distinct(StringComparer.OrdinalIgnoreCase).Count() != names.Count)
+        {
+            throw new DomainException(
+                "variant_axis_duplicate",
+                "Two preset axes resolved to the same option name inside one variant.");
+        }
+
+        return normalized;
+    }
+
+    private static DomainException PresetCrossLeaf(string? attributeCode, string message) =>
+        new(
+            "taxonomy_cross_leaf_attribute",
+            message,
+            new Dictionary<string, object?> { ["attributeCode"] = attributeCode ?? string.Empty });
 
     private static List<NormalizedOption> NormalizeOptions(IReadOnlyList<ProductVariantOptionRequest>? options)
     {
