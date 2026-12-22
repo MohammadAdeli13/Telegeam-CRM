@@ -135,10 +135,16 @@ public sealed partial class ExceptionHandlingMiddleware
         "validation_error",
         "permission_denied",
         "not_a_tenant_member",
+        // v0.10.0 contract §4.4: the missing required attribute codes travel under `details` so the
+        // attribute form can highlight every gap from one body.
+        "taxonomy_attribute_required",
     };
 
     private static int StatusFor(string code) => code switch
     {
+        // v0.10.0 contract §4.4: a seed disagreement is a server-side invariant break, never a client error.
+        "seeder_checksum_mismatch" => StatusCodes.Status500InternalServerError,
+
         "validation_error"
             or "idempotency_key_required" or "invalid_status_filter" or "invalid_status" or "invalid_payment_method"
             or "invalid_payment_status_filter"
@@ -165,9 +171,10 @@ public sealed partial class ExceptionHandlingMiddleware
         // v0.8.0-contract §4.4: a member without the required code, the four invitation-death causes (one body, one
         // status), and the owner-plane 404. None may fall through to 422.
         "permission_denied" or "invitation_invalid_or_expired" => StatusCodes.Status403Forbidden,
-        "not_found" or "variant_not_found" => StatusCodes.Status404NotFound,
+        "not_found" or "variant_not_found" or "taxonomy_not_found" => StatusCodes.Status404NotFound,
         "already_shop_member" or "cannot_accept_own_invitation" or "staff_limit_reached"
-            or "invitation_limit_reached" or "cannot_modify_owner" => StatusCodes.Status409Conflict,
+            or "invitation_limit_reached" or "cannot_modify_owner" or "product_attribute_value_conflict"
+            => StatusCodes.Status409Conflict,
 
         // v0.6.0-contract §7.3: a reminder for an in-stock product conflicts with the product's current state rather
         // than being malformed. A delisted product is a different answer (`product_not_available`, 422) — the client
@@ -213,6 +220,12 @@ public sealed partial class ExceptionHandlingMiddleware
             // resolved, or a product-level stock write against a variant-managed product, is a 422.
             or "variant_required" or "variant_not_applicable" or "variant_unavailable" or "variant_stock_managed"
             or "stock_managed_by_code_pool"
+            // v0.10.0 contract §4.4 structured-specification + preset-axis guards: every one is a 422
+            // domain failure (leaf-only link, cross-leaf/reference/type/required/unit violations,
+            // duplicate axis codes in one variant payload).
+            or "taxonomy_not_leaf" or "taxonomy_cross_leaf_attribute" or "taxonomy_invalid_option_code"
+            or "taxonomy_wrong_data_type" or "taxonomy_attribute_required" or "taxonomy_unit_missing"
+            or "variant_axis_duplicate"
             => StatusCodes.Status422UnprocessableEntity,
 
         // ADR D-W2-3: token missing, unusable Mini App link configuration, or a failing Bot API call all

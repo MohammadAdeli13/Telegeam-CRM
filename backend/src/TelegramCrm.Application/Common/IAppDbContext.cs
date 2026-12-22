@@ -91,6 +91,24 @@ public interface IAppDbContext
     /// <summary>Frozen per-campaign audience rows (v0.6.0-contract §2.10).</summary>
     DbSet<MerchantCampaignRecipient> MerchantCampaignRecipients { get; }
 
+    /// <summary>Global units of measure; non-tenant reference data (v0.10.0 contract §1.1).</summary>
+    DbSet<GlobalUnit> GlobalUnits { get; }
+
+    /// <summary>Global product category tree; non-tenant reference data (v0.10.0 contract §1.1).</summary>
+    DbSet<GlobalCategory> GlobalCategories { get; }
+
+    /// <summary>Global leaf attributes; non-tenant reference data (v0.10.0 contract §1.1).</summary>
+    DbSet<GlobalCategoryAttribute> GlobalCategoryAttributes { get; }
+
+    /// <summary>Global attribute options; non-tenant reference data (v0.10.0 contract §1.1).</summary>
+    DbSet<GlobalAttributeOption> GlobalAttributeOptions { get; }
+
+    /// <summary>Applied global taxonomy dataset proof row (v0.10.0 contract §1.1).</summary>
+    DbSet<GlobalTaxonomySeed> GlobalTaxonomySeeds { get; }
+
+    /// <summary>Typed structured attribute values of tenant products (v0.10.0 contract §3.2).</summary>
+    DbSet<ProductAttributeValue> ProductAttributeValues { get; }
+
     /// <summary>
     /// Relational database facade, used for explicit transactions and set-based atomic
     /// updates (stock decrement / restore, contract v1.2 §3.3–§3.4).

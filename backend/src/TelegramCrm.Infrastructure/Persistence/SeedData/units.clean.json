@@ -1,0 +1,350 @@
+{
+ "meta": {
+  "version": "4.0.4",
+  "units_count": 57
+ },
+ "units": [
+  {
+   "code": "pcs",
+   "title_fa": "عدد",
+   "symbol": "عدد",
+   "tax_official_code": null
+  },
+  {
+   "code": "pair",
+   "title_fa": "جفت",
+   "symbol": "جفت",
+   "tax_official_code": null
+  },
+  {
+   "code": "set",
+   "title_fa": "ست",
+   "symbol": "ست",
+   "tax_official_code": null
+  },
+  {
+   "code": "pack",
+   "title_fa": "بسته",
+   "symbol": "بسته",
+   "tax_official_code": null
+  },
+  {
+   "code": "box",
+   "title_fa": "جعبه",
+   "symbol": "جعبه",
+   "tax_official_code": null
+  },
+  {
+   "code": "carton",
+   "title_fa": "کارتن",
+   "symbol": "کارتن",
+   "tax_official_code": null
+  },
+  {
+   "code": "bottle",
+   "title_fa": "بطری",
+   "symbol": "بطری",
+   "tax_official_code": null
+  },
+  {
+   "code": "can",
+   "title_fa": "قوطی",
+   "symbol": "قوطی",
+   "tax_official_code": null
+  },
+  {
+   "code": "jar",
+   "title_fa": "بانکه",
+   "symbol": "بانکه",
+   "tax_official_code": null
+  },
+  {
+   "code": "sachet",
+   "title_fa": "ساشه",
+   "symbol": "ساشه",
+   "tax_official_code": null
+  },
+  {
+   "code": "roll",
+   "title_fa": "رول",
+   "symbol": "رول",
+   "tax_official_code": null
+  },
+  {
+   "code": "sheet",
+   "title_fa": "برگ",
+   "symbol": "برگ",
+   "tax_official_code": null
+  },
+  {
+   "code": "dozen",
+   "title_fa": "دوجین",
+   "symbol": "دوجین",
+   "tax_official_code": null
+  },
+  {
+   "code": "g",
+   "title_fa": "گرم",
+   "symbol": "g",
+   "tax_official_code": null
+  },
+  {
+   "code": "kg",
+   "title_fa": "کیلوگرم",
+   "symbol": "kg",
+   "tax_official_code": null
+  },
+  {
+   "code": "mg",
+   "title_fa": "میلی‌گرم",
+   "symbol": "mg",
+   "tax_official_code": null
+  },
+  {
+   "code": "mesghal",
+   "title_fa": "مثقال",
+   "symbol": "مثقال",
+   "tax_official_code": null
+  },
+  {
+   "code": "sir",
+   "title_fa": "سیر",
+   "symbol": "سیر",
+   "tax_official_code": null
+  },
+  {
+   "code": "carat",
+   "title_fa": "قیراط",
+   "symbol": "قیراط",
+   "tax_official_code": null
+  },
+  {
+   "code": "ml",
+   "title_fa": "میلی‌لیتر",
+   "symbol": "ml",
+   "tax_official_code": null
+  },
+  {
+   "code": "L",
+   "title_fa": "لیتر",
+   "symbol": "لیتر",
+   "tax_official_code": null
+  },
+  {
+   "code": "mm",
+   "title_fa": "میلی‌متر",
+   "symbol": "mm",
+   "tax_official_code": null
+  },
+  {
+   "code": "cm",
+   "title_fa": "سانتی‌متر",
+   "symbol": "cm",
+   "tax_official_code": null
+  },
+  {
+   "code": "m",
+   "title_fa": "متر",
+   "symbol": "m",
+   "tax_official_code": null
+  },
+  {
+   "code": "m2",
+   "title_fa": "متر مربع",
+   "symbol": "m²",
+   "tax_official_code": null
+  },
+  {
+   "code": "inch",
+   "title_fa": "اینچ",
+   "symbol": "اینچ",
+   "tax_official_code": null
+  },
+  {
+   "code": "ft",
+   "title_fa": "فوت",
+   "symbol": "ft",
+   "tax_official_code": null
+  },
+  {
+   "code": "W",
+   "title_fa": "وات",
+   "symbol": "W",
+   "tax_official_code": null
+  },
+  {
+   "code": "kW",
+   "title_fa": "کیلووات",
+   "symbol": "kW",
+   "tax_official_code": null
+  },
+  {
+   "code": "V",
+   "title_fa": "ولت",
+   "symbol": "V",
+   "tax_official_code": null
+  },
+  {
+   "code": "A",
+   "title_fa": "آمپر",
+   "symbol": "A",
+   "tax_official_code": null
+  },
+  {
+   "code": "mAh",
+   "title_fa": "میلی‌آمپرساعت",
+   "symbol": "mAh",
+   "tax_official_code": null
+  },
+  {
+   "code": "Wh",
+   "title_fa": "وات‌ساعت",
+   "symbol": "Wh",
+   "tax_official_code": null
+  },
+  {
+   "code": "MB",
+   "title_fa": "مگابایت",
+   "symbol": "MB",
+   "tax_official_code": null
+  },
+  {
+   "code": "GB",
+   "title_fa": "گیگابایت",
+   "symbol": "GB",
+   "tax_official_code": null
+  },
+  {
+   "code": "TB",
+   "title_fa": "ترابایت",
+   "symbol": "TB",
+   "tax_official_code": null
+  },
+  {
+   "code": "MP",
+   "title_fa": "مگاپیکسل",
+   "symbol": "MP",
+   "tax_official_code": null
+  },
+  {
+   "code": "Hz",
+   "title_fa": "هرتز",
+   "symbol": "Hz",
+   "tax_official_code": null
+  },
+  {
+   "code": "GHz",
+   "title_fa": "گیگاهرتز",
+   "symbol": "GHz",
+   "tax_official_code": null
+  },
+  {
+   "code": "Mbps",
+   "title_fa": "مگابیت بر ثانیه",
+   "symbol": "Mbps",
+   "tax_official_code": null
+  },
+  {
+   "code": "lm",
+   "title_fa": "لومن",
+   "symbol": "lm",
+   "tax_official_code": null
+  },
+  {
+   "code": "K",
+   "title_fa": "کلوین",
+   "symbol": "K",
+   "tax_official_code": null
+  },
+  {
+   "code": "degC",
+   "title_fa": "درجه سانتی‌گراد",
+   "symbol": "°C",
+   "tax_official_code": null
+  },
+  {
+   "code": "dB",
+   "title_fa": "دسی‌بل",
+   "symbol": "dB",
+   "tax_official_code": null
+  },
+  {
+   "code": "percent",
+   "title_fa": "درصد",
+   "symbol": "٪",
+   "tax_official_code": null
+  },
+  {
+   "code": "hour",
+   "title_fa": "ساعت",
+   "symbol": "ساعت",
+   "tax_official_code": null
+  },
+  {
+   "code": "day",
+   "title_fa": "روز",
+   "symbol": "روز",
+   "tax_official_code": null
+  },
+  {
+   "code": "month",
+   "title_fa": "ماه",
+   "symbol": "ماه",
+   "tax_official_code": null
+  },
+  {
+   "code": "year",
+   "title_fa": "سال",
+   "symbol": "سال",
+   "tax_official_code": null
+  },
+  {
+   "code": "user",
+   "title_fa": "کاربر",
+   "symbol": "کاربر",
+   "tax_official_code": null
+  },
+  {
+   "code": "device",
+   "title_fa": "دستگاه",
+   "symbol": "دستگاه",
+   "tax_official_code": null
+  },
+  {
+   "code": "page",
+   "title_fa": "صفحه",
+   "symbol": "صفحه",
+   "tax_official_code": null
+  },
+  {
+   "code": "spray",
+   "title_fa": "اسپری",
+   "symbol": "اسپری",
+   "tax_official_code": null
+  },
+  {
+   "code": "Ah",
+   "title_fa": "آمپرساعت",
+   "symbol": "Ah",
+   "tax_official_code": null
+  },
+  {
+   "code": "bar",
+   "title_fa": "بار",
+   "symbol": "bar",
+   "tax_official_code": null
+  },
+  {
+   "code": "sot",
+   "title_fa": "سوت",
+   "symbol": "سوت",
+   "tax_official_code": null
+  },
+  {
+   "code": "person",
+   "title_fa": "نفر",
+   "symbol": "نفر",
+   "tax_official_code": null
+  }
+ ]
+}

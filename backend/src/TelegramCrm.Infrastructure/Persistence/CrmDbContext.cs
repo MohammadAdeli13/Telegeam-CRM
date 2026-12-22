@@ -116,6 +116,24 @@ public class CrmDbContext : DbContext, IAppDbContext
     /// <summary>Frozen per-campaign audience rows (v0.6.0-contract §2.10).</summary>
     public DbSet<MerchantCampaignRecipient> MerchantCampaignRecipients => Set<MerchantCampaignRecipient>();
 
+    /// <summary>Global units of measure; non-tenant reference data (v0.10.0 contract §1.1).</summary>
+    public DbSet<GlobalUnit> GlobalUnits => Set<GlobalUnit>();
+
+    /// <summary>Global product category tree; non-tenant reference data (v0.10.0 contract §1.1).</summary>
+    public DbSet<GlobalCategory> GlobalCategories => Set<GlobalCategory>();
+
+    /// <summary>Global leaf attributes; non-tenant reference data (v0.10.0 contract §1.1).</summary>
+    public DbSet<GlobalCategoryAttribute> GlobalCategoryAttributes => Set<GlobalCategoryAttribute>();
+
+    /// <summary>Global attribute options; non-tenant reference data (v0.10.0 contract §1.1).</summary>
+    public DbSet<GlobalAttributeOption> GlobalAttributeOptions => Set<GlobalAttributeOption>();
+
+    /// <summary>Applied global taxonomy dataset proof row (v0.10.0 contract §1.1).</summary>
+    public DbSet<GlobalTaxonomySeed> GlobalTaxonomySeeds => Set<GlobalTaxonomySeed>();
+
+    /// <summary>Typed structured attribute values of tenant products (v0.10.0 contract §3.2).</summary>
+    public DbSet<ProductAttributeValue> ProductAttributeValues => Set<ProductAttributeValue>();
+
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {

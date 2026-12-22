@@ -424,6 +424,11 @@ public sealed class StorefrontService
                 v.Price is null))
             .ToList();
 
+        // v0.10.0 §4.3: PDP structured specification table from the ProductAttributeValues rows of a
+        // product linked to a global leaf; empty list when unlinked or when no values are stored.
+        var globalSpecificationGroups = await BuildGlobalSpecificationGroupsAsync(product, cancellationToken)
+            .ConfigureAwait(false);
+
         return new StorefrontProductDetailDto(
             product.Id,
             product.CategoryId,
@@ -439,7 +444,162 @@ public sealed class StorefrontService
             BuildCategoryPath(product.Category),
             ProductSpecifications.Deserialize(product.SpecificationsJson),
             isSubscribed,
-            variantDtos);
+            variantDtos,
+            globalSpecificationGroups);
+    }
+
+    /// <summary>
+    /// Projects a product's structured values into the PDP <c>globalSpecificationGroups</c> shape
+    /// (v0.10.0 §4.3): attributes of the linked leaf ordered by <c>SortOrder</c>, grouped by
+    /// <c>GroupFa</c> (groups ordered by their first attribute's <c>SortOrder</c>, then name).
+    /// <c>select</c> surfaces <c>optionLabelFa</c>; <c>number</c> surfaces the value + unit symbol;
+    /// <c>boolean</c> a Persian label; <c>text</c> the stored text. Rows whose attribute does not
+    /// belong to the linked leaf are ignored. <c>sku</c>/<c>costPrice</c> are never projected.
+    /// </summary>
+    private async Task<List<StorefrontGlobalSpecificationGroupDto>> BuildGlobalSpecificationGroupsAsync(
+        Product product,
+        CancellationToken cancellationToken)
+    {
+        var groups = new List<StorefrontGlobalSpecificationGroupDto>();
+        if (product.GlobalCategoryId is not { } leafId)
+        {
+            return groups;
+        }
+
+        var values = await _db.ProductAttributeValues
+            .AsNoTracking()
+            .Where(v => v.ProductId == product.Id)
+            .ToListAsync(cancellationToken)
+            .ConfigureAwait(false);
+        if (values.Count == 0)
+        {
+            return groups;
+        }
+
+        var attributeIds = values.Select(v => v.AttributeId).Distinct().ToList();
+        var attributes = await _db.GlobalCategoryAttributes
+            .AsNoTracking()
+            .Where(a => a.CategoryId == leafId && attributeIds.Contains(a.Id))
+            .ToListAsync(cancellationToken)
+            .ConfigureAwait(false);
+        if (attributes.Count == 0)
+        {
+            return groups;
+        }
+
+        var selectIds = attributes
+            .Where(a => string.Equals(a.DataType, "select", StringComparison.Ordinal))
+            .Select(a => a.Id)
+            .ToList();
+        var optionLabels = new Dictionary<(Guid AttributeId, string Code), string>();
+        if (selectIds.Count > 0)
+        {
+            var options = await _db.GlobalAttributeOptions
+                .AsNoTracking()
+                .Where(o => selectIds.Contains(o.AttributeId))
+                .Select(o => new { o.AttributeId, o.Code, o.LabelFa })
+                .ToListAsync(cancellationToken)
+                .ConfigureAwait(false);
+            foreach (var option in options)
+            {
+                optionLabels[(option.AttributeId, option.Code)] = option.LabelFa;
+            }
+        }
+
+        var unitCodes = attributes
+            .Where(a => a.UnitCode is not null)
+            .Select(a => a.UnitCode!)
+            .Distinct()
+            .ToList();
+        var unitSymbols = new Dictionary<string, string>(StringComparer.Ordinal);
+        if (unitCodes.Count > 0)
+        {
+            var units = await _db.GlobalUnits
+                .AsNoTracking()
+                .Where(u => unitCodes.Contains(u.Code))
+                .Select(u => new { u.Code, u.Symbol })
+                .ToListAsync(cancellationToken)
+                .ConfigureAwait(false);
+            foreach (var unit in units)
+            {
+                unitSymbols[unit.Code] = unit.Symbol;
+            }
+        }
+
+        var valueByAttribute = values
+            .GroupBy(v => v.AttributeId)
+            .ToDictionary(group => group.Key, group => group.First());
+
+        var orderedAttributes = attributes
+            .OrderBy(a => a.SortOrder)
+            .ThenBy(a => a.Code, StringComparer.Ordinal)
+            .ToList();
+
+        var grouped = orderedAttributes
+            .Select(attribute => (Attribute: attribute, Value: valueByAttribute.GetValueOrDefault(attribute.Id)))
+            .Where(pair => pair.Value is not null)
+            .Select(pair =>
+            {
+                var attribute = pair.Attribute;
+                var value = pair.Value!;
+                string? optionLabelFa = null;
+                string? displayValue = null;
+                string? unitCode = null;
+                string? unitSymbol = null;
+
+                switch (attribute.DataType)
+                {
+                    case "select":
+                        if (value.OptionCode is not null)
+                        {
+                            optionLabelFa = optionLabels.GetValueOrDefault((attribute.Id, value.OptionCode));
+                        }
+
+                        break;
+                    case "number":
+                        if (value.NumberValue is { } number)
+                        {
+                            var formatted = number.ToString("0.####", System.Globalization.CultureInfo.InvariantCulture);
+                            unitCode = attribute.UnitCode;
+                            unitSymbol = unitCode is null ? null : unitSymbols.GetValueOrDefault(unitCode);
+                            displayValue = unitSymbol is null ? formatted : $"{formatted} {unitSymbol}";
+                        }
+
+                        break;
+                    case "boolean":
+                        if (value.BooleanValue is { } flag)
+                        {
+                            displayValue = flag ? "بله" : "خیر";
+                        }
+
+                        break;
+                    default:
+                        displayValue = value.TextValue;
+                        break;
+                }
+
+                return (
+                    GroupFa: attribute.GroupFa,
+                    SortOrder: attribute.SortOrder,
+                    Item: new StorefrontGlobalSpecificationItemDto(
+                        attribute.Code,
+                        attribute.TitleFa,
+                        attribute.DataType,
+                        optionLabelFa,
+                        displayValue,
+                        unitCode,
+                        unitSymbol));
+            })
+            .ToList();
+
+        return grouped
+            .GroupBy(entry => entry.GroupFa ?? string.Empty)
+            .OrderBy(group => group.Min(entry => entry.SortOrder))
+            .ThenBy(group => group.Key, StringComparer.Ordinal)
+            .Select(group => new StorefrontGlobalSpecificationGroupDto(
+                group.Key,
+                group.Select(entry => entry.Item).ToList()))
+            .ToList();
     }
 
     private static decimal? EffectiveCompareAtPrice(Product product) =>

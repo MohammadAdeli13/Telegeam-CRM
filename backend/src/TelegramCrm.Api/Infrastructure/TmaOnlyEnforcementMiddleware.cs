@@ -41,6 +41,11 @@ public sealed class TmaOnlyEnforcementMiddleware
         "/api/v1/telegram/webhook",
         "/files",
         "/openapi",
+        // v0.10.0 contract §4.1: the four global-taxonomy reads are JWT-only reference-data reads
+        // (no tenant, no staff permission) that the merchant panel and the web admin reach outside the
+        // Telegram Mini App. The routes still require a valid bearer token via RequireAuthorization();
+        // only the TMA-only gate is bypassed, and only for these four paths.
+        "/api/v1/taxonomy",
     ];
 
     private readonly RequestDelegate _next;

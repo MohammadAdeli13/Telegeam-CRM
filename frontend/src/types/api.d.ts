@@ -527,6 +527,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/merchant/products/{id}/variants/preset-axes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["Merchant_ProductVariants_PresetAxes"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/merchant/products/{id}/variants/reorder": {
         parameters: {
             query?: never;
@@ -618,6 +634,70 @@ export interface paths {
         put?: never;
         /** Atomically adjust one variant's stock; 409 insufficient_stock if it would go negative. */
         post: operations["Merchant_ProductVariants_AdjustStock"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/taxonomy/tree": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["GetGlobalTaxonomyTree"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/taxonomy/categories/{key}/children": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["GetGlobalTaxonomyChildren"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/taxonomy/leaves": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["SearchGlobalTaxonomyLeaves"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/taxonomy/leaves/{slug}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["GetGlobalTaxonomyLeaf"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -2138,6 +2218,8 @@ export interface components {
         BulkCreateVariantsRequest: {
             /** @description Maximum 100 items; each carries its own options, price (nullable → inherits product price), and stock. */
             variants: components["schemas"]["CreateProductVariantRequest"][];
+            /** @description v0.10.0 §3.3 strict taxonomy-validated mode; `true` enables it, while absent, `null`, or `false` keeps the free-form path unchanged. */
+            presetAxes?: null | boolean;
         };
         /** @description One addressed product in a bulk-discount report. */
         BulkDiscountItemDto: {
@@ -2282,9 +2364,15 @@ export interface components {
         };
         /** @description One option row of a CreateProductVariantRequest. */
         BulkVariantOptionDto: {
-            /** @description Option name, e.g. "Color". */
+            /**
+             * @description Option name, e.g. "Color".
+             * @default
+             */
             name: string;
-            /** @description Option value, e.g. "Red". */
+            /**
+             * @description Option value, e.g. "Red".
+             * @default
+             */
             value: string;
             /** @description Optional attribute code. */
             attributeCode?: null | string;
@@ -2297,6 +2385,8 @@ export interface components {
              * @description Option sort order.
              */
             sortOrder?: null | number | string;
+            /** @description Strict preset-axis option code (v0.10.0 §3.3); optional in free-form. */
+            optionCode?: null | string;
         };
         /** @description Buyer-facing delivery card (DTO extension 21) — only ever populated for `Delivered` rows of the caller's own order. */
         BuyerDigitalDeliveryDto: {
@@ -2818,6 +2908,9 @@ export interface components {
             /** Format: double */
             costPrice?: null | number | string;
             specifications?: null | components["schemas"]["ProductSpecificationDto"][];
+            /** Format: uuid */
+            globalCategoryId?: null | string;
+            structuredAttributeValues?: null | components["schemas"]["StructuredAttributeValueInputDto"][];
             /**
              * Format: double
              * @description Legacy API input; omitted by the product form and null unless explicitly supplied.
@@ -2864,6 +2957,8 @@ export interface components {
             sortOrder: number | string;
             /** @description Variant option rows. */
             options?: null | components["schemas"]["BulkVariantOptionDto"][];
+            /** @description When true, strict preset-axis mode: each option must carry `attributeCode` + `optionCode` from the product's linked leaf (§3.3); default free-form. */
+            presetAxes?: null | boolean;
         };
         /** @description Request body of `POST /merchant/shipping-methods`. */
         CreateShippingMethodRequest: {
@@ -3202,6 +3297,49 @@ export interface components {
             /** Format: date-time */
             expiresAt: string;
             alreadyMember: boolean;
+        };
+        /** @description One attribute of a leaf as returned by `GET /api/v1/taxonomy/leaves/{slug}`. */
+        LeafAttributeDto: {
+            code: string;
+            titleFa: string;
+            dataType: string;
+            isRequired: boolean;
+            isVariant: boolean;
+            unitCode: null | string;
+            unit: null | components["schemas"]["LeafUnitDto"];
+            options: components["schemas"]["LeafOptionDto"][];
+        };
+        /** @description Response body of `GET /api/v1/taxonomy/leaves/{slug}` (depth-3 leaves only). */
+        LeafDetailDto: {
+            slug: string;
+            titleFa: string;
+            pathFa: string;
+            groups: components["schemas"]["LeafGroupDto"][];
+        };
+        /** @description One `GroupFa` bucket of a leaf detail, ordered by the first attribute's `SortOrder`. */
+        LeafGroupDto: {
+            groupFa: string;
+            attributes: components["schemas"]["LeafAttributeDto"][];
+        };
+        /** @description One select option of a leaf attribute, sorted by `SortOrder`. */
+        LeafOptionDto: {
+            code: string;
+            labelFa: string;
+            /** Format: int32 */
+            sortOrder: number | string;
+        };
+        /** @description One row of `GET /api/v1/taxonomy/leaves?search=`. */
+        LeafSearchItemDto: {
+            slug: string;
+            titleFa: string;
+            pathFa: string;
+            /** Format: int32 */
+            attributeCount: number | string;
+        };
+        /** @description Unit metadata resolved from `GlobalUnits` for an attribute's `UnitCode`. */
+        LeafUnitDto: {
+            code: string;
+            symbol: string;
         };
         /** @description A shop owned by the caller, as returned by `GET /api/v1/merchants/mine`. */
         MerchantDto: {
@@ -3544,6 +3682,28 @@ export interface components {
              */
             productId?: null | string;
         };
+        /** @description Response body of the preset-axes read: empty `Axes` when the product has no linked leaf. */
+        PresetAxesDto: {
+            axes: components["schemas"]["PresetAxisDto"][];
+        };
+        /**
+         * @description One `IsVariant` attribute of a product's linked leaf, as returned by
+         *     `GET /api/v1/merchant/products/{id}/variants/preset-axes`.
+         */
+        PresetAxisDto: {
+            attributeCode: string;
+            titleFa: string;
+            unitCode: null | string;
+            unit: null | components["schemas"]["LeafUnitDto"];
+            options: components["schemas"]["PresetAxisOptionDto"][];
+        };
+        /** @description One select option of a preset axis, sorted by `SortOrder`. */
+        PresetAxisOptionDto: {
+            code: string;
+            labelFa: string;
+            /** Format: int32 */
+            sortOrder: number | string;
+        };
         /** @description Request body of `POST /api/v1/merchant/orders/print-document` (ADR-0015 §2.1, appendix A.1). */
         PrintDocumentRequest: {
             /** @description 1..50 order ids; duplicates are printed once, in first-seen order. */
@@ -3669,6 +3829,12 @@ export interface components {
             effectivePrice?: null | number | string;
             /** Format: int32 */
             effectiveStock?: null | number | string;
+            /** Format: uuid */
+            globalCategoryId?: null | string;
+            globalCategoryPathFa?: null | string;
+            /** @default false */
+            hasStructuredValues: boolean;
+            structuredAttributeValues?: null | components["schemas"]["StructuredAttributeValueDto"][];
         };
         /** @description A product image as returned by the merchant back-office. */
         ProductImageDto: {
@@ -3743,13 +3909,16 @@ export interface components {
         };
         /** @description One option row of an UpsertProductVariantRequest. */
         ProductVariantOptionRequest: {
+            /** @default  */
             name: string;
+            /** @default  */
             value: string;
             attributeCode?: null | string;
             optionValueCode?: null | string;
             unitCode?: null | string;
             /** Format: int32 */
             sortOrder?: null | number | string;
+            optionCode?: null | string;
         };
         /**
          * @description Anonymous runtime configuration the Mini App web client needs before it has a tenant:
@@ -3960,6 +4129,24 @@ export interface components {
             /** Format: int32 */
             favoriteProductCount: number | string;
         };
+        /** @description One `GroupFa` bucket of the storefront PDP structured specification table (v0.10.0 §4.3). */
+        StorefrontGlobalSpecificationGroupDto: {
+            groupFa: string;
+            items: components["schemas"]["StorefrontGlobalSpecificationItemDto"][];
+        };
+        /**
+         * @description One structured specification item on the storefront PDP (v0.10.0 §4.3).
+         *                 Unset optional fields are omitted from JSON (`WhenWritingNull`).
+         */
+        StorefrontGlobalSpecificationItemDto: {
+            attributeCode: string;
+            titleFa: string;
+            dataType: string;
+            optionLabelFa?: null | string;
+            displayValue?: null | string;
+            unitCode?: null | string;
+            unitSymbol?: null | string;
+        };
         /** @description Full product detail returned by `GET /storefront/{shopSlug}/products/{id}`. */
         StorefrontProductDetailDto: {
             /** Format: uuid */
@@ -3983,6 +4170,7 @@ export interface components {
             /** @default false */
             isSubscribed: boolean;
             variants?: null | components["schemas"]["StorefrontProductVariantDto"][];
+            globalSpecificationGroups?: null | components["schemas"]["StorefrontGlobalSpecificationGroupDto"][];
         };
         /** @description Public image reference for a storefront product. */
         StorefrontProductImageDto: {
@@ -4120,6 +4308,40 @@ export interface components {
             label: null | string;
             username: string;
         };
+        /** @description One stored structured specification value of a product as returned by the merchant API (§4.2). */
+        StructuredAttributeValueDto: {
+            /** @description Global attribute code (e.g. `color`). */
+            attributeCode: string;
+            /** @description Snapshot data type of the attribute: `select`, `number`, `boolean` or `text`. */
+            dataType: string;
+            /** @description Populated for `text` attributes. */
+            textValue?: null | string;
+            /**
+             * Format: double
+             * @description Populated for `number` attributes.
+             */
+            numberValue?: null | number | string;
+            /** @description Populated for `boolean` attributes. */
+            booleanValue?: null | boolean;
+            /** @description Populated for `select` attributes. */
+            optionCode?: null | string;
+        };
+        /** @description One row of a submitted structured specification value set (§4.2, §3.2). */
+        StructuredAttributeValueInputDto: {
+            /** @description Code of an attribute on the product's linked leaf. */
+            attributeCode: string;
+            /** @description Option code for `select` attributes. */
+            optionCode?: null | string;
+            /**
+             * Format: double
+             * @description Value for `number` attributes (numeric(18,4)).
+             */
+            numberValue?: null | number | string;
+            /** @description Value for `boolean` attributes. */
+            booleanValue?: null | boolean;
+            /** @description Value for `text` attributes. */
+            textValue?: null | string;
+        };
         /** @description Request body of `POST /api/v1/auth/switch-tenant`. */
         SwitchTenantRequest: {
             /** Format: uuid */
@@ -4132,6 +4354,21 @@ export interface components {
             name: string;
             /** Format: date-time */
             createdAt: string;
+        };
+        /** @description One node of the global taxonomy tree: depth 1 root, depth 2 mid-level category, depth 3 leaf. */
+        TaxonomyNodeDto: {
+            slug: string;
+            titleFa: string;
+            /** Format: int16 */
+            depth: number | string;
+        };
+        /** @description A depth-1 root of the global taxonomy tree with its depth-2 children nested (§4.1). */
+        TaxonomyTreeNodeDto: {
+            slug: string;
+            titleFa: string;
+            /** Format: int16 */
+            depth: number | string;
+            children: components["schemas"]["TaxonomyNodeDto"][];
         };
         /** @description Request body of `POST /api/v1/auth/telegram`. */
         TelegramLoginRequest: {
@@ -4439,6 +4676,17 @@ export interface components {
             specifications?: null | components["schemas"]["ProductSpecificationDto"][];
             clearSku?: null | boolean;
             clearCostPrice?: null | boolean;
+            /**
+             * Format: uuid
+             * @description Link to a depth-3 global taxonomy leaf (v0.10.0 §3.1). Present-and-null clears the link and
+             *     deletes all structured value rows atomically; omitted leaves the link untouched.
+             */
+            globalCategoryId?: null | string;
+            /**
+             * @description Complete desired structured value set (v0.10.0 §3.2): omitted leaves the stored rows
+             *     untouched, present (including an empty array) replaces the whole set atomically.
+             */
+            structuredAttributeValues?: null | components["schemas"]["StructuredAttributeValueInputDto"][];
         };
         /** @description Request body of `PUT /merchant/settings` — replaces the whole set. */
         UpdateSettingsRequest: {
@@ -4500,6 +4748,7 @@ export interface components {
             imageId?: null | string;
             clearImage?: null | boolean;
             options?: null | components["schemas"]["ProductVariantOptionRequest"][];
+            presetAxes?: null | boolean;
         };
         /** @description Request body of `POST /storefront/{shopSlug}/cart/validate`. */
         ValidateCartRequest: {
@@ -6298,6 +6547,28 @@ export interface operations {
             };
         };
     };
+    Merchant_ProductVariants_PresetAxes: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PresetAxesDto"];
+                };
+            };
+        };
+    };
     Merchant_ProductVariants_Reorder: {
         parameters: {
             query?: never;
@@ -6516,6 +6787,174 @@ export interface operations {
             };
             /** @description Conflict */
             409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    GetGlobalTaxonomyTree: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TaxonomyTreeNodeDto"][];
+                };
+            };
+            /** @description Not Modified */
+            304: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    GetGlobalTaxonomyChildren: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                key: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TaxonomyNodeDto"][];
+                };
+            };
+            /** @description Not Modified */
+            304: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    SearchGlobalTaxonomyLeaves: {
+        parameters: {
+            query?: {
+                search?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LeafSearchItemDto"][];
+                };
+            };
+            /** @description Not Modified */
+            304: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    GetGlobalTaxonomyLeaf: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                slug: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LeafDetailDto"];
+                };
+            };
+            /** @description Not Modified */
+            304: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Not Found */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };

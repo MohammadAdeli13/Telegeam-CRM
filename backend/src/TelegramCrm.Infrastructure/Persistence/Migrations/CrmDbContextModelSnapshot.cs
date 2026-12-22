@@ -563,6 +563,196 @@ namespace TelegramCrm.Infrastructure.Persistence.Migrations
                     b.ToTable("CustomerTags", (string)null);
                 });
 
+            modelBuilder.Entity("TelegramCrm.Domain.Entities.GlobalAttributeOption", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("AttributeId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Code")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<string>("LabelFa")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<int>("SortOrder")
+                        .HasColumnType("integer");
+
+                    b.HasKey("Id");
+
+                    b.HasAlternateKey("AttributeId", "Code")
+                        .HasName("UX_GlobalAttributeOptions_Attribute_Code");
+
+                    b.HasIndex("AttributeId", "SortOrder")
+                        .HasDatabaseName("IX_GlobalAttributeOptions_Attribute_SortOrder");
+
+                    b.ToTable("GlobalAttributeOptions", (string)null);
+                });
+
+            modelBuilder.Entity("TelegramCrm.Domain.Entities.GlobalCategory", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid");
+
+                    b.Property<short>("Depth")
+                        .HasColumnType("smallint");
+
+                    b.Property<Guid?>("ParentId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("PathFa")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<string>("Slug")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<int>("SortOrder")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("TitleFa")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.HasKey("Id");
+
+                    b.HasAlternateKey("Slug")
+                        .HasName("UX_GlobalCategories_Slug");
+
+                    b.HasIndex("Depth")
+                        .HasDatabaseName("IX_GlobalCategories_Depth");
+
+                    b.HasIndex("ParentId", "SortOrder")
+                        .HasDatabaseName("IX_GlobalCategories_Parent_SortOrder");
+
+                    b.ToTable("GlobalCategories", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_GlobalCategories_Depth", "\"Depth\" BETWEEN 1 AND 3");
+                        });
+                });
+
+            modelBuilder.Entity("TelegramCrm.Domain.Entities.GlobalCategoryAttribute", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("CategoryId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Code")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<string>("DataType")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<string>("GroupFa")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<bool>("IsComparable")
+                        .HasColumnType("boolean");
+
+                    b.Property<bool>("IsFilterable")
+                        .HasColumnType("boolean");
+
+                    b.Property<bool>("IsRequired")
+                        .HasColumnType("boolean");
+
+                    b.Property<bool>("IsSpecVeto")
+                        .HasColumnType("boolean");
+
+                    b.Property<bool>("IsVariant")
+                        .HasColumnType("boolean");
+
+                    b.Property<int>("SortOrder")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("TitleFa")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<string>("UnitCode")
+                        .HasColumnType("text");
+
+                    b.HasKey("Id");
+
+                    b.HasAlternateKey("CategoryId", "Code")
+                        .HasName("UX_GlobalCategoryAttributes_Category_Code");
+
+                    b.HasIndex("UnitCode");
+
+                    b.HasIndex("CategoryId", "SortOrder")
+                        .HasDatabaseName("IX_GlobalCategoryAttributes_Category_IsVariant")
+                        .HasFilter("\"IsVariant\" = true");
+
+                    b.ToTable("GlobalCategoryAttributes", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_GlobalCategoryAttributes_DataType", "\"DataType\" IN ('select', 'number', 'boolean', 'text')");
+                        });
+                });
+
+            modelBuilder.Entity("TelegramCrm.Domain.Entities.GlobalTaxonomySeed", b =>
+                {
+                    b.Property<string>("DatasetVersion")
+                        .HasColumnType("text");
+
+                    b.Property<DateTimeOffset>("AppliedAtUtc")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasDefaultValueSql("now()");
+
+                    b.Property<string>("MetaCounts")
+                        .IsRequired()
+                        .HasColumnType("jsonb");
+
+                    b.Property<string>("TaxonomyChecksum")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<string>("UnitsChecksum")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.HasKey("DatasetVersion");
+
+                    b.ToTable("GlobalTaxonomySeeds", (string)null);
+                });
+
+            modelBuilder.Entity("TelegramCrm.Domain.Entities.GlobalUnit", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Code")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<string>("Symbol")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<string>("TaxOfficialCode")
+                        .HasColumnType("text");
+
+                    b.Property<string>("TitleFa")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.HasKey("Id");
+
+                    b.HasAlternateKey("Code")
+                        .HasName("UX_GlobalUnits_Code");
+
+                    b.ToTable("GlobalUnits", (string)null);
+                });
+
             modelBuilder.Entity("TelegramCrm.Domain.Entities.IdempotencyRecord", b =>
                 {
                     b.Property<Guid>("TenantId")
@@ -1317,6 +1507,9 @@ namespace TelegramCrm.Infrastructure.Persistence.Migrations
                         .HasPrecision(18, 2)
                         .HasColumnType("numeric(18,2)");
 
+                    b.Property<Guid?>("GlobalCategoryId")
+                        .HasColumnType("uuid");
+
                     b.Property<bool>("IsActive")
                         .HasColumnType("boolean");
 
@@ -1367,6 +1560,9 @@ namespace TelegramCrm.Infrastructure.Persistence.Migrations
 
                     b.HasIndex("CategoryId");
 
+                    b.HasIndex("GlobalCategoryId")
+                        .HasDatabaseName("IX_Products_GlobalCategoryId");
+
                     b.HasIndex("TenantId");
 
                     b.HasIndex("TenantId", "IsActive");
@@ -1385,6 +1581,59 @@ namespace TelegramCrm.Infrastructure.Persistence.Migrations
                             t.HasCheckConstraint("CK_Products_Price", "\"Price\" >= 0");
 
                             t.HasCheckConstraint("CK_Products_Stock", "\"Stock\" >= 0");
+                        });
+                });
+
+            modelBuilder.Entity("TelegramCrm.Domain.Entities.ProductAttributeValue", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("AttributeId")
+                        .HasColumnType("uuid");
+
+                    b.Property<bool?>("BooleanValue")
+                        .HasColumnType("boolean");
+
+                    b.Property<string>("DataType")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<decimal?>("NumberValue")
+                        .HasPrecision(18, 4)
+                        .HasColumnType("numeric(18,4)");
+
+                    b.Property<string>("OptionCode")
+                        .HasColumnType("text");
+
+                    b.Property<Guid>("ProductId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("TextValue")
+                        .HasColumnType("text");
+
+                    b.HasKey("Id");
+
+                    b.HasAlternateKey("ProductId", "AttributeId")
+                        .HasName("UX_ProductAttributeValues_Product_Attribute");
+
+                    b.HasIndex("AttributeId", "OptionCode")
+                        .HasDatabaseName("IX_ProductAttributeValues_Attribute_OptionCode");
+
+                    b.ToTable("ProductAttributeValues", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_ProductAttributeValues_DataType", "\"DataType\" IN ('select', 'number', 'boolean', 'text')");
+
+                            t.HasCheckConstraint("CK_ProductAttributeValues_Shape_Boolean", "\"DataType\" <> 'boolean' OR (\"BooleanValue\" IS NOT NULL AND \"TextValue\" IS NULL AND \"NumberValue\" IS NULL AND \"OptionCode\" IS NULL)");
+
+                            t.HasCheckConstraint("CK_ProductAttributeValues_Shape_Number", "\"DataType\" <> 'number' OR (\"NumberValue\" IS NOT NULL AND \"TextValue\" IS NULL AND \"OptionCode\" IS NULL AND \"BooleanValue\" IS NULL)");
+
+                            t.HasCheckConstraint("CK_ProductAttributeValues_Shape_Select", "\"DataType\" <> 'select' OR (\"OptionCode\" IS NOT NULL AND \"TextValue\" IS NULL AND \"NumberValue\" IS NULL AND \"BooleanValue\" IS NULL)");
+
+                            t.HasCheckConstraint("CK_ProductAttributeValues_Shape_Text", "\"DataType\" <> 'text' OR (\"TextValue\" IS NOT NULL AND \"OptionCode\" IS NULL AND \"NumberValue\" IS NULL AND \"BooleanValue\" IS NULL)");
                         });
                 });
 
@@ -2393,6 +2642,42 @@ namespace TelegramCrm.Infrastructure.Persistence.Migrations
                     b.Navigation("Tag");
                 });
 
+            modelBuilder.Entity("TelegramCrm.Domain.Entities.GlobalAttributeOption", b =>
+                {
+                    b.HasOne("TelegramCrm.Domain.Entities.GlobalCategoryAttribute", null)
+                        .WithMany()
+                        .HasForeignKey("AttributeId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("FK_GlobalAttributeOptions_Attribute");
+                });
+
+            modelBuilder.Entity("TelegramCrm.Domain.Entities.GlobalCategory", b =>
+                {
+                    b.HasOne("TelegramCrm.Domain.Entities.GlobalCategory", null)
+                        .WithMany()
+                        .HasForeignKey("ParentId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("FK_GlobalCategories_Parent");
+                });
+
+            modelBuilder.Entity("TelegramCrm.Domain.Entities.GlobalCategoryAttribute", b =>
+                {
+                    b.HasOne("TelegramCrm.Domain.Entities.GlobalCategory", null)
+                        .WithMany()
+                        .HasForeignKey("CategoryId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("FK_GlobalCategoryAttributes_Category");
+
+                    b.HasOne("TelegramCrm.Domain.Entities.GlobalUnit", null)
+                        .WithMany()
+                        .HasForeignKey("UnitCode")
+                        .HasPrincipalKey("Code")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("FK_GlobalCategoryAttributes_Unit");
+                });
+
             modelBuilder.Entity("TelegramCrm.Domain.Entities.MerchantCampaign", b =>
                 {
                     b.HasOne("TelegramCrm.Domain.Entities.User", null)
@@ -2527,7 +2812,32 @@ namespace TelegramCrm.Infrastructure.Persistence.Migrations
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
 
+                    b.HasOne("TelegramCrm.Domain.Entities.GlobalCategory", "GlobalCategory")
+                        .WithMany()
+                        .HasForeignKey("GlobalCategoryId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("FK_Products_GlobalCategory");
+
                     b.Navigation("Category");
+
+                    b.Navigation("GlobalCategory");
+                });
+
+            modelBuilder.Entity("TelegramCrm.Domain.Entities.ProductAttributeValue", b =>
+                {
+                    b.HasOne("TelegramCrm.Domain.Entities.GlobalCategoryAttribute", null)
+                        .WithMany()
+                        .HasForeignKey("AttributeId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("FK_ProductAttributeValues_Attribute");
+
+                    b.HasOne("TelegramCrm.Domain.Entities.Product", null)
+                        .WithMany()
+                        .HasForeignKey("ProductId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("FK_ProductAttributeValues_Product");
                 });
 
             modelBuilder.Entity("TelegramCrm.Domain.Entities.ProductDigitalCode", b =>

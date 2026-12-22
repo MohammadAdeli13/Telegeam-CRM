@@ -2488,6 +2488,42 @@
         ]
       }
     },
+    "/api/v1/merchant/products/{id}/variants/preset-axes": {
+      "get": {
+        "tags": [
+          "Merchant Products"
+        ],
+        "operationId": "Merchant_ProductVariants_PresetAxes",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PresetAxesDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "Bearer": [ ]
+          }
+        ]
+      }
+    },
     "/api/v1/merchant/products/{id}/variants/reorder": {
       "post": {
         "tags": [
@@ -2867,6 +2903,216 @@
           },
           "409": {
             "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "Bearer": [ ]
+          }
+        ]
+      }
+    },
+    "/api/v1/taxonomy/tree": {
+      "get": {
+        "tags": [
+          "Taxonomy"
+        ],
+        "operationId": "GetGlobalTaxonomyTree",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/TaxonomyTreeNodeDto"
+                  }
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "Not Modified"
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "Bearer": [ ]
+          }
+        ]
+      }
+    },
+    "/api/v1/taxonomy/categories/{key}/children": {
+      "get": {
+        "tags": [
+          "Taxonomy"
+        ],
+        "operationId": "GetGlobalTaxonomyChildren",
+        "parameters": [
+          {
+            "name": "key",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/TaxonomyNodeDto"
+                  }
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "Not Modified"
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "Bearer": [ ]
+          }
+        ]
+      }
+    },
+    "/api/v1/taxonomy/leaves": {
+      "get": {
+        "tags": [
+          "Taxonomy"
+        ],
+        "operationId": "SearchGlobalTaxonomyLeaves",
+        "parameters": [
+          {
+            "name": "search",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/LeafSearchItemDto"
+                  }
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "Not Modified"
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "Bearer": [ ]
+          }
+        ]
+      }
+    },
+    "/api/v1/taxonomy/leaves/{slug}": {
+      "get": {
+        "tags": [
+          "Taxonomy"
+        ],
+        "operationId": "GetGlobalTaxonomyLeaf",
+        "parameters": [
+          {
+            "name": "slug",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LeafDetailDto"
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "Not Modified"
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -9450,6 +9696,13 @@
               "$ref": "#/components/schemas/CreateProductVariantRequest"
             },
             "description": "Maximum 100 items; each carries its own options, price (nullable → inherits product price), and stock."
+          },
+          "presetAxes": {
+            "type": [
+              "null",
+              "boolean"
+            ],
+            "description": "v0.10.0 §3.3 strict taxonomy-validated mode; `true` enables it, while absent, `null`, or `false` keeps the free-form path unchanged."
           }
         },
         "description": "Body of `POST /merchant/products/{id}/variants/bulk`: one item per variant to create atomically."
@@ -9891,19 +10144,17 @@
         "description": "Stock that a previewed transition would move, per product."
       },
       "BulkVariantOptionDto": {
-        "required": [
-          "name",
-          "value"
-        ],
         "type": "object",
         "properties": {
           "name": {
             "type": "string",
-            "description": "Option name, e.g. \"Color\"."
+            "description": "Option name, e.g. \"Color\".",
+            "default": ""
           },
           "value": {
             "type": "string",
-            "description": "Option value, e.g. \"Red\"."
+            "description": "Option value, e.g. \"Red\".",
+            "default": ""
           },
           "attributeCode": {
             "type": [
@@ -9935,6 +10186,13 @@
             ],
             "description": "Option sort order.",
             "format": "int32"
+          },
+          "optionCode": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "Strict preset-axis option code (v0.10.0 §3.3); optional in free-form."
           }
         },
         "description": "One option row of a CreateProductVariantRequest."
@@ -11912,6 +12170,22 @@
               "$ref": "#/components/schemas/ProductSpecificationDto"
             }
           },
+          "globalCategoryId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "structuredAttributeValues": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/StructuredAttributeValueInputDto"
+            }
+          },
           "compareAtPrice": {
             "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
             "type": [
@@ -12006,6 +12280,13 @@
               "$ref": "#/components/schemas/BulkVariantOptionDto"
             },
             "description": "Variant option rows."
+          },
+          "presetAxes": {
+            "type": [
+              "null",
+              "boolean"
+            ],
+            "description": "When true, strict preset-axis mode: each option must carry `attributeCode` + `optionCode` from the product's linked leaf (§3.3); default free-form."
           }
         },
         "description": "One row of BulkCreateVariantsRequest."
@@ -13181,6 +13462,175 @@
           }
         },
         "description": "Response of `GET /api/v1/invitations/{token}/preview` — tenant-less and read-only (§6.3)."
+      },
+      "LeafAttributeDto": {
+        "required": [
+          "code",
+          "titleFa",
+          "dataType",
+          "isRequired",
+          "isVariant",
+          "unitCode",
+          "unit",
+          "options"
+        ],
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "titleFa": {
+            "type": "string"
+          },
+          "dataType": {
+            "type": "string"
+          },
+          "isRequired": {
+            "type": "boolean"
+          },
+          "isVariant": {
+            "type": "boolean"
+          },
+          "unitCode": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "unit": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/LeafUnitDto"
+              }
+            ]
+          },
+          "options": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LeafOptionDto"
+            }
+          }
+        },
+        "description": "One attribute of a leaf as returned by `GET /api/v1/taxonomy/leaves/{slug}`."
+      },
+      "LeafDetailDto": {
+        "required": [
+          "slug",
+          "titleFa",
+          "pathFa",
+          "groups"
+        ],
+        "type": "object",
+        "properties": {
+          "slug": {
+            "type": "string"
+          },
+          "titleFa": {
+            "type": "string"
+          },
+          "pathFa": {
+            "type": "string"
+          },
+          "groups": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LeafGroupDto"
+            }
+          }
+        },
+        "description": "Response body of `GET /api/v1/taxonomy/leaves/{slug}` (depth-3 leaves only)."
+      },
+      "LeafGroupDto": {
+        "required": [
+          "groupFa",
+          "attributes"
+        ],
+        "type": "object",
+        "properties": {
+          "groupFa": {
+            "type": "string"
+          },
+          "attributes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LeafAttributeDto"
+            }
+          }
+        },
+        "description": "One `GroupFa` bucket of a leaf detail, ordered by the first attribute's `SortOrder`."
+      },
+      "LeafOptionDto": {
+        "required": [
+          "code",
+          "labelFa",
+          "sortOrder"
+        ],
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "labelFa": {
+            "type": "string"
+          },
+          "sortOrder": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          }
+        },
+        "description": "One select option of a leaf attribute, sorted by `SortOrder`."
+      },
+      "LeafSearchItemDto": {
+        "required": [
+          "slug",
+          "titleFa",
+          "pathFa",
+          "attributeCount"
+        ],
+        "type": "object",
+        "properties": {
+          "slug": {
+            "type": "string"
+          },
+          "titleFa": {
+            "type": "string"
+          },
+          "pathFa": {
+            "type": "string"
+          },
+          "attributeCount": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          }
+        },
+        "description": "One row of `GET /api/v1/taxonomy/leaves?search=`."
+      },
+      "LeafUnitDto": {
+        "required": [
+          "code",
+          "symbol"
+        ],
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "symbol": {
+            "type": "string"
+          }
+        },
+        "description": "Unit metadata resolved from `GlobalUnits` for an attribute's `UnitCode`."
       },
       "MerchantDto": {
         "required": [
@@ -14467,6 +14917,87 @@
         },
         "description": "Request body of `POST /api/v1/telegram/prepared-share` (ADR D-W2-3)."
       },
+      "PresetAxesDto": {
+        "required": [
+          "axes"
+        ],
+        "type": "object",
+        "properties": {
+          "axes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PresetAxisDto"
+            }
+          }
+        },
+        "description": "Response body of the preset-axes read: empty `Axes` when the product has no linked leaf."
+      },
+      "PresetAxisDto": {
+        "required": [
+          "attributeCode",
+          "titleFa",
+          "unitCode",
+          "unit",
+          "options"
+        ],
+        "type": "object",
+        "properties": {
+          "attributeCode": {
+            "type": "string"
+          },
+          "titleFa": {
+            "type": "string"
+          },
+          "unitCode": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "unit": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/LeafUnitDto"
+              }
+            ]
+          },
+          "options": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PresetAxisOptionDto"
+            }
+          }
+        },
+        "description": "One `IsVariant` attribute of a product's linked leaf, as returned by\n`GET /api/v1/merchant/products/{id}/variants/preset-axes`."
+      },
+      "PresetAxisOptionDto": {
+        "required": [
+          "code",
+          "labelFa",
+          "sortOrder"
+        ],
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "labelFa": {
+            "type": "string"
+          },
+          "sortOrder": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          }
+        },
+        "description": "One select option of a preset axis, sorted by `SortOrder`."
+      },
       "PrintDocumentRequest": {
         "type": "object",
         "properties": {
@@ -14967,6 +15498,32 @@
               "string"
             ],
             "format": "int32"
+          },
+          "globalCategoryId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "globalCategoryPathFa": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "hasStructuredValues": {
+            "type": "boolean",
+            "default": false
+          },
+          "structuredAttributeValues": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/StructuredAttributeValueDto"
+            }
           }
         },
         "description": "A product as returned by the merchant back-office."
@@ -15245,17 +15802,15 @@
         "description": "One free-form axis value of a variant, as returned to the merchant back-office."
       },
       "ProductVariantOptionRequest": {
-        "required": [
-          "name",
-          "value"
-        ],
         "type": "object",
         "properties": {
           "name": {
-            "type": "string"
+            "type": "string",
+            "default": ""
           },
           "value": {
-            "type": "string"
+            "type": "string",
+            "default": ""
           },
           "attributeCode": {
             "type": [
@@ -15283,6 +15838,12 @@
               "string"
             ],
             "format": "int32"
+          },
+          "optionCode": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         },
         "description": "One option row of an UpsertProductVariantRequest."
@@ -15908,6 +16469,69 @@
         },
         "description": "Light header hydration (v0.6.0-contract §8.1 route 7). Deliberately two scalars: the anonymous shop payload\nstays cacheable and the shell learns only «is this shop saved» and «how many hearts do I have here»."
       },
+      "StorefrontGlobalSpecificationGroupDto": {
+        "required": [
+          "groupFa",
+          "items"
+        ],
+        "type": "object",
+        "properties": {
+          "groupFa": {
+            "type": "string"
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/StorefrontGlobalSpecificationItemDto"
+            }
+          }
+        },
+        "description": "One `GroupFa` bucket of the storefront PDP structured specification table (v0.10.0 §4.3)."
+      },
+      "StorefrontGlobalSpecificationItemDto": {
+        "required": [
+          "attributeCode",
+          "titleFa",
+          "dataType"
+        ],
+        "type": "object",
+        "properties": {
+          "attributeCode": {
+            "type": "string"
+          },
+          "titleFa": {
+            "type": "string"
+          },
+          "dataType": {
+            "type": "string"
+          },
+          "optionLabelFa": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "displayValue": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "unitCode": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "unitSymbol": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "description": "One structured specification item on the storefront PDP (v0.10.0 §4.3).\n            Unset optional fields are omitted from JSON (`WhenWritingNull`)."
+      },
       "StorefrontProductDetailDto": {
         "required": [
           "id",
@@ -16012,6 +16636,15 @@
             ],
             "items": {
               "$ref": "#/components/schemas/StorefrontProductVariantDto"
+            }
+          },
+          "globalSpecificationGroups": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/StorefrontGlobalSpecificationGroupDto"
             }
           }
         },
@@ -16574,6 +17207,99 @@
         },
         "description": "One support Telegram account of the shop (W6-8): a validated, normalised bare handle plus the merchant's\noptional role text («پشتیبانی فنی»), which is `null` when unset."
       },
+      "StructuredAttributeValueDto": {
+        "required": [
+          "attributeCode",
+          "dataType"
+        ],
+        "type": "object",
+        "properties": {
+          "attributeCode": {
+            "type": "string",
+            "description": "Global attribute code (e.g. `color`)."
+          },
+          "dataType": {
+            "type": "string",
+            "description": "Snapshot data type of the attribute: `select`, `number`, `boolean` or `text`."
+          },
+          "textValue": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "Populated for `text` attributes."
+          },
+          "numberValue": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "null",
+              "number",
+              "string"
+            ],
+            "description": "Populated for `number` attributes.",
+            "format": "double"
+          },
+          "booleanValue": {
+            "type": [
+              "null",
+              "boolean"
+            ],
+            "description": "Populated for `boolean` attributes."
+          },
+          "optionCode": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "Populated for `select` attributes."
+          }
+        },
+        "description": "One stored structured specification value of a product as returned by the merchant API (§4.2)."
+      },
+      "StructuredAttributeValueInputDto": {
+        "required": [
+          "attributeCode"
+        ],
+        "type": "object",
+        "properties": {
+          "attributeCode": {
+            "type": "string",
+            "description": "Code of an attribute on the product's linked leaf."
+          },
+          "optionCode": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "Option code for `select` attributes."
+          },
+          "numberValue": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "null",
+              "number",
+              "string"
+            ],
+            "description": "Value for `number` attributes (numeric(18,4)).",
+            "format": "double"
+          },
+          "booleanValue": {
+            "type": [
+              "null",
+              "boolean"
+            ],
+            "description": "Value for `boolean` attributes."
+          },
+          "textValue": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "Value for `text` attributes."
+          }
+        },
+        "description": "One row of a submitted structured specification value set (§4.2, §3.2)."
+      },
       "SwitchTenantRequest": {
         "required": [
           "tenantId"
@@ -16608,6 +17334,63 @@
           }
         },
         "description": "A tag as returned by the merchant back-office."
+      },
+      "TaxonomyNodeDto": {
+        "required": [
+          "slug",
+          "titleFa",
+          "depth"
+        ],
+        "type": "object",
+        "properties": {
+          "slug": {
+            "type": "string"
+          },
+          "titleFa": {
+            "type": "string"
+          },
+          "depth": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int16"
+          }
+        },
+        "description": "One node of the global taxonomy tree: depth 1 root, depth 2 mid-level category, depth 3 leaf."
+      },
+      "TaxonomyTreeNodeDto": {
+        "required": [
+          "slug",
+          "titleFa",
+          "depth",
+          "children"
+        ],
+        "type": "object",
+        "properties": {
+          "slug": {
+            "type": "string"
+          },
+          "titleFa": {
+            "type": "string"
+          },
+          "depth": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int16"
+          },
+          "children": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TaxonomyNodeDto"
+            }
+          }
+        },
+        "description": "A depth-1 root of the global taxonomy tree with its depth-2 children nested (§4.1)."
       },
       "TelegramLoginRequest": {
         "required": [
@@ -17924,6 +18707,24 @@
               "null",
               "boolean"
             ]
+          },
+          "globalCategoryId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "Link to a depth-3 global taxonomy leaf (v0.10.0 §3.1). Present-and-null clears the link and\ndeletes all structured value rows atomically; omitted leaves the link untouched.",
+            "format": "uuid"
+          },
+          "structuredAttributeValues": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/StructuredAttributeValueInputDto"
+            },
+            "description": "Complete desired structured value set (v0.10.0 §3.2): omitted leaves the stored rows\nuntouched, present (including an empty array) replaces the whole set atomically."
           }
         },
         "description": "Request body of `PATCH /merchant/products/{id}` — every field optional."
@@ -18153,6 +18954,12 @@
             "items": {
               "$ref": "#/components/schemas/ProductVariantOptionRequest"
             }
+          },
+          "presetAxes": {
+            "type": [
+              "null",
+              "boolean"
+            ]
           }
         },
         "description": "Body of `POST /merchant/products/{id}/variants` and `PATCH …/{variantId}` (full upsert)."
@@ -18326,6 +19133,9 @@
     },
     {
       "name": "Merchant Products"
+    },
+    {
+      "name": "Taxonomy"
     },
     {
       "name": "Merchant.ProductImages"

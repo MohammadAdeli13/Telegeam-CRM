@@ -14,6 +14,7 @@ using TelegramCrm.Infrastructure;
 using TelegramCrm.Infrastructure.Auth;
 using TelegramCrm.Infrastructure.Campaigns;
 using TelegramCrm.Infrastructure.Persistence;
+using TelegramCrm.Infrastructure.Persistence.Seeding;
 using TelegramCrm.Infrastructure.Storage;
 
 var builder = WebApplication.CreateBuilder(args);
@@ -200,6 +201,9 @@ app.MapShippingMethodEndpoints();
 app.MapCategoryEndpoints();
 app.MapProductEndpoints();
 app.MapProductVariantEndpoints();
+
+// v0.10.0 contract §4.1: read-only global taxonomy (JWT-only, non-tenant; no staff permission policy).
+app.MapGlobalTaxonomyEndpoints();
 app.MapProductImageEndpoints();
 app.MapMerchantShareEndpoints();
 app.MapCustomerEndpoints();
@@ -269,6 +273,11 @@ if (app.Configuration.GetValue<bool>("Database:AutoMigrate"))
     using var migrationScope = app.Services.CreateScope();
     var dbContext = migrationScope.ServiceProvider.GetRequiredService<CrmDbContext>();
     await dbContext.Database.MigrateAsync().ConfigureAwait(false);
+
+    // v0.10.0 contract §2-2: idempotent global taxonomy seed, immediately after migrations and before the
+    // host starts serving traffic. A failure here aborts startup (fail-fast).
+    var taxonomySeeder = migrationScope.ServiceProvider.GetRequiredService<IGlobalTaxonomySeeder>();
+    await taxonomySeeder.SeedAsync().ConfigureAwait(false);
 }
 
 app.Run();
