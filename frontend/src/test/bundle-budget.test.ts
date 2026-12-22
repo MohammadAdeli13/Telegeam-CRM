@@ -34,7 +34,7 @@ describe('DESIGN_SPEC §7 bundle budget constants', () => {
     expect(constant('ENTRY_MAX')).toBe(130000);
   });
 
-  it('pins the total-JS ceiling to 482,132 B (481,302 B measured + 830 B)', () => {
+  it('pins the total-JS ceiling to 489,596 B (488,370 B observed + 1,226 B)', () => {
     // Wave 7 raised 285 kB → 300 kB (291,840 → 307,200 B) with the owner's explicit
     // approval, because the lazy-chunk sum was exhausted (768 B) while entry had
     // 15 kB free. v0.3.0-a1 raised 300 kB → 312.5 kB (307,200 → 320,000 B) for the four
@@ -99,12 +99,11 @@ describe('DESIGN_SPEC §7 bundle budget constants', () => {
     // 474,000 B wall binds (473,035 + 1,000 = 474,035), leaving 965 B headroom. The growth is
     // the required behaviour spread over lazy chunks (ProductImageFrame +626 B, QuickOrderTable
     // +561 B, cart +295 B), not a reshuffle; entry (129,132 B) and CSS (11,160 B) did NOT move.
-    // v0.9.0 PR-2 (ADR-0027) raises only total JS: the final production build measures
-    // 481,302 B across 83 files; the retained 482,132 B ceiling leaves 830 B headroom
-    // (within the requested maximum of 1,500 B). Entry measures 129,357 B under its
-    // unchanged 130,000 B ceiling; CSS measures 11,160 B under its unchanged 13,000 B
-    // ceiling. Neither other ceiling moves.
-    expect(constant('TOTAL_JS_MAX')).toBe(482132);
+    // v0.10.0 PR-2 (ADR-0028) raises only total JS: the observed final production build measures
+    // 488,370 B across 86 files; the 489,596 B ceiling leaves 1,226 B headroom.
+    // Entry measures 129,922 B under its unchanged 130,000 B ceiling; CSS measures 11,184 B
+    // under its unchanged 13,000 B ceiling. Per-chunk bytes can vary by build.
+    expect(constant('TOTAL_JS_MAX')).toBe(489596);
     // The wave widened CSS only inside its ADR-0014 allocation (+768 B for the filter sheet,
     // bulk bar/dialog and the print stylesheet); entry keeps its 130,000 B ceiling untouched.
     expect(constant('CSS_MAX')).toBe(13000);
@@ -139,7 +138,7 @@ describe('DESIGN_SPEC §7 bundle budget constants', () => {
     // measured 127,623 B): the coupon module grew the eagerly-loaded route shell.
     // Both constants move in the same reviewed diff, or neither moves.
     expect(constant('ENTRY_MAX')).toBe(130000);
-    expect(constant('TOTAL_JS_MAX')).toBe(482132);
+    expect(constant('TOTAL_JS_MAX')).toBe(489596);
   });
 
   it('is wired to the `bundle:check` package script', () => {

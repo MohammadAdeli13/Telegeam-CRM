@@ -8,6 +8,7 @@ import { apiClient } from '@/shared/api/client';
 import '@/shared/lib/i18n-v070-variants';
 import '@/shared/lib/i18n-v090-axis1';
 import '@/shared/lib/i18n-v090-axis2';
+import '@/shared/lib/i18n-v100-taxonomy';
 import { cn } from '@/shared/lib/cn';
 import { formatMoney, formatNumber, getCurrencyUnit, toNumber } from '@/shared/lib/format';
 import { BottomSheet } from '@/shared/ui/bottom-sheet';
@@ -41,6 +42,8 @@ interface OptionDraft {
   value: string;
   attributeCode?: string | null;
   optionValueCode?: string | null;
+  optionCode?: string | null;
+  presetOptions?: Array<{ code: string; labelFa: string }>;
   unitCode?: string | null;
   sortOrder?: number | null;
 }
@@ -112,6 +115,7 @@ function draftFromVariant(variant: ProductVariantDto): VariantDraft {
           value: option.value ?? '',
           attributeCode: option.attributeCode ?? null,
           optionValueCode: option.optionValueCode ?? null,
+          optionCode: option.optionValueCode ?? null,
           unitCode: option.unitCode ?? null,
           sortOrder:
             option.sortOrder === undefined || option.sortOrder === null
@@ -122,16 +126,24 @@ function draftFromVariant(variant: ProductVariantDto): VariantDraft {
   };
 }
 
-function optionsForBody(options: OptionDraft[]): ProductVariantOptionRequest[] {
+function optionsForBody(options: OptionDraft[], presetAxes: boolean): ProductVariantOptionRequest[] {
   return options
-    .map((option, index) => ({
-      name: option.name.trim(),
-      value: option.value.trim(),
-      attributeCode: option.attributeCode ?? null,
-      optionValueCode: option.optionValueCode ?? null,
-      unitCode: option.unitCode ?? null,
-      sortOrder: index,
-    }))
+    .map((option, index) => {
+      const base = {
+        name: option.name.trim(),
+        value: option.value.trim(),
+        attributeCode: option.attributeCode ?? null,
+        optionValueCode: option.optionValueCode ?? null,
+        unitCode: option.unitCode ?? null,
+        sortOrder: index,
+      } satisfies ProductVariantOptionRequest;
+      return {
+        ...base,
+        ...(presetAxes && option.attributeCode && option.optionCode
+          ? { attributeCode: option.attributeCode, optionCode: option.optionCode }
+          : {}),
+      };
+    })
     .filter((option) => option.name.length > 0 && option.value.length > 0);
 }
 
@@ -206,6 +218,8 @@ export function MerchantProductVariantsPanel({
   const [draftErrors, setDraftErrors] = useState<Record<string, string>>({});
   const [priceOverridden, setPriceOverridden] = useState(false);
   const [bulkOpen, setBulkOpen] = useState(false);
+  const [presetLoading, setPresetLoading] = useState(false);
+  const [singlePresetUsed, setSinglePresetUsed] = useState(false);
   const [serverError, setServerError] = useState<string | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<ProductVariantDto | null>(null);
   const [adjustId, setAdjustId] = useState<string | null>(null);
@@ -260,11 +274,39 @@ export function MerchantProductVariantsPanel({
       setCreating(false);
       setDraft(emptyDraft());
       setDraftErrors({});
+      setSinglePresetUsed(false);
       setServerError(null);
       setDeleteTarget(null);
       setAdjustId(null);
     }
   }, [open]);
+
+  const loadSinglePresetAxes = async () => {
+    setPresetLoading(true);
+    setServerError(null);
+    try {
+      const { data, error } = await apiClient.GET('/api/v1/merchant/products/{id}/variants/preset-axes', { params: { path: { id: productId } } });
+      if (error || !data) throw error ?? new Error('preset_axes_failed');
+      if (data.axes.length === 0) {
+        setServerError(t('taxonomy.presetUnavailable'));
+        setSinglePresetUsed(false);
+        return;
+      }
+      setDraft((current) => ({
+        ...current,
+        options: data.axes.map((axis) => {
+          optionSeq += 1;
+          const first = axis.options[0];
+          return { key: `opt-${optionSeq}`, name: axis.titleFa, value: first?.labelFa ?? '', attributeCode: axis.attributeCode, optionCode: first?.code ?? null, unitCode: axis.unitCode, presetOptions: axis.options.map(({ code, labelFa }) => ({ code, labelFa })) };
+        }),
+      }));
+      setSinglePresetUsed(true);
+    } catch {
+      setServerError(t('taxonomy.presetError'));
+    } finally {
+      setPresetLoading(false);
+    }
+  };
 
   const startCreate = () => {
     if (atCap) {
@@ -272,6 +314,7 @@ export function MerchantProductVariantsPanel({
     }
     setEditingId(null);
     setCreating(true);
+    setSinglePresetUsed(false);
     setDraft(emptyDraft());
     setPriceOverridden(false);
     setDraftErrors({});
@@ -281,6 +324,7 @@ export function MerchantProductVariantsPanel({
   const startEdit = (variant: ProductVariantDto) => {
     setEditingId(variant.id);
     setCreating(false);
+    setSinglePresetUsed(false);
     setDraft(draftFromVariant(variant));
     setPriceOverridden(variant.price !== null && variant.price !== undefined);
     setDraftErrors({});
@@ -422,7 +466,8 @@ export function MerchantProductVariantsPanel({
 
   const validateDraft = (): UpsertProductVariantRequest | null => {
     const next: Record<string, string> = {};
-    const options = optionsForBody(draft.options);
+    const usePresetAxes = !editingId && singlePresetUsed && draft.options.every((option) => Boolean(option.attributeCode && option.optionCode));
+    const options = optionsForBody(draft.options, usePresetAxes);
     const price = draft.price.trim().length > 0 ? toNumber(normalizeNumericDraft(draft.price), Number.NaN) : null;
     const stock = Math.trunc(toNumber(normalizeNumericDraft(draft.stock), Number.NaN));
 
@@ -477,6 +522,7 @@ export function MerchantProductVariantsPanel({
       imageId: draft.imageId,
       clearImage: draft.imageId === null,
       options,
+      ...(usePresetAxes ? { presetAxes: true } : {}),
     };
   };
 
@@ -886,10 +932,13 @@ export function MerchantProductVariantsPanel({
                         placeholder={t('variants.optionNamePlaceholder')}
                         value={option.name}
                         onChange={(event) => {
-                          const options = draft.options.map((row, rowIndex) =>
-                            rowIndex === index ? { ...row, name: event.target.value } : row,
-                          );
-                          setDraft({ ...draft, options });
+                          const nextName = event.target.value;
+                          setDraft((current) => ({
+                            ...current,
+                            options: current.options.map((row) => row.key === option.key
+                              ? { ...row, name: nextName, attributeCode: null, optionCode: null, presetOptions: undefined, unitCode: null }
+                              : row),
+                          }));
                         }}
                       />
                     </div>
@@ -903,9 +952,14 @@ export function MerchantProductVariantsPanel({
                         placeholder={t('variants.optionValuePlaceholder')}
                         value={option.value}
                         onChange={(event) => {
-                          const options = draft.options.map((row, rowIndex) =>
-                            rowIndex === index ? { ...row, value: event.target.value } : row,
-                          );
+                          const nextValue = event.target.value;
+                          const options = draft.options.map((row, rowIndex) => {
+                          if (rowIndex !== index) return row;
+                          const selected = row.presetOptions?.find((item) => item.labelFa === nextValue);
+                          return row.presetOptions
+                            ? { ...row, value: nextValue, optionCode: selected?.code ?? null }
+                            : { ...row, value: nextValue };
+                          });
                           setDraft({ ...draft, options });
                         }}
                       />
@@ -929,12 +983,8 @@ export function MerchantProductVariantsPanel({
                   </li>
                 ))}
               </ul>
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                className="mt-2 min-h-11"
-                disabled={draft.options.length >= MAX_OPTIONS}
+              <Button type="button" variant="outline" className="mb-2 min-h-11" disabled={presetLoading || Boolean(editingId)} onClick={() => void loadSinglePresetAxes()}>{presetLoading ? t('common.loading') : t('taxonomy.singlePreset')}</Button>
+              <Button type="button" variant="outline" size="sm" className="mt-2 min-h-11" disabled={draft.options.length >= MAX_OPTIONS}
                 onClick={() => setDraft({ ...draft, options: [...draft.options, emptyOption()] })}
               >
                 {t('variants.addOption')}

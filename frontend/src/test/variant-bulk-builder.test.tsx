@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { fireEvent, render, screen, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { VariantBulkBuilder } from '@/features/merchant/VariantBulkBuilder';
 import { apiClient } from '@/shared/api/client';
@@ -10,7 +10,7 @@ vi.mock('@/shared/api/client', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/shared/api/client')>();
   return {
     ...actual,
-    apiClient: { ...actual.apiClient, POST: vi.fn() },
+    apiClient: { ...actual.apiClient, GET: vi.fn(), POST: vi.fn() },
   };
 });
 
@@ -58,6 +58,38 @@ describe('VariantBulkBuilder bounded Cartesian generation', () => {
     expect(vi.mocked(apiClient.POST)).not.toHaveBeenCalled();
   });
 
+  it('loads standard axes and sends taxonomy codes in preset bulk mode', async () => {
+    setAppLanguage('en', { explicit: true });
+    vi.mocked(apiClient.GET).mockImplementation(async () => ({
+      data: { axes: [{ attributeCode: 'color', titleFa: 'رنگ', unitCode: null, options: [{ code: 'red', labelFa: 'قرمز', sortOrder: 0 }] }] },
+      response: new Response(),
+    }) as never);
+    vi.mocked(apiClient.POST).mockImplementation(async () => ({ data: {}, response: new Response() }) as never);
+
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
+    render(
+      <QueryClientProvider client={queryClient}>
+        <VariantBulkBuilder open productId="product-1" tenantKey="tenant-1" existingCount={0} onClose={() => undefined} onCreated={() => undefined} />
+      </QueryClientProvider>,
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: 'Load standard variant axes' }));
+    await waitFor(() => expect(vi.mocked(apiClient.GET)).toHaveBeenCalledWith(
+      '/api/v1/merchant/products/{id}/variants/preset-axes',
+      { params: { path: { id: 'product-1' } } },
+    ));
+    fireEvent.click(screen.getByRole('button', { name: /Create/ }));
+
+    await waitFor(() => expect(vi.mocked(apiClient.POST)).toHaveBeenCalledWith(
+      '/api/v1/merchant/products/{id}/variants/bulk',
+      expect.objectContaining({
+        body: expect.objectContaining({
+          presetAxes: true,
+          variants: [expect.objectContaining({ options: [expect.objectContaining({ attributeCode: 'color', optionCode: 'red' })] })],
+        }),
+      }),
+    ));
+  });
   it('retains Cartesian order for valid matrices and includes existing variants in the limit', () => {
     setAppLanguage('en', { explicit: true });
     const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });

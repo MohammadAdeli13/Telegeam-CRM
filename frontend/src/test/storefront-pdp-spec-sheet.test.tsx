@@ -145,6 +145,76 @@ describe('StorefrontProductDetailPage spec sheet (v0.3.0-b7 §2.2)', () => {
     expect(sheet.textContent).not.toMatch(/کلید|مقدار|Key|Value/);
   });
 
+  it('renders grouped taxonomy specs and retains custom specs without exposing merchant-only fields', async () => {
+    getMock.mockImplementation(
+      async () =>
+        ({
+          data: {
+            ...product,
+            specifications: [{ key: 'یادداشت فروشنده', value: 'ساخت ایران' }],
+            globalSpecificationGroups: [
+              {
+                groupFa: 'مشخصات اصلی',
+                items: [
+                  {
+                    attributeCode: 'material',
+                    titleFa: 'جنس',
+                    dataType: 'select',
+                    optionLabelFa: 'چرم طبیعی',
+                  },
+                  {
+                    attributeCode: 'weight',
+                    titleFa: 'وزن',
+                    dataType: 'number',
+                    displayValue: '۱٫۲',
+                    unitCode: 'kg',
+                    unitSymbol: 'کیلوگرم',
+                  },
+                ],
+              },
+            ],
+            variants: [
+              {
+                id: 'variant-1',
+                label: 'گزینه فروش',
+                price: 120000,
+                compareAtPrice: null,
+                stock: 2,
+                imageUrl: null,
+                options: [],
+                isSubscribed: false,
+                effectivePrice: 120000,
+                inheritsBasePrice: true,
+                sku: 'MERCHANT-SKU-SECRET',
+                variantSku: 'MERCHANT-VARIANT-SECRET',
+                costPrice: 90000,
+              },
+            ],
+          },
+          response: new Response(),
+        }) as never,
+    );
+    renderDetail();
+
+    await screen.findByRole('heading', { level: 1, name: 'قهوه اسپرسو' });
+
+    const groups = screen.getByTestId('pdp-global-specifications');
+    expect(within(groups).getByRole('heading', { level: 3, name: 'مشخصات اصلی' })).toBeInTheDocument();
+    expect(within(groups).getByText('چرم طبیعی')).toBeInTheDocument();
+    expect(within(groups).getByText('۱٫۲ کیلوگرم')).toBeInTheDocument();
+    expect(within(groups).getByText('جنس')).toBeInTheDocument();
+    expect(within(groups).getByText('وزن')).toBeInTheDocument();
+    expect(within(screen.getByTestId('pdp-spec-sheet')).getByText('ساخت ایران')).toBeInTheDocument();
+
+    const renderedPage = screen.getByTestId('pdp-scroll-content').textContent ?? '';
+    expect(renderedPage).not.toContain('MERCHANT-SKU-SECRET');
+    expect(renderedPage).not.toContain('MERCHANT-VARIANT-SECRET');
+    expect(renderedPage).not.toContain('90000');
+    expect(renderedPage).not.toContain('sku');
+    expect(renderedPage).not.toContain('variantSku');
+    expect(renderedPage).not.toContain('costPrice');
+  });
+
   it('uses the localized specification title in English', async () => {
     await setAppLanguage('en', { explicit: false });
     mockSpecifications([{ key: 'Material', value: 'Leather' }]);

@@ -261,6 +261,15 @@ const PROBLEM_CODE_KEYS = {
   // v0.9.0 staff membership expiry is rendered by AuthPage and RequirePermission
   // before any lazy staff overlay is loaded, so its localized copy stays eager.
   staff_access_expired: 'errors.staff_access_expired',
+  taxonomy_not_found: 'errors.taxonomy_not_found',
+  taxonomy_not_leaf: 'errors.taxonomy_not_leaf',
+  taxonomy_cross_leaf_attribute: 'errors.taxonomy_cross_leaf_attribute',
+  taxonomy_invalid_option_code: 'errors.taxonomy_invalid_option_code',
+  taxonomy_wrong_data_type: 'errors.taxonomy_wrong_data_type',
+  taxonomy_attribute_required: 'errors.taxonomy_attribute_required',
+  taxonomy_unit_missing: 'errors.taxonomy_unit_missing',
+  product_attribute_value_conflict: 'errors.product_attribute_value_conflict',
+  variant_axis_duplicate: 'errors.variant_axis_duplicate',
 } as const satisfies Record<string, string>;
 
 /** The sole allow-list; exported only so the all-code audit can iterate it. */

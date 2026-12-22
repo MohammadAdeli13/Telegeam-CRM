@@ -1,0 +1,31 @@
+{
+  "taxonomy": {
+    "category": "Global category",
+    "notSelected": "No global category linked",
+    "choose": "Choose category",
+    "change": "Change",
+    "unlink": "Unlink",
+    "search": "Search Persian leaf categories",
+    "loading": "Loading categories…",
+    "loadingAttributes": "Loading attributes…",
+    "error": "Could not load taxonomy. Try again.",
+    "noResults": "No matching leaf categories",
+    "back": "Back",
+    "select": "Choose an option",
+    "required": "This field is required.",
+    "standardAxes": "Load standard variant axes",
+    "presetUnavailable": "No variant axes are defined for this category.",
+    "presetError": "Could not load standard variant axes. Try again.",
+    "specifications": "Product specifications",
+    "singlePreset": "Use standard options",
+    "errors": {
+      "notFound": "The selected taxonomy category was not found.",
+      "notLeaf": "Choose a leaf taxonomy category.",
+      "invalidOptionCode": "One of the selected options is no longer valid.",
+      "wrongDataType": "A taxonomy value has an invalid format.",
+      "attributeRequired": "Complete all required taxonomy attributes.",
+      "unitMissing": "A required unit is missing.",
+      "crossLeafAttribute": "Taxonomy attributes must belong to the selected category."
+    }
+  }
+}
