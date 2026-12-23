@@ -39,7 +39,7 @@ public sealed class ProductSpecSheetTests
         var categoryId = await SeedCategoryAsync(db);
 
         var created = await service.CreateAsync(new CreateProductRequest(
-            categoryId, "Phone", null, null, 100m, 5, null, Sku: "  ab-12 x "));
+            "Phone", null, null, 100m, 5, null, CategoryId: categoryId, Sku: "  ab-12 x "));
 
         Assert.Equal("AB-12 X", created.Sku);
         Assert.Equal("AB-12 X", (await LoadStoredAsync(db, created.Id)).Sku);
@@ -135,9 +135,9 @@ public sealed class ProductSpecSheetTests
         var categoryId = await SeedCategoryAsync(db);
 
         var free = await service.CreateAsync(new CreateProductRequest(
-            categoryId, "Free sample", null, null, 100m, 5, null, CostPrice: 0m));
+            "Free sample", null, null, 100m, 5, null, CategoryId: categoryId, CostPrice: 0m));
         var unset = await service.CreateAsync(new CreateProductRequest(
-            categoryId, "Unrecorded", null, null, 100m, 5, null, CostPrice: null));
+            "Unrecorded", null, null, 100m, 5, null, CategoryId: categoryId, CostPrice: null));
 
         Assert.True(_createValidator.Validate(Request(costPrice: 0m)).IsValid);
         Assert.Equal(0m, free.CostPrice);
@@ -181,13 +181,13 @@ public sealed class ProductSpecSheetTests
         var categoryId = await SeedCategoryAsync(db);
 
         var created = await service.CreateAsync(new CreateProductRequest(
-            categoryId,
             "Kettle",
             null,
             null,
             10m,
             1,
             null,
+            CategoryId: categoryId,
             Specifications:
             [
                 new(" Material ", " Steel "),
@@ -363,13 +363,13 @@ public sealed class ProductSpecSheetTests
         ]);
 
         var created = await service.CreateAsync(new CreateProductRequest(
-            categoryId,
             "Kettle",
             null,
             null,
             10m,
             1,
             null,
+            CategoryId: categoryId,
             Specifications:
             [
                 new(" Color ", string.Empty, [" آبی ", "قرمز"]),
@@ -405,13 +405,13 @@ public sealed class ProductSpecSheetTests
             [new CategorySpecificationDefinitionDto("Color", "choice", ["قرمز", "آبی"])]);
 
         var exception = await Assert.ThrowsAsync<DomainException>(() => service.CreateAsync(new CreateProductRequest(
-            categoryId,
             "Kettle",
             null,
             null,
             10m,
             1,
             null,
+            CategoryId: categoryId,
             Specifications: [new("Color", string.Empty, ["سبز"])])));
 
         Assert.Equal("spec_option_invalid", exception.Code);
@@ -430,13 +430,13 @@ public sealed class ProductSpecSheetTests
         var service = CreateService(db, tenantContext);
         var categoryId = await SeedCategoryAsync(db);
         var created = await service.CreateAsync(new CreateProductRequest(
-            categoryId,
             "Phone",
             null,
             null,
             100m,
             5,
             null,
+            CategoryId: categoryId,
             Sku: "KEEP-1",
             CostPrice: 80m,
             Specifications: [new("Material", "Steel")]));
@@ -458,13 +458,13 @@ public sealed class ProductSpecSheetTests
         var service = CreateService(db, tenantContext);
         var categoryId = await SeedCategoryAsync(db);
         var created = await service.CreateAsync(new CreateProductRequest(
-            categoryId,
             "Phone",
             null,
             null,
             100m,
             5,
             null,
+            CategoryId: categoryId,
             Specifications: [new("Material", "Steel")]));
 
         var patched = await service.UpdateAsync(created.Id, Patch(specifications: []));
@@ -481,13 +481,13 @@ public sealed class ProductSpecSheetTests
         var service = CreateService(db, tenantContext);
         var categoryId = await SeedCategoryAsync(db);
         var created = await service.CreateAsync(new CreateProductRequest(
-            categoryId,
             "Phone",
             null,
             null,
             100m,
             5,
             null,
+            CategoryId: categoryId,
             Specifications: [new("Material", "Steel"), new("Color", "Black")]));
 
         var patched = await service.UpdateAsync(
@@ -506,13 +506,13 @@ public sealed class ProductSpecSheetTests
         var service = CreateService(db, tenantContext);
         var categoryId = await SeedCategoryAsync(db);
         var created = await service.CreateAsync(new CreateProductRequest(
-            categoryId,
             "Phone",
             null,
             null,
             100m,
             5,
             null,
+            CategoryId: categoryId,
             Sku: "CLEAR-1",
             CostPrice: 80m));
 
@@ -534,7 +534,7 @@ public sealed class ProductSpecSheetTests
         var service = CreateService(db, tenantContext);
         var categoryId = await SeedCategoryAsync(db);
         var created = await service.CreateAsync(new CreateProductRequest(
-            categoryId, "Phone", null, null, 100m, 5, null, Sku: "ABC-1"));
+            "Phone", null, null, 100m, 5, null, CategoryId: categoryId, Sku: "ABC-1"));
 
         // The same SKU, differently cased and padded, is not a new value.
         var patched = await service.UpdateAsync(created.Id, Patch(sku: " abc-1 "));

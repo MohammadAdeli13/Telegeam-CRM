@@ -161,6 +161,8 @@ public sealed record StorefrontProductImageDto(
 /// <summary>Compact product card returned by <c>GET /storefront/{shopSlug}/products</c>.</summary>
 public sealed record StorefrontProductSummaryDto(
     Guid Id,
+    // PR-1b: legacy tenant-category response field kept non-nullable (`Guid.Empty` when the column is
+    // NULL) so the untouched frontend stays wire-compatible; deleted in PR-3.
     Guid CategoryId,
     string Name,
     string? NameEn,
@@ -220,6 +222,8 @@ public sealed record StorefrontGlobalSpecificationGroupDto(
 /// <summary>Full product detail returned by <c>GET /storefront/{shopSlug}/products/{id}</c>.</summary>
 public sealed record StorefrontProductDetailDto(
     Guid Id,
+    // PR-1b: legacy tenant-category response field kept non-nullable (`Guid.Empty` when the column is
+    // NULL) so the untouched frontend stays wire-compatible; deleted in PR-3.
     Guid CategoryId,
     string Name,
     string? NameEn,

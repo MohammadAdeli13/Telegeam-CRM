@@ -291,7 +291,8 @@ public sealed class StorefrontService
             var legacySubtree = await CategoryHierarchy
                 .CollectSubtreeIdsAsync(_db.Categories, legacyCategoryId, cancellationToken)
                 .ConfigureAwait(false);
-            query = query.Where(p => legacySubtree.Contains(p.CategoryId));
+            // PR-1b: a product may have no legacy tenant category at all — it never matches a tenant subtree.
+            query = query.Where(p => p.CategoryId != null && legacySubtree.Contains(p.CategoryId!.Value));
         }
 
         // v0.11.0 §4.2: the catalogue filter is the shared global taxonomy (subtree over ParentId),
@@ -566,7 +567,9 @@ public sealed class StorefrontService
 
         return new StorefrontProductDetailDto(
             product.Id,
-            product.CategoryId,
+            // PR-1b: legacy tenant-category response field kept non-nullable (`Guid.Empty` when NULL)
+            // so the untouched frontend stays wire-compatible; deleted in PR-3.
+            product.CategoryId ?? Guid.Empty,
             product.Name,
             product.NameEn,
             product.Description,

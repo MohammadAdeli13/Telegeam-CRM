@@ -31,7 +31,7 @@ public sealed class ProductAttributeValueService
 
     /// <summary>
     /// Resolves the locked <c>other-products</c> catch-all leaf by slug. Used as the PR-1 create default
-    /// when <c>globalCategoryId</c> is omitted (contract §0). A missing row means the v5.0.2 seed has not
+    /// when <c>globalCategoryId</c> is omitted (contract §0). A missing row means the v5.0.4 seed has not
     /// been applied — a 500 <c>taxonomy_seed_missing</c>, never a client error.
     /// </summary>
     public async Task<LeafInfo> ResolveOtherProductsLeafAsync(CancellationToken cancellationToken = default)
@@ -45,7 +45,7 @@ public sealed class ProductAttributeValueService
 
         if (node is null)
         {
-            throw new TaxonomySeedMissingException("5.0.2");
+            throw new TaxonomySeedMissingException("5.0.4");
         }
 
         return new LeafInfo(node.Id, node.Slug, node.PathFa, node.AllowCustomAttributes);

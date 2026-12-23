@@ -18,7 +18,7 @@ namespace TelegramCrm.IntegrationTests.Persistence;
 /// Rebuilds the legacy state a v0.10.0 database carries into the M1 DDL — the 5 removed monitor/TV
 /// attribute keys with <c>ProductAttributeValues</c> rows, an unlinked product with legacy
 /// <c>SpecificationsJson</c>, a structured-leaf product with legacy JSON that must NOT be copied — and
-/// then runs the real sequence: M1 migration → v5.0.2 seeder → M1.0–M1.5 pipeline. Asserts zero errors,
+/// then runs the real sequence: M1 migration → v5.0.4 seeder → M1.0–M1.5 pipeline. Asserts zero errors,
 /// <c>other-products</c> linkage, D3 clause 1/2 outcomes, removed-key deletion, <c>SET NOT NULL</c>, and
 /// that a second pipeline run is a no-op.
 /// </remarks>
@@ -37,7 +37,7 @@ public sealed class TaxonomyUpgradeRegressionTests
             var migrator = db.GetService<IMigrator>();
 
             // v0.10.0 schema + the legacy (v4.0.4-shaped) rows: monitors/tvs leaves at their
-            // deterministic UUIDv5 ids and the 5 attributes v5.0.2 drops.
+            // deterministic UUIDv5 ids and the 5 attributes v5.0.4 drops.
             await migrator.MigrateAsync(_preUpgradeMigration);
 
             var connection = (NpgsqlConnection)db.Database.GetDbConnection();
@@ -197,7 +197,7 @@ public sealed class TaxonomyUpgradeRegressionTests
             await connection.CloseAsync();
 
             // M1 migration (DDL only) → pipeline in the locked order
-            // (M1.0 delete removed-key PAVs → seed 5.0.2 → M1.3 → M1.4 → M1.5), exactly the production path.
+            // (M1.0 delete removed-key PAVs → seed 5.0.4 → M1.3 → M1.4 → M1.5), exactly the production path.
             await migrator.MigrateAsync();
             var seeder = new GlobalTaxonomySeeder(db, NullLogger<GlobalTaxonomySeeder>.Instance);
             var pipeline = new TaxonomyBackfillPipeline(db, seeder, NullLogger<TaxonomyBackfillPipeline>.Instance);
@@ -233,7 +233,7 @@ public sealed class TaxonomyUpgradeRegressionTests
                 connection,
                 $"SELECT \"GlobalCategoryId\" FROM \"Products\" WHERE \"Id\" = '{tvsProductId}'"));
 
-            // The 5 legacy attributes themselves are removed by the v5.0.2 seeder cleanup.
+            // The 5 legacy attributes themselves are removed by the v5.0.4 seeder cleanup.
             Assert.Equal(0, await ScalarAsync<int>(
                 connection,
                 "SELECT count(*) FROM \"GlobalCategoryAttributes\" WHERE \"Code\" IN ('panel_type','refresh_hz','resolution')"));
@@ -291,13 +291,13 @@ public sealed class TaxonomyUpgradeRegressionTests
                 "SELECT is_nullable FROM information_schema.columns " +
                 "WHERE table_schema = 'public' AND table_name = 'Products' AND column_name = 'GlobalCategoryId'"));
 
-            // The v5.0.2 seed proof row exists and the dataset counts hold.
+            // The v5.0.4 seed proof row exists and the dataset counts hold.
             Assert.Equal(1, await ScalarAsync<int>(
                 connection,
-                "SELECT count(*) FROM \"GlobalTaxonomySeeds\" WHERE \"DatasetVersion\" = '5.0.2'"));
+                "SELECT count(*) FROM \"GlobalTaxonomySeeds\" WHERE \"DatasetVersion\" = '5.0.4'"));
             Assert.Equal(294, await ScalarAsync<int>(connection, "SELECT count(*) FROM \"GlobalCategories\""));
             Assert.Equal(1463, await ScalarAsync<int>(connection, "SELECT count(*) FROM \"GlobalCategoryAttributes\""));
-            Assert.Equal(9722, await ScalarAsync<int>(connection, "SELECT count(*) FROM \"GlobalAttributeOptions\""));
+            Assert.Equal(9512, await ScalarAsync<int>(connection, "SELECT count(*) FROM \"GlobalAttributeOptions\""));
 
             // A second pipeline run is a no-op (idempotent on the 2nd boot; nothing left to delete).
             int[] before =

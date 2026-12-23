@@ -11,7 +11,13 @@ public class Product : Entity, ITenantOwned
 {
     public Guid TenantId { get; set; }
 
-    public Guid CategoryId { get; set; }
+    /// <summary>
+    /// Optional legacy tenant-category link (PR-1b, v0.11.0 §6.2). Nullable since the merchant product
+    /// form dropped the tenant-category selector: a product may now be filed only under its global
+    /// taxonomy leaf. Deleting a referenced category is still blocked by <c>FK_Products_Category</c>
+    /// (<c>ON DELETE RESTRICT</c>).
+    /// </summary>
+    public Guid? CategoryId { get; set; }
 
     /// <summary>
     /// Optional link to a global taxonomy leaf (v0.10.0 contract §3.1). Nullable, no default; the

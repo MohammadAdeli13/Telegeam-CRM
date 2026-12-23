@@ -1492,7 +1492,7 @@ namespace TelegramCrm.Infrastructure.Persistence.Migrations
                     b.Property<Guid>("Id")
                         .HasColumnType("uuid");
 
-                    b.Property<Guid>("CategoryId")
+                    b.Property<Guid?>("CategoryId")
                         .HasColumnType("uuid");
 
                     b.Property<long>("ChannelRevision")
@@ -2880,8 +2880,7 @@ namespace TelegramCrm.Infrastructure.Persistence.Migrations
                     b.HasOne("TelegramCrm.Domain.Entities.Category", "Category")
                         .WithMany("Products")
                         .HasForeignKey("CategoryId")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired();
+                        .OnDelete(DeleteBehavior.Restrict);
 
                     b.HasOne("TelegramCrm.Domain.Entities.GlobalCategory", "GlobalCategory")
                         .WithMany()

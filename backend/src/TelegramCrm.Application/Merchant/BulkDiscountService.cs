@@ -403,7 +403,8 @@ public sealed class BulkDiscountService : MerchantServiceBase
                 .CollectSubtreeIdsAsync(Db.Categories, categoryId.Value, cancellationToken)
                 .ConfigureAwait(false);
 
-            return await Project(Db.Products.Where(p => subtreeIds.Contains(p.CategoryId)))
+            // PR-1b: a product may have no legacy tenant category at all — it never matches a tenant subtree.
+            return await Project(Db.Products.Where(p => p.CategoryId != null && subtreeIds.Contains(p.CategoryId!.Value)))
                 .ToListAsync(cancellationToken)
                 .ConfigureAwait(false);
         }

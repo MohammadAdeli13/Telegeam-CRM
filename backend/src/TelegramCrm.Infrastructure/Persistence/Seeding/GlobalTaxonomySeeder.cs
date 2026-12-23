@@ -13,7 +13,7 @@ using TelegramCrm.Domain.Exceptions;
 namespace TelegramCrm.Infrastructure.Persistence.Seeding;
 
 /// <summary>
-/// Idempotent v5.0.2 global taxonomy seeder (v0.11.0 contract §2). The only writer of the five global
+/// Idempotent v5.0.4 global taxonomy seeder (v0.11.0 contract §2). The only writer of the five global
 /// tables: embedded JSON parse with SHA-256 proof, one-SELECT fast path, then a single READ COMMITTED
 /// transaction guarded by a PostgreSQL advisory lock, staging mirrors filled via binary COPY, set-based
 /// upserts, ordered stale cleanup (respecting the stale-leaf retention rule), post-seed assertions and
@@ -22,7 +22,7 @@ namespace TelegramCrm.Infrastructure.Persistence.Seeding;
 public sealed partial class GlobalTaxonomySeeder : IGlobalTaxonomySeeder
 {
     /// <summary>Locked dataset version from both seed files' <c>meta.version</c>.</summary>
-    public const string DatasetVersion = "5.0.2";
+    public const string DatasetVersion = "5.0.4";
 
     private const string _seedLockKey = "telegram-crm:global-taxonomy-seed";
     private const string _advisoryLockSql = "SELECT pg_advisory_xact_lock(hashtext('" + _seedLockKey + "'))";

@@ -583,13 +583,13 @@ public sealed partial class ChannelDraftService : MerchantServiceBase
             {
                 var created = await _products.CreateAsync(
                     new CreateProductRequest(
-                        categoryId,
-                        title!,
+                        Name: title!,
                         NameEn: null,
                         Description: description,
                         Price: draft.Price ?? 0m,
                         Stock: 0,
                         IsActive: true,
+                        CategoryId: categoryId,
                         GlobalCategoryId: draft.GlobalCategoryId),
                     cancellationToken).ConfigureAwait(false);
 

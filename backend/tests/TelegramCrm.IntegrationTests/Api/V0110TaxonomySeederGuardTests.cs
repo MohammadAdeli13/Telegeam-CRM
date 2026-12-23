@@ -11,7 +11,7 @@ namespace TelegramCrm.IntegrationTests.Api;
 
 /// <summary>
 /// §6.5 item 5 — the seeder must refuse to run when an allow-custom leaf (other-products) has a
-/// retained child row (for example a stale child recreated under the v5.0.2 seed). Runs on its own
+/// retained child row (for example a stale child recreated under the v5.0.4 seed). Runs on its own
 /// factory so the temporary corrupt row cannot leak into any other test class.
 /// </summary>
 public sealed class V0110TaxonomySeederGuardTests

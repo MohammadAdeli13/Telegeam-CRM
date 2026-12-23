@@ -216,7 +216,7 @@ public class CrmApiFactory : WebApplicationFactory<Program>
         if (UsesPostgres)
         {
             context.Database.Migrate();
-            // Mirror the production startup path (Program.cs, Database:AutoMigrate): the v5.0.2 global
+            // Mirror the production startup path (Program.cs, Database:AutoMigrate): the v5.0.4 global
             // taxonomy seed runs after migrations so every test database carries the reference rows
             // (e.g. the locked `other-products` create default) exactly like production.
             SeedTaxonomyAsync(scope.ServiceProvider).GetAwaiter().GetResult();

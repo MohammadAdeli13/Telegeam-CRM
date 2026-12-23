@@ -81,14 +81,14 @@ public sealed partial class TaxonomyBackfillPipeline : ITaxonomyBackfillPipeline
             try
             {
                 // M1.0 — MUST precede the seeder: it removes the value rows that point at the 5
-                // attribute keys v5.0.2 no longer ships (contract §3.5, §4.1). Seeding first would
+                // attribute keys v5.0.4 no longer ships (contract §3.5, §4.1). Seeding first would
                 // delete those rows through FK_ProductAttributeValues_Attribute ON DELETE CASCADE
                 // and this step would silently log 0.
                 int removedValues = await DeleteRemovedAttributeValuesAsync(cancellationToken).ConfigureAwait(false);
                 RemovedAttributeValueCount = removedValues;
                 Log.RemovedAttributeValues(_logger, removedValues);
 
-                // M1.2 — the v5.0.2 seed owns every GlobalCategories row (single writer, §0.x ordering guard).
+                // M1.2 — the v5.0.4 seed owns every GlobalCategories row (single writer, §0.x ordering guard).
                 await _seeder.SeedAsync(cancellationToken).ConfigureAwait(false);
 
                 await using (var transaction = await _db.Database
@@ -356,7 +356,7 @@ public sealed partial class TaxonomyBackfillPipeline : ITaxonomyBackfillPipeline
         [LoggerMessage(
             EventId = 6110,
             Level = LogLevel.Information,
-            Message = "v0.11.0 M1.0: deleted {Count} ProductAttributeValues row(s) for the 5 removed v5.0.2 attribute keys.")]
+            Message = "v0.11.0 M1.0: deleted {Count} ProductAttributeValues row(s) for the 5 removed v5.0.4 attribute keys.")]
         public static partial void RemovedAttributeValues(ILogger logger, int count);
 
         [LoggerMessage(

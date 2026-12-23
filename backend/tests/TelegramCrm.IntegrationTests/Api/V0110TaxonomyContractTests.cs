@@ -70,7 +70,7 @@ public sealed class V0110TaxonomyContractTests : IClassFixture<CrmApiFactory>
             ("id", productId))!;
         Assert.Equal(otherProductsId, storedLeaf);
 
-        // The default catch-all is a childless depth-1 leaf with zero attributes (dataset v5.0.2).
+        // The default catch-all is a childless depth-1 leaf with zero attributes (dataset v5.0.4).
         Assert.Equal(0L, await CountAsync(
             conn,
             """SELECT count(*) FROM "GlobalCategories" WHERE "ParentId" = @id""",
