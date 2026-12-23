@@ -494,13 +494,13 @@ public sealed class GlobalTaxonomyReadEndpointTests : IClassFixture<CrmApiFactor
         return body.TryGetProperty("code", out var code) ? code.GetString() : null;
     }
 
-    private sealed record TreeNodeDto(string Slug, string TitleFa, short Depth, List<LeafNodeDto> Children);
+    private sealed record TreeNodeDto(Guid Id, string Slug, string TitleFa, short Depth, List<LeafNodeDto> Children);
 
-    private sealed record LeafNodeDto(string Slug, string TitleFa, short Depth);
+    private sealed record LeafNodeDto(Guid Id, string Slug, string TitleFa, short Depth);
 
-    private sealed record LeafSearchItemDto(string Slug, string TitleFa, string PathFa, int AttributeCount);
+    private sealed record LeafSearchItemDto(Guid Id, string Slug, string TitleFa, string PathFa, int AttributeCount);
 
-    private sealed record LeafDetailDto(string Slug, string TitleFa, string PathFa, List<LeafGroupDto> Groups);
+    private sealed record LeafDetailDto(Guid Id, string Slug, string TitleFa, string PathFa, List<LeafGroupDto> Groups);
 
     private sealed record LeafGroupDto(string GroupFa, List<LeafAttributeDto> Attributes);
 

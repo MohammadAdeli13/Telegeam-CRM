@@ -49,7 +49,7 @@ public sealed class GlobalTaxonomyService
         return new TaxonomyDatasetIdentity(seed.DatasetVersion, etag);
     }
 
-    /// <summary>13 depth-1 roots, each with its depth-2 children nested; both levels ordered by <c>SortOrder</c>.</summary>
+    /// <summary>14 depth-1 roots, each with its depth-2 children nested; both levels ordered by <c>SortOrder</c>.</summary>
     public async Task<IReadOnlyList<TaxonomyTreeNodeDto>> GetTreeAsync(CancellationToken cancellationToken = default)
     {
         var nodes = await _db.GlobalCategories
@@ -68,12 +68,13 @@ public sealed class GlobalTaxonomyService
             .ToDictionary(
                 group => group.Key,
                 group => (IReadOnlyList<TaxonomyNodeDto>)group
-                    .Select(n => new TaxonomyNodeDto(n.Slug, n.TitleFa, n.Depth))
+                    .Select(n => new TaxonomyNodeDto(n.Id, n.Slug, n.TitleFa, n.Depth))
                     .ToList());
 
         return nodes
             .Where(n => n.Depth == 1)
             .Select(root => new TaxonomyTreeNodeDto(
+                root.Id,
                 root.Slug,
                 root.TitleFa,
                 root.Depth,
@@ -137,7 +138,7 @@ public sealed class GlobalTaxonomyService
             .ConfigureAwait(false);
 
         return children
-            .Select(c => new TaxonomyChildDto(c.Slug, c.TitleFa, c.Depth, c.IsLeaf, c.AllowCustomAttributes))
+            .Select(c => new TaxonomyChildDto(c.Id, c.Slug, c.TitleFa, c.Depth, c.IsLeaf, c.AllowCustomAttributes))
             .ToList();
     }
 
@@ -198,7 +199,7 @@ public sealed class GlobalTaxonomyService
         var countByLeaf = counts.ToDictionary(row => row.CategoryId, row => row.Count);
 
         return leaves
-            .Select(l => new LeafSearchItemDto(l.Slug, l.TitleFa, l.PathFa, countByLeaf.GetValueOrDefault(l.Id)))
+            .Select(l => new LeafSearchItemDto(l.Id, l.Slug, l.TitleFa, l.PathFa, countByLeaf.GetValueOrDefault(l.Id)))
             .ToList();
     }
 
@@ -305,7 +306,13 @@ public sealed class GlobalTaxonomyService
             .ThenBy(g => g.GroupFa, StringComparer.Ordinal)
             .ToList();
 
-        return new LeafDetailDto(leaf.Slug, leaf.TitleFa, leaf.PathFa, orderedGroups, leaf.AllowCustomAttributes);
+        return new LeafDetailDto(
+            leaf.Id,
+            leaf.Slug,
+            leaf.TitleFa,
+            leaf.PathFa,
+            orderedGroups,
+            leaf.AllowCustomAttributes);
     }
 
     private bool IsNpgsql() =>
