@@ -12182,7 +12182,6 @@
       },
       "CreateProductRequest": {
         "required": [
-          "categoryId",
           "name",
           "nameEn",
           "description",
@@ -12192,10 +12191,6 @@
         ],
         "type": "object",
         "properties": {
-          "categoryId": {
-            "type": "string",
-            "format": "uuid"
-          },
           "name": {
             "type": "string"
           },
@@ -12256,6 +12251,13 @@
             "items": {
               "$ref": "#/components/schemas/ProductSpecificationDto"
             }
+          },
+          "categoryId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
           },
           "globalCategoryId": {
             "type": [

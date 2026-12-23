@@ -170,6 +170,8 @@ public sealed record UpdateCategoryRequest(
 /// </remarks>
 public sealed record ProductDto(
     Guid Id,
+    // PR-1b: legacy tenant-category response field kept non-nullable (`Guid.Empty` when the column is
+    // NULL) so the untouched frontend stays wire-compatible; deleted in PR-3.
     Guid CategoryId,
     string Name,
     string? NameEn,
@@ -256,9 +258,14 @@ public sealed record StructuredAttributeValueInputDto(
 /// otherwise the request fails with <c>invalid_compare_at_price</c>. <c>Sku</c> is unique per shop
 /// (<c>409 sku_taken</c>). <c>Specifications</c> is at most 30 rows, each key 1..64 and each value
 /// 1..512 characters after trimming.
+/// <para>
+/// <c>CategoryId</c> (the legacy tenant category) is OPTIONAL as of PR-1b: the PR-2 frontend cutover
+/// removes the merchant product-form selector, so a create request may omit it (or send an explicit
+/// <c>null</c>) and the product is filed only under its global taxonomy leaf. When present it is still
+/// validated for tenant ownership (<c>category_not_found</c> for a missing or another shop's id).
+/// </para>
 /// </remarks>
 public sealed record CreateProductRequest(
-    Guid CategoryId,
     string Name,
     string? NameEn,
     string? Description,
@@ -268,6 +275,9 @@ public sealed record CreateProductRequest(
     string? Sku = null,
     decimal? CostPrice = null,
     IReadOnlyList<ProductSpecificationDto>? Specifications = null,
+    // Optional legacy tenant-category link (PR-1b). A nullable Guid MUST sit in the optional-parameter
+    // block — a positional Guid with a default value crashes the JsonSchemaExporter during OpenAPI export.
+    Guid? CategoryId = null,
     Guid? GlobalCategoryId = null,
     IReadOnlyList<StructuredAttributeValueInputDto>? StructuredAttributeValues = null,
     IReadOnlyList<ProductCustomSpecificationDto>? CustomSpecifications = null)

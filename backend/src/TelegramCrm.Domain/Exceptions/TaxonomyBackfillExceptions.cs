@@ -1,7 +1,7 @@
 namespace TelegramCrm.Domain.Exceptions;
 
 /// <summary>
-/// Raised when the post-seed backfill pipeline (v0.11.0 contract §3.4) cannot prove the v5.0.2 dataset
+/// Raised when the post-seed backfill pipeline (v0.11.0 contract §3.4) cannot prove the v5.0.4 dataset
 /// row exists before it backfills: the <c>GlobalTaxonomySeeds</c> proof row for the expected dataset
 /// version is absent, so <c>other-products</c> may not exist either. Surface code
 /// <c>taxonomy_seed_missing</c>; the host aborts on it instead of serving a half-linked catalogue.

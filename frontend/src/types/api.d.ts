@@ -2917,8 +2917,6 @@ export interface components {
         };
         /** @description Request body of `POST /merchant/products`. */
         CreateProductRequest: {
-            /** Format: uuid */
-            categoryId: string;
             name: string;
             nameEn: null | string;
             description: null | string;
@@ -2931,6 +2929,8 @@ export interface components {
             /** Format: double */
             costPrice?: null | number | string;
             specifications?: null | components["schemas"]["ProductSpecificationDto"][];
+            /** Format: uuid */
+            categoryId?: null | string;
             /** Format: uuid */
             globalCategoryId?: null | string;
             structuredAttributeValues?: null | components["schemas"]["StructuredAttributeValueInputDto"][];

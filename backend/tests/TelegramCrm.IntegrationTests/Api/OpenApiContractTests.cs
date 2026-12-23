@@ -127,22 +127,44 @@ public sealed class OpenApiContractTests : IClassFixture<CrmApiFactory>
         // FR-5: regenerate contracts/openapi.json + frontend/src/types/api.d.ts, then remove the
         // product form's @ts-expect-error. Generated create clients must not need this legacy field.
         Assert.DoesNotContain("compareAtPrice", required);
-        Assert.Contains("categoryId", required);
+        // PR-1b: the legacy tenant category became optional on create so products can live on the
+        // shared global taxonomy; PR-2 cuts the frontend over and PR-3 deletes the legacy member.
+        Assert.DoesNotContain("categoryId", required);
+        AssertNullableUuid(create, "categoryId");
         Assert.Contains("price", required);
         Assert.Contains("stock", required);
         AssertNullableNumber(create, "compareAtPrice");
 
         var product = schemas.GetProperty("ProductDto");
-        Assert.Contains("compareAtPrice", product.GetProperty("required").EnumerateArray().Select(value => value.GetString()));
+        var productRequired = product.GetProperty("required").EnumerateArray().Select(value => value.GetString()).ToArray();
+        Assert.Contains("compareAtPrice", productRequired);
         AssertNullableNumber(product, "compareAtPrice");
+        // PR-1b: the legacy response member keeps its pre-PR-1b wire shape (required non-nullable uuid).
+        Assert.Contains("categoryId", productRequired);
+        var productCategory = product.GetProperty("properties").GetProperty("categoryId");
+        Assert.Equal("string", productCategory.GetProperty("type").GetString());
+        Assert.Equal("uuid", productCategory.GetProperty("format").GetString());
 
         var update = schemas.GetProperty("UpdateProductRequest");
         var updateRequired = update.GetProperty("required").EnumerateArray().Select(value => value.GetString()).ToArray();
         Assert.DoesNotContain("compareAtPrice", updateRequired);
         Assert.DoesNotContain("clearCompareAtPrice", updateRequired);
+        // PR-1b leaves UpdateProductRequest untouched: the legacy category is still a positional
+        // (schema-required) member, nullable in the schema — same as before this branch.
+        Assert.Contains("categoryId", updateRequired);
+        AssertNullableUuid(update, "categoryId");
         AssertNullableNumber(update, "compareAtPrice");
         Assert.Contains("boolean", update.GetProperty("properties").GetProperty("clearCompareAtPrice")
             .GetProperty("type").EnumerateArray().Select(value => value.GetString()));
+    }
+
+    private static void AssertNullableUuid(JsonElement schema, string property)
+    {
+        var types = schema.GetProperty("properties").GetProperty(property).GetProperty("type")
+            .EnumerateArray().Select(value => value.GetString()).ToArray();
+        Assert.Contains("string", types);
+        Assert.Contains("null", types);
+        Assert.Equal("uuid", schema.GetProperty("properties").GetProperty(property).GetProperty("format").GetString());
     }
 
     private static void AssertNullableNumber(JsonElement schema, string property)

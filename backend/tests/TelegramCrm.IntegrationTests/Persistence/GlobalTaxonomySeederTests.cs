@@ -20,7 +20,7 @@ public sealed class GlobalTaxonomySeederTests
 {
     private const string _beforeMigration = "20261219120000_AddV090VariantsDigitalAndStaffExpiry";
     private static readonly int[] _expectedDepthCounts = [14, 56, 224];
-    private static readonly int[] _expectedCounts = [62, 294, 1463, 9722];
+    private static readonly int[] _expectedCounts = [62, 294, 1463, 9512];
 
     [PostgresFact]
     public async Task FreshFactory_SeedsExactCountsAndEmbeddedChecksums()
@@ -37,18 +37,19 @@ public sealed class GlobalTaxonomySeederTests
         Assert.Equal(294, await db.GlobalCategories.CountAsync());
         Assert.Equal(_expectedDepthCounts, await db.GlobalCategories.GroupBy(x => x.Depth).OrderBy(x => x.Key).Select(x => x.Count()).ToArrayAsync());
         Assert.Equal(1463, await db.GlobalCategoryAttributes.CountAsync());
-        Assert.Equal(9722, await db.GlobalAttributeOptions.CountAsync());
+        Assert.Equal(9512, await db.GlobalAttributeOptions.CountAsync());
         Assert.Equal(226, await db.GlobalCategoryAttributes.CountAsync(x => x.IsVariant));
 
         var seed = await db.GlobalTaxonomySeeds.SingleAsync();
-        Assert.Equal("5.0.2", seed.DatasetVersion);
+        Assert.Equal("5.0.4", seed.DatasetVersion);
         var assembly = typeof(GlobalTaxonomySeeder).Assembly;
         Assert.Equal(Checksum(assembly, "TelegramCrm.Infrastructure.Persistence.SeedData.taxonomy.clean.json"), seed.TaxonomyChecksum);
         Assert.Equal(Checksum(assembly, "TelegramCrm.Infrastructure.Persistence.SeedData.units.clean.json"), seed.UnitsChecksum);
         using var metaCounts = System.Text.Json.JsonDocument.Parse(seed.MetaCounts);
         Assert.Equal(294, metaCounts.RootElement.GetProperty("categories_count").GetInt32());
         Assert.Equal(1463, metaCounts.RootElement.GetProperty("attributes_count").GetInt32());
-        Assert.Equal(9722, metaCounts.RootElement.GetProperty("options_count").GetInt32());
+        Assert.Equal(9512, metaCounts.RootElement.GetProperty("options_count").GetInt32());
+        Assert.Equal(201, metaCounts.RootElement.GetProperty("brand_lists_count").GetInt32());
         Assert.Equal(62, metaCounts.RootElement.GetProperty("units_count").GetInt32());
     }
 

@@ -216,7 +216,11 @@ public sealed class ProductService : MerchantServiceBase
         CreateProductRequest request,
         CancellationToken cancellationToken = default)
     {
-        await EnsureCategoryExistsAsync(request.CategoryId, cancellationToken).ConfigureAwait(false);
+        if (request.CategoryId.HasValue)
+        {
+            await EnsureCategoryExistsAsync(request.CategoryId.Value, cancellationToken).ConfigureAwait(false);
+        }
+
         EnsureValidCompareAtPrice(request.Price, request.CompareAtPrice);
         var specifications = await ValidateSpecificationsAsync(
             request.CategoryId, request.Specifications, cancellationToken).ConfigureAwait(false);
@@ -832,7 +836,7 @@ public sealed class ProductService : MerchantServiceBase
     /// selections must be a subset of the matched definition's options. Order is preserved exactly.
     /// </summary>
     private async Task<IReadOnlyList<ProductSpecificationDto>> ValidateSpecificationsAsync(
-        Guid categoryId,
+        Guid? categoryId,
         IReadOnlyList<ProductSpecificationDto>? specifications,
         CancellationToken cancellationToken)
     {
@@ -927,13 +931,23 @@ public sealed class ProductService : MerchantServiceBase
     }
 
     /// <summary>Root → own definitions of <paramref name="categoryId"/>, with the same cycle/depth guard as the panel read.</summary>
+    /// <remarks>
+    /// PR-1b: <paramref name="categoryId"/> is the optional legacy tenant category — a product that carries
+    /// no tenant category simply has no template chain to inherit from (empty definition set), so the
+    /// generic row rules in <see cref="ValidateSpecificationsAsync"/> still apply.
+    /// </remarks>
     private async Task<IReadOnlyList<CategorySpecificationDefinitionDto>> LoadEffectiveTemplateAsync(
-        Guid categoryId,
+        Guid? categoryId,
         CancellationToken cancellationToken)
     {
+        if (categoryId is not { } rootCategoryId)
+        {
+            return [];
+        }
+
         var chain = new List<IReadOnlyList<CategorySpecificationDefinitionDto>>();
         var visited = new HashSet<Guid>();
-        Guid? currentId = categoryId;
+        Guid? currentId = rootCategoryId;
 
         for (var hops = 0; currentId.HasValue && hops < 8; hops++)
         {
@@ -1115,7 +1129,9 @@ public sealed class ProductService : MerchantServiceBase
 
         return new ProductDto(
             p.Id,
-            p.CategoryId,
+            // PR-1b: legacy tenant-category response field kept non-nullable (`Guid.Empty` when NULL)
+            // so the untouched frontend stays wire-compatible; deleted in PR-3.
+            p.CategoryId ?? Guid.Empty,
             p.Name,
             p.NameEn,
             p.Description,

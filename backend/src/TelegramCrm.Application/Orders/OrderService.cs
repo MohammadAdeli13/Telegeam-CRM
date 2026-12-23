@@ -1238,7 +1238,7 @@ public sealed class OrderService : IOrderTrackingWriter
                 .ConfigureAwait(false);
 
             var productIdsInSubtree = _db.Products
-                .Where(p => subtreeIds.Contains(p.CategoryId))
+                .Where(p => p.CategoryId != null && subtreeIds.Contains(p.CategoryId!.Value))
                 .Select(p => p.Id);
 
             query = query.Where(o => o.Items.Any(i => productIdsInSubtree.Contains(i.ProductId)));

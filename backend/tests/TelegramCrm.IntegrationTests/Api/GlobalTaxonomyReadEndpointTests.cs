@@ -12,7 +12,7 @@ namespace TelegramCrm.IntegrationTests.Api;
 
 /// <summary>
 /// v0.10.0 contract §4.1: the read-only global taxonomy endpoints are authenticated with a plain JWT
-/// (no staff policy, no tenant header, independent of the TMA-only gate), serve the seeded 5.0.2 dataset
+/// (no staff policy, no tenant header, independent of the TMA-only gate), serve the seeded 5.0.4 dataset
 /// (14 roots / 56 mids / 224 depth-3 leaves + childless depth-1 other-products = 225 leaves), order every level by <c>SortOrder</c>, and carry a dataset-versioned
 /// strong ETag plus <c>Cache-Control: private, max-age=300</c> with RFC 9110 <c>If-None-Match</c> negotiation.
 /// Each assertion is cross-checked against the real PostgreSQL rows, never against the response alone.
@@ -21,7 +21,7 @@ public sealed class GlobalTaxonomyReadEndpointTests : IClassFixture<CrmApiFactor
 {
     private static readonly JsonSerializerOptions _json = new(JsonSerializerDefaults.Web);
 
-    private static readonly Regex _etagShape = new("^\"5\\.0\\.2-[0-9a-f]{16}\"$", RegexOptions.CultureInvariant);
+    private static readonly Regex _etagShape = new("^\"5\\.0\\.4-[0-9a-f]{16}\"$", RegexOptions.CultureInvariant);
 
     private readonly CrmApiFactory _factory;
 
@@ -432,7 +432,7 @@ public sealed class GlobalTaxonomyReadEndpointTests : IClassFixture<CrmApiFactor
         using (var stale = new HttpRequestMessage(
                    HttpMethod.Get, new Uri("/api/v1/taxonomy/tree", UriKind.Relative)))
         {
-            stale.Headers.IfNoneMatch.ParseAdd("\"5.0.2-0000000000000000\"");
+            stale.Headers.IfNoneMatch.ParseAdd("\"5.0.4-0000000000000000\"");
             using var refreshed = await merchant.Client.SendAsync(stale);
             Assert.Equal(HttpStatusCode.OK, refreshed.StatusCode);
             Assert.False(string.IsNullOrEmpty(await refreshed.Content.ReadAsStringAsync()));

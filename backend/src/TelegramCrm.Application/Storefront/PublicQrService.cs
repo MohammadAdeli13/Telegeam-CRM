@@ -31,7 +31,7 @@ public sealed class PublicQrService(IAppDbContext db, MiniAppLinkBuilder links)
             }
             var product = await db.Products.IgnoreQueryFilters().AsNoTracking()
                 .Where(p => p.TenantId == shop.Id && p.Id == productId && p.IsActive)
-                .Select(p => new { p.Id, p.CategoryId }).FirstOrDefaultAsync(cancellationToken).ConfigureAwait(false);
+                .Select(p => new { p.Id }).FirstOrDefaultAsync(cancellationToken).ConfigureAwait(false);
             if (product is null)
             {
                 return null;
