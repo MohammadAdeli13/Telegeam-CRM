@@ -147,9 +147,8 @@ public sealed class CreateProductRequestValidator : AbstractValidator<CreateProd
         RuleFor(x => x.Price).GreaterThanOrEqualTo(0m);
         RuleFor(x => x.Stock).GreaterThanOrEqualTo(0);
         // v0.10.0 §3.1: taxonomy link + structured value set shape (semantic rules live in the service).
-        RuleFor(x => x.GlobalCategoryId)
-            .Must(id => id is null || id.Value != Guid.Empty)
-            .WithMessage("GlobalCategoryId must not be an empty identifier.");
+        // v0.11.0 §6.3: an empty globalCategoryId is NOT a 400 here — it flows to
+        // ProductAttributeValueService.ResolveLeafAsync, which answers 422 invalid_global_category_id.
         RuleFor(x => x.StructuredAttributeValues)
             .Custom(StructuredValueShapeValidation.ValidateRows);
         // A SKU that is present but blank is a 400 on `sku` — never a silent null (contract §2.3).
@@ -243,9 +242,8 @@ public sealed class UpdateProductRequestValidator : AbstractValidator<UpdateProd
         RuleFor(x => x.Description).MaximumLength(4000);
         RuleFor(x => x.Price).GreaterThanOrEqualTo(0m).When(x => x.Price.HasValue);
         // v0.10.0 §3.1: PATCH is a replace-set; shape rules mirror create, semantics in the service.
-        RuleFor(x => x.GlobalCategoryId)
-            .Must(id => id is null || id.Value != Guid.Empty)
-            .WithMessage("GlobalCategoryId must not be an empty identifier.");
+        // v0.11.0 §6.3: an empty globalCategoryId (or an explicit null) flows to ProductService.Update /
+        // ResolveLeafAsync so both answer 422 invalid_global_category_id instead of a 400 field error.
         RuleFor(x => x.StructuredAttributeValues)
             .Custom(StructuredValueShapeValidation.ValidateRows);
         // A SKU that is present but blank is a 400 on `sku` — never a silent null (contract §2.5).

@@ -1,5 +1,6 @@
 using System.Text.Json.Serialization;
 using TelegramCrm.Application.Common;
+using TelegramCrm.Application.Merchant;
 
 namespace TelegramCrm.Application.Storefront;
 
@@ -116,6 +117,39 @@ public sealed record StorefrontCategoryDto(
     int SortOrder,
     Guid? ParentCategoryId);
 
+/// <summary>
+/// One storefront chip of the shared global taxonomy (v0.11.0 contract §4.2, owner decision D2):
+/// a childless <c>GlobalCategory</c> ("leaf") that has at least one active product in this shop.
+/// <c>RootId</c>/<c>RootTitleFa</c> point at the depth-1 group header the chip is rendered under;
+/// a root that is itself childless (e.g. <c>other-products</c>) carries its own id and title.
+/// </summary>
+public sealed record StorefrontCategoryChipDto(
+    Guid Id,
+    string Slug,
+    string NameFa,
+    string NameEn,
+    Guid RootId,
+    string RootTitleFa,
+    string PathFa,
+    int ActiveProductCount,
+    int SortOrder);
+
+/// <summary>
+/// Group header of the storefront chip panel (owner decision D2): roots are section headers only,
+/// they are never clickable chips themselves.
+/// </summary>
+public sealed record StorefrontCategoryGroupDto(
+    Guid RootId,
+    string RootTitleFa,
+    int RootSortOrder,
+    IReadOnlyList<StorefrontCategoryChipDto> Categories);
+
+/// <summary>
+/// Payload of <c>GET /api/v1/storefront/{shopSlug}/category-groups</c> (v0.11.0 contract §4.2):
+/// active global leaves with <c>activeProductCount &gt;= 1</c>, grouped under their root headers.
+/// </summary>
+public sealed record StorefrontCategoryGroupsDto(IReadOnlyList<StorefrontCategoryGroupDto> Groups);
+
 /// <summary>Public image reference for a storefront product.</summary>
 public sealed record StorefrontProductImageDto(
     Guid Id,
@@ -196,8 +230,15 @@ public sealed record StorefrontProductDetailDto(
     IReadOnlyList<StorefrontProductImageDto> Images,
     string ShortId,
     string? MiniAppProductUrl,
+    // PR-1 compatibility (locked): the legacy storefront members stay alive and populated so the
+    // untouched frontend stays 100% green; PR-2 cuts the FE over to the global fields and PR-3
+    // deletes the legacy members.
     IReadOnlyList<StorefrontCategoryDto> CategoryPath,
     IReadOnlyList<ProductSpecificationDto> Specifications,
+    Guid GlobalCategoryId,
+    string GlobalCategoryPathFa,
+    string GlobalCategorySlug,
+    IReadOnlyList<ProductCustomSpecificationDto> CustomSpecifications,
     bool IsSubscribed = false,
     IReadOnlyList<StorefrontProductVariantDto>? Variants = null,
     IReadOnlyList<StorefrontGlobalSpecificationGroupDto>? GlobalSpecificationGroups = null);

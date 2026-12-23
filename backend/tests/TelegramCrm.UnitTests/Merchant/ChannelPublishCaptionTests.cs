@@ -1,4 +1,3 @@
-using TelegramCrm.Application.Common;
 using TelegramCrm.Application.Merchant;
 using TelegramCrm.Domain.Entities;
 
@@ -17,10 +16,10 @@ public sealed class ChannelPublishCaptionTests
     private const string _link = "https://t.me/jarasapp_bot/shop?startapp=shop_demo__p_abc";
     private const string _bullet = "•";
 
-    private static readonly IReadOnlyList<ProductSpecificationDto> _sheet =
+    private static readonly IReadOnlyList<CaptionSpecificationRow> _sheet =
     [
-        new("جنس", "کتان", null),
-        new("رنگ", "", ["سفید", "کرم"]),
+        new(string.Empty, "جنس", "کتان"),
+        new(string.Empty, "رنگ", "سفید، کرم"),
     ];
 
     // ---------------------------------------------------------------------------------------------------------
@@ -69,8 +68,8 @@ public sealed class ChannelPublishCaptionTests
             price: "500,000 IRR",
             specifications:
             [
-                new("Material", "cotton", null),
-                new("Color", "", ["white", "cream"]),
+                new CaptionSpecificationRow(string.Empty, "Material", "cotton"),
+                new CaptionSpecificationRow(string.Empty, "Color", "white, cream"),
             ],
             description: "Hand stitched");
 
@@ -168,9 +167,9 @@ public sealed class ChannelPublishCaptionTests
             price: "۱۲,۵۰۰,۰۰۰ تومان",
             specifications:
             [
-                new("مدل", "Core i7 1150P", null),
-                new("رنگ", "سفید", null),
-                new("قابلیت", "", ["Bluetooth 5.3", "ANC"]),
+                new CaptionSpecificationRow(string.Empty, "مدل", "Core i7 1150P"),
+                new CaptionSpecificationRow(string.Empty, "رنگ", "سفید"),
+                new CaptionSpecificationRow(string.Empty, "قابلیت", "Bluetooth 5.3، ANC"),
             ],
             description: null);
 
@@ -227,8 +226,8 @@ public sealed class ChannelPublishCaptionTests
             price: "۵۰۰,۰۰۰ تومان",
             specifications:
             [
-                new("جنس", "</a><a href=\"https://evil.test\">x</a>", null),
-                new("توضیح", "", ["ضد آب & <ضد چروک>"]),
+                new CaptionSpecificationRow(string.Empty, "جنس", "</a><a href=\"https://evil.test\">x</a>"),
+                new CaptionSpecificationRow(string.Empty, "توضیح", "ضد آب & <ضد چروک>"),
             ],
             description: "ضد آب & <ضد چروک>");
 
@@ -327,7 +326,7 @@ public sealed class ChannelPublishCaptionTests
     public void ManySpecifications_SplitBetweenWholeBullets_AndTheRestFollows()
     {
         var specifications = Enumerable.Range(1, 60)
-            .Select(index => new ProductSpecificationDto($"ویژگی {index}", $"مقدار {index}", null))
+            .Select(index => new CaptionSpecificationRow(string.Empty, $"ویژگی {index}", $"مقدار {index}"))
             .ToArray();
 
         var caption = Compose(
@@ -411,7 +410,10 @@ public sealed class ChannelPublishCaptionTests
             ChannelCaptionLabels.Persian,
             "کتان سفید",
             "۵۰۰,۰۰۰ تومان",
-            [new("جنس", "پنبه", null), new("رنگ", "", ["سفید", "کرم"])],
+            [
+                new CaptionSpecificationRow(string.Empty, "جنس", "پنبه"),
+                new CaptionSpecificationRow(string.Empty, "رنگ", "سفید، کرم"),
+            ],
             "دوخت دستی");
 
         Assert.NotEqual(original.Hash, changed.Hash);
@@ -425,7 +427,10 @@ public sealed class ChannelPublishCaptionTests
             ChannelCaptionLabels.Persian,
             "کتان سفید",
             "۵۰۰,۰۰۰ تومان",
-            [new("رنگ", "", ["سفید", "کرم"]), new("جنس", "کتان", null)],
+            [
+                new CaptionSpecificationRow(string.Empty, "رنگ", "سفید، کرم"),
+                new CaptionSpecificationRow(string.Empty, "جنس", "کتان"),
+            ],
             "دوخت دستی");
 
         Assert.NotEqual(original.Hash, reordered.Hash);
@@ -593,7 +598,7 @@ public sealed class ChannelPublishCaptionTests
         ChannelCaptionLabels labels,
         string title,
         string price,
-        IReadOnlyList<ProductSpecificationDto> specifications,
+        IReadOnlyList<CaptionSpecificationRow> specifications,
         string? description,
         string link = _link,
         string? compareAt = null,

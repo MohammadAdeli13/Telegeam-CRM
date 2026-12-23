@@ -81,6 +81,7 @@ public static class DependencyInjection
         services.AddScoped<IAppDbContext>(sp => sp.GetRequiredService<CrmDbContext>());
         services.AddScoped<IGlobalTaxonomySeeder, GlobalTaxonomySeeder>();
         services.AddScoped<TelegramCrm.Infrastructure.Taxonomy.GlobalTaxonomyService>();
+        services.AddScoped<TelegramCrm.Infrastructure.Taxonomy.ITaxonomyBackfillPipeline, TelegramCrm.Infrastructure.Taxonomy.TaxonomyBackfillPipeline>();
 
         services.AddScoped<IJwtTokenService, JwtTokenService>();
         services.AddScoped<TelegramInitDataValidator>();

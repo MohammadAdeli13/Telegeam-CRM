@@ -102,9 +102,9 @@ public sealed class ChannelCaptionSignatureVectorsTests
             PriceLabel: vector.PriceLabel,
             CompareAtLabel: vector.CompareAtLabel,
             IsSoldOut: vector.IsSoldOut,
-            Specifications: vector.Specifications
-                .Select(row => new ProductSpecificationDto(row.Key, row.Value ?? string.Empty, row.Values))
-                .ToList(),
+            Specifications: CaptionSpecTestRows.From(
+                vector.Specifications.Select(row => new ProductSpecificationDto(row.Key, row.Value ?? string.Empty, row.Values)),
+                vector.RightToLeft),
             Description: vector.Description,
             DeepLink: _deepLink,
             Labels: labels);

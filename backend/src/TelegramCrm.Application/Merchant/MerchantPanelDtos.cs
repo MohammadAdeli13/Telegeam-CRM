@@ -186,6 +186,10 @@ public sealed record ProductDto(
     string? Sku,
     decimal? CostPrice,
     IReadOnlyList<ProductSpecificationDto> Specifications,
+    // v0.10.0 §4.2 / v0.11.0 §6.2: global taxonomy link. Placed before the optional parameters so it
+    // stays a required positional member: System.Text.Json's JsonSchemaExporter cannot materialize a
+    // schema for a Guid positional parameter with a default value (OpenAPI export crashes).
+    Guid GlobalCategoryId,
     decimal? DiscountBasePrice = null,
     int BackInStockWaiterCount = 0,
     // v0.7.0 PR-1 corrective F3 (§1.5): the derived display values for a variant product — minimum
@@ -194,12 +198,25 @@ public sealed record ProductDto(
     // to its pre-variant payload; the base Price/Stock above stay the stored product-row values.
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] decimal? EffectivePrice = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? EffectiveStock = null,
-    // v0.10.0 §4.2: global taxonomy link + structured specification values (§3.1-3.2). Additive and
-    // nullable/omitted when absent so a product with no taxonomy link serializes as before.
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Guid? GlobalCategoryId = null,
+    // v0.10.0 §4.2 / v0.11.0 §6.2: global taxonomy link + structured specification values. After the
+    // guarded M1.5 step `Products.GlobalCategoryId` is NOT NULL, so the id is non-nullable here.
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? GlobalCategoryPathFa = null,
     bool HasStructuredValues = false,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<StructuredAttributeValueDto>? StructuredAttributeValues = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<StructuredAttributeValueDto>? StructuredAttributeValues = null,
+    // v0.11.0 §6.2 additive merchant read fields: the linked leaf's slug / allow-custom flag and the
+    // merchant-authored free-form specification rows (sorted by position asc, [] when none).
+    string GlobalCategorySlug = "",
+    bool GlobalCategoryAllowCustomAttributes = false,
+    IReadOnlyList<ProductCustomSpecificationRowDto>? CustomSpecifications = null);
+
+/// <summary>
+/// One merchant-authored free-form specification row as submitted by the merchant (v0.11.0 §3.3).
+/// Trimmed; title 1..80 chars and unique per product case-insensitively, value 1..500 chars.
+/// </summary>
+public sealed record ProductCustomSpecificationDto(string Title, string Value);
+
+/// <summary>One stored custom specification row on <see cref="ProductDto"/>: position is server-assigned, 0-based dense.</summary>
+public sealed record ProductCustomSpecificationRowDto(string Title, string Value, int Position);
 
 /// <summary>One stored structured specification value of a product as returned by the merchant API (§4.2).</summary>
 /// <param name="AttributeCode">Global attribute code (e.g. <c>color</c>).</param>
@@ -208,13 +225,15 @@ public sealed record ProductDto(
 /// <param name="NumberValue">Populated for <c>number</c> attributes.</param>
 /// <param name="BooleanValue">Populated for <c>boolean</c> attributes.</param>
 /// <param name="OptionCode">Populated for <c>select</c> attributes.</param>
+/// <param name="CustomText">Populated for a <c>select</c> attribute answered with the <c>allow_custom</c> text (§1.4).</param>
 public sealed record StructuredAttributeValueDto(
     string AttributeCode,
     string DataType,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? TextValue = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] decimal? NumberValue = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? BooleanValue = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? OptionCode = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? OptionCode = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? CustomText = null);
 
 /// <summary>One row of a submitted structured specification value set (§4.2, §3.2).</summary>
 /// <param name="AttributeCode">Code of an attribute on the product's linked leaf.</param>
@@ -222,12 +241,14 @@ public sealed record StructuredAttributeValueDto(
 /// <param name="NumberValue">Value for <c>number</c> attributes (numeric(18,4)).</param>
 /// <param name="BooleanValue">Value for <c>boolean</c> attributes.</param>
 /// <param name="TextValue">Value for <c>text</c> attributes.</param>
+/// <param name="CustomText">Custom value for an <c>allow_custom</c> select attribute; exclusive with <paramref name="OptionCode"/>.</param>
 public sealed record StructuredAttributeValueInputDto(
     string AttributeCode,
     string? OptionCode = null,
     decimal? NumberValue = null,
     bool? BooleanValue = null,
-    string? TextValue = null);
+    string? TextValue = null,
+    string? CustomText = null);
 
 /// <summary>Request body of <c>POST /merchant/products</c>.</summary>
 /// <remarks>
@@ -248,7 +269,8 @@ public sealed record CreateProductRequest(
     decimal? CostPrice = null,
     IReadOnlyList<ProductSpecificationDto>? Specifications = null,
     Guid? GlobalCategoryId = null,
-    IReadOnlyList<StructuredAttributeValueInputDto>? StructuredAttributeValues = null)
+    IReadOnlyList<StructuredAttributeValueInputDto>? StructuredAttributeValues = null,
+    IReadOnlyList<ProductCustomSpecificationDto>? CustomSpecifications = null)
 {
     /// <summary>Legacy API input; omitted by the product form and null unless explicitly supplied.</summary>
     public decimal? CompareAtPrice { get; init; }
@@ -323,6 +345,27 @@ public sealed record UpdateProductRequest(
         {
             _structuredAttributeValues = value;
             StructuredAttributeValuesSpecified = true;
+        }
+    }
+
+    private IReadOnlyList<ProductCustomSpecificationDto>? _customSpecifications;
+
+    /// <summary>True when the JSON body carried <c>customSpecifications</c> (even as <c>[]</c>).</summary>
+    [JsonIgnore]
+    public bool CustomSpecificationsSpecified { get; private set; }
+
+    /// <summary>
+    /// Complete desired custom specification set (v0.11.0 §3.3): omitted leaves the stored rows
+    /// untouched, present (including an empty array) replaces the whole set atomically by
+    /// delete-and-reinsert with server-assigned 0-based dense positions.
+    /// </summary>
+    public IReadOnlyList<ProductCustomSpecificationDto>? CustomSpecifications
+    {
+        get => _customSpecifications;
+        init
+        {
+            _customSpecifications = value;
+            CustomSpecificationsSpecified = true;
         }
     }
 }
@@ -510,7 +553,10 @@ public sealed record BulkDiscountRequest(
     Guid? CategoryId,
     IReadOnlyList<Guid>? ProductIds,
     string? Mode,
-    decimal? Value);
+    decimal? Value,
+    // v0.11.0 §4.3: shared-taxonomy target (subtree over GlobalCategories.ParentId). Exactly one of
+    // { globalCategoryId, categoryId, productIds }; both category keys -> 422 discount_target_conflict.
+    Guid? GlobalCategoryId = null);
 
 /// <summary>
 /// One addressed product in a bulk-discount report.
@@ -544,7 +590,9 @@ public sealed record BulkDiscountResultDto(
     IReadOnlyList<BulkDiscountItemDto> Items,
     // v0.7.0 PR-1 corrective F2 (§2.4): how many variant rows this batch actually rewrote (0 for a
     // variant-less selection). Trailing optional keeps every existing construction source-compatible.
-    int AffectedVariantCount = 0);
+    int AffectedVariantCount = 0,
+    // v0.11.0 §4.3: echoes the supplied taxonomy target key when the batch was addressed by globalCategoryId.
+    Guid? GlobalCategoryId = null);
 
 /// <summary>Fixed limits and codes of the bulk-discount surface.</summary>
 public static class BulkDiscountLimits

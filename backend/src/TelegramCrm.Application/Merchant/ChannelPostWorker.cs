@@ -136,7 +136,11 @@ public sealed partial class ChannelPostWorker
             // single photo leaves no trace in the Bot API answer (no album id, one message id), so re-deriving it from
             // the ids at edit time cannot distinguish a photo caption from a text message.
             var hasMedia = photos.Count > 0;
-            var caption = ChannelPublishCaptionBuilder.Build(product, tenant!, deepLink, hasMedia);
+            var captionSpecifications = await ProductCaptionSpecifications
+                .LoadAsync(_db, product, cancellationToken)
+                .ConfigureAwait(false);
+            var caption = ChannelPublishCaptionBuilder.Build(
+                product, tenant!, deepLink, hasMedia, captionSpecifications);
 
             var existing = await FindPostAsync(product.TenantId, product.Id, link.ChatId, cancellationToken)
                 .ConfigureAwait(false);
@@ -181,7 +185,7 @@ public sealed partial class ChannelPostWorker
             // shape of the live message — not today's photo list — because an edit never re-sends the media: a photo
             // post whose images were all removed is still a photo message, and a text post that gained images stays
             // text until it is actually sent again.
-            var editCompose = ComposeBody(product, tenant!, deepLink);
+            var editCompose = ComposeBody(product, tenant!, deepLink, captionSpecifications);
             var editHasMedia = existing.HasMedia;
             var editCaption = editCompose(editHasMedia);
             if (!ChannelPublishRules.ShouldEditCaption(
@@ -263,7 +267,10 @@ public sealed partial class ChannelPostWorker
         // coalescing hint; the persisted CaptionHash must be compared with the caption that would actually be sent.
         // This is intentional for revision equality: a format/hash repair at the same Product.ChannelRevision still
         // edits Telegram and persists the repaired hash.
-        var compose = ComposeBody(product, tenant, deepLink);
+        var captionSpecifications = await ProductCaptionSpecifications
+            .LoadAsync(_db, product, cancellationToken)
+            .ConfigureAwait(false);
+        var compose = ComposeBody(product, tenant, deepLink, captionSpecifications);
         var caption = compose(post.HasMedia);
         if (!ChannelPublishRules.ShouldEditCaption(revision, post.PublishedRevision, caption.Hash, post.CaptionHash))
         {
@@ -283,8 +290,12 @@ public sealed partial class ChannelPostWorker
     /// text body (4096). Passed into <see cref="EditAsync"/> so the recovery path can rebuild the same content inside
     /// the media budget without the caller having to hand over the shop and the link again.
     /// </summary>
-    private static Func<bool, ChannelPublishCaption> ComposeBody(Product product, Tenant tenant, string deepLink) =>
-        hasMedia => ChannelPublishCaptionBuilder.Build(product, tenant, deepLink, hasMedia);
+    private static Func<bool, ChannelPublishCaption> ComposeBody(
+        Product product,
+        Tenant tenant,
+        string deepLink,
+        IReadOnlyList<CaptionSpecificationRow> specifications) =>
+        hasMedia => ChannelPublishCaptionBuilder.Build(product, tenant, deepLink, hasMedia, specifications);
 
     /// <summary>
     /// Edits the live message in place and records the revision with a conditional UPDATE, so a delayed event can

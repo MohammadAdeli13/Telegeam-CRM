@@ -48,8 +48,8 @@ public sealed class GlobalStructuredProductTests
         Assert.Equal(HttpStatusCode.OK, empty.StatusCode);
         Assert.Empty(await ReadValuesAsync(factory, merchant.TenantId, productId));
 
-        await AssertProblemAsync(merchant.Client, HttpMethod.Post, "/api/v1/merchant/products", ProductBody(categoryId, taxonomy.Parent.Id, []), HttpStatusCode.UnprocessableEntity, "taxonomy_not_leaf");
-        await AssertProblemAsync(merchant.Client, HttpMethod.Post, "/api/v1/merchant/products", ProductBody(categoryId, Guid.NewGuid(), []), HttpStatusCode.NotFound, "taxonomy_not_found");
+        await AssertProblemAsync(merchant.Client, HttpMethod.Post, "/api/v1/merchant/products", ProductBody(categoryId, taxonomy.Parent.Id, []), HttpStatusCode.UnprocessableEntity, "global_category_not_selectable");
+        await AssertProblemAsync(merchant.Client, HttpMethod.Post, "/api/v1/merchant/products", ProductBody(categoryId, Guid.NewGuid(), []), HttpStatusCode.NotFound, "global_category_not_found");
         await AssertProblemAsync(merchant.Client, HttpMethod.Post, "/api/v1/merchant/products", ProductBody(categoryId, taxonomy.Leaf.Id, [new { attributeCode = taxonomy.Select.Code, optionCode = "not-real" }]), HttpStatusCode.UnprocessableEntity, "taxonomy_invalid_option_code");
         await AssertRequiredFailureAsync(merchant.Client, categoryId, taxonomy);
     }
@@ -151,7 +151,10 @@ public sealed class GlobalStructuredProductTests
         }
         var axes = await merchant.Client.GetFromJsonAsync<JsonElement>($"/api/v1/merchant/products/{productId}/variants/preset-axes", _json);
         Assert.Empty(axes.GetProperty("axes").EnumerateArray());
-        await AssertProblemAsync(merchant.Client, HttpMethod.Post, $"/api/v1/merchant/products/{productId}/variants/bulk", new { presetAxes = true, variants = new[] { new { options = Array.Empty<object>() } } }, HttpStatusCode.UnprocessableEntity, "taxonomy_cross_leaf_attribute");
+        // PR-1: a product created without globalCategoryId is linked to the allow-custom `other-products`
+        // leaf, which exposes zero variant axes — a presetAxes option naming any attribute code is a
+        // cross-leaf attribute (422 taxonomy_cross_leaf_attribute).
+        await AssertProblemAsync(merchant.Client, HttpMethod.Post, $"/api/v1/merchant/products/{productId}/variants/bulk", new { presetAxes = true, variants = new[] { new { options = new[] { new { attributeCode = "not-a-variant-axis", optionCode = "x" } } } } }, HttpStatusCode.UnprocessableEntity, "taxonomy_cross_leaf_attribute");
     }
 
     private static async Task<TaxonomyFixture> FindLeafAsync(CrmApiFactory factory, bool requireStructured, bool requireVariant = false)

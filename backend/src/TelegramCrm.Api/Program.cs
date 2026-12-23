@@ -14,7 +14,6 @@ using TelegramCrm.Infrastructure;
 using TelegramCrm.Infrastructure.Auth;
 using TelegramCrm.Infrastructure.Campaigns;
 using TelegramCrm.Infrastructure.Persistence;
-using TelegramCrm.Infrastructure.Persistence.Seeding;
 using TelegramCrm.Infrastructure.Storage;
 
 var builder = WebApplication.CreateBuilder(args);
@@ -274,10 +273,14 @@ if (app.Configuration.GetValue<bool>("Database:AutoMigrate"))
     var dbContext = migrationScope.ServiceProvider.GetRequiredService<CrmDbContext>();
     await dbContext.Database.MigrateAsync().ConfigureAwait(false);
 
-    // v0.10.0 contract §2-2: idempotent global taxonomy seed, immediately after migrations and before the
-    // host starts serving traffic. A failure here aborts startup (fail-fast).
-    var taxonomySeeder = migrationScope.ServiceProvider.GetRequiredService<IGlobalTaxonomySeeder>();
-    await taxonomySeeder.SeedAsync().ConfigureAwait(false);
+    // v0.11.0 contract §4.1: the guarded post-seed pipeline (M1.0 -> seed 5.0.2 -> M1.3 -> M1.4 -> M1.5).
+    // The seeder is invoked INSIDE the pipeline between M1.0 (which deletes the PAV rows of the 5
+    // removed v5.0.2 attribute keys and logs the count) and M1.3 — seeding first would let
+    // FK_ProductAttributeValues_Attribute ON DELETE CASCADE delete those rows silently. EF migration
+    // M1 stays DDL-only, and the whole pipeline runs before the host serves traffic.
+    var taxonomyBackfill = migrationScope.ServiceProvider
+        .GetRequiredService<TelegramCrm.Infrastructure.Taxonomy.ITaxonomyBackfillPipeline>();
+    await taxonomyBackfill.RunAsync().ConfigureAwait(false);
 }
 
 app.Run();

@@ -12,8 +12,8 @@ namespace TelegramCrm.IntegrationTests.Api;
 
 /// <summary>
 /// v0.10.0 contract §4.1: the read-only global taxonomy endpoints are authenticated with a plain JWT
-/// (no staff policy, no tenant header, independent of the TMA-only gate), serve the seeded 4.0.4 dataset
-/// (13 roots / 56 mids / 212 leaves), order every level by <c>SortOrder</c>, and carry a dataset-versioned
+/// (no staff policy, no tenant header, independent of the TMA-only gate), serve the seeded 5.0.2 dataset
+/// (14 roots / 56 mids / 224 depth-3 leaves + childless depth-1 other-products = 225 leaves), order every level by <c>SortOrder</c>, and carry a dataset-versioned
 /// strong ETag plus <c>Cache-Control: private, max-age=300</c> with RFC 9110 <c>If-None-Match</c> negotiation.
 /// Each assertion is cross-checked against the real PostgreSQL rows, never against the response alone.
 /// </summary>
@@ -21,7 +21,7 @@ public sealed class GlobalTaxonomyReadEndpointTests : IClassFixture<CrmApiFactor
 {
     private static readonly JsonSerializerOptions _json = new(JsonSerializerDefaults.Web);
 
-    private static readonly Regex _etagShape = new("^\"4\\.0\\.4-[0-9a-f]{16}\"$", RegexOptions.CultureInvariant);
+    private static readonly Regex _etagShape = new("^\"5\\.0\\.2-[0-9a-f]{16}\"$", RegexOptions.CultureInvariant);
 
     private readonly CrmApiFactory _factory;
 
@@ -52,7 +52,7 @@ public sealed class GlobalTaxonomyReadEndpointTests : IClassFixture<CrmApiFactor
     }
 
     // -------------------------------------------------------------------------------------------
-    // §4.1 tree: 13 roots (depth 1) with depth-2 children, both ordered by SortOrder
+    // §4.1 tree: 14 roots (depth 1) with depth-2 children, both ordered by SortOrder
     // -------------------------------------------------------------------------------------------
 
     [PostgresFact]
@@ -67,7 +67,7 @@ public sealed class GlobalTaxonomyReadEndpointTests : IClassFixture<CrmApiFactor
 
         var roots = await response.Content.ReadFromJsonAsync<List<TreeNodeDto>>(_json);
         Assert.NotNull(roots);
-        Assert.Equal(13, roots!.Count);
+        Assert.Equal(14, roots!.Count);
         Assert.All(roots, root =>
         {
             Assert.Equal((short)1, root.Depth);
@@ -83,7 +83,7 @@ public sealed class GlobalTaxonomyReadEndpointTests : IClassFixture<CrmApiFactor
             .Select(c => new { c.Id, c.Slug })
             .ToListAsync());
 
-        Assert.Equal(13, dbRoots.Count);
+        Assert.Equal(14, dbRoots.Count);
         Assert.Equal(dbRoots.Select(r => r.Slug).ToList(), roots.Select(r => r.Slug).ToList());
 
         foreach (var dbRoot in dbRoots)
@@ -99,7 +99,17 @@ public sealed class GlobalTaxonomyReadEndpointTests : IClassFixture<CrmApiFactor
 
             var responseRoot = roots.Single(r => r.Slug == dbRoot.Slug);
             Assert.Equal(dbChildren, responseRoot.Children.Select(c => c.Slug).ToList());
-            Assert.NotEmpty(dbChildren);
+
+            // v0.11.0 §1.3: `other-products` is a childless depth-1 root (its own leaf); every other
+            // root still exposes depth-2 children.
+            if (dbRoot.Slug == "other-products")
+            {
+                Assert.Empty(dbChildren);
+            }
+            else
+            {
+                Assert.NotEmpty(dbChildren);
+            }
         }
     }
 
@@ -156,21 +166,21 @@ public sealed class GlobalTaxonomyReadEndpointTests : IClassFixture<CrmApiFactor
     }
 
     // -------------------------------------------------------------------------------------------
-    // §4.1 leaf search: depth-3 only, ILIKE title match, invariant payload; blank -> all 212
+    // §4.1 leaf search: childless only, ILIKE title match, invariant payload; blank -> all 225
     // -------------------------------------------------------------------------------------------
 
     [PostgresFact]
-    public async Task LeafSearch_MatchesDepthThreeLeaves_WithTermAndInvariants_BlankReturns212()
+    public async Task LeafSearch_MatchesChildlessLeaves_WithTermAndInvariants_BlankReturns225()
     {
         await TaxonomyTestSupport.EnsureSeededAsync(_factory);
         var merchant = await MerchantTestClient.CreateAsync(_factory, 991003);
 
         var leaves = await WithDbAsync(db => db.GlobalCategories
             .AsNoTracking()
-            .Where(c => c.Depth == 3)
+            .Where(c => !db.GlobalCategories.Any(child => child.ParentId == c.Id))
             .Select(c => new { c.Slug, c.TitleFa })
             .ToListAsync());
-        Assert.Equal(212, leaves.Count);
+        Assert.Equal(225, leaves.Count);
 
         // Resolve each leaf's depth-1 root title by walking ParentId in memory (path_fa starts with it).
         var allCats = await WithDbAsync(db => db.GlobalCategories
@@ -214,11 +224,19 @@ public sealed class GlobalTaxonomyReadEndpointTests : IClassFixture<CrmApiFactor
         var leafSlugs = leaves.Select(l => l.Slug).ToHashSet(StringComparer.Ordinal);
         foreach (var item in items)
         {
-            Assert.Contains(item.Slug, leafSlugs); // depth-3 leaf only
+            Assert.Contains(item.Slug, leafSlugs); // childless leaf only
             Assert.Contains(term, item.TitleFa, StringComparison.OrdinalIgnoreCase);
             Assert.False(string.IsNullOrWhiteSpace(item.PathFa));
             Assert.StartsWith(rootTitleBySlug[item.Slug], item.PathFa, StringComparison.Ordinal);
-            Assert.True(item.AttributeCount > 0, $"leaf {item.Slug} has AttributeCount {item.AttributeCount}");
+            // v0.11.0 §1.3: `other-products` is an allow-custom leaf with zero predefined attributes.
+            if (item.Slug == "other-products")
+            {
+                Assert.Equal(0, item.AttributeCount);
+            }
+            else
+            {
+                Assert.True(item.AttributeCount > 0, $"leaf {item.Slug} has AttributeCount {item.AttributeCount}");
+            }
         }
 
         using var blank = await merchant.Client.GetAsync(
@@ -226,7 +244,7 @@ public sealed class GlobalTaxonomyReadEndpointTests : IClassFixture<CrmApiFactor
         Assert.Equal(HttpStatusCode.OK, blank.StatusCode);
         var allLeaves = await blank.Content.ReadFromJsonAsync<List<LeafSearchItemDto>>(_json);
         Assert.NotNull(allLeaves);
-        Assert.Equal(212, allLeaves!.Count);
+        Assert.Equal(225, allLeaves!.Count);
     }
 
     // -------------------------------------------------------------------------------------------
@@ -414,7 +432,7 @@ public sealed class GlobalTaxonomyReadEndpointTests : IClassFixture<CrmApiFactor
         using (var stale = new HttpRequestMessage(
                    HttpMethod.Get, new Uri("/api/v1/taxonomy/tree", UriKind.Relative)))
         {
-            stale.Headers.IfNoneMatch.ParseAdd("\"4.0.4-0000000000000000\"");
+            stale.Headers.IfNoneMatch.ParseAdd("\"5.0.2-0000000000000000\"");
             using var refreshed = await merchant.Client.SendAsync(stale);
             Assert.Equal(HttpStatusCode.OK, refreshed.StatusCode);
             Assert.False(string.IsNullOrEmpty(await refreshed.Content.ReadAsStringAsync()));

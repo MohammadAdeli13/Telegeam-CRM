@@ -19,8 +19,8 @@ namespace TelegramCrm.IntegrationTests.Persistence;
 public sealed class GlobalTaxonomySeederTests
 {
     private const string _beforeMigration = "20261219120000_AddV090VariantsDigitalAndStaffExpiry";
-    private static readonly int[] _expectedDepthCounts = [13, 56, 212];
-    private static readonly int[] _expectedCounts = [57, 281, 1311, 4562];
+    private static readonly int[] _expectedDepthCounts = [14, 56, 224];
+    private static readonly int[] _expectedCounts = [62, 294, 1463, 9722];
 
     [PostgresFact]
     public async Task FreshFactory_SeedsExactCountsAndEmbeddedChecksums()
@@ -33,23 +33,23 @@ public sealed class GlobalTaxonomySeederTests
 
         using var scope = factory.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<CrmDbContext>();
-        Assert.Equal(57, await db.GlobalUnits.CountAsync());
-        Assert.Equal(281, await db.GlobalCategories.CountAsync());
+        Assert.Equal(62, await db.GlobalUnits.CountAsync());
+        Assert.Equal(294, await db.GlobalCategories.CountAsync());
         Assert.Equal(_expectedDepthCounts, await db.GlobalCategories.GroupBy(x => x.Depth).OrderBy(x => x.Key).Select(x => x.Count()).ToArrayAsync());
-        Assert.Equal(1311, await db.GlobalCategoryAttributes.CountAsync());
-        Assert.Equal(4562, await db.GlobalAttributeOptions.CountAsync());
-        Assert.Equal(211, await db.GlobalCategoryAttributes.CountAsync(x => x.IsVariant));
+        Assert.Equal(1463, await db.GlobalCategoryAttributes.CountAsync());
+        Assert.Equal(9722, await db.GlobalAttributeOptions.CountAsync());
+        Assert.Equal(226, await db.GlobalCategoryAttributes.CountAsync(x => x.IsVariant));
 
         var seed = await db.GlobalTaxonomySeeds.SingleAsync();
-        Assert.Equal("4.0.4", seed.DatasetVersion);
+        Assert.Equal("5.0.2", seed.DatasetVersion);
         var assembly = typeof(GlobalTaxonomySeeder).Assembly;
         Assert.Equal(Checksum(assembly, "TelegramCrm.Infrastructure.Persistence.SeedData.taxonomy.clean.json"), seed.TaxonomyChecksum);
         Assert.Equal(Checksum(assembly, "TelegramCrm.Infrastructure.Persistence.SeedData.units.clean.json"), seed.UnitsChecksum);
         using var metaCounts = System.Text.Json.JsonDocument.Parse(seed.MetaCounts);
-        Assert.Equal(281, metaCounts.RootElement.GetProperty("categories_count").GetInt32());
-        Assert.Equal(1311, metaCounts.RootElement.GetProperty("attributes_count").GetInt32());
-        Assert.Equal(4562, metaCounts.RootElement.GetProperty("options_count").GetInt32());
-        Assert.Equal(57, metaCounts.RootElement.GetProperty("units_count").GetInt32());
+        Assert.Equal(294, metaCounts.RootElement.GetProperty("categories_count").GetInt32());
+        Assert.Equal(1463, metaCounts.RootElement.GetProperty("attributes_count").GetInt32());
+        Assert.Equal(9722, metaCounts.RootElement.GetProperty("options_count").GetInt32());
+        Assert.Equal(62, metaCounts.RootElement.GetProperty("units_count").GetInt32());
     }
 
     [PostgresFact]
@@ -166,13 +166,13 @@ public sealed class GlobalTaxonomySeederTests
 
             specifications = await ScalarAsync<string>(connection, $"SELECT \"SpecificationsJson\" FROM \"Products\" WHERE \"Id\" = '{productId}'");
             var seeder = new GlobalTaxonomySeeder(db, NullLogger<GlobalTaxonomySeeder>.Instance);
-            await migrator.MigrateAsync("20261220120000_AddV010GlobalTaxonomy");
+            await migrator.MigrateAsync("20261223014618_AddV0110CustomSpecificationsAndGlobalCategoryBackfill");
             await AssertLegacyRowsAsync(connection, productId, variantId, optionId, specifications);
             await seeder.SeedAsync();
             await AssertSeededCountsAsync(connection);
 
             await migrator.MigrateAsync(_beforeMigration);
-            await migrator.MigrateAsync("20261220120000_AddV010GlobalTaxonomy");
+            await migrator.MigrateAsync("20261223014618_AddV0110CustomSpecificationsAndGlobalCategoryBackfill");
             await AssertLegacyRowsAsync(connection, productId, variantId, optionId, specifications);
             await seeder.SeedAsync();
             await AssertSeededCountsAsync(connection);

@@ -39,6 +39,15 @@ public static class StorefrontEndpoints
             .Produces<IReadOnlyList<StorefrontCategoryDto>>(StatusCodes.Status200OK)
             .ProducesProblem(StatusCodes.Status404NotFound);
 
+        // v0.11.0 §4.2 (owner decision D2): grouped global-taxonomy chips, additive in PR-1 so the
+        // untouched frontend keeps reading the legacy flat /categories array until PR-2.
+        group.MapGet("/category-groups", ListCategoryGroupsAsync)
+            .WithName("Storefront_CategoryGroups_List")
+            .WithSummary("List active global-taxonomy chip groups for a shop.")
+            .AllowAnonymous()
+            .Produces<StorefrontCategoryGroupsDto>(StatusCodes.Status200OK)
+            .ProducesProblem(StatusCodes.Status404NotFound);
+
         group.MapGet("/products", ListProductsAsync)
             .WithName("Storefront_Products_List")
             .WithSummary("List active products for a shop, optionally sorted and filtered.")
@@ -192,13 +201,27 @@ public static class StorefrontEndpoints
         return TypedResults.Ok(categories);
     }
 
+    private static async Task<Ok<StorefrontCategoryGroupsDto>> ListCategoryGroupsAsync(
+        string shopSlug,
+        StorefrontService service,
+        CancellationToken cancellationToken)
+    {
+        _ = shopSlug;
+        var groups = await service.ListCategoryGroupsAsync(cancellationToken).ConfigureAwait(false);
+        return TypedResults.Ok(groups);
+    }
+
     private static async Task<Ok<PagedResult<StorefrontProductSummaryDto>>> ListProductsAsync(
         string shopSlug,
         StorefrontService service,
         CancellationToken cancellationToken,
         int? page = null,
         int? pageSize = null,
+        // PR-1 compatibility (locked): the legacy `categoryId` filter stays alive alongside the new
+        // `globalCategoryId` subtree filter so the untouched frontend keeps filtering; PR-2 moves the
+        // FE onto `globalCategoryId` and PR-3 deletes the legacy parameter.
         Guid? categoryId = null,
+        Guid? globalCategoryId = null,
         string? q = null,
         string? sortBy = null,
         bool? inStockOnly = null,
@@ -212,6 +235,7 @@ public static class StorefrontEndpoints
                 page,
                 pageSize,
                 categoryId,
+                globalCategoryId,
                 q,
                 sortBy,
                 inStockOnly,

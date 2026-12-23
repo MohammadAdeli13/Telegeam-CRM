@@ -141,7 +141,11 @@ public sealed partial class ChannelCaptionSyncService
         // The hash must describe exactly what the post will show, so the media shape is derived the same way the
         // worker derives it — from the live post, never from the product's current images.
         var hasMedia = post.MediaGroupId is not null || post.MessageIds.Length > 1;
-        var caption = ChannelPublishCaptionBuilder.Build(product, tenant, deepLink, hasMedia);
+        var captionSpecifications = await ProductCaptionSpecifications
+            .LoadAsync(_db, product, cancellationToken)
+            .ConfigureAwait(false);
+        var caption = ChannelPublishCaptionBuilder.Build(
+            product, tenant, deepLink, hasMedia, captionSpecifications);
 
         if (!ChannelPublishRules.ShouldEditCaption(product.ChannelRevision, post.PublishedRevision, caption.Hash, post.CaptionHash))
         {

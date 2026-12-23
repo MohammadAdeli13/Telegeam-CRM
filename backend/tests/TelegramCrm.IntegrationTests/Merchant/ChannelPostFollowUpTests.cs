@@ -38,14 +38,11 @@ public sealed class ChannelPostFollowUpTests
     private static string OversizeDescription(string marker) =>
         marker + " " + new string('ت', _oversizeDescriptionLength);
 
-    /// <summary>Fifteen rendered specification lines; together with the description they push the body over budget.</summary>
-    private static string OversizeSpecificationsJson() =>
-        ProductSpecifications.Serialize(
-            Enumerable.Range(1, 15)
-                .Select(index => new ProductSpecificationDto(
-                    $"ویژگی {index}",
-                    "مقدار شماره یک برای این لباس دست‌دوز"))
-                .ToArray());
+    /// <summary>
+    /// Fifteen custom specification rows; together with the description they push the body over budget.
+    /// v0.11.0 §4.6 captions read ProductCustomSpecifications (other-products leaf), never legacy SpecificationsJson.
+    /// </summary>
+    private const int _customSpecificationCount = 15;
 
     /// <summary>
     /// Description of the single-photo case from the QA sweep: 1 500 characters, so the rendered body (~1 654 visible
@@ -62,7 +59,7 @@ public sealed class ChannelPostFollowUpTests
     {
         using var factory = new CrmApiFactory();
         var merchant = await MerchantTestClient.CreateAsync(factory, telegramUserId: 910000201);
-        var productId = await SeedProductAsync(factory, merchant.TenantId, OversizeDescription("اول"), OversizeSpecificationsJson());
+        var productId = await SeedProductAsync(factory, merchant.TenantId, OversizeDescription("اول"), oversizeSpecifications: true);
 
         // --- Publish: compact card + exactly one follow-up, and its id is stamped on the row ------------------
         await PublishAsync(factory, merchant.TenantId, productId);
@@ -370,7 +367,7 @@ public sealed class ChannelPostFollowUpTests
         CrmApiFactory factory,
         Guid tenantId,
         string description,
-        string? specificationsJson = null,
+        bool oversizeSpecifications = false,
         long channelRevision = 1,
         bool withPhoto = false)
     {
@@ -379,6 +376,15 @@ public sealed class ChannelPostFollowUpTests
         var db = scope.ServiceProvider.GetRequiredService<CrmDbContext>();
 
         var now = DateTimeOffset.UtcNow;
+        Guid? globalCategoryId = null;
+        if (oversizeSpecifications)
+        {
+            globalCategoryId = await db.GlobalCategories
+                .Where(category => category.Slug == "other-products")
+                .Select(category => category.Id)
+                .SingleAsync();
+        }
+
         var category = new Category
         {
             Id = Guid.NewGuid(),
@@ -398,18 +404,35 @@ public sealed class ChannelPostFollowUpTests
             Id = Guid.NewGuid(),
             TenantId = tenantId,
             CategoryId = category.Id,
+            GlobalCategoryId = globalCategoryId,
             Name = "کتان سفید",
             Description = description,
             Price = 500_000m,
             Stock = 5,
-            SpecificationsJson = specificationsJson ??
-                ProductSpecifications.Serialize([new ProductSpecificationDto("جنس", "کتان", null)]),
+            SpecificationsJson = "[]",
             IsActive = true,
             ChannelRevision = channelRevision,
             CreatedAt = now,
             UpdatedAt = now,
         };
         db.Products.Add(product);
+
+        if (oversizeSpecifications)
+        {
+            for (var index = 1; index <= _customSpecificationCount; index++)
+            {
+                db.ProductCustomSpecifications.Add(new ProductCustomSpecification
+                {
+                    TenantId = tenantId,
+                    ProductId = product.Id,
+                    Title = $"ویژگی {index}",
+                    Value = "مقدار شماره یک برای این لباس دست‌دوز",
+                    Position = index - 1,
+                    CreatedAt = now,
+                    UpdatedAt = now,
+                });
+            }
+        }
 
         if (withPhoto)
         {

@@ -64,6 +64,7 @@ public sealed class OrderService : IOrderTrackingWriter
         string? paymentMethods = null,
         bool? hasTracking = null,
         string? carrier = null,
+        Guid? globalCategoryId = null,
         CancellationToken cancellationToken = default)
     {
         _ = RequireTenantId();
@@ -170,6 +171,7 @@ public sealed class OrderService : IOrderTrackingWriter
                 productId,
                 fromDate,
                 toDate,
+                globalCategoryId,
                 cancellationToken)
             .ConfigureAwait(false);
 
@@ -1197,6 +1199,7 @@ public sealed class OrderService : IOrderTrackingWriter
         Guid? productId,
         DateTimeOffset? fromDate,
         DateTimeOffset? toDate,
+        Guid? globalCategoryId,
         CancellationToken cancellationToken)
     {
         if (!string.IsNullOrWhiteSpace(province))
@@ -1239,6 +1242,32 @@ public sealed class OrderService : IOrderTrackingWriter
                 .Select(p => p.Id);
 
             query = query.Where(o => o.Items.Any(i => productIdsInSubtree.Contains(i.ProductId)));
+        }
+
+        if (globalCategoryId.HasValue)
+        {
+            // v0.11.0 §4.4: shared taxonomy subtree (GlobalCategories.ParentId) -> products linked to a
+            // node in it -> orders carrying one of those products. Unknown id -> 404 global_category_not_found.
+            var taxonomyExists = await _db.GlobalCategories
+                .AsNoTracking()
+                .AnyAsync(c => c.Id == globalCategoryId.Value, cancellationToken)
+                .ConfigureAwait(false);
+            if (!taxonomyExists)
+            {
+                throw new NotFoundException(
+                    "global_category_not_found",
+                    $"Global category '{globalCategoryId.Value}' was not found in the taxonomy.");
+            }
+
+            var globalSubtreeIds = await GlobalCategoryHierarchy
+                .SubtreeIdsAsync(_db.GlobalCategories, globalCategoryId.Value, cancellationToken)
+                .ConfigureAwait(false);
+
+            var globalProductIds = _db.Products
+                .Where(p => p.GlobalCategoryId != null && globalSubtreeIds.Contains(p.GlobalCategoryId.Value))
+                .Select(p => p.Id);
+
+            query = query.Where(o => o.Items.Any(i => globalProductIds.Contains(i.ProductId)));
         }
 
         if (productId.HasValue)

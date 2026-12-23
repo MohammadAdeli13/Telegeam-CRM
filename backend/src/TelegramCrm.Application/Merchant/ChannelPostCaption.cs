@@ -24,7 +24,7 @@ public sealed record ProductCaptionInput(
     string PriceLabel,
     string? CompareAtLabel,
     bool IsSoldOut,
-    IReadOnlyList<ProductSpecificationDto> Specifications,
+    IReadOnlyList<CaptionSpecificationRow> Specifications,
     string? Description,
     string DeepLink,
     ChannelCaptionLabels Labels,
@@ -322,6 +322,9 @@ public static class ChannelPostCaption
     /// <summary>One rendered specification line in plain text: <c>key: value</c>, or the options joined.</summary>
     public static string SpecLine(ProductSpecificationDto row) => $"{row.Key}: {SpecValue(row, rightToLeft: true)}";
 
+    /// <summary>One rendered v0.11.0 §4.6 caption row in plain text: <c>label: displayValue</c>.</summary>
+    public static string SpecLine(CaptionSpecificationRow row) => $"{row.LabelFa}: {row.DisplayValue}";
+
     /// <summary>
     /// Length of <paramref name="html"/> as Telegram counts it: tags removed, entities decoded, UTF-16 code units.
     /// </summary>
@@ -488,9 +491,10 @@ public static class ChannelPostCaption
         return bullets;
     }
 
-    private static List<Bullet> BuildBullets(IReadOnlyList<ProductSpecificationDto> rows, bool rightToLeft)
+    private static List<Bullet> BuildBullets(IReadOnlyList<CaptionSpecificationRow> rows, bool rightToLeft)
     {
         var bullets = new List<Bullet>(rows.Count);
+        string? currentGroup = null;
         foreach (var row in rows)
         {
             if (row is null)
@@ -498,8 +502,23 @@ public static class ChannelPostCaption
                 continue;
             }
 
-            var label = ChannelCaptionMarkup.CollapseToSingleLine(row.Key);
-            var value = ChannelCaptionMarkup.CollapseToSingleLine(SpecValue(row, rightToLeft));
+            // §4.6: a non-empty GroupFa starts a new group block introduced by a bare "{GroupFa}"
+            // header line (no bullet); the rows that follow render as "• {LabelFa}: {DisplayValue}".
+            var group = ChannelCaptionMarkup.CollapseToSingleLine(row.GroupFa);
+            if (group.Length > 0 && !string.Equals(group, currentGroup, StringComparison.Ordinal))
+            {
+                currentGroup = group;
+                bullets.Add(new Bullet(
+                    $"<b>{ChannelCaptionMarkup.Escape(group)}</b>",
+                    group));
+            }
+            else if (group.Length == 0)
+            {
+                currentGroup = null;
+            }
+
+            var label = ChannelCaptionMarkup.CollapseToSingleLine(row.LabelFa);
+            var value = ChannelCaptionMarkup.CollapseToSingleLine(row.DisplayValue);
 
             // §A.3: an LTR token inside an RTL line is wrapped in LRM marks, or the reader sees «i7 Core P1150».
             var displayed = rightToLeft ? ChannelCaptionMarkup.IsolateLtr(value) : value;
@@ -605,8 +624,13 @@ public static class ChannelPostCaption
                 continue;
             }
 
-            fields.Add(row.Key ?? string.Empty);
-            fields.Add(SpecValue(row, labels.IsRightToLeft));
+            if (!string.IsNullOrEmpty(row.GroupFa))
+            {
+                fields.Add(row.GroupFa);
+            }
+
+            fields.Add(row.LabelFa ?? string.Empty);
+            fields.Add(row.DisplayValue ?? string.Empty);
         }
 
         // v0.7.0 §3.1: the visible variant rows join the signature only when present, so a variant-less

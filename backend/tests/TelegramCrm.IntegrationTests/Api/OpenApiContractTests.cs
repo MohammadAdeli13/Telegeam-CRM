@@ -55,6 +55,8 @@ public sealed class OpenApiContractTests : IClassFixture<CrmApiFactory>
             "GET /api/v1/storefront/{shopSlug}",
             "GET /api/v1/storefront/{shopSlug}/shipping-methods",
             "GET /api/v1/storefront/{shopSlug}/categories",
+            // v0.11.0 §4.2 (D2) additive chip groups route, anonymous in PR-1.
+            "GET /api/v1/storefront/{shopSlug}/category-groups",
             "GET /api/v1/storefront/{shopSlug}/products",
             "GET /api/v1/storefront/{shopSlug}/products/{id}",
             "GET /api/v1/public/tma-redirect",
@@ -209,6 +211,7 @@ public sealed class OpenApiContractTests : IClassFixture<CrmApiFactory>
             "/api/v1/storefront/{shopSlug}",
             "/api/v1/storefront/{shopSlug}/shipping-methods",
             "/api/v1/storefront/{shopSlug}/categories",
+            "/api/v1/storefront/{shopSlug}/category-groups",
             "/api/v1/storefront/{shopSlug}/products",
             "/api/v1/storefront/{shopSlug}/products/{id}",
             "/api/v1/storefront/{shopSlug}/addresses",

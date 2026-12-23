@@ -50,10 +50,23 @@ public sealed class AutoChannelCaptionSyncTests
         await EditFromOutboxAsync(factory, merchant.TenantId, productId, first);
         Assert.Contains("کتان سفید ممتاز", factory.TelegramSender.ChannelEdits[0].CaptionHtml, StringComparison.Ordinal);
 
-        // (b) specifications edit
+        // (b) specifications edit — v0.11.0 §4.6 captions read ProductCustomSpecifications, never the legacy JSON.
+        await using (var scope = factory.Services.CreateAsyncScope())
+        {
+            scope.ServiceProvider.GetRequiredService<ISystemTenantSetter>().SetSystemTenant(merchant.TenantId);
+            var db = scope.ServiceProvider.GetRequiredService<CrmDbContext>();
+            var otherProductsId = await db.GlobalCategories
+                .Where(category => category.Slug == "other-products")
+                .Select(category => category.Id)
+                .SingleAsync();
+            var product = await db.Products.SingleAsync(item => item.Id == productId);
+            product.GlobalCategoryId = otherProductsId;
+            await db.SaveChangesAsync();
+        }
+
         using (var specs = await merchant.Client.PatchAsJsonAsync(
                    new Uri($"/api/v1/merchant/products/{productId}", UriKind.Relative),
-                   new { specifications = new[] { new { key = "جنس", value = "ابریشم" } } }))
+                   new { customSpecifications = new[] { new { title = "جنس", value = "ابریشم" } } }))
         {
             Assert.Equal(HttpStatusCode.OK, specs.StatusCode);
         }

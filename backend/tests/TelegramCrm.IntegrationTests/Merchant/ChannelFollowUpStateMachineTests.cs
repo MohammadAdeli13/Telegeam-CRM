@@ -47,16 +47,11 @@ public sealed class ChannelFollowUpStateMachineTests
         shape == Shape.CaptionOnly ? $"{marker} {_shortDescription}" : OversizeDescription(marker);
 
     /// <summary>
-    /// Fourteen rendered specification lines: enough that a 3 790-character description pushes the body past the 4 096
-    /// text budget, while a short description still fits it comfortably.
+    /// Fourteen custom specification rows: enough that a 3 790-character description pushes the body past the
+    /// 4 096 text budget, while a short description still fits it comfortably. v0.11.0 §4.6 sources captions
+    /// from ProductCustomSpecifications (other-products leaf), never from the legacy SpecificationsJson column.
     /// </summary>
-    private static string SpecificationsJson() =>
-        ProductSpecifications.Serialize(
-            Enumerable.Range(1, 14)
-                .Select(index => new ProductSpecificationDto(
-                    $"ویژگی {index}",
-                    "مقدار شماره یک برای این لباس دست‌دوز"))
-                .ToArray());
+    private const int _customSpecificationCount = 14;
 
     [PostgresTheory]
     [InlineData(Shape.CaptionOnly, Shape.CaptionOnly)]
@@ -71,7 +66,7 @@ public sealed class ChannelFollowUpStateMachineTests
             factory,
             merchant.TenantId,
             DescriptionFor(from, _oldMarker),
-            SpecificationsJson());
+            _customSpecificationCount);
 
         // --- Publish in the «from» shape ---------------------------------------------------------------
         await PublishAsync(factory, merchant.TenantId, productId, revision: 1);
@@ -191,7 +186,7 @@ public sealed class ChannelFollowUpStateMachineTests
             factory,
             merchant.TenantId,
             OversizeDescription(_oldMarker),
-            SpecificationsJson());
+            _customSpecificationCount);
 
         await PublishAsync(factory, merchant.TenantId, productId, revision: 1);
 
@@ -290,13 +285,17 @@ public sealed class ChannelFollowUpStateMachineTests
         CrmApiFactory factory,
         Guid tenantId,
         string description,
-        string specificationsJson)
+        int customSpecificationCount)
     {
         await using var scope = factory.Services.CreateAsyncScope();
         scope.ServiceProvider.GetRequiredService<ISystemTenantSetter>().SetSystemTenant(tenantId);
         var db = scope.ServiceProvider.GetRequiredService<CrmDbContext>();
 
         var now = DateTimeOffset.UtcNow;
+        var otherProductsId = await db.GlobalCategories
+            .Where(category => category.Slug == "other-products")
+            .Select(category => category.Id)
+            .SingleAsync();
         var category = new Category
         {
             Id = Guid.NewGuid(),
@@ -316,17 +315,32 @@ public sealed class ChannelFollowUpStateMachineTests
             Id = Guid.NewGuid(),
             TenantId = tenantId,
             CategoryId = category.Id,
+            GlobalCategoryId = otherProductsId,
             Name = "کتان سفید",
             Description = description,
             Price = 500_000m,
             Stock = 5,
-            SpecificationsJson = specificationsJson,
+            SpecificationsJson = "[]",
             IsActive = true,
             ChannelRevision = 1, // a product is created at revision 1, so the first caption edit makes it 2
             CreatedAt = now,
             UpdatedAt = now,
         };
         db.Products.Add(product);
+
+        for (var index = 1; index <= customSpecificationCount; index++)
+        {
+            db.ProductCustomSpecifications.Add(new ProductCustomSpecification
+            {
+                TenantId = tenantId,
+                ProductId = product.Id,
+                Title = $"ویژگی {index}",
+                Value = "مقدار شماره یک برای این لباس دست‌دوز",
+                Position = index - 1,
+                CreatedAt = now,
+                UpdatedAt = now,
+            });
+        }
 
         db.ChannelLinks.Add(new ChannelLink
         {

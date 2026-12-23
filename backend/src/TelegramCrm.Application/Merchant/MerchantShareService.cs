@@ -45,7 +45,6 @@ public sealed partial class MerchantShareService : MerchantServiceBase
     private readonly MiniAppLinkBuilder _miniAppLinks;
     private readonly ITelegramPreparedMessageSender _sender;
     private readonly ITelegramBotSender _channelSender;
-    private readonly CategoryService _categories;
     private readonly ICurrentUser _currentUser;
     private readonly ILogger<MerchantShareService> _logger;
 
@@ -57,7 +56,6 @@ public sealed partial class MerchantShareService : MerchantServiceBase
         MiniAppLinkBuilder miniAppLinks,
         ITelegramPreparedMessageSender sender,
         ITelegramBotSender channelSender,
-        CategoryService categories,
         ICurrentUser currentUser,
         ILogger<MerchantShareService> logger)
         : base(db, tenantContext, clock)
@@ -66,7 +64,6 @@ public sealed partial class MerchantShareService : MerchantServiceBase
         _miniAppLinks = miniAppLinks;
         _sender = sender;
         _channelSender = channelSender;
-        _categories = categories;
         _currentUser = currentUser;
         _logger = logger;
     }
@@ -238,7 +235,14 @@ public sealed partial class MerchantShareService : MerchantServiceBase
             ? decimal.Round((1 - (product.Price / compareAt.Value)) * 100, 2, MidpointRounding.AwayFromZero)
             : (decimal?)null;
 
-        var specifications = await BuildSpecificationsAsync(product, cancellationToken).ConfigureAwait(false);
+        // v0.11.0 §4.6: the caption rows come from the global taxonomy tables (PAVs + custom rows),
+        // never from the legacy SpecificationsJson column.
+        var captionSpecifications = await ProductCaptionSpecifications
+            .LoadAsync(Db, product, cancellationToken)
+            .ConfigureAwait(false);
+        var specifications = captionSpecifications
+            .Select(row => new ProductSpecificationDto(row.LabelFa, row.DisplayValue, null))
+            .ToArray();
 
         // The storefront shows the primary image first, then the remaining ones by sort order; the same order is
         // what the channel album uses.
@@ -267,11 +271,11 @@ public sealed partial class MerchantShareService : MerchantServiceBase
                     priceLabel,
                     compareAtLabel,
                     ChannelPublishCaptionBuilder.IsSoldOut(product),
-                    ProductSpecifications.Deserialize(product.SpecificationsJson),
+                    captionSpecifications,
                     description,
                     deepLink,
                     ChannelCaptionLabels.For(isPersian))
-                : ChannelPublishCaptionBuilder.Describe(product, shop, deepLink),
+                : ChannelPublishCaptionBuilder.Describe(product, shop, deepLink, captionSpecifications),
             MaxMediaCaptionLength);
 
         var imageUrl = images.FirstOrDefault()?.Url
@@ -295,31 +299,6 @@ public sealed partial class MerchantShareService : MerchantServiceBase
             discountPercent,
             deepLink,
             linkLabel);
-    }
-
-    /// <summary>
-    /// The product's specification rows, ordered by the effective category template (root → own), with any
-    /// free-form row the template does not define appended after the defined ones.
-    /// </summary>
-    private async Task<IReadOnlyList<ProductSpecificationDto>> BuildSpecificationsAsync(
-        Domain.Entities.Product product,
-        CancellationToken cancellationToken)
-    {
-        var rows = ProductSpecifications.Deserialize(product.SpecificationsJson);
-        if (rows.Count == 0)
-        {
-            return [];
-        }
-
-        var category = await _categories.GetAsync(product.CategoryId, cancellationToken).ConfigureAwait(false);
-        var template = category.EffectiveSpecificationTemplate;
-
-        return template
-            .SelectMany(definition => rows.Where(row =>
-                string.Equals(row.Key.Trim(), definition.Key.Trim(), StringComparison.OrdinalIgnoreCase)))
-            .Concat(rows.Where(row => !template.Any(definition =>
-                string.Equals(row.Key.Trim(), definition.Key.Trim(), StringComparison.OrdinalIgnoreCase))))
-            .ToArray();
     }
 
     /// <summary>

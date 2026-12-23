@@ -163,8 +163,8 @@ public sealed class TelegramBotSenderChannelTests
     private static ChannelPublishCaption Compose()
     {
         var specifications = Enumerable.Range(1, 30)
-            .Select(i => new TelegramCrm.Application.Common.ProductSpecificationDto(
-                $"Spec {i}", "", [$"selected 🧪 <& option {i}"]))
+            .Select(i => new CaptionSpecificationRow(
+                string.Empty, $"Spec {i}", $"selected 🧪 <& option {i}"))
             .ToArray();
 
         return ChannelPostCaption.Compose(

@@ -139,7 +139,9 @@ public sealed class StorefrontGlobalSpecificationTests : IClassFixture<CrmApiFac
         var displayValue = numberItem.GetProperty("displayValue").GetString();
         Assert.False(string.IsNullOrWhiteSpace(displayValue));
         Assert.Contains(unit.Symbol, displayValue!, StringComparison.Ordinal);
-        Assert.Contains("1234.5", displayValue!, StringComparison.Ordinal);
+        // v0.11.0 §5.4 bug 2: the server formats the whole value+unit string and renders Persian
+        // digits in FA (`0.####`), so the client renders `displayValue` verbatim.
+        Assert.Contains("۱۲۳۴.۵", displayValue!, StringComparison.Ordinal);
 
         // boolean -> Persian label
         var booleanItem = items.Single(i => i.GetProperty("attributeCode").GetString() == booleanAttr.Code);

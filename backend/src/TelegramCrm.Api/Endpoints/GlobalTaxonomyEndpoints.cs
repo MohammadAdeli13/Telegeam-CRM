@@ -30,7 +30,7 @@ public static class GlobalTaxonomyEndpoints
 
         group.MapGet("/categories/{key}/children", GetChildrenAsync)
             .WithName("GetGlobalTaxonomyChildren")
-            .Produces<IReadOnlyList<TaxonomyNodeDto>>(StatusCodes.Status200OK)
+            .Produces<IReadOnlyList<TaxonomyChildDto>>(StatusCodes.Status200OK)
             .Produces(StatusCodes.Status304NotModified)
             .ProducesProblem(StatusCodes.Status401Unauthorized)
             .ProducesProblem(StatusCodes.Status404NotFound);

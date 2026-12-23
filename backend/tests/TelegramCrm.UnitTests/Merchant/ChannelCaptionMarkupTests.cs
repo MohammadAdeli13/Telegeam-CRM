@@ -163,7 +163,7 @@ public sealed class ChannelCaptionMarkupTests
                     "۵۰۰,۰۰۰ تومان",
                     CompareAtLabel: null,
                     IsSoldOut: false,
-                    specifications,
+                    CaptionSpecTestRows.From(specifications),
                     RandomText(random, maxWords: 20),
                     "https://t.me/x?startapp=shop_f__p_1",
                     ChannelCaptionLabels.Persian),
@@ -315,7 +315,7 @@ public sealed class ChannelCaptionMarkupTests
             labels.IsRightToLeft ? "۵۰۰,۰۰۰ تومان" : "500,000 IRR",
             random.Next(3) == 0 ? (labels.IsRightToLeft ? "۹۰۰,۰۰۰ تومان" : "900,000 IRR") : null,
             random.Next(5) == 0,
-            RandomSpecifications(random),
+            CaptionSpecTestRows.From(RandomSpecifications(random), labels.IsRightToLeft),
             random.Next(3) == 0 ? null : RandomText(random, maxWords: 900),
             "https://t.me/jarasapp_bot/shop?startapp=shop_demo__p_abc",
             labels);

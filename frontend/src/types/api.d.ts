@@ -1572,6 +1572,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/storefront/{shopSlug}/category-groups": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List active global-taxonomy chip groups for a shop. */
+        get: operations["Storefront_CategoryGroups_List"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/storefront/{shopSlug}/products": {
         parameters: {
             query?: never;
@@ -2256,6 +2273,8 @@ export interface components {
             mode: null | string;
             /** Format: double */
             value: null | number | string;
+            /** Format: uuid */
+            globalCategoryId?: null | string;
         };
         /** @description Response body of `POST /merchant/products/discount`. */
         BulkDiscountResultDto: {
@@ -2270,6 +2289,8 @@ export interface components {
              * @default 0
              */
             affectedVariantCount: number | string;
+            /** Format: uuid */
+            globalCategoryId?: null | string;
         };
         /** @description One per-order report row of `POST /merchant/orders/bulk-status`. */
         BulkOrderStatusItemResultDto: {
@@ -2573,6 +2594,8 @@ export interface components {
             description: null | string;
             /** Format: uuid */
             categoryId: null | string;
+            /** Format: uuid */
+            globalCategoryId: null | string;
             media: components["schemas"]["ChannelDraftMediaDto"][];
             /** Format: uuid */
             duplicateOfProductId: null | string;
@@ -2911,6 +2934,7 @@ export interface components {
             /** Format: uuid */
             globalCategoryId?: null | string;
             structuredAttributeValues?: null | components["schemas"]["StructuredAttributeValueInputDto"][];
+            customSpecifications?: null | components["schemas"]["ProductCustomSpecificationDto"][];
             /**
              * Format: double
              * @description Legacy API input; omitted by the product form and null unless explicitly supplied.
@@ -3308,13 +3332,19 @@ export interface components {
             unitCode: null | string;
             unit: null | components["schemas"]["LeafUnitDto"];
             options: components["schemas"]["LeafOptionDto"][];
+            allowCustom: boolean;
         };
-        /** @description Response body of `GET /api/v1/taxonomy/leaves/{slug}` (depth-3 leaves only). */
+        /**
+         * @description Response body of `GET /api/v1/taxonomy/leaves/{slug}` (childless leaves, §1.3).
+         *     `AllowCustomAttributes` true means the merchant may file free-form specifications on a product
+         *     under this leaf instead of predefined attributes (v0.11.0 §3.3).
+         */
         LeafDetailDto: {
             slug: string;
             titleFa: string;
             pathFa: string;
             groups: components["schemas"]["LeafGroupDto"][];
+            allowCustomAttributes: boolean;
         };
         /** @description One `GroupFa` bucket of a leaf detail, ordered by the first attribute's `SortOrder`. */
         LeafGroupDto: {
@@ -3642,6 +3672,8 @@ export interface components {
             description: null | string;
             /** Format: uuid */
             categoryId: null | string;
+            /** Format: uuid */
+            globalCategoryId?: null | string;
         };
         /** @description Request body of `POST /merchant/orders/{id}/payment-decision`. */
         PaymentDecisionRequest: {
@@ -3791,6 +3823,21 @@ export interface components {
             detail?: null | string;
             instance?: null | string;
         };
+        /**
+         * @description One merchant-authored free-form specification row as submitted by the merchant (v0.11.0 §3.3).
+         *     Trimmed; title 1..80 chars and unique per product case-insensitively, value 1..500 chars.
+         */
+        ProductCustomSpecificationDto: {
+            title: string;
+            value: string;
+        };
+        /** @description One stored custom specification row on ProductDto: position is server-assigned, 0-based dense. */
+        ProductCustomSpecificationRowDto: {
+            title: string;
+            value: string;
+            /** Format: int32 */
+            position: number | string;
+        };
         /** @description A product as returned by the merchant back-office. */
         ProductDto: {
             /** Format: uuid */
@@ -3818,6 +3865,8 @@ export interface components {
             /** Format: double */
             costPrice: null | number | string;
             specifications: components["schemas"]["ProductSpecificationDto"][];
+            /** Format: uuid */
+            globalCategoryId: string;
             /** Format: double */
             discountBasePrice?: null | number | string;
             /**
@@ -3829,12 +3878,15 @@ export interface components {
             effectivePrice?: null | number | string;
             /** Format: int32 */
             effectiveStock?: null | number | string;
-            /** Format: uuid */
-            globalCategoryId?: null | string;
             globalCategoryPathFa?: null | string;
             /** @default false */
             hasStructuredValues: boolean;
             structuredAttributeValues?: null | components["schemas"]["StructuredAttributeValueDto"][];
+            /** @default  */
+            globalCategorySlug: string;
+            /** @default false */
+            globalCategoryAllowCustomAttributes: boolean;
+            customSpecifications?: null | components["schemas"]["ProductCustomSpecificationRowDto"][];
         };
         /** @description A product image as returned by the merchant back-office. */
         ProductImageDto: {
@@ -4089,6 +4141,27 @@ export interface components {
             /** @description Snapshot of the variant label at movement time. */
             variantLabel?: null | string;
         };
+        /**
+         * @description One storefront chip of the shared global taxonomy (v0.11.0 contract §4.2, owner decision D2):
+         *     a childless `GlobalCategory` ("leaf") that has at least one active product in this shop.
+         *     `RootId`/`RootTitleFa` point at the depth-1 group header the chip is rendered under;
+         *     a root that is itself childless (e.g. `other-products`) carries its own id and title.
+         */
+        StorefrontCategoryChipDto: {
+            /** Format: uuid */
+            id: string;
+            slug: string;
+            nameFa: string;
+            nameEn: string;
+            /** Format: uuid */
+            rootId: string;
+            rootTitleFa: string;
+            pathFa: string;
+            /** Format: int32 */
+            activeProductCount: number | string;
+            /** Format: int32 */
+            sortOrder: number | string;
+        };
         /** @description Active category shown in the storefront. */
         StorefrontCategoryDto: {
             /** Format: uuid */
@@ -4100,6 +4173,25 @@ export interface components {
             sortOrder: number | string;
             /** Format: uuid */
             parentCategoryId: null | string;
+        };
+        /**
+         * @description Group header of the storefront chip panel (owner decision D2): roots are section headers only,
+         *     they are never clickable chips themselves.
+         */
+        StorefrontCategoryGroupDto: {
+            /** Format: uuid */
+            rootId: string;
+            rootTitleFa: string;
+            /** Format: int32 */
+            rootSortOrder: number | string;
+            categories: components["schemas"]["StorefrontCategoryChipDto"][];
+        };
+        /**
+         * @description Payload of `GET /api/v1/storefront/{shopSlug}/category-groups` (v0.11.0 contract §4.2):
+         *     active global leaves with `activeProductCount &gt;= 1`, grouped under their root headers.
+         */
+        StorefrontCategoryGroupsDto: {
+            groups: components["schemas"]["StorefrontCategoryGroupDto"][];
         };
         /** @description One merchant-authored public label/value pair shown on the storefront «About &amp; Support» page. */
         StorefrontCustomFieldDto: {
@@ -4167,6 +4259,11 @@ export interface components {
             miniAppProductUrl: null | string;
             categoryPath: components["schemas"]["StorefrontCategoryDto"][];
             specifications: components["schemas"]["ProductSpecificationDto"][];
+            /** Format: uuid */
+            globalCategoryId: string;
+            globalCategoryPathFa: string;
+            globalCategorySlug: string;
+            customSpecifications: components["schemas"]["ProductCustomSpecificationDto"][];
             /** @default false */
             isSubscribed: boolean;
             variants?: null | components["schemas"]["StorefrontProductVariantDto"][];
@@ -4325,6 +4422,8 @@ export interface components {
             booleanValue?: null | boolean;
             /** @description Populated for `select` attributes. */
             optionCode?: null | string;
+            /** @description Populated for a `select` attribute answered with the `allow_custom` text (§1.4). */
+            customText?: null | string;
         };
         /** @description One row of a submitted structured specification value set (§4.2, §3.2). */
         StructuredAttributeValueInputDto: {
@@ -4341,6 +4440,8 @@ export interface components {
             booleanValue?: null | boolean;
             /** @description Value for `text` attributes. */
             textValue?: null | string;
+            /** @description Custom value for an `allow_custom` select attribute; exclusive with OptionCode. */
+            customText?: null | string;
         };
         /** @description Request body of `POST /api/v1/auth/switch-tenant`. */
         SwitchTenantRequest: {
@@ -4354,6 +4455,19 @@ export interface components {
             name: string;
             /** Format: date-time */
             createdAt: string;
+        };
+        /**
+         * @description One child of `GET /api/v1/taxonomy/categories/{key}/children` (v0.11.0 §6.1). `IsLeaf` is the
+         *     childless rule of §1.3 (a category with no children), never `Depth == 3`, so the UI can tell a
+         *     selectable leaf from a drill-down node in one request.
+         */
+        TaxonomyChildDto: {
+            slug: string;
+            titleFa: string;
+            /** Format: int16 */
+            depth: number | string;
+            isLeaf: boolean;
+            allowCustomAttributes: boolean;
         };
         /** @description One node of the global taxonomy tree: depth 1 root, depth 2 mid-level category, depth 3 leaf. */
         TaxonomyNodeDto: {
@@ -4687,6 +4801,12 @@ export interface components {
              *     untouched, present (including an empty array) replaces the whole set atomically.
              */
             structuredAttributeValues?: null | components["schemas"]["StructuredAttributeValueInputDto"][];
+            /**
+             * @description Complete desired custom specification set (v0.11.0 §3.3): omitted leaves the stored rows
+             *     untouched, present (including an empty array) replaces the whole set atomically by
+             *     delete-and-reinsert with server-assigned 0-based dense positions.
+             */
+            customSpecifications?: null | components["schemas"]["ProductCustomSpecificationDto"][];
         };
         /** @description Request body of `PUT /merchant/settings` — replaces the whole set. */
         UpdateSettingsRequest: {
@@ -6178,6 +6298,7 @@ export interface operations {
                 sortBy?: string;
                 onSaleOnly?: boolean;
                 lowStockBelow?: number | string;
+                globalCategoryId?: string;
             };
             header?: never;
             path?: never;
@@ -6849,7 +6970,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["TaxonomyNodeDto"][];
+                    "application/json": components["schemas"]["TaxonomyChildDto"][];
                 };
             };
             /** @description Not Modified */
@@ -7818,6 +7939,7 @@ export interface operations {
                 paymentMethods?: string;
                 hasTracking?: boolean;
                 carrier?: string;
+                globalCategoryId?: string;
             };
             header?: never;
             path?: never;
@@ -9430,12 +9552,44 @@ export interface operations {
             };
         };
     };
+    Storefront_CategoryGroups_List: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                shopSlug: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StorefrontCategoryGroupsDto"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
     Storefront_Products_List: {
         parameters: {
             query?: {
                 page?: number | string;
                 pageSize?: number | string;
                 categoryId?: string;
+                globalCategoryId?: string;
                 q?: string;
                 sortBy?: string;
                 inStockOnly?: boolean;

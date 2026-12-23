@@ -78,14 +78,11 @@ public sealed partial class FavoritesService
             return new StorefrontFavoriteProductsDto([], 0, safePage, safeSize, []);
         }
 
-        var visibility = await StorefrontCategoryVisibility
-            .LoadAsync(_db.Categories, tenantId, _logger, cancellationToken)
-            .ConfigureAwait(false);
-        var visibleIds = visibility.VisibleIds();
-
+        // v0.11.0 §4.5: global categories are always browsable — the category-visibility set is gone;
+        // a favorite stays listed as long as the product itself is active.
         var products = await _db.Products
             .AsNoTracking()
-            .Where(p => favoriteIds.Contains(p.Id) && p.IsActive && visibleIds.Contains(p.CategoryId))
+            .Where(p => favoriteIds.Contains(p.Id) && p.IsActive)
             .Include(p => p.Images)
             .Include(p => p.Variants)
             .ToListAsync(cancellationToken)

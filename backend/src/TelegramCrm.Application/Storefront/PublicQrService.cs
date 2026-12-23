@@ -1,12 +1,11 @@
 using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.Logging;
 using TelegramCrm.Application.Common;
 using TelegramCrm.Application.Telegram;
 
 namespace TelegramCrm.Application.Storefront;
 
 /// <summary>Public QR resolution: active shops and visible products only, with identical null outcomes for all misses.</summary>
-public sealed class PublicQrService(IAppDbContext db, MiniAppLinkBuilder links, ILogger<PublicQrService> logger)
+public sealed class PublicQrService(IAppDbContext db, MiniAppLinkBuilder links)
 {
     public async Task<PublicQrPayload?> ResolveAsync(string slug, string? shortId = null, CancellationToken cancellationToken = default)
     {
@@ -37,12 +36,7 @@ public sealed class PublicQrService(IAppDbContext db, MiniAppLinkBuilder links, 
             {
                 return null;
             }
-            var visibility = await StorefrontCategoryVisibility.LoadAsync(db.Categories.IgnoreQueryFilters(), shop.Id,
-                logger, cancellationToken).ConfigureAwait(false);
-            if (!visibility.IsStorefrontVisible(product.CategoryId))
-            {
-                return null;
-            }
+            // v0.11.0 §4.5: no category-visibility gate remains — only the product's own IsActive flag.
             link = links.BuildProductLink(shop.Slug, product.Id);
         }
         return link is null ? null : new PublicQrPayload(link, $"{(shortId is null ? "shop" : "product")}-{shop.Slug}-qr");

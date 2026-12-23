@@ -1,4 +1,3 @@
-using TelegramCrm.Application.Common;
 using TelegramCrm.Application.Merchant;
 using TelegramCrm.Domain.Entities;
 
@@ -59,7 +58,7 @@ public sealed class V040b3ChannelPublishRulesTests
         var renamed = Card(title: "کتان کرم");
         var repriced = Card(price: "۶۵۰٬۰۰۰ تومان");
         var discounted = Card(compareAt: "۷۰۰٬۰۰۰ تومان");
-        var respecified = Card(specifications: [new ProductSpecificationDto("جنس", "کتان", null)]);
+        var respecified = Card(specifications: [new CaptionSpecificationRow(string.Empty, "جنس", "کتان")]);
         var redescribed = Card(description: "لبه‌های دوخته‌شده");
 
         Assert.NotEqual(baseline.Hash, renamed.Hash);
@@ -148,7 +147,7 @@ public sealed class V040b3ChannelPublishRulesTests
         string link = "https://t.me/x",
         ChannelCaptionLabels? labels = null,
         int maxLength = ChannelPublishCaptionBuilder.MaxMediaCaptionLength,
-        IReadOnlyList<ProductSpecificationDto>? specifications = null,
+        IReadOnlyList<CaptionSpecificationRow>? specifications = null,
         string? description = null,
         bool soldOut = false) =>
         ChannelPostCaption.Compose(

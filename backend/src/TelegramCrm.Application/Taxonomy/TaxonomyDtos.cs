@@ -9,6 +9,13 @@ namespace TelegramCrm.Application.Taxonomy;
 /// <summary>One node of the global taxonomy tree: depth 1 root, depth 2 mid-level category, depth 3 leaf.</summary>
 public sealed record TaxonomyNodeDto(string Slug, string TitleFa, short Depth);
 
+/// <summary>
+/// One child of <c>GET /api/v1/taxonomy/categories/{key}/children</c> (v0.11.0 §6.1). <c>IsLeaf</c> is the
+/// childless rule of §1.3 (a category with no children), never <c>Depth == 3</c>, so the UI can tell a
+/// selectable leaf from a drill-down node in one request.
+/// </summary>
+public sealed record TaxonomyChildDto(string Slug, string TitleFa, short Depth, bool IsLeaf, bool AllowCustomAttributes);
+
 /// <summary>A depth-1 root of the global taxonomy tree with its depth-2 children nested (§4.1).</summary>
 public sealed record TaxonomyTreeNodeDto(
     string Slug,
@@ -38,17 +45,23 @@ public sealed record LeafAttributeDto(
     bool IsVariant,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? UnitCode,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] LeafUnitDto? Unit,
-    IReadOnlyList<LeafOptionDto> Options);
+    IReadOnlyList<LeafOptionDto> Options,
+    bool AllowCustom);
 
 /// <summary>One <c>GroupFa</c> bucket of a leaf detail, ordered by the first attribute's <c>SortOrder</c>.</summary>
 public sealed record LeafGroupDto(string GroupFa, IReadOnlyList<LeafAttributeDto> Attributes);
 
-/// <summary>Response body of <c>GET /api/v1/taxonomy/leaves/{slug}</c> (depth-3 leaves only).</summary>
+/// <summary>
+/// Response body of <c>GET /api/v1/taxonomy/leaves/{slug}</c> (childless leaves, §1.3).
+/// <c>AllowCustomAttributes</c> true means the merchant may file free-form specifications on a product
+/// under this leaf instead of predefined attributes (v0.11.0 §3.3).
+/// </summary>
 public sealed record LeafDetailDto(
     string Slug,
     string TitleFa,
     string PathFa,
-    IReadOnlyList<LeafGroupDto> Groups);
+    IReadOnlyList<LeafGroupDto> Groups,
+    bool AllowCustomAttributes);
 
 // ---------------------------------------------------------------------------
 // Taxonomy -> variants bridge (v0.10.0 contract §3.3)

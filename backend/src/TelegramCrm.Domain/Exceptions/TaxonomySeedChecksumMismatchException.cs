@@ -26,4 +26,17 @@ public sealed class TaxonomySeedChecksumMismatchException : DomainException
     public string TaxonomyChecksum { get; }
 
     public string UnitsChecksum { get; }
+
+    /// <summary>
+    /// Post-seed assertion failure (§2.4): the applied rows do not prove the dataset, so the seed must
+    /// never claim success. Carries the same machine-readable code as a dataset/version mismatch.
+    /// </summary>
+    public TaxonomySeedChecksumMismatchException(string detail)
+        : base("seeder_checksum_mismatch", $"Global taxonomy seed post-check failed: {detail}")
+    {
+        TaxonomyVersion = string.Empty;
+        UnitsVersion = string.Empty;
+        TaxonomyChecksum = string.Empty;
+        UnitsChecksum = string.Empty;
+    }
 }

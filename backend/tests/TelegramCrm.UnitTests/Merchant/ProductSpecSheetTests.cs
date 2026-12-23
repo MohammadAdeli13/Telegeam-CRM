@@ -623,6 +623,23 @@ public sealed class ProductSpecSheetTests
         };
 
         db.Categories.Add(category);
+
+        // v0.11.0 §3.2: a product created without `globalCategoryId` defaults to the locked
+        // `other-products` leaf, so every product-create fixture needs the row the seed ships.
+        if (!await db.GlobalCategories.AnyAsync(c => c.Slug == "other-products"))
+        {
+            db.GlobalCategories.Add(new GlobalCategory
+            {
+                Id = Guid.Parse("8c1f68e1-fd54-5dcc-aaf8-285e0a953af8"),
+                Slug = "other-products",
+                TitleFa = "سایر کالاها",
+                PathFa = "سایر کالاها",
+                Depth = 1,
+                SortOrder = 0,
+                AllowCustomAttributes = true,
+            });
+        }
+
         await db.SaveChangesAsync();
         db.ChangeTracker.Clear();
         return category.Id;
