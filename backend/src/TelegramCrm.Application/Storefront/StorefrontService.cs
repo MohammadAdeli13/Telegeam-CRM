@@ -1,12 +1,11 @@
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.Logging;
-using Microsoft.Extensions.Logging.Abstractions;
 using TelegramCrm.Application.Abstractions;
 using TelegramCrm.Application.Common;
 using TelegramCrm.Application.Coupons;
 using TelegramCrm.Application.Digital;
 using TelegramCrm.Application.Inventory;
+using TelegramCrm.Application.Merchant;
 using TelegramCrm.Application.Orders;
 using TelegramCrm.Application.Telegram;
 using TelegramCrm.Domain.Entities;
@@ -29,6 +28,7 @@ public sealed class StorefrontService
     /// Number of category levels a storefront breadcrumb may carry (root → child → grandchild), the
     /// same cap the category tree enforces on the write path. Eligibility is checked against the
     /// complete tenant-local graph before loading this breadcrumb; hidden/corrupt chains never reach it.
+    /// PR-3 removes this legacy breadcrumb with the tenant-category surface.
     /// </summary>
     private const int _categoryPathDepth = CategoryHierarchy.MaxDepth;
 
@@ -42,7 +42,6 @@ public sealed class StorefrontService
     private readonly OrderService _orderService;
     private readonly MiniAppLinkBuilder _miniAppLinks;
     private readonly IStockLifecycleService _stockLifecycle;
-    private readonly ILogger<StorefrontService> _logger;
     private readonly DigitalDeliveryService? _digitalDelivery;
 
     public StorefrontService(
@@ -54,7 +53,6 @@ public sealed class StorefrontService
         OrderService orderService,
         MiniAppLinkBuilder miniAppLinks,
         IStockLifecycleService stockLifecycle,
-        ILogger<StorefrontService>? logger = null,
         DigitalDeliveryService? digitalDelivery = null)
     {
         _db = db;
@@ -65,7 +63,6 @@ public sealed class StorefrontService
         _orderService = orderService;
         _miniAppLinks = miniAppLinks;
         _stockLifecycle = stockLifecycle;
-        _logger = logger ?? NullLogger<StorefrontService>.Instance;
         _digitalDelivery = digitalDelivery;
     }
 
@@ -158,17 +155,102 @@ public sealed class StorefrontService
     {
         _ = RequireTenantId();
 
-        var visibleIds = (await StorefrontCategoryVisibility.LoadAsync(
-            _db.Categories, RequireTenantId(), _logger, cancellationToken).ConfigureAwait(false)).VisibleIds();
-
+        // v0.11.0 §4.2/§4.5: the category-visibility gate is deleted — the legacy tenant-category
+        // list stays served (until PR-3) without intersecting any visibility set.
         return await _db.Categories
             .AsNoTracking()
-            .Where(c => visibleIds.Contains(c.Id))
             .OrderBy(c => c.SortOrder)
             .ThenBy(c => c.Name)
             .Select(c => new StorefrontCategoryDto(c.Id, c.Name, c.NameEn, c.Slug, c.SortOrder, c.ParentCategoryId))
             .ToListAsync(cancellationToken)
             .ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Storefront taxonomy chips (v0.11.0 contract §4.2, owner decision D2): the shop's active global
+    /// <em>leaves</em> with <c>activeProductCount &gt;= 1</c>, grouped under their depth-1 root headers.
+    /// Roots are section headers only — a root appears as a chip only when it is itself childless
+    /// (e.g. <c>other-products</c>) and carries at least one active product. Counts are exact per-shop
+    /// counts computed on read; nothing is cached. The legacy tenant <c>Category</c> list
+    /// (<see cref="ListCategoriesAsync"/>) stays untouched until PR-3.
+    /// </summary>
+    public async Task<StorefrontCategoryGroupsDto> ListCategoryGroupsAsync(
+        CancellationToken cancellationToken = default)
+    {
+        var tenantId = RequireTenantId();
+
+        var categories = await _db.GlobalCategories
+            .AsNoTracking()
+            .Select(c => new { c.Id, c.Slug, c.TitleFa, c.PathFa, c.ParentId, c.Depth, c.SortOrder })
+            .ToListAsync(cancellationToken)
+            .ConfigureAwait(false);
+
+        var activeCounts = await _db.Products
+            .AsNoTracking()
+            .Where(p => p.IsActive && p.TenantId == tenantId && p.GlobalCategoryId != null)
+            .GroupBy(p => p.GlobalCategoryId!.Value)
+            .Select(g => new { CategoryId = g.Key, Count = g.Count() })
+            .ToListAsync(cancellationToken)
+            .ConfigureAwait(false);
+
+        var countsByCategory = activeCounts.ToDictionary(x => x.CategoryId, x => x.Count);
+        var parentOf = categories.ToDictionary(c => c.Id, c => c.ParentId);
+        var byId = categories.ToDictionary(c => c.Id);
+        var hasChildren = categories
+            .Where(c => c.ParentId != null)
+            .Select(c => c.ParentId!.Value)
+            .ToHashSet();
+
+        var chips = new List<StorefrontCategoryChipDto>();
+        foreach (var category in categories)
+        {
+            if (hasChildren.Contains(category.Id))
+            {
+                continue;
+            }
+
+            if (!countsByCategory.TryGetValue(category.Id, out var count) || count < 1)
+            {
+                continue;
+            }
+
+            // Walk up to the depth-1 group header (bounded by the three-level tree contract).
+            var root = category;
+            while (root.Depth > 1 && parentOf.TryGetValue(root.Id, out var parentId) && parentId is { } id
+                   && byId.TryGetValue(id, out var parent))
+            {
+                root = parent;
+            }
+
+            chips.Add(new StorefrontCategoryChipDto(
+                category.Id,
+                category.Slug,
+                category.TitleFa,
+                category.TitleFa,
+                root.Id,
+                root.TitleFa,
+                category.PathFa,
+                count,
+                category.SortOrder));
+        }
+
+        var groups = chips
+            .GroupBy(c => c.RootId)
+            .Select(g =>
+            {
+                var rootId = g.Key;
+                var root = byId[rootId];
+                return new StorefrontCategoryGroupDto(
+                    rootId,
+                    root.TitleFa,
+                    root.SortOrder,
+                    g.OrderBy(c => c.SortOrder).ThenBy(c => c.NameFa, StringComparer.Ordinal).ToList());
+            })
+            .OrderBy(g => g.RootSortOrder)
+            .ThenBy(g => g.RootTitleFa, StringComparer.Ordinal)
+            .ToList();
+
+        return new StorefrontCategoryGroupsDto(groups);
     }
 
     /// <summary>
@@ -182,6 +264,7 @@ public sealed class StorefrontService
         int? page,
         int? pageSize,
         Guid? categoryId,
+        Guid? globalCategoryId,
         string? q,
         string? sortBy,
         bool? inStockOnly,
@@ -196,12 +279,43 @@ public sealed class StorefrontService
 
         EnsureValidPriceRange(minPrice, maxPrice);
 
-        var visibility = await StorefrontCategoryVisibility.LoadAsync(
-            _db.Categories, tenantId, _logger, cancellationToken).ConfigureAwait(false);
-        var visibleIds = visibility.VisibleIds(categoryId);
+        // v0.11.0 §4.5: the sole public visibility predicate is p.IsActive — the tenant
+        // category-visibility set is never consulted any more.
         var query = _db.Products
             .AsNoTracking()
-            .Where(p => p.IsActive && visibleIds.Contains(p.CategoryId));
+            .Where(p => p.IsActive);
+
+        // Legacy tenant-category filter: kept alive until PR-3, it narrows by subtree only.
+        if (categoryId is { } legacyCategoryId)
+        {
+            var legacySubtree = await CategoryHierarchy
+                .CollectSubtreeIdsAsync(_db.Categories, legacyCategoryId, cancellationToken)
+                .ConfigureAwait(false);
+            query = query.Where(p => legacySubtree.Contains(p.CategoryId));
+        }
+
+        // v0.11.0 §4.2: the catalogue filter is the shared global taxonomy (subtree over ParentId),
+        // never a tenant Category id. An unknown global node is 404 global_category_not_found — on this
+        // route every caller can read the taxonomy, so a silent empty page would be a misleading 200.
+        if (globalCategoryId is { } requestedNodeId)
+        {
+            var taxonomyNodeExists = await _db.GlobalCategories
+                .AsNoTracking()
+                .AnyAsync(c => c.Id == requestedNodeId, cancellationToken)
+                .ConfigureAwait(false);
+            if (!taxonomyNodeExists)
+            {
+                throw new NotFoundException(
+                    "global_category_not_found",
+                    $"Global category '{requestedNodeId}' was not found in the taxonomy.");
+            }
+
+            var subtreeIds = await GlobalCategoryHierarchy
+                .SubtreeIdsAsync(_db.GlobalCategories, requestedNodeId, cancellationToken)
+                .ConfigureAwait(false);
+            query = query.Where(p =>
+                p.GlobalCategoryId != null && subtreeIds.Contains(p.GlobalCategoryId.Value));
+        }
 
         // v0.7.0 §1.5: every catalog filter/sort below reads the EFFECTIVE price/stock — for a product with
         // variants the minimum active-variant price (minimum over all variants when none is active) and the
@@ -328,8 +442,6 @@ public sealed class StorefrontService
             throw new NotFoundException("product_not_found", $"Product '{id}' was not found.");
         }
 
-        var visibleIds = (await StorefrontCategoryVisibility.LoadAsync(
-            _db.Categories, tenantId, _logger, cancellationToken).ConfigureAwait(false)).VisibleIds();
         var product = await _db.Products
             .AsNoTracking()
             .Include(p => p.Images)
@@ -340,7 +452,7 @@ public sealed class StorefrontService
             .Include(p => p.Category)
                 .ThenInclude(c => c!.ParentCategory)
                 .ThenInclude(c => c!.ParentCategory)
-            .FirstOrDefaultAsync(p => p.Id == productId && p.IsActive && visibleIds.Contains(p.CategoryId), cancellationToken)
+            .FirstOrDefaultAsync(p => p.Id == productId && p.IsActive, cancellationToken)
             .ConfigureAwait(false)
             ?? throw new NotFoundException("product_not_found", $"Product '{id}' was not found.");
 
@@ -429,6 +541,29 @@ public sealed class StorefrontService
         var globalSpecificationGroups = await BuildGlobalSpecificationGroupsAsync(product, cancellationToken)
             .ConfigureAwait(false);
 
+        // v0.11.0 §4.2/§6.2: the PDP breadcrumb is the server-built Persian taxonomy path, and the
+        // merchant custom specification rows travel with the detail payload (positions dense, 0-based).
+        var globalLeafId = product.GlobalCategoryId;
+        var globalLeaf = globalLeafId is { } leafId
+            ? await _db.GlobalCategories
+                .AsNoTracking()
+                .Where(c => c.Id == leafId)
+                .Select(c => new { c.PathFa, c.Slug, c.AllowCustomAttributes })
+                .FirstOrDefaultAsync(cancellationToken)
+                .ConfigureAwait(false)
+            : null;
+        // v0.11.0 §3.6/§4.2: merchant custom rows are only a legal payload for a leaf that allows
+        // custom attributes — a leaf with AllowCustomAttributes=false never projects stale rows.
+        var customSpecifications = globalLeafId is { } specLeafId && globalLeaf?.AllowCustomAttributes == true
+            ? await _db.ProductCustomSpecifications
+                .AsNoTracking()
+                .Where(s => s.ProductId == product.Id)
+                .OrderBy(s => s.Position)
+                .Select(s => new ProductCustomSpecificationDto(s.Title, s.Value))
+                .ToListAsync(cancellationToken)
+                .ConfigureAwait(false)
+            : [];
+
         return new StorefrontProductDetailDto(
             product.Id,
             product.CategoryId,
@@ -443,9 +578,44 @@ public sealed class StorefrontService
             _miniAppLinks.BuildProductLink(slug, product.Id),
             BuildCategoryPath(product.Category),
             ProductSpecifications.Deserialize(product.SpecificationsJson),
+            globalLeafId ?? Guid.Empty,
+            globalLeaf?.PathFa ?? string.Empty,
+            globalLeaf?.Slug ?? string.Empty,
+            customSpecifications,
             isSubscribed,
             variantDtos,
             globalSpecificationGroups);
+    }
+
+    /// <summary>
+    /// Root-first breadcrumb for the product's own (legacy) category — kept alive in PR-1 so the
+    /// untouched frontend keeps rendering; PR-3 deletes it with the tenant-category surface.
+    /// </summary>
+    private static List<StorefrontCategoryDto> BuildCategoryPath(Category? category)
+    {
+        if (category is null)
+        {
+            return [];
+        }
+
+        var path = new List<StorefrontCategoryDto>(_categoryPathDepth);
+        var current = category;
+
+        for (var hop = 0; hop < _categoryPathDepth && current is not null; hop++)
+        {
+            path.Add(new StorefrontCategoryDto(
+                current.Id,
+                current.Name,
+                current.NameEn,
+                current.Slug,
+                current.SortOrder,
+                current.ParentCategoryId));
+
+            current = current.ParentCategory;
+        }
+
+        path.Reverse();
+        return path;
     }
 
     /// <summary>
@@ -461,10 +631,7 @@ public sealed class StorefrontService
         CancellationToken cancellationToken)
     {
         var groups = new List<StorefrontGlobalSpecificationGroupDto>();
-        if (product.GlobalCategoryId is not { } leafId)
-        {
-            return groups;
-        }
+        var leafId = product.GlobalCategoryId;
 
         var values = await _db.ProductAttributeValues
             .AsNoTracking()
@@ -530,7 +697,17 @@ public sealed class StorefrontService
             .GroupBy(v => v.AttributeId)
             .ToDictionary(group => group.Key, group => group.First());
 
+        // §5.3: an active variant axis is described by the variant selector, never by a single-value
+        // specification row — omit every attribute code carried by the product's active variant options.
+        var variantAxisCodes = product.Variants
+            .Where(v => v.IsActive)
+            .SelectMany(v => v.Options)
+            .Where(o => !string.IsNullOrWhiteSpace(o.AttributeCode))
+            .Select(o => o.AttributeCode!)
+            .ToHashSet(StringComparer.Ordinal);
+
         var orderedAttributes = attributes
+            .Where(a => !variantAxisCodes.Contains(a.Code))
             .OrderBy(a => a.SortOrder)
             .ThenBy(a => a.Code, StringComparer.Ordinal)
             .ToList();
@@ -553,13 +730,22 @@ public sealed class StorefrontService
                         if (value.OptionCode is not null)
                         {
                             optionLabelFa = optionLabels.GetValueOrDefault((attribute.Id, value.OptionCode));
+                            displayValue = optionLabelFa;
+                        }
+                        else
+                        {
+                            // M1: a custom-text select value keeps its text as displayValue and no label.
+                            displayValue = value.TextValue;
                         }
 
                         break;
                     case "number":
                         if (value.NumberValue is { } number)
                         {
-                            var formatted = number.ToString("0.####", System.Globalization.CultureInfo.InvariantCulture);
+                            // §5.4 bug 2: the server owns the whole string — value, unit and Persian
+                            // digits in FA — so the client renders displayValue verbatim.
+                            var formatted = PersianTextNormalizer.ToPersianDigits(
+                                number.ToString("0.####", System.Globalization.CultureInfo.InvariantCulture));
                             unitCode = attribute.UnitCode;
                             unitSymbol = unitCode is null ? null : unitSymbols.GetValueOrDefault(unitCode);
                             displayValue = unitSymbol is null ? formatted : $"{formatted} {unitSymbol}";
@@ -605,38 +791,6 @@ public sealed class StorefrontService
     private static decimal? EffectiveCompareAtPrice(Product product) =>
         StorefrontProductSummaryMapper.EffectiveCompareAtPrice(product);
 
-    /// <summary>
-    /// Root-first breadcrumb for the product's own category: at most
-    /// <see cref="_categoryPathDepth"/> elements, the last one being the product's category.
-    /// Only a chain proven storefront-visible against the complete tenant-local graph reaches here.
-    /// </summary>
-    private static List<StorefrontCategoryDto> BuildCategoryPath(Category? category)
-    {
-        if (category is null)
-        {
-            return [];
-        }
-
-        var path = new List<StorefrontCategoryDto>(_categoryPathDepth);
-        var current = category;
-
-        for (var hop = 0; hop < _categoryPathDepth && current is not null; hop++)
-        {
-            path.Add(new StorefrontCategoryDto(
-                current.Id,
-                current.Name,
-                current.NameEn,
-                current.Slug,
-                current.SortOrder,
-                current.ParentCategoryId));
-
-            current = current.ParentCategory;
-        }
-
-        path.Reverse();
-        return path;
-    }
-
     public async Task<CartValidationResponse> ValidateCartAsync(
         ValidateCartRequest request,
         CancellationToken cancellationToken = default)
@@ -645,12 +799,10 @@ public sealed class StorefrontService
         var merged = MergeLines(request.Items);
         var productIds = merged.Select(m => m.ProductId).ToList();
 
-        var visibleIds = (await StorefrontCategoryVisibility.LoadAsync(
-            _db.Categories, RequireTenantId(), _logger, cancellationToken).ConfigureAwait(false)).VisibleIds();
         var products = await _db.Products
             .AsNoTracking()
             .Include(p => p.Images)
-            .Where(p => productIds.Contains(p.Id) && p.IsActive && visibleIds.Contains(p.CategoryId))
+            .Where(p => productIds.Contains(p.Id) && p.IsActive)
             .ToDictionaryAsync(p => p.Id, cancellationToken)
             .ConfigureAwait(false);
 
@@ -1035,11 +1187,9 @@ public sealed class StorefrontService
             ValidatePaymentMethodAgainstTenant(paymentMethod, tenant);
 
             var productIds = merged.Select(m => m.ProductId).ToList();
-            var visibleIds = (await StorefrontCategoryVisibility.LoadAsync(
-                _db.Categories, tenantId, _logger, cancellationToken).ConfigureAwait(false)).VisibleIds();
             var productQuery = isInMemory ? _db.Products : _db.Products.AsNoTracking();
             var products = await productQuery
-                .Where(p => productIds.Contains(p.Id) && p.IsActive && visibleIds.Contains(p.CategoryId))
+                .Where(p => productIds.Contains(p.Id) && p.IsActive)
                 .ToDictionaryAsync(p => p.Id, cancellationToken)
                 .ConfigureAwait(false);
 

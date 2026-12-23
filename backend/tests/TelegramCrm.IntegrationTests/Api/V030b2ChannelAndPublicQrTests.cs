@@ -1,8 +1,12 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using TelegramCrm.Application.Common;
 using TelegramCrm.Application.Merchant;
 using TelegramCrm.Domain.Exceptions;
+using TelegramCrm.Infrastructure.Persistence;
 using TelegramCrm.IntegrationTests.Support;
 
 namespace TelegramCrm.IntegrationTests.Api;
@@ -84,7 +88,12 @@ public sealed class V030b2ChannelAndPublicQrTests : IClassFixture<CrmApiFactory>
                    new
                    {
                        description = "A <durable> pan & oven safe.",
-                       specifications = new[] { new { key = "Material", value = "Cast iron" }, new { key = "Finish", value = "Matte black" } },
+                       globalCategoryId = await OtherProductsCategoryIdAsync(merchant.TenantId),
+                       customSpecifications = new[]
+                       {
+                           new { title = "Material", value = "Cast iron" },
+                           new { title = "Finish", value = "Matte black" },
+                       },
                    }))
         {
             Assert.Equal(HttpStatusCode.OK, update.StatusCode);
@@ -173,8 +182,11 @@ public sealed class V030b2ChannelAndPublicQrTests : IClassFixture<CrmApiFactory>
     }
 
     [PostgresFact]
-    public async Task PublicQr_HiddenCategoryProductIsMaskedAsNotFound()
+    public async Task PublicQr_IgnoresLegacyCategoryVisibility_AndMasksInactiveProducts()
     {
+        // v0.11.0 §4.5: the legacy category-visibility gate is deleted in PR-1 — a product's own
+        // IsActive flag is the only public predicate, so hiding its legacy category no longer masks
+        // the QR artifact; withdrawing the product still does.
         var slug = $"qhidden-{Guid.NewGuid():N}"[..20];
         var merchant = await MerchantTestClient.CreateAsync(_factory, 96406, slug);
         var category = await CreateCategoryAsync(merchant.Client, "Hidden QR category");
@@ -183,6 +195,18 @@ public sealed class V030b2ChannelAndPublicQrTests : IClassFixture<CrmApiFactory>
                    new Uri($"/api/v1/merchant/categories/{category.Id}", UriKind.Relative), new { isActive = false }))
         {
             Assert.Equal(HttpStatusCode.OK, hideCategory.StatusCode);
+        }
+
+        using (var visible = await _factory.CreateClient().GetAsync(
+                   new Uri($"/api/v1/public/shops/{slug}/products/{product.ShortId}/qr.png", UriKind.Relative)))
+        {
+            Assert.Equal(HttpStatusCode.OK, visible.StatusCode);
+        }
+
+        using (var deactivate = await merchant.Client.PatchAsJsonAsync(
+                   new Uri($"/api/v1/merchant/products/{product.Id}", UriKind.Relative), new { isActive = false }))
+        {
+            Assert.Equal(HttpStatusCode.OK, deactivate.StatusCode);
         }
 
         using var response = await _factory.CreateClient().GetAsync(
@@ -255,6 +279,17 @@ public sealed class V030b2ChannelAndPublicQrTests : IClassFixture<CrmApiFactory>
         {
             Assert.Equal(HttpStatusCode.NotFound, hidden.StatusCode);
         }
+    }
+
+    private async Task<Guid> OtherProductsCategoryIdAsync(Guid tenantId)
+    {
+        await using var scope = _factory.Services.CreateAsyncScope();
+        scope.ServiceProvider.GetRequiredService<ISystemTenantSetter>().SetSystemTenant(tenantId);
+        var db = scope.ServiceProvider.GetRequiredService<CrmDbContext>();
+        return await db.GlobalCategories
+            .Where(category => category.Slug == "other-products")
+            .Select(category => category.Id)
+            .SingleAsync();
     }
 
     private static async Task UploadImageAsync(HttpClient client, Guid productId, string fileName)

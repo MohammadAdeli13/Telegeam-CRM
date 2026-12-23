@@ -104,7 +104,8 @@ public static class ProductEndpoints
         bool? isActive = null,
         string? sortBy = null,
         bool? onSaleOnly = null,
-        int? lowStockBelow = null)
+        int? lowStockBelow = null,
+        Guid? globalCategoryId = null)
     {
         var result = await service
             .ListAsync(
@@ -116,6 +117,7 @@ public static class ProductEndpoints
                 sortBy,
                 onSaleOnly,
                 lowStockBelow,
+                globalCategoryId,
                 cancellationToken)
             .ConfigureAwait(false);
 

@@ -91,10 +91,14 @@ public static class ChannelPublishCaptionBuilder
     /// <summary>
     /// The canonical content of <paramref name="product"/>'s post, exactly as the merchant share surface sees it: the
     /// effective strike-through price is the bulk-discount base (or the legacy compare-at price) while it is genuinely
-    /// above the selling price, money is formatted in the shop currency and language, and the specification sheet is
-    /// rendered in the merchant's own stored order — the order the storefront and the product page use.
+    /// above the selling price, money is formatted in the shop currency and language, and the specification rows are
+    /// the v0.11.0 §4.6 rows loaded from the global taxonomy tables (never the legacy JSON column).
     /// </summary>
-    public static ProductCaptionInput Describe(Product product, Tenant shop, string deepLink)
+    public static ProductCaptionInput Describe(
+        Product product,
+        Tenant shop,
+        string deepLink,
+        IReadOnlyList<CaptionSpecificationRow>? specifications = null)
     {
         ArgumentNullException.ThrowIfNull(product);
         ArgumentNullException.ThrowIfNull(shop);
@@ -173,7 +177,7 @@ public static class ChannelPublishCaptionBuilder
             priceLabel,
             compareAtLabel,
             IsSoldOut(product),
-            ProductSpecifications.Deserialize(product.SpecificationsJson),
+            specifications ?? [],
             product.Description,
             deepLink,
             labels,
@@ -181,9 +185,14 @@ public static class ChannelPublishCaptionBuilder
     }
 
     /// <summary>Builds the caption of <paramref name="product"/> for a media post or for a text post.</summary>
-    public static ChannelPublishCaption Build(Product product, Tenant shop, string deepLink, bool hasMedia) =>
+    public static ChannelPublishCaption Build(
+        Product product,
+        Tenant shop,
+        string deepLink,
+        bool hasMedia,
+        IReadOnlyList<CaptionSpecificationRow>? specifications = null) =>
         ChannelPostCaption.Compose(
-            Describe(product, shop, deepLink),
+            Describe(product, shop, deepLink, specifications),
             hasMedia ? MaxMediaCaptionLength : MaxTextCaptionLength);
 }
 

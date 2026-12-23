@@ -43,6 +43,9 @@ public sealed class GlobalCategoryConfiguration : IEntityTypeConfiguration<Globa
         builder.Property(e => e.Depth).IsRequired();
         builder.Property(e => e.SortOrder).IsRequired();
 
+        // v0.11.0 §1.2: dataset-supplied flag; exactly one row (other-products) is true.
+        builder.Property(e => e.AllowCustomAttributes).IsRequired().HasDefaultValue(false);
+
         builder.HasAlternateKey(e => e.Slug).HasName("UX_GlobalCategories_Slug");
 
         builder.HasOne<GlobalCategory>()
@@ -62,9 +65,16 @@ public sealed class GlobalCategoryAttributeConfiguration : IEntityTypeConfigurat
 {
     public void Configure(EntityTypeBuilder<GlobalCategoryAttribute> builder)
     {
-        builder.ToTable("GlobalCategoryAttributes", t => t.HasCheckConstraint(
-            "CK_GlobalCategoryAttributes_DataType",
-            "\"DataType\" IN ('select', 'number', 'boolean', 'text')"));
+        builder.ToTable("GlobalCategoryAttributes", t =>
+        {
+            t.HasCheckConstraint(
+                "CK_GlobalCategoryAttributes_DataType",
+                "\"DataType\" IN ('select', 'number', 'boolean', 'text')");
+            // v0.11.0 §1.2: custom values exist only for select attributes (dataset ground truth: 248 rows).
+            t.HasCheckConstraint(
+                "CK_GlobalCategoryAttributes_AllowCustom_SelectOnly",
+                "\"AllowCustom\" = false OR \"DataType\" = 'select'");
+        });
 
         builder.HasKey(e => e.Id);
         builder.Property(e => e.Id).ValueGeneratedNever();
@@ -80,6 +90,9 @@ public sealed class GlobalCategoryAttributeConfiguration : IEntityTypeConfigurat
         builder.Property(e => e.IsVariant).IsRequired();
         builder.Property(e => e.IsSpecVeto).IsRequired();
         builder.Property(e => e.SortOrder).IsRequired();
+
+        // v0.11.0 §1.2: select attributes may accept a merchant-authored custom value.
+        builder.Property(e => e.AllowCustom).IsRequired().HasDefaultValue(false);
 
         builder.HasAlternateKey(e => new { e.CategoryId, e.Code })
             .HasName("UX_GlobalCategoryAttributes_Category_Code");
@@ -161,6 +174,11 @@ public sealed class ProductGlobalTaxonomyConfiguration : IEntityTypeConfiguratio
 {
     public void Configure(EntityTypeBuilder<Product> builder)
     {
+        // v0.11.0 §1.2: the leaf link is REQUIRED at the DB level after the guarded M1.5 pipeline step.
+        // The EF model keeps it nullable: the migration is additive (no SET NOT NULL), the backfill
+        // pipeline owns the constraint, and test fixtures that predate the v5.0.2 seed can still
+        // insert products. Every application write path resolves a leaf (create defaults to
+        // other-products), so no request handler ever writes NULL.
         builder.Property(e => e.GlobalCategoryId).HasColumnType("uuid");
 
         builder.HasOne(e => e.GlobalCategory)
@@ -186,10 +204,17 @@ public sealed class ProductAttributeValueConfiguration : IEntityTypeConfiguratio
             t.HasCheckConstraint(
                 "CK_ProductAttributeValues_DataType",
                 "\"DataType\" IN ('select', 'number', 'boolean', 'text')");
+            // v0.11.0 §1.4: a select row holds either a predefined OptionCode or merchant custom text
+            // in TextValue — never both, never neither.
             t.HasCheckConstraint(
                 "CK_ProductAttributeValues_Shape_Select",
-                "\"DataType\" <> 'select' OR (\"OptionCode\" IS NOT NULL AND \"TextValue\" IS NULL " +
-                "AND \"NumberValue\" IS NULL AND \"BooleanValue\" IS NULL)");
+                "\"DataType\" <> 'select' OR ((\"OptionCode\" IS NOT NULL AND \"TextValue\" IS NULL " +
+                "AND \"NumberValue\" IS NULL AND \"BooleanValue\" IS NULL) OR (\"OptionCode\" IS NULL " +
+                "AND \"TextValue\" IS NOT NULL AND \"NumberValue\" IS NULL AND \"BooleanValue\" IS NULL))");
+            // v0.11.0 §1.4: DB-level guard for the 200-character custom-value cap.
+            t.HasCheckConstraint(
+                "CK_ProductAttributeValues_SelectTextLength",
+                "\"DataType\" <> 'select' OR \"TextValue\" IS NULL OR char_length(\"TextValue\") <= 200");
             t.HasCheckConstraint(
                 "CK_ProductAttributeValues_Shape_Number",
                 "\"DataType\" <> 'number' OR (\"NumberValue\" IS NOT NULL AND \"TextValue\" IS NULL " +

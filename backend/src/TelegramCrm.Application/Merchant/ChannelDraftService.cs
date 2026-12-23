@@ -53,6 +53,7 @@ public sealed partial class ChannelDraftService : MerchantServiceBase
     private readonly ITelegramChatLookup _chatLookup;
     private readonly FeatureFlagService _features;
     private readonly ProductService _products;
+    private readonly ProductAttributeValueService _attributeValues;
     private readonly IFileStorageService _storage;
     private readonly MiniAppLinkBuilder _miniAppLinks;
     private readonly ILogger<ChannelDraftService> _logger;
@@ -64,6 +65,7 @@ public sealed partial class ChannelDraftService : MerchantServiceBase
         ITelegramChatLookup chatLookup,
         FeatureFlagService features,
         ProductService products,
+        ProductAttributeValueService attributeValues,
         IFileStorageService storage,
         MiniAppLinkBuilder miniAppLinks,
         ILogger<ChannelDraftService> logger)
@@ -72,6 +74,7 @@ public sealed partial class ChannelDraftService : MerchantServiceBase
         _chatLookup = chatLookup;
         _features = features;
         _products = products;
+        _attributeValues = attributeValues;
         _storage = storage;
         _miniAppLinks = miniAppLinks;
         _logger = logger;
@@ -395,6 +398,14 @@ public sealed partial class ChannelDraftService : MerchantServiceBase
             draft.CategoryId = categoryId;
         }
 
+        // v0.11.0 §3.6: the global leaf is validated exactly like product creation (§1.4 leaf rules) —
+        // unknown id 404 global_category_not_found, non-leaf / non-selectable leaf 422.
+        if (request.GlobalCategoryId is { } globalCategoryId)
+        {
+            await _attributeValues.ResolveLeafAsync(globalCategoryId, cancellationToken).ConfigureAwait(false);
+            draft.GlobalCategoryId = globalCategoryId;
+        }
+
         draft.UpdatedAt = Clock.UtcNow;
         await Db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
 
@@ -443,6 +454,7 @@ public sealed partial class ChannelDraftService : MerchantServiceBase
         target.Price ??= source.Price;
         target.Description = string.IsNullOrWhiteSpace(target.Description) ? source.Description : target.Description;
         target.CategoryId ??= source.CategoryId;
+        target.GlobalCategoryId ??= source.GlobalCategoryId;
 
         if (string.IsNullOrWhiteSpace(target.Title))
         {
@@ -532,6 +544,23 @@ public sealed partial class ChannelDraftService : MerchantServiceBase
                 continue;
             }
 
+            // v0.11.0 §3.6: complete-requires now validates the draft's GlobalCategoryId (the source of
+            // truth for the created product's taxonomy link); the legacy CategoryId above stays accepted
+            // for the live legacy endpoints until PR-3. A draft that never picked a global leaf falls
+            // back to the server-side `other-products` default of ProductService.CreateAsync.
+            if (draft.GlobalCategoryId is { } globalCategoryId)
+            {
+                try
+                {
+                    await _attributeValues.ResolveLeafAsync(globalCategoryId, cancellationToken).ConfigureAwait(false);
+                }
+                catch (DomainException exception)
+                {
+                    failed.Add(new FailedDraftDto(id, exception.Code));
+                    continue;
+                }
+            }
+
             var description = Truncate(
                 draft.Description ?? ChannelCaptionParser.Parse(draft.Caption).Description,
                 4000);
@@ -560,7 +589,8 @@ public sealed partial class ChannelDraftService : MerchantServiceBase
                         Description: description,
                         Price: draft.Price ?? 0m,
                         Stock: 0,
-                        IsActive: true),
+                        IsActive: true,
+                        GlobalCategoryId: draft.GlobalCategoryId),
                     cancellationToken).ConfigureAwait(false);
 
                 var product = await Db.Products
@@ -836,6 +866,7 @@ public sealed partial class ChannelDraftService : MerchantServiceBase
             draft.Price,
             draft.Description,
             draft.CategoryId,
+            draft.GlobalCategoryId,
             ChannelMediaJson.Deserialize(draft.MediaJson)
                 .OrderBy(entry => entry.Position)
                 .Select(entry => new ChannelDraftMediaDto(

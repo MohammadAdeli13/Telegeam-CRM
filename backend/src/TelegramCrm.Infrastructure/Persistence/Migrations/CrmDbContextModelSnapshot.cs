@@ -598,6 +598,11 @@ namespace TelegramCrm.Infrastructure.Persistence.Migrations
                     b.Property<Guid>("Id")
                         .HasColumnType("uuid");
 
+                    b.Property<bool>("AllowCustomAttributes")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false);
+
                     b.Property<short>("Depth")
                         .HasColumnType("smallint");
 
@@ -640,6 +645,11 @@ namespace TelegramCrm.Infrastructure.Persistence.Migrations
                 {
                     b.Property<Guid>("Id")
                         .HasColumnType("uuid");
+
+                    b.Property<bool>("AllowCustom")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false);
 
                     b.Property<Guid>("CategoryId")
                         .HasColumnType("uuid");
@@ -694,6 +704,8 @@ namespace TelegramCrm.Infrastructure.Persistence.Migrations
 
                     b.ToTable("GlobalCategoryAttributes", null, t =>
                         {
+                            t.HasCheckConstraint("CK_GlobalCategoryAttributes_AllowCustom_SelectOnly", "\"AllowCustom\" = false OR \"DataType\" = 'select'");
+
                             t.HasCheckConstraint("CK_GlobalCategoryAttributes_DataType", "\"DataType\" IN ('select', 'number', 'boolean', 'text')");
                         });
                 });
@@ -1627,13 +1639,66 @@ namespace TelegramCrm.Infrastructure.Persistence.Migrations
                         {
                             t.HasCheckConstraint("CK_ProductAttributeValues_DataType", "\"DataType\" IN ('select', 'number', 'boolean', 'text')");
 
+                            t.HasCheckConstraint("CK_ProductAttributeValues_SelectTextLength", "\"DataType\" <> 'select' OR \"TextValue\" IS NULL OR char_length(\"TextValue\") <= 200");
+
                             t.HasCheckConstraint("CK_ProductAttributeValues_Shape_Boolean", "\"DataType\" <> 'boolean' OR (\"BooleanValue\" IS NOT NULL AND \"TextValue\" IS NULL AND \"NumberValue\" IS NULL AND \"OptionCode\" IS NULL)");
 
                             t.HasCheckConstraint("CK_ProductAttributeValues_Shape_Number", "\"DataType\" <> 'number' OR (\"NumberValue\" IS NOT NULL AND \"TextValue\" IS NULL AND \"OptionCode\" IS NULL AND \"BooleanValue\" IS NULL)");
 
-                            t.HasCheckConstraint("CK_ProductAttributeValues_Shape_Select", "\"DataType\" <> 'select' OR (\"OptionCode\" IS NOT NULL AND \"TextValue\" IS NULL AND \"NumberValue\" IS NULL AND \"BooleanValue\" IS NULL)");
+                            t.HasCheckConstraint("CK_ProductAttributeValues_Shape_Select", "\"DataType\" <> 'select' OR ((\"OptionCode\" IS NOT NULL AND \"TextValue\" IS NULL AND \"NumberValue\" IS NULL AND \"BooleanValue\" IS NULL) OR (\"OptionCode\" IS NULL AND \"TextValue\" IS NOT NULL AND \"NumberValue\" IS NULL AND \"BooleanValue\" IS NULL))");
 
                             t.HasCheckConstraint("CK_ProductAttributeValues_Shape_Text", "\"DataType\" <> 'text' OR (\"TextValue\" IS NOT NULL AND \"OptionCode\" IS NULL AND \"NumberValue\" IS NULL AND \"BooleanValue\" IS NULL)");
+                        });
+                });
+
+            modelBuilder.Entity("TelegramCrm.Domain.Entities.ProductCustomSpecification", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasDefaultValueSql("now()");
+
+                    b.Property<int>("Position")
+                        .HasColumnType("integer");
+
+                    b.Property<Guid>("ProductId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Title")
+                        .IsRequired()
+                        .HasMaxLength(80)
+                        .HasColumnType("character varying(80)");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasDefaultValueSql("now()");
+
+                    b.Property<string>("Value")
+                        .IsRequired()
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ProductId");
+
+                    b.HasIndex("TenantId", "ProductId", "Position")
+                        .HasDatabaseName("IX_ProductCustomSpecifications_TenantId_ProductId_Position");
+
+                    b.ToTable("ProductCustomSpecifications", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_ProductCustomSpecifications_Position", "\"Position\" >= 0 AND \"Position\" < 20");
+
+                            t.HasCheckConstraint("CK_ProductCustomSpecifications_Title", "char_length(btrim(\"Title\")) BETWEEN 1 AND 80");
+
+                            t.HasCheckConstraint("CK_ProductCustomSpecifications_Value", "char_length(\"Value\") <= 500");
                         });
                 });
 
@@ -1814,6 +1879,9 @@ namespace TelegramCrm.Infrastructure.Persistence.Migrations
                     b.Property<int>("FirstMessageId")
                         .HasColumnType("integer");
 
+                    b.Property<Guid?>("GlobalCategoryId")
+                        .HasColumnType("uuid");
+
                     b.Property<string>("MediaGroupId")
                         .HasMaxLength(64)
                         .HasColumnType("character varying(64)");
@@ -1861,6 +1929,9 @@ namespace TelegramCrm.Infrastructure.Persistence.Migrations
                         .HasColumnType("timestamp with time zone");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("GlobalCategoryId")
+                        .HasDatabaseName("IX_ProductDrafts_GlobalCategoryId");
 
                     b.HasIndex("TenantId");
 
@@ -2840,6 +2911,23 @@ namespace TelegramCrm.Infrastructure.Persistence.Migrations
                         .HasConstraintName("FK_ProductAttributeValues_Product");
                 });
 
+            modelBuilder.Entity("TelegramCrm.Domain.Entities.ProductCustomSpecification", b =>
+                {
+                    b.HasOne("TelegramCrm.Domain.Entities.Product", null)
+                        .WithMany()
+                        .HasForeignKey("ProductId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("FK_ProductCustomSpecifications_Products_ProductId");
+
+                    b.HasOne("TelegramCrm.Domain.Entities.Tenant", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("FK_ProductCustomSpecifications_Tenants_TenantId");
+                });
+
             modelBuilder.Entity("TelegramCrm.Domain.Entities.ProductDigitalCode", b =>
                 {
                     b.HasOne("TelegramCrm.Domain.Entities.Order", null)
@@ -2896,6 +2984,15 @@ namespace TelegramCrm.Infrastructure.Persistence.Migrations
                     b.Navigation("Product");
 
                     b.Navigation("Variant");
+                });
+
+            modelBuilder.Entity("TelegramCrm.Domain.Entities.ProductDraft", b =>
+                {
+                    b.HasOne("TelegramCrm.Domain.Entities.GlobalCategory", null)
+                        .WithMany()
+                        .HasForeignKey("GlobalCategoryId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("FK_ProductDrafts_GlobalCategory");
                 });
 
             modelBuilder.Entity("TelegramCrm.Domain.Entities.ProductImage", b =>

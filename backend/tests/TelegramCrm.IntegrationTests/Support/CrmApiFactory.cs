@@ -8,6 +8,7 @@ using Microsoft.Extensions.Hosting;
 using TelegramCrm.Application.Abstractions;
 using TelegramCrm.Application.Common;
 using TelegramCrm.Infrastructure.Persistence;
+using TelegramCrm.Infrastructure.Persistence.Seeding;
 
 namespace TelegramCrm.IntegrationTests.Support;
 
@@ -193,6 +194,7 @@ public class CrmApiFactory : WebApplicationFactory<Program>
                 .ExecuteSqlAsync($"CREATE SCHEMA public")
                 .ConfigureAwait(false);
             await context.Database.MigrateAsync().ConfigureAwait(false);
+            await SeedTaxonomyAsync(scope.ServiceProvider).ConfigureAwait(false);
         }
         else
         {
@@ -214,11 +216,21 @@ public class CrmApiFactory : WebApplicationFactory<Program>
         if (UsesPostgres)
         {
             context.Database.Migrate();
+            // Mirror the production startup path (Program.cs, Database:AutoMigrate): the v5.0.2 global
+            // taxonomy seed runs after migrations so every test database carries the reference rows
+            // (e.g. the locked `other-products` create default) exactly like production.
+            SeedTaxonomyAsync(scope.ServiceProvider).GetAwaiter().GetResult();
         }
         else
         {
             context.Database.EnsureCreated();
         }
+    }
+
+    private static async Task SeedTaxonomyAsync(IServiceProvider services)
+    {
+        var seeder = services.GetRequiredService<IGlobalTaxonomySeeder>();
+        await seeder.SeedAsync().ConfigureAwait(false);
     }
 
     private void CreateDatabaseIfMissing()

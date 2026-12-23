@@ -1,4 +1,3 @@
-using TelegramCrm.Application.Common;
 using TelegramCrm.Application.Merchant;
 
 namespace TelegramCrm.UnitTests.Merchant;
@@ -17,7 +16,8 @@ public sealed class ChannelPostFollowUpDtoTests
 {
     private const string _link = "https://t.me/jarasapp_bot/shop?startapp=shop_demo__p_abc";
 
-    private static readonly IReadOnlyList<ProductSpecificationDto> _sheet = [new("جنس", "کتان", null)];
+    private static readonly IReadOnlyList<CaptionSpecificationRow> _sheet =
+        [new(string.Empty, "جنس", "کتان")];
 
     /// <summary>~2,000 visible characters — twice the media-caption ceiling, so the description block cannot fit.</summary>
     private static readonly string _longDescription =

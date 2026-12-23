@@ -83,9 +83,11 @@ public sealed class GlobalTaxonomyService
 
     /// <summary>
     /// Children of one category addressed by slug or GUID id, ordered by <c>SortOrder</c>.
+    /// Every child carries <c>IsLeaf</c> under the childless rule (§1.3) plus its
+    /// <c>AllowCustomAttributes</c> flag (v0.11.0 §6.1).
     /// Unknown key throws 404 <c>taxonomy_not_found</c>.
     /// </summary>
-    public async Task<IReadOnlyList<TaxonomyNodeDto>> GetChildrenAsync(
+    public async Task<IReadOnlyList<TaxonomyChildDto>> GetChildrenAsync(
         string key,
         CancellationToken cancellationToken = default)
     {
@@ -116,19 +118,33 @@ public sealed class GlobalTaxonomyService
         }
 
         var parentId = parent.Id;
-        return await _db.GlobalCategories
+        var children = await _db.GlobalCategories
             .AsNoTracking()
             .Where(c => c.ParentId == parentId)
             .OrderBy(c => c.SortOrder)
             .ThenBy(c => c.TitleFa)
             .ThenBy(c => c.Slug)
-            .Select(c => new TaxonomyNodeDto(c.Slug, c.TitleFa, c.Depth))
+            .Select(c => new
+            {
+                c.Id,
+                c.Slug,
+                c.TitleFa,
+                c.Depth,
+                c.AllowCustomAttributes,
+                IsLeaf = !_db.GlobalCategories.Any(child => child.ParentId == c.Id),
+            })
             .ToListAsync(cancellationToken)
             .ConfigureAwait(false);
+
+        return children
+            .Select(c => new TaxonomyChildDto(c.Slug, c.TitleFa, c.Depth, c.IsLeaf, c.AllowCustomAttributes))
+            .ToList();
     }
 
     /// <summary>
-    /// Depth-3 leaf search (§4.1). Blank/omitted <paramref name="search"/> returns every leaf.
+    /// Leaf search (§1.3 childless rule, v0.11.0 §6.1). A leaf is a category with NO children — never
+    /// <c>Depth == 3</c> — which is what makes <c>other-products</c> (depth 1, childless, 0 attributes)
+    /// selectable and searchable. Blank/omitted <paramref name="search"/> returns every leaf.
     /// On PostgreSQL the filter is <c>TitleFa ILIKE '%term%'</c> (trigram GIN index); the InMemory
     /// test provider gets the equivalent lowered <c>LIKE</c>.
     /// </summary>
@@ -138,7 +154,7 @@ public sealed class GlobalTaxonomyService
     {
         var query = _db.GlobalCategories
             .AsNoTracking()
-            .Where(c => c.Depth == 3);
+            .Where(c => !_db.GlobalCategories.Any(child => child.ParentId == c.Id));
 
         var term = search?.Trim();
         if (!string.IsNullOrEmpty(term))
@@ -187,9 +203,9 @@ public sealed class GlobalTaxonomyService
     }
 
     /// <summary>
-    /// Leaf detail: only depth-3 leaves are served. Unknown slug or a non-leaf slug throws 404
-    /// <c>taxonomy_not_found</c> (decision documented in the v0.10.0 contract §4.1: leaf detail is a
-    /// leaf-only resource; mid-level node data comes from the tree / children routes).
+    /// Leaf detail: any childless category is served (§1.3), including the zero-attribute
+    /// <c>other-products</c> catch-all — its detail is a valid, empty-groups response rather than a 404.
+    /// Unknown or non-childless slug throws 404 <c>taxonomy_not_found</c>.
     /// Groups are ordered by the first attribute's <c>SortOrder</c> (tie-break: <c>GroupFa</c>),
     /// attributes within a group by <c>SortOrder</c> (tie-break: <c>Code</c>), options by <c>SortOrder</c>.
     /// </summary>
@@ -202,8 +218,8 @@ public sealed class GlobalTaxonomyService
             ? null
             : await _db.GlobalCategories
                 .AsNoTracking()
-                .Where(c => c.Depth == 3 && c.Slug == normalizedSlug)
-                .Select(c => new { c.Id, c.Slug, c.TitleFa, c.PathFa })
+                .Where(c => c.Slug == normalizedSlug && !_db.GlobalCategories.Any(child => child.ParentId == c.Id))
+                .Select(c => new { c.Id, c.Slug, c.TitleFa, c.PathFa, c.AllowCustomAttributes })
                 .FirstOrDefaultAsync(cancellationToken)
                 .ConfigureAwait(false);
 
@@ -228,6 +244,7 @@ public sealed class GlobalTaxonomyService
                 a.UnitCode,
                 a.IsRequired,
                 a.IsVariant,
+                a.AllowCustom,
                 a.SortOrder,
             })
             .ToListAsync(cancellationToken)
@@ -274,7 +291,8 @@ public sealed class GlobalTaxonomyService
                         a.IsVariant,
                         unitCode,
                         unit,
-                        optionRows);
+                        optionRows,
+                        a.AllowCustom);
                 })
                 .ToList();
             groups.Add(new LeafGroupDto(group.Key, groupAttributes));
@@ -287,7 +305,7 @@ public sealed class GlobalTaxonomyService
             .ThenBy(g => g.GroupFa, StringComparer.Ordinal)
             .ToList();
 
-        return new LeafDetailDto(leaf.Slug, leaf.TitleFa, leaf.PathFa, orderedGroups);
+        return new LeafDetailDto(leaf.Slug, leaf.TitleFa, leaf.PathFa, orderedGroups, leaf.AllowCustomAttributes);
     }
 
     private bool IsNpgsql() =>

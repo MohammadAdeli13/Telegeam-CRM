@@ -26,44 +26,100 @@ public sealed class ProductAttributeValueService
         _db = db;
     }
 
-    /// <summary>Resolved depth-3 leaf identity.</summary>
-    public sealed record LeafInfo(Guid Id, string Slug, string PathFa);
+    /// <summary>The locked catch-all leaf slug (v0.11.0 §1.3): depth 1, childless, 0 attributes, allow-custom.</summary>
+    public const string OtherProductsSlug = "other-products";
 
     /// <summary>
-    /// Resolves a global category id to a depth-3 leaf. Unknown id throws 404
-    /// <c>taxonomy_not_found</c>; a depth-1/2 node throws 422 <c>taxonomy_not_leaf</c> (§3.1).
+    /// Resolves the locked <c>other-products</c> catch-all leaf by slug. Used as the PR-1 create default
+    /// when <c>globalCategoryId</c> is omitted (contract §0). A missing row means the v5.0.2 seed has not
+    /// been applied — a 500 <c>taxonomy_seed_missing</c>, never a client error.
+    /// </summary>
+    public async Task<LeafInfo> ResolveOtherProductsLeafAsync(CancellationToken cancellationToken = default)
+    {
+        var node = await _db.GlobalCategories
+            .AsNoTracking()
+            .Where(c => c.Slug == OtherProductsSlug)
+            .Select(c => new { c.Id, c.Slug, c.PathFa, c.AllowCustomAttributes })
+            .FirstOrDefaultAsync(cancellationToken)
+            .ConfigureAwait(false);
+
+        if (node is null)
+        {
+            throw new TaxonomySeedMissingException("5.0.2");
+        }
+
+        return new LeafInfo(node.Id, node.Slug, node.PathFa, node.AllowCustomAttributes);
+    }
+
+    /// <summary>Resolved selectable leaf identity.</summary>
+    public sealed record LeafInfo(Guid Id, string Slug, string PathFa, bool AllowCustomAttributes);
+
+    /// <summary>
+    /// Resolves a global category id to a selectable leaf (v0.11.0 §1.3 selectability): the node must be
+    /// CHILDLESS, and must carry at least one ordered attribute unless it is an allow-custom leaf
+    /// (<c>other-products</c>, zero predefined attributes by construction). Unknown id throws 404
+    /// <c>global_category_not_found</c>; a non-leaf or empty structured leaf throws 422
+    /// <c>global_category_not_selectable</c> (§6.3).
     /// </summary>
     public async Task<LeafInfo> ResolveLeafAsync(
         Guid globalCategoryId,
         CancellationToken cancellationToken = default)
     {
+        if (globalCategoryId == Guid.Empty)
+        {
+            throw new DomainException(
+                "invalid_global_category_id",
+                "globalCategoryId must be a non-empty global taxonomy identifier.",
+                new Dictionary<string, object?> { ["globalCategoryId"] = globalCategoryId });
+        }
+
         var node = await _db.GlobalCategories
             .AsNoTracking()
             .Where(c => c.Id == globalCategoryId)
-            .Select(c => new { c.Id, c.Slug, c.PathFa, c.Depth })
+            .Select(c => new
+            {
+                c.Id,
+                c.Slug,
+                c.PathFa,
+                c.AllowCustomAttributes,
+                IsLeaf = !_db.GlobalCategories.Any(child => child.ParentId == c.Id),
+                AttributeCount = _db.GlobalCategoryAttributes.Count(a => a.CategoryId == c.Id),
+            })
             .FirstOrDefaultAsync(cancellationToken)
             .ConfigureAwait(false);
 
         if (node is null)
         {
             throw new NotFoundException(
-                "taxonomy_not_found",
+                "global_category_not_found",
                 $"Global taxonomy category '{globalCategoryId}' was not found.");
         }
 
-        if (node.Depth != 3)
+        if (!node.IsLeaf)
         {
             throw new DomainException(
-                "taxonomy_not_leaf",
-                "Structured specifications may only be attached to a depth-3 global taxonomy leaf.",
+                "global_category_not_selectable",
+                "A product may only be linked to a childless global taxonomy leaf.",
                 new Dictionary<string, object?>
                 {
                     ["globalCategoryId"] = globalCategoryId,
-                    ["depth"] = node.Depth,
+                    ["slug"] = node.Slug,
                 });
         }
 
-        return new LeafInfo(node.Id, node.Slug, node.PathFa);
+        if (node.AttributeCount == 0 && !node.AllowCustomAttributes)
+        {
+            throw new DomainException(
+                "global_category_not_selectable",
+                $"Global taxonomy leaf '{node.Slug}' has no attributes and does not accept custom specifications.",
+                new Dictionary<string, object?>
+                {
+                    ["globalCategoryId"] = globalCategoryId,
+                    ["slug"] = node.Slug,
+                });
+        }
+
+        return new LeafInfo(node.Id, node.Slug, node.PathFa, node.AllowCustomAttributes);
     }
 
     /// <summary>
@@ -113,6 +169,7 @@ public sealed class ProductAttributeValueService
                 a.DataType,
                 a.UnitCode,
                 a.IsRequired,
+                a.AllowCustom,
             })
             .ToListAsync(cancellationToken)
             .ConfigureAwait(false);
@@ -172,6 +229,29 @@ public sealed class ProductAttributeValueService
 
             var optionCode = string.IsNullOrWhiteSpace(input!.OptionCode) ? null : input.OptionCode.Trim();
             var textValue = string.IsNullOrWhiteSpace(input.TextValue) ? null : input.TextValue.Trim();
+            var customText = PersianTextNormalizer.Normalize(input.CustomText);
+
+            if (customText is not null && !string.Equals(attribute.DataType, "select", StringComparison.Ordinal))
+            {
+                throw new DomainException(
+                    "custom_value_on_non_select",
+                    $"Attribute '{attribute.Code}' is not a select attribute; customText is only allowed on allow-custom select attributes.",
+                    new Dictionary<string, object?>
+                    {
+                        ["attributeCode"] = attribute.Code,
+                        ["dataType"] = attribute.DataType,
+                    });
+            }
+
+            // §1.4: a supplied customText that normalises to nothing is an empty custom value (422
+            // custom_value_empty), never a silent fall-through to the option-code path.
+            if (input.CustomText is not null && customText is null)
+            {
+                throw new DomainException(
+                    "custom_value_empty",
+                    $"Custom value of attribute '{attribute.Code}' is empty after normalisation.",
+                    new Dictionary<string, object?> { ["attributeCode"] = attribute.Code });
+            }
 
             var row = new ProductAttributeValue
             {
@@ -186,16 +266,55 @@ public sealed class ProductAttributeValueService
             switch (attribute.DataType)
             {
                 case "select":
-                    if (optionCode is null
-                        || input.NumberValue.HasValue
+                    if (optionCode is not null && customText is not null)
+                    {
+                        // §6.2 mutual exclusivity: exactly one of optionCode | customText.
+                        throw new DomainException(
+                            "structured_value_ambiguous",
+                            $"Attribute '{attribute.Code}' carries both an option code and custom text.",
+                            new Dictionary<string, object?> { ["attributeCode"] = attribute.Code });
+                    }
+
+                    if (input.NumberValue.HasValue
                         || input.BooleanValue.HasValue
                         || textValue is not null)
                     {
                         throw WrongDataType(attribute.Code, attribute.DataType);
                     }
 
+                    if (optionCode is null && customText is null)
+                    {
+                        throw new DomainException(
+                            "structured_value_missing",
+                            $"Attribute '{attribute.Code}' needs either an option code or custom text.",
+                            new Dictionary<string, object?> { ["attributeCode"] = attribute.Code });
+                    }
+
+                    if (customText is not null)
+                    {
+                        // §1.4: the custom value is legal only on an allow_custom attribute, ≤ 200 chars.
+                        if (!attribute.AllowCustom)
+                        {
+                            throw new DomainException(
+                                "custom_value_not_allowed",
+                                $"Attribute '{attribute.Code}' does not accept custom values.",
+                                new Dictionary<string, object?> { ["attributeCode"] = attribute.Code });
+                        }
+
+                        if (customText.Length > PersianTextNormalizer.CustomValueMaxLength)
+                        {
+                            throw new DomainException(
+                                "custom_value_too_long",
+                                $"Custom value of attribute '{attribute.Code}' exceeds {PersianTextNormalizer.CustomValueMaxLength} characters.",
+                                new Dictionary<string, object?> { ["attributeCode"] = attribute.Code });
+                        }
+
+                        row.TextValue = customText;
+                        break;
+                    }
+
                     var leafOptions = optionsByAttribute.GetValueOrDefault(attribute.Id);
-                    if (leafOptions is null || !leafOptions.Contains(optionCode))
+                    if (leafOptions is null || !leafOptions.Contains(optionCode!))
                     {
                         throw new DomainException(
                             "taxonomy_invalid_option_code",

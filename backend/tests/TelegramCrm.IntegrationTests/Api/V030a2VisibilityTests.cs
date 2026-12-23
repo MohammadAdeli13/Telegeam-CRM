@@ -8,7 +8,7 @@ namespace TelegramCrm.IntegrationTests.Api;
 public sealed class V030a2VisibilityTests(CrmApiFactory factory) : IClassFixture<CrmApiFactory>
 {
     [PostgresFact]
-    public async Task DeactivationAtEveryLevel_SuppressesSubtreeBeforeAllFiltersAndPaging_AndReactivationRestores()
+    public async Task LegacyCategoryDeactivation_NeverHidesProducts_WhileProductFlagStillGates()
     {
         var merchant = await MerchantTestClient.CreateAsync(factory, 96403);
         using var client = merchant.Client;
@@ -22,57 +22,51 @@ public sealed class V030a2VisibilityTests(CrmApiFactory factory) : IClassFixture
         {
             products.Add(await CreateProductAsync(client, category));
         }
+
         var prefix = $"/api/v1/storefront/{merchant.Slug}";
-        var filters = new[] { "", "q=Sentinel", "inStockOnly=true", "onSaleOnly=true", "minPrice=10", "maxPrice=30",
-            "q=Sentinel&inStockOnly=true&onSaleOnly=true&minPrice=10&maxPrice=30" };
-        var sorts = new[] { "", "newest", "price_asc", "price_desc", "discount_desc" };
-        for (var level = 0; level < categories.Length; level++)
+
+        // v0.11.0 §4.2/§4.5: the legacy tenant-category visibility gate is deleted in PR-1 — flipping
+        // a legacy category to inactive must no longer hide its products from any public read.
+        using (var deactivate = await client.PatchAsJsonAsync(
+                   new Uri($"/api/v1/merchant/categories/{root}", UriKind.Relative), new { isActive = false }))
         {
-            using var deactivate = await client.PatchAsJsonAsync(new Uri($"/api/v1/merchant/categories/{categories[level]}", UriKind.Relative), new { isActive = false });
             deactivate.EnsureSuccessStatusCode();
-            var publicCategories = await GetAsync(client, prefix + "/categories");
-            Assert.Equal(level + 1, publicCategories.GetArrayLength());
-            Assert.All(categories.Skip(level), id => Assert.DoesNotContain(publicCategories.EnumerateArray(), c => c.GetProperty("id").GetGuid() == id));
-            foreach (var filter in filters)
-            {
-                foreach (var sort in sorts)
-                {
-                    var body = await GetAsync(client, prefix + $"/products?{filter}&sortBy={sort}&pageSize=1&page=1");
-                    Assert.Equal(level + 1, body.GetProperty("total").GetInt32());
-                    Assert.Single(body.GetProperty("items").EnumerateArray());
-                    Assert.DoesNotContain(body.GetProperty("items").EnumerateArray(), p => products.Skip(level).Take(3 - level).Contains(p.GetProperty("id").GetGuid()));
-                }
-            }
-            foreach (var id in categories.Skip(level))
-            {
-                var hidden = await GetAsync(client, prefix + $"/products?categoryId={id}");
-                Assert.Equal(0, hidden.GetProperty("total").GetInt32());
-                Assert.Empty(hidden.GetProperty("items").EnumerateArray());
-            }
-            var beyond = await GetAsync(client, prefix + $"/products?page=2&pageSize={level + 1}");
-            Assert.Equal(level + 1, beyond.GetProperty("total").GetInt32());
-            Assert.Empty(beyond.GetProperty("items").EnumerateArray());
-            foreach (var product in products.Skip(level).Take(3 - level))
-            {
-                using var pdp = await client.GetAsync(new Uri(prefix + $"/products/{product}", UriKind.Relative));
-                await AssertProblemAsync(pdp, HttpStatusCode.NotFound, "product_not_found");
-                Assert.DoesNotContain("Sentinel", await pdp.Content.ReadAsStringAsync(), StringComparison.Ordinal);
-            }
-            var merchantProducts = await GetAsync(client, "/api/v1/merchant/products");
-            Assert.Equal(4, merchantProducts.GetProperty("total").GetInt32());
-            Assert.All(merchantProducts.GetProperty("items").EnumerateArray(), p => Assert.True(p.GetProperty("isActive").GetBoolean()));
-            using var reactivate = await client.PatchAsJsonAsync(new Uri($"/api/v1/merchant/categories/{categories[level]}", UriKind.Relative), new { isActive = true });
-            reactivate.EnsureSuccessStatusCode();
-            Assert.Equal(4, (await GetAsync(client, prefix + "/products")).GetProperty("total").GetInt32());
-            Assert.Equal(4, (await GetAsync(client, prefix + "/categories")).GetArrayLength());
-            Assert.Equal(3, (await GetAsync(client, prefix + $"/products?categoryId={root}")).GetProperty("total").GetInt32());
-            var pdpRestored = await GetAsync(client, prefix + $"/products/{products[2]}");
-            Assert.Equal(3, pdpRestored.GetProperty("categoryPath").GetArrayLength());
         }
+
+        Assert.Equal(4, (await GetAsync(client, prefix + "/categories")).GetArrayLength());
+        Assert.Equal(4, (await GetAsync(client, prefix + "/products")).GetProperty("total").GetInt32());
+        Assert.Equal(3, (await GetAsync(client, prefix + $"/products?categoryId={root}")).GetProperty("total").GetInt32());
+        Assert.Equal(1, (await GetAsync(client, prefix + $"/products?categoryId={other}")).GetProperty("total").GetInt32());
+        foreach (var product in products)
+        {
+            using var pdp = await client.GetAsync(new Uri(prefix + $"/products/{product}", UriKind.Relative));
+            Assert.Equal(HttpStatusCode.OK, pdp.StatusCode);
+        }
+
+        using (var reactivate = await client.PatchAsJsonAsync(
+                   new Uri($"/api/v1/merchant/categories/{root}", UriKind.Relative), new { isActive = true }))
+        {
+            reactivate.EnsureSuccessStatusCode();
+        }
+
+        // The product's own IsActive flag is the only public gate left.
+        using (var withdraw = await client.PatchAsJsonAsync(
+                   new Uri($"/api/v1/merchant/products/{products[2]}", UriKind.Relative), new { isActive = false }))
+        {
+            withdraw.EnsureSuccessStatusCode();
+        }
+
+        var afterWithdraw = await GetAsync(client, prefix + "/products");
+        Assert.Equal(3, afterWithdraw.GetProperty("total").GetInt32());
+        Assert.DoesNotContain(
+            afterWithdraw.GetProperty("items").EnumerateArray(),
+            p => p.GetProperty("id").GetGuid() == products[2]);
+        using var gone = await client.GetAsync(new Uri(prefix + $"/products/{products[2]}", UriKind.Relative));
+        await AssertProblemAsync(gone, HttpStatusCode.NotFound, "product_not_found");
     }
 
     [PostgresFact]
-    public async Task StaleCart_CheckoutAndShare_MaskHiddenValues_WithoutStockOrderOrSenderSideEffects()
+    public async Task StaleCart_CheckoutAndShare_MaskInactiveProduct_WithoutStockOrderOrSenderSideEffects()
     {
         var merchant = await MerchantTestClient.CreateAsync(factory, 96404);
         using var client = merchant.Client;
@@ -95,8 +89,15 @@ public sealed class V030a2VisibilityTests(CrmApiFactory factory) : IClassFixture
         using var valid = await client.PostAsJsonAsync(new Uri(prefix + "/cart/validate", UriKind.Relative), cart);
         Assert.True((await JsonAsync(valid)).GetProperty("isValid").GetBoolean());
         var before = (await GetAsync(client, "/api/v1/merchant/orders")).GetProperty("total").GetInt32();
-        using var deactivate = await client.PatchAsJsonAsync(new Uri($"/api/v1/merchant/categories/{root}", UriKind.Relative), new { isActive = false });
-        deactivate.EnsureSuccessStatusCode();
+
+        // v0.11.0 §4.5: a product-level withdrawal (not a legacy category flip) is the gate that
+        // masks the cart, checkout and prepared-share reads.
+        using (var deactivate = await client.PatchAsJsonAsync(
+                   new Uri($"/api/v1/merchant/products/{product}", UriKind.Relative), new { isActive = false }))
+        {
+            deactivate.EnsureSuccessStatusCode();
+        }
+
         using var validation = await client.PostAsJsonAsync(new Uri(prefix + "/cart/validate", UriKind.Relative), cart);
         Assert.Equal(HttpStatusCode.OK, validation.StatusCode);
         var line = (await JsonAsync(validation)).GetProperty("items")[0];

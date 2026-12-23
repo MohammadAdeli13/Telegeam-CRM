@@ -42,4 +42,11 @@ public class GlobalCategoryAttribute
 
     /// <summary>Verbatim <c>sort_order</c> from the dataset (ordering inside <see cref="GroupFa"/>).</summary>
     public int SortOrder { get; set; }
+
+    /// <summary>
+    /// True for a <c>select</c> attribute that also accepts a merchant-authored custom text value
+    /// instead of a predefined option (v0.11.0 contract §1.4). Dataset ground truth: 248 rows, all
+    /// <c>select</c> — enforced by <c>CK_GlobalCategoryAttributes_AllowCustom_SelectOnly</c>.
+    /// </summary>
+    public bool AllowCustom { get; set; }
 }

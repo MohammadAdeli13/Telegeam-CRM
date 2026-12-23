@@ -919,14 +919,14 @@ public sealed class ProductVariantService : MerchantServiceBase
                 $"A variant may have at most {MaxOptionsPerVariant} options.");
         }
 
-        if (product.GlobalCategoryId is not { } leafId)
+        if (product.GlobalCategoryId is not { } presetLeafId)
         {
             throw PresetCrossLeaf(
                 options.Count > 0 ? TaxonomyAxisReader.NormalizeCode(options[0].AttributeCode) : null,
                 "A presetAxes variant requires the product to be linked to a global taxonomy leaf.");
         }
 
-        var axes = await TaxonomyAxisReader.LoadPresetAxesAsync(Db, leafId, cancellationToken)
+        var axes = await TaxonomyAxisReader.LoadPresetAxesAsync(Db, presetLeafId, cancellationToken)
             .ConfigureAwait(false);
         var axisByCode = axes.Axes.ToDictionary(a => a.AttributeCode, StringComparer.Ordinal);
 

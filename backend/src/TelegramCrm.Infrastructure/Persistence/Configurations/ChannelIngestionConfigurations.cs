@@ -66,6 +66,13 @@ internal sealed class ProductDraftConfiguration : IEntityTypeConfiguration<Produ
         builder.Property(e => e.Price).HasPrecision(18, 2);
         builder.Property(e => e.Description).HasColumnType("text");
         builder.Property(e => e.CategoryId);
+        builder.Property(e => e.GlobalCategoryId);
+        builder.HasOne<GlobalCategory>()
+            .WithMany()
+            .HasForeignKey(e => e.GlobalCategoryId)
+            .HasConstraintName("FK_ProductDrafts_GlobalCategory")
+            .OnDelete(DeleteBehavior.Restrict);
+        builder.HasIndex(e => e.GlobalCategoryId).HasDatabaseName("IX_ProductDrafts_GlobalCategoryId");
         builder.Property(e => e.Status).HasMaxLength(16).IsRequired();
         builder.Property(e => e.DuplicateOfProductId);
         builder.Property(e => e.DuplicateOfDraftId);

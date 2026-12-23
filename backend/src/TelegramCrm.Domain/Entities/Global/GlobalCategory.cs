@@ -23,4 +23,11 @@ public class GlobalCategory
 
     /// <summary>Verbatim position in the dataset's <c>categories[]</c> array (presentation order).</summary>
     public int SortOrder { get; set; }
+
+    /// <summary>
+    /// True when a product filed under this category may carry merchant-authored free-form
+    /// specifications (<c>ProductCustomSpecifications</c>) instead of predefined attributes
+    /// (v0.11.0 contract §1.2). Dataset ground truth: exactly one row (<c>other-products</c>).
+    /// </summary>
+    public bool AllowCustomAttributes { get; set; }
 }

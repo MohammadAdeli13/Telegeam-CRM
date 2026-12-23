@@ -162,7 +162,8 @@ public static class MerchantOrderEndpoints
         string? statuses = null,
         string? paymentMethods = null,
         bool? hasTracking = null,
-        string? carrier = null)
+        string? carrier = null,
+        Guid? globalCategoryId = null)
     {
         // Contract v0.3.0-c §2.1 pins an inverted range to 400 invalid_date_range. Every other filter
         // rejection keeps its existing DomainException mapping untouched; this one is decided at the boundary
@@ -194,6 +195,7 @@ public static class MerchantOrderEndpoints
                 paymentMethods,
                 hasTracking,
                 carrier,
+                globalCategoryId,
                 cancellationToken)
             .ConfigureAwait(false);
 

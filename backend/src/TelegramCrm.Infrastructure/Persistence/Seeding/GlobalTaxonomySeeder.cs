@@ -13,15 +13,16 @@ using TelegramCrm.Domain.Exceptions;
 namespace TelegramCrm.Infrastructure.Persistence.Seeding;
 
 /// <summary>
-/// Idempotent v4.0.4 global taxonomy seeder (v0.10.0 contract §2). The only writer of the five global
+/// Idempotent v5.0.2 global taxonomy seeder (v0.11.0 contract §2). The only writer of the five global
 /// tables: embedded JSON parse with SHA-256 proof, one-SELECT fast path, then a single READ COMMITTED
 /// transaction guarded by a PostgreSQL advisory lock, staging mirrors filled via binary COPY, set-based
-/// upserts, ordered stale cleanup (respecting the stale-leaf retention rule) and the proof row last.
+/// upserts, ordered stale cleanup (respecting the stale-leaf retention rule), post-seed assertions and
+/// the proof row last.
 /// </summary>
 public sealed partial class GlobalTaxonomySeeder : IGlobalTaxonomySeeder
 {
     /// <summary>Locked dataset version from both seed files' <c>meta.version</c>.</summary>
-    public const string DatasetVersion = "4.0.4";
+    public const string DatasetVersion = "5.0.2";
 
     private const string _seedLockKey = "telegram-crm:global-taxonomy-seed";
     private const string _advisoryLockSql = "SELECT pg_advisory_xact_lock(hashtext('" + _seedLockKey + "'))";
@@ -102,6 +103,10 @@ public sealed partial class GlobalTaxonomySeeder : IGlobalTaxonomySeeder
         await _db.Database.ExecuteSqlRawAsync(_upsertSql, cancellationToken).ConfigureAwait(false);
         await _db.Database.ExecuteSqlRawAsync(_cleanupSql, cancellationToken).ConfigureAwait(false);
 
+        // §2.4 post-seed assertions run INSIDE the transaction: an unproven dataset never gets its
+        // proof row, so the seed rolls back and the host aborts with seeder_checksum_mismatch.
+        await AssertAppliedAsync(dataset, cancellationToken).ConfigureAwait(false);
+
         await _db.Database.ExecuteSqlInterpolatedAsync($"""
             INSERT INTO "GlobalTaxonomySeeds" ("DatasetVersion", "TaxonomyChecksum", "UnitsChecksum", "AppliedAtUtc", "MetaCounts")
             VALUES ({dataset.Version}, {dataset.TaxonomyChecksum}, {dataset.UnitsChecksum}, now(), CAST({dataset.MetaCountsJson} AS jsonb))
@@ -111,6 +116,89 @@ public sealed partial class GlobalTaxonomySeeder : IGlobalTaxonomySeeder
                 "AppliedAtUtc" = now(),
                 "MetaCounts" = EXCLUDED."MetaCounts"
             """, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// §2.4 proof: every dataset row must be visible in the database before the proof row is written.
+    /// Counts are scoped to the staged dataset, so a retained stale leaf (contract §3.1) cannot trip them.
+    /// </summary>
+    private async Task AssertAppliedAsync(ParsedDataset dataset, CancellationToken cancellationToken)
+    {
+        int expectedLeaves = dataset.Categories.Count(category =>
+            !dataset.Categories.Any(other => other.ParentId == category.Id));
+
+        (string Label, int Expected, string Sql)[] checks =
+        [
+            ("units", dataset.Units.Count, """
+                SELECT count(*) AS "Value" FROM "GlobalUnits" u
+                WHERE EXISTS (SELECT 1 FROM staging_units s WHERE s."Code" = u."Code")
+                """),
+            ("categories", dataset.Categories.Count, """
+                SELECT count(*) AS "Value" FROM "GlobalCategories" c
+                WHERE EXISTS (SELECT 1 FROM staging_categories s WHERE s."Slug" = c."Slug")
+                """),
+            ("childless leaves", expectedLeaves, """
+                SELECT count(*) AS "Value" FROM "GlobalCategories" c
+                WHERE EXISTS (SELECT 1 FROM staging_categories s WHERE s."Slug" = c."Slug")
+                  AND NOT EXISTS (SELECT 1 FROM "GlobalCategories" child WHERE child."ParentId" = c."Id")
+                """),
+            ("attributes", dataset.Attributes.Count, """
+                SELECT count(*) AS "Value" FROM "GlobalCategoryAttributes" a
+                WHERE EXISTS (SELECT 1 FROM staging_attributes s WHERE s."Id" = a."Id")
+                """),
+            ("options", dataset.Options.Count, """
+                SELECT count(*) AS "Value" FROM "GlobalAttributeOptions" o
+                WHERE EXISTS (SELECT 1 FROM staging_options s WHERE s."Id" = o."Id")
+                """),
+            ("allow-custom attributes", dataset.Attributes.Count(a => a.AllowCustom), """
+                SELECT count(*) AS "Value" FROM "GlobalCategoryAttributes" a
+                WHERE a."AllowCustom"
+                  AND EXISTS (SELECT 1 FROM staging_attributes s WHERE s."Id" = a."Id")
+                """),
+            ("allow-custom-attributes categories", dataset.Categories.Count(c => c.AllowCustomAttributes), """
+                SELECT count(*) AS "Value" FROM "GlobalCategories" c
+                WHERE c."AllowCustomAttributes"
+                  AND EXISTS (SELECT 1 FROM staging_categories s WHERE s."Slug" = c."Slug")
+                """),
+        ];
+
+        // §6.5 item 5: the allow-custom catch-all leaf never gains children, whatever a retained stale
+        // row says. Checked on every seed run and BEFORE the checksum counts, so a leftover child row
+        // reports the specific `global_category_parent_not_allowed` code instead of a generic mismatch.
+        int childrenOfAllowCustomLeaf = await _db.Database
+            .SqlQueryRaw<int>(
+                """
+                SELECT count(*) AS "Value"
+                  FROM "GlobalCategories" child
+                  JOIN "GlobalCategories" parent ON parent."Id" = child."ParentId"
+                 WHERE parent."AllowCustomAttributes"
+                   AND EXISTS (SELECT 1 FROM staging_categories s WHERE s."Slug" = parent."Slug")
+                """)
+            .SingleAsync(cancellationToken)
+            .ConfigureAwait(false);
+        if (childrenOfAllowCustomLeaf != 0)
+        {
+            Log.AssertionFailed(_logger, dataset.Version, "children of the allow-custom leaf", childrenOfAllowCustomLeaf, 0);
+            throw new DomainException(
+                "global_category_parent_not_allowed",
+                $"dataset v{dataset.Version}: the allow-custom leaf has {childrenOfAllowCustomLeaf} child row(s).");
+        }
+
+        foreach ((string label, int expected, string sql) in checks)
+        {
+            int actual = await _db.Database
+                .SqlQueryRaw<int>(sql)
+                .SingleAsync(cancellationToken)
+                .ConfigureAwait(false);
+            if (actual == expected)
+            {
+                continue;
+            }
+
+            Log.AssertionFailed(_logger, dataset.Version, label, actual, expected);
+            throw new TaxonomySeedChecksumMismatchException(
+                $"dataset v{dataset.Version} expects {expected} {label} row(s) after apply, the database proves {actual}.");
+        }
     }
 
     private const string _createStagingSql = """
@@ -129,8 +217,8 @@ public sealed partial class GlobalTaxonomySeeder : IGlobalTaxonomySeeder
             "Symbol" = EXCLUDED."Symbol",
             "TaxOfficialCode" = EXCLUDED."TaxOfficialCode";
 
-        INSERT INTO "GlobalCategories" ("Id", "Slug", "ParentId", "TitleFa", "PathFa", "Depth", "SortOrder")
-        SELECT "Id", "Slug", "ParentId", "TitleFa", "PathFa", "Depth", "SortOrder"
+        INSERT INTO "GlobalCategories" ("Id", "Slug", "ParentId", "TitleFa", "PathFa", "Depth", "SortOrder", "AllowCustomAttributes")
+        SELECT "Id", "Slug", "ParentId", "TitleFa", "PathFa", "Depth", "SortOrder", "AllowCustomAttributes"
         FROM staging_categories
         ORDER BY "Depth"
         ON CONFLICT ("Slug") DO UPDATE SET
@@ -138,13 +226,14 @@ public sealed partial class GlobalTaxonomySeeder : IGlobalTaxonomySeeder
             "TitleFa" = EXCLUDED."TitleFa",
             "PathFa" = EXCLUDED."PathFa",
             "Depth" = EXCLUDED."Depth",
-            "SortOrder" = EXCLUDED."SortOrder";
+            "SortOrder" = EXCLUDED."SortOrder",
+            "AllowCustomAttributes" = EXCLUDED."AllowCustomAttributes";
 
         INSERT INTO "GlobalCategoryAttributes"
             ("Id", "CategoryId", "Code", "TitleFa", "GroupFa", "DataType", "UnitCode",
-             "IsRequired", "IsFilterable", "IsComparable", "IsVariant", "IsSpecVeto", "SortOrder")
+             "IsRequired", "IsFilterable", "IsComparable", "IsVariant", "IsSpecVeto", "SortOrder", "AllowCustom")
         SELECT "Id", "CategoryId", "Code", "TitleFa", "GroupFa", "DataType", "UnitCode",
-               "IsRequired", "IsFilterable", "IsComparable", "IsVariant", "IsSpecVeto", "SortOrder"
+               "IsRequired", "IsFilterable", "IsComparable", "IsVariant", "IsSpecVeto", "SortOrder", "AllowCustom"
         FROM staging_attributes
         ON CONFLICT ("CategoryId", "Code") DO UPDATE SET
             "TitleFa" = EXCLUDED."TitleFa",
@@ -156,7 +245,8 @@ public sealed partial class GlobalTaxonomySeeder : IGlobalTaxonomySeeder
             "IsComparable" = EXCLUDED."IsComparable",
             "IsVariant" = EXCLUDED."IsVariant",
             "IsSpecVeto" = EXCLUDED."IsSpecVeto",
-            "SortOrder" = EXCLUDED."SortOrder";
+            "SortOrder" = EXCLUDED."SortOrder",
+            "AllowCustom" = EXCLUDED."AllowCustom";
 
         INSERT INTO "GlobalAttributeOptions" ("Id", "AttributeId", "Code", "LabelFa", "SortOrder")
         SELECT "Id", "AttributeId", "Code", "LabelFa", "SortOrder"
@@ -184,21 +274,25 @@ public sealed partial class GlobalTaxonomySeeder : IGlobalTaxonomySeeder
 
         -- Stale leaves referenced by a product are retained (contract §3.1 stale-leaf retention); their
         -- attributes were already deleted above, so the products keep working without structured specs.
+        -- v0.11.0 §0.3: "leaf" is CHILDLESS now, not Depth = 3.
         DELETE FROM "GlobalCategories" c
         WHERE c."Depth" = 3
           AND NOT EXISTS (SELECT 1 FROM staging_categories s WHERE s."Slug" = c."Slug")
+          AND NOT EXISTS (SELECT 1 FROM "GlobalCategories" child WHERE child."ParentId" = c."Id")
           AND NOT EXISTS (SELECT 1 FROM "Products" p WHERE p."GlobalCategoryId" = c."Id");
 
         -- A retained child keeps its ancestor chain alive because the self-FK is RESTRICT.
         DELETE FROM "GlobalCategories" c
         WHERE c."Depth" = 2
           AND NOT EXISTS (SELECT 1 FROM staging_categories s WHERE s."Slug" = c."Slug")
-          AND NOT EXISTS (SELECT 1 FROM "GlobalCategories" child WHERE child."ParentId" = c."Id");
+          AND NOT EXISTS (SELECT 1 FROM "GlobalCategories" child WHERE child."ParentId" = c."Id")
+          AND NOT EXISTS (SELECT 1 FROM "Products" p WHERE p."GlobalCategoryId" = c."Id");
 
         DELETE FROM "GlobalCategories" c
         WHERE c."Depth" = 1
           AND NOT EXISTS (SELECT 1 FROM staging_categories s WHERE s."Slug" = c."Slug")
-          AND NOT EXISTS (SELECT 1 FROM "GlobalCategories" child WHERE child."ParentId" = c."Id");
+          AND NOT EXISTS (SELECT 1 FROM "GlobalCategories" child WHERE child."ParentId" = c."Id")
+          AND NOT EXISTS (SELECT 1 FROM "Products" p WHERE p."GlobalCategoryId" = c."Id");
         """;
 
     private static async Task CopyUnitsAsync(NpgsqlConnection connection, IReadOnlyList<UnitRow> rows, CancellationToken cancellationToken)
@@ -230,8 +324,8 @@ public sealed partial class GlobalTaxonomySeeder : IGlobalTaxonomySeeder
     private static async Task CopyCategoriesAsync(NpgsqlConnection connection, IReadOnlyList<CategoryRow> rows, CancellationToken cancellationToken)
     {
         await using var importer = await connection.BeginBinaryImportAsync(
-            "COPY staging_categories (\"Id\", \"Slug\", \"ParentId\", \"TitleFa\", \"PathFa\", \"Depth\", \"SortOrder\") " +
-            "FROM STDIN (FORMAT BINARY)",
+            "COPY staging_categories (\"Id\", \"Slug\", \"ParentId\", \"TitleFa\", \"PathFa\", \"Depth\", \"SortOrder\", " +
+            "\"AllowCustomAttributes\") FROM STDIN (FORMAT BINARY)",
             cancellationToken).ConfigureAwait(false);
 
         foreach (CategoryRow row in rows)
@@ -252,6 +346,7 @@ public sealed partial class GlobalTaxonomySeeder : IGlobalTaxonomySeeder
             await importer.WriteAsync(row.PathFa, NpgsqlDbType.Text, cancellationToken).ConfigureAwait(false);
             await importer.WriteAsync(row.Depth, NpgsqlDbType.Smallint, cancellationToken).ConfigureAwait(false);
             await importer.WriteAsync(row.SortOrder, NpgsqlDbType.Integer, cancellationToken).ConfigureAwait(false);
+            await importer.WriteAsync(row.AllowCustomAttributes, NpgsqlDbType.Boolean, cancellationToken).ConfigureAwait(false);
         }
 
         await importer.CompleteAsync(cancellationToken).ConfigureAwait(false);
@@ -261,7 +356,7 @@ public sealed partial class GlobalTaxonomySeeder : IGlobalTaxonomySeeder
     {
         await using var importer = await connection.BeginBinaryImportAsync(
             "COPY staging_attributes (\"Id\", \"CategoryId\", \"Code\", \"TitleFa\", \"GroupFa\", \"DataType\", \"UnitCode\", " +
-            "\"IsRequired\", \"IsFilterable\", \"IsComparable\", \"IsVariant\", \"IsSpecVeto\", \"SortOrder\") " +
+            "\"IsRequired\", \"IsFilterable\", \"IsComparable\", \"IsVariant\", \"IsSpecVeto\", \"SortOrder\", \"AllowCustom\") " +
             "FROM STDIN (FORMAT BINARY)",
             cancellationToken).ConfigureAwait(false);
 
@@ -289,6 +384,7 @@ public sealed partial class GlobalTaxonomySeeder : IGlobalTaxonomySeeder
             await importer.WriteAsync(row.IsVariant, NpgsqlDbType.Boolean, cancellationToken).ConfigureAwait(false);
             await importer.WriteAsync(row.IsSpecVeto, NpgsqlDbType.Boolean, cancellationToken).ConfigureAwait(false);
             await importer.WriteAsync(row.SortOrder, NpgsqlDbType.Integer, cancellationToken).ConfigureAwait(false);
+            await importer.WriteAsync(row.AllowCustom, NpgsqlDbType.Boolean, cancellationToken).ConfigureAwait(false);
         }
 
         await importer.CompleteAsync(cancellationToken).ConfigureAwait(false);
@@ -361,11 +457,29 @@ public sealed partial class GlobalTaxonomySeeder : IGlobalTaxonomySeeder
         }
 
         var categoryRows = new List<CategoryRow>();
+        var allowCustomSlugs = new HashSet<string>(StringComparer.Ordinal);
+        foreach (JsonElement category in categoriesElement.EnumerateArray())
+        {
+            if (OptionalBoolean(category, "allow_custom_attributes"))
+            {
+                allowCustomSlugs.Add(RequiredString(category, "slug"));
+            }
+        }
+
         int sortOrder = 0;
         foreach (JsonElement category in categoriesElement.EnumerateArray())
         {
             string slug = RequiredString(category, "slug");
             string? parentSlug = NullableString(category, "parent_slug");
+            if (parentSlug is not null && allowCustomSlugs.Contains(parentSlug))
+            {
+                // §6.3 global_category_parent_not_allowed: the allow-custom catch-all leaf (other-products)
+                // is a leaf forever — the dataset may never give it children.
+                throw new DomainException(
+                    "global_category_parent_not_allowed",
+                    $"Dataset v{taxonomyVersion}: category '{slug}' declares allow-custom leaf '{parentSlug}' as its parent.");
+            }
+
             Guid? parentId = parentSlug is null ? null : ResolveSlug(slugToId, parentSlug, slug);
             categoryRows.Add(new CategoryRow(
                 slugToId[slug],
@@ -374,7 +488,8 @@ public sealed partial class GlobalTaxonomySeeder : IGlobalTaxonomySeeder
                 RequiredString(category, "title_fa"),
                 RequiredString(category, "path_fa"),
                 checked((short)category.GetProperty("depth").GetInt32()),
-                sortOrder++));
+                sortOrder++,
+                OptionalBoolean(category, "allow_custom_attributes")));
         }
 
         var attributeRows = new List<AttributeRow>();
@@ -399,7 +514,8 @@ public sealed partial class GlobalTaxonomySeeder : IGlobalTaxonomySeeder
                 attribute.GetProperty("is_comparable").GetBoolean(),
                 attribute.GetProperty("is_variant").GetBoolean(),
                 attribute.GetProperty("is_spec_veto").GetBoolean(),
-                attribute.GetProperty("sort_order").GetInt32()));
+                attribute.GetProperty("sort_order").GetInt32(),
+                OptionalBoolean(attribute, "allow_custom")));
 
             foreach (JsonElement option in attribute.GetProperty("options").EnumerateArray())
             {
@@ -459,6 +575,11 @@ public sealed partial class GlobalTaxonomySeeder : IGlobalTaxonomySeeder
             ? value.GetString()
             : null;
 
+    private static bool OptionalBoolean(JsonElement element, string propertyName) =>
+        element.TryGetProperty(propertyName, out JsonElement value)
+        && value.ValueKind is JsonValueKind.True or JsonValueKind.False
+        && value.GetBoolean();
+
     private static Guid ResolveSlug(Dictionary<string, Guid> slugToId, string slug, string contextKey) =>
         slugToId.TryGetValue(slug, out Guid id)
             ? id
@@ -479,7 +600,8 @@ public sealed partial class GlobalTaxonomySeeder : IGlobalTaxonomySeeder
         string TitleFa,
         string PathFa,
         short Depth,
-        int SortOrder);
+        int SortOrder,
+        bool AllowCustomAttributes);
 
     private sealed record AttributeRow(
         Guid Id,
@@ -494,7 +616,8 @@ public sealed partial class GlobalTaxonomySeeder : IGlobalTaxonomySeeder
         bool IsComparable,
         bool IsVariant,
         bool IsSpecVeto,
-        int SortOrder);
+        int SortOrder,
+        bool AllowCustom);
 
     private sealed record OptionRow(
         Guid Id,
@@ -550,5 +673,16 @@ public sealed partial class GlobalTaxonomySeeder : IGlobalTaxonomySeeder
             string unitsVersion,
             string taxonomyChecksum,
             string unitsChecksum);
+
+        [LoggerMessage(
+            EventId = 6104,
+            Level = LogLevel.Error,
+            Message = "Global taxonomy seed aborted with code seeder_checksum_mismatch: dataset v{Version} post-check expected {Expected} {Label} row(s) but proved {Actual}.")]
+        public static partial void AssertionFailed(
+            ILogger logger,
+            string version,
+            string label,
+            int actual,
+            int expected);
     }
 }

@@ -66,7 +66,7 @@ public sealed class BulkDiscountService : MerchantServiceBase
         CancellationToken cancellationToken = default)
     {
         var mode = ParseMode(request.Mode);
-        var (categoryId, productIds) = ResolveTarget(request);
+        var (globalCategoryId, categoryId, productIds) = ResolveTarget(request);
         var value = ResolveValue(mode, request.Value);
         var tenantId = TenantId;
 
@@ -89,8 +89,10 @@ public sealed class BulkDiscountService : MerchantServiceBase
             .BeginTransactionAsync(cancellationToken)
             .ConfigureAwait(false);
 
-        var products = await LoadTargetsAsync(categoryId, productIds, cancellationToken).ConfigureAwait(false);
-        var addressed = categoryId.HasValue ? products : products.Concat(Missing(productIds!, products)).ToList();
+        var products = await LoadTargetsAsync(globalCategoryId, categoryId, productIds, cancellationToken).ConfigureAwait(false);
+        var addressed = categoryId.HasValue || globalCategoryId.HasValue
+            ? products
+            : products.Concat(Missing(productIds!, products)).ToList();
 
         var now = Clock.UtcNow;
         var items = new List<BulkDiscountItemDto>(addressed.Count);
@@ -217,7 +219,8 @@ public sealed class BulkDiscountService : MerchantServiceBase
             ordered.Count(i => string.Equals(i.Status, BulkDiscountLimits.StatusUpdated, StringComparison.Ordinal)),
             ordered.Count(i => string.Equals(i.Status, BulkDiscountLimits.StatusSkipped, StringComparison.Ordinal)),
             ordered,
-            affectedVariantCount);
+            affectedVariantCount,
+            globalCategoryId);
     }
 
     /// <summary>
@@ -347,10 +350,37 @@ public sealed class BulkDiscountService : MerchantServiceBase
         step <= 0m ? amount : decimal.Round(amount / step, 0, MidpointRounding.AwayFromZero) * step;
 
     private async Task<List<ProductRow>> LoadTargetsAsync(
+        Guid? globalCategoryId,
         Guid? categoryId,
         IReadOnlyList<Guid>? productIds,
         CancellationToken cancellationToken)
     {
+        if (globalCategoryId.HasValue)
+        {
+            // v0.11.0 §4.3: the shared taxonomy subtree (GlobalCategories.ParentId walk), then every
+            // product linked to a node in that subtree. Unknown id -> 404 global_category_not_found.
+            var exists = await Db.GlobalCategories
+                .AsNoTracking()
+                .AnyAsync(c => c.Id == globalCategoryId.Value, cancellationToken)
+                .ConfigureAwait(false);
+
+            if (!exists)
+            {
+                throw new NotFoundException(
+                    "global_category_not_found",
+                    $"Global category '{globalCategoryId.Value}' was not found in the taxonomy.");
+            }
+
+            var globalSubtreeIds = await GlobalCategoryHierarchy
+                .SubtreeIdsAsync(Db.GlobalCategories, globalCategoryId.Value, cancellationToken)
+                .ConfigureAwait(false);
+
+            return await Project(Db.Products.Where(p =>
+                    p.GlobalCategoryId != null && globalSubtreeIds.Contains(p.GlobalCategoryId.Value)))
+                .ToListAsync(cancellationToken)
+                .ConfigureAwait(false);
+        }
+
         if (categoryId.HasValue)
         {
             // The category must exist in this shop; a foreign one is absent from the tenant-filtered set, so
@@ -464,22 +494,34 @@ public sealed class BulkDiscountService : MerchantServiceBase
         };
     }
 
-    private static (Guid? CategoryId, IReadOnlyList<Guid>? ProductIds) ResolveTarget(BulkDiscountRequest request)
+    private static (Guid? GlobalCategoryId, Guid? CategoryId, IReadOnlyList<Guid>? ProductIds) ResolveTarget(
+        BulkDiscountRequest request)
     {
+        // v0.11.0 §4.3: both category keys at once is a conflict, never a guess.
+        if (request.GlobalCategoryId.HasValue && request.CategoryId.HasValue)
+        {
+            throw new DomainException(
+                "discount_target_conflict",
+                "globalCategoryId and categoryId cannot both be supplied.");
+        }
+
         var ids = request.ProductIds?
             .Where(id => id != Guid.Empty)
             .Distinct()
             .ToList();
 
         var hasList = ids is { Count: > 0 };
+        var targetCount = (request.GlobalCategoryId.HasValue ? 1 : 0)
+            + (request.CategoryId.HasValue ? 1 : 0)
+            + (hasList ? 1 : 0);
 
-        if (request.CategoryId.HasValue == hasList)
+        if (targetCount != 1)
         {
             // Both targets, neither target, an empty list: all the same client mistake — the server must never
             // guess which one was meant.
             throw new DomainException(
                 "discount_target_required",
-                "Exactly one of categoryId or a non-empty productIds list is required.");
+                "Exactly one of globalCategoryId, categoryId or a non-empty productIds list is required.");
         }
 
         if (hasList)
@@ -491,10 +533,10 @@ public sealed class BulkDiscountService : MerchantServiceBase
                     $"productIds may address at most {BulkDiscountLimits.MaxProductIds} products per request.");
             }
 
-            return (null, ids);
+            return (null, null, ids);
         }
 
-        return (request.CategoryId, null);
+        return (request.GlobalCategoryId, request.CategoryId, null);
     }
 
     internal static decimal ResolveValue(string mode, decimal? rawValue)

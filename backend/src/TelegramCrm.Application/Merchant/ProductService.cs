@@ -58,7 +58,9 @@ public sealed class ProductService : MerchantServiceBase
     /// </summary>
     /// <remarks>
     /// <paramref name="categoryId"/> selects the whole subtree of that category, not only the
-    /// products filed directly under it.
+    /// products filed directly under it. <paramref name="globalCategoryId"/> (v0.11.0 §6.1) filters
+    /// by the subtree of a shared global taxonomy node; an unknown id is 404
+    /// <c>global_category_not_found</c>.
     /// </remarks>
     public async Task<PagedResult<ProductDto>> ListAsync(
         int? page,
@@ -69,6 +71,7 @@ public sealed class ProductService : MerchantServiceBase
         string? sortBy = null,
         bool? onSaleOnly = null,
         int? lowStockBelow = null,
+        Guid? globalCategoryId = null,
         CancellationToken cancellationToken = default)
     {
         var (normalizedPage, normalizedSize) = Paging.Normalize(page, pageSize);
@@ -82,6 +85,27 @@ public sealed class ProductService : MerchantServiceBase
             // category each, and the back office wants that category's stock and prices, not a subtree
             // roll-up. Only the storefront expands a category into its descendants.
             query = query.Where(p => p.CategoryId == categoryId.Value);
+        }
+
+        if (globalCategoryId.HasValue)
+        {
+            // v0.11.0 §6.1: the global taxonomy filter DOES expand to the subtree (mirrors the
+            // storefront and merchant order list); unknown id -> 404 global_category_not_found.
+            var taxonomyExists = await Db.GlobalCategories
+                .AsNoTracking()
+                .AnyAsync(c => c.Id == globalCategoryId.Value, cancellationToken)
+                .ConfigureAwait(false);
+            if (!taxonomyExists)
+            {
+                throw new NotFoundException(
+                    "global_category_not_found",
+                    $"Global category '{globalCategoryId.Value}' was not found in the taxonomy.");
+            }
+
+            var globalSubtreeIds = await GlobalCategoryHierarchy
+                .SubtreeIdsAsync(Db.GlobalCategories, globalCategoryId.Value, cancellationToken)
+                .ConfigureAwait(false);
+            query = query.Where(p => p.GlobalCategoryId != null && globalSubtreeIds.Contains(p.GlobalCategoryId.Value));
         }
 
         if (!string.IsNullOrWhiteSpace(q))
@@ -197,24 +221,30 @@ public sealed class ProductService : MerchantServiceBase
         var specifications = await ValidateSpecificationsAsync(
             request.CategoryId, request.Specifications, cancellationToken).ConfigureAwait(false);
 
-        // v0.10.0 §3.1-3.2: resolve the depth-3 leaf (404 taxonomy_not_found / 422 taxonomy_not_leaf)
-        // and validate the complete submitted value set before touching the context. The product row
-        // and its attribute values share one SaveChanges = one transaction (all-or-nothing).
-        ProductAttributeValueService.LeafInfo? leaf = null;
-        if (request.GlobalCategoryId.HasValue)
-        {
-            leaf = await _attributeValues
+        // v0.11.0 §0 (PR-1, locked): `globalCategoryId` is additive-optional on create — omitted links the
+        // new product to the locked `other-products` catch-all leaf (server-side default, not a shim);
+        // present is accepted and leaf-validated (invalid_global_category_id / global_category_not_found
+        // / global_category_not_selectable). Required-on-create lands in PR-3.
+        var leaf = request.GlobalCategoryId.HasValue
+            ? await _attributeValues
                 .ResolveLeafAsync(request.GlobalCategoryId.Value, cancellationToken)
+                .ConfigureAwait(false)
+            : await _attributeValues
+                .ResolveOtherProductsLeafAsync(cancellationToken)
                 .ConfigureAwait(false);
-        }
 
         IReadOnlyList<ProductAttributeValue> validatedValues = [];
         if (request.StructuredAttributeValues is not null)
         {
             validatedValues = await _attributeValues.BuildValidatedValuesAsync(
-                    TenantId, Guid.Empty, leaf?.Id, request.StructuredAttributeValues, cancellationToken)
+                    TenantId, Guid.Empty, leaf.Id, request.StructuredAttributeValues, cancellationToken)
                 .ConfigureAwait(false);
         }
+
+        // v0.11.0 §3.3: merchant-authored free-form specifications are legal only under an allow-custom
+        // leaf; validated before any row is tracked so a failure never writes a partial product.
+        var validatedCustomSpecs = ProductCustomSpecificationService.BuildValidatedRows(
+            TenantId, Guid.Empty, leaf, request.CustomSpecifications);
 
         var sku = NormalizeSku(request.Sku);
         if (sku is not null)
@@ -227,7 +257,7 @@ public sealed class ProductService : MerchantServiceBase
         {
             TenantId = TenantId,
             CategoryId = request.CategoryId,
-            GlobalCategoryId = leaf?.Id,
+            GlobalCategoryId = leaf.Id,
             Name = request.Name.Trim(),
             NameEn = request.NameEn?.Trim(),
             Description = request.Description,
@@ -247,6 +277,12 @@ public sealed class ProductService : MerchantServiceBase
         {
             value.ProductId = product.Id;
             Db.ProductAttributeValues.Add(value);
+        }
+
+        foreach (var specification in validatedCustomSpecs)
+        {
+            specification.ProductId = product.Id;
+            Db.ProductCustomSpecifications.Add(specification);
         }
 
         await SaveChangesTranslatingSkuRaceAsync(cancellationToken).ConfigureAwait(false);
@@ -284,28 +320,30 @@ public sealed class ProductService : MerchantServiceBase
 
         EnsureValidCompareAtPrice(effectivePrice, effectiveCompareAtPrice);
 
-        // v0.10.0 §3.1-3.2 (PATCH semantics):
+        // v0.10.0 §3.1-3.2 (PATCH semantics, v0.11.0 §6.2):
         //  - globalCategoryId omitted        -> link unchanged;
-        //  - globalCategoryId present + null -> clear the link and delete all value rows atomically;
-        //  - globalCategoryId present + id   -> must resolve to a depth-3 leaf (404/422 otherwise).
+        //  - globalCategoryId present + null -> 422 invalid_global_category_id (the column is NOT NULL
+        //                                       after M1.5; a product can never be unlinked);
+        //  - globalCategoryId present + id   -> must resolve to a selectable childless leaf (404/422 otherwise);
         //  - structuredAttributeValues present (incl. []) -> full replace-set validation;
-        //  - structuredAttributeValues omitted + leaf changed/cleared -> drop now-invalid rows atomically.
-        var targetGlobalCategoryId = product.GlobalCategoryId;
+        //  - structuredAttributeValues omitted + leaf changed -> drop now-invalid rows atomically.
+        var targetGlobalCategoryId = product.GlobalCategoryId ?? Guid.Empty;
         var globalLeafChanged = false;
+        ProductAttributeValueService.LeafInfo? resolvedTargetLeaf = null;
         if (request.GlobalCategoryIdSpecified)
         {
-            if (request.GlobalCategoryId.HasValue)
+            if (!request.GlobalCategoryId.HasValue)
             {
-                var resolvedLeaf = await _attributeValues
-                    .ResolveLeafAsync(request.GlobalCategoryId.Value, cancellationToken)
-                    .ConfigureAwait(false);
-                targetGlobalCategoryId = resolvedLeaf.Id;
-            }
-            else
-            {
-                targetGlobalCategoryId = null;
+                throw new DomainException(
+                    "invalid_global_category_id",
+                    "globalCategoryId cannot be cleared: every product is linked to a global taxonomy leaf.",
+                    new Dictionary<string, object?> { ["globalCategoryId"] = null });
             }
 
+            resolvedTargetLeaf = await _attributeValues
+                .ResolveLeafAsync(request.GlobalCategoryId.Value, cancellationToken)
+                .ConfigureAwait(false);
+            targetGlobalCategoryId = resolvedTargetLeaf.Id;
             globalLeafChanged = targetGlobalCategoryId != product.GlobalCategoryId;
         }
 
@@ -319,6 +357,32 @@ public sealed class ProductService : MerchantServiceBase
                 : await _attributeValues.BuildValidatedValuesAsync(
                         TenantId, product.Id, targetGlobalCategoryId, request.StructuredAttributeValues, cancellationToken)
                     .ConfigureAwait(false);
+        }
+
+        // v0.11.0 §3.6: relinking to a leaf that does not allow custom attributes makes every stored
+        // row illegal, so the rows are cleared whether the payload supplies them or omits them.
+        // An unchanged leaf, or a leaf that allows custom rows, keeps the PATCH semantics (omitted =
+        // untouched, [] = clear, list = replace).
+        var clearStaleCustomSpecs = false;
+        if (globalLeafChanged)
+        {
+            resolvedTargetLeaf ??= await _attributeValues
+                .ResolveLeafAsync(targetGlobalCategoryId, cancellationToken)
+                .ConfigureAwait(false);
+            clearStaleCustomSpecs = !resolvedTargetLeaf.AllowCustomAttributes;
+        }
+
+        // v0.11.0 §3.3: customSpecifications omitted -> unchanged; [] -> clear all; supplied list ->
+        // validate against the (possibly newly linked) leaf, then delete-and-reinsert.
+        IReadOnlyList<ProductCustomSpecification>? validatedCustomSpecs = null;
+        if (request.CustomSpecificationsSpecified)
+        {
+            var targetLeaf = resolvedTargetLeaf
+                ?? await _attributeValues
+                    .ResolveLeafAsync(targetGlobalCategoryId, cancellationToken)
+                    .ConfigureAwait(false);
+            validatedCustomSpecs = ProductCustomSpecificationService.BuildValidatedRows(
+                TenantId, product.Id, targetLeaf, request.CustomSpecifications);
         }
 
         // Channel-visible content before the patch (v0.4.0-contract §5.1, extended by v0.8.3): a title, price,
@@ -402,6 +466,17 @@ public sealed class ProductService : MerchantServiceBase
             product.SpecificationsJson = ProductSpecifications.Serialize(specifications);
         }
 
+        IReadOnlyList<CaptionSpecificationRow>? previousCaptionSpecs = null;
+        if (globalLeafChanged ||
+            request.StructuredAttributeValuesSpecified ||
+            request.CustomSpecificationsSpecified ||
+            clearStaleCustomSpecs)
+        {
+            previousCaptionSpecs = await ProductCaptionSpecifications
+                .LoadAsync(Db, product, cancellationToken)
+                .ConfigureAwait(false);
+        }
+
         if (request.GlobalCategoryIdSpecified)
         {
             product.GlobalCategoryId = targetGlobalCategoryId;
@@ -419,6 +494,24 @@ public sealed class ProductService : MerchantServiceBase
             _attributeValues.Replace(existingValues, desiredValues);
         }
 
+        if (validatedCustomSpecs is not null || clearStaleCustomSpecs)
+        {
+            var existingCustomSpecs = await Db.ProductCustomSpecifications
+                .Where(s => s.ProductId == product.Id)
+                .OrderBy(s => s.Position)
+                .ToListAsync(cancellationToken)
+                .ConfigureAwait(false);
+            foreach (var row in existingCustomSpecs)
+            {
+                Db.ProductCustomSpecifications.Remove(row);
+            }
+
+            foreach (var row in validatedCustomSpecs ?? [])
+            {
+                Db.ProductCustomSpecifications.Add(row);
+            }
+        }
+
         if (request.IsActive.HasValue)
         {
             product.IsActive = request.IsActive.Value;
@@ -432,6 +525,21 @@ public sealed class ProductService : MerchantServiceBase
             SpecificationsChanged(channelContent.SpecificationsJson, product.SpecificationsJson) ||
             channelContent.IsActive != product.IsActive;
 
+        product.UpdatedAt = Clock.UtcNow;
+        await SaveChangesTranslatingSkuRaceAsync(cancellationToken).ConfigureAwait(false);
+
+        // §4.6: the caption rows live in ProductAttributeValues / ProductCustomSpecifications, so the
+        // before/after comparison has to run AFTER the save — an EF query issued before SaveChanges
+        // still reads the pre-edit rows and would miss a specification-only edit.
+        if (previousCaptionSpecs is not null)
+        {
+            var nextCaptionSpecs = await ProductCaptionSpecifications
+                .LoadAsync(Db, product, cancellationToken)
+                .ConfigureAwait(false);
+            channelContentChanged = channelContentChanged ||
+                !previousCaptionSpecs.SequenceEqual(nextCaptionSpecs);
+        }
+
         if (channelContentChanged)
         {
             if (_channelCaptionSync is not null)
@@ -442,10 +550,9 @@ public sealed class ProductService : MerchantServiceBase
             {
                 product.ChannelRevision++;
             }
-        }
 
-        product.UpdatedAt = Clock.UtcNow;
-        await SaveChangesTranslatingSkuRaceAsync(cancellationToken).ConfigureAwait(false);
+            await SaveChangesTranslatingSkuRaceAsync(cancellationToken).ConfigureAwait(false);
+        }
 
         // PR-1 corrective F3: a variant product's update response carries the derived display values
         // (min active price / sum of active stocks) alongside the untouched base Price/Stock; a plain
@@ -1024,26 +1131,32 @@ public sealed class ProductService : MerchantServiceBase
             p.Sku,
             p.CostPrice,
             ProductSpecifications.Deserialize(p.SpecificationsJson),
+            p.GlobalCategoryId ?? Guid.Empty,
             p.DiscountBasePrice,
             backInStockWaiterCount,
             effectivePrice,
             effectiveStock,
-            p.GlobalCategoryId,
             structured?.PathFa,
             structuredValues is not null,
-            structuredValues);
+            structuredValues,
+            structured?.Slug ?? string.Empty,
+            structured?.AllowCustomAttributes ?? false,
+            structured?.CustomSpecifications ?? []);
     }
 
-    /// <summary>Per-product taxonomy projection carried into <see cref="ToDto"/> (§4.2).</summary>
+    /// <summary>Per-product taxonomy projection carried into <see cref="ToDto"/> (v0.11.0 §6.2).</summary>
     private sealed record ProductStructuredProjection(
         string? PathFa,
-        IReadOnlyList<StructuredAttributeValueDto> Values);
+        string Slug,
+        bool AllowCustomAttributes,
+        IReadOnlyList<StructuredAttributeValueDto> Values,
+        IReadOnlyList<ProductCustomSpecificationRowDto> CustomSpecifications);
 
     /// <summary>
-    /// Batched read for a product page: the leaf <c>PathFa</c> values and the structured value rows
-    /// joined to their live attribute code/sort-order (tenant rows stay behind the global query
-    /// filter; the reference tables are non-tenant <c>AsNoTracking</c> reads). One query per table,
-    /// never one per product.
+    /// Batched read for a product page: the linked leaf's <c>PathFa</c>/<c>Slug</c>/<c>AllowCustomAttributes</c>,
+    /// the structured value rows joined to their live attribute code/sort-order, and the merchant custom
+    /// specification rows (tenant rows stay behind the global query filter; the reference tables are
+    /// non-tenant <c>AsNoTracking</c> reads). One query per table, never one per product.
     /// </summary>
     private async Task<Dictionary<Guid, ProductStructuredProjection>> LoadStructuredProjectionsAsync(
         List<Product> products,
@@ -1057,22 +1170,36 @@ public sealed class ProductService : MerchantServiceBase
 
         var productIds = products.Select(p => p.Id).ToList();
         var leafIds = products
-            .Where(p => p.GlobalCategoryId.HasValue)
-            .Select(p => p.GlobalCategoryId!.Value)
+            .Select(p => p.GlobalCategoryId)
             .Distinct()
             .ToList();
 
-        var pathsByLeaf = new Dictionary<Guid, string>();
+        var leavesById = new Dictionary<Guid, (string PathFa, string Slug, bool AllowCustomAttributes)>();
         if (leafIds.Count > 0)
         {
             var leaves = await Db.GlobalCategories
                 .AsNoTracking()
                 .Where(c => leafIds.Contains(c.Id))
-                .Select(c => new { c.Id, c.PathFa })
+                .Select(c => new { c.Id, c.PathFa, c.Slug, c.AllowCustomAttributes })
                 .ToListAsync(cancellationToken)
                 .ConfigureAwait(false);
-            pathsByLeaf = leaves.ToDictionary(c => c.Id, c => c.PathFa);
+            leavesById = leaves.ToDictionary(c => c.Id, c => (c.PathFa, c.Slug, c.AllowCustomAttributes));
         }
+
+        var customSpecRows = await Db.ProductCustomSpecifications
+            .AsNoTracking()
+            .Where(s => productIds.Contains(s.ProductId))
+            .Select(s => new { s.ProductId, s.Title, s.Value, s.Position })
+            .ToListAsync(cancellationToken)
+            .ConfigureAwait(false);
+        var customSpecsByProduct = customSpecRows
+            .GroupBy(s => s.ProductId)
+            .ToDictionary(
+                group => group.Key,
+                group => (IReadOnlyList<ProductCustomSpecificationRowDto>)group
+                    .OrderBy(s => s.Position)
+                    .Select(s => new ProductCustomSpecificationRowDto(s.Title, s.Value, s.Position))
+                    .ToList());
 
         var storedValues = await Db.ProductAttributeValues
             .AsNoTracking()
@@ -1111,32 +1238,35 @@ public sealed class ProductService : MerchantServiceBase
 
         foreach (var product in products)
         {
-            var pathFa = product.GlobalCategoryId is { } ownLeaf
-                ? pathsByLeaf.GetValueOrDefault(ownLeaf)
-                : null;
+            (string PathFa, string Slug, bool AllowCustomAttributes) leaf = default;
+            if (product.GlobalCategoryId is { } ownLeafId)
+            {
+                leaf = leavesById.GetValueOrDefault(ownLeafId);
+            }
 
             var values = new List<(int SortOrder, StructuredAttributeValueDto Value)>();
-            if (product.GlobalCategoryId is { } leafId
-                && valuesByProduct.TryGetValue(product.Id, out var rows))
+            if (valuesByProduct.TryGetValue(product.Id, out var rows))
             {
                 foreach (var row in rows)
                 {
                     // A row is only surfaced when its attribute still belongs to the product's leaf.
                     if (!attributesById.TryGetValue(row.AttributeId, out var attribute)
-                        || attribute.CategoryId != leafId)
+                        || attribute.CategoryId != product.GlobalCategoryId)
                     {
                         continue;
                     }
 
+                    var isCustomSelect = row.DataType == "select" && row.OptionCode is null;
                     values.Add((
                         attribute.SortOrder,
                         new StructuredAttributeValueDto(
                             attribute.Code,
                             row.DataType,
-                            row.TextValue,
+                            isCustomSelect ? null : row.TextValue,
                             row.NumberValue,
                             row.BooleanValue,
-                            row.OptionCode)));
+                            row.OptionCode,
+                            isCustomSelect ? row.TextValue : null)));
                 }
             }
 
@@ -1145,7 +1275,12 @@ public sealed class ProductService : MerchantServiceBase
                 .ThenBy(v => v.Value.AttributeCode, StringComparer.Ordinal)
                 .Select(v => v.Value)
                 .ToList();
-            result[product.Id] = new ProductStructuredProjection(pathFa, ordered);
+            result[product.Id] = new ProductStructuredProjection(
+                leaf.PathFa,
+                leaf.Slug ?? string.Empty,
+                leaf.AllowCustomAttributes,
+                ordered,
+                customSpecsByProduct.GetValueOrDefault(product.Id) ?? []);
         }
 
         return result;

@@ -1,8 +1,6 @@
 using System.Globalization;
 using System.Net;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.Logging;
-using Microsoft.Extensions.Logging.Abstractions;
 using TelegramCrm.Application.Abstractions;
 using TelegramCrm.Application.Common;
 using TelegramCrm.Domain.Entities;
@@ -55,7 +53,6 @@ public sealed class PreparedShareService
     private readonly IClock _clock;
     private readonly MiniAppLinkBuilder _miniAppLinks;
     private readonly ITelegramPreparedMessageSender _sender;
-    private readonly ILogger<PreparedShareService> _logger;
 
     public PreparedShareService(
         IAppDbContext db,
@@ -63,8 +60,7 @@ public sealed class PreparedShareService
         IStorefrontTenantSetter storefrontTenant,
         IClock clock,
         MiniAppLinkBuilder miniAppLinks,
-        ITelegramPreparedMessageSender sender,
-        ILogger<PreparedShareService>? logger = null)
+        ITelegramPreparedMessageSender sender)
     {
         _db = db;
         _currentUser = currentUser;
@@ -72,7 +68,6 @@ public sealed class PreparedShareService
         _clock = clock;
         _miniAppLinks = miniAppLinks;
         _sender = sender;
-        _logger = logger ?? NullLogger<PreparedShareService>.Instance;
     }
 
     public async Task<PreparedShareDto> PrepareAsync(
@@ -113,15 +108,13 @@ public sealed class PreparedShareService
         Guid productId,
         CancellationToken cancellationToken)
     {
-        var visibility = await StorefrontCategoryVisibility.LoadAsync(
-            _db.Categories, shop.Id, _logger, cancellationToken).ConfigureAwait(false);
-        var visibleIds = visibility.VisibleIds();
+        // v0.11.0 §4.5: no category-visibility gate — a share resolves for any active product.
         var product = await _db.Products
             .AsNoTracking()
             // v0.7.0 §3.1: a shared variant product names its cheapest variant as «from X» and lists up to
             // ten display-only rows — labels and prices only, never a variant id or link.
             .Include(p => p.Variants)
-            .FirstOrDefaultAsync(p => p.Id == productId && p.IsActive && visibleIds.Contains(p.CategoryId), cancellationToken)
+            .FirstOrDefaultAsync(p => p.Id == productId && p.IsActive, cancellationToken)
             .ConfigureAwait(false)
             ?? throw new NotFoundException("product_not_found", "Product was not found.");
 

@@ -109,6 +109,9 @@ public interface IAppDbContext
     /// <summary>Typed structured attribute values of tenant products (v0.10.0 contract §3.2).</summary>
     DbSet<ProductAttributeValue> ProductAttributeValues { get; }
 
+    /// <summary>Merchant-authored free-form specification rows of tenant products (v0.11.0 contract §3.3).</summary>
+    DbSet<ProductCustomSpecification> ProductCustomSpecifications { get; }
+
     /// <summary>
     /// Relational database facade, used for explicit transactions and set-based atomic
     /// updates (stock decrement / restore, contract v1.2 §3.3–§3.4).

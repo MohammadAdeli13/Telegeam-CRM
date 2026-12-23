@@ -134,6 +134,9 @@ public class CrmDbContext : DbContext, IAppDbContext
     /// <summary>Typed structured attribute values of tenant products (v0.10.0 contract §3.2).</summary>
     public DbSet<ProductAttributeValue> ProductAttributeValues => Set<ProductAttributeValue>();
 
+    /// <summary>Merchant-authored free-form specification rows (v0.11.0 contract §3.3).</summary>
+    public DbSet<ProductCustomSpecification> ProductCustomSpecifications => Set<ProductCustomSpecification>();
+
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {

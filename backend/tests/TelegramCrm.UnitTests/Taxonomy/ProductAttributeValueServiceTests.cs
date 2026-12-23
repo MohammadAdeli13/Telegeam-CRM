@@ -105,7 +105,7 @@ public sealed class ProductAttributeValueServiceTests
     }
 
     [Fact]
-    public async Task ResolveLeaf_Unknown_ThrowsTaxonomyNotFound()
+    public async Task ResolveLeaf_Unknown_ThrowsGlobalCategoryNotFound()
     {
         var (db, service, _) = await CreateAsync();
         await using var _ = db;
@@ -113,11 +113,11 @@ public sealed class ProductAttributeValueServiceTests
         var exception = await Assert.ThrowsAsync<NotFoundException>(
             () => service.ResolveLeafAsync(Guid.NewGuid()));
 
-        Assert.Equal("taxonomy_not_found", exception.Code);
+        Assert.Equal("global_category_not_found", exception.Code);
     }
 
     [Fact]
-    public async Task ResolveLeaf_DepthTwoNode_ThrowsTaxonomyNotLeaf()
+    public async Task ResolveLeaf_DepthTwoNode_ThrowsGlobalCategoryNotSelectable()
     {
         var (db, service, fixture) = await CreateAsync();
         await using var _ = db;
@@ -125,7 +125,7 @@ public sealed class ProductAttributeValueServiceTests
         var exception = await Assert.ThrowsAsync<DomainException>(
             () => service.ResolveLeafAsync(fixture.ParentCategoryId));
 
-        Assert.Equal("taxonomy_not_leaf", exception.Code);
+        Assert.Equal("global_category_not_selectable", exception.Code);
     }
 
     [Fact]

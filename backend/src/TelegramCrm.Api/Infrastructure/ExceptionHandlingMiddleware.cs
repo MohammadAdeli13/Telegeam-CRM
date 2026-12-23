@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Microsoft.AspNetCore.Mvc;
 using TelegramCrm.Domain.Exceptions;
 using TelegramCrm.Infrastructure.Persistence;
@@ -92,6 +93,15 @@ public sealed partial class ExceptionHandlingMiddleware
     private static (int Status, string Code, string Title, Dictionary<string, object?> Extensions) Map(
         Exception exception) => exception switch
         {
+            // v0.11.0 §6.3: a non-UUID globalCategoryId cannot be bound by the framework (JSON body or
+            // query string). Left unmapped it surfaced as a 500 internal_error, but the contract is a
+            // deterministic 422 invalid_global_category_id whichever surface carried the value.
+            BadHttpRequestException badRequest when IsMalformedGlobalCategoryId(badRequest) => (
+                StatusCodes.Status422UnprocessableEntity,
+                "invalid_global_category_id",
+                "Request could not be completed.",
+                new Dictionary<string, object?>()),
+
             InvalidOrderStatusTransitionException invalid => (
                 StatusCodes.Status409Conflict,
                 invalid.Code,
@@ -140,10 +150,34 @@ public sealed partial class ExceptionHandlingMiddleware
         "taxonomy_attribute_required",
     };
 
+    private static bool IsMalformedGlobalCategoryId(BadHttpRequestException exception)
+    {
+        for (Exception? current = exception; current is not null; current = current.InnerException)
+        {
+            if (current is JsonException json && IsGlobalCategoryIdJsonPath(json.Path))
+            {
+                return true;
+            }
+        }
+
+        // Query-string binding failures carry the parameter name only in the framework message
+        // ("Failed to bind parameter \"Guid? globalCategoryId\" from \"not-a-uuid\".").
+        return exception.Message.Contains("globalCategoryId", StringComparison.Ordinal);
+    }
+
+    private static bool IsGlobalCategoryIdJsonPath(string? path) =>
+        path is not null
+        && (path.Equals("$.globalCategoryId", StringComparison.Ordinal)
+            || path.StartsWith("$.globalCategoryId.", StringComparison.Ordinal)
+            || path.StartsWith("$.globalCategoryId[", StringComparison.Ordinal));
+
     private static int StatusFor(string code) => code switch
     {
         // v0.10.0 contract §4.4: a seed disagreement is a server-side invariant break, never a client error.
-        "seeder_checksum_mismatch" => StatusCodes.Status500InternalServerError,
+        // v0.11.0 §6.3 adds the two startup guards of the post-seed pipeline: a missing proof row and a
+        // failed zero-NULL proof both abort the host, so they can only surface as 5xx.
+        "seeder_checksum_mismatch" or "taxonomy_seed_missing" or "taxonomy_backfill_incomplete"
+            => StatusCodes.Status500InternalServerError,
 
         "validation_error"
             or "idempotency_key_required" or "invalid_status_filter" or "invalid_status" or "invalid_payment_method"
@@ -171,7 +205,7 @@ public sealed partial class ExceptionHandlingMiddleware
         // v0.8.0-contract §4.4: a member without the required code, the four invitation-death causes (one body, one
         // status), and the owner-plane 404. None may fall through to 422.
         "permission_denied" or "invitation_invalid_or_expired" => StatusCodes.Status403Forbidden,
-        "not_found" or "variant_not_found" or "taxonomy_not_found" => StatusCodes.Status404NotFound,
+        "not_found" or "variant_not_found" or "taxonomy_not_found" or "global_category_not_found" => StatusCodes.Status404NotFound,
         "already_shop_member" or "cannot_accept_own_invitation" or "staff_limit_reached"
             or "invitation_limit_reached" or "cannot_modify_owner" or "product_attribute_value_conflict"
             => StatusCodes.Status409Conflict,
@@ -226,6 +260,14 @@ public sealed partial class ExceptionHandlingMiddleware
             or "taxonomy_not_leaf" or "taxonomy_cross_leaf_attribute" or "taxonomy_invalid_option_code"
             or "taxonomy_wrong_data_type" or "taxonomy_attribute_required" or "taxonomy_unit_missing"
             or "variant_axis_duplicate"
+            // v0.11.0 contract §6.3: the unified-taxonomy guards. Leaf selectability, custom-value
+            // exclusivity, merchant custom-specification limits and the discount target conflict are all
+            // malformed-request failures (422); only the missing target is a 400 (listed above).
+            or "global_category_not_selectable" or "invalid_global_category_id" or "global_category_parent_not_allowed"
+            or "custom_value_not_allowed" or "custom_value_too_long" or "custom_value_empty"
+            or "custom_value_on_non_select" or "structured_value_ambiguous" or "structured_value_missing"
+            or "custom_specs_not_allowed" or "custom_specs_too_many" or "custom_spec_title_invalid"
+            or "custom_spec_value_invalid" or "duplicate_custom_spec_title" or "discount_target_conflict"
             => StatusCodes.Status422UnprocessableEntity,
 
         // ADR D-W2-3: token missing, unusable Mini App link configuration, or a failing Bot API call all

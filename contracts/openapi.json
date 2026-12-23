@@ -1939,6 +1939,14 @@
               ],
               "format": "int32"
             }
+          },
+          {
+            "name": "globalCategoryId",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
           }
         ],
         "responses": {
@@ -2984,7 +2992,7 @@
                 "schema": {
                   "type": "array",
                   "items": {
-                    "$ref": "#/components/schemas/TaxonomyNodeDto"
+                    "$ref": "#/components/schemas/TaxonomyChildDto"
                   }
                 }
               }
@@ -4547,6 +4555,14 @@
             "in": "query",
             "schema": {
               "type": "string"
+            }
+          },
+          {
+            "name": "globalCategoryId",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
             }
           }
         ],
@@ -6814,6 +6830,47 @@
         }
       }
     },
+    "/api/v1/storefront/{shopSlug}/category-groups": {
+      "get": {
+        "tags": [
+          "Storefront"
+        ],
+        "summary": "List active global-taxonomy chip groups for a shop.",
+        "operationId": "Storefront_CategoryGroups_List",
+        "parameters": [
+          {
+            "name": "shopSlug",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StorefrontCategoryGroupsDto"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/storefront/{shopSlug}/products": {
       "get": {
         "tags": [
@@ -6856,6 +6913,14 @@
           },
           {
             "name": "categoryId",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "globalCategoryId",
             "in": "query",
             "schema": {
               "type": "string",
@@ -9800,6 +9865,13 @@
               "string"
             ],
             "format": "double"
+          },
+          "globalCategoryId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
           }
         },
         "description": "Request body of `POST /merchant/products/discount`."
@@ -9846,6 +9918,13 @@
             ],
             "format": "int32",
             "default": 0
+          },
+          "globalCategoryId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
           }
         },
         "description": "Response body of `POST /merchant/products/discount`."
@@ -10878,6 +10957,7 @@
           "price",
           "description",
           "categoryId",
+          "globalCategoryId",
           "media",
           "duplicateOfProductId",
           "duplicateOfDraftId",
@@ -10948,6 +11028,13 @@
             ]
           },
           "categoryId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "globalCategoryId": {
             "type": [
               "null",
               "string"
@@ -12184,6 +12271,15 @@
             ],
             "items": {
               "$ref": "#/components/schemas/StructuredAttributeValueInputDto"
+            }
+          },
+          "customSpecifications": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/ProductCustomSpecificationDto"
             }
           },
           "compareAtPrice": {
@@ -13472,7 +13568,8 @@
           "isVariant",
           "unitCode",
           "unit",
-          "options"
+          "options",
+          "allowCustom"
         ],
         "type": "object",
         "properties": {
@@ -13512,6 +13609,9 @@
             "items": {
               "$ref": "#/components/schemas/LeafOptionDto"
             }
+          },
+          "allowCustom": {
+            "type": "boolean"
           }
         },
         "description": "One attribute of a leaf as returned by `GET /api/v1/taxonomy/leaves/{slug}`."
@@ -13521,7 +13621,8 @@
           "slug",
           "titleFa",
           "pathFa",
-          "groups"
+          "groups",
+          "allowCustomAttributes"
         ],
         "type": "object",
         "properties": {
@@ -13539,9 +13640,12 @@
             "items": {
               "$ref": "#/components/schemas/LeafGroupDto"
             }
+          },
+          "allowCustomAttributes": {
+            "type": "boolean"
           }
         },
-        "description": "Response body of `GET /api/v1/taxonomy/leaves/{slug}` (depth-3 leaves only)."
+        "description": "Response body of `GET /api/v1/taxonomy/leaves/{slug}` (childless leaves, §1.3).\n`AllowCustomAttributes` true means the merchant may file free-form specifications on a product\nunder this leaf instead of predefined attributes (v0.11.0 §3.3)."
       },
       "LeafGroupDto": {
         "required": [
@@ -14789,6 +14893,13 @@
               "string"
             ],
             "format": "uuid"
+          },
+          "globalCategoryId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
           }
         },
         "description": "Request body of `PATCH /api/v1/merchant/channel/drafts/{id}`; omitted fields are unchanged."
@@ -15346,6 +15457,47 @@
           }
         }
       },
+      "ProductCustomSpecificationDto": {
+        "required": [
+          "title",
+          "value"
+        ],
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string"
+          },
+          "value": {
+            "type": "string"
+          }
+        },
+        "description": "One merchant-authored free-form specification row as submitted by the merchant (v0.11.0 §3.3).\nTrimmed; title 1..80 chars and unique per product case-insensitively, value 1..500 chars."
+      },
+      "ProductCustomSpecificationRowDto": {
+        "required": [
+          "title",
+          "value",
+          "position"
+        ],
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string"
+          },
+          "value": {
+            "type": "string"
+          },
+          "position": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          }
+        },
+        "description": "One stored custom specification row on ProductDto: position is server-assigned, 0-based dense."
+      },
       "ProductDto": {
         "required": [
           "id",
@@ -15364,7 +15516,8 @@
           "miniAppProductUrl",
           "sku",
           "costPrice",
-          "specifications"
+          "specifications",
+          "globalCategoryId"
         ],
         "type": "object",
         "properties": {
@@ -15463,6 +15616,10 @@
               "$ref": "#/components/schemas/ProductSpecificationDto"
             }
           },
+          "globalCategoryId": {
+            "type": "string",
+            "format": "uuid"
+          },
           "discountBasePrice": {
             "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
             "type": [
@@ -15499,13 +15656,6 @@
             ],
             "format": "int32"
           },
-          "globalCategoryId": {
-            "type": [
-              "null",
-              "string"
-            ],
-            "format": "uuid"
-          },
           "globalCategoryPathFa": {
             "type": [
               "null",
@@ -15523,6 +15673,23 @@
             ],
             "items": {
               "$ref": "#/components/schemas/StructuredAttributeValueDto"
+            }
+          },
+          "globalCategorySlug": {
+            "type": "string",
+            "default": ""
+          },
+          "globalCategoryAllowCustomAttributes": {
+            "type": "boolean",
+            "default": false
+          },
+          "customSpecifications": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/ProductCustomSpecificationRowDto"
             }
           }
         },
@@ -16337,6 +16504,62 @@
         },
         "description": "One row of `GET /merchant/products/{id}/stock-history` (v0.3.0-b7 §1.4)."
       },
+      "StorefrontCategoryChipDto": {
+        "required": [
+          "id",
+          "slug",
+          "nameFa",
+          "nameEn",
+          "rootId",
+          "rootTitleFa",
+          "pathFa",
+          "activeProductCount",
+          "sortOrder"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "slug": {
+            "type": "string"
+          },
+          "nameFa": {
+            "type": "string"
+          },
+          "nameEn": {
+            "type": "string"
+          },
+          "rootId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "rootTitleFa": {
+            "type": "string"
+          },
+          "pathFa": {
+            "type": "string"
+          },
+          "activeProductCount": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "sortOrder": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          }
+        },
+        "description": "One storefront chip of the shared global taxonomy (v0.11.0 contract §4.2, owner decision D2):\na childless `GlobalCategory` (\"leaf\") that has at least one active product in this shop.\n`RootId`/`RootTitleFa` point at the depth-1 group header the chip is rendered under;\na root that is itself childless (e.g. `other-products`) carries its own id and title."
+      },
       "StorefrontCategoryDto": {
         "required": [
           "id",
@@ -16381,6 +16604,54 @@
           }
         },
         "description": "Active category shown in the storefront."
+      },
+      "StorefrontCategoryGroupDto": {
+        "required": [
+          "rootId",
+          "rootTitleFa",
+          "rootSortOrder",
+          "categories"
+        ],
+        "type": "object",
+        "properties": {
+          "rootId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "rootTitleFa": {
+            "type": "string"
+          },
+          "rootSortOrder": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "categories": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/StorefrontCategoryChipDto"
+            }
+          }
+        },
+        "description": "Group header of the storefront chip panel (owner decision D2): roots are section headers only,\nthey are never clickable chips themselves."
+      },
+      "StorefrontCategoryGroupsDto": {
+        "required": [
+          "groups"
+        ],
+        "type": "object",
+        "properties": {
+          "groups": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/StorefrontCategoryGroupDto"
+            }
+          }
+        },
+        "description": "Payload of `GET /api/v1/storefront/{shopSlug}/category-groups` (v0.11.0 contract §4.2):\nactive global leaves with `activeProductCount &gt;= 1`, grouped under their root headers."
       },
       "StorefrontCustomFieldDto": {
         "required": [
@@ -16546,7 +16817,11 @@
           "shortId",
           "miniAppProductUrl",
           "categoryPath",
-          "specifications"
+          "specifications",
+          "globalCategoryId",
+          "globalCategoryPathFa",
+          "globalCategorySlug",
+          "customSpecifications"
         ],
         "type": "object",
         "properties": {
@@ -16623,6 +16898,22 @@
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/ProductSpecificationDto"
+            }
+          },
+          "globalCategoryId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "globalCategoryPathFa": {
+            "type": "string"
+          },
+          "globalCategorySlug": {
+            "type": "string"
+          },
+          "customSpecifications": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ProductCustomSpecificationDto"
             }
           },
           "isSubscribed": {
@@ -17252,6 +17543,13 @@
               "string"
             ],
             "description": "Populated for `select` attributes."
+          },
+          "customText": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "Populated for a `select` attribute answered with the `allow_custom` text (§1.4)."
           }
         },
         "description": "One stored structured specification value of a product as returned by the merchant API (§4.2)."
@@ -17296,6 +17594,13 @@
               "string"
             ],
             "description": "Value for `text` attributes."
+          },
+          "customText": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "Custom value for an `allow_custom` select attribute; exclusive with OptionCode."
           }
         },
         "description": "One row of a submitted structured specification value set (§4.2, §3.2)."
@@ -17334,6 +17639,39 @@
           }
         },
         "description": "A tag as returned by the merchant back-office."
+      },
+      "TaxonomyChildDto": {
+        "required": [
+          "slug",
+          "titleFa",
+          "depth",
+          "isLeaf",
+          "allowCustomAttributes"
+        ],
+        "type": "object",
+        "properties": {
+          "slug": {
+            "type": "string"
+          },
+          "titleFa": {
+            "type": "string"
+          },
+          "depth": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int16"
+          },
+          "isLeaf": {
+            "type": "boolean"
+          },
+          "allowCustomAttributes": {
+            "type": "boolean"
+          }
+        },
+        "description": "One child of `GET /api/v1/taxonomy/categories/{key}/children` (v0.11.0 §6.1). `IsLeaf` is the\nchildless rule of §1.3 (a category with no children), never `Depth == 3`, so the UI can tell a\nselectable leaf from a drill-down node in one request."
       },
       "TaxonomyNodeDto": {
         "required": [
@@ -18725,6 +19063,16 @@
               "$ref": "#/components/schemas/StructuredAttributeValueInputDto"
             },
             "description": "Complete desired structured value set (v0.10.0 §3.2): omitted leaves the stored rows\nuntouched, present (including an empty array) replaces the whole set atomically."
+          },
+          "customSpecifications": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/ProductCustomSpecificationDto"
+            },
+            "description": "Complete desired custom specification set (v0.11.0 §3.3): omitted leaves the stored rows\nuntouched, present (including an empty array) replaces the whole set atomically by\ndelete-and-reinsert with server-assigned 0-based dense positions."
           }
         },
         "description": "Request body of `PATCH /merchant/products/{id}` — every field optional."
