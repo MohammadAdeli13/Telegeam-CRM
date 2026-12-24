@@ -6,25 +6,44 @@ namespace TelegramCrm.Application.Taxonomy;
 // Global product taxonomy read model (v0.10.0 contract §4.1)
 // ---------------------------------------------------------------------------
 
-/// <summary>One node of the global taxonomy tree: depth 1 root, depth 2 mid-level category, depth 3 leaf.</summary>
-public sealed record TaxonomyNodeDto(string Slug, string TitleFa, short Depth);
+/// <summary>
+/// One node of the global taxonomy tree: depth 1 root, depth 2 mid-level category, depth 3 leaf.
+/// <c>Id</c> is the authoritative <c>GlobalCategories.Id</c> — the value the client sends back as
+/// <c>globalCategoryId</c>.
+/// </summary>
+public sealed record TaxonomyNodeDto(Guid Id, string Slug, string TitleFa, short Depth);
 
 /// <summary>
 /// One child of <c>GET /api/v1/taxonomy/categories/{key}/children</c> (v0.11.0 §6.1). <c>IsLeaf</c> is the
 /// childless rule of §1.3 (a category with no children), never <c>Depth == 3</c>, so the UI can tell a
-/// selectable leaf from a drill-down node in one request.
+/// selectable leaf from a drill-down node in one request. <c>Id</c> is the authoritative
+/// <c>GlobalCategories.Id</c> — the value the client sends back as <c>globalCategoryId</c>.
 /// </summary>
-public sealed record TaxonomyChildDto(string Slug, string TitleFa, short Depth, bool IsLeaf, bool AllowCustomAttributes);
+public sealed record TaxonomyChildDto(
+    Guid Id,
+    string Slug,
+    string TitleFa,
+    short Depth,
+    bool IsLeaf,
+    bool AllowCustomAttributes);
 
-/// <summary>A depth-1 root of the global taxonomy tree with its depth-2 children nested (§4.1).</summary>
+/// <summary>
+/// A depth-1 root of the global taxonomy tree with its depth-2 children nested (§4.1). <c>Id</c> is the
+/// authoritative <c>GlobalCategories.Id</c> — the value the client sends back as <c>globalCategoryId</c>.
+/// </summary>
 public sealed record TaxonomyTreeNodeDto(
+    Guid Id,
     string Slug,
     string TitleFa,
     short Depth,
     IReadOnlyList<TaxonomyNodeDto> Children);
 
-/// <summary>One row of <c>GET /api/v1/taxonomy/leaves?search=</c>.</summary>
+/// <summary>
+/// One row of <c>GET /api/v1/taxonomy/leaves?search=</c>. <c>Id</c> is the authoritative
+/// <c>GlobalCategories.Id</c> — the value the client sends back as <c>globalCategoryId</c>.
+/// </summary>
 public sealed record LeafSearchItemDto(
+    Guid Id,
     string Slug,
     string TitleFa,
     string PathFa,
@@ -54,9 +73,11 @@ public sealed record LeafGroupDto(string GroupFa, IReadOnlyList<LeafAttributeDto
 /// <summary>
 /// Response body of <c>GET /api/v1/taxonomy/leaves/{slug}</c> (childless leaves, §1.3).
 /// <c>AllowCustomAttributes</c> true means the merchant may file free-form specifications on a product
-/// under this leaf instead of predefined attributes (v0.11.0 §3.3).
+/// under this leaf instead of predefined attributes (v0.11.0 §3.3). <c>Id</c> is the authoritative
+/// <c>GlobalCategories.Id</c> — the value the client sends back as <c>globalCategoryId</c>.
 /// </summary>
 public sealed record LeafDetailDto(
+    Guid Id,
     string Slug,
     string TitleFa,
     string PathFa,

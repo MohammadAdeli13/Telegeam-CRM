@@ -3337,9 +3337,12 @@ export interface components {
         /**
          * @description Response body of `GET /api/v1/taxonomy/leaves/{slug}` (childless leaves, §1.3).
          *     `AllowCustomAttributes` true means the merchant may file free-form specifications on a product
-         *     under this leaf instead of predefined attributes (v0.11.0 §3.3).
+         *     under this leaf instead of predefined attributes (v0.11.0 §3.3). `Id` is the authoritative
+         *     `GlobalCategories.Id` — the value the client sends back as `globalCategoryId`.
          */
         LeafDetailDto: {
+            /** Format: uuid */
+            id: string;
             slug: string;
             titleFa: string;
             pathFa: string;
@@ -3358,8 +3361,13 @@ export interface components {
             /** Format: int32 */
             sortOrder: number | string;
         };
-        /** @description One row of `GET /api/v1/taxonomy/leaves?search=`. */
+        /**
+         * @description One row of `GET /api/v1/taxonomy/leaves?search=`. `Id` is the authoritative
+         *     `GlobalCategories.Id` — the value the client sends back as `globalCategoryId`.
+         */
         LeafSearchItemDto: {
+            /** Format: uuid */
+            id: string;
             slug: string;
             titleFa: string;
             pathFa: string;
@@ -4459,9 +4467,12 @@ export interface components {
         /**
          * @description One child of `GET /api/v1/taxonomy/categories/{key}/children` (v0.11.0 §6.1). `IsLeaf` is the
          *     childless rule of §1.3 (a category with no children), never `Depth == 3`, so the UI can tell a
-         *     selectable leaf from a drill-down node in one request.
+         *     selectable leaf from a drill-down node in one request. `Id` is the authoritative
+         *     `GlobalCategories.Id` — the value the client sends back as `globalCategoryId`.
          */
         TaxonomyChildDto: {
+            /** Format: uuid */
+            id: string;
             slug: string;
             titleFa: string;
             /** Format: int16 */
@@ -4469,15 +4480,26 @@ export interface components {
             isLeaf: boolean;
             allowCustomAttributes: boolean;
         };
-        /** @description One node of the global taxonomy tree: depth 1 root, depth 2 mid-level category, depth 3 leaf. */
+        /**
+         * @description One node of the global taxonomy tree: depth 1 root, depth 2 mid-level category, depth 3 leaf.
+         *     `Id` is the authoritative `GlobalCategories.Id` — the value the client sends back as
+         *     `globalCategoryId`.
+         */
         TaxonomyNodeDto: {
+            /** Format: uuid */
+            id: string;
             slug: string;
             titleFa: string;
             /** Format: int16 */
             depth: number | string;
         };
-        /** @description A depth-1 root of the global taxonomy tree with its depth-2 children nested (§4.1). */
+        /**
+         * @description A depth-1 root of the global taxonomy tree with its depth-2 children nested (§4.1). `Id` is the
+         *     authoritative `GlobalCategories.Id` — the value the client sends back as `globalCategoryId`.
+         */
         TaxonomyTreeNodeDto: {
+            /** Format: uuid */
+            id: string;
             slug: string;
             titleFa: string;
             /** Format: int16 */
