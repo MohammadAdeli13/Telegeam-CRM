@@ -75,6 +75,10 @@ const THUMB = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAw
 const mug = {
   id: '00000000-0000-0000-0000-000000000101',
   categoryId: category.id,
+  globalCategoryId: '00000000-0000-4000-8000-000000000031',
+  globalCategorySlug: 'mugs',
+  globalCategoryPathFa: 'خانه و آشپزخانه > ماگ',
+  globalCategoryAllowCustomAttributes: false,
   name: 'Handmade mug',
   nameEn: null,
   description: null,
@@ -91,6 +95,10 @@ const mug = {
 const coaster = {
   id: '00000000-0000-0000-0000-000000000102',
   categoryId: category.id,
+  globalCategoryId: '00000000-0000-4000-8000-000000000031',
+  globalCategorySlug: 'mugs',
+  globalCategoryPathFa: 'خانه و آشپزخانه > ماگ',
+  globalCategoryAllowCustomAttributes: false,
   name: 'Wooden coaster',
   nameEn: null,
   description: null,
@@ -135,7 +143,6 @@ const deleteMock = vi.mocked(apiClient.DELETE);
 
 beforeEach(() => {
   setAppLanguage('en');
-  mockRoutes['/api/v1/merchant/categories'] = { items: [category] };
   mockRoutes['/api/v1/merchant/products'] = {
     items: [mug, coaster],
     page: 1,
@@ -206,7 +213,7 @@ describe('MerchantProductsPage — W6-7 products list', () => {
     expect(price.className).toContain('text-base');
     expect(price.className).toContain('font-bold');
 
-    const categoryText = within(card as HTMLElement).getByText('Mugs');
+    const categoryText = within(card as HTMLElement).getByText('خانه و آشپزخانه > ماگ');
     expect(categoryText.tagName).toBe('BDI');
 
     const metaRow = price.parentElement;

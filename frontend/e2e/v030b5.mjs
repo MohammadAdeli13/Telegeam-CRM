@@ -62,11 +62,10 @@ export async function runV030b5({ browser, baseUrl, botToken, stubTelegramBootst
   const shipping = await checked(baseUrl, '/api/v1/merchant/shipping-methods', token, 'POST', {
     name: 'B5 delivery', price: 0, requiresAddress: false, isActive: true, isPayAtDestination: false, sortOrder: 0,
   }, 201);
-  const category = await checked(baseUrl, '/api/v1/merchant/categories', token, 'POST', {
-    name: 'لیوان ب۵', nameEn: 'B5 mugs', slug: `b5c-${suffix.slice(0, 6)}`, isActive: true,
-  }, 201);
+  // v0.11.0 PR-2 cutover: no legacy tenant category is ever created — the product is seeded with only the
+  // `other-products` catch-all link the server derives when `globalCategoryId`/`categoryId` are omitted.
   const product = await checked(baseUrl, '/api/v1/merchant/products', token, 'POST', {
-    categoryId: category.id, name: 'لیوان آزمون ب۵', nameEn: 'B5 test mug', price: 120000, stock: 25, isActive: true,
+    name: 'لیوان آزمون ب۵', nameEn: 'B5 test mug', price: 120000, stock: 25, isActive: true,
   }, 201);
 
   // --- API: case sensitivity + whitespace ------------------------------------------------
@@ -174,25 +173,23 @@ export async function runV030b5({ browser, baseUrl, botToken, stubTelegramBootst
     await buyerContext.close();
   }
 
-  // --- UI: category card body opens its product sheet ------------------------------------
+  // --- UI: the products list still opens the product edit form ------------------------------
+  // (v0.11.0 PR-2: the legacy «دسته‌بندی‌ها» tab and its category-products sheet are gone; the sheet's
+  //  Edit action now lives on the product row itself, which is what this asserts.)
   const merchantContext2 = await contextFor(browser, merchantInit, stubTelegramBootstrap, baseUrl);
   const page = await merchantContext2.newPage();
   attachErrorListeners(page);
   try {
     await page.goto(`${baseUrl}/merchant/products`, { waitUntil: 'networkidle' });
-    await page.getByRole('button', { name: /^دسته‌بندی‌ها/ }).click();
-    const card = page.getByRole('button', { name: 'محصولات لیوان ب۵', exact: true });
-    await visible(card);
-    const editResponse = page.waitForResponse((r) => r.url().includes('/api/v1/merchant/products') && r.request().method() === 'GET');
-    await card.click();
-    await editResponse;
+    const row = page.getByRole('listitem').filter({ hasText: 'لیوان آزمون ب۵' }).first();
+    await visible(row);
+    // `onEdit(product)` opens the sheet from the row already loaded by the list — no extra GET fires.
+    await row.getByRole('button', { name: 'ویرایش محصول', exact: true }).click();
     const sheet = page.getByRole('dialog');
     await visible(sheet);
-    assert.ok((await sheet.innerText()).includes('لیوان آزمون ب۵'), 'the category sheet lists the category product');
-    await sheet.getByRole('button', { name: /ویرایش/ }).first().click();
     await visible(page.locator('#product-name'));
     assert.equal(await page.locator('#product-name').inputValue(), 'لیوان آزمون ب۵');
-    console.log('[E2E] B5 C PASS: category card body opens the category products sheet and its Edit action opens the product form.');
+    console.log('[E2E] B5 C PASS: the product row Edit action opens the product form with the right product.');
 
   // --- UI geometry: the cart badge is never clipped by the bottom nav --------------------
   const buyContext = await contextFor(browser, buyerInit, stubTelegramBootstrap, baseUrl);

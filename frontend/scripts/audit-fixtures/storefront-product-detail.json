@@ -123,30 +123,66 @@
             "parentCategoryId": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa2"
           }
         ],
-        "specifications": [
+        "specifications": [],
+        "globalCategoryId": "0c1c1c1c-0c1c-4c1c-8c1c-0c1c1c1c0001",
+        "globalCategorySlug": "mug-ceramic",
+        "globalCategoryPathFa": "خانه و آشپزخانه > ظروف > فنجان",
+        "globalCategoryAllowCustomAttributes": true,
+        "hasStructuredValues": true,
+        "globalSpecificationGroups": [
           {
-            "key": "جنس",
-            "value": "عربیکا ۱۰۰٪"
-          },
-          {
-            "key": "وزن",
-            "value": "۲۵۰ گرم"
-          },
-          {
-            "key": "رُست",
-            "value": "متوسط"
+            "groupFa": "مشخصات اصلی",
+            "items": [
+              {
+                "attributeCode": "material",
+                "titleFa": "جنس",
+                "dataType": "select",
+                "optionLabelFa": "عربیکا",
+                "displayValue": "عربیکا"
+              },
+              {
+                "attributeCode": "weight",
+                "titleFa": "وزن",
+                "dataType": "number",
+                "displayValue": "۲۵۰",
+                "unitSymbol": "گرم"
+              }
+            ]
           }
-        ]
+        ],
+        "customSpecifications": []
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/storefront/noor-gallery/favorites/summary",
+      "status": 200,
+      "json": {
+        "isFavoriteShop": false,
+        "favoriteProductCount": 0
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/storefront/noor-gallery/favorites/products",
+      "status": 200,
+      "json": {
+        "items": [],
+        "total": 0,
+        "page": 1,
+        "pageSize": 50,
+        "productIds": []
       }
     }
   ],
   "expect": {
-    "selector": "[data-testid=\"product-gallery-track\"], main h1",
-    "min": 2,
+    "selector": "[data-testid=\"product-gallery-track\"], [data-testid=\"pdp-global-specifications\"]",
+    "min": 1,
     "url": null,
     "forbid": [
       "[role=alert]",
-      "[aria-busy=true]"
+      "[aria-busy=true]",
+      "[data-testid=\"pdp-custom-specifications\"]"
     ]
   }
 }

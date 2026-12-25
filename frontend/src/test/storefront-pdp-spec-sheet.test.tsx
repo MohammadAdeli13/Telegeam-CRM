@@ -9,12 +9,12 @@ import '@/shared/lib/i18n';
 import { setAppLanguage } from '@/shared/lib/i18n';
 
 /**
- * v0.3.0-b7 §2.2 — the PDP spec sheet.
- *
- * Digikala-style two-column table: no header row, no «کلید/مقدار» wording, the
- * merchant's display order preserved, boolean values rendered as icons with an
- * `sr-only` label, and every value a text node inside `<bdi>` so markup a
- * merchant typed can never become HTML.
+ * v0.11.0 §5.4/§5.5 — the PDP spec sheet reads ONLY the server's structured
+ * sources: `globalSpecificationGroups` (grouped, `displayValue` printed verbatim
+ * — the server owns digits/unit formatting, so the client never appends the unit)
+ * and the `customSpecifications` group. A product with neither renders no
+ * section at all, every value is a text node inside `<bdi>`, and the legacy
+ * `specifications` table is gone.
  */
 vi.mock('@/shared/api/client', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/shared/api/client')>();
@@ -58,7 +58,12 @@ const shop = {
 
 const product = {
   id: '00000000-0000-0000-0000-000000000101',
-  categoryId: 'cat-coffee',
+  categoryId: '00000000-0000-0000-0000-000000000000',
+  globalCategoryId: '00000000-0000-4000-8000-0000000000a1',
+  globalCategorySlug: 'espresso',
+  globalCategoryPathFa: 'نوشیدنی گرم > قهوه > اسپرسو',
+  globalSpecificationGroups: [] as unknown[],
+  customSpecifications: [] as Array<{ title: string; value: string }>,
   name: 'قهوه اسپرسو',
   nameEn: 'Espresso',
   description: 'ترکیب عربیکا و روبوستا با رُست متوسط.',
@@ -68,8 +73,6 @@ const product = {
   images: [],
   shortId: 'short1',
   miniAppProductUrl: null,
-  categoryPath: [],
-  specifications: [] as Array<{ key: string; value: string }>,
 };
 
 const getMock = vi.mocked(apiClient.GET);
@@ -94,20 +97,14 @@ function renderDetail() {
   );
 }
 
-function mockSpecifications(specifications: Array<{ key: string; value: string }>) {
+function mockDetail(overrides: Record<string, unknown> = {}) {
   getMock.mockImplementation(
-    async () =>
-      ({
-        data: { ...product, specifications },
-        response: new Response(),
-      }) as never,
+    async () => ({ data: { ...product, ...overrides }, response: new Response() }) as never,
   );
 }
 
-function specRows() {
-  const sheet = screen.getByTestId('pdp-spec-sheet');
-  const table = within(sheet).getByRole('table');
-  return { sheet, table };
+function group(groupFa: string, items: Array<Record<string, unknown>>) {
+  return { groupFa, items };
 }
 
 beforeEach(() => {
@@ -115,146 +112,81 @@ beforeEach(() => {
   getMock.mockReset();
 });
 
-describe('StorefrontProductDetailPage spec sheet (v0.3.0-b7 §2.2)', () => {
-  it('renders no table and no spec section when the list is empty', async () => {
-    mockSpecifications([]);
+describe('StorefrontProductDetailPage spec sheet (§5.4, §5.5)', () => {
+  it('renders no spec section when the product carries no structured values', async () => {
+    mockDetail();
     renderDetail();
 
     await screen.findByRole('heading', { level: 1, name: 'قهوه اسپرسو' });
 
     expect(screen.queryByTestId('pdp-spec-sheet')).toBeNull();
     expect(document.querySelectorAll('table')).toHaveLength(0);
-    expect(screen.queryByText('جدول مشخصات')).toBeNull();
   });
 
-  it('renders a header-less two-column table titled جدول مشخصات', async () => {
-    mockSpecifications([
-      { key: 'جنس', value: 'چرم طبیعی' },
-      { key: 'سایز', value: '۴۲' },
-    ]);
-    renderDetail();
-
-    await screen.findByRole('heading', { level: 1, name: 'قهوه اسپرسو' });
-
-    const { sheet, table } = specRows();
-    expect(within(sheet).getByRole('heading', { level: 2, name: 'جدول مشخصات' })).toBeInTheDocument();
-    expect(table.querySelector('thead')).toBeNull();
-    expect(within(table).getAllByRole('rowheader')).toHaveLength(2);
-    expect(within(table).getAllByRole('cell')).toHaveLength(2);
-    // The table must never reintroduce the old «کلید/مقدار» vocabulary.
-    expect(sheet.textContent).not.toMatch(/کلید|مقدار|Key|Value/);
-  });
-
-  it('renders grouped taxonomy specs and retains custom specs without exposing merchant-only fields', async () => {
-    getMock.mockImplementation(
-      async () =>
-        ({
-          data: {
-            ...product,
-            specifications: [{ key: 'یادداشت فروشنده', value: 'ساخت ایران' }],
-            globalSpecificationGroups: [
-              {
-                groupFa: 'مشخصات اصلی',
-                items: [
-                  {
-                    attributeCode: 'material',
-                    titleFa: 'جنس',
-                    dataType: 'select',
-                    optionLabelFa: 'چرم طبیعی',
-                  },
-                  {
-                    attributeCode: 'weight',
-                    titleFa: 'وزن',
-                    dataType: 'number',
-                    displayValue: '۱٫۲',
-                    unitCode: 'kg',
-                    unitSymbol: 'کیلوگرم',
-                  },
-                ],
-              },
-            ],
-            variants: [
-              {
-                id: 'variant-1',
-                label: 'گزینه فروش',
-                price: 120000,
-                compareAtPrice: null,
-                stock: 2,
-                imageUrl: null,
-                options: [],
-                isSubscribed: false,
-                effectivePrice: 120000,
-                inheritsBasePrice: true,
-                sku: 'MERCHANT-SKU-SECRET',
-                variantSku: 'MERCHANT-VARIANT-SECRET',
-                costPrice: 90000,
-              },
-            ],
+  it('prints the server displayValue verbatim and never re-appends the unit', async () => {
+    mockDetail({
+      globalSpecificationGroups: [
+        group('مشخصات اصلی', [
+          {
+            attributeCode: 'weight',
+            titleFa: 'وزن',
+            dataType: 'number',
+            displayValue: '۱٫۲ کیلوگرم',
+            unitCode: 'kg',
+            unitSymbol: 'کیلوگرم',
           },
-          response: new Response(),
-        }) as never,
-    );
+        ]),
+      ],
+    });
     renderDetail();
 
     await screen.findByRole('heading', { level: 1, name: 'قهوه اسپرسو' });
 
     const groups = screen.getByTestId('pdp-global-specifications');
+    expect(within(groups).getByText('۱٫۲ کیلوگرم').tagName).toBe('BDI');
+    expect(groups.textContent).not.toContain('۱٫۲ کیلوگرم کیلوگرم');
     expect(within(groups).getByRole('heading', { level: 3, name: 'مشخصات اصلی' })).toBeInTheDocument();
-    expect(within(groups).getByText('چرم طبیعی')).toBeInTheDocument();
-    expect(within(groups).getByText('۱٫۲ کیلوگرم')).toBeInTheDocument();
-    expect(within(groups).getByText('جنس')).toBeInTheDocument();
     expect(within(groups).getByText('وزن')).toBeInTheDocument();
-    expect(within(screen.getByTestId('pdp-spec-sheet')).getByText('ساخت ایران')).toBeInTheDocument();
-
-    const renderedPage = screen.getByTestId('pdp-scroll-content').textContent ?? '';
-    expect(renderedPage).not.toContain('MERCHANT-SKU-SECRET');
-    expect(renderedPage).not.toContain('MERCHANT-VARIANT-SECRET');
-    expect(renderedPage).not.toContain('90000');
-    expect(renderedPage).not.toContain('sku');
-    expect(renderedPage).not.toContain('variantSku');
-    expect(renderedPage).not.toContain('costPrice');
   });
 
-  it('uses the localized specification title in English', async () => {
-    await setAppLanguage('en', { explicit: false });
-    mockSpecifications([{ key: 'Material', value: 'Leather' }]);
-    renderDetail();
-
-    await screen.findByRole('heading', { level: 1, name: 'Espresso' });
-    expect(screen.getByRole('heading', { level: 2, name: 'Specifications table' })).toBeInTheDocument();
-  });
-
-  it('preserves the merchant display order of keys and values', async () => {
-    mockSpecifications([
-      { key: 'جنس', value: 'چرم طبیعی' },
-      { key: 'رنگ', value: 'مشکی' },
-      { key: 'سایز', value: '۴۲' },
-    ]);
+  it('appends the customSpecifications group after the predefined groups', async () => {
+    mockDetail({
+      globalSpecificationGroups: [
+        group('مشخصات اصلی', [
+          { attributeCode: 'material', titleFa: 'جنس', dataType: 'select', displayValue: 'چرم طبیعی' },
+        ]),
+      ],
+      customSpecifications: [
+        { title: 'گارانتی', value: '۱۸ ماه' },
+        { title: 'ضدآب', value: 'بله' },
+      ],
+    });
     renderDetail();
 
     await screen.findByRole('heading', { level: 1, name: 'قهوه اسپرسو' });
 
-    const { table } = specRows();
-    const keys = within(table).getAllByRole('rowheader').map((cell) => cell.textContent);
-    const values = within(table).getAllByRole('cell').map((cell) => cell.textContent);
-    expect(keys).toEqual(['جنس', 'رنگ', 'سایز']);
-    expect(values).toEqual(['چرم طبیعی', 'مشکی', '۴۲']);
-
-    // Key/value typography stays on the token scale, and the key column is the narrower one.
-    const firstKey = within(table).getAllByRole('rowheader')[0] as HTMLElement;
-    expect(firstKey.tagName).toBe('TH');
-    expect(firstKey).toHaveAttribute('scope', 'row');
-    expect(firstKey).toHaveClass('w-[38%]');
-    expect(firstKey).toHaveClass('bg-muted/50');
-    expect(firstKey).toHaveClass('text-sm');
-    expect(within(table).getAllByRole('cell')[0]).toHaveClass('text-sm');
-    // Every value is isolated for mixed-direction content.
-    expect(screen.getByText('چرم طبیعی').tagName).toBe('BDI');
+    const groups = screen.getByTestId('pdp-global-specifications');
+    const custom = screen.getByTestId('pdp-custom-specifications');
+    expect(within(custom).getByRole('heading', { level: 3, name: 'مشخصات تکمیلی' })).toBeInTheDocument();
+    const rows = within(custom).getAllByRole('term').map((term) => term.textContent);
+    expect(rows).toEqual(['گارانتی', 'ضدآب']);
+    // Predefined groups come first, custom rows after them.
+    expect(groups.compareDocumentPosition(custom) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
-  it('renders in-cell markup as text, never as HTML', async () => {
+  it('renders no custom group when other-products has zero rows', async () => {
+    mockDetail({ customSpecifications: [] });
+    renderDetail();
+
+    await screen.findByRole('heading', { level: 1, name: 'قهوه اسپرسو' });
+
+    expect(screen.queryByTestId('pdp-custom-specifications')).toBeNull();
+    expect(screen.queryByTestId('pdp-spec-sheet')).toBeNull();
+  });
+
+  it('renders merchant text as text, never as HTML', async () => {
     const hostile = '<b>ضدآب</b><script>alert(1)</script>';
-    mockSpecifications([{ key: 'ویژگی', value: hostile }]);
+    mockDetail({ customSpecifications: [{ title: 'ویژگی', value: hostile }] });
     renderDetail();
 
     await screen.findByRole('heading', { level: 1, name: 'قهوه اسپرسو' });
@@ -263,29 +195,33 @@ describe('StorefrontProductDetailPage spec sheet (v0.3.0-b7 §2.2)', () => {
     expect(value.tagName).toBe('BDI');
     expect(value.querySelector('b')).toBeNull();
     expect(value.querySelector('script')).toBeNull();
-    expect(document.querySelector('td b')).toBeNull();
-    expect(document.querySelector('td script')).toBeNull();
+    expect(document.querySelector('dd script')).toBeNull();
     expect(value.textContent).toBe(hostile);
   });
 
-  it('renders boolean specs as icons with a screen-reader label, never as raw ✅/❌', async () => {
-    mockSpecifications([
-      { key: 'ضدآب', value: 'بله' },
-      { key: 'گارانتی', value: 'خیر' },
-    ]);
+  it('uses the localized specification title in English', async () => {
+    await setAppLanguage('en', { explicit: false });
+    mockDetail({
+      globalSpecificationGroups: [
+        group('Main specifications', [
+          { attributeCode: 'material', titleFa: 'Material', dataType: 'select', displayValue: 'Leather' },
+        ]),
+      ],
+    });
     renderDetail();
 
-    await screen.findByRole('heading', { level: 1, name: 'قهوه اسپرسو' });
-
-    const { sheet } = specRows();
-    expect(sheet.textContent).not.toMatch(/✅|❌/);
-    expect(within(sheet).getByText('دارد', { selector: '.sr-only' })).toBeInTheDocument();
-    expect(within(sheet).getByText('ندارد', { selector: '.sr-only' })).toBeInTheDocument();
-    expect(sheet.querySelectorAll('svg')).not.toHaveLength(0);
+    await screen.findByRole('heading', { level: 1, name: 'Espresso' });
+    expect(screen.getByRole('heading', { level: 2, name: 'Specifications table' })).toBeInTheDocument();
   });
 
   it('renders the sheet below the description disclosure', async () => {
-    mockSpecifications([{ key: 'جنس', value: 'چرم طبیعی' }]);
+    mockDetail({
+      globalSpecificationGroups: [
+        group('مشخصات اصلی', [
+          { attributeCode: 'material', titleFa: 'جنس', dataType: 'select', displayValue: 'چرم طبیعی' },
+        ]),
+      ],
+    });
     renderDetail();
 
     await screen.findByRole('heading', { level: 1, name: 'قهوه اسپرسو' });
@@ -293,5 +229,74 @@ describe('StorefrontProductDetailPage spec sheet (v0.3.0-b7 §2.2)', () => {
     const description = screen.getByText('توضیحات محصول').closest('details') as HTMLElement;
     const sheet = screen.getByTestId('pdp-spec-sheet');
     expect(description.compareDocumentPosition(sheet) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it('shows a visible axis heading above the variant chip rail', async () => {
+    mockDetail({
+      variants: [
+        {
+          id: 'variant-1',
+          label: '۲۵۰ گرمی',
+          price: 120000,
+          compareAtPrice: null,
+          stock: 3,
+          imageUrl: null,
+          options: [
+            { id: 'opt-1', name: 'وزن', value: '250 g', attributeCode: 'weight', optionValueCode: '250g', unitCode: 'g', sortOrder: 0 },
+          ],
+          isSubscribed: false,
+          effectivePrice: 120000,
+          inheritsBasePrice: true,
+        },
+      ],
+    });
+    renderDetail();
+
+    await screen.findByRole('heading', { level: 1, name: 'قهوه اسپرسو' });
+
+    expect(screen.getByRole('heading', { level: 3, name: /وزن/ })).toBeInTheDocument();
+    expect(screen.getByRole('radiogroup')).toBeInTheDocument();
+  });
+
+  it('renders the breadcrumb from the global leaf path with no tenant id', async () => {
+    mockDetail({
+      categoryId: '00000000-0000-0000-0000-000000000000',
+      globalCategoryPathFa: 'نوشیدنی گرم > قهوه > اسپرسو',
+    });
+    renderDetail();
+
+    await screen.findByRole('heading', { level: 1, name: 'قهوه اسپرسو' });
+
+    const nav = screen.getByRole('navigation', { name: 'مسیر دسته‌بندی' });
+    expect(within(nav).getByText('نوشیدنی گرم')).toBeInTheDocument();
+    expect(within(nav).getByText('قهوه')).toBeInTheDocument();
+    expect(within(nav).getByText('اسپرسو')).toBeInTheDocument();
+  });
+
+  it('announces the variant hint exactly once (disabled buy bar only)', async () => {
+    mockDetail({
+      variants: [
+        {
+          id: 'variant-1',
+          label: '۲۵۰ گرمی',
+          price: 120000,
+          compareAtPrice: null,
+          stock: 3,
+          imageUrl: null,
+          options: [
+            { id: 'opt-1', name: 'وزن', value: '250 g', attributeCode: 'weight', optionValueCode: '250g', unitCode: 'g', sortOrder: 0 },
+          ],
+          isSubscribed: false,
+          effectivePrice: 120000,
+          inheritsBasePrice: true,
+        },
+      ],
+    });
+    renderDetail();
+
+    await screen.findByRole('heading', { level: 1, name: 'قهوه اسپرسو' });
+
+    // §5.4 bug 6 — the hint is rendered exactly once, in the disabled buy bar.
+    expect(screen.getAllByText(/برای این محصول یک گزینه انتخاب کنید/)).toHaveLength(1);
   });
 });

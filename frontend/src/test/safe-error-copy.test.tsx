@@ -407,6 +407,21 @@ const ALLOWED: Array<[string, string, string]> = [
     'Your access to this shop has expired. Ask the shop owner to extend it or choose another shop.',
     'دسترسی شما به این فروشگاه منقضی شده است. از مالک فروشگاه بخواهید دسترسی را تمدید کند یا فروشگاه دیگری انتخاب کنید.',
   ],
+  ['global_category_not_found', 'That category no longer exists.', 'این دسته‌بندی دیگر وجود ندارد.'],
+  ['global_category_not_selectable', 'Choose a final category (a leaf) for this product.', 'برای این محصول یک دسته‌بندی نهایی (برگ) انتخاب کنید.'],
+  ['invalid_global_category_id', 'That category reference is not valid.', 'شناسهٔ دسته‌بندی معتبر نیست.'],
+  ['custom_value_not_allowed', 'This field only accepts one of the listed options.', 'این فیلد فقط یکی از گزینه‌های فهرست را می‌پذیرد.'],
+  ['custom_value_too_long', 'The custom value is too long (200 characters max).', 'مقدار دلخواه بیش از حد بلند است (حداکثر ۲۰۰ نویسه).'],
+  ['custom_value_empty', 'Enter a value for the custom option.', 'برای گزینهٔ دلخواه مقداری وارد کنید.'],
+  ['custom_value_on_non_select', 'A custom value is only allowed for option fields.', 'مقدار دلخواه فقط برای فیلدهای گزینه‌ای مجاز است.'],
+  ['structured_value_ambiguous', 'Choose either an option or a custom value, not both.', 'یا یکی از گزینه‌ها یا مقدار دلخواه را وارد کنید، نه هر دو.'],
+  ['structured_value_missing', 'This attribute needs a value.', 'این ویژگی نیاز به مقدار دارد.'],
+  ['custom_specs_not_allowed', 'This category does not accept additional specifications.', 'این دسته‌بندی مشخصات تکمیلی نمی‌پذیرد.'],
+  ['custom_specs_too_many', 'At most 20 additional specifications are allowed.', 'حداکثر ۲۰ مشخصهٔ تکمیلی مجاز است.'],
+  ['custom_spec_title_invalid', 'Each specification needs a title of up to 80 characters.', 'هر مشخصه باید عنوانی تا ۸۰ نویسه داشته باشد.'],
+  ['custom_spec_value_invalid', 'Each specification needs a value of up to 500 characters.', 'هر مشخصه باید مقداری تا ۵۰۰ نویسه داشته باشد.'],
+  ['duplicate_custom_spec_title', 'Two additional specifications share the same title.', 'دو مشخصهٔ تکمیلی عنوان یکسان دارند.'],
+  ['discount_target_conflict', 'Choose either a category or products, not both.', 'یا دسته‌بندی یا محصولات را انتخاب کنید، نه هر دو.'],
 ];
 
 describe('problemMessage — allow-listed codes only', () => {

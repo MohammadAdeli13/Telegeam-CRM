@@ -159,12 +159,6 @@ beforeEach(() => {
   postMock.mockReset();
 
   getMock.mockImplementation(async (path) => {
-    if (path === '/api/v1/merchant/categories') {
-      return {
-        data: { items: [category], total: 1, page: 1, pageSize: 100 },
-        response: new Response(),
-      } as never;
-    }
     if (path === '/api/v1/merchant/products') {
       return {
         data: { items: [discountedProduct(), plainProduct], total: 2, page: 1, pageSize: 20 },

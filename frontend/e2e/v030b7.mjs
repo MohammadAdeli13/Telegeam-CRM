@@ -54,20 +54,18 @@ export async function runV030b7({ browser, baseUrl, botToken, stubTelegramBootst
   token = (await checked(baseUrl, '/api/v1/auth/switch-tenant', token, 'POST', { tenantId: shop.id }, 200)).accessToken;
   const buyerToken = (await checked(baseUrl, '/api/v1/auth/telegram', null, 'POST', { initData: buyerInit }, 200)).accessToken;
 
-  const category = await checked(baseUrl, '/api/v1/merchant/categories', token, 'POST', {
-    name: 'دسته ب۷', nameEn: 'B7 category', slug: `b7c-${suffix.slice(0, 6)}`, isActive: true,
-  }, 201);
+  // v0.11.0 PR-2 cutover: no legacy tenant category and no legacy `specifications` rows — the product is
+  // seeded on the `other-products` catch-all leaf with custom specification rows (contract §6.2/§6.4).
   const product = await checked(baseUrl, '/api/v1/merchant/products', token, 'POST', {
-    categoryId: category.id,
     name: 'ماگ آزمون ب۷',
     nameEn: 'B7 test mug',
     price: 120000,
     stock: 20,
     isActive: true,
-    specifications: [
-      { key: 'جنس', value: 'سرامیک' },
-      { key: 'ظرفیت', value: '۳۵۰ میلی‌لیتر' },
-      { key: 'رنگ', value: 'مشکی' },
+    customSpecifications: [
+      { title: 'جنس', value: 'سرامیک' },
+      { title: 'ظرفیت', value: '۳۵۰ میلی‌لیتر' },
+      { title: 'رنگ', value: 'مشکی' },
     ],
   }, 201);
 
@@ -184,7 +182,7 @@ export async function runV030b7({ browser, baseUrl, botToken, stubTelegramBootst
     });
     await buyer.waitForTimeout(600);
     const geometry = await buyer.evaluate(() => {
-      const rows = [...document.querySelectorAll('[data-testid="pdp-spec-sheet"] tbody tr')];
+      const rows = [...document.querySelectorAll('[data-testid="pdp-spec-sheet"] dl > div')];
       const last = rows[rows.length - 1];
       const bar = document.querySelector('[data-testid="product-buy-bar"]');
       const container = document.querySelector('[data-testid="pdp-scroll-content"]');

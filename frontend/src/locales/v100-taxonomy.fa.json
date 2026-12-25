@@ -19,13 +19,11 @@
     "specifications": "مشخصات محصول",
     "singlePreset": "استفاده از گزینه‌های استاندارد",
     "errors": {
-      "notFound": "دسته‌بندی taxonomy انتخاب‌شده یافت نشد.",
-      "notLeaf": "یک دسته‌بندی نهایی taxonomy انتخاب کنید.",
-      "invalidOptionCode": "یکی از گزینه‌های انتخاب‌شده دیگر معتبر نیست.",
-      "wrongDataType": "قالب یکی از مقادیر taxonomy معتبر نیست.",
-      "attributeRequired": "همه ویژگی‌های الزامی taxonomy را تکمیل کنید.",
-      "unitMissing": "واحد الزامی وارد نشده است.",
-      "crossLeafAttribute": "ویژگی‌های taxonomy باید متعلق به دسته انتخاب‌شده باشند."
-    }
+      "notLeaf": "برای این محصول یک دسته‌بندی نهایی (برگ) انتخاب کنید."
+    },
+    "otherProducts": {
+      "label": "سایر کالاها"
+    },
+    "customValuePlaceholder": "مقدار سفارشی را وارد کنید"
   }
 }

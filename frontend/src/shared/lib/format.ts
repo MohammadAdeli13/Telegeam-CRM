@@ -198,31 +198,6 @@ export function formatCardNumberDisplay(raw: string | null | undefined): string 
   return raw.trim();
 }
 
-export function formatRemainingTime(
-  expiresAtIso: string,
-  nowMs: number,
-  language: string,
-): { expired: boolean; text: string } {
-  const targetMs = new Date(expiresAtIso).getTime();
-  if (Number.isNaN(targetMs)) {
-    return { expired: true, text: '00:00' };
-  }
-  const diffSeconds = Math.floor((targetMs - nowMs) / 1000);
-  if (diffSeconds <= 0) {
-    return { expired: true, text: language.startsWith('fa') ? '۰۰:۰۰' : '00:00' };
-  }
-
-  const hours = Math.floor(diffSeconds / 3600);
-  const minutes = Math.floor((diffSeconds % 3600) / 60);
-  const seconds = diffSeconds % 60;
-  const pad = (n: number) =>
-    formatNumber(n, language, { minimumIntegerDigits: 2, useGrouping: false });
-
-  const text =
-    hours > 0 ? `${pad(hours)}:${pad(minutes)}:${pad(seconds)}` : `${pad(minutes)}:${pad(seconds)}`;
-  return { expired: false, text };
-}
-
 export function computeEffectiveShippingCost(
   method: {
     price: number | string;

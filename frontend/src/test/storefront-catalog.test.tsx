@@ -52,10 +52,39 @@ const shop = {
   miniAppUrl: null,
 };
 
-const categories = [
-  { id: 'cat-coffee', name: 'قهوه', nameEn: 'Coffee', slug: 'cat-aaaaaa', sortOrder: 0 },
-  { id: 'cat-tea', name: 'چای', nameEn: 'Tea', slug: 'cat-bbbbbb', sortOrder: 1 },
-];
+const categoryGroups = {
+  groups: [
+    {
+      rootId: '00000000-0000-4000-8000-0000000000a1',
+      rootTitleFa: 'نوشیدنی گرم',
+      rootSortOrder: 0,
+      categories: [
+        {
+          id: 'leaf-coffee',
+          slug: 'coffee',
+          nameFa: 'قهوه',
+          nameEn: 'Coffee',
+          rootId: '00000000-0000-4000-8000-0000000000a1',
+          rootTitleFa: 'نوشیدنی گرم',
+          pathFa: 'نوشیدنی گرم > قهوه',
+          activeProductCount: 2,
+          sortOrder: 0,
+        },
+        {
+          id: 'leaf-tea',
+          slug: 'tea',
+          nameFa: 'چای',
+          nameEn: 'Tea',
+          rootId: '00000000-0000-4000-8000-0000000000a1',
+          rootTitleFa: 'نوشیدنی گرم',
+          pathFa: 'نوشیدنی گرم > چای',
+          activeProductCount: 1,
+          sortOrder: 1,
+        },
+      ],
+    },
+  ],
+};
 
 const products = [
   {
@@ -83,7 +112,7 @@ const products = [
 ];
 
 type CatalogueQuery = {
-  categoryId?: string;
+  globalCategoryId?: string;
   q?: string;
   page?: number;
   sortBy?: string;
@@ -105,7 +134,7 @@ const productQueries = (): CatalogueQuery[] =>
 
 const categoryQueries = (): number =>
   getMock.mock.calls.filter(
-    (call) => String(call[0]) === '/api/v1/storefront/{shopSlug}/categories',
+    (call) => String(call[0]) === '/api/v1/storefront/{shopSlug}/category-groups',
   ).length;
 
 function LayoutStub() {
@@ -144,8 +173,8 @@ describe('StorefrontCatalogPage chrome (Wave 9 §3.1)', () => {
     // The list endpoint deliberately ignores the filters here: the grid must also
     // guard stale rows itself, so the assertions cannot be satisfied by the mock.
     getMock.mockImplementation(async (path) => {
-      if (path === '/api/v1/storefront/{shopSlug}/categories') {
-        return { data: categories, response: new Response() } as never;
+      if (path === '/api/v1/storefront/{shopSlug}/category-groups') {
+        return { data: categoryGroups, response: new Response() } as never;
       }
       if (path === '/api/v1/storefront/{shopSlug}/products') {
         return {
@@ -197,7 +226,7 @@ describe('StorefrontCatalogPage chrome (Wave 9 §3.1)', () => {
     const first = productQueries()[0];
     expect(first?.page).toBe(1);
     expect(first?.sortBy).toBe('newest');
-    expect(first?.categoryId).toBeUndefined();
+    expect(first?.globalCategoryId).toBeUndefined();
     expect(first?.inStockOnly).toBeUndefined();
     expect(first?.onSaleOnly).toBeUndefined();
     expect(first?.minPrice).toBeUndefined();
@@ -217,11 +246,11 @@ describe('StorefrontCatalogPage chrome (Wave 9 §3.1)', () => {
 
     const dialog = await openSheet(user);
     expect(within(dialog).getByRole('group', { name: 'دسته‌بندی‌ها' })).toBeInTheDocument();
-    await user.click(within(dialog).getByRole('radio', { name: 'چای' }));
+    await user.click(within(dialog).getByRole('radio', { name: /چای/ }));
 
     // Nothing has been applied yet: the working copy does not touch the query.
     expect(productQueries()).toHaveLength(before);
-    expect(within(dialog).getByRole('radio', { name: 'چای' })).toHaveAttribute(
+    expect(within(dialog).getByRole('radio', { name: /چای/ })).toHaveAttribute(
       'aria-checked',
       'true',
     );
@@ -229,7 +258,7 @@ describe('StorefrontCatalogPage chrome (Wave 9 §3.1)', () => {
     await user.click(within(dialog).getByRole('button', { name: 'اعمال فیلتر' }));
 
     await waitFor(() => {
-      expect(productQueries().at(-1)?.categoryId).toBe('cat-tea');
+      expect(productQueries().at(-1)?.globalCategoryId).toBe('leaf-tea');
     });
     expect(productQueries().at(-1)?.page).toBe(1);
     expect(screen.queryByRole('dialog', { name: 'فیلترها' })).toBeNull();
@@ -336,14 +365,14 @@ describe('StorefrontCatalogPage chrome (Wave 9 §3.1)', () => {
 
     await screen.findByText('قهوه اسپرسو');
     let dialog = await openSheet(user);
-    await user.click(within(dialog).getByRole('radio', { name: 'چای' }));
+    await user.click(within(dialog).getByRole('radio', { name: /چای/ }));
     await user.click(within(dialog).getByRole('button', { name: 'اعمال فیلتر' }));
     await waitFor(() => {
-      expect(productQueries().at(-1)?.categoryId).toBe('cat-tea');
+      expect(productQueries().at(-1)?.globalCategoryId).toBe('leaf-tea');
     });
 
     dialog = await openSheet(user);
-    expect(within(dialog).getByRole('radio', { name: 'چای' })).toHaveAttribute(
+    expect(within(dialog).getByRole('radio', { name: /چای/ })).toHaveAttribute(
       'aria-checked',
       'true',
     );
@@ -353,11 +382,11 @@ describe('StorefrontCatalogPage chrome (Wave 9 §3.1)', () => {
       'aria-checked',
       'true',
     );
-    expect(productQueries().at(-1)?.categoryId).toBe('cat-tea');
+    expect(productQueries().at(-1)?.globalCategoryId).toBe('leaf-tea');
 
     await user.click(within(dialog).getByRole('button', { name: 'اعمال فیلتر' }));
     await waitFor(() => {
-      expect(productQueries().at(-1)?.categoryId).toBeUndefined();
+      expect(productQueries().at(-1)?.globalCategoryId).toBeUndefined();
     });
     expect(screen.queryByText('۱ فیلتر فعال')).toBeNull();
   });
@@ -365,12 +394,12 @@ describe('StorefrontCatalogPage chrome (Wave 9 §3.1)', () => {
   it('clears the new sheet filters from the empty-state CTA', async () => {
     const user = userEvent.setup();
     getMock.mockImplementation(async (path, init) => {
-      if (path === '/api/v1/storefront/{shopSlug}/categories') {
-        return { data: categories, response: new Response() } as never;
+      if (path === '/api/v1/storefront/{shopSlug}/category-groups') {
+        return { data: categoryGroups, response: new Response() } as never;
       }
       if (path === '/api/v1/storefront/{shopSlug}/products') {
         const query = queryOf(init);
-        const items = query.categoryId === 'cat-tea' ? [] : products;
+        const items = query.globalCategoryId === 'leaf-tea' ? [] : products;
         return {
           data: { items, total: items.length, page: 1, pageSize: 20 },
           response: new Response(),
@@ -383,7 +412,7 @@ describe('StorefrontCatalogPage chrome (Wave 9 §3.1)', () => {
     await screen.findByText('قهوه اسپرسو');
 
     const dialog = await openSheet(user);
-    await user.click(within(dialog).getByRole('radio', { name: 'چای' }));
+    await user.click(within(dialog).getByRole('radio', { name: /چای/ }));
     await user.click(within(dialog).getByRole('button', { name: 'اعمال فیلتر' }));
 
     const empty = await screen.findByTestId('catalog-empty');
@@ -394,7 +423,7 @@ describe('StorefrontCatalogPage chrome (Wave 9 §3.1)', () => {
     await user.click(within(empty).getByRole('button', { name: 'پاک کردن فیلترها' }));
 
     await waitFor(() => {
-      expect(productQueries().at(-1)?.categoryId).toBeUndefined();
+      expect(productQueries().at(-1)?.globalCategoryId).toBeUndefined();
     });
     expect(await screen.findByText('قهوه اسپرسو')).toBeInTheDocument();
     expect(screen.queryByText('۱ فیلتر فعال')).toBeNull();
@@ -463,8 +492,8 @@ describe('StorefrontCatalogPage search field (W8-3/W8-9, Wave 9 §3.3)', () => {
     setAppLanguage('fa');
     getMock.mockReset();
     getMock.mockImplementation(async (path) => {
-      if (path === '/api/v1/storefront/{shopSlug}/categories') {
-        return { data: categories, response: new Response() } as never;
+      if (path === '/api/v1/storefront/{shopSlug}/category-groups') {
+        return { data: categoryGroups, response: new Response() } as never;
       }
       if (path === '/api/v1/storefront/{shopSlug}/products') {
         return {
@@ -534,8 +563,8 @@ describe('StorefrontCatalogPage web mode (v0.3.5-a F2-4)', () => {
     setMiniAppBaseLink('https://t.me/example_bot/shop');
     getMock.mockReset();
     getMock.mockImplementation(async (path) => {
-      if (path === '/api/v1/storefront/{shopSlug}/categories') {
-        return { data: categories, response: new Response() } as never;
+      if (path === '/api/v1/storefront/{shopSlug}/category-groups') {
+        return { data: categoryGroups, response: new Response() } as never;
       }
       if (path === '/api/v1/storefront/{shopSlug}/products') {
         return {

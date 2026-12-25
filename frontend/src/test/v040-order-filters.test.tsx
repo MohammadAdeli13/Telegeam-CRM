@@ -44,6 +44,7 @@ function setup(advanced: AdvancedFilters = {}, opsEnabled = true) {
         <OrderFilterSheet
           open
           tenantKey="tenant-1"
+          shopSlug="shop-1"
           status={undefined}
           payment={undefined}
           advanced={advanced}

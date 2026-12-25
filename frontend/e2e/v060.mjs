@@ -260,12 +260,6 @@ export async function runV060({
     },
     200,
   );
-  const category = await checked(
-    baseUrl,
-    `${API}/merchant/categories`,
-    { token, method: 'POST', body: { name: 'دسته و۰٫۶', nameEn: 'V060 category', slug: `v060c-${suffix}`, isActive: true } },
-    201,
-  );
   await checked(
     baseUrl,
     `${API}/merchant/shipping-methods`,
@@ -310,7 +304,7 @@ export async function runV060({
     {
       token,
       method: 'POST',
-      body: { categoryId: category.id, name: wishlistProductName, nameEn: 'V060 wishlist', price: 250000, stock: 5, isActive: true },
+      body: { name: wishlistProductName, nameEn: 'V060 wishlist', price: 250000, stock: 5, isActive: true },
     },
     201,
   );
@@ -321,7 +315,7 @@ export async function runV060({
     {
       token,
       method: 'POST',
-      body: { categoryId: category.id, name: digitalProductName, nameEn: 'V060 digital', price: 400000, stock: 0, isActive: true },
+      body: { name: digitalProductName, nameEn: 'V060 digital', price: 400000, stock: 0, isActive: true },
     },
     201,
   );

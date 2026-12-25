@@ -20,12 +20,10 @@ vi.mock('@/shared/api/client', async (importOriginal) => {
 
 const tenant = { id: '00000000-0000-0000-0000-000000000002', slug: 'noor-gallery', name: 'Noor', role: 'MerchantOwner', defaultLanguage: 'en', currency: 'IRT', logoUrl: null, defaultProductImageUrl: null, miniAppUrl: null };
 const telegram = { inTelegram: false, initDataRaw: null, startParam: null, colorScheme: 'dark' as const, userLanguageCode: null };
-const category = { id: 'cat-1', name: 'Mugs', nameEn: null, slug: 'mugs', sortOrder: 0, isActive: true, parentCategoryId: null, createdAt: '2026-11-01T00:00:00Z', updatedAt: '2026-11-01T00:00:00Z', specificationTemplate: [] };
 
 beforeEach(() => {
   setAppLanguage('en');
   setSession({ accessToken: 'test-token', expiresAt: '2099-01-01T00:00:00Z', user: { id: 'u1', telegramUserId: 1, username: null, firstName: 'Noor', lastName: null, languageCode: 'en' }, tenants: [tenant], activeTenant: tenant } as never);
-  routes['/api/v1/merchant/categories'] = { items: [category], total: 1, page: 1, pageSize: 100 };
   routes['/api/v1/merchant/products'] = { items: [], total: 0, page: 1, pageSize: 20 };
   routes['/api/v1/merchant/settings'] = [];
   routes['/api/v1/merchant/shop'] = tenant;

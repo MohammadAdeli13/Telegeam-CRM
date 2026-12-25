@@ -158,7 +158,7 @@ function advancedScopeKey(advanced: AdvancedFilters): string {
   return [
     advanced.province,
     advanced.city,
-    advanced.categoryId,
+    advanced.globalCategoryId,
     advanced.productId,
     advanced.fromDate,
     advanced.toDate,
@@ -204,15 +204,15 @@ function buildOrdersQuery(
   if (term) {
     query.q = term;
   }
-  const { province, city, categoryId, productId, fromDate, toDate } = filters.advanced;
+  const { province, city, globalCategoryId, productId, fromDate, toDate } = filters.advanced;
   if (province) {
     query.province = province;
   }
   if (city) {
     query.city = city;
   }
-  if (categoryId) {
-    query.categoryId = categoryId;
+  if (globalCategoryId) {
+    query.globalCategoryId = globalCategoryId;
   }
   if (productId) {
     query.productId = productId;
@@ -467,7 +467,7 @@ export function MerchantOrdersPage() {
   const advancedFilterCount = [
     advancedFilters.province,
     advancedFilters.city,
-    advancedFilters.categoryId,
+    advancedFilters.globalCategoryId,
     advancedFilters.productId,
     advancedFilters.fromDate || advancedFilters.toDate ? 'range' : undefined,
     // v0.4.0 §2.3 — one count per group, matching the one chip per group below.
@@ -514,7 +514,7 @@ export function MerchantOrdersPage() {
         delete next.city;
       }
       if (axis === 'category') {
-        delete next.categoryId;
+        delete next.globalCategoryId;
         delete next.categoryName;
       }
       if (axis === 'product') {
@@ -560,7 +560,7 @@ export function MerchantOrdersPage() {
       remove: () => removeAdvancedFilter('city'),
     });
   }
-  if (advancedFilters.categoryId) {
+  if (advancedFilters.globalCategoryId) {
     advancedChips.push({
       key: 'category',
       label: advancedFilters.categoryName ?? t('orders.filters.category'),
@@ -1091,6 +1091,7 @@ export function MerchantOrdersPage() {
           <OrderFilterSheet
             open
             tenantKey={tenantKey}
+            shopSlug={activeShop?.slug ?? ''}
             status={filterDraft.status}
             payment={filterDraft.payment}
             advanced={filterDraft.advanced}

@@ -9,7 +9,6 @@ import { useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { apiClient } from '@/shared/api/client';
 import { useIranLocations } from '@/shared/data/iran-locations';
-import { categorySubtreeIds, flattenCategories } from '@/shared/lib/category-tree';
 import { normalizeLanguage } from '@/shared/lib/i18n';
 import { BottomSheet } from '@/shared/ui/bottom-sheet';
 import { Button } from '@/shared/ui/button';
@@ -26,7 +25,7 @@ import {
   MAX_STATUS_FILTERS,
 } from './merchant-state';
 
-type Category = components['schemas']['CategoryDto'];
+type CategoryGroups = components['schemas']['StorefrontCategoryGroupsDto'];
 type Product = components['schemas']['ProductDto'];
 type FilterOptions = components['schemas']['OrderFilterOptionsDto'];
 
@@ -45,7 +44,8 @@ export { MAX_CARRIER_LENGTH, MAX_PAYMENT_METHOD_FILTERS, MAX_STATUS_FILTERS };
 export interface AdvancedFilters {
   province?: string;
   city?: string;
-  categoryId?: string;
+  /** §4.4 — global taxonomy leaf id; the server owns the filter and its subtree. */
+  globalCategoryId?: string;
   categoryName?: string;
   productId?: string;
   productTitle?: string;
@@ -91,10 +91,6 @@ const SEARCH_DEBOUNCE_MS = 300;
 const DATE_INPUT_CLASS =
   'appearance-none tabular-nums pe-9 [&::-webkit-calendar-picker-indicator]:absolute [&::-webkit-calendar-picker-indicator]:inset-0 [&::-webkit-calendar-picker-indicator]:h-full [&::-webkit-calendar-picker-indicator]:w-full [&::-webkit-calendar-picker-indicator]:cursor-pointer [&::-webkit-calendar-picker-indicator]:opacity-0';
 
-function categoryLabel(category: Category, lang: string): string {
-  return lang === 'en' && category.nameEn ? category.nameEn : category.name;
-}
-
 function productLabel(product: Product, lang: string): string {
   return lang === 'en' && product.nameEn ? product.nameEn : product.name;
 }
@@ -107,6 +103,8 @@ function isInvalidRange(fromDate?: string, toDate?: string): boolean {
 export interface OrderFilterSheetProps {
   open: boolean;
   tenantKey: string;
+  /** Storefront slug the §4.2 leaf-chip payload is served for. */
+  shopSlug: string;
   status: string | undefined;
   payment: string | undefined;
   advanced: AdvancedFilters;
@@ -140,6 +138,7 @@ export function OrderFilterSheet({
   opsEnabled = false,
   statusOptions,
   paymentOptions,
+  shopSlug,
   onStatusChange,
   onPaymentChange,
   onAdvancedChange,
@@ -179,18 +178,20 @@ export function OrderFilterSheet({
     staleTime: 5 * 60_000,
   });
 
-  const categoriesQuery = useQuery({
-    queryKey: ['merchant', tenantKey, 'categories', 'filter-options'],
-    queryFn: async (): Promise<Category[]> => {
-      const { data, error } = await apiClient.GET('/api/v1/merchant/categories', {
-        params: { query: { page: 1, pageSize: 100 } },
+  // §4.4 — the options come from the grouped global-leaf chip payload; the legacy
+  // merchant `GET /categories` list is never requested from this sheet.
+  const categoryGroupsQuery = useQuery({
+    queryKey: ['storefront-category-groups', shopSlug],
+    queryFn: async (): Promise<CategoryGroups> => {
+      const { data, error } = await apiClient.GET('/api/v1/storefront/{shopSlug}/category-groups', {
+        params: { path: { shopSlug } },
       });
       if (error || !data) {
         throw new Error('Failed to load categories');
       }
-      return data.items;
+      return data;
     },
-    enabled: open,
+    enabled: open && Boolean(shopSlug),
     staleTime: 5 * 60_000,
   });
 
@@ -254,30 +255,25 @@ export function OrderFilterSheet({
     return rows;
   }, [advanced.city, advanced.province, locations]);
 
-  const categoryRows = useMemo(
-    () => flattenCategories(categoriesQuery.data ?? []),
-    [categoriesQuery.data],
-  );
-
-  const categoryOptions = useMemo<SearchableComboboxOption[]>(
-    () =>
-      categoryRows.map(({ category, depth }) => ({
-        value: category.id,
-        label: `${'— '.repeat(depth)}${categoryLabel(category, lang)}`,
+  const categoryOptions = useMemo<SearchableComboboxOption[]>(() => {
+    const groups = categoryGroupsQuery.data?.groups ?? [];
+    return groups.flatMap((group) =>
+      group.categories.map((chip) => ({
+        value: chip.id,
+        label: lang === 'en' && chip.nameEn ? chip.nameEn : chip.nameFa,
+        hint: group.rootTitleFa,
       })),
-    [categoryRows, lang],
-  );
+    );
+  }, [categoryGroupsQuery.data, lang]);
 
-  // Products of the selected category's whole subtree — the tree helper owns the walk so the
-  // merchant panel and the storefront agree on what "inside this category" means.
+  // §4.4 — the server filters by leaf; the client keeps no membership rule of its
+  // own, so every product of the page stays selectable.
   const productOptions = useMemo<SearchableComboboxOption[]>(() => {
     const page = productsQuery.data ?? [];
-    const subtree = advanced.categoryId
-      ? categorySubtreeIds(categoriesQuery.data ?? [], advanced.categoryId)
-      : null;
-    const rows = page
-      .filter((product) => !subtree || subtree.has(product.categoryId ?? ''))
-      .map((product) => ({ value: product.id, label: productLabel(product, lang) }));
+    const rows = page.map((product) => ({
+      value: product.id,
+      label: productLabel(product, lang),
+    }));
     // Keep an already-chosen product visible even when it is not on the current page.
     if (advanced.productId && !rows.some((row) => row.value === advanced.productId)) {
       rows.unshift({
@@ -286,14 +282,7 @@ export function OrderFilterSheet({
       });
     }
     return rows;
-  }, [
-    advanced.categoryId,
-    advanced.productId,
-    advanced.productTitle,
-    categoriesQuery.data,
-    lang,
-    productsQuery.data,
-  ]);
+  }, [advanced.productId, advanced.productTitle, lang, productsQuery.data]);
 
   const invalidRange = isInvalidRange(advanced.fromDate, advanced.toDate);
   const statusesSelected = advanced.statuses ?? [];
@@ -310,22 +299,13 @@ export function OrderFilterSheet({
     patch({ province: next ?? undefined, city: cityStillValid ? advanced.city : undefined });
   };
 
-  /** A category change drops a product that is no longer inside the new subtree. */
+  /** §4.4 — the leaf change writes the id and its display title; the server filters. */
   const changeCategory = (nextId: string | null) => {
-    const row = categoryRows.find((entry) => entry.category.id === nextId);
-    const next: Partial<AdvancedFilters> = {
-      categoryId: nextId ?? undefined,
-      categoryName: row ? categoryLabel(row.category, lang) : undefined,
-    };
-    if (advanced.productId && nextId) {
-      const subtree = categorySubtreeIds(categoriesQuery.data ?? [], nextId);
-      const product = (productsQuery.data ?? []).find((entry) => entry.id === advanced.productId);
-      if (!product || !subtree.has(product.categoryId ?? '')) {
-        next.productId = undefined;
-        next.productTitle = undefined;
-      }
-    }
-    patch(next);
+    const option = categoryOptions.find((entry) => entry.value === nextId);
+    patch({
+      globalCategoryId: nextId ?? undefined,
+      categoryName: option ? String(option.label) : undefined,
+    });
   };
 
   return (
@@ -510,9 +490,9 @@ export function OrderFilterSheet({
           clearLabel={t('filters.categoryPicker.clear')}
           noResultsLabel={t('filters.categoryPicker.noResults')}
           options={categoryOptions}
-          value={advanced.categoryId ?? null}
-          loading={categoriesQuery.isLoading}
-          error={categoriesQuery.isError ? t('app.errorTitle') : undefined}
+          value={advanced.globalCategoryId ?? null}
+          loading={categoryGroupsQuery.isLoading}
+          error={categoryGroupsQuery.isError ? t('app.errorTitle') : undefined}
           onChange={changeCategory}
         />
 

@@ -41,7 +41,6 @@ vi.mock('@/shared/api/client', async (importOriginal) => {
 });
 
 const CATEGORY_ID = '66666666-6666-4666-8666-666666666601';
-const CHILD_CATEGORY_ID = '66666666-6666-4666-8666-666666666602';
 const MUG_ID = '55555555-5555-4555-8555-555555555501';
 const PLATE_ID = '55555555-5555-4555-8555-555555555502';
 
@@ -80,37 +79,11 @@ const browserTelegramEnv = {
   userLanguageCode: null,
 };
 
-const categories = [
-  {
-    id: CATEGORY_ID,
-    name: 'Mugs',
-    nameEn: 'Mugs',
-    slug: 'cat-aaaaaa',
-    sortOrder: 0,
-    isActive: true,
-    createdAt: '2026-11-01T00:00:00Z',
-    updatedAt: '2026-11-01T00:00:00Z',
-    parentCategoryId: null,
-    specificationTemplate: [],
-  },
-  {
-    id: CHILD_CATEGORY_ID,
-    name: 'Cups',
-    nameEn: 'Cups',
-    slug: 'cat-bbbbbb',
-    sortOrder: 0,
-    isActive: true,
-    createdAt: '2026-11-01T00:00:00Z',
-    updatedAt: '2026-11-01T00:00:00Z',
-    parentCategoryId: CATEGORY_ID,
-    specificationTemplate: [],
-  },
-];
 
 function product(id: string, name: string, price: number) {
   return {
     id,
-    categoryId: CATEGORY_ID,
+    globalCategoryId: CATEGORY_ID,
     name,
     nameEn: name,
     description: null,
@@ -136,11 +109,22 @@ const postMock = vi.mocked(apiClient.POST);
 
 function mockApi() {
   getMock.mockImplementation(async (path) => {
-    if (path === '/api/v1/merchant/categories') {
+    if (path === '/api/v1/taxonomy/leaves') {
       return {
-        data: { items: categories, total: categories.length, page: 1, pageSize: 100 },
+        data: [
+          {
+            id: CATEGORY_ID,
+            slug: 'mugs',
+            titleFa: 'ماگ',
+            pathFa: 'خانه و آشپزخانه > ماگ',
+            attributeCount: 3,
+          },
+        ],
         response: new Response(),
       } as never;
+    }
+    if (path === '/api/v1/taxonomy/tree') {
+      return { data: [], response: new Response() } as never;
     }
     if (path === '/api/v1/merchant/products') {
       return {
@@ -160,6 +144,15 @@ function renderPage() {
       </MemoryRouter>
     </AppProviders>,
   );
+}
+
+/** §7.1 — the discount target is a global leaf picked through the shared leaf picker. */
+async function chooseLeaf(user: ReturnType<typeof userEvent.setup>, lang: 'en' | 'fa' = 'en') {
+  const trigger = lang === 'fa' ? 'انتخاب دسته‌بندی' : 'Choose category';
+  const search = lang === 'fa' ? 'جست‌وجوی فارسی دسته‌های نهایی' : 'Search Persian leaf categories';
+  await user.click(await screen.findByRole('button', { name: trigger }));
+  await user.type(screen.getByRole('textbox', { name: search }), 'ماگ');
+  await user.click(await screen.findByRole('button', { name: /ماگ/ }));
 }
 
 function postedBody(): Record<string, unknown> {
@@ -183,23 +176,23 @@ beforeEach(() => {
 
 describe('guard helper (D-W4 client mirror)', () => {
   it('requires exactly one target and a strict mode', () => {
-    const base = { target: 'category', categoryId: '', productIds: [], mode: 'percent', value: '10' };
+    const base = { target: 'category', globalCategoryId: '', productIds: [], mode: 'percent', value: '10' };
     expect(discountGuardError(base)).toBe('discount_target_required');
-    expect(discountGuardError({ ...base, categoryId: CATEGORY_ID })).toBeNull();
-    expect(discountGuardError({ ...base, categoryId: CATEGORY_ID, mode: 'bogus' })).toBe(
+    expect(discountGuardError({ ...base, globalCategoryId: CATEGORY_ID })).toBeNull();
+    expect(discountGuardError({ ...base, globalCategoryId: CATEGORY_ID, mode: 'bogus' })).toBe(
       'discount_mode_invalid',
     );
-    expect(discountGuardError({ ...base, categoryId: CATEGORY_ID, value: '0' })).toBe(
+    expect(discountGuardError({ ...base, globalCategoryId: CATEGORY_ID, value: '0' })).toBe(
       'discount_value_invalid',
     );
-    expect(discountGuardError({ ...base, categoryId: CATEGORY_ID, value: '100' })).toBeNull();
-    expect(discountGuardError({ ...base, categoryId: CATEGORY_ID, value: '101' })).toBe(
+    expect(discountGuardError({ ...base, globalCategoryId: CATEGORY_ID, value: '100' })).toBeNull();
+    expect(discountGuardError({ ...base, globalCategoryId: CATEGORY_ID, value: '101' })).toBe(
       'discount_value_invalid',
     );
     expect(
       discountGuardError({
         ...base,
-        categoryId: CATEGORY_ID,
+        globalCategoryId: CATEGORY_ID,
         mode: 'fixed',
         value: '۰',
       }),
@@ -213,7 +206,7 @@ describe('MerchantDiscountsPage (W4)', () => {
     renderPage();
 
     expect(await screen.findByRole('radiogroup', { name: 'Discount target' })).toBeInTheDocument();
-    expect(await screen.findByLabelText('Choose a category')).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: 'Choose category' })).toBeInTheDocument();
 
     await user.click(screen.getByRole('radio', { name: 'Selected products' }));
     expect(await screen.findByText('Mug')).toBeInTheDocument();
@@ -231,14 +224,14 @@ describe('MerchantDiscountsPage (W4)', () => {
     const user = userEvent.setup();
     renderPage();
 
-    await screen.findByLabelText('Choose a category');
+    await screen.findByRole('button', { name: 'Choose category' });
     await user.click(screen.getByRole('button', { name: /Apply discount/ }));
     expect(await screen.findByRole('alert')).toHaveTextContent(
       /Choose a category or at least one product/,
     );
     expect(postMock).not.toHaveBeenCalled();
 
-    await user.selectOptions(screen.getByLabelText('Choose a category'), CATEGORY_ID);
+    await chooseLeaf(user);
     await user.type(screen.getByLabelText('Value'), '120');
     await user.click(screen.getByRole('button', { name: /Apply discount/ }));
     expect(await screen.findByRole('alert')).toHaveTextContent(/out of range/);
@@ -249,7 +242,7 @@ describe('MerchantDiscountsPage (W4)', () => {
     const user = userEvent.setup();
     renderPage();
 
-    await user.selectOptions(await screen.findByLabelText('Choose a category'), CATEGORY_ID);
+    await chooseLeaf(user);
     await user.click(screen.getByRole('radio', { name: 'Fixed amount' }));
 
     // 2,000,000,000 — above the client mirror of the server's fixed-mode cap.
@@ -276,7 +269,8 @@ describe('MerchantDiscountsPage (W4)', () => {
     await user.click(screen.getByRole('button', { name: /Apply discount/ }));
     await waitFor(() => expect(postMock).toHaveBeenCalledTimes(1));
     expect(postedBody()).toEqual({
-      categoryId: CATEGORY_ID,
+      categoryId: null,
+      globalCategoryId: CATEGORY_ID,
       productIds: null,
       mode: 'fixed',
       value: 1_000_000_000,
@@ -288,14 +282,15 @@ describe('MerchantDiscountsPage (W4)', () => {
     const user = userEvent.setup();
     renderPage();
 
-    await user.selectOptions(await screen.findByLabelText('Choose a category'), CATEGORY_ID);
+    await chooseLeaf(user);
     await user.type(screen.getByLabelText('Value'), '10');
     await user.click(screen.getByRole('button', { name: /Apply discount/ }));
 
     await waitFor(() => expect(postMock).toHaveBeenCalledTimes(1));
     expect(postMock.mock.calls[0]?.[0]).toBe('/api/v1/merchant/products/discount');
     expect(postedBody()).toEqual({
-      categoryId: CATEGORY_ID,
+      categoryId: null,
+      globalCategoryId: CATEGORY_ID,
       productIds: null,
       mode: 'percent',
       value: 10,
@@ -313,6 +308,7 @@ describe('MerchantDiscountsPage (W4)', () => {
     await waitFor(() => expect(postMock).toHaveBeenCalledTimes(1));
     expect(postedBody()).toEqual({
       categoryId: null,
+      globalCategoryId: null,
       productIds: [MUG_ID, PLATE_ID],
       mode: 'fixed',
       value: 5000,
@@ -324,6 +320,7 @@ describe('MerchantDiscountsPage (W4)', () => {
     await waitFor(() => expect(postMock).toHaveBeenCalledTimes(1));
     expect(postedBody()).toEqual({
       categoryId: null,
+      globalCategoryId: null,
       productIds: [MUG_ID, PLATE_ID],
       mode: 'clear',
       value: null,
@@ -392,7 +389,7 @@ describe('MerchantDiscountsPage (W4)', () => {
 
     const user = userEvent.setup();
     renderPage();
-    await user.selectOptions(await screen.findByLabelText('Choose a category'), CATEGORY_ID);
+    await chooseLeaf(user);
     await user.type(screen.getByLabelText('Value'), '10');
     await user.click(screen.getByRole('button', { name: /Apply discount/ }));
 
@@ -433,7 +430,7 @@ describe('MerchantDiscountsPage (W4)', () => {
   it('refetches the product family after a successful apply', async () => {
     const user = userEvent.setup();
     renderPage();
-    await screen.findByLabelText('Choose a category');
+    await screen.findByRole('button', { name: 'Choose category' });
 
     // The picker query is the page's own live member of the invalidated family.
     await user.click(screen.getByRole('radio', { name: 'Selected products' }));
@@ -458,7 +455,7 @@ describe('MerchantDiscountsPage (W4)', () => {
     postMock.mockResolvedValue({ data: { currency: 'IRT', updatedCount: 1, skippedCount: 0, items: [{ productId: MUG_ID, name: 'Mug', oldPrice: 200000, newPrice: 180000, status: 'updated', reason: null }] }, response: new Response() } as never);
     const user = userEvent.setup();
     renderPage();
-    await user.selectOptions(await screen.findByLabelText(language === 'fa' ? 'انتخاب دسته‌بندی' : 'Choose a category'), CATEGORY_ID);
+    await chooseLeaf(user, language);
     await user.type(screen.getByLabelText(language === 'fa' ? 'مقدار تخفیف' : 'Value'), '10');
     await user.click(screen.getByRole('button', { name: language === 'fa' ? /اعمال تخفیف/ : /Apply discount/ }));
     const row = (await screen.findByText('Mug')).closest('li');
@@ -480,7 +477,7 @@ describe('MerchantDiscountsPage (W4)', () => {
     postMock.mockResolvedValue({ data: { currency: 'IRT', updatedCount: 0, skippedCount: 1, items: [{ productId: MUG_ID, name: 'Mug', oldPrice: 200000, newPrice: null, status: 'skipped', reason: 'fixed_discount_exceeds_price' }] }, response: new Response() } as never);
     const user = userEvent.setup();
     renderPage();
-    await user.selectOptions(await screen.findByLabelText('انتخاب دسته‌بندی'), CATEGORY_ID);
+    await chooseLeaf(user, 'fa');
     await user.click(screen.getByRole('radio', { name: 'مبلغ ثابت' }));
     await user.type(screen.getByLabelText('مقدار تخفیف'), '200000');
     await user.click(screen.getByRole('button', { name: /اعمال تخفیف/ }));
@@ -496,7 +493,7 @@ describe('MerchantDiscountsPage (W4)', () => {
     await user.click(screen.getByRole('radio', { name: 'Remove discount' }));
     await user.click(screen.getByRole('button', { name: /Remove discount/ }));
     await waitFor(() => expect(getMock.mock.calls.length).toBeGreaterThan(callsBefore));
-    expect(postedBody()).toEqual({ categoryId: null, productIds: [MUG_ID], mode: 'clear', value: null });
+    expect(postedBody()).toEqual({ categoryId: null, globalCategoryId: null, productIds: [MUG_ID], mode: 'clear', value: null });
     expect(screen.getByText(formatMoney(200000, 'IRT', 'en'))).toBeInTheDocument();
   });
 
@@ -508,7 +505,7 @@ describe('MerchantDiscountsPage (W4)', () => {
 
     const user = userEvent.setup();
     renderPage();
-    await user.selectOptions(await screen.findByLabelText('Choose a category'), CATEGORY_ID);
+    await chooseLeaf(user);
     await user.type(screen.getByLabelText('Value'), '10');
     await user.click(screen.getByRole('button', { name: /Apply discount/ }));
 
@@ -522,7 +519,7 @@ describe('MerchantDiscountsPage — §2.1 surface', () => {
     const user = userEvent.setup();
     renderPage();
 
-    await screen.findByLabelText('Choose a category');
+    await screen.findByRole('button', { name: 'Choose category' });
     expect(screen.getByTestId('discounts-subtitle')).toHaveTextContent(
       'Apply a percent or fixed discount to a category or selected products.',
     );
@@ -543,7 +540,7 @@ describe('MerchantDiscountsPage — §2.1 surface', () => {
     pushBackMock.mockReturnValueOnce(unsubscribe);
 
     const { unmount } = renderPage();
-    await screen.findByLabelText('Choose a category');
+    await screen.findByRole('button', { name: 'Choose category' });
 
     expect(pushBackMock).toHaveBeenCalledTimes(1);
     const handler = pushBackMock.mock.calls[0]?.[0];
@@ -557,7 +554,7 @@ describe('MerchantDiscountsPage — §2.1 surface', () => {
     const user = userEvent.setup();
     renderPage();
 
-    await user.selectOptions(await screen.findByLabelText('Choose a category'), CATEGORY_ID);
+    await chooseLeaf(user);
     await user.click(screen.getByRole('radio', { name: 'Fixed amount' }));
 
     const value = screen.getByLabelText('Value');

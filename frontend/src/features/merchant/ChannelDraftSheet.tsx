@@ -1,7 +1,7 @@
 import '@/shared/lib/i18n-v040';
 import '@/shared/lib/i18n-v070-merchant-b';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useEffect, useState } from 'react';
+import { lazy, Suspense, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router';
 import { apiClient } from '@/shared/api/client';
@@ -18,9 +18,13 @@ import { ErrorState, LoadingState } from '@/shared/ui/state-views';
 import { Textarea } from '@/shared/ui/textarea';
 import type { components } from '@/types/api';
 import { channelCodeMessage, channelProblem } from './channel-copy';
+import type { TaxonomySelection } from './TaxonomyFields';
+
+const LazyTaxonomyPicker = lazy(() =>
+  import('./TaxonomyFields').then((module) => ({ default: module.TaxonomyPicker })),
+);
 
 type ChannelDraft = components['schemas']['ChannelDraftDto'];
-type CategoryDto = components['schemas']['CategoryDto'];
 type CompleteResult = components['schemas']['CompleteDraftsResult'];
 
 export interface ChannelDraftSheetProps {
@@ -64,7 +68,7 @@ export function ChannelDraftSheet({
   const [title, setTitle] = useState('');
   const [price, setPrice] = useState('');
   const [description, setDescription] = useState('');
-  const [categoryId, setCategoryId] = useState('');
+  const [category, setCategory] = useState<TaxonomySelection | null>(null);
   const [mergeTarget, setMergeTarget] = useState('');
   const [discardOpen, setDiscardOpen] = useState(false);
   const [mergeOpen, setMergeOpen] = useState(false);
@@ -91,22 +95,6 @@ export function ChannelDraftSheet({
     staleTime: 0,
   });
 
-  const categoryQuery = useQuery({
-    queryKey: ['merchant', tenantKey, 'categories', 100],
-    queryFn: async (): Promise<CategoryDto[]> => {
-      const { data, error } = await apiClient.GET('/api/v1/merchant/categories', {
-        params: { query: { page: 1, pageSize: 100 } },
-      });
-      if (error || !data) {
-        throw new Error('categories_unavailable');
-      }
-      return data.items;
-    },
-    enabled: Boolean(draftId),
-    retry: false,
-    staleTime: 5 * 60_000,
-  });
-
   const draft = draftQuery.data ?? null;
   const editable = draft ? EDITABLE.has(draft.status) : false;
 
@@ -119,7 +107,7 @@ export function ChannelDraftSheet({
     setTitle(draft.title ?? '');
     setPrice(draft.price === null ? '' : String(draft.price));
     setDescription(draft.description ?? '');
-    setCategoryId(draft.categoryId ?? '');
+    setCategory(null);
   }, [draft]);
 
   const refresh = () => {
@@ -139,7 +127,10 @@ export function ChannelDraftSheet({
           title: title.trim() === '' ? null : title.trim(),
           price: parsedPrice === null || Number.isFinite(parsedPrice) ? parsedPrice : null,
           description: description.trim() === '' ? null : description.trim(),
-          categoryId: categoryId === '' ? null : categoryId,
+          // §7.1 — the draft targets a global leaf; the legacy tenant category
+          // column is required-nullable in the generated contract until PR-3.
+          categoryId: null,
+          globalCategoryId: category ? category.id : (draft.globalCategoryId ?? null),
         },
       });
       if (error || !data) {
@@ -386,19 +377,14 @@ export function ChannelDraftSheet({
                     />
                   </div>
                   <div className="space-y-1">
-                    <Label htmlFor="channel-draft-category">{t('channel.review.categoryLabel')}</Label>
-                    <Select
-                      id="channel-draft-category"
-                      value={categoryId}
-                      onChange={(event) => setCategoryId(event.target.value)}
-                    >
-                      <option value="">{t('channel.review.categoryPlaceholder')}</option>
-                      {(categoryQuery.data ?? []).map((category) => (
-                        <option key={category.id} value={category.id}>
-                          {lang === 'fa' ? category.name : (category.nameEn ?? category.name)}
-                        </option>
-                      ))}
-                    </Select>
+                    <Label>{t('channel.review.categoryLabel')}</Label>
+                    <Suspense fallback={null}>
+                      <LazyTaxonomyPicker
+                        value={category?.id ?? draft?.globalCategoryId ?? null}
+                        displayPath={category?.pathFa}
+                        onChange={setCategory}
+                      />
+                    </Suspense>
                   </div>
                 </div>
                 <div className="space-y-1">

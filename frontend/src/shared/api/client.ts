@@ -199,7 +199,6 @@ const PROBLEM_CODE_KEYS = {
   invalid_specification_definition: 'errors.invalid_specification_definition',
   spec_option_invalid: 'errors.spec_option_invalid',
   // v0.3.0-b — bulk discount + QR surface.
-  discount_target_required: 'errors.discount_target_required',
   discount_mode_invalid: 'errors.discount_mode_invalid',
   discount_value_invalid: 'errors.discount_value_invalid',
   coupon_not_found: 'errors.coupon_not_found',
@@ -270,6 +269,25 @@ const PROBLEM_CODE_KEYS = {
   taxonomy_unit_missing: 'errors.taxonomy_unit_missing',
   product_attribute_value_conflict: 'errors.product_attribute_value_conflict',
   variant_axis_duplicate: 'errors.variant_axis_duplicate',
+
+  // §6.3 — global-taxonomy structured values and custom-specification codes (§6.1
+  // single `errors.<code>` lookup; unknown codes still fall back to generic copy).
+  global_category_not_found: 'errors.global_category_not_found',
+  global_category_not_selectable: 'errors.global_category_not_selectable',
+  invalid_global_category_id: 'errors.invalid_global_category_id',
+  custom_value_not_allowed: 'errors.custom_value_not_allowed',
+  custom_value_too_long: 'errors.custom_value_too_long',
+  custom_value_empty: 'errors.custom_value_empty',
+  custom_value_on_non_select: 'errors.custom_value_on_non_select',
+  structured_value_ambiguous: 'errors.structured_value_ambiguous',
+  structured_value_missing: 'errors.structured_value_missing',
+  custom_specs_not_allowed: 'errors.custom_specs_not_allowed',
+  custom_specs_too_many: 'errors.custom_specs_too_many',
+  custom_spec_title_invalid: 'errors.custom_spec_title_invalid',
+  custom_spec_value_invalid: 'errors.custom_spec_value_invalid',
+  duplicate_custom_spec_title: 'errors.duplicate_custom_spec_title',
+  discount_target_conflict: 'errors.discount_target_conflict',
+  discount_target_required: 'errors.discount_target_required',
 } as const satisfies Record<string, string>;
 
 /** The sole allow-list; exported only so the all-code audit can iterate it. */

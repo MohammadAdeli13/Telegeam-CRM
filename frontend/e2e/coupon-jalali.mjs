@@ -132,12 +132,6 @@ export async function runCouponJalali({ baseUrl, botToken }) {
   token = await checked(baseUrl, `${API}/auth/switch-tenant`, { token, method: 'POST', body: { tenantId: shop.id } }, 200).then(
     (body) => body.accessToken,
   );
-  const category = await checked(
-    baseUrl,
-    `${API}/merchant/categories`,
-    { token, method: 'POST', body: { name: 'دسته کوپن', nameEn: 'Coupon category', slug: `v040c-${suffix}`, isActive: true } },
-    201,
-  );
   const product = await checked(
     baseUrl,
     `${API}/merchant/products/`,
@@ -145,7 +139,6 @@ export async function runCouponJalali({ baseUrl, botToken }) {
       token,
       method: 'POST',
       body: {
-        categoryId: category.id,
         name: `محصول کوپن ${suffix}`,
         nameEn: `Coupon product ${suffix}`,
         description: 'برای آزمون کوپن',
