@@ -128,8 +128,20 @@ describe('v0.3.0-b7 locale copy contract', () => {
     // RequirePermission render it before lazy staff copy is loaded. The v0.9.0
     // code-pool stock message is owned by lazy `variants.stockManagedByCodePool`.
     // +9 eager `errors.<code>` leaves shared by both base locales: 1070 → 1079.
-    expect(english.size).toBe(1079);
-    expect(persian.size).toBe(1079);
+    // +10 base leaves v0.11.0 PR-2 global-taxonomy cutover: the shared leaf picker
+    // (`taxonomy.choose`, `change`, `search`, `noResults`, `loadingAttributes`,
+    // `customValuePlaceholder`) and the seller's custom-specification editor
+    // (`merchant.products.customSpecs.*`) render eagerly on the catalogue page and
+    // must ship in both base locales: 1079 → 1089.
+    // +17 v0.11.0 §6.3/§5.4: the 15 new `errors.<code>` entries (global-category,
+    // custom-value, structured-value and custom-specification codes) plus the two
+    // PDP keys (`storefront.pdp.variantAxisLabel`, `storefront.customSpecsTitle`):
+    // 1089 → 1106.
+    // +2 reorder labels for the custom-specification editor (`moveRowUp`/`moveRowDown`).
+    // −58 §7.2 deprecated legacy category/spec keys (`merchant.catalog.*`, 0
+    // references in `src`/`e2e`): 1106 → 1048.
+    expect(english.size).toBe(1050);
+    expect(persian.size).toBe(1050);
   });
 
   it('pins each bundle size so a leaf can only move by editing both sides', () => {
@@ -139,10 +151,12 @@ describe('v0.3.0-b7 locale copy contract', () => {
     // sum makes a future "just move it back" edit visible as a test diff instead of an
     // unexplained bundle number.
     // Base = 937 pinned leaves + eager `errors.staff_access_expired` + 9 shared
-    // `errors.<code>` leaves = 947.
+    // `errors.<code>` leaves + the 10 eager PR-2 taxonomy/custom-spec leaves
+    // + 15 §6.3 error codes + 2 PDP keys + 2 custom-spec reorder labels − 58 §7.2
+    // deprecated keys = 918.
     // Code-pool stock copy remains in the lazy variants bundle, not `errors.*`.
-    expect(leaves(BASE_TREE_EN)).toHaveLength(947);
-    expect(leaves(BASE_TREE_FA)).toHaveLength(947);
+    expect(leaves(BASE_TREE_EN)).toHaveLength(918);
+    expect(leaves(BASE_TREE_FA)).toHaveLength(918);
     expect(leaves(V030C_TREE_EN)).toHaveLength(78);
     // `fa` is one higher on purpose: the Persian sheet's Jalali field needs its own
     // `dateHint` wording ("enter the Jalali date"), which overrides the base

@@ -108,7 +108,6 @@ const coupon = {
   updatedAt: '2026-12-01T10:00:00Z',
 };
 
-const categories: unknown[] = [];
 
 const getMock = vi.mocked(apiClient.GET);
 const postMock = vi.mocked(apiClient.POST);
@@ -118,12 +117,6 @@ const copyMock = vi.mocked(copyTextToClipboard);
 
 function mockApi(coupons: unknown[] = [coupon]) {
   getMock.mockImplementation(async (path) => {
-    if (path === '/api/v1/merchant/categories') {
-      return {
-        data: { items: categories, total: categories.length, page: 1, pageSize: 100 },
-        response: new Response(),
-      } as never;
-    }
     if (path === '/api/v1/merchant/coupons') {
       return {
         data: { items: coupons, total: coupons.length, page: 1, pageSize: 20 },
@@ -435,9 +428,6 @@ describe('MerchantCouponsTab (v0.3.0-b4 W3)', () => {
     getMock.mockImplementation(async (path) => {
       if (path === '/api/v1/merchant/coupons') {
         throw new Error('boom');
-      }
-      if (path === '/api/v1/merchant/categories') {
-        return { data: { items: [], total: 0, page: 1, pageSize: 100 }, response: new Response() } as never;
       }
       return { data: null, response: new Response() } as never;
     });

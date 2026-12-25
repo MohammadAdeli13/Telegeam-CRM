@@ -161,23 +161,6 @@ const revokeObjectURL = vi.fn();
 
 beforeEach(() => {
   setAppLanguage('en', { explicit: false });
-  mockRoutes['/api/v1/merchant/categories'] = {
-    items: [
-      {
-        id: CATEGORY_ID,
-        name: 'Mug',
-        nameEn: 'Mugs',
-        slug: 'cat-abc123',
-        sortOrder: 0,
-        isActive: true,
-        createdAt: '2026-11-01T00:00:00Z',
-        updatedAt: '2026-11-01T00:00:00Z',
-      },
-    ],
-    page: 1,
-    pageSize: 100,
-    total: 1,
-  };
   mockRoutes['/api/v1/merchant/products'] = {
     items: [product],
     page: 1,

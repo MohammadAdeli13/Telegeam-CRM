@@ -32,9 +32,6 @@ export type ThemeMode = 'light' | 'dark';
 
 export const THEME_MODES: readonly ThemeMode[] = ['light', 'dark'];
 
-/** The only theme token values `data-theme` may ever carry (v0.4.1 §B.1). */
-export const THEME_ATTRIBUTE = 'data-theme';
-
 /** The single stored key. Presence === an explicit, user-made choice. */
 export const THEME_KEY = 'theme_mode';
 

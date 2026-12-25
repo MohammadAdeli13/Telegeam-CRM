@@ -129,16 +129,6 @@ export async function runV070Variants({
     { token, method: 'PATCH', body: { enablePayOnDelivery: true, enableCardToCard: false, lowStockThreshold: 0 } },
     200,
   );
-  const category = await checked(
-    baseUrl,
-    `${API}/merchant/categories`,
-    {
-      token,
-      method: 'POST',
-      body: { name: 'دسته و۰٫۷', nameEn: 'V070 category', slug: `v070c-${suffix}`, isActive: true },
-    },
-    201,
-  );
   const productName = `V070 Espresso ${suffix}`;
   const product = await checked(
     baseUrl,
@@ -147,7 +137,6 @@ export async function runV070Variants({
       token,
       method: 'POST',
       body: {
-        categoryId: category.id,
         name: productName,
         nameEn: `V070 Espresso ${suffix}`,
         description: 'v0.7.0 variants e2e',

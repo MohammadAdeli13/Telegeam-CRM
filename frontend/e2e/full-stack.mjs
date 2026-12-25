@@ -137,22 +137,6 @@ async function run() {
   assert.equal(switchRes.response.status, 200);
   merchantToken = switchRes.json.accessToken;
 
-  const catRes = await apiJson('/api/v1/merchant/categories', {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      Authorization: `Bearer ${merchantToken}`,
-    },
-    body: JSON.stringify({
-      name: 'نوشیدنی',
-      nameEn: 'Drinks',
-      slug: 'drinks',
-      sortOrder: 0,
-      isActive: true,
-    }),
-  });
-  assert.equal(catRes.response.status, 201);
-
   const prodRes = await apiJson('/api/v1/merchant/products', {
     method: 'POST',
     headers: {
@@ -160,7 +144,6 @@ async function run() {
       Authorization: `Bearer ${merchantToken}`,
     },
     body: JSON.stringify({
-      categoryId: catRes.json.id,
       name: 'قهوه اسپرسو',
       nameEn: 'Espresso Roast',
       description: 'دانه تازه برشته‌شده',

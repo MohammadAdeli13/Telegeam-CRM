@@ -184,17 +184,11 @@ export async function runV041BackInStock({
     const token = (
       await checked(baseUrl, `${API}/auth/switch-tenant`, { token: merchantToken, method: 'POST', body: { tenantId: shop.id } }, 200)
     ).accessToken;
-    const category = await checked(
-      baseUrl,
-      `${API}/merchant/categories`,
-      { token, method: 'POST', body: { name: 'دسته وی‌آر', nameEn: 'V041 category', slug: `v041-c-${suffix}`, isActive: true } },
-      201,
-    );
     const createProduct = async (name, nameEn) =>
       checked(
         baseUrl,
         `${API}/merchant/products`,
-        { token, method: 'POST', body: { categoryId: category.id, name, nameEn, price: 250000, stock: 3, isActive: true } },
+        { token, method: 'POST', body: { name, nameEn, price: 250000, stock: 3, isActive: true } },
         201,
       );
     const buyerProduct = await createProduct(`پاوربانک وی‌آر ${suffix}`, 'V041 buyer product');

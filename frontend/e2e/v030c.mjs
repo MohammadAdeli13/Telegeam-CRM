@@ -266,10 +266,16 @@ async function switchTenant(token, tenantId) {
   return response.json.accessToken;
 }
 
-async function createCategory(token, body) {
-  const response = await request('/api/v1/merchant/categories', { method: 'POST', token, body });
-  expectStatus(response, 201, `POST /merchant/categories (${body.slug})`);
-  return response.json;
+// v0.11.0 PR-2: legacy tenant categories are gone from the product flow. The order filter that used
+// to key on `categoryId` now keys on `globalCategoryId` (a shared global taxonomy leaf), so the fixture
+// resolves two DISTINCT leaves and every product/order assertion below uses them.
+async function findLeaf(token, slug) {
+  // The search term matches TitleFa (ILIKE), not the slug, so resolve from the full leaf list.
+  const response = await request('/api/v1/taxonomy/leaves?search=', { token });
+  expectStatus(response, 200, 'GET /taxonomy/leaves');
+  const leaf = (response.json ?? []).find((row) => row.slug === slug);
+  assert.ok(leaf, `seeded taxonomy leaf ${slug} must exist`);
+  return leaf;
 }
 
 async function createProduct(token, body) {
@@ -457,23 +463,14 @@ async function run() {
   const settingKeys = sorted(settings.json.map((row) => row.key));
   eq(settingKeys, sorted(['shop_address', 'support_phone']), 'The shop settings set must round-trip');
 
-  const categoryDrinks = await createCategory(tokenA, {
-    name: 'نوشیدنی گرم',
-    nameEn: 'Hot drinks',
-    slug: 'hot-drinks',
-    sortOrder: 0,
-    isActive: true,
-  });
-  const categoryBeans = await createCategory(tokenA, {
-    name: 'دانه قهوه',
-    nameEn: 'Coffee beans',
-    slug: 'coffee-beans',
-    sortOrder: 1,
-    isActive: true,
-  });
+  const allLeavesA = (await request('/api/v1/taxonomy/leaves?search=', { token: tokenA })).json;
+  assert.ok(Array.isArray(allLeavesA) && allLeavesA.length >= 2, 'the seed must ship at least two leaves');
+  const categoryDrinks = await findLeaf(tokenA, allLeavesA[0].slug);
+  const categoryBeans = await findLeaf(tokenA, allLeavesA[1].slug);
+  assert.notEqual(categoryDrinks.id, categoryBeans.id, 'the two filter leaves must be distinct');
 
   const espresso = await createProduct(tokenA, {
-    categoryId: categoryDrinks.id,
+    globalCategoryId: categoryDrinks.id,
     name: 'اسپرسو',
     nameEn: 'Espresso',
     description: 'دانه تازه برشته‌شده',
@@ -482,7 +479,7 @@ async function run() {
     isActive: true,
   });
   const brazilBeans = await createProduct(tokenA, {
-    categoryId: categoryBeans.id,
+    globalCategoryId: categoryBeans.id,
     name: 'دانه برزیل',
     nameEn: 'Brazil beans',
     description: 'برزیل، نیمه‌شیرین',
@@ -493,7 +490,7 @@ async function run() {
   // Struck-through product: `(DiscountBasePrice ?? CompareAtPrice) > Price` is the storefront's
   // one definition of "discounted", so compareAtPrice is what the coupon gate keys on.
   const discountedLatte = await createProduct(tokenA, {
-    categoryId: categoryDrinks.id,
+    globalCategoryId: categoryDrinks.id,
     name: 'لاته تخفیفی',
     nameEn: 'Discounted latte',
     description: 'حراج پایان فصل',
@@ -504,7 +501,7 @@ async function run() {
   });
   // Dedicated stock-return product so the cancel assertions are not coupled to other orders.
   const masalaTea = await createProduct(tokenA, {
-    categoryId: categoryDrinks.id,
+    globalCategoryId: categoryDrinks.id,
     name: 'چای ماسالا',
     nameEn: 'Masala tea',
     description: 'ادویه‌دار',
@@ -605,15 +602,9 @@ async function run() {
   const shopSlugB = `v030c-b-${crypto.randomBytes(3).toString('hex')}`;
   const shopB = await createShop(merchantTokenB0, SHOP_NAME_B, shopSlugB);
   const tokenB = await switchTenant(merchantTokenB0, shopB.id);
-  const categoryB = await createCategory(tokenB, {
-    name: 'صنایع دستی',
-    nameEn: 'Handicrafts',
-    slug: 'handicrafts',
-    sortOrder: 0,
-    isActive: true,
-  });
+  const categoryB = await findLeaf(tokenB, allLeavesA[0].slug);
   const productB = await createProduct(tokenB, {
-    categoryId: categoryB.id,
+    globalCategoryId: categoryB.id,
     name: 'گلدان سفالی',
     nameEn: 'Clay pot',
     description: 'دست‌ساز مشهد',
@@ -728,17 +719,17 @@ async function run() {
   const byCityAndMiss = await listOrders(tokenA, { city: CITY_KARAJ, q: 'no-such-customer-xyz' });
   eq(byCityAndMiss.json.total, 0, 'q must narrow the result set (not be ignored)');
 
-  // category / product — the axes that ride the item rows (§2.1)
-  const byCategoryDrinks = await listOrders(tokenA, { categoryId: categoryDrinks.id });
-  expectStatus(byCategoryDrinks, 200, 'GET /merchant/orders?categoryId=<hot drinks>');
+  // global taxonomy leaf / product — the axes that ride the item rows (§2.1)
+  const byCategoryDrinks = await listOrders(tokenA, { globalCategoryId: categoryDrinks.id });
+  expectStatus(byCategoryDrinks, 200, 'GET /merchant/orders?globalCategoryId=<leaf A>');
   eq(
     itemIds(byCategoryDrinks),
     sorted([orderTehran.id, orderShiraz.id]),
-    'categoryId must select the orders holding a product of that category',
+    'globalCategoryId must select the orders holding a product of that leaf',
   );
 
-  const byCategoryBeans = await listOrders(tokenA, { categoryId: categoryBeans.id });
-  eq(itemIds(byCategoryBeans), [orderKaraj.id], 'categoryId must select the beans order');
+  const byCategoryBeans = await listOrders(tokenA, { globalCategoryId: categoryBeans.id });
+  eq(itemIds(byCategoryBeans), [orderKaraj.id], 'globalCategoryId must select the other-leaf order');
 
   const byProductEspresso = await listOrders(tokenA, { productId: espresso.id });
   expectStatus(byProductEspresso, 200, 'GET /merchant/orders?productId=<espresso>');
@@ -749,10 +740,10 @@ async function run() {
   );
 
   const byProductAndCategory = await listOrders(tokenA, {
-    categoryId: categoryBeans.id,
+    globalCategoryId: categoryBeans.id,
     productId: espresso.id,
   });
-  eq(byProductAndCategory.json.total, 0, 'categoryId and productId must compose (AND, not OR)');
+  eq(byProductAndCategory.json.total, 0, 'globalCategoryId and productId must compose (AND, not OR)');
 
   // date bounds — inclusive on both ends, on PlacedAt (§2.1). The API echoes `placedAt` with full
   // precision, so the raw string is used as the bound instead of a JS Date (which truncates to ms).

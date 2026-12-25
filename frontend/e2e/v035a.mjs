@@ -41,10 +41,10 @@ assert.ok(BOT_TOKEN, 'TELEGRAM_BOT_TOKEN env var is required to sign Telegram in
 // ---------------------------------------------------------------------------------------------
 const SHOP_NAME = 'فروشگاه آزمایشی پنج';
 
-const CATEGORY_ROOT = 'نوشیدنی';
-const CATEGORY_COFFEE = 'قهوه';
-const CATEGORY_TEA = 'چای';
-const CATEGORY_GROCERY = 'خواربار';
+// Leaf labels of the seeded v5.0.4 taxonomy (taxonomy.clean.json) used by this spec.
+const LEAF_COFFEE_LABEL = 'دانه قهوه';
+const LEAF_TEA_LABEL = 'چای و دمنوش';
+const LEAF_GROCERY_LABEL = 'خواربار و سوپرمارکت';
 
 const PRODUCT_COFFEE = 'اسپرسو';
 const PRODUCT_TEA = 'چای سبز';
@@ -230,10 +230,21 @@ async function switchTenant(token, tenantId) {
   return response.json.accessToken;
 }
 
-async function createCategory(token, body) {
-  const response = await request('/api/v1/merchant/categories', { method: 'POST', token, body });
-  expectStatus(response, 201, `POST /merchant/categories (${body.slug})`);
+// v0.11.0 PR-2: the legacy tenant category tree is gone from the product flow. Products are linked
+// to shared global taxonomy leaves (`globalCategoryId`) and the merchant order filter offers the
+// storefront's leaf chips (only leaves that carry at least one active product).
+async function taxonomyLeaves(token) {
+  const response = await request('/api/v1/taxonomy/leaves?search=', { token });
+  expectStatus(response, 200, 'GET /taxonomy/leaves');
   return response.json;
+}
+
+function leafBySlug(leaves, slug) {
+  const leaf = leaves.find((row) => row.slug === slug);
+  if (!leaf) {
+    throw new Error(`seeded taxonomy leaf '${slug}' must exist`);
+  }
+  return leaf;
 }
 
 async function createProduct(token, body) {
@@ -396,39 +407,13 @@ async function main() {
   const shop = await createShop(merchantToken0, SHOP_NAME, shopSlug);
   const token = await switchTenant(merchantToken0, shop.id);
 
-  const rootCategory = await createCategory(token, {
-    name: CATEGORY_ROOT,
-    nameEn: 'Drinks',
-    slug: 'drinks',
-    sortOrder: 0,
-    isActive: true,
-  });
-  const coffeeCategory = await createCategory(token, {
-    name: CATEGORY_COFFEE,
-    nameEn: 'Coffee',
-    slug: 'coffee',
-    sortOrder: 0,
-    isActive: true,
-    parentCategoryId: rootCategory.id,
-  });
-  const teaCategory = await createCategory(token, {
-    name: CATEGORY_TEA,
-    nameEn: 'Tea',
-    slug: 'tea',
-    sortOrder: 1,
-    isActive: true,
-    parentCategoryId: rootCategory.id,
-  });
-  const groceryCategory = await createCategory(token, {
-    name: CATEGORY_GROCERY,
-    nameEn: 'Grocery',
-    slug: 'grocery',
-    sortOrder: 1,
-    isActive: true,
-  });
+  const leaves = await taxonomyLeaves(token);
+  const coffeeLeaf = leafBySlug(leaves, 'coffee-beans');
+  const teaLeaf = leafBySlug(leaves, 'tea-herbal');
+  const groceryLeaf = leafBySlug(leaves, 'grocery-staples');
 
   const espresso = await createProduct(token, {
-    categoryId: coffeeCategory.id,
+    globalCategoryId: coffeeLeaf.id,
     name: PRODUCT_COFFEE,
     nameEn: 'Espresso',
     description: 'دانه تازه برشته‌شده',
@@ -437,7 +422,7 @@ async function main() {
     isActive: true,
   });
   const greenTea = await createProduct(token, {
-    categoryId: teaCategory.id,
+    globalCategoryId: teaLeaf.id,
     name: PRODUCT_TEA,
     nameEn: 'Green tea',
     description: 'برگ سبز',
@@ -446,7 +431,7 @@ async function main() {
     isActive: true,
   });
   await createProduct(token, {
-    categoryId: groceryCategory.id,
+    globalCategoryId: groceryLeaf.id,
     name: PRODUCT_GROCERY,
     nameEn: 'Iranian rice',
     description: 'هاشمی',
@@ -616,19 +601,31 @@ async function main() {
     await filterDialog.waitFor({ timeout: 10_000 });
     await merchantPage.locator('#orders-filter-category').waitFor({ timeout: 10_000 });
 
-    // 2a. Root category ⇒ the product list is the whole subtree (both children, never the sibling root).
+    // 2a. §4.4 — the filter offers the storefront's leaf chips: exactly the leaves that carry an
+    // active product, never the depth-1 root headers.
     await openPicker(merchantPage, 'orders-filter-category');
-    await chooseOption(merchantPage, 'orders-filter-category', CATEGORY_ROOT);
-    await openPicker(merchantPage, 'orders-filter-product');
-    const subtreeLabels = await optionLabels(merchantPage, 'orders-filter-product');
+    const chipLabels = await optionLabels(merchantPage, 'orders-filter-category');
     eq(
-      sorted(subtreeLabels),
-      sorted([PRODUCT_COFFEE, PRODUCT_TEA]),
-      'The product list must be limited to the chosen category’s subtree',
+      sorted(chipLabels),
+      sorted([LEAF_COFFEE_LABEL, LEAF_TEA_LABEL, LEAF_GROCERY_LABEL]),
+      'The category picker must offer the shop leaf chips that hold an active product',
     );
-    ok(!subtreeLabels.includes(PRODUCT_GROCERY), 'A product of another root category must never be offered');
+    await chooseOption(merchantPage, 'orders-filter-category', LEAF_COFFEE_LABEL);
+    await pollUntil(
+      async () => (await merchantPage.locator('#orders-filter-category').inputValue()) === LEAF_COFFEE_LABEL,
+      'The category picker must show the chosen leaf',
+      5_000,
+    );
 
-    // 2b. Pick a product inside the subtree.
+    // 2b. §4.4 — the client keeps no membership rule of its own: every product of the page stays
+    // offered, the server does the leaf filtering.
+    await openPicker(merchantPage, 'orders-filter-product');
+    const allProductLabels = await optionLabels(merchantPage, 'orders-filter-product');
+    eq(
+      sorted(allProductLabels),
+      sorted([PRODUCT_COFFEE, PRODUCT_TEA, PRODUCT_GROCERY]),
+      'Every product of the page must stay selectable — the server filters by leaf',
+    );
     await chooseOption(merchantPage, 'orders-filter-product', PRODUCT_COFFEE);
     await pollUntil(
       async () => (await merchantPage.locator('#orders-filter-product').inputValue()) === PRODUCT_COFFEE,
@@ -636,17 +633,19 @@ async function main() {
       5_000,
     );
 
-    // 2c. Moving to a sibling category invalidates it: the selection clears and the list narrows.
+    // 2c. Changing the leaf keeps the chosen product (no client-side eviction).
     await openPicker(merchantPage, 'orders-filter-category');
-    await chooseOption(merchantPage, 'orders-filter-category', `— ${CATEGORY_TEA}`);
+    await chooseOption(merchantPage, 'orders-filter-category', LEAF_TEA_LABEL);
     await pollUntil(
-      async () => (await merchantPage.locator('#orders-filter-product').inputValue()) === '',
-      'Changing the category must clear a product that is no longer inside it',
-      10_000,
+      async () => (await merchantPage.locator('#orders-filter-category').inputValue()) === LEAF_TEA_LABEL,
+      'The category picker must show the second leaf',
+      5_000,
     );
-    await openPicker(merchantPage, 'orders-filter-product');
-    const narrowLabels = await optionLabels(merchantPage, 'orders-filter-product');
-    eq(narrowLabels, [PRODUCT_TEA], 'The product list must follow the narrowed category subtree');
+    await pollUntil(
+      async () => (await merchantPage.locator('#orders-filter-product').inputValue()) === PRODUCT_COFFEE,
+      'Changing the leaf must not evict a product the server may still match',
+      5_000,
+    );
     await closePicker(merchantPage, 'orders-filter-product');
     await closePicker(merchantPage, 'orders-filter-category');
 
@@ -678,7 +677,7 @@ async function main() {
     eq(merchantWatch.pageErrors, [], 'The merchant orders page must not raise a page error');
     eq(merchantWatch.consoleErrors, [], 'The merchant orders page must not log a console error');
     await merchantContext.close();
-    step('2/5 Filter cascade: «نوشیدنی» → {اسپرسو, چای سبز}; «چای» evicts اسپرسو; «كرج» finds «کرج».');
+    step('2/5 Filter chips: leaf chips only; every product stays offered; «كرج» finds «کرج».');
 
     // -----------------------------------------------------------------------------------------
     // Block 3 — print document: merchant creates it, a plain HTTP client downloads it

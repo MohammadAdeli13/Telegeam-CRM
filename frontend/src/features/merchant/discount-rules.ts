@@ -2,7 +2,7 @@ import { toLatinDigits } from '@/shared/lib/format';
 
 export type DiscountGuardInput = {
   target: string;
-  categoryId: string;
+  globalCategoryId: string;
   productIds: readonly string[];
   mode: string;
   value: string;
@@ -18,7 +18,7 @@ export function discountGuardError(input: DiscountGuardInput): string | null {
     return 'discount_target_required';
   }
   if (input.target === 'category') {
-    if (!input.categoryId) {
+    if (!input.globalCategoryId) {
       return 'discount_target_required';
     }
   } else if (input.productIds.length === 0) {

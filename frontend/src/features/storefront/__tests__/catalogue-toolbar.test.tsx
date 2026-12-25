@@ -50,10 +50,19 @@ const shop = {
   miniAppUrl: null,
 };
 
-const categories = [
-  { id: 'cat-coffee', name: 'قهوه', nameEn: 'Coffee', slug: 'cat-aaaaaa', sortOrder: 0 },
-  { id: 'cat-tea', name: 'چای', nameEn: 'Tea', slug: 'cat-bbbbbb', sortOrder: 1 },
-];
+const categoryGroups = {
+  groups: [
+    {
+      rootId: '00000000-0000-4000-8000-0000000000a1',
+      rootTitleFa: 'نوشیدنی گرم',
+      rootSortOrder: 0,
+      categories: [
+        { id: 'leaf-coffee', slug: 'coffee', nameFa: 'قهوه', nameEn: 'Coffee', rootId: '00000000-0000-4000-8000-0000000000a1', rootTitleFa: 'نوشیدنی گرم', pathFa: 'نوشیدنی گرم > قهوه', activeProductCount: 2, sortOrder: 0 },
+        { id: 'leaf-tea', slug: 'tea', nameFa: 'چای', nameEn: 'Tea', rootId: '00000000-0000-4000-8000-0000000000a1', rootTitleFa: 'نوشیدنی گرم', pathFa: 'نوشیدنی گرم > چای', activeProductCount: 1, sortOrder: 1 },
+      ],
+    },
+  ],
+};
 
 const products = [
   {
@@ -70,7 +79,7 @@ const products = [
 ];
 
 type CatalogueQuery = {
-  categoryId?: string;
+  globalCategoryId?: string;
   sortBy?: string;
   inStockOnly?: boolean;
   onSaleOnly?: boolean;
@@ -116,8 +125,8 @@ beforeEach(() => {
   setAppLanguage('fa');
   getMock.mockReset();
   getMock.mockImplementation(async (path) => {
-    if (path === '/api/v1/storefront/{shopSlug}/categories') {
-      return { data: categories, response: new Response() } as never;
+    if (path === '/api/v1/storefront/{shopSlug}/category-groups') {
+      return { data: categoryGroups, response: new Response() } as never;
     }
     if (path === '/api/v1/storefront/{shopSlug}/products') {
       return {
@@ -158,12 +167,12 @@ describe('storefront catalogue Wave 9 chrome', () => {
 
     await user.click(screen.getByRole('button', { name: /فیلترها/ }));
     const dialog = screen.getByRole('dialog', { name: 'فیلترها' });
-    await user.click(within(dialog).getByRole('radio', { name: 'چای' }));
+    await user.click(within(dialog).getByRole('radio', { name: /چای/ }));
     expect(productQueries()).toHaveLength(before);
 
     await user.click(within(dialog).getByRole('button', { name: 'اعمال فیلتر' }));
     await waitFor(() => {
-      expect(productQueries().at(-1)?.categoryId).toBe('cat-tea');
+      expect(productQueries().at(-1)?.globalCategoryId).toBe('leaf-tea');
     });
 
     await user.click(screen.getByRole('button', { name: 'مرتب‌سازی' }));

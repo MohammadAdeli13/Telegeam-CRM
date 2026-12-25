@@ -58,17 +58,8 @@ function flattenAttributes(leaf) {
   return (leaf.groups ?? []).flatMap((group) => group.attributes ?? []);
 }
 
-function uuidV5(namespace, name) {
-  const namespaceBytes = Buffer.from(namespace.replaceAll('-', ''), 'hex');
-  const digest = crypto.createHash('sha1').update(Buffer.concat([namespaceBytes, Buffer.from(name, 'utf8')])).digest();
-  const bytes = Buffer.from(digest.subarray(0, 16));
-  bytes[6] = (bytes[6] & 0x0f) | 0x50;
-  bytes[8] = (bytes[8] & 0x3f) | 0x80;
-  const hex = bytes.toString('hex');
-  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
-}
+const GUID_EMPTY = '00000000-0000-0000-0000-000000000000';
 
-const TAXONOMY_NAMESPACE = uuidV5('00000000-0000-0000-0000-000000000000', 'telegram-crm:global-taxonomy');
 function valueFor(attribute) {
   switch (attribute.dataType) {
     case 'select':
@@ -137,16 +128,22 @@ export async function runV100Taxonomy({
   assert.ok(Array.isArray(tree) && tree.length > 0, 'Taxonomy tree must contain root categories');
   const leafSearch = await checked(
     baseUrl,
-    `${API}/taxonomy/leaves?search=${encodeURIComponent('')}`,
+    `${API}/taxonomy/leaves?search=`,
     { token },
     200,
   );
   assert.ok(Array.isArray(leafSearch) && leafSearch.length > 0, 'Leaf search must return leaves');
 
+  // PR-2: the leaf id comes straight from the taxonomy read (PR-1c made it authoritative) — no
+  // uuidV5 derivation. The search term matches TitleFa (ILIKE) only, never the slug, so this walks
+  // the full leaf list and resolves the details by slug.
   let leaf;
   let leafId;
+  let otherProductsLeaf;
+  let otherProductsLeafId;
   let variantAttribute;
   let unitAttribute;
+  let customAttribute;
   for (const candidate of leafSearch) {
     const detail = await checked(
       baseUrl,
@@ -154,38 +151,42 @@ export async function runV100Taxonomy({
       { token },
       200,
     );
+    if (candidate.slug === 'other-products') {
+      otherProductsLeaf = detail;
+      otherProductsLeafId = detail.id;
+      continue;
+    }
+    if (leaf) continue;
     const attrs = flattenAttributes(detail);
     const variant = attrs.find((attribute) => attribute.isVariant && attribute.dataType === 'select' && attribute.options?.length);
     const unitBearing = attrs.find((attribute) => attribute.dataType === 'number' && attribute.unitCode && attribute.unit?.code === attribute.unitCode);
+    const freeText = attrs.find((attribute) =>
+      attribute.allowCustom && attribute.dataType === 'select' && !attribute.isVariant,
+    );
     const requiredAreBuildable = attrs.filter((attribute) => attribute.isRequired).every((attribute) =>
       attribute.dataType !== 'select' || attribute.options?.length,
     );
-    if (variant && unitBearing && requiredAreBuildable) {
+    // The leaf must also be a predefined-attribute leaf (allowCustomAttributes false) so the relink
+    // below can prove the custom-spec rows are dropped.
+    if (variant && unitBearing && freeText && requiredAreBuildable && detail.allowCustomAttributes === false) {
       leaf = detail;
-      leafId = uuidV5(TAXONOMY_NAMESPACE, `category:${candidate.slug}`);
+      leafId = detail.id;
       variantAttribute = variant;
       unitAttribute = unitBearing;
-      break;
+      customAttribute = freeText;
     }
   }
-  assert.ok(leaf && variantAttribute && unitAttribute && leafId, 'No seeded leaf has both a selectable variant attribute and a numeric attribute with resolved unit metadata');
+  assert.ok(leaf && variantAttribute && unitAttribute && customAttribute && leafId, 'No seeded predefined leaf carries a variant select, a unit-bearing number, and an allow_custom select attribute');
+  assert.ok(otherProductsLeaf && otherProductsLeafId, 'Seed must contain the other-products catch-all leaf');
   assert.ok(leaf.depth === undefined || leaf.depth === 3, 'Taxonomy detail must be a leaf');
+  assert.notEqual(leafId, otherProductsLeafId, 'The structured leaf and the other-products leaf must differ');
 
-  const category = await checked(baseUrl, `${API}/merchant/categories`, {
-    token,
-    method: 'POST',
-    body: {
-      name: `V100 category ${suffix}`,
-      nameEn: `V100 category ${suffix}`,
-      slug: `v100c-${suffix}`,
-      isActive: true,
-    },
-  }, 201);
+  // PR-2: zero legacy merchant category creation. The product is filed by `globalCategoryId` only.
   const product = await checked(baseUrl, `${API}/merchant/products`, {
     token,
     method: 'POST',
     body: {
-      categoryId: category.id,
+      globalCategoryId: leafId,
       name: `V100 product ${suffix}`,
       nameEn: `V100 product ${suffix}`,
       description: `taxonomy e2e ${suffix}`,
@@ -194,6 +195,9 @@ export async function runV100Taxonomy({
       isActive: true,
     },
   }, 201);
+  assert.equal(product.globalCategoryId, leafId, 'The created product must link to the structured leaf');
+  // PR-1b keeps the legacy field non-nullable: a NULL column reads back as Guid.Empty.
+  assert.equal(product.categoryId, GUID_EMPTY, 'The created product must carry no legacy tenant category');
 
   const requiredAttributes = flattenAttributes(leaf).filter((attribute) => attribute.isRequired);
   const structuredAttributeValues = requiredAttributes.map(valueFor);
@@ -203,23 +207,34 @@ export async function runV100Taxonomy({
   if (!structuredAttributeValues.some((value) => value.attributeCode === unitAttribute.code)) {
     structuredAttributeValues.push(valueFor(unitAttribute));
   }
+  // One predefined optionCode plus one allow_custom value (customText) in the same payload.
+  const customValue = 'V100 custom brand';
+  structuredAttributeValues.push({ attributeCode: customAttribute.code, customText: customValue });
+
   const linkAndSave = await checked(baseUrl, `${API}/merchant/products/${product.id}`, {
     token,
     method: 'PATCH',
-    body: { globalCategoryId: leafId, structuredAttributeValues },
+    body: { structuredAttributeValues },
   }, 200);
-  assert.equal(linkAndSave.globalCategoryId, leafId, 'Product must link to the selected taxonomy leaf');
-  assert.equal(linkAndSave.hasStructuredValues, structuredAttributeValues.length > 0);
+  assert.equal(linkAndSave.globalCategoryId, leafId, 'Product must stay linked to the selected taxonomy leaf');
+  assert.equal(linkAndSave.categoryId, GUID_EMPTY, 'The edited product must still carry no legacy tenant category');
+  assert.equal(linkAndSave.hasStructuredValues, true, 'Structured attribute submission must persist values');
+  const savedCustom = (linkAndSave.structuredAttributeValues ?? [])
+    .find((value) => value.attributeCode === customAttribute.code);
+  assert.equal(savedCustom?.customText, customValue, 'An allow_custom attribute must persist its free-text value');
+  assert.equal(savedCustom?.optionCode ?? null, null, 'A custom value must not also bind a predefined option');
 
-  const updateValues = structuredAttributeValues.length
-    ? structuredAttributeValues.map((value) => value.attributeCode === variantAttribute.code
-      ? { ...value, optionCode: variantAttribute.options[0].code }
-      : value)
-    : [valueFor(variantAttribute)];
   const updated = await checked(baseUrl, `${API}/merchant/products/${product.id}`, {
     token,
     method: 'PATCH',
-    body: { structuredAttributeValues: updateValues },
+    body: {
+      structuredAttributeValues: structuredAttributeValues.map((value) => {
+        if (value.attributeCode === variantAttribute.code) {
+          return { ...value, optionCode: variantAttribute.options[1]?.code ?? variantAttribute.options[0].code };
+        }
+        return value;
+      }),
+    },
   }, 200);
   assert.equal(updated.hasStructuredValues, true, 'Structured attribute update must persist values');
 
@@ -252,9 +267,89 @@ export async function runV100Taxonomy({
   }, 201);
   assert.ok(Array.isArray(bulk) && bulk.length > 0, 'Bulk preset variant creation must return variants');
 
-  const storefrontPath = `${API}/storefront/${slug}/products/${product.id}`;
+  // ---- 1b. other-products: ProductCustomSpecifications, ZERO legacy merchant categories -----------------
+  const customSpecifications = [
+    { title: 'جنس', value: 'سرامیک' },
+    { title: 'ظرفیت', value: '۳۵۰ میلی‌لیتر' },
+  ];
+  const customProduct = await checked(baseUrl, `${API}/merchant/products`, {
+    token,
+    method: 'POST',
+    body: {
+      globalCategoryId: otherProductsLeafId,
+      name: `V100 custom product ${suffix}`,
+      nameEn: `V100 custom product ${suffix}`,
+      description: `taxonomy e2e custom ${suffix}`,
+      price: 300000,
+      stock: 4,
+      isActive: true,
+      customSpecifications,
+    },
+  }, 201);
+  assert.equal(customProduct.globalCategoryId, otherProductsLeafId, 'The custom-spec product must link to other-products');
+  assert.equal(customProduct.categoryId, GUID_EMPTY, 'The custom-spec product must carry no legacy tenant category');
+  assert.ok(
+    Array.isArray(customProduct.customSpecifications)
+      && customProduct.customSpecifications.length === 2
+      && customProduct.customSpecifications[0].position === 0
+      && customProduct.customSpecifications[1].position === 1,
+    'ProductCustomSpecifications must come back with dense server-assigned positions',
+  );
+
+  // Editing other-products custom specs replaces the set atomically.
+  const customEdited = await checked(baseUrl, `${API}/merchant/products/${customProduct.id}`, {
+    token,
+    method: 'PATCH',
+    body: {
+      customSpecifications: [
+        { title: 'جنس', value: 'سرامیک' },
+        { title: 'ظرفیت', value: '۵۰۰ میلی‌لیتر' },
+      ],
+    },
+  }, 200);
+  assert.equal(customEdited.customSpecifications?.[1]?.value, '۵۰۰ میلی‌لیتر', 'Custom specification edit must persist');
+  assert.equal(customEdited.categoryId, GUID_EMPTY, 'The edited custom-spec product must still carry no legacy tenant category');
+
+  // ---- 2. Storefront category-groups chips + ?globalCategoryId=... filter + PDP ------------------------
+  const storefrontRoot = `${API}/storefront/${slug}`;
+  const categoryGroups = await checked(baseUrl, `${storefrontRoot}/category-groups`, {}, 200);
+  const chips = (categoryGroups.groups ?? []).flatMap((group) => group.categories ?? []);
+  const structuredChip = chips.find((chip) => chip.id === leafId);
+  assert.ok(structuredChip, 'Storefront category-groups must expose a chip for the structured leaf');
+  assert.ok(structuredChip.activeProductCount >= 1, 'The structured chip must report its active product count');
+  const customChip = chips.find((chip) => chip.id === otherProductsLeafId);
+  assert.ok(customChip, 'Storefront category-groups must expose a chip for the other-products leaf');
+  assert.ok(typeof structuredChip.rootTitleFa === 'string' && structuredChip.rootTitleFa.length > 0,
+    'Every chip must carry its depth-1 root header for the chip panel');
+
+  const filtered = await checked(baseUrl, `${storefrontRoot}/products?globalCategoryId=${leafId}`, { token }, 200);
+  assert.ok(
+    Array.isArray(filtered.items) && filtered.items.some((item) => item.id === product.id),
+    'Storefront products filtered by ?globalCategoryId= must return the structured product',
+  );
+  const customFiltered = await checked(baseUrl, `${storefrontRoot}/products?globalCategoryId=${otherProductsLeafId}`, { token }, 200);
+  assert.ok(
+    Array.isArray(customFiltered.items) && customFiltered.items.some((item) => item.id === customProduct.id),
+    'Storefront products filtered by ?globalCategoryId= must return the other-products product',
+  );
+  assert.ok(
+    !customFiltered.items.some((item) => item.id === product.id),
+    'The other-products filter must not return a structured-leaf product',
+  );
+
+  const storefrontPath = `${storefrontRoot}/products/${product.id}`;
   const storefrontProduct = await checked(baseUrl, storefrontPath, { token }, 200);
   assertNoPrivateKeys(storefrontProduct);
+  assert.equal(storefrontProduct.globalCategoryId, leafId, 'Storefront PDP must expose the global leaf id');
+  assert.equal(storefrontProduct.categoryId, GUID_EMPTY, 'Storefront PDP must expose zero legacy tenant category');
+  assert.ok(
+    (storefrontProduct.categoryPath ?? []).length === 0,
+    'Storefront PDP must expose zero legacy category-path rows',
+  );
+  assert.ok(
+    (storefrontProduct.specifications ?? []).length === 0,
+    'Storefront PDP must expose zero legacy specification rows',
+  );
   const groups = storefrontProduct.globalSpecificationGroups ?? [];
   const groupFa = groups.find((group) => typeof group.groupFa === 'string' && group.groupFa.length > 0)?.groupFa;
   assert.ok(groupFa, 'Storefront PDP must expose a Persian specification group');
@@ -262,6 +357,22 @@ export async function runV100Taxonomy({
   assert.ok(renderedItems.length > 0, 'Storefront PDP must expose specification items');
   assert.ok(renderedItems.some((item) => item.optionLabelFa || item.displayValue), 'PDP must render a Persian option label or display value');
   assert.ok(renderedItems.some((item) => item.unitSymbol), 'PDP must expose a unit symbol for a unit-bearing spec');
+  assert.ok(
+    renderedItems.some((item) => item.attributeCode === customAttribute.code && item.displayValue === customValue),
+    'PDP must render the allow_custom attribute value as a display value',
+  );
+
+  const customPDP = await checked(baseUrl, `${storefrontRoot}/products/${customProduct.id}`, { token }, 200);
+  assertNoPrivateKeys(customPDP);
+  assert.equal(customPDP.categoryId, GUID_EMPTY, 'The custom-spec PDP must expose zero legacy tenant category');
+  assert.ok((customPDP.categoryPath ?? []).length === 0, 'The custom-spec PDP must expose zero legacy category-path rows');
+  assert.ok((customPDP.specifications ?? []).length === 0, 'The custom-spec PDP must expose zero legacy specification rows');
+  assert.ok(
+    (customPDP.customSpecifications ?? []).length === 2
+      && customPDP.customSpecifications[0].title === 'جنس'
+      && customPDP.customSpecifications[1].value === '۵۰۰ میلی‌لیتر',
+    'The other-products PDP must render its customSpecifications rows in order',
+  );
 
   const pageErrors = [];
   const consoleErrors = [];
@@ -279,6 +390,7 @@ export async function runV100Taxonomy({
     await page.getByText(product.name).waitFor({ timeout: 15000 });
     const visibleDom = await page.locator('body').innerText();
     assert.ok(visibleDom.includes(groupFa), 'Visible PDP text must include a specification group');
+    assert.ok(visibleDom.includes(customValue), 'Visible PDP text must include the allow_custom attribute value');
     assert.ok(visibleDom.length > 0, 'Storefront must render visible content');
     assert.doesNotMatch(visibleDom, /\b(?:sku|variantSku|costPrice)\b/i, 'Private product field names must not appear in visible text');
     const renderedForbidden = await page.locator('body').evaluate((body) => {
@@ -292,20 +404,45 @@ export async function runV100Taxonomy({
       return violations;
     });
     assert.deepEqual(renderedForbidden, [], 'Private product keys must not appear as rendered DOM attributes');
-    await page.waitForTimeout(0);
+
+    // The other-products PDP must render its custom specification rows.
+    await page.goto(`${baseUrl}/s/${slug}/products/${customProduct.id}`, { waitUntil: 'networkidle' });
+    await page.getByText(customProduct.name).waitFor({ timeout: 15000 });
+    const customVisible = await page.getByTestId('pdp-custom-specifications').innerText();
+    assert.ok(customVisible.includes('جنس'), 'Custom-spec PDP section must render the custom title');
+    assert.ok(customVisible.includes('۵۰۰ میلی‌لیتر'), 'Custom-spec PDP section must render the edited custom value');
+    assert.equal(
+      await page.getByTestId('pdp-global-specifications').count(),
+      0,
+      'The other-products PDP must render no global structured specification block',
+    );
     assert.deepEqual(listeners?.pageErrors ?? [], [], 'Uncaught page errors were recorded');
     assert.deepEqual(listeners?.sameOriginConsoleErrors ?? [], [], 'Console errors were recorded');
   } finally {
     await context.close();
   }
 
-  const cleared = await checked(baseUrl, `${API}/merchant/products/${product.id}`, {
+  // A product is always linked to a taxonomy leaf now: PATCH null is rejected, not a silent unlink.
+  const clearRejected = await request(baseUrl, `${API}/merchant/products/${product.id}`, {
     token,
     method: 'PATCH',
     body: { globalCategoryId: null },
+  });
+  assert.equal(clearRejected.status, 422, 'An explicit null globalCategoryId must be rejected');
+  assert.equal(clearRejected.body?.code, 'invalid_global_category_id', 'The rejection must carry invalid_global_category_id');
+
+  // Relinking to a leaf that does not allow custom attributes drops the custom-spec rows (§3.6).
+  const relinked = await checked(baseUrl, `${API}/merchant/products/${customProduct.id}`, {
+    token,
+    method: 'PATCH',
+    body: { globalCategoryId: leafId },
   }, 200);
-  assert.equal(cleared.globalCategoryId ?? null, null, 'Clearing taxonomy link must clear the category');
-  assert.equal(cleared.hasStructuredValues, false, 'Clearing taxonomy link must clear structured values');
+  assert.equal(relinked.globalCategoryId, leafId, 'Relinking must move the product to the structured leaf');
+  assert.equal(
+    (relinked.customSpecifications ?? []).length,
+    0,
+    'Relinking to a leaf without allow_custom_attributes must clear the custom specification rows',
+  );
 
   console.log(`[E2E] v100 taxonomy passed for isolated shop ${slug}; compose down -v provides full teardown.`);
 }

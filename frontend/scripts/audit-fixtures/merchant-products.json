@@ -101,62 +101,6 @@
     },
     {
       "method": "GET",
-      "path": "/api/v1/merchant/categories",
-      "status": 200,
-      "json": {
-        "items": [
-          {
-            "id": "66666666-6666-4666-8666-666666666601",
-            "name": "لیوان و فنجان",
-            "nameEn": "Mugs & cups",
-            "slug": "cat-a1b2c3",
-            "sortOrder": 0,
-            "isActive": true,
-            "createdAt": "2026-11-01T00:00:00.000Z",
-            "updatedAt": "2026-11-20T00:00:00.000Z",
-            "parentCategoryId": null
-          },
-          {
-            "id": "66666666-6666-4666-8666-666666666602",
-            "name": "قوری و کتری",
-            "nameEn": "Teapots",
-            "slug": "cat-d4e5f6",
-            "sortOrder": 1,
-            "isActive": true,
-            "createdAt": "2026-11-01T00:00:00.000Z",
-            "updatedAt": "2026-11-20T00:00:00.000Z",
-            "parentCategoryId": "66666666-6666-4666-8666-666666666601"
-          },
-          {
-            "id": "66666666-6666-4666-8666-666666666603",
-            "name": "بشقاب و ظروف",
-            "nameEn": "Plates & dishes",
-            "slug": "cat-g7h8i9",
-            "sortOrder": 2,
-            "isActive": true,
-            "createdAt": "2026-11-01T00:00:00.000Z",
-            "updatedAt": "2026-11-20T00:00:00.000Z",
-            "parentCategoryId": "66666666-6666-4666-8666-666666666602"
-          },
-          {
-            "id": "66666666-6666-4666-8666-666666666604",
-            "name": "هدایا",
-            "nameEn": "Gifts",
-            "slug": "cat-j1k2l3",
-            "sortOrder": 3,
-            "isActive": false,
-            "createdAt": "2026-11-01T00:00:00.000Z",
-            "updatedAt": "2026-11-20T00:00:00.000Z",
-            "parentCategoryId": null
-          }
-        ],
-        "total": 4,
-        "page": 1,
-        "pageSize": 100
-      }
-    },
-    {
-      "method": "GET",
       "path": "/api/v1/merchant/products",
       "status": 200,
       "json": {
@@ -191,7 +135,33 @@
                 "key": "رنگ",
                 "value": "آبی"
               }
-            ]
+            ],
+            "globalCategoryId": "0c1c1c1c-0c1c-4c1c-8c1c-0c1c1c1c0001",
+            "globalCategorySlug": "mug-ceramic",
+            "globalCategoryPathFa": "خانه و آشپزخانه > ظروف > فنجان و ماگ سرامیکی",
+            "globalCategoryAllowCustomAttributes": true,
+            "hasStructuredValues": true,
+            "structuredAttributeValues": [
+              {
+                "attributeCode": "material",
+                "dataType": "select",
+                "optionCode": "ceramic",
+                "customText": null,
+                "textValue": null,
+                "numberValue": null,
+                "booleanValue": null
+              },
+              {
+                "attributeCode": "volume",
+                "dataType": "number",
+                "optionCode": null,
+                "customText": null,
+                "textValue": null,
+                "numberValue": 250,
+                "booleanValue": null
+              }
+            ],
+            "customSpecifications": []
           },
           {
             "id": "55555555-5555-4555-8555-555555555502",
@@ -210,7 +180,33 @@
             "compareAtPrice": 1186667,
             "sku": "NOOR-1043",
             "costPrice": 135000,
-            "specifications": []
+            "specifications": [],
+            "globalCategoryId": "0c1c1c1c-0c1c-4c1c-8c1c-0c1c1c1c0002",
+            "globalCategorySlug": "teapot-porcelain",
+            "globalCategoryPathFa": "خانه و آشپزخانه > ظروف > قوری چینی",
+            "globalCategoryAllowCustomAttributes": true,
+            "hasStructuredValues": true,
+            "structuredAttributeValues": [
+              {
+                "attributeCode": "material",
+                "dataType": "select",
+                "optionCode": "ceramic",
+                "customText": null,
+                "textValue": null,
+                "numberValue": null,
+                "booleanValue": null
+              },
+              {
+                "attributeCode": "volume",
+                "dataType": "number",
+                "optionCode": null,
+                "customText": null,
+                "textValue": null,
+                "numberValue": 250,
+                "booleanValue": null
+              }
+            ],
+            "customSpecifications": []
           },
           {
             "id": "55555555-5555-4555-8555-555555555503",
@@ -229,7 +225,23 @@
             "miniAppProductUrl": "https://t.me/audit_bot/noor-gallery?startapp=p-StUvWxYzAbCdEfGhIjKlMn",
             "sku": "NOOR-1044",
             "costPrice": 150000,
-            "specifications": []
+            "specifications": [],
+            "globalCategoryId": "0d1d1d1d-0d1d-4d1d-8d1d-0d1d1d1d0001",
+            "globalCategorySlug": "other-products",
+            "globalCategoryPathFa": "سایر کالاها",
+            "globalCategoryAllowCustomAttributes": true,
+            "hasStructuredValues": false,
+            "structuredAttributeValues": [],
+            "customSpecifications": [
+              {
+                "title": "گارانتی",
+                "value": "۱۸ ماه"
+              },
+              {
+                "title": "بسته‌بندی",
+                "value": "جعبه چوبی"
+              }
+            ]
           },
           {
             "id": "55555555-5555-4555-8555-555555555504",
@@ -247,7 +259,33 @@
             "miniAppProductUrl": "https://t.me/audit_bot/noor-gallery?startapp=p-OpQrStUvWxYzAbCdEfGhIj",
             "sku": "NOOR-1045",
             "costPrice": 165000,
-            "specifications": []
+            "specifications": [],
+            "globalCategoryId": "0c1c1c1c-0c1c-4c1c-8c1c-0c1c1c1c0001",
+            "globalCategorySlug": "mug-ceramic",
+            "globalCategoryPathFa": "خانه و آشپزخانه > ظروف > فنجان و ماگ سرامیکی",
+            "globalCategoryAllowCustomAttributes": true,
+            "hasStructuredValues": true,
+            "structuredAttributeValues": [
+              {
+                "attributeCode": "material",
+                "dataType": "select",
+                "optionCode": "ceramic",
+                "customText": null,
+                "textValue": null,
+                "numberValue": null,
+                "booleanValue": null
+              },
+              {
+                "attributeCode": "volume",
+                "dataType": "number",
+                "optionCode": null,
+                "customText": null,
+                "textValue": null,
+                "numberValue": 250,
+                "booleanValue": null
+              }
+            ],
+            "customSpecifications": []
           },
           {
             "id": "55555555-5555-4555-8555-555555555505",
@@ -265,7 +303,23 @@
             "miniAppProductUrl": null,
             "sku": "NOOR-1046",
             "costPrice": 180000,
-            "specifications": []
+            "specifications": [],
+            "globalCategoryId": "0d1d1d1d-0d1d-4d1d-8d1d-0d1d1d1d0001",
+            "globalCategorySlug": "other-products",
+            "globalCategoryPathFa": "سایر کالاها",
+            "globalCategoryAllowCustomAttributes": true,
+            "hasStructuredValues": false,
+            "structuredAttributeValues": [],
+            "customSpecifications": [
+              {
+                "title": "گارانتی",
+                "value": "۱۸ ماه"
+              },
+              {
+                "title": "بسته‌بندی",
+                "value": "جعبه چوبی"
+              }
+            ]
           },
           {
             "id": "55555555-5555-4555-8555-555555555506",
@@ -283,7 +337,33 @@
             "miniAppProductUrl": "https://t.me/audit_bot/noor-gallery?startapp=p-GhIjKlMnOpQrStUvWxYzAb",
             "sku": "NOOR-1047",
             "costPrice": 195000,
-            "specifications": []
+            "specifications": [],
+            "globalCategoryId": "0c1c1c1c-0c1c-4c1c-8c1c-0c1c1c1c0002",
+            "globalCategorySlug": "teapot-porcelain",
+            "globalCategoryPathFa": "خانه و آشپزخانه > ظروف > قوری چینی",
+            "globalCategoryAllowCustomAttributes": true,
+            "hasStructuredValues": true,
+            "structuredAttributeValues": [
+              {
+                "attributeCode": "material",
+                "dataType": "select",
+                "optionCode": "ceramic",
+                "customText": null,
+                "textValue": null,
+                "numberValue": null,
+                "booleanValue": null
+              },
+              {
+                "attributeCode": "volume",
+                "dataType": "number",
+                "optionCode": null,
+                "customText": null,
+                "textValue": null,
+                "numberValue": 250,
+                "booleanValue": null
+              }
+            ],
+            "customSpecifications": []
           }
         ],
         "total": 6,
@@ -324,6 +404,96 @@
           "isPrimary": false
         }
       ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/merchant/products/55555555-5555-4555-8555-555555555501/digital-delivery",
+      "status": 200,
+      "json": {
+        "enabled": false,
+        "deliveryType": "CodePool",
+        "staticContentText": null,
+        "deliveryNote": null,
+        "syncStockWithCodePool": false,
+        "file": null,
+        "freeCodeCount": 0,
+        "claimedCodeCount": 0
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/merchant/products/55555555-5555-4555-8555-555555555502/digital-delivery",
+      "status": 200,
+      "json": {
+        "enabled": false,
+        "deliveryType": "CodePool",
+        "staticContentText": null,
+        "deliveryNote": null,
+        "syncStockWithCodePool": false,
+        "file": null,
+        "freeCodeCount": 0,
+        "claimedCodeCount": 0
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/merchant/products/55555555-5555-4555-8555-555555555503/digital-delivery",
+      "status": 200,
+      "json": {
+        "enabled": false,
+        "deliveryType": "CodePool",
+        "staticContentText": null,
+        "deliveryNote": null,
+        "syncStockWithCodePool": false,
+        "file": null,
+        "freeCodeCount": 0,
+        "claimedCodeCount": 0
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/merchant/products/55555555-5555-4555-8555-555555555504/digital-delivery",
+      "status": 200,
+      "json": {
+        "enabled": false,
+        "deliveryType": "CodePool",
+        "staticContentText": null,
+        "deliveryNote": null,
+        "syncStockWithCodePool": false,
+        "file": null,
+        "freeCodeCount": 0,
+        "claimedCodeCount": 0
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/merchant/products/55555555-5555-4555-8555-555555555505/digital-delivery",
+      "status": 200,
+      "json": {
+        "enabled": false,
+        "deliveryType": "CodePool",
+        "staticContentText": null,
+        "deliveryNote": null,
+        "syncStockWithCodePool": false,
+        "file": null,
+        "freeCodeCount": 0,
+        "claimedCodeCount": 0
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/merchant/products/55555555-5555-4555-8555-555555555506/digital-delivery",
+      "status": 200,
+      "json": {
+        "enabled": false,
+        "deliveryType": "CodePool",
+        "staticContentText": null,
+        "deliveryNote": null,
+        "syncStockWithCodePool": false,
+        "file": null,
+        "freeCodeCount": 0,
+        "claimedCodeCount": 0
+      }
     }
   ],
   "expect": {
@@ -332,7 +502,8 @@
     "url": null,
     "forbid": [
       "[role=alert]",
-      "[aria-busy=true]"
+      "[aria-busy=true]",
+      "div[role=\"group\"] > button[aria-pressed]"
     ]
   }
 }

@@ -76,7 +76,6 @@ const DRAFTS = '/api/v1/merchant/channel/drafts';
 const DRAFT = '/api/v1/merchant/channel/drafts/{id}';
 const COMPLETE = '/api/v1/merchant/channel/drafts/complete';
 const MERGE = '/api/v1/merchant/channel/drafts/merge';
-const CATEGORIES = '/api/v1/merchant/categories';
 const POSTS = '/api/v1/merchant/channel/posts';
 const PUBLISH = '/api/v1/merchant/channel/posts/publish';
 
@@ -383,7 +382,6 @@ describe('channel drafts inbox', () => {
         expiresAt: FUTURE,
       },
     };
-    routes.get[CATEGORIES] = { data: { items: [] } };
     const user = userEvent.setup();
     renderPage();
 
@@ -424,7 +422,6 @@ describe('channel drafts inbox', () => {
         expiresAt: FUTURE,
       },
     };
-    routes.get[CATEGORIES] = { data: { items: [] } };
     routes.post[COMPLETE] = {
       data: { completed: [{ draftId: readyDraft.id, productId: 'product-0009' }], failed: [] },
     };
@@ -523,7 +520,6 @@ describe('channel drafts inbox', () => {
         expiresAt: FUTURE,
       },
     };
-    routes.get[CATEGORIES] = { data: { items: [] } };
     routes.post[MERGE] = { data: { id: collectingDraft.id } };
 
     const user = userEvent.setup();

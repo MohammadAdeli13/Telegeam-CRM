@@ -44,12 +44,8 @@ async function seedMerchant(baseUrl, botToken) {
   });
   assert.equal(switched.response.status, 200, `B2 tenant switch: ${JSON.stringify(switched.body)}`);
   token = switched.body.accessToken;
-  const category = await request(baseUrl, '/api/v1/merchant/categories', {
-    method: 'POST', headers: headers(), body: JSON.stringify({ name: 'B2 QA Category', nameEn: 'B2 QA Category', slug: `${slug}-cat`, sortOrder: 0, isActive: true }),
-  });
-  assert.equal(category.response.status, 201, `B2 category creation: ${JSON.stringify(category.body)}`);
   const product = await request(baseUrl, '/api/v1/merchant/products', {
-    method: 'POST', headers: headers(), body: JSON.stringify({ categoryId: category.body.id, name: 'B2 QA Product', nameEn: 'B2 QA Product', description: 'Durable refinement test fixture', price: 25000, stock: 8, isActive: true }),
+    method: 'POST', headers: headers(), body: JSON.stringify({ name: 'B2 QA Product', nameEn: 'B2 QA Product', description: 'Durable refinement test fixture', price: 25000, stock: 8, isActive: true }),
   });
   assert.equal(product.response.status, 201, `B2 product creation: ${JSON.stringify(product.body)}`);
   return { token, slug, product: product.body, user, initData: signedInitData(user, botToken) };

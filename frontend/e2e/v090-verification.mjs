@@ -45,13 +45,10 @@ export async function runV090Verification({ baseUrl, botToken }) {
     token, method: 'POST', body: { name: `V090 ${suffix}`, slug: `v090-${suffix}`, defaultLanguage: 'en', currency: 'IRT' },
   }, 201);
   token = await checked(baseUrl, `${API}/auth/switch-tenant`, { token, method: 'POST', body: { tenantId: shop.id } }, 200).then((body) => body.accessToken);
-  const category = await checked(baseUrl, `${API}/merchant/categories`, {
-    token, method: 'POST', body: { name: `V090 ${suffix}`, nameEn: `V090 ${suffix}`, slug: `v090c-${suffix}`, isActive: true },
-  }, 201);
   const product = await checked(baseUrl, `${API}/merchant/products`, {
     token,
     method: 'POST',
-    body: { categoryId: category.id, name: `V090 ${suffix}`, nameEn: `V090 ${suffix}`, description: 'v0.9.0 verification', price: 125000, stock: 0, isActive: true },
+    body: { name: `V090 ${suffix}`, nameEn: `V090 ${suffix}`, description: 'v0.9.0 verification', price: 125000, stock: 0, isActive: true },
   }, 201);
 
   const variants = await checked(baseUrl, `${API}/merchant/products/${product.id}/variants/bulk`, {

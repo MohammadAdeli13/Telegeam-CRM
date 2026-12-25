@@ -19,13 +19,11 @@
     "specifications": "Product specifications",
     "singlePreset": "Use standard options",
     "errors": {
-      "notFound": "The selected taxonomy category was not found.",
-      "notLeaf": "Choose a leaf taxonomy category.",
-      "invalidOptionCode": "One of the selected options is no longer valid.",
-      "wrongDataType": "A taxonomy value has an invalid format.",
-      "attributeRequired": "Complete all required taxonomy attributes.",
-      "unitMissing": "A required unit is missing.",
-      "crossLeafAttribute": "Taxonomy attributes must belong to the selected category."
-    }
+      "notLeaf": "Choose a final category (a leaf) for this product."
+    },
+    "otherProducts": {
+      "label": "Other products"
+    },
+    "customValuePlaceholder": "Enter the custom value"
   }
 }

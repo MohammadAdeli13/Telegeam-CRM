@@ -13,7 +13,6 @@ import {
   Send,
   Share2,
   ShoppingCart,
-  X,
 } from '@/shared/ui/icons';
 import { useEffect, useRef, useState, type KeyboardEvent, type MouseEvent, type PointerEvent } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -67,25 +66,6 @@ import { FavoriteWebSheet } from './FavoriteWebSheet';
 type StorefrontShop = components['schemas']['StorefrontShopDto'];
 
 const MAX_PER_LINE = 1000;
-
-/**
- * Boolean-ish spec values are stored as text by the merchant, so «yes» can arrive
- * as `true`, `yes`, `بله` … The comparison is case-insensitive and trimmed; any
- * other value stays plain text (never reinterpreted).
- */
-const SPEC_TRUE_VALUES = new Set(['true', 'yes', 'y', '1', 'بله', 'دارد']);
-const SPEC_FALSE_VALUES = new Set(['false', 'no', 'n', '0', 'خیر', 'ندارد']);
-
-function specBoolean(value: string): boolean | null {
-  const normalized = value.trim().toLowerCase();
-  if (SPEC_TRUE_VALUES.has(normalized)) {
-    return true;
-  }
-  if (SPEC_FALSE_VALUES.has(normalized)) {
-    return false;
-  }
-  return null;
-}
 
 /** Runs a prefetch off the critical path; returns the canceller. */
 function scheduleIdle(callback: () => void): () => void {
@@ -319,6 +299,15 @@ export function StorefrontProductDetailPage() {
    * fight a reorder that is still in flight.
    */
   const orderedVariants = product.variants ?? [];
+  /** §5.4 bug 5 — one visible heading per axis, named by the option axis `name`. */
+  const variantAxisNames = Array.from(
+    new Set(
+      orderedVariants
+        .flatMap((variant) => variant.options ?? [])
+        .map((option) => option.name?.trim() ?? '')
+        .filter((name) => name.length > 0),
+    ),
+  );
   const needsVariantChoice = orderedVariants.length > 0 && selectedVariant === null;
   /** The chosen option owns price, compare-at and stock; a simple product keeps the row. */
   const stock = Math.max(
@@ -341,10 +330,12 @@ export function StorefrontProductDetailPage() {
   /** 3.2 — a sold-out product's primary action is the notification toggle. */
   const waitingForStock = backInStock.isWaiting(product.id, bellVariantId);
   const atLineCap = inCartQty >= Math.min(stock, MAX_PER_LINE);
+  // §5.4 bug 6 — `storefront.variantRequiredHint` is owned by the disabled buy bar
+  // only; the availability badge states availability and nothing else.
   const availabilityLabel = outOfStock
     ? t('storefront.outOfStock')
     : needsVariantChoice
-      ? t('storefront.variantRequiredHint')
+      ? t('storefront.inStockOnly')
       : shop.showStockCount
         ? t('storefront.inStock', { count: formatNumber(stock, lang) })
         : t('storefront.inStockOnly');
@@ -360,9 +351,13 @@ export function StorefrontProductDetailPage() {
   const lowStockLabel = shop.showStockCount
     ? t('storefront.onlyNLeft', { count: formatNumber(stock, lang) })
     : t('storefront.limitedStock');
-  const categoryPath = product.categoryPath ?? [];
-  const specifications = product.specifications ?? [];
+  /** §5.1 — the breadcrumb is the server's global leaf path; no tenant category ids. */
+  const breadcrumbCrumbs = (product.globalCategoryPathFa ?? '')
+    .split(' > ')
+    .map((crumb) => crumb.trim())
+    .filter(Boolean);
   const globalSpecificationGroups = product.globalSpecificationGroups ?? [];
+  const customSpecifications = product.customSpecifications ?? [];
 
   const productSlides: GallerySlide[] =
     product.images.length > 0
@@ -778,25 +773,24 @@ export function StorefrontProductDetailPage() {
       {/* Buy box: breadcrumb → title → price → availability → confirmation. */}
       <div className="space-y-3">
         <div className="space-y-1">
-          {/* Item 1 — category breadcrumb from the product's `categoryPath`
-              (root-first, bounded to 3 by the server). Ancestors are plain text:
-              this wave ships no category route, so no anchor is invented. The
-              row is a single nowrap line that truncates long names; anything
-              sharper would push the price row. */}
-          {categoryPath.length > 0 ? (
+          {/* Item 1 — global leaf breadcrumb from the server path (§5.1). The
+              server renders `A > B > C`; each crumb is plain text (no category
+              route exists, so no anchor is invented) and no tenant category id
+              is ever read from the payload. */}
+          {breadcrumbCrumbs.length > 0 ? (
             <nav aria-label={t('storefront.breadcrumbLabel')} className="min-w-0">
               <ol className="flex min-w-0 items-center gap-1 overflow-hidden">
-                {categoryPath.map((category, index) => {
-                  const crumb = lang === 'en' && category.nameEn ? category.nameEn : category.name;
-                  const isLast = index === categoryPath.length - 1;
+                {breadcrumbCrumbs.map((crumb, index) => {
+                  const isLast = index === breadcrumbCrumbs.length - 1;
                   return (
-                    <li key={category.id} className="flex min-w-0 items-center gap-1">
+                    <li key={`${crumb}-${index}`} className="flex min-w-0 items-center gap-1">
                       {index > 0 ? (
                         <span aria-hidden="true" className="text-caption text-muted-foreground">
                           /
                         </span>
                       ) : null}
-                      <span
+                      <bdi
+                        dir="auto"
                         className={
                           isLast
                             ? 'truncate text-label text-foreground'
@@ -804,7 +798,7 @@ export function StorefrontProductDetailPage() {
                         }
                       >
                         {crumb}
-                      </span>
+                      </bdi>
                     </li>
                   );
                 })}
@@ -822,6 +816,16 @@ export function StorefrontProductDetailPage() {
               keyboard-reachable (`radiogroup` + arrow-less Tab order is enough for a flat
               set of ≤ a dozen options). A sold-out option stays visible but disabled, so
               the buyer can see it exists without being able to add it. */}
+          {variantAxisNames.length > 0 ? (
+            <div className="space-y-1">
+              {variantAxisNames.map((axisName) => (
+                <h3 key={axisName} className="text-caption text-muted-foreground">
+                  <span className="sr-only">{t('storefront.pdp.variantAxisLabel')}: </span>
+                  <bdi dir="auto">{axisName}</bdi>
+                </h3>
+              ))}
+            </div>
+          ) : null}
           {orderedVariants.length > 0 ? (
             <div
               role="radiogroup"
@@ -960,14 +964,14 @@ export function StorefrontProductDetailPage() {
           </div>
         ) : null}
 
-        {/* Item 2 (v0.3.0-a1) + b7 §2.6 — merchant-authored spec sheet, BELOW the
-            description and only when there is at least one row. Digikala-style
-            header-less table: the key sits on the RTL start column over a tinted
-            band, the value wraps on the card surface, one hairline per row. There
-            is no «کلید/مقدار» header anywhere. Each value is a text node inside
-            `<bdi>` (never `dangerouslySetInnerHTML`), and boolean-ish values render
-            a `Check` / `X` icon with an `sr-only` label instead of raw ✅/❌. */}
-        {specifications.length > 0 || globalSpecificationGroups.length > 0 ? (
+        {/* Item 2 — the spec sheet renders ONLY the server's structured sources:
+            `globalSpecificationGroups` (grouped, ordered, `displayValue` printed
+            verbatim — the server owns number, digits and unit formatting, §5.4
+            bug 2) and the `customSpecifications` group (`other-products` rows in
+            `Position` order). A product with neither renders no section at all,
+            and no empty header is ever shown (§5.3). Each label/value is a text
+            node inside `<bdi>` so mixed-direction runs keep their direction. */}
+        {globalSpecificationGroups.length > 0 || customSpecifications.length > 0 ? (
           <section
             data-testid="pdp-spec-sheet"
             className="overflow-hidden rounded-card border border-border bg-card pt-3"
@@ -984,15 +988,12 @@ export function StorefrontProductDetailPage() {
               >
                 {globalSpecificationGroups.map((group, groupIndex) => (
                   <section key={`${group.groupFa}-${groupIndex}`}>
-                    <h3 className="pb-1 text-label text-foreground">{group.groupFa}</h3>
+                    <h3 className="pb-1 text-label text-foreground">
+                      <bdi dir="auto">{group.groupFa}</bdi>
+                    </h3>
                     <dl className="divide-y divide-border">
                       {group.items.map((item) => {
-                        const label = item.optionLabelFa?.trim() || item.displayValue?.trim() || '';
-                        const unitSymbol = item.unitSymbol?.trim();
-                        const value =
-                          unitSymbol && label && !label.endsWith(unitSymbol)
-                            ? `${label} ${unitSymbol}`
-                            : label;
+                        const value = item.displayValue?.trim() ?? '';
                         if (!value) {
                           return null;
                         }
@@ -1001,7 +1002,9 @@ export function StorefrontProductDetailPage() {
                             key={item.attributeCode}
                             className="grid grid-cols-[38%_1fr] gap-x-3 py-2.5 text-sm"
                           >
-                            <dt className="text-foreground">{item.titleFa}</dt>
+                            <dt className="text-foreground">
+                              <bdi dir="auto">{item.titleFa}</bdi>
+                            </dt>
                             <dd className="break-words text-muted-foreground">
                               <bdi>{value}</bdi>
                             </dd>
@@ -1013,62 +1016,34 @@ export function StorefrontProductDetailPage() {
                 ))}
               </div>
             ) : null}
-            {specifications.length > 0 ? (
-              <table className="w-full table-fixed border-collapse text-start">
-                <tbody>
-                  {specifications.map((specification, index) => {
-                    const isLast = index === specifications.length - 1;
-                    const value = specification.values?.length
-                      ? specification.values.join('، ')
-                      : specification.value;
-                    const booleanValue = specBoolean(value);
-                    return (
-                      <tr key={`${specification.key}-${index}`} className="align-top">
-                        <th
-                          scope="row"
-                          className={cn(
-                            'w-[38%] bg-muted/50 ps-3 pe-2 py-2.5 text-start align-top text-sm font-normal text-foreground',
-                            !isLast && 'border-b border-border',
-                          )}
-                        >
-                          <bdi>{specification.key}</bdi>
-                        </th>
-                        <td
-                          className={cn(
-                            'w-[62%] py-2.5 pe-3 align-top text-sm whitespace-normal break-words text-muted-foreground',
-                            !isLast && 'border-b border-border',
-                          )}
-                        >
-                          {booleanValue === null ? (
-                            <bdi>{value}</bdi>
-                          ) : (
-                            <span className="inline-flex items-center">
-                              {booleanValue ? (
-                                <Check
-                                  className="size-4 shrink-0 text-success-foreground"
-                                  strokeWidth={1.75}
-                                  aria-hidden="true"
-                                />
-                              ) : (
-                                <X
-                                  className="size-4 shrink-0 text-muted-foreground"
-                                  strokeWidth={1.75}
-                                  aria-hidden="true"
-                                />
-                              )}
-                              <span className="sr-only">
-                                {booleanValue
-                                  ? t('merchant.catalog.specYes')
-                                  : t('merchant.catalog.specNo')}
-                              </span>
-                            </span>
-                          )}
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
+            {customSpecifications.length > 0 ? (
+              <div
+                data-testid="pdp-custom-specifications"
+                role="group"
+                aria-label={t('storefront.customSpecsTitle')}
+                className="space-y-3 px-4 pb-3"
+              >
+                <section>
+                  <h3 className="pb-1 text-label text-foreground">
+                    <bdi dir="auto">{t('storefront.customSpecsTitle')}</bdi>
+                  </h3>
+                  <dl className="divide-y divide-border">
+                    {customSpecifications.map((specification, index) => (
+                      <div
+                        key={`${specification.title}-${index}`}
+                        className="grid grid-cols-[38%_1fr] gap-x-3 py-2.5 text-sm"
+                      >
+                        <dt className="text-foreground">
+                          <bdi dir="auto">{specification.title}</bdi>
+                        </dt>
+                        <dd className="break-words text-muted-foreground">
+                          <bdi>{specification.value}</bdi>
+                        </dd>
+                      </div>
+                    ))}
+                  </dl>
+                </section>
+              </div>
             ) : null}
           </section>
         ) : null}

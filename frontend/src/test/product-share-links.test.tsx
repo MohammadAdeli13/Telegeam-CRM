@@ -60,15 +60,6 @@ const product = {
   miniAppProductUrl: `${SHOP_BASE}?startapp=shop_${SHOP_SLUG}__p_${PRODUCT_SHORT_ID}`,
 };
 
-const category = {
-  id: '00000000-0000-0000-0000-000000000010',
-  name: 'لیوان',
-  nameEn: 'Mugs',
-  slug: 'mugs',
-  sortOrder: 0,
-  isActive: true,
-};
-
 const expectedProductUrl = `${SHOP_BASE}?startapp=shop_${SHOP_SLUG}__p_${PRODUCT_SHORT_ID}`;
 
 function seedMerchantSession() {
@@ -127,7 +118,6 @@ function renderRoute(ui: ReactElement) {
 describe('merchant product native share/copy links (ADR-0003 §3.2)', () => {
   beforeEach(() => {
     setAppLanguage('en');
-    mockRoutes['/api/v1/merchant/categories'] = { items: [category] };
     mockRoutes['/api/v1/merchant/products'] = {
       items: [product],
       page: 1,

@@ -6,7 +6,6 @@ import { Link, useNavigate, useOutletContext, useParams, useSearchParams } from 
 import { ProductCardV2 } from '@/features/storefront/ProductCardV2';
 import { buildProductMiniAppLink } from '@/app/tma-entry';
 import { apiClient } from '@/shared/api/client';
-import { buildCategoryTree, flattenCategoryTree } from '@/shared/lib/category-tree';
 import { formatNumber, toLatinDigits, toNumber } from '@/shared/lib/format';
 import { normalizeLanguage } from '@/shared/lib/i18n';
 import { Button } from '@/shared/ui/button';
@@ -63,7 +62,8 @@ const PAGE_SIZE = 20;
  * (`role="alert"` is reserved for real failures, acceptance C2-A7).
  */
 interface CatalogueFilters {
-  categoryId?: string;
+  /** Global taxonomy leaf id (server Guid) — the only category axis the storefront filters on. */
+  globalCategoryId?: string;
   inStockOnly: boolean;
   onSaleOnly: boolean;
   minPrice: string;
@@ -71,7 +71,7 @@ interface CatalogueFilters {
 }
 
 const EMPTY_FILTERS: CatalogueFilters = {
-  categoryId: undefined,
+  globalCategoryId: undefined,
   inStockOnly: false,
   onSaleOnly: false,
   minPrice: '',
@@ -127,7 +127,7 @@ export function StorefrontCatalogPage() {
   const maxPrice = parsePriceBound(filters.maxPrice);
   // A bound is counted once, whether or not the other end is filled.
   const activeFilterCount =
-    (filters.categoryId ? 1 : 0) +
+    (filters.globalCategoryId ? 1 : 0) +
     (filters.inStockOnly ? 1 : 0) +
     (filters.onSaleOnly ? 1 : 0) +
     (minPrice !== undefined ? 1 : 0) +
@@ -137,10 +137,12 @@ export function StorefrontCatalogPage() {
   const draftMax = parsePriceBound(draft.maxPrice);
   const priceRangeInvalid = draftMin !== undefined && draftMax !== undefined && draftMin > draftMax;
 
-  const categoriesQuery = useQuery({
-    queryKey: ['storefront-categories', shopSlug],
+  // §4.2 — the chip surface is the grouped global-leaf payload: roots are group
+  // headers, only childless leaves with active products are clickable chips.
+  const categoryGroupsQuery = useQuery({
+    queryKey: ['storefront-category-groups', shopSlug],
     queryFn: async () => {
-      const { data, error } = await apiClient.GET('/api/v1/storefront/{shopSlug}/categories', {
+      const { data, error } = await apiClient.GET('/api/v1/storefront/{shopSlug}/category-groups', {
         params: { path: { shopSlug } },
       });
       if (error || !data) {
@@ -155,7 +157,7 @@ export function StorefrontCatalogPage() {
       'storefront-products',
       shopSlug,
       page,
-      filters.categoryId ?? 'all',
+      filters.globalCategoryId ?? 'all',
       searchTerm,
       sortBy,
       filters.inStockOnly,
@@ -168,7 +170,7 @@ export function StorefrontCatalogPage() {
         params: {
           path: { shopSlug },
           query: {
-            categoryId: filters.categoryId,
+            globalCategoryId: filters.globalCategoryId,
             q: searchTerm || undefined,
             page,
             pageSize: PAGE_SIZE,
@@ -195,28 +197,21 @@ export function StorefrontCatalogPage() {
   ];
 
   /**
-   * Item 1 (v0.3.0-a1) — the flat active-only list becomes a tree with the
-   * contract's orphan rule: a child whose parent is absent from the response is
-   * promoted to a root instead of disappearing. Depth-first flattening keeps
-   * the RTL paint order (root, then its children, then the next root) and the
-   * `indent` step tells `FilterChips` how far in the chip sits. A parent chip
-   * still filters one category id — the server returns its descendants.
+   * §4.2 (D2) — the chip groups come from the server: `groups[].rootTitleFa` is the
+   * section header and every chip is a childless global leaf that actually has
+   * active products, carrying its own `activeProductCount`. Depth, ids and ordering
+   * are the server's, so no client tree reconstruction happens here.
    */
-  const categoryOptions = flattenCategoryTree(
-    buildCategoryTree(
-      (categoriesQuery.data ?? []).map((category) => ({
-        id: category.id,
-        name: category.name,
-        nameEn: category.nameEn,
-        parentCategoryId: category.parentCategoryId,
-        sortOrder: toNumber(category.sortOrder, 0),
-      })),
-    ),
-  ).map(({ category, depth }) => ({
-    value: category.id,
-    label: lang === 'en' && category.nameEn ? category.nameEn : category.name,
-    indent: depth,
+  const categoryGroups = (categoryGroupsQuery.data?.groups ?? []).map((group) => ({
+    rootId: group.rootId,
+    title: group.rootTitleFa,
+    chips: group.categories.map((chip) => ({
+      value: chip.id,
+      label: lang === 'en' && chip.nameEn ? chip.nameEn : chip.nameFa,
+      count: toNumber(chip.activeProductCount, 0),
+    })),
   }));
+  const hasChips = categoryGroups.some((group) => group.chips.length > 0);
 
   const items = productsQuery.data?.items ?? [];
   // The API already applies the filters; the grid repeats them so a stale page
@@ -293,7 +288,7 @@ export function StorefrontCatalogPage() {
       return;
     }
     setFilters({
-      categoryId: draft.categoryId,
+      globalCategoryId: draft.globalCategoryId,
       inStockOnly: draft.inStockOnly,
       onSaleOnly: draft.onSaleOnly,
       minPrice: nextMin !== undefined ? String(nextMin) : '',
@@ -425,21 +420,34 @@ export function StorefrontCatalogPage() {
         applyDisabled={priceRangeInvalid}
       >
         <div className="space-y-4">
-          {categoryOptions.length > 0 ? (
-            <section className="space-y-2">
+          {hasChips ? (
+            <section
+              role="group"
+              aria-label={t('storefront.categoriesLabel')}
+              className="space-y-2"
+            >
               <h2 className="text-label text-foreground">{t('filters.category')}</h2>
-              <FilterChips
-                mode="single"
-                ariaLabel={t('storefront.categoriesLabel')}
-                options={categoryOptions}
-                selected={draft.categoryId ? [draft.categoryId] : []}
-                onToggle={(categoryId) => {
-                  setDraft((current) => ({ ...current, categoryId }));
-                }}
-                onClear={() => {
-                  setDraft((current) => ({ ...current, categoryId: undefined }));
-                }}
-              />
+              {categoryGroups.map((group) =>
+                group.chips.length > 0 ? (
+                  <div key={group.rootId} className="space-y-1">
+                    <h3 className="text-caption text-muted-foreground">
+                      <bdi dir="auto">{group.title}</bdi>
+                    </h3>
+                    <FilterChips
+                      mode="single"
+                      ariaLabel={group.title}
+                      options={group.chips}
+                      selected={draft.globalCategoryId ? [draft.globalCategoryId] : []}
+                      onToggle={(globalCategoryId) => {
+                        setDraft((current) => ({ ...current, globalCategoryId }));
+                      }}
+                      onClear={() => {
+                        setDraft((current) => ({ ...current, globalCategoryId: undefined }));
+                      }}
+                    />
+                  </div>
+                ) : null,
+              )}
             </section>
           ) : null}
 

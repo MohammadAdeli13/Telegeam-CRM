@@ -3,6 +3,62 @@
   "session": null,
   "api": [
     {
+      "method": "GET",
+      "path": "/api/v1/storefront/noor-gallery/category-groups",
+      "status": 200,
+      "json": {
+        "groups": [
+          {
+            "rootId": "0a1a1a1a-0a1a-4a1a-8a1a-0a1a1a1a0001",
+            "rootTitleFa": "خانه و آشپزخانه",
+            "rootSortOrder": 0,
+            "categories": [
+              {
+                "id": "0c1c1c1c-0c1c-4c1c-8c1c-0c1c1c1c0001",
+                "slug": "mug-ceramic",
+                "nameFa": "فنجان و ماگ سرامیکی",
+                "nameEn": "Ceramic mugs",
+                "rootId": "0a1a1a1a-0a1a-4a1a-8a1a-0a1a1a1a0001",
+                "rootTitleFa": "خانه و آشپزخانه",
+                "pathFa": "خانه و آشپزخانه > ظروف > فنجان و ماگ سرامیکی",
+                "activeProductCount": 5,
+                "sortOrder": 0
+              },
+              {
+                "id": "0c1c1c1c-0c1c-4c1c-8c1c-0c1c1c1c0002",
+                "slug": "teapot-porcelain",
+                "nameFa": "قوری چینی",
+                "nameEn": "Porcelain teapots",
+                "rootId": "0a1a1a1a-0a1a-4a1a-8a1a-0a1a1a1a0001",
+                "rootTitleFa": "خانه و آشپزخانه",
+                "pathFa": "خانه و آشپزخانه > ظروف > قوری چینی",
+                "activeProductCount": 3,
+                "sortOrder": 1
+              }
+            ]
+          },
+          {
+            "rootId": "0a1a1a1a-0a1a-4a1a-8a1a-0a1a1a1a0002",
+            "rootTitleFa": "هدایا",
+            "rootSortOrder": 1,
+            "categories": [
+              {
+                "id": "0c1c1c1c-0c1c-4c1c-8c1c-0c1c1c1c0009",
+                "slug": "gift-set-three",
+                "nameFa": "ست هدیه سه‌تکه",
+                "nameEn": "Three-piece gift set",
+                "rootId": "0a1a1a1a-0a1a-4a1a-8a1a-0a1a1a1a0002",
+                "rootTitleFa": "هدایا",
+                "pathFa": "هدایا > ست‌های هدیه > ست هدیه سه‌تکه",
+                "activeProductCount": 2,
+                "sortOrder": 0
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
       "method": "POST",
       "path": "/api/v1/auth/telegram",
       "status": 200,
@@ -43,45 +99,6 @@
         "miniAppUrl": "https://t.me/Tlgrm_CRM_bot/noor-gallery",
         "lowStockThreshold": 3
       }
-    },
-    {
-      "method": "GET",
-      "path": "/api/v1/storefront/noor-gallery/categories",
-      "status": 200,
-      "json": [
-        {
-          "id": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa1",
-          "name": "قهوه",
-          "nameEn": "Coffee",
-          "slug": "coffee",
-          "sortOrder": 0,
-          "parentCategoryId": null
-        },
-        {
-          "id": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa2",
-          "name": "چای",
-          "nameEn": "Tea",
-          "slug": "tea",
-          "sortOrder": 1,
-          "parentCategoryId": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa1"
-        },
-        {
-          "id": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa3",
-          "name": "شیرینی",
-          "nameEn": "Pastries",
-          "slug": "pastries",
-          "sortOrder": 2,
-          "parentCategoryId": null
-        },
-        {
-          "id": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa4",
-          "name": "هدیه",
-          "nameEn": "Gifts",
-          "slug": "gifts",
-          "sortOrder": 3,
-          "parentCategoryId": null
-        }
-      ]
     },
     {
       "method": "GET",
@@ -225,7 +242,7 @@
     }
   ],
   "expect": {
-    "selector": "main article",
+    "selector": "article",
     "min": 6,
     "url": null,
     "forbid": [

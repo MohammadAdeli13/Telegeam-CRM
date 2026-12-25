@@ -115,9 +115,6 @@ const patchMock = vi.mocked(apiClient.PATCH);
 
 function mockApi(coupons: unknown[] = [plainCoupon]) {
   getMock.mockImplementation(async (path) => {
-    if (path === '/api/v1/merchant/categories') {
-      return { data: { items: [], total: 0, page: 1, pageSize: 100 }, response: new Response() } as never;
-    }
     if (path === '/api/v1/merchant/tags') {
       return { data: tags, response: new Response() } as never;
     }

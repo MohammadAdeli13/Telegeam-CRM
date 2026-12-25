@@ -1,11 +1,10 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ArrowLeft, ArrowRight, Tag } from '@/shared/ui/icons';
-import { useEffect, useState } from 'react';
+import { lazy, Suspense, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router';
 import { useAuth } from '@/features/auth/auth-context';
 import { apiClient, problemMessage } from '@/shared/api/client';
-import { flattenCategories } from '@/shared/lib/category-tree';
 import { formatMoney, formatNumber, toLatinDigits, toNumber } from '@/shared/lib/format';
 import { getDirection, normalizeLanguage } from '@/shared/lib/i18n';
 import { pushTelegramBackButton, triggerHaptic } from '@/shared/lib/telegram';
@@ -17,7 +16,6 @@ import { Input } from '@/shared/ui/input';
 import { Label } from '@/shared/ui/label';
 import { MoneyInput } from '@/shared/ui/money-input';
 import { Pagination } from '@/shared/ui/pagination';
-import { Select } from '@/shared/ui/select';
 import { EmptyState, ErrorState, LoadingState } from '@/shared/ui/state-views';
 import type { components } from '@/types/api';
 import { discountGuardError } from './discount-rules';
@@ -25,7 +23,6 @@ import { MerchantCouponsTab } from './MerchantCouponsTab';
 
 type BulkDiscountRequest = components['schemas']['BulkDiscountRequest'];
 type BulkDiscountResult = components['schemas']['BulkDiscountResultDto'];
-type CategoryDto = components['schemas']['CategoryDto'];
 type ProductDto = components['schemas']['ProductDto'];
 
 type DiscountTarget = 'category' | 'products';
@@ -49,10 +46,6 @@ const SKIP_REASON_KEYS: Record<string, string> = {
   fixed_discount_exceeds_price: 'merchant.discounts.reasonFixedDiscountExceedsPrice',
 };
 
-function categoryLabel(category: CategoryDto, lang: string): string {
-  return lang === 'en' ? category.nameEn || category.name : category.name;
-}
-
 function productLabel(product: ProductDto, lang: string): string {
   return lang === 'en' ? product.nameEn || product.name : product.name;
 }
@@ -62,6 +55,11 @@ function productLabel(product: ProductDto, lang: string): string {
  * surface (unchanged, `forceMount` keeps its in-progress form state alive when
  * the merchant peeks at coupon codes) and the new «کدهای تخفیف» tab.
  */
+const LazyTaxonomyPicker = lazy(async () => {
+  const module = await import('./TaxonomyFields');
+  return { default: module.TaxonomyPicker };
+});
+
 export function MerchantDiscountsPage() {
   const { t, i18n } = useTranslation();
   const navigate = useNavigate();
@@ -84,6 +82,7 @@ export function MerchantDiscountsPage() {
   const [activeTab, setActiveTab] = useState<DiscountTab>('products');
   const [target, setTarget] = useState<DiscountTarget>('category');
   const [categoryId, setCategoryId] = useState('');
+  const [categoryDisplayPath, setCategoryDisplayPath] = useState<string | null>(null);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [mode, setMode] = useState<DiscountMode>('percent');
   const [value, setValue] = useState('');
@@ -92,20 +91,6 @@ export function MerchantDiscountsPage() {
   const [guardError, setGuardError] = useState<string | null>(null);
   const [serverError, setServerError] = useState<string | null>(null);
   const [result, setResult] = useState<BulkDiscountResult | null>(null);
-
-  const categoriesQuery = useQuery({
-    queryKey: ['merchant', tenantKey, 'categories'],
-    enabled: Boolean(shop),
-    queryFn: async () => {
-      const { data, error } = await apiClient.GET('/api/v1/merchant/categories', {
-        params: { query: { page: 1, pageSize: 100 } },
-      });
-      if (error || !data) {
-        throw new Error('Failed to load categories');
-      }
-      return data;
-    },
-  });
 
   const productsQuery = useQuery({
     queryKey: [
@@ -133,9 +118,6 @@ export function MerchantDiscountsPage() {
       return data;
     },
   });
-
-  const categories = categoriesQuery.data?.items ?? [];
-  const categoryRows = flattenCategories(categories);
 
   const discountMutation = useMutation({
     mutationFn: async (body: BulkDiscountRequest) => {
@@ -170,7 +152,7 @@ export function MerchantDiscountsPage() {
   };
 
   const submit = () => {
-    const nextError = discountGuardError({ target, categoryId, productIds: selectedIds, mode, value });
+    const nextError = discountGuardError({ target, globalCategoryId: categoryId, productIds: selectedIds, mode, value });
     setGuardError(nextError);
     if (nextError) {
       triggerHaptic('error');
@@ -180,7 +162,10 @@ export function MerchantDiscountsPage() {
     setResult(null);
     setServerError(null);
     discountMutation.mutate({
-      categoryId: target === 'category' ? categoryId : null,
+      // The generated contract keeps `categoryId` required-nullable; PR-2 sends no value
+      // for it and targets the leaf through `globalCategoryId` only.
+      categoryId: null,
+      globalCategoryId: target === 'category' ? categoryId : null,
       productIds: target === 'products' ? selectedIds : null,
       mode,
       value: numeric,
@@ -241,30 +226,28 @@ export function MerchantDiscountsPage() {
             />
 
             {target === 'category' ? (
-              categoriesQuery.isLoading ? (
-                <LoadingState rows={2} />
-              ) : categoriesQuery.isError ? (
-                <ErrorState onRetry={() => void categoriesQuery.refetch()} />
-              ) : (
-                <div>
-                  <Label htmlFor="discount-category">{t('merchant.discounts.chooseCategory')}</Label>
-                  <Select
-                    id="discount-category"
-                    value={categoryId}
-                    onChange={(event) => {
-                      setCategoryId(event.target.value);
+              <div className="space-y-2">
+                {/* §7.1 — a discount targets a global taxonomy leaf, picked from the
+                    same shared leaf picker the product form uses; no legacy tenant
+                    category list is ever requested. */}
+                <Suspense
+                  fallback={
+                    <p role="status" className="text-caption text-muted-foreground">
+                      {t('taxonomy.loading')}
+                    </p>
+                  }
+                >
+                  <LazyTaxonomyPicker
+                    value={categoryId || null}
+                    displayPath={categoryDisplayPath}
+                    onChange={(selection) => {
+                      setCategoryId(selection?.id ?? '');
+                      setCategoryDisplayPath(selection?.pathFa ?? null);
                       setGuardError(null);
                     }}
-                  >
-                    <option value="">{t('merchant.discounts.chooseCategory')}</option>
-                    {categoryRows.map(({ category, depth }) => (
-                      <option key={category.id} value={category.id}>
-                        {`${'— '.repeat(depth)}${categoryLabel(category, lang)}`}
-                      </option>
-                    ))}
-                  </Select>
-                </div>
-              )
+                  />
+                </Suspense>
+              </div>
             ) : (
               <div className="space-y-2">
                 <Input

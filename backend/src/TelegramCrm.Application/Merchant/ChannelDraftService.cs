@@ -528,26 +528,32 @@ public sealed partial class ChannelDraftService : MerchantServiceBase
                 continue;
             }
 
-            if (draft.CategoryId is not { } categoryId)
+            // v0.11.0 §3.6: complete-requires is driven by the draft's GlobalCategoryId (§1.4 leaf rules).
+            // Legacy CategoryId is still accepted/mirrored for the live legacy endpoints but is no longer
+            // the source of truth: a draft that only carries the global leaf completes via the
+            // server-side `other-products` default of ProductService.CreateAsync.
+            if (draft.GlobalCategoryId is null && draft.CategoryId is null)
             {
                 failed.Add(new FailedDraftDto(id, "draft_category_required"));
                 continue;
             }
 
-            var categoryExists = await Db.Categories
-                .AnyAsync(c => c.Id == categoryId, cancellationToken)
-                .ConfigureAwait(false);
-
-            if (!categoryExists)
+            Guid? categoryId = null;
+            if (draft.CategoryId is { } legacyCategoryId)
             {
-                failed.Add(new FailedDraftDto(id, "category_not_found"));
-                continue;
+                var categoryExists = await Db.Categories
+                    .AnyAsync(c => c.Id == legacyCategoryId, cancellationToken)
+                    .ConfigureAwait(false);
+
+                if (!categoryExists)
+                {
+                    failed.Add(new FailedDraftDto(id, "category_not_found"));
+                    continue;
+                }
+
+                categoryId = legacyCategoryId;
             }
 
-            // v0.11.0 §3.6: complete-requires now validates the draft's GlobalCategoryId (the source of
-            // truth for the created product's taxonomy link); the legacy CategoryId above stays accepted
-            // for the live legacy endpoints until PR-3. A draft that never picked a global leaf falls
-            // back to the server-side `other-products` default of ProductService.CreateAsync.
             if (draft.GlobalCategoryId is { } globalCategoryId)
             {
                 try

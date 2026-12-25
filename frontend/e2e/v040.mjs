@@ -369,21 +369,24 @@ async function runV040Phases({
   }
 
   // ---------------------------------------------------------------------------------------------
-  // Fixtures: a category, a product, a shipping method, a buyer address.
+  // Fixtures: a taxonomy leaf, a product, a shipping method, a buyer address.
+  // v0.11.0 PR-2 cutover: no legacy tenant category is created anywhere; both the fixture product and the
+  // channel draft are linked to a real global taxonomy leaf instead (contract §4.3/§6.2).
   // ---------------------------------------------------------------------------------------------
-  const category = await checked(
+  const draftLeaf = (await checked(
     baseUrl,
-    '/api/v1/merchant/categories',
-    { token, method: 'POST', body: { name: 'دسته و۴', nameEn: 'V040 category', slug: `v040c-${suffix.slice(0, 8)}`, isActive: true } },
-    201,
-  );
+    '/api/v1/taxonomy/leaves?search=',
+    { token, method: 'GET' },
+    200,
+  )).find((leaf) => leaf.slug === 'other-products');
+  assert.ok(draftLeaf, 'the seeded other-products catch-all leaf must exist');
   const product = await checked(
     baseUrl,
     '/api/v1/merchant/products',
     {
       token,
       method: 'POST',
-      body: { categoryId: category.id, name: 'محصول و۴', nameEn: 'V040 product', price: 300000, stock: 60, isActive: true },
+      body: { globalCategoryId: draftLeaf.id, name: 'محصول و۴', nameEn: 'V040 product', price: 300000, stock: 60, isActive: true },
     },
     201,
   );
@@ -764,10 +767,11 @@ async function runV040Phases({
   const patchedDraft = await checked(
     baseUrl,
     `/api/v1/merchant/channel/drafts/${draftSummary.id}`,
-    { token, method: 'PATCH', body: { categoryId: category.id } },
+    { token, method: 'PATCH', body: { globalCategoryId: draftLeaf.id } },
     200,
   );
-  assert.equal(patchedDraft.categoryId, category.id, 'the merchant must be able to attach the category the draft needs');
+  assert.equal(patchedDraft.globalCategoryId, draftLeaf.id, 'the merchant must be able to attach the taxonomy leaf the draft needs');
+  assert.equal(patchedDraft.categoryId ?? null, null, 'the draft must not carry a legacy tenant category');
 
   const completion = await checked(
     baseUrl,
@@ -783,6 +787,11 @@ async function runV040Phases({
   const createdProduct = await checked(baseUrl, `/api/v1/merchant/products/${createdProductId}`, { token }, 200);
   assert.equal(createdProduct.price, 250000, 'the product must inherit the parsed price');
   assert.ok(createdProduct.primaryImageUrl, 'the product must have a primary image');
+  // v0.11.0 PR-2 §4.3: the completion must carry the taxonomy leaf the draft was patched with, and the
+  // product must end up on that leaf — never on a legacy tenant category.
+  assert.equal(createdProduct.globalCategoryId, draftLeaf.id, 'the completed product must inherit the draft taxonomy leaf');
+  // PR-1b keeps the legacy response field non-nullable: a NULL column reads back as Guid.Empty.
+  assert.equal(createdProduct.categoryId, '00000000-0000-0000-0000-000000000000', 'the completed product must carry no legacy tenant category');
   const storefrontProduct = await checked(baseUrl, `/api/v1/storefront/${slug}/products/${createdProductId}`, { token: buyerToken }, 200);
   assert.equal(storefrontProduct.images.length, 2, `the product must carry both album photos, got ${storefrontProduct.images.length}`);
 
@@ -888,7 +897,7 @@ async function runV040Phases({
       token,
       method: 'PATCH',
       body: {
-        categoryId: createdProduct.categoryId,
+        globalCategoryId: createdProduct.globalCategoryId,
         name: createdProduct.name,
         nameEn: createdProduct.nameEn ?? '',
         // Keep the description the previous step just wrote: sending the draft's old text here would silently

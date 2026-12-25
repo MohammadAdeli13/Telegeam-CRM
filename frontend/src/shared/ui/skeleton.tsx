@@ -63,16 +63,6 @@ export function SkeletonDetail({ className }: { className?: string }) {
   );
 }
 
-export function SkeletonGallery({ count = 3, className }: { count?: number; className?: string }) {
-  return (
-    <div aria-hidden="true" className={cn('grid grid-cols-2 gap-2 sm:grid-cols-3', className)}>
-      {Array.from({ length: Math.max(1, count) }).map((_, index) => (
-        <Skeleton key={index} aria-hidden="true" className="aspect-[4/5] w-full rounded-control" />
-      ))}
-    </div>
-  );
-}
-
 const GROUP_LAYOUT: Record<'card' | 'row' | 'detail' | 'gallery', string> = {
   card: 'grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4',
   row: 'space-y-2',

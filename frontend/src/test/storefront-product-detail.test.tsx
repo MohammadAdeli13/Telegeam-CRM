@@ -83,8 +83,11 @@ const product = {
   images: images.slice(0, 2),
   shortId: 'short1',
   miniAppProductUrl: null,
-  categoryPath: [],
-  specifications: [],
+  globalCategoryPathFa: '',
+  globalCategorySlug: null,
+  globalCategoryId: null,
+  globalSpecificationGroups: [],
+  customSpecifications: [],
 };
 
 const getMock = vi.mocked(apiClient.GET);
@@ -207,69 +210,66 @@ describe('StorefrontProductDetailPage (v0.2.5 Wave 2B)', () => {
     expect(within(bar).getByText(formatMoney(product.price, shop.currency, 'fa'))).toBeInTheDocument();
   });
 
-  it('renders every selected choice value in the header-less specification table (FR-17, b7 §2.6)', async () => {
-    getMock.mockImplementation(async (path) => ({ data: path === '/api/v1/storefront/{shopSlug}/products/{id}' ? { ...product, specifications: [{ key: 'Color', value: 'legacy', values: ['Red', 'Blue'] }] } : path === '/api/v1/storefront/{shopSlug}' ? shop : null, response: new Response() }) as never);
+  it('renders the server spec groups without any key/value header row (FR-17, b7 §2.6)', async () => {
+    getMock.mockImplementation(
+      async (path) =>
+        ({
+          data:
+            path === '/api/v1/storefront/{shopSlug}/products/{id}'
+              ? {
+                  ...product,
+                  globalSpecificationGroups: [
+                    {
+                      groupFa: 'مشخصات اصلی',
+                      items: [
+                        { attributeCode: 'color', titleFa: 'رنگ', dataType: 'select', displayValue: 'قرمز، آبی' },
+                      ],
+                    },
+                  ],
+                }
+              : path === '/api/v1/storefront/{shopSlug}'
+                ? shop
+                : null,
+          response: new Response(),
+        }) as never,
+    );
     renderProductDetail();
     const specifications = await screen.findByTestId('pdp-spec-sheet');
     expect(within(specifications).getByText('جدول مشخصات')).toBeInTheDocument();
 
-    // A real table with no header row and no «کلید/مقدار/Key/Value» wording.
-    const table = within(specifications).getByRole('table');
-    expect(table.querySelector('thead')).toBeNull();
+    // No header row and no «کلید/مقدار/Key/Value» wording anywhere in the sheet.
+    expect(specifications.querySelector('thead')).toBeNull();
     expect(within(specifications).queryByText(/کلید|مقدار|Key|Value/)).toBeNull();
 
-    const key = within(specifications).getByRole('rowheader', { name: 'Color' });
-    expect(key).toHaveClass('w-[38%]');
-    expect(key).toHaveClass('bg-muted/50');
-    const row = key.closest('tr') as HTMLElement;
-    expect(row).toHaveClass('align-top');
-    const value = within(row).getByRole('cell');
-    expect(value).toHaveTextContent('Red، Blue');
-    expect(within(specifications).queryByText('legacy')).toBeNull();
+    const term = within(specifications).getByText('رنگ');
+    expect(term.tagName).toBe('BDI');
+    const dt = term.closest('dt') as HTMLElement;
+    expect(dt.nextElementSibling).toHaveTextContent('قرمز، آبی');
   });
 
-  it('renders boolean specification values as Check/X icons with readable labels (b7 §2.6)', async () => {
+  it('never prints a legacy specifications table, even when the payload still carries one', async () => {
     getMock.mockImplementation(
-      async () =>
+      async (path) =>
         ({
-          data: {
-            ...product,
-            specifications: [
-              { key: 'ارسال رایگان', value: 'بله' },
-              { key: 'ارسال سریع', value: 'no' },
-              { key: 'جنس', value: 'نخ' },
-            ],
-          },
+          data:
+            path === '/api/v1/storefront/{shopSlug}/products/{id}'
+              ? {
+                  ...product,
+                  specifications: [{ key: 'ارسال رایگان', value: 'بله' }],
+                }
+              : path === '/api/v1/storefront/{shopSlug}'
+                ? shop
+                : null,
           response: new Response(),
         }) as never,
     );
     renderProductDetail();
 
-    const specifications = await screen.findByTestId('pdp-spec-sheet');
-    const cellOf = (label: string) =>
-      within(
-        within(specifications).getByRole('rowheader', { name: label }).closest('tr') as HTMLElement,
-      ).getByRole('cell');
+    await screen.findByRole('heading', { level: 1, name: 'قهوه اسپرسو' });
 
-    // No raw ✅/❌ mark survives in the markup.
-    expect(specifications.textContent).not.toMatch(/[✅❌]/);
-    expect(within(specifications).queryByText('بله')).toBeNull();
-    expect(within(specifications).queryByText('no')).toBeNull();
-
-    const yesCell = cellOf('ارسال رایگان');
-    expect(within(yesCell).getByText('دارد')).toHaveClass('sr-only');
-    expect(yesCell.querySelector('svg')).toHaveClass('text-success-foreground');
-
-    const noCell = cellOf('ارسال سریع');
-    expect(within(noCell).getByText('ندارد')).toHaveClass('sr-only');
-    expect(noCell.querySelector('svg')).toHaveClass('text-muted-foreground');
-
-    // Anything that is not boolean-ish stays plain, wrapping text.
-    const plainCell = cellOf('جنس');
-    expect(plainCell).toHaveTextContent('نخ');
-    expect(plainCell.querySelector('svg')).toBeNull();
-    expect(plainCell).toHaveClass('whitespace-normal');
-    expect(plainCell).toHaveClass('break-words');
+    expect(screen.queryByTestId('pdp-spec-sheet')).toBeNull();
+    expect(screen.queryByText('ارسال رایگان')).toBeNull();
+    expect(document.querySelectorAll('table')).toHaveLength(0);
   });
 
   it('renders the struck previous price and the discount pill in the buy box', async () => {
@@ -727,32 +727,8 @@ describe('StorefrontProductDetailPage (v0.2.5 Wave 2B)', () => {
 });
 
 describe('StorefrontProductDetailPage breadcrumb (v0.3.0-a1 item 1)', () => {
-  const categoryPath = [
-    {
-      id: 'cat-clothing',
-      name: 'پوشاک',
-      nameEn: 'Clothing',
-      slug: 'clothing',
-      sortOrder: 0,
-      parentCategoryId: null,
-    },
-    {
-      id: 'cat-shoes',
-      name: 'کفش',
-      nameEn: 'Shoes',
-      slug: 'shoes',
-      sortOrder: 0,
-      parentCategoryId: 'cat-clothing',
-    },
-    {
-      id: 'cat-sneakers',
-      name: 'کتانی',
-      nameEn: 'Sneakers',
-      slug: 'sneakers',
-      sortOrder: 10,
-      parentCategoryId: 'cat-shoes',
-    },
-  ];
+  /** §5.1 — the server renders the global leaf path with ` > ` separators. */
+  const categoryPath = 'پوشاک > کفش > کتانی';
 
   function mockProductWith(patch: Record<string, unknown>) {
     getMock.mockImplementation(
@@ -769,8 +745,8 @@ describe('StorefrontProductDetailPage breadcrumb (v0.3.0-a1 item 1)', () => {
     getMock.mockReset();
   });
 
-  it('renders categoryPath root-first, root → leaf, above the title', async () => {
-    mockProductWith({ categoryPath });
+  it('renders the global category path root-first, root → leaf, above the title', async () => {
+    mockProductWith({ globalCategoryPathFa: categoryPath });
     renderProductDetail();
 
     const heading = await screen.findByRole('heading', { level: 1, name: 'قهوه اسپرسو' });
@@ -801,9 +777,7 @@ describe('StorefrontProductDetailPage breadcrumb (v0.3.0-a1 item 1)', () => {
 
   it('truncates long category names instead of wrapping the crumbs into the price', async () => {
     const longName = 'پوشاک مردانه و زنانه با نام بسیار طولانی که باید کوتاه شود';
-    mockProductWith({
-      categoryPath: [{ ...categoryPath[0], name: longName }],
-    });
+    mockProductWith({ globalCategoryPathFa: longName });
     renderProductDetail();
 
     await screen.findByRole('heading', { level: 1, name: 'قهوه اسپرسو' });
@@ -819,8 +793,8 @@ describe('StorefrontProductDetailPage breadcrumb (v0.3.0-a1 item 1)', () => {
     expect(crumb).toHaveTextContent(longName);
   });
 
-  it('renders no breadcrumb at all when categoryPath is empty', async () => {
-    mockProductWith({ categoryPath: [] });
+  it('renders no breadcrumb at all when the global path is empty', async () => {
+    mockProductWith({ globalCategoryPathFa: '' });
     renderProductDetail();
 
     await screen.findByRole('heading', { level: 1, name: 'قهوه اسپرسو' });

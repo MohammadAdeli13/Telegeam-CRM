@@ -49,8 +49,8 @@ vi.mock('@/shared/api/client', async (importOriginal) => {
         if (path === '/api/v1/merchant/orders/filter-options') {
           return ok(harness.facets);
         }
-        if (path === '/api/v1/merchant/categories') {
-          return ok({ items: categories, total: categories.length, page: 1, pageSize: 100 });
+        if (path === '/api/v1/storefront/{shopSlug}/category-groups') {
+          return ok(categoryGroups);
         }
         if (path === '/api/v1/merchant/products') {
           return ok({ items: products, total: products.length, page: 1, pageSize: 20 });
@@ -75,7 +75,6 @@ const COUNTS: Record<string, number> = {
 };
 
 const ORDER_ID = '11111111-1111-1111-1111-111111111111';
-const CATEGORY_ID = '22222222-2222-2222-2222-222222222222';
 const CHILD_CATEGORY_ID = '33333333-3333-3333-3333-333333333333';
 const PRODUCT_ID = '44444444-4444-4444-4444-444444444444';
 const HOME_CATEGORY_ID = '55555555-5555-5555-5555-555555555555';
@@ -128,52 +127,52 @@ const orderSummary = {
   rowVersion: '1',
 };
 
-const categories = [
-  {
-    id: CATEGORY_ID,
-    name: 'پوشاک',
-    nameEn: 'Clothing',
-    slug: 'clothing',
-    sortOrder: 1,
-    isActive: true,
-    createdAt: '2026-01-01T00:00:00Z',
-    updatedAt: '2026-01-01T00:00:00Z',
-    parentCategoryId: null,
-    specificationTemplate: [],
-    effectiveSpecificationTemplate: [],
-  },
-  {
-    id: CHILD_CATEGORY_ID,
-    name: 'شال',
-    nameEn: 'Shawl',
-    slug: 'shawl',
-    sortOrder: 2,
-    isActive: true,
-    createdAt: '2026-01-01T00:00:00Z',
-    updatedAt: '2026-01-01T00:00:00Z',
-    parentCategoryId: CATEGORY_ID,
-    specificationTemplate: [],
-    effectiveSpecificationTemplate: [],
-  },
-  {
-    id: HOME_CATEGORY_ID,
-    name: 'لوازم خانه',
-    nameEn: 'Homeware',
-    slug: 'homeware',
-    sortOrder: 3,
-    isActive: true,
-    createdAt: '2026-01-01T00:00:00Z',
-    updatedAt: '2026-01-01T00:00:00Z',
-    parentCategoryId: null,
-    specificationTemplate: [],
-    effectiveSpecificationTemplate: [],
-  },
-];
+// §4.2 payload: roots are the group headers and each chip is a childless global leaf.
+const categoryGroups = {
+  groups: [
+    {
+      rootId: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
+      rootTitleFa: 'پوشاک',
+      rootSortOrder: 0,
+      categories: [
+        {
+          id: CHILD_CATEGORY_ID,
+          slug: 'shawl',
+          nameFa: 'شال',
+          nameEn: 'Shawl',
+          rootId: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
+          rootTitleFa: 'پوشاک',
+          pathFa: 'پوشاک > شال',
+          activeProductCount: 1,
+          sortOrder: 0,
+        },
+      ],
+    },
+    {
+      rootId: 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb',
+      rootTitleFa: 'لوازم خانه',
+      rootSortOrder: 1,
+      categories: [
+        {
+          id: HOME_CATEGORY_ID,
+          slug: 'homeware',
+          nameFa: 'لوازم خانه',
+          nameEn: 'Homeware',
+          rootId: 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb',
+          rootTitleFa: 'لوازم خانه',
+          pathFa: 'لوازم خانه',
+          activeProductCount: 1,
+          sortOrder: 0,
+        },
+      ],
+    },
+  ],
+};
 
 const products = [
   {
     id: PRODUCT_ID,
-    categoryId: CHILD_CATEGORY_ID,
+    globalCategoryId: CHILD_CATEGORY_ID,
     name: 'شال پشمی',
     nameEn: 'Wool shawl',
     price: 900_000,
@@ -183,7 +182,7 @@ const products = [
   },
   {
     id: HOME_PRODUCT_ID,
-    categoryId: HOME_CATEGORY_ID,
+    globalCategoryId: HOME_CATEGORY_ID,
     name: 'پارچ بلور',
     nameEn: 'Crystal pitcher',
     price: 450_000,
@@ -304,7 +303,7 @@ describe('OrderFilterSheet — advanced order filters', () => {
         pageSize: 20,
         province: 'تهران',
         city: 'تهران',
-        categoryId: CHILD_CATEGORY_ID,
+        globalCategoryId: CHILD_CATEGORY_ID,
         productId: PRODUCT_ID,
         fromDate: '2026-11-01T00:00:00.000Z',
         toDate: '2026-11-30T23:59:59.999Z',
@@ -458,7 +457,7 @@ describe('OrderFilterSheet — advanced order filters', () => {
     await chooseOption(user, sheet, 'Category', 'Shawl');
     await user.click(within(sheet).getByRole('button', { name: 'Apply filters' }));
     await waitFor(() =>
-      expect(lastListQuery()).toMatchObject({ province: 'تهران', categoryId: CHILD_CATEGORY_ID }),
+      expect(lastListQuery()).toMatchObject({ province: 'تهران', globalCategoryId: CHILD_CATEGORY_ID }),
     );
 
     const reopened = await openSheet();
@@ -477,7 +476,7 @@ describe('OrderFilterSheet — advanced order filters', () => {
         expect(query.q).toBe('1042');
         expect(query.province).toBeUndefined();
         expect(query.city).toBeUndefined();
-        expect(query.categoryId).toBeUndefined();
+        expect(query.globalCategoryId).toBeUndefined();
         expect(query.productId).toBeUndefined();
         expect(query.fromDate).toBeUndefined();
         expect(query.toDate).toBeUndefined();
@@ -486,32 +485,38 @@ describe('OrderFilterSheet — advanced order filters', () => {
     );
   });
 
-  it('offers products of the whole category subtree and drops one that leaves it', async () => {
+  it('graphs the leaf chips from the §4.2 groups and keeps no client membership rule', async () => {
     renderPage();
     await screen.findByText('#1042');
 
     const { user, sheet } = await openSheet();
 
-    // The «Clothing» subtree owns «Shawl», so the shawl is offered and the homeware is not.
-    await chooseOption(user, sheet, 'Category', 'Clothing');
+    // Options come from the grouped global-leaf payload: «Shawl» and «Homeware» are both
+    // childless leaves, so both are offered.
+    const leafOptions = await openPicker(user, sheet, 'Category');
+    expect(within(leafOptions).getByText('Shawl')).toBeInTheDocument();
+    expect(within(leafOptions).getByText('Homeware')).toBeInTheDocument();
+    await user.keyboard('{Escape}');
+    await waitFor(() => expect(within(sheet).queryByRole('listbox')).toBeNull());
+
+    // §4.4 — the server owns the subtree filter; every product of the page stays selectable
+    // and changing the leaf never drops a picked product on the client.
+    await chooseOption(user, sheet, 'Category', 'Shawl');
     const productList = await openPicker(user, sheet, 'Product');
     expect(within(productList).getByText('Wool shawl')).toBeInTheDocument();
-    expect(within(productList).queryByText('Crystal pitcher')).toBeNull();
+    expect(within(productList).getByText('Crystal pitcher')).toBeInTheDocument();
     await user.keyboard('{Escape}');
     await waitFor(() => expect(within(sheet).queryByRole('listbox')).toBeNull());
 
     await chooseOption(user, sheet, 'Product', 'Wool shawl');
-    expect(within(sheet).getByLabelText('Product')).toHaveValue('Wool shawl');
-
-    // Moving to «Homeware» leaves the shawl outside the subtree: it is cleared, not sent.
     await chooseOption(user, sheet, 'Category', 'Homeware');
-    expect(within(sheet).getByLabelText('Product')).toHaveValue('');
+    expect(within(sheet).getByLabelText('Product')).toHaveValue('Wool shawl');
 
     await user.click(within(sheet).getByRole('button', { name: 'Apply filters' }));
     await waitFor(() => {
       const query = lastListQuery();
-      expect(query.categoryId).toBe(HOME_CATEGORY_ID);
-      expect(query.productId).toBeUndefined();
+      expect(query.globalCategoryId).toBe(HOME_CATEGORY_ID);
+      expect(query.productId).toBe(PRODUCT_ID);
     });
   });
 

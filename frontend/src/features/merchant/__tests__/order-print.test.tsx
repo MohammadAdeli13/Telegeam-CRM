@@ -76,9 +76,6 @@ vi.mock('@/shared/api/client', async (importOriginal) => {
         if (path === '/api/v1/merchant/orders/filter-options') {
           return ok({ provinces: [], cities: [] });
         }
-        if (path === '/api/v1/merchant/categories') {
-          return ok({ items: [], total: 0, page: 1, pageSize: 100 });
-        }
         if (path === '/api/v1/merchant/products') {
           return ok({ items: [], total: 0, page: 1, pageSize: 20 });
         }

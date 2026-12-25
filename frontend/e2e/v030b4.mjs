@@ -97,59 +97,34 @@ export async function runV030b4({ browser, baseUrl, botToken, stubTelegramBootst
   attachErrorListeners(merchant);
   attachErrorListeners(buyer);
   try {
-    await merchant.goto(`${baseUrl}/merchant/products`, { waitUntil: 'networkidle' });
-    await merchant.getByRole('button', { name: /^دسته‌بندی‌ها/ }).click();
-    await merchant.getByRole('button', { name: 'دسته جدید', exact: true }).first().click();
-    await merchant.locator('#cat-name-fa').fill('دسته آزمون رنگ');
-    const draft = merchant.getByTestId('template-draft-row');
-    await draft.locator('#category-template-draft').fill('رنگ');
-    await draft.getByRole('combobox').selectOption('choice');
-    for (const [index, option] of ['آبی', 'سبز', 'سفید'].entries()) {
-      await draft.locator('#category-template-option-draft').fill(option);
-      if (index === 1) await draft.locator('#category-template-option-draft').press('Enter');
-      else await draft.getByRole('button', { name: /افزودن گزینه/ }).click();
-    }
-    assert.deepEqual(await draft.locator('ul > li > span').allTextContents(), ['آبی', 'سبز', 'سفید']);
-    await draft.getByRole('button', { name: /افزودن ویژگی/ }).click();
-    await savePanel(merchant, '/api/v1/merchant/categories', 'POST', 201);
-    await merchant.reload({ waitUntil: 'networkidle' });
-    await merchant.getByRole('button', { name: /^دسته‌بندی‌ها/ }).click();
-    await merchant.getByRole('listitem').filter({ hasText: 'دسته آزمون رنگ' }).getByRole('button', { name: 'ویرایش', exact: true }).click();
-    const rows = merchant.getByTestId('template-row');
-    assert.equal(await rows.count(), 1);
-    assert.equal(await rows.getByRole('combobox').inputValue(), 'choice');
-    assert.deepEqual(await rows.locator('ul > li > span').allTextContents(), ['آبی', 'سبز', 'سفید']);
-    const categories = await checked(baseUrl, '/api/v1/merchant/categories', token, 'GET', undefined, 200);
-    const category = categories.items.find((item) => item.name === 'دسته آزمون رنگ');
-    assert.deepEqual(category.specificationTemplate, [{ key: 'رنگ', type: 'choice', options: ['آبی', 'سبز', 'سفید'] }]);
-    await merchant.getByRole('dialog').getByRole('button', { name: 'بستن', exact: true }).click();
-    await merchant.getByRole('button', { name: /^محصولات \(/ }).click();
-    await merchant.getByRole('button', { name: 'محصول جدید', exact: true }).first().click();
-    await merchant.locator('#product-name').fill('محصول آزمون رنگ');
-    await merchant.locator('#prod-price').fill('300000');
-    await merchant.locator('#prod-stock').fill('8');
-    const spec = merchant.getByTestId('specification-row');
-    assert.equal(await spec.count(), 1);
-    assert.equal(await spec.locator('textarea').inputValue(), 'رنگ');
-    assert.equal(await spec.locator('textarea').isDisabled(), true);
-    assert.equal(await spec.locator('button').count(), 3, 'Inherited row exposes only three choice buttons, no removal/reorder');
-    for (const option of ['آبی', 'سبز']) await spec.getByRole('button', { name: option, exact: true }).click();
-    await savePanel(merchant, '/api/v1/merchant/products', 'POST', 201);
-    await merchant.reload({ waitUntil: 'networkidle' });
-    await merchant.getByRole('button', { name: 'ویرایش محصول', exact: true }).click();
-    for (const option of ['آبی', 'سبز', 'سفید']) {
-      assert.equal(await spec.getByRole('button', { name: option, exact: true }).getAttribute('aria-pressed'), option === 'سفید' ? 'false' : 'true');
-    }
-    assert.equal(await spec.locator('textarea').isDisabled(), true);
-    const products = await checked(baseUrl, '/api/v1/merchant/products', token, 'GET', undefined, 200);
-    const product = products.items.find((item) => item.name === 'محصول آزمون رنگ');
-    assert.deepEqual(product.specifications.map(({ key, values }) => ({ key, values })), [{ key: 'رنگ', values: ['آبی', 'سبز'] }]);
-    await buyer.goto(`${baseUrl}/s/${slug}`, { waitUntil: 'networkidle' });
-    await buyer.getByRole('link', { name: 'محصول آزمون رنگ', exact: true }).first().click();
-    await visible(buyer.getByTestId('pdp-spec-sheet'));
-    assert.equal(await buyer.getByTestId('pdp-spec-sheet').locator('tbody tr').first().locator('td').innerText(), 'آبی، سبز');
-    console.log('[E2E] B4 A PASS: category UI button/Enter options → save/reload/reopen/API; inherited product lock, two choices → save/reload/reopen/API → buyer PDP.');
-
+    // v0.11.0 PR-2 cutover: the legacy tenant-category tab/CRUD is gone. The coupon flow still needs a
+    // 300000-irt fixture product in the cart, so seed it through the API with NO legacy categoryId —
+    // the server links a product without one to the `other-products` catch-all leaf (contract §6.2).
+    const otherLeaf = (await checked(
+      baseUrl,
+      '/api/v1/taxonomy/leaves?search=',
+      token,
+      'GET',
+      undefined,
+      200,
+    )).find((leaf) => leaf.slug === 'other-products');
+    assert.ok(otherLeaf, 'the seeded other-products catch-all leaf must exist');
+    const fixtureProduct = await checked(
+      baseUrl,
+      '/api/v1/merchant/products',
+      token,
+      'POST',
+      {
+        globalCategoryId: otherLeaf.id,
+        name: 'محصول آزمون رنگ',
+        nameEn: 'B4 colour test product',
+        price: 300000,
+        stock: 8,
+        isActive: true,
+      },
+      201,
+    );
+    await buyer.goto(`${baseUrl}/s/${slug}/products/${fixtureProduct.id}`, { waitUntil: 'networkidle' });
     await merchant.goto(`${baseUrl}/merchant/discounts`, { waitUntil: 'networkidle' });
     await merchant.getByRole('tab', { name: 'کدهای تخفیف', exact: true }).click();
     await merchant.getByTestId('coupon-create').click();

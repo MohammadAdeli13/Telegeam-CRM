@@ -83,9 +83,27 @@ const category = {
   isActive: true,
 };
 
+const LEAF_ID = '00000000-0000-4000-8000-000000000010';
+
+const leafSearch = [
+  { id: LEAF_ID, slug: 'mugs', titleFa: 'Mugs', pathFa: 'Mugs', attributeCount: 0 },
+];
+const leafDetail = {
+  id: LEAF_ID,
+  slug: 'mugs',
+  titleFa: 'Mugs',
+  pathFa: 'Mugs',
+  allowCustomAttributes: false,
+  groups: [],
+};
+
 const plainMug = {
   id: '00000000-0000-0000-0000-000000000101',
   categoryId: category.id,
+  globalCategoryId: LEAF_ID,
+  globalCategorySlug: 'mugs',
+  globalCategoryPathFa: 'Mugs',
+  globalCategoryAllowCustomAttributes: false,
   name: 'Handmade mug',
   nameEn: null,
   description: null,
@@ -152,6 +170,13 @@ function lastListQuery() {
   return queries[queries.length - 1];
 }
 
+/** §7.1 — the shared leaf picker: open it, search the Persian title, pick the leaf. */
+async function pickLeaf(user: ReturnType<typeof userEvent.setup>) {
+  await user.click(await screen.findByRole('button', { name: 'Choose category' }));
+  await user.type(await screen.findByLabelText('Search Persian leaf categories'), 'Mugs');
+  await user.click(await screen.findByRole('button', { name: /Mugs/ }));
+}
+
 /** True when `b` starts after `a` in document order. */
 function follows(a: Node, b: Node): boolean {
   return Boolean(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
@@ -160,7 +185,9 @@ function follows(a: Node, b: Node): boolean {
 beforeEach(() => {
   setAppLanguage('en');
   harness.routes = {
-    '/api/v1/merchant/categories': { items: [category] },
+    '/api/v1/taxonomy/tree': [],
+    '/api/v1/taxonomy/leaves': leafSearch,
+    '/api/v1/taxonomy/leaves/{slug}': leafDetail,
     '/api/v1/merchant/products': productPage([plainMug], 1),
     '/api/v1/merchant/products/{productId}/images': [],
   };
@@ -230,7 +257,7 @@ describe('MerchantProductsPage — Wave 9 toolbar', () => {
     const sheet = await screen.findByRole('dialog', { name: 'Filters' });
 
     await user.click(within(sheet).getByRole('radio', { name: 'Inactive' }));
-    await user.click(within(sheet).getByRole('radio', { name: 'Mugs' }));
+    await pickLeaf(user);
     await user.click(within(sheet).getByRole('switch', { name: 'Discounted only' }));
     await user.click(within(sheet).getByRole('switch', { name: 'Low stock' }));
 
@@ -240,7 +267,7 @@ describe('MerchantProductsPage — Wave 9 toolbar', () => {
       expect(lastListQuery()).toMatchObject({
         page: 1,
         isActive: false,
-        categoryId: category.id,
+        globalCategoryId: LEAF_ID,
         onSaleOnly: true,
         lowStockBelow: 5,
         sortBy: 'newest',
@@ -292,7 +319,7 @@ describe('MerchantProductsPage — Wave 9 toolbar', () => {
       expect(query).toMatchObject({ page: 1, sortBy: 'price_desc' });
       expect(query.onSaleOnly).toBeUndefined();
       expect(query.isActive).toBeUndefined();
-      expect(query.categoryId).toBeUndefined();
+      expect(query.globalCategoryId).toBeUndefined();
       expect(query.lowStockBelow).toBeUndefined();
     });
   });
@@ -341,6 +368,7 @@ describe('MerchantProductsPage — Wave 9 compare-at price form', () => {
   it('posts the parsed sale price without retired discount fields or preview', async () => {
     const { user, dialog } = await openCreateForm();
 
+    await pickLeaf(user);
     await user.type(within(dialog).getByLabelText('Name (Persian)'), 'Sale mug');
     await user.type(within(dialog).getByLabelText(/^Sale price/), '100000');
     expect(within(dialog).queryByLabelText('Original price (optional)')).toBeNull();
@@ -360,6 +388,7 @@ describe('MerchantProductsPage — Wave 9 compare-at price form', () => {
   it('never carries a negative sign and blocks an empty sale price without a request', async () => {
     const { user, dialog } = await openCreateForm();
 
+    await pickLeaf(user);
     await user.type(within(dialog).getByLabelText('Name (Persian)'), 'Sale mug');
     const sale = within(dialog).getByLabelText(/^Sale price/);
     // F8 — the money field is unsigned: the sign is dropped and never reaches the form.
@@ -380,6 +409,7 @@ describe('MerchantProductsPage — Wave 9 compare-at price form', () => {
     };
     const { user, dialog } = await openCreateForm();
 
+    await pickLeaf(user);
     await user.type(within(dialog).getByLabelText('Name (Persian)'), 'Sale mug');
     await user.type(within(dialog).getByLabelText(/^Sale price/), '100000');
     expect(within(dialog).queryByLabelText('Original price (optional)')).toBeNull();
