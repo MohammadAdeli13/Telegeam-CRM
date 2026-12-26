@@ -318,11 +318,18 @@ public sealed class ChannelPostFollowUpTests
             await products.UpdateAsync(
                 productId,
                 new UpdateProductRequest(
-                    CategoryId: null,
                     Name: null,
                     NameEn: null,
                     Description: description,
-                    Price: null));
+                    Price: null)
+                {
+                    GlobalCategoryId = await scope.ServiceProvider
+                        .GetRequiredService<CrmDbContext>()
+                        .GlobalCategories
+                        .Where(category => category.Slug == "other-products")
+                        .Select(category => category.Id)
+                        .SingleAsync(),
+                });
         }
 
         var update = await TakeQueuedUpdateAsync(factory, tenantId);
@@ -376,40 +383,20 @@ public sealed class ChannelPostFollowUpTests
         var db = scope.ServiceProvider.GetRequiredService<CrmDbContext>();
 
         var now = DateTimeOffset.UtcNow;
-        Guid? globalCategoryId = null;
-        if (oversizeSpecifications)
-        {
-            globalCategoryId = await db.GlobalCategories
-                .Where(category => category.Slug == "other-products")
-                .Select(category => category.Id)
-                .SingleAsync();
-        }
-
-        var category = new Category
-        {
-            Id = Guid.NewGuid(),
-            TenantId = tenantId,
-            Name = "پوشاک",
-            Slug = $"cat-{Guid.NewGuid():N}"[..12],
-            SortOrder = 0,
-            IsActive = true,
-            SpecificationTemplateJson = "[]",
-            CreatedAt = now,
-            UpdatedAt = now,
-        };
-        db.Categories.Add(category);
+        Guid globalCategoryId = await db.GlobalCategories
+            .Where(category => category.Slug == "other-products")
+            .Select(category => category.Id)
+            .SingleAsync();
 
         var product = new Product
         {
             Id = Guid.NewGuid(),
             TenantId = tenantId,
-            CategoryId = category.Id,
             GlobalCategoryId = globalCategoryId,
             Name = "کتان سفید",
             Description = description,
             Price = 500_000m,
             Stock = 5,
-            SpecificationsJson = "[]",
             IsActive = true,
             ChannelRevision = channelRevision,
             CreatedAt = now,

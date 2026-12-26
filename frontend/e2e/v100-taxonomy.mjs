@@ -196,8 +196,8 @@ export async function runV100Taxonomy({
     },
   }, 201);
   assert.equal(product.globalCategoryId, leafId, 'The created product must link to the structured leaf');
-  // PR-1b keeps the legacy field non-nullable: a NULL column reads back as Guid.Empty.
-  assert.equal(product.categoryId, GUID_EMPTY, 'The created product must carry no legacy tenant category');
+  // PR-3: the legacy tenant category field is gone from the DTO entirely.
+  assert.equal(Object.hasOwn(product, 'categoryId'), false, 'The created product must not expose a legacy tenant category field');
 
   const requiredAttributes = flattenAttributes(leaf).filter((attribute) => attribute.isRequired);
   const structuredAttributeValues = requiredAttributes.map(valueFor);
@@ -214,10 +214,11 @@ export async function runV100Taxonomy({
   const linkAndSave = await checked(baseUrl, `${API}/merchant/products/${product.id}`, {
     token,
     method: 'PATCH',
-    body: { structuredAttributeValues },
+    // v0.11.0 PR-3 (§9.8 A7): globalCategoryId is required on update — echo the unchanged leaf.
+    body: { globalCategoryId: leafId, structuredAttributeValues },
   }, 200);
   assert.equal(linkAndSave.globalCategoryId, leafId, 'Product must stay linked to the selected taxonomy leaf');
-  assert.equal(linkAndSave.categoryId, GUID_EMPTY, 'The edited product must still carry no legacy tenant category');
+  assert.equal(Object.hasOwn(linkAndSave, 'categoryId'), false, 'The edited product must not expose a legacy tenant category field');
   assert.equal(linkAndSave.hasStructuredValues, true, 'Structured attribute submission must persist values');
   const savedCustom = (linkAndSave.structuredAttributeValues ?? [])
     .find((value) => value.attributeCode === customAttribute.code);
@@ -228,6 +229,7 @@ export async function runV100Taxonomy({
     token,
     method: 'PATCH',
     body: {
+      globalCategoryId: leafId,
       structuredAttributeValues: structuredAttributeValues.map((value) => {
         if (value.attributeCode === variantAttribute.code) {
           return { ...value, optionCode: variantAttribute.options[1]?.code ?? variantAttribute.options[0].code };
@@ -287,7 +289,7 @@ export async function runV100Taxonomy({
     },
   }, 201);
   assert.equal(customProduct.globalCategoryId, otherProductsLeafId, 'The custom-spec product must link to other-products');
-  assert.equal(customProduct.categoryId, GUID_EMPTY, 'The custom-spec product must carry no legacy tenant category');
+  assert.equal(Object.hasOwn(customProduct, 'categoryId'), false, 'The custom-spec product must not expose a legacy tenant category field');
   assert.ok(
     Array.isArray(customProduct.customSpecifications)
       && customProduct.customSpecifications.length === 2
@@ -301,6 +303,7 @@ export async function runV100Taxonomy({
     token,
     method: 'PATCH',
     body: {
+      globalCategoryId: otherProductsLeafId,
       customSpecifications: [
         { title: 'جنس', value: 'سرامیک' },
         { title: 'ظرفیت', value: '۵۰۰ میلی‌لیتر' },
@@ -308,7 +311,55 @@ export async function runV100Taxonomy({
     },
   }, 200);
   assert.equal(customEdited.customSpecifications?.[1]?.value, '۵۰۰ میلی‌لیتر', 'Custom specification edit must persist');
-  assert.equal(customEdited.categoryId, GUID_EMPTY, 'The edited custom-spec product must still carry no legacy tenant category');
+  assert.equal(Object.hasOwn(customEdited, 'categoryId'), false, 'The edited custom-spec product must not expose a legacy tenant category field');
+
+  // ---- 1c. A1/A3/A4: populated-only merchant categories + legacy CRUD stays gone ------------------------
+  const legacyCategories = await request(baseUrl, `${API}/merchant/categories`, { token });
+  assert.equal(legacyCategories.status, 404, 'The legacy tenant-category CRUD route must stay 404');
+  const usedCategories = await checked(baseUrl, `${API}/merchant/taxonomy/used-categories`, { token }, 200);
+  assert.ok(Array.isArray(usedCategories.categories), 'used-categories must return a categories array');
+  const usedStructured = usedCategories.categories.find((category) => category.globalCategoryId === leafId);
+  assert.ok(usedStructured, 'used-categories must include the populated structured leaf');
+  assert.equal(usedStructured.slug, leaf.slug, 'used-categories must expose the leaf slug');
+  assert.equal(usedStructured.pathFa, leaf.pathFa, 'used-categories must expose the Persian path');
+  assert.ok(usedStructured.totalProductCount >= 1, 'used-categories must report the populated product count');
+  assert.equal(
+    Number(usedStructured.totalProductCount),
+    Number(usedStructured.activeProductCount) + Number(usedStructured.inactiveProductCount),
+    'used-categories total must equal active + inactive',
+  );
+  assert.deepEqual(
+    Object.keys(usedStructured).sort(),
+    [
+      'activeProductCount',
+      'globalCategoryId',
+      'inactiveProductCount',
+      'pathFa',
+      'rootTitleFa',
+      'slug',
+      'titleFa',
+      'totalProductCount',
+    ],
+    'used-categories rows must expose exactly the eight contract fields',
+  );
+  const usedOther = usedCategories.categories.find((category) => category.globalCategoryId === otherProductsLeafId);
+  assert.ok(usedOther, 'used-categories must include the populated other-products leaf');
+  const usedIds = new Set(usedCategories.categories.map((category) => category.globalCategoryId));
+  const unpopulatedLeaf = leafSearch.find(
+    (candidate) => candidate.id && candidate.id !== leafId && candidate.id !== otherProductsLeafId,
+  );
+  assert.ok(unpopulatedLeaf, 'Seed must contain an unpopulated leaf for the empty-category checks');
+  assert.equal(usedIds.has(unpopulatedLeaf.id), false, 'used-categories must omit leaves without products');
+  const emptyDiscount = await request(baseUrl, `${API}/merchant/products/discount`, {
+    token,
+    method: 'POST',
+    // Contract §4.3: exactly one target — sending productIds alongside globalCategoryId is a
+    // 400 discount_target_required, so the empty-category probe addresses the leaf alone.
+    body: { mode: 'percent', value: 10, globalCategoryId: unpopulatedLeaf.id },
+  });
+  assert.equal(emptyDiscount.status, 422, 'Discounting an empty global category must be rejected');
+  assert.equal(emptyDiscount.body?.code, 'discount_category_empty', 'The rejection must carry discount_category_empty');
+  assert.equal(emptyDiscount.body?.field, 'globalCategoryId', 'The 422 must point at globalCategoryId');
 
   // ---- 2. Storefront category-groups chips + ?globalCategoryId=... filter + PDP ------------------------
   const storefrontRoot = `${API}/storefront/${slug}`;
@@ -341,7 +392,7 @@ export async function runV100Taxonomy({
   const storefrontProduct = await checked(baseUrl, storefrontPath, { token }, 200);
   assertNoPrivateKeys(storefrontProduct);
   assert.equal(storefrontProduct.globalCategoryId, leafId, 'Storefront PDP must expose the global leaf id');
-  assert.equal(storefrontProduct.categoryId, GUID_EMPTY, 'Storefront PDP must expose zero legacy tenant category');
+  assert.equal(Object.hasOwn(storefrontProduct, 'categoryId'), false, 'Storefront PDP must not expose a legacy tenant category field');
   assert.ok(
     (storefrontProduct.categoryPath ?? []).length === 0,
     'Storefront PDP must expose zero legacy category-path rows',
@@ -364,7 +415,7 @@ export async function runV100Taxonomy({
 
   const customPDP = await checked(baseUrl, `${storefrontRoot}/products/${customProduct.id}`, { token }, 200);
   assertNoPrivateKeys(customPDP);
-  assert.equal(customPDP.categoryId, GUID_EMPTY, 'The custom-spec PDP must expose zero legacy tenant category');
+  assert.equal(Object.hasOwn(customPDP, 'categoryId'), false, 'The custom-spec PDP must not expose a legacy tenant category field');
   assert.ok((customPDP.categoryPath ?? []).length === 0, 'The custom-spec PDP must expose zero legacy category-path rows');
   assert.ok((customPDP.specifications ?? []).length === 0, 'The custom-spec PDP must expose zero legacy specification rows');
   assert.ok(
@@ -416,6 +467,52 @@ export async function runV100Taxonomy({
       0,
       'The other-products PDP must render no global structured specification block',
     );
+
+    // A5 — the Persian category path must stay root→leaf under an English LTR UI too.
+    const breadcrumbNav = page.locator('nav[dir="rtl"]');
+    assert.equal(await breadcrumbNav.count(), 1, 'The storefront breadcrumb must isolate the Persian path with dir="rtl"');
+
+    // A3 — /merchant/products exposes a READ-ONLY populated Categories tab that filters the Products tab.
+    await page.goto(`${baseUrl}/merchant/products`, { waitUntil: 'networkidle' });
+    await page.getByRole('heading', { name: /محصولات و دسته‌بندی‌ها|Products & categor/i }).waitFor({ timeout: 15000 });
+    await page.getByRole('tab', { name: /دسته‌بندی‌ها|Categories/ }).click();
+    const categoriesRegion = page.getByRole('region', { name: /دسته‌بندی‌های فروشگاه|Shop categories/ });
+    await categoriesRegion.waitFor({ timeout: 15000 });
+    assert.ok(
+      (await categoriesRegion.innerText()).includes(leaf.pathFa),
+      'The Categories tab must list the populated global leaf path',
+    );
+    const categoryButtons = categoriesRegion.getByRole('button');
+    assert.equal(
+      await categoryButtons.count(),
+      usedCategories.categories.length,
+      'The Categories tab must render exactly one read-only row per populated category',
+    );
+    const filteredResponse = page.waitForResponse(
+      (response) =>
+        response.url().includes('/api/v1/merchant/products?')
+        && response.url().includes(`globalCategoryId=${leafId}`),
+      { timeout: 15000 },
+    );
+    await categoryButtons.filter({ hasText: leaf.pathFa }).first().click();
+    await filteredResponse;
+    await page.getByRole('tab', { name: /محصولات|Products/, selected: true }).waitFor({ timeout: 15000 });
+
+    // A4 — /merchant/discounts offers only populated categories and defaults to a clean empty state otherwise.
+    await page.goto(`${baseUrl}/merchant/discounts`, { waitUntil: 'networkidle' });
+    const discountCategory = page.locator('#discount-category');
+    await discountCategory.waitFor({ timeout: 15000 });
+    const optionTexts = await discountCategory.locator('option').allTextContents();
+    assert.ok(
+      optionTexts.some((text) => text.includes(leaf.titleFa)),
+      'The discount category selector must list the populated global leaf',
+    );
+    assert.equal(
+      await discountCategory.locator('option').count(),
+      usedCategories.categories.length + 1,
+      'The discount category selector must list populated categories plus the placeholder only',
+    );
+
     assert.deepEqual(listeners?.pageErrors ?? [], [], 'Uncaught page errors were recorded');
     assert.deepEqual(listeners?.sameOriginConsoleErrors ?? [], [], 'Console errors were recorded');
   } finally {
@@ -429,7 +526,9 @@ export async function runV100Taxonomy({
     body: { globalCategoryId: null },
   });
   assert.equal(clearRejected.status, 422, 'An explicit null globalCategoryId must be rejected');
-  assert.equal(clearRejected.body?.code, 'invalid_global_category_id', 'The rejection must carry invalid_global_category_id');
+  // Contract §9.8 A7 reconciliation: the canonical code for omitted/null/Guid.Empty is
+  // global_category_required; invalid_global_category_id is reserved for a malformed UUID string.
+  assert.equal(clearRejected.body?.code, 'global_category_required', 'The rejection must carry global_category_required');
 
   // Relinking to a leaf that does not allow custom attributes drops the custom-spec rows (§3.6).
   const relinked = await checked(baseUrl, `${API}/merchant/products/${customProduct.id}`, {

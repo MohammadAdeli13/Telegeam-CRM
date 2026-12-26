@@ -351,27 +351,15 @@ public sealed class V021CurrencyTests : IClassFixture<CrmApiFactory>
 
     private static async Task<Guid> CreateProductAsync(MerchantTestClient merchant, string name, decimal price)
     {
-        var categoryId = await CreateCategoryAsync(merchant);
         var response = await merchant.Client.PostAsJsonAsync(
             new Uri("/api/v1/merchant/products", UriKind.Relative),
-            new { categoryId, name, price, stock = 5, isActive = true });
+            new { globalCategoryId = TestLeaves.Other, name, price, stock = 5, isActive = true });
         response.EnsureSuccessStatusCode();
 
         var created = await response.Content.ReadFromJsonAsync<IdDto>(_json);
         return created!.Id;
     }
 
-    private static async Task<Guid> CreateCategoryAsync(MerchantTestClient merchant)
-    {
-        var slug = $"cat-{Guid.NewGuid():N}"[..16];
-        var response = await merchant.Client.PostAsJsonAsync(
-            new Uri("/api/v1/merchant/categories", UriKind.Relative),
-            new { name = slug, slug, isActive = true });
-        response.EnsureSuccessStatusCode();
-
-        var created = await response.Content.ReadFromJsonAsync<IdDto>(_json);
-        return created!.Id;
-    }
 
     private static async Task CreateShippingMethodAsync(MerchantTestClient merchant, decimal price, decimal? freeAbove)
     {

@@ -387,16 +387,6 @@ public sealed partial class ChannelDraftService : MerchantServiceBase
             draft.Description = request.Description.Trim();
         }
 
-        if (request.CategoryId is { } categoryId)
-        {
-            var exists = await Db.Categories.AnyAsync(c => c.Id == categoryId, cancellationToken).ConfigureAwait(false);
-            if (!exists)
-            {
-                throw new NotFoundException("category_not_found", "Category was not found.");
-            }
-
-            draft.CategoryId = categoryId;
-        }
 
         // v0.11.0 §3.6: the global leaf is validated exactly like product creation (§1.4 leaf rules) —
         // unknown id 404 global_category_not_found, non-leaf / non-selectable leaf 422.
@@ -453,7 +443,6 @@ public sealed partial class ChannelDraftService : MerchantServiceBase
         target.Title = string.IsNullOrWhiteSpace(target.Title) ? source.Title : target.Title;
         target.Price ??= source.Price;
         target.Description = string.IsNullOrWhiteSpace(target.Description) ? source.Description : target.Description;
-        target.CategoryId ??= source.CategoryId;
         target.GlobalCategoryId ??= source.GlobalCategoryId;
 
         if (string.IsNullOrWhiteSpace(target.Title))
@@ -529,30 +518,12 @@ public sealed partial class ChannelDraftService : MerchantServiceBase
             }
 
             // v0.11.0 §3.6: complete-requires is driven by the draft's GlobalCategoryId (§1.4 leaf rules).
-            // Legacy CategoryId is still accepted/mirrored for the live legacy endpoints but is no longer
-            // the source of truth: a draft that only carries the global leaf completes via the
-            // server-side `other-products` default of ProductService.CreateAsync.
-            if (draft.GlobalCategoryId is null && draft.CategoryId is null)
+            if (draft.GlobalCategoryId is null)
             {
                 failed.Add(new FailedDraftDto(id, "draft_category_required"));
                 continue;
             }
 
-            Guid? categoryId = null;
-            if (draft.CategoryId is { } legacyCategoryId)
-            {
-                var categoryExists = await Db.Categories
-                    .AnyAsync(c => c.Id == legacyCategoryId, cancellationToken)
-                    .ConfigureAwait(false);
-
-                if (!categoryExists)
-                {
-                    failed.Add(new FailedDraftDto(id, "category_not_found"));
-                    continue;
-                }
-
-                categoryId = legacyCategoryId;
-            }
 
             if (draft.GlobalCategoryId is { } globalCategoryId)
             {
@@ -595,7 +566,6 @@ public sealed partial class ChannelDraftService : MerchantServiceBase
                         Price: draft.Price ?? 0m,
                         Stock: 0,
                         IsActive: true,
-                        CategoryId: categoryId,
                         GlobalCategoryId: draft.GlobalCategoryId),
                     cancellationToken).ConfigureAwait(false);
 
@@ -871,7 +841,6 @@ public sealed partial class ChannelDraftService : MerchantServiceBase
             draft.Title,
             draft.Price,
             draft.Description,
-            draft.CategoryId,
             draft.GlobalCategoryId,
             ChannelMediaJson.Deserialize(draft.MediaJson)
                 .OrderBy(entry => entry.Position)

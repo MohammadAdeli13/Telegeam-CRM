@@ -114,7 +114,7 @@ public sealed class V021CurrencyTests
     private static Product NewProduct(decimal price, decimal? costPrice) => new()
     {
         TenantId = _tenantId,
-        CategoryId = Guid.NewGuid(),
+        GlobalCategoryId = Guid.Parse("8c1f68e1-fd54-5dcc-aaf8-285e0a953af8"),
         Name = $"Product {price}",
         Price = price,
         CostPrice = costPrice,

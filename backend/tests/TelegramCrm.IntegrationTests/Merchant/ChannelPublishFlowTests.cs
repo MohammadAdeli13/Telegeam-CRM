@@ -56,11 +56,18 @@ public sealed class ChannelPublishFlowTests
             await products.UpdateAsync(
                 productId,
                 new UpdateProductRequest(
-                    CategoryId: null,
                     Name: null,
                     NameEn: null,
                     Description: "دوخت دستی با نخ ابریشمی",
-                    Price: null));
+                    Price: null)
+                {
+                    GlobalCategoryId = await scope.ServiceProvider
+                        .GetRequiredService<CrmDbContext>()
+                        .GlobalCategories
+                        .Where(category => category.Slug == "other-products")
+                        .Select(category => category.Id)
+                        .SingleAsync(),
+                });
         }
 
         var queued = await ReadOutboxAsync(factory, merchant.TenantId);
@@ -217,37 +224,34 @@ public sealed class ChannelPublishFlowTests
         var db = scope.ServiceProvider.GetRequiredService<CrmDbContext>();
 
         var now = DateTimeOffset.UtcNow;
-        var category = new Category
-        {
-            Id = Guid.NewGuid(),
-            TenantId = tenantId,
-            Name = "پوشاک",
-            Slug = $"cat-{Guid.NewGuid():N}"[..12],
-            SortOrder = 0,
-            IsActive = true,
-            SpecificationTemplateJson = "[]",
-            CreatedAt = now,
-            UpdatedAt = now,
-        };
-        db.Categories.Add(category);
+        var globalCategoryId = await db.GlobalCategories
+            .Where(category => category.Slug == "other-products")
+            .Select(category => category.Id)
+            .SingleAsync();
 
         var product = new Product
         {
             Id = Guid.NewGuid(),
             TenantId = tenantId,
-            CategoryId = category.Id,
+            GlobalCategoryId = globalCategoryId,
             Name = "کتان سفید",
             Description = "دوخت دستی",
             Price = 500_000m,
             Stock = 5,
-            SpecificationsJson = ProductSpecifications.Serialize(
-                [new ProductSpecificationDto("جنس", "کتان", null)]),
             IsActive = true,
             ChannelRevision = 1,
             CreatedAt = now,
             UpdatedAt = now,
         };
         db.Products.Add(product);
+        db.ProductCustomSpecifications.Add(new ProductCustomSpecification
+        {
+            TenantId = tenantId,
+            ProductId = product.Id,
+            Title = "جنس",
+            Value = "کتان",
+            Position = 0,
+        });
 
         db.ChannelLinks.Add(new ChannelLink
         {

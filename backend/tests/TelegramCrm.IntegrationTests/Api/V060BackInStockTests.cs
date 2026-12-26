@@ -125,7 +125,7 @@ public sealed class V060BackInStockTests
 
         using (var delist = await merchant.Client.PatchAsJsonAsync(
                    new Uri($"/api/v1/merchant/products/{productId}", UriKind.Relative),
-                   new { isActive = false }))
+                   new { isActive = false, globalCategoryId = TestLeaves.Other }))
         {
             Assert.Equal(HttpStatusCode.OK, delist.StatusCode);
         }

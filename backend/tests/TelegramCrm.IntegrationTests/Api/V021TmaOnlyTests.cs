@@ -257,16 +257,9 @@ public sealed class V021TmaOnlyTests : IClassFixture<TmaEnforcedApiFactory>
 
     private static async Task<Guid> CreateProductAsync(MerchantTestClient merchant, string name)
     {
-        var slug = $"cat-{Guid.NewGuid():N}"[..16];
-        var categoryResponse = await merchant.Client.PostAsJsonAsync(
-            new Uri("/api/v1/merchant/categories", UriKind.Relative),
-            new { name = slug, slug, isActive = true });
-        categoryResponse.EnsureSuccessStatusCode();
-        var category = await categoryResponse.Content.ReadFromJsonAsync<IdDto>(_json);
-
         var productResponse = await merchant.Client.PostAsJsonAsync(
             new Uri("/api/v1/merchant/products", UriKind.Relative),
-            new { categoryId = category!.Id, name, price = 1000m, stock = 3, isActive = true });
+            new { globalCategoryId = TestLeaves.Other, name, price = 1000m, stock = 3, isActive = true });
         productResponse.EnsureSuccessStatusCode();
 
         var product = await productResponse.Content.ReadFromJsonAsync<IdDto>(_json);

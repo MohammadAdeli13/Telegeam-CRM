@@ -797,16 +797,9 @@ public sealed class V030bReminderAndStatsTests : IClassFixture<CrmApiFactory>
         decimal price,
         int stock)
     {
-        var slug = $"cat-{Guid.NewGuid():N}"[..16];
-        using var category = await merchant.Client.PostAsJsonAsync(
-            new Uri("/api/v1/merchant/categories", UriKind.Relative),
-            new { name = slug, slug, isActive = true });
-        category.EnsureSuccessStatusCode();
-        var categoryId = (await category.Content.ReadFromJsonAsync<IdDto>(_json))!.Id;
-
         using var product = await merchant.Client.PostAsJsonAsync(
             new Uri("/api/v1/merchant/products", UriKind.Relative),
-            new { categoryId, name, price, stock, isActive = true });
+            new { globalCategoryId = TestLeaves.Other, name, price, stock, isActive = true });
         product.EnsureSuccessStatusCode();
         return (await product.Content.ReadFromJsonAsync<IdDto>(_json))!.Id;
     }

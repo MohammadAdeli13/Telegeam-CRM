@@ -100,7 +100,7 @@ public sealed partial class ExceptionHandlingMiddleware
                 StatusCodes.Status422UnprocessableEntity,
                 "invalid_global_category_id",
                 "Request could not be completed.",
-                new Dictionary<string, object?>()),
+                new Dictionary<string, object?> { ["field"] = "globalCategoryId" }),
 
             InvalidOrderStatusTransitionException invalid => (
                 StatusCodes.Status409Conflict,
@@ -221,10 +221,9 @@ public sealed partial class ExceptionHandlingMiddleware
         "user_not_found" => StatusCodes.Status401Unauthorized,
 
         "slug_taken" or "invalid_status_transition" or "concurrency_conflict" or "insufficient_stock"
-            or "category_in_use" or "product_in_use" or "customer_exists" or "tag_exists"
+            or "product_in_use" or "customer_exists" or "tag_exists"
             or "payment_not_reviewable" or "receipt_upload_not_allowed" or "shop_limit_reached"
-            or "category_parent_invalid" or "category_cycle_detected" or "category_depth_exceeded"
-            or "category_has_children" or "sku_taken" or "coupon_code_taken"
+            or "sku_taken" or "coupon_code_taken"
             // v0.7.0 §1: variant_in_use (ordered/moved variant hard-delete) and attribute_code_taken
             // (second row with the same taxonomy attribute code on one variant) conflict like sku_taken.
             or "variant_in_use" or "attribute_code_taken" or "duplicate_variant_options"
@@ -243,7 +242,7 @@ public sealed partial class ExceptionHandlingMiddleware
 
         "empty_file" or "file_too_large" or "invalid_alt_text" or "product_not_available"
             or "card_number_required" or "shipping_method_not_found" or "payment_method_not_enabled"
-            or "invalid_share_kind" or "product_id_required" or "invalid_specification_template"
+            or "invalid_share_kind" or "product_id_required"
             // v0.7.0 §1/§3.1 variant guards: caps, duplicate axes/combinations, last-active,
             // image ownership and the digital mutual exclusion are all 422 domain failures.
             or "variant_limit_exceeded" or "variant_option_limit_exceeded" or "duplicate_option_name"
@@ -264,6 +263,7 @@ public sealed partial class ExceptionHandlingMiddleware
             // exclusivity, merchant custom-specification limits and the discount target conflict are all
             // malformed-request failures (422); only the missing target is a 400 (listed above).
             or "global_category_not_selectable" or "invalid_global_category_id" or "global_category_parent_not_allowed"
+            or "global_category_required" or "discount_category_empty"
             or "custom_value_not_allowed" or "custom_value_too_long" or "custom_value_empty"
             or "custom_value_on_non_select" or "structured_value_ambiguous" or "structured_value_missing"
             or "custom_specs_not_allowed" or "custom_specs_too_many" or "custom_spec_title_invalid"

@@ -163,15 +163,9 @@ public sealed class V020aBackendTests : IClassFixture<CrmApiFactory>
         Assert.Equal(created.Id, search.Items[0].Id);
 
         // Storefront order automatically syncs customer's TelegramUsername from Users ("ada").
-        var catResp = await merchant.Client.PostAsJsonAsync(
-            new Uri("/api/v1/merchant/categories", UriKind.Relative),
-            new { name = "Coffee", slug = "coffee", isActive = true });
-        catResp.EnsureSuccessStatusCode();
-        var cat = await catResp.Content.ReadFromJsonAsync<IdDto>(_json);
-
         var prodResp = await merchant.Client.PostAsJsonAsync(
             new Uri("/api/v1/merchant/products", UriKind.Relative),
-            new { categoryId = cat!.Id, name = "Bean", price = 250000m, stock = 5, isActive = true });
+            new { globalCategoryId = TestLeaves.Other, name = "Bean", price = 250000m, stock = 5, isActive = true });
         prodResp.EnsureSuccessStatusCode();
         var prod = await prodResp.Content.ReadFromJsonAsync<ProductDto>(_json);
 

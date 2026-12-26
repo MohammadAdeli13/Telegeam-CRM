@@ -236,7 +236,7 @@ public sealed class V070Pr1CorrectiveTests : IClassFixture<CrmApiFactory>
 
         using var update = await merchant.Client.PatchAsJsonAsync(
             new Uri($"/api/v1/merchant/products/{productId}", UriKind.Relative),
-            new { name = "قیمت موثر ویرایش‌شده" }).ConfigureAwait(false);
+            new { name = "قیمت موثر ویرایش‌شده", globalCategoryId = TestLeaves.Other }).ConfigureAwait(false);
         Assert.Equal(HttpStatusCode.OK, update.StatusCode);
         var body = await V040TestSupport.ReadJsonAsync(update);
         Assert.Equal(800m, body.GetProperty("effectivePrice").GetDecimal());
@@ -256,7 +256,7 @@ public sealed class V070Pr1CorrectiveTests : IClassFixture<CrmApiFactory>
 
         using var update2 = await merchant.Client.PatchAsJsonAsync(
             new Uri($"/api/v1/merchant/products/{productId}", UriKind.Relative),
-            new { name = "قیمت موثر ویرایش‌شده ۲" }).ConfigureAwait(false);
+            new { name = "قیمت موثر ویرایش‌شده ۲", globalCategoryId = TestLeaves.Other }).ConfigureAwait(false);
         Assert.Equal(HttpStatusCode.OK, update2.StatusCode);
         var body2 = await V040TestSupport.ReadJsonAsync(update2);
         Assert.Equal(1000m, body2.GetProperty("effectivePrice").GetDecimal());
@@ -267,7 +267,7 @@ public sealed class V070Pr1CorrectiveTests : IClassFixture<CrmApiFactory>
             _factory, merchant.TenantId, "ساده بدون گونه", stock: 5, price: 100m);
         using var plainUpdate = await merchant.Client.PatchAsJsonAsync(
             new Uri($"/api/v1/merchant/products/{plainId}", UriKind.Relative),
-            new { name = "ساده ویرایش‌شده" }).ConfigureAwait(false);
+            new { name = "ساده ویرایش‌شده", globalCategoryId = TestLeaves.Other }).ConfigureAwait(false);
         Assert.Equal(HttpStatusCode.OK, plainUpdate.StatusCode);
         var plainBody = await V040TestSupport.ReadJsonAsync(plainUpdate);
         Assert.False(plainBody.TryGetProperty("effectivePrice", out _));

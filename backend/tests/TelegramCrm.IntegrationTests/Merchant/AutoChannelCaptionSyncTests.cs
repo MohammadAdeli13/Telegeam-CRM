@@ -39,7 +39,7 @@ public sealed class AutoChannelCaptionSyncTests
         // (a) title edit
         using (var rename = await merchant.Client.PatchAsJsonAsync(
                    new Uri($"/api/v1/merchant/products/{productId}", UriKind.Relative),
-                   new { name = "کتان سفید ممتاز" }))
+                   new { name = "کتان سفید ممتاز", globalCategoryId = TestLeaves.Other }))
         {
             Assert.Equal(HttpStatusCode.OK, rename.StatusCode);
         }
@@ -66,7 +66,11 @@ public sealed class AutoChannelCaptionSyncTests
 
         using (var specs = await merchant.Client.PatchAsJsonAsync(
                    new Uri($"/api/v1/merchant/products/{productId}", UriKind.Relative),
-                   new { customSpecifications = new[] { new { title = "جنس", value = "ابریشم" } } }))
+                   new
+                   {
+                       globalCategoryId = TestLeaves.Other,
+                       customSpecifications = new[] { new { title = "جنس", value = "ابریشم" } },
+                   }))
         {
             Assert.Equal(HttpStatusCode.OK, specs.StatusCode);
         }
@@ -80,7 +84,7 @@ public sealed class AutoChannelCaptionSyncTests
         // (c) description edit — the body text is channel-visible too
         using (var describe = await merchant.Client.PatchAsJsonAsync(
                    new Uri($"/api/v1/merchant/products/{productId}", UriKind.Relative),
-                   new { description = "دوخت دستی با نخ ابریشم" }))
+                   new { description = "دوخت دستی با نخ ابریشم", globalCategoryId = TestLeaves.Other }))
         {
             Assert.Equal(HttpStatusCode.OK, describe.StatusCode);
         }
@@ -94,7 +98,7 @@ public sealed class AutoChannelCaptionSyncTests
         // (d) visibility toggle — an inactive product isn't purchasable, so the live post flips to sold out
         using (var hide = await merchant.Client.PatchAsJsonAsync(
                    new Uri($"/api/v1/merchant/products/{productId}", UriKind.Relative),
-                   new { isActive = false }))
+                   new { isActive = false, globalCategoryId = TestLeaves.Other }))
         {
             Assert.Equal(HttpStatusCode.OK, hide.StatusCode);
         }
@@ -131,7 +135,7 @@ public sealed class AutoChannelCaptionSyncTests
         // A price edit is channel-visible too: one bump, one outbox row, one more Telegram edit.
         using (var price = await merchant.Client.PatchAsJsonAsync(
                    new Uri($"/api/v1/merchant/products/{productId}", UriKind.Relative),
-                   new { price = 650_000m }))
+                   new { price = 650_000m, globalCategoryId = TestLeaves.Other }))
         {
             Assert.Equal(HttpStatusCode.OK, price.StatusCode);
         }
@@ -193,7 +197,8 @@ public sealed class AutoChannelCaptionSyncTests
         using var factory = new CrmApiFactory();
         var merchant = await MerchantTestClient.CreateAsync(factory, telegramUserId: 920000104);
         var (productA, categoryA) = await SeedPublishedProductAsync(factory, merchant.TenantId, "شال نخی");
-        var (productB, _) = await SeedPublishedProductAsync(factory, merchant.TenantId, "کلاه پشمی");
+        var (productB, _) = await SeedPublishedProductAsync(
+            factory, merchant.TenantId, "کلاه پشمی", distinctLeaf: true);
         await PublishAsync(factory, merchant.TenantId, productA);
         await PublishAsync(factory, merchant.TenantId, productB);
 
@@ -246,7 +251,7 @@ public sealed class AutoChannelCaptionSyncTests
         // Category-scope apply: expands to the category's products (B lives in its own category, so it must not move).
         using (var categoryApply = await merchant.Client.PostAsJsonAsync(
                    new Uri("/api/v1/merchant/products/discount", UriKind.Relative),
-                   new { categoryId = categoryA, mode = "percent", value = 5m }))
+                   new { globalCategoryId = categoryA, mode = "percent", value = 5m }))
         {
             Assert.Equal(HttpStatusCode.OK, categoryApply.StatusCode);
         }
@@ -263,7 +268,7 @@ public sealed class AutoChannelCaptionSyncTests
         // Category-scope clear bumps A back once; still exactly one outbox row per operation.
         using (var categoryClear = await merchant.Client.PostAsJsonAsync(
                    new Uri("/api/v1/merchant/products/discount", UriKind.Relative),
-                   new { categoryId = categoryA, mode = "clear" }))
+                   new { globalCategoryId = categoryA, mode = "clear" }))
         {
             Assert.Equal(HttpStatusCode.OK, categoryClear.StatusCode);
         }
@@ -379,44 +384,52 @@ public sealed class AutoChannelCaptionSyncTests
     // -----------------------------------------------------------------------------------------------
 
     private static async Task<(Guid ProductId, Guid CategoryId)> SeedPublishedProductAsync(
-        CrmApiFactory factory, Guid tenantId, string name, int stock = 5)
+        CrmApiFactory factory,
+        Guid tenantId,
+        string name,
+        int stock = 5,
+        bool distinctLeaf = false)
     {
         await using var scope = factory.Services.CreateAsyncScope();
         scope.ServiceProvider.GetRequiredService<ISystemTenantSetter>().SetSystemTenant(tenantId);
         var db = scope.ServiceProvider.GetRequiredService<CrmDbContext>();
 
         var now = DateTimeOffset.UtcNow;
-        var category = new Category
-        {
-            Id = Guid.NewGuid(),
-            TenantId = tenantId,
-            Name = $"دسته {name}",
-            Slug = $"cat-{Guid.NewGuid():N}"[..14],
-            SortOrder = 0,
-            IsActive = true,
-            SpecificationTemplateJson = "[]",
-            CreatedAt = now,
-            UpdatedAt = now,
-        };
-        db.Categories.Add(category);
+        var globalCategoryId = distinctLeaf
+            ? await db.GlobalCategories
+                .Where(category => category.Slug != "other-products")
+                .Where(category => !db.GlobalCategories.Any(child => child.ParentId == category.Id))
+                .OrderBy(category => category.Id)
+                .Select(category => category.Id)
+                .FirstAsync()
+            : await db.GlobalCategories
+                .Where(category => category.Slug == "other-products")
+                .Select(category => category.Id)
+                .SingleAsync();
 
         var product = new Product
         {
             Id = Guid.NewGuid(),
             TenantId = tenantId,
-            CategoryId = category.Id,
+            GlobalCategoryId = globalCategoryId,
             Name = name,
             Description = "دوخت دستی",
             Price = 500_000m,
             Stock = stock,
-            SpecificationsJson = ProductSpecifications.Serialize(
-                [new ProductSpecificationDto("جنس", "کتان", null)]),
             IsActive = true,
             ChannelRevision = 1,
             CreatedAt = now,
             UpdatedAt = now,
         };
         db.Products.Add(product);
+        db.ProductCustomSpecifications.Add(new ProductCustomSpecification
+        {
+            TenantId = tenantId,
+            ProductId = product.Id,
+            Title = "جنس",
+            Value = "کتان",
+            Position = 0,
+        });
 
         if (!await db.ChannelLinks.AnyAsync(link => link.TenantId == tenantId && link.ChatId == _chatId))
         {
@@ -433,7 +446,7 @@ public sealed class AutoChannelCaptionSyncTests
         }
 
         await db.SaveChangesAsync();
-        return (product.Id, category.Id);
+        return (product.Id, globalCategoryId);
     }
 
     private static async Task PublishAsync(CrmApiFactory factory, Guid tenantId, Guid productId)

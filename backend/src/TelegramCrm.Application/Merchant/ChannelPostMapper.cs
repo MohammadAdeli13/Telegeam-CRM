@@ -30,7 +30,6 @@ internal static class ChannelPostMapper
             expiresAt,
             post.Description,
             post.Images.Select(image => image.Url).ToArray(),
-            post.Specifications,
             post.CompareAtPriceLabel,
             post.DiscountPercent,
             post.MiniAppProductUrl);

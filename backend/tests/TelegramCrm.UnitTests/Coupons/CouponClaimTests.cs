@@ -25,13 +25,11 @@ public sealed class CouponClaimTests
         await using var db = new CrmDbContext(options, tenantContext);
         db.Tenants.Add(new Tenant { Id = tenantId, Slug = "claim-shop", Name = "Claim shop" });
         tenantContext.SetTenant(tenantId);
-        var category = new Category { TenantId = tenantId, Name = "Category", Slug = "category", IsActive = true };
-        var product = new Product { TenantId = tenantId, CategoryId = category.Id, Name = "Item", Price = 100m, Stock = 10, IsActive = true };
+        var product = new Product { TenantId = tenantId, GlobalCategoryId = Guid.Parse("8c1f68e1-fd54-5dcc-aaf8-285e0a953af8"), Name = "Item", Price = 100m, Stock = 10, IsActive = true };
         var customer = new Customer { TenantId = tenantId, TelegramUserId = 123456 };
         var address = new CustomerAddress { TenantId = tenantId, CustomerId = customer.Id };
         var coupon = new Coupon { TenantId = tenantId, Code = "ONCE", Type = CouponType.Fixed, Value = 10m, UsageLimit = 1, IsActive = true };
         var otherCoupon = new Coupon { TenantId = otherTenantId, Code = "ONCE", Type = CouponType.Fixed, Value = 50m, UsageLimit = 1, IsActive = true };
-        db.Categories.Add(category);
         db.Products.Add(product);
         db.Customers.Add(customer);
         db.CustomerAddresses.Add(address);

@@ -17,6 +17,7 @@
 // under a fresh tenant so the assertions never depend on another spec's data.
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
+import { resolveOtherProductsLeafId } from './taxonomy-leaf.mjs';
 
 const API = '/api/v1';
 const PERSIAN = new Intl.DateTimeFormat('en-u-ca-persian', {
@@ -132,6 +133,8 @@ export async function runCouponJalali({ baseUrl, botToken }) {
   token = await checked(baseUrl, `${API}/auth/switch-tenant`, { token, method: 'POST', body: { tenantId: shop.id } }, 200).then(
     (body) => body.accessToken,
   );
+  // v0.11.0 PR-3: products require globalCategoryId (422 global_category_required).
+  const otherLeafId = await resolveOtherProductsLeafId(baseUrl, token);
   const product = await checked(
     baseUrl,
     `${API}/merchant/products/`,
@@ -139,6 +142,7 @@ export async function runCouponJalali({ baseUrl, botToken }) {
       token,
       method: 'POST',
       body: {
+        globalCategoryId: otherLeafId,
         name: `محصول کوپن ${suffix}`,
         nameEn: `Coupon product ${suffix}`,
         description: 'برای آزمون کوپن',

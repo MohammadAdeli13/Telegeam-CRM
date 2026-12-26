@@ -1,4 +1,3 @@
-using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
 using TelegramCrm.Application.Abstractions;
@@ -15,13 +14,13 @@ namespace TelegramCrm.UnitTests.Merchant;
 /// <summary>
 /// v0.3.0-a1 §2.3–§2.5/§7.1 — the merchant-only spec sheet: <c>Sku</c> is trimmed and stored
 /// uppercase and never silently blanked, <c>CostPrice</c> is a non-negative amount where <c>0</c> and
-/// <c>null</c> are different answers, the specification sheet is trimmed and order-preserving with the
-/// 30/64/512 caps and case-insensitive unique keys, and the PATCH matrix keeps, replaces or clears
-/// each field exactly as documented.
+/// <c>null</c> are different answers, and the v0.11.0 §3.3 custom specification rows are trimmed,
+/// order-preserving and replaced/cleared with the PATCH matrix.
 /// </summary>
 public sealed class ProductSpecSheetTests
 {
     private static readonly Guid _tenantId = Guid.Parse("77777777-7777-7777-7777-777777777777");
+    private static readonly Guid _otherProductsId = Guid.Parse("8c1f68e1-fd54-5dcc-aaf8-285e0a953af8");
 
     private static readonly CreateProductRequestValidator _createValidator = new();
     private static readonly UpdateProductRequestValidator _updateValidator = new();
@@ -36,10 +35,10 @@ public sealed class ProductSpecSheetTests
         var (db, tenantContext) = CreateContext();
         await using var _ = db;
         var service = CreateService(db, tenantContext);
-        var categoryId = await SeedCategoryAsync(db);
+        await SeedGlobalCategoryAsync(db);
 
         var created = await service.CreateAsync(new CreateProductRequest(
-            "Phone", null, null, 100m, 5, null, CategoryId: categoryId, Sku: "  ab-12 x "));
+            "Phone", null, null, 100m, 5, null, Sku: "  ab-12 x ", GlobalCategoryId: _otherProductsId));
 
         Assert.Equal("AB-12 X", created.Sku);
         Assert.Equal("AB-12 X", (await LoadStoredAsync(db, created.Id)).Sku);
@@ -132,12 +131,14 @@ public sealed class ProductSpecSheetTests
         var (db, tenantContext) = CreateContext();
         await using var _ = db;
         var service = CreateService(db, tenantContext);
-        var categoryId = await SeedCategoryAsync(db);
+        await SeedGlobalCategoryAsync(db);
 
         var free = await service.CreateAsync(new CreateProductRequest(
-            "Free sample", null, null, 100m, 5, null, CategoryId: categoryId, CostPrice: 0m));
+            "Free sample", null, null, 100m, 5, null,
+            CostPrice: 0m, GlobalCategoryId: _otherProductsId));
         var unset = await service.CreateAsync(new CreateProductRequest(
-            "Unrecorded", null, null, 100m, 5, null, CategoryId: categoryId, CostPrice: null));
+            "Unrecorded", null, null, 100m, 5, null,
+            CostPrice: null, GlobalCategoryId: _otherProductsId));
 
         Assert.True(_createValidator.Validate(Request(costPrice: 0m)).IsValid);
         Assert.Equal(0m, free.CostPrice);
@@ -169,16 +170,16 @@ public sealed class ProductSpecSheetTests
     }
 
     // -----------------------------------------------------------------------
-    // Specifications — trimming, order, caps, duplicate keys
+    // Custom specifications — trimming, order, caps, duplicate titles
     // -----------------------------------------------------------------------
 
     [Fact]
-    public async Task Create_TrimsSpecificationRows_AndKeepsTheMerchantsOrder()
+    public async Task Create_TrimsCustomSpecificationRows_AndKeepsTheMerchantsOrder()
     {
         var (db, tenantContext) = CreateContext();
         await using var _ = db;
         var service = CreateService(db, tenantContext);
-        var categoryId = await SeedCategoryAsync(db);
+        await SeedGlobalCategoryAsync(db);
 
         var created = await service.CreateAsync(new CreateProductRequest(
             "Kettle",
@@ -187,235 +188,127 @@ public sealed class ProductSpecSheetTests
             10m,
             1,
             null,
-            CategoryId: categoryId,
-            Specifications:
+            GlobalCategoryId: _otherProductsId,
+            CustomSpecifications:
             [
                 new(" Material ", " Steel "),
                 new("Capacity", "1.7 L"),
                 new("جنس", " چرم "),
             ]));
 
+        var createdRows = Assert.IsAssignableFrom<IReadOnlyList<ProductCustomSpecificationRowDto>>(
+            created.CustomSpecifications);
         Assert.Equal(
             ["Material", "Capacity", "جنس"],
-            created.Specifications.Select(row => row.Key));
-        Assert.Equal("Steel", created.Specifications[0].Value);
-        Assert.Equal("چرم", created.Specifications[2].Value);
-
-        // The stored document is canonical camelCase JSON, not the serializer default.
-        var stored = await LoadStoredJsonAsync(db, created.Id);
-        Assert.StartsWith("[{\"key\":\"Material\",\"value\":\"Steel\"}", stored, StringComparison.Ordinal);
-        Assert.Equal(3, created.Specifications.Count);
+            createdRows.Select(row => row.Title));
+        Assert.Equal("Steel", createdRows[0].Value);
+        Assert.Equal("چرم", createdRows[2].Value);
+        Assert.Equal([0, 1, 2], createdRows.Select(row => row.Position));
     }
 
     [Fact]
-    public void Create_WithThirtyOneRows_IsAValidationFailure()
+    public async Task Create_WithTwentyOneRows_IsRejectedWithoutWriting()
     {
-        var rows = Enumerable.Range(1, 31)
-            .Select(index => new ProductSpecificationDto($"K{index}", $"V{index}"))
+        var (db, tenantContext) = CreateContext();
+        await using var _ = db;
+        var service = CreateService(db, tenantContext);
+        await SeedGlobalCategoryAsync(db);
+
+        var rows = Enumerable.Range(1, ProductCustomSpecificationService.MaxRows + 1)
+            .Select(index => new ProductCustomSpecificationDto($"T{index}", $"V{index}"))
             .ToList();
 
-        var result = _createValidator.Validate(Request(specifications: rows));
+        var exception = await Assert.ThrowsAsync<DomainException>(() => service.CreateAsync(
+            new CreateProductRequest(
+                "Kettle", null, null, 10m, 1, null,
+                GlobalCategoryId: _otherProductsId,
+                CustomSpecifications: rows)));
 
-        Assert.False(result.IsValid);
-        Assert.Contains(
-            result.Errors,
-            failure => string.Equals(failure.PropertyName, "Specifications", StringComparison.Ordinal));
-    }
-
-    [Fact]
-    public void Create_WithThirtyRows_IsAccepted()
-    {
-        var rows = Enumerable.Range(1, ProductSpecifications.MaxRows)
-            .Select(index => new ProductSpecificationDto($"K{index}", $"V{index}"))
-            .ToList();
-
-        var result = _createValidator.Validate(Request(specifications: rows));
-
-        Assert.True(result.IsValid, Describe(result));
+        Assert.Equal("custom_specs_too_many", exception.Code);
+        Assert.Empty(await db.Products.ToListAsync());
     }
 
     [Theory]
     [InlineData("Material", "material")]
     [InlineData(" Material ", "Material")]
     [InlineData("JENS", " jens ")]
-    public void Create_WithADuplicateKeyThatOnlyDiffersByCaseOrSpace_IsAValidationFailure(
+    public async Task Create_WithADuplicateTitleThatOnlyDiffersByCaseOrSpace_IsRejected(
         string first,
         string second)
     {
-        var result = _createValidator.Validate(Request(specifications:
-        [
-            new(first, "a"),
-            new(second, "b"),
-        ]));
+        var (db, tenantContext) = CreateContext();
+        await using var _ = db;
+        var service = CreateService(db, tenantContext);
+        await SeedGlobalCategoryAsync(db);
 
-        Assert.False(result.IsValid);
-        Assert.Contains(
-            result.Errors,
-            failure => string.Equals(failure.PropertyName, "Specifications", StringComparison.Ordinal));
+        var exception = await Assert.ThrowsAsync<DomainException>(() => service.CreateAsync(
+            new CreateProductRequest(
+                "Kettle", null, null, 10m, 1, null,
+                GlobalCategoryId: _otherProductsId,
+                CustomSpecifications: [new(first, "a"), new(second, "b")])));
+
+        Assert.Equal("duplicate_custom_spec_title", exception.Code);
     }
 
     [Fact]
-    public void Create_WithAKeyThatOnlyBecomesEqualAfterTrimming_IsAValidationFailure()
-    {
-        var result = _createValidator.Validate(Request(specifications:
-        [
-            new("  warranty ", "۱۲ ماه"),
-            new("warranty", "۶ ماه"),
-        ]));
-
-        Assert.False(result.IsValid);
-    }
-
-    [Fact]
-    public void Create_WithKeysThatStayDistinctAfterTrimming_IsAccepted()
-    {
-        var result = _createValidator.Validate(Request(specifications:
-        [
-            new("Warranty", "۱۲ ماه"),
-            new("Size guide", "S / M / L"),
-        ]));
-
-        Assert.True(result.IsValid, Describe(result));
-    }
-
-    [Fact]
-    public void Create_WithASixtyFiveCharacterKey_IsAValidationFailure()
-    {
-        var result = _createValidator.Validate(Request(specifications:
-            [new(new string('k', ProductSpecifications.MaxKeyLength + 1), "v")]));
-
-        Assert.False(result.IsValid);
-        Assert.Contains(
-            result.Errors,
-            failure => failure.PropertyName.Contains("key", StringComparison.OrdinalIgnoreCase));
-    }
-
-    [Fact]
-    public void Create_WithAFiveHundredThirteenCharacterValue_IsAValidationFailure()
-    {
-        var result = _createValidator.Validate(Request(specifications:
-            [new("k", new string('v', ProductSpecifications.MaxValueLength + 1))]));
-
-        Assert.False(result.IsValid);
-        Assert.Contains(
-            result.Errors,
-            failure => failure.PropertyName.Contains("value", StringComparison.OrdinalIgnoreCase));
-    }
-
-    [Fact]
-    public void Create_WithAKeyAndValueExactlyAtTheCaps_IsAccepted()
-    {
-        var result = _createValidator.Validate(Request(specifications:
-            [new(new string('k', ProductSpecifications.MaxKeyLength), new string('v', ProductSpecifications.MaxValueLength))]));
-
-        Assert.True(result.IsValid, Describe(result));
-    }
-
-    [Theory]
-    [InlineData(null)]
-    [InlineData("")]
-    [InlineData("{}")]
-    [InlineData("[1,2]")]
-    [InlineData("null")]
-    [InlineData("not json")]
-    public void Deserialize_ReturnsAnEmptySequence_ForAnythingThatIsNotASpecificationArray(string? json)
-    {
-        Assert.Empty(ProductSpecifications.Deserialize(json));
-    }
-
-    [Fact]
-    public void Serialize_ReturnsAnEmptyArray_ForNoRows()
-    {
-        Assert.Equal("[]", ProductSpecifications.Serialize(null));
-        Assert.Equal("[]", ProductSpecifications.Serialize([]));
-    }
-
-    [Fact]
-    public void Serialize_AndDeserialize_RoundTripTrimmedRowsInOrder()
-    {
-        var json = ProductSpecifications.Serialize(
-        [
-            new(" Material ", " Steel "),
-            new("جنس", " چرم "),
-        ]);
-
-        var rows = ProductSpecifications.Deserialize(json);
-
-        Assert.Equal(2, rows.Count);
-        Assert.Equal(new ProductSpecificationDto("Material", "Steel"), rows[0]);
-        Assert.Equal(new ProductSpecificationDto("جنس", "چرم"), rows[1]);
-    }
-
-    // -----------------------------------------------------------------------
-    // Typed definitions — choice rows carry values[], text rows carry a value
-    // -----------------------------------------------------------------------
-
-    [Fact]
-    public async Task Create_WithAChoiceRow_RoundTripsValuesAndTheDisplayJoin()
+    public async Task Create_WithATitleAtTheCaps_IsAccepted()
     {
         var (db, tenantContext) = CreateContext();
         await using var _ = db;
         var service = CreateService(db, tenantContext);
-        var categoryId = await SeedCategoryAsync(db,
-        [
-            new CategorySpecificationDefinitionDto("Color", "choice", ["قرمز", "آبی"]),
-            new CategorySpecificationDefinitionDto("Material", "text", []),
-        ]);
+        await SeedGlobalCategoryAsync(db);
 
         var created = await service.CreateAsync(new CreateProductRequest(
-            "Kettle",
-            null,
-            null,
-            10m,
-            1,
-            null,
-            CategoryId: categoryId,
-            Specifications:
+            "Kettle", null, null, 10m, 1, null,
+            GlobalCategoryId: _otherProductsId,
+            CustomSpecifications:
             [
-                new(" Color ", string.Empty, [" آبی ", "قرمز"]),
-                new("Material", " Steel "),
-                new("   ", "ignored"),
+                new(
+                    new string('t', ProductCustomSpecificationService.MaxTitleLength),
+                    new string('v', ProductCustomSpecificationService.MaxValueLength)),
             ]));
 
-        Assert.Equal(["Color", "Material"], created.Specifications.Select(row => row.Key));
-        Assert.Equal(["آبی", "قرمز"], created.Specifications[0].Values);
-        Assert.Equal("آبی، قرمز", created.Specifications[0].Value);
-        Assert.Null(created.Specifications[1].Values);
-
-        var stored = await LoadStoredJsonAsync(db, created.Id);
-        using (var document = JsonDocument.Parse(stored))
-        {
-            var row = document.RootElement[0];
-            Assert.Equal("آبی، قرمز", row.GetProperty("value").GetString());
-            Assert.Equal(["آبی", "قرمز"],
-                row.GetProperty("values").EnumerateArray().Select(value => value.GetString()!).ToArray());
-        }
-
-        Assert.DoesNotContain("ignored", stored, StringComparison.Ordinal);
-        Assert.Equal(["آبی", "قرمز"], ProductSpecifications.Deserialize(stored)[0].Values);
+        Assert.Single(created.CustomSpecifications!);
     }
 
     [Fact]
-    public async Task Create_WithAnUnknownChoiceOption_IsRejectedWithoutWriting()
+    public async Task Create_WithAnOverlongTitle_IsRejected()
     {
         var (db, tenantContext) = CreateContext();
         await using var _ = db;
         var service = CreateService(db, tenantContext);
-        var categoryId = await SeedCategoryAsync(db,
-            [new CategorySpecificationDefinitionDto("Color", "choice", ["قرمز", "آبی"])]);
+        await SeedGlobalCategoryAsync(db);
 
-        var exception = await Assert.ThrowsAsync<DomainException>(() => service.CreateAsync(new CreateProductRequest(
-            "Kettle",
-            null,
-            null,
-            10m,
-            1,
-            null,
-            CategoryId: categoryId,
-            Specifications: [new("Color", string.Empty, ["سبز"])])));
+        var exception = await Assert.ThrowsAsync<DomainException>(() => service.CreateAsync(
+            new CreateProductRequest(
+                "Kettle", null, null, 10m, 1, null,
+                GlobalCategoryId: _otherProductsId,
+                CustomSpecifications:
+                [
+                    new(new string('t', ProductCustomSpecificationService.MaxTitleLength + 1), "v"),
+                ])));
 
-        Assert.Equal("spec_option_invalid", exception.Code);
-        Assert.Equal(0, await db.Products.CountAsync());
+        Assert.Equal("custom_spec_title_invalid", exception.Code);
+    }
+
+    [Fact]
+    public async Task Create_WithAnOverlongValue_IsRejected()
+    {
+        var (db, tenantContext) = CreateContext();
+        await using var _ = db;
+        var service = CreateService(db, tenantContext);
+        await SeedGlobalCategoryAsync(db);
+
+        var exception = await Assert.ThrowsAsync<DomainException>(() => service.CreateAsync(
+            new CreateProductRequest(
+                "Kettle", null, null, 10m, 1, null,
+                GlobalCategoryId: _otherProductsId,
+                CustomSpecifications:
+                [
+                    new("Material", new string('v', ProductCustomSpecificationService.MaxValueLength + 1)),
+                ])));
+
+        Assert.Equal("custom_spec_value_invalid", exception.Code);
     }
 
     // -----------------------------------------------------------------------
@@ -428,7 +321,7 @@ public sealed class ProductSpecSheetTests
         var (db, tenantContext) = CreateContext();
         await using var _ = db;
         var service = CreateService(db, tenantContext);
-        var categoryId = await SeedCategoryAsync(db);
+        await SeedGlobalCategoryAsync(db);
         var created = await service.CreateAsync(new CreateProductRequest(
             "Phone",
             null,
@@ -436,27 +329,27 @@ public sealed class ProductSpecSheetTests
             100m,
             5,
             null,
-            CategoryId: categoryId,
             Sku: "KEEP-1",
             CostPrice: 80m,
-            Specifications: [new("Material", "Steel")]));
+            GlobalCategoryId: _otherProductsId,
+            CustomSpecifications: [new("Material", "Steel")]));
 
         var patched = await service.UpdateAsync(created.Id, Patch(name: "Phone 2"));
 
         Assert.Equal("Phone 2", patched.Name);
         Assert.Equal("KEEP-1", patched.Sku);
         Assert.Equal(80m, patched.CostPrice);
-        Assert.Single(patched.Specifications);
-        Assert.Equal("Material", patched.Specifications[0].Key);
+        var patchedRows = Assert.Single(patched.CustomSpecifications!);
+        Assert.Equal("Material", patchedRows.Title);
     }
 
     [Fact]
-    public async Task Update_WithAnEmptySpecificationsArray_ClearsTheSheet()
+    public async Task Update_WithAnEmptyCustomSpecificationsArray_ClearsTheSheet()
     {
         var (db, tenantContext) = CreateContext();
         await using var _ = db;
         var service = CreateService(db, tenantContext);
-        var categoryId = await SeedCategoryAsync(db);
+        await SeedGlobalCategoryAsync(db);
         var created = await service.CreateAsync(new CreateProductRequest(
             "Phone",
             null,
@@ -464,22 +357,22 @@ public sealed class ProductSpecSheetTests
             100m,
             5,
             null,
-            CategoryId: categoryId,
-            Specifications: [new("Material", "Steel")]));
+            GlobalCategoryId: _otherProductsId,
+            CustomSpecifications: [new("Material", "Steel")]));
 
-        var patched = await service.UpdateAsync(created.Id, Patch(specifications: []));
+        var patched = await service.UpdateAsync(created.Id, Patch(customSpecifications: []));
 
-        Assert.Empty(patched.Specifications);
-        Assert.Equal("[]", await LoadStoredJsonAsync(db, created.Id));
+        Assert.Empty(patched.CustomSpecifications!);
+        Assert.Empty(await db.ProductCustomSpecifications.ToListAsync());
     }
 
     [Fact]
-    public async Task Update_WithASpecificationList_ReplacesTheWholeSheet()
+    public async Task Update_WithACustomSpecificationList_ReplacesTheWholeSheet()
     {
         var (db, tenantContext) = CreateContext();
         await using var _ = db;
         var service = CreateService(db, tenantContext);
-        var categoryId = await SeedCategoryAsync(db);
+        await SeedGlobalCategoryAsync(db);
         var created = await service.CreateAsync(new CreateProductRequest(
             "Phone",
             null,
@@ -487,15 +380,17 @@ public sealed class ProductSpecSheetTests
             100m,
             5,
             null,
-            CategoryId: categoryId,
-            Specifications: [new("Material", "Steel"), new("Color", "Black")]));
+            GlobalCategoryId: _otherProductsId,
+            CustomSpecifications: [new("Material", "Steel"), new("Color", "Black")]));
 
         var patched = await service.UpdateAsync(
             created.Id,
-            Patch(specifications: [new(" Only ", " One ")]));
+            Patch(customSpecifications: [new(" Only ", " One ")]));
 
-        Assert.Single(patched.Specifications);
-        Assert.Equal(new ProductSpecificationDto("Only", "One"), patched.Specifications[0]);
+        var patchedRow = Assert.Single(patched.CustomSpecifications!);
+        Assert.Equal("Only", patchedRow.Title);
+        Assert.Equal("One", patchedRow.Value);
+        Assert.Equal(0, patchedRow.Position);
     }
 
     [Fact]
@@ -504,7 +399,7 @@ public sealed class ProductSpecSheetTests
         var (db, tenantContext) = CreateContext();
         await using var _ = db;
         var service = CreateService(db, tenantContext);
-        var categoryId = await SeedCategoryAsync(db);
+        await SeedGlobalCategoryAsync(db);
         var created = await service.CreateAsync(new CreateProductRequest(
             "Phone",
             null,
@@ -512,9 +407,9 @@ public sealed class ProductSpecSheetTests
             100m,
             5,
             null,
-            CategoryId: categoryId,
             Sku: "CLEAR-1",
-            CostPrice: 80m));
+            CostPrice: 80m,
+            GlobalCategoryId: _otherProductsId));
 
         var patched = await service.UpdateAsync(created.Id, Patch(clearSku: true, clearCostPrice: true));
 
@@ -532,9 +427,9 @@ public sealed class ProductSpecSheetTests
         var (db, tenantContext) = CreateContext();
         await using var _ = db;
         var service = CreateService(db, tenantContext);
-        var categoryId = await SeedCategoryAsync(db);
+        await SeedGlobalCategoryAsync(db);
         var created = await service.CreateAsync(new CreateProductRequest(
-            "Phone", null, null, 100m, 5, null, CategoryId: categoryId, Sku: "ABC-1"));
+            "Phone", null, null, 100m, 5, null, Sku: "ABC-1", GlobalCategoryId: _otherProductsId));
 
         // The same SKU, differently cased and padded, is not a new value.
         var patched = await service.UpdateAsync(created.Id, Patch(sku: " abc-1 "));
@@ -548,9 +443,8 @@ public sealed class ProductSpecSheetTests
     private static CreateProductRequest Request(
         string? sku = null,
         decimal? costPrice = null,
-        IReadOnlyList<ProductSpecificationDto>? specifications = null) =>
+        IReadOnlyList<ProductCustomSpecificationDto>? customSpecifications = null) =>
         new(
-            CategoryId: Guid.Parse("88888888-8888-8888-8888-888888888888"),
             Name: "Phone",
             NameEn: null,
             Description: null,
@@ -559,7 +453,8 @@ public sealed class ProductSpecSheetTests
             IsActive: null,
             Sku: sku,
             CostPrice: costPrice,
-            Specifications: specifications);
+            GlobalCategoryId: _otherProductsId,
+            CustomSpecifications: customSpecifications);
 
     private static UpdateProductRequest Patch(
         string? name = null,
@@ -567,9 +462,9 @@ public sealed class ProductSpecSheetTests
         bool? clearSku = null,
         decimal? costPrice = null,
         bool? clearCostPrice = null,
-        IReadOnlyList<ProductSpecificationDto>? specifications = null) =>
-        new(
-            CategoryId: null,
+        IReadOnlyList<ProductCustomSpecificationDto>? customSpecifications = null)
+    {
+        var request = new UpdateProductRequest(
             Name: name,
             NameEn: null,
             Description: null,
@@ -579,9 +474,15 @@ public sealed class ProductSpecSheetTests
             IsActive: null,
             Sku: sku,
             CostPrice: costPrice,
-            Specifications: specifications,
             ClearSku: clearSku,
-            ClearCostPrice: clearCostPrice);
+            ClearCostPrice: clearCostPrice)
+        {
+            GlobalCategoryId = _otherProductsId,
+        };
+        return customSpecifications is null
+            ? request
+            : request with { CustomSpecifications = customSpecifications };
+    }
 
     private static string Describe(FluentValidation.Results.ValidationResult result) =>
         string.Join(" | ", result.Errors.Select(failure => $"{failure.PropertyName}: {failure.ErrorMessage}"));
@@ -608,29 +509,13 @@ public sealed class ProductSpecSheetTests
             new MiniAppLinkBuilder("jarasapp_bot", "shop", NullLogger<MiniAppLinkBuilder>.Instance),
             new StockLifecycleService(db, new SystemClock(), NullLogger<StockLifecycleService>.Instance));
 
-    private static async Task<Guid> SeedCategoryAsync(
-        CrmDbContext db,
-        IReadOnlyList<CategorySpecificationDefinitionDto>? template = null)
+    private static async Task SeedGlobalCategoryAsync(CrmDbContext db)
     {
-        var category = new Category
-        {
-            TenantId = _tenantId,
-            Name = "Electronics",
-            Slug = $"electronics-{Guid.NewGuid():N}",
-            SpecificationTemplateJson = template is null ? "[]" : CategorySpecificationTemplate.Serialize(template),
-            CreatedAt = DateTimeOffset.UtcNow,
-            UpdatedAt = DateTimeOffset.UtcNow,
-        };
-
-        db.Categories.Add(category);
-
-        // v0.11.0 §3.2: a product created without `globalCategoryId` defaults to the locked
-        // `other-products` leaf, so every product-create fixture needs the row the seed ships.
-        if (!await db.GlobalCategories.AnyAsync(c => c.Slug == "other-products"))
+        if (!await db.GlobalCategories.AnyAsync(c => c.Id == _otherProductsId))
         {
             db.GlobalCategories.Add(new GlobalCategory
             {
-                Id = Guid.Parse("8c1f68e1-fd54-5dcc-aaf8-285e0a953af8"),
+                Id = _otherProductsId,
                 Slug = "other-products",
                 TitleFa = "سایر کالاها",
                 PathFa = "سایر کالاها",
@@ -642,22 +527,12 @@ public sealed class ProductSpecSheetTests
 
         await db.SaveChangesAsync();
         db.ChangeTracker.Clear();
-        return category.Id;
     }
 
     private static async Task<Product> LoadStoredAsync(CrmDbContext db, Guid id)
     {
         db.ChangeTracker.Clear();
         return await db.Products.SingleAsync(p => p.Id == id);
-    }
-
-    private static async Task<string> LoadStoredJsonAsync(CrmDbContext db, Guid id)
-    {
-        db.ChangeTracker.Clear();
-        return await db.Products
-            .Where(p => p.Id == id)
-            .Select(p => p.SpecificationsJson)
-            .SingleAsync();
     }
 
     private sealed class StubFileStorage : IFileStorageService

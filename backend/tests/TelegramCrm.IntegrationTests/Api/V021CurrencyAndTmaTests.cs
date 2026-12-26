@@ -696,16 +696,9 @@ public sealed class V021CurrencyAndTmaTests : IClassFixture<CrmApiFactory>, ICla
         int stock,
         bool isActive = true)
     {
-        var categorySlug = $"cat-{Guid.NewGuid():N}"[..16];
-        var category = await shop.Client.PostAsJsonAsync(
-            new Uri("/api/v1/merchant/categories", UriKind.Relative),
-            new { name = categorySlug, slug = categorySlug, isActive = true });
-        category.EnsureSuccessStatusCode();
-        var categoryId = (await category.Content.ReadFromJsonAsync<IdDto>(_json))!.Id;
-
         var response = await shop.Client.PostAsJsonAsync(
             new Uri("/api/v1/merchant/products", UriKind.Relative),
-            new { categoryId, name, price, stock, isActive });
+            new { globalCategoryId = TestLeaves.Other, name, price, stock, isActive });
 
         Assert.True(
             response.StatusCode == HttpStatusCode.Created,

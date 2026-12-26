@@ -10,6 +10,7 @@ export type TaxonomyLeaf = components['schemas']['LeafDetailDto'];
 export type TaxonomyLeafSearchItem = components['schemas']['LeafSearchItemDto'];
 export type TaxonomyAttribute = components['schemas']['LeafAttributeDto'];
 export type StructuredValue = components['schemas']['StructuredAttributeValueInputDto'];
+export type UsedCategory = components['schemas']['MerchantUsedCategoryDto'];
 
 export const taxonomyKeys = {
   tree: ['global-taxonomy', 'tree'] as const,
@@ -43,4 +44,24 @@ export async function getTaxonomyLeaf(slug: string): Promise<TaxonomyLeaf> {
 
 export function useTaxonomyLeaf(slug: string | null) {
   return useQuery({ queryKey: taxonomyKeys.leaf(slug ?? ''), queryFn: () => getTaxonomyLeaf(slug ?? ''), enabled: Boolean(slug), staleTime: 5 * 60_000 });
+}
+
+/** Tenant-scoped: the shop's populated global categories, already ordered by the API. */
+export function usedCategoryKeys(tenantKey: string) {
+  return ['merchant', tenantKey, 'taxonomy', 'used-categories'] as const;
+}
+
+export async function getUsedCategories(): Promise<UsedCategory[]> {
+  const { data, error } = await apiClient.GET('/api/v1/merchant/taxonomy/used-categories');
+  if (error || !data) throw error ?? new Error('used_categories_unavailable');
+  return data.categories;
+}
+
+export function useUsedCategories(tenantKey: string, enabled = true) {
+  return useQuery({
+    queryKey: usedCategoryKeys(tenantKey),
+    queryFn: getUsedCategories,
+    enabled,
+    staleTime: 30_000,
+  });
 }

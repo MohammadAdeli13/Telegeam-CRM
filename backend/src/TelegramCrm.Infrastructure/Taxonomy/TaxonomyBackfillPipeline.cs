@@ -91,6 +91,16 @@ public sealed partial class TaxonomyBackfillPipeline : ITaxonomyBackfillPipeline
                 // M1.2 — the v5.0.4 seed owns every GlobalCategories row (single writer, §0.x ordering guard).
                 await _seeder.SeedAsync(cancellationToken).ConfigureAwait(false);
 
+                // M2 removed the M1 source column and owns the NOT NULL constraint from then on.
+                if (!await _db.Database.SqlQueryRaw<bool>("""
+                    SELECT EXISTS (SELECT FROM information_schema.columns
+                        WHERE table_schema = current_schema() AND table_name = 'Products'
+                          AND column_name = 'SpecificationsJson') AS "Value"
+                    """).SingleAsync(cancellationToken).ConfigureAwait(false))
+                {
+                    return;
+                }
+
                 await using (var transaction = await _db.Database
                     .BeginTransactionAsync(IsolationLevel.ReadCommitted, cancellationToken)
                     .ConfigureAwait(false))

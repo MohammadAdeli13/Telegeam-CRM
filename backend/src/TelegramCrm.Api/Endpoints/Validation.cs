@@ -19,19 +19,8 @@ internal static class Validation
         CancellationToken cancellationToken)
     {
         var result = await validator.ValidateAsync(request, cancellationToken).ConfigureAwait(false);
-        // Released validation_failed stays 400. New template-only failures use their own 422
-        // code and retain the field map; mixed failures keep the legacy validator contract.
         if (!result.IsValid)
         {
-            if (result.Errors.All(error =>
-                error.ErrorCode == TelegramCrm.Application.Common.CategorySpecificationTemplate.InvalidCode))
-            {
-                throw new TelegramCrm.Domain.Exceptions.DomainException(
-                    TelegramCrm.Application.Common.CategorySpecificationTemplate.InvalidCode,
-                    "The specification template is invalid.",
-                    new Dictionary<string, object?> { ["errors"] = result.ToDictionary() });
-            }
-
             // A coupon code containing whitespace is a 422 domain failure (v0.3.0-b5 §1.2),
             // not a 400 validation_failed, on create, update, preview and checkout alike. The
             // domain code WINS over unrelated field failures: a merchant who typed a space must

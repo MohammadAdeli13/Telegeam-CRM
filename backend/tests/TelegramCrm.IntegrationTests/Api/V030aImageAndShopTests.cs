@@ -205,15 +205,9 @@ public sealed class V030aImageAndShopTests : IClassFixture<CrmApiFactory>
 
     private static async Task<Guid> CreateProductAsync(HttpClient client)
     {
-        var category = await client.PostAsJsonAsync(
-            new Uri("/api/v1/merchant/categories", UriKind.Relative),
-            new { name = "Images", slug = $"images-{Guid.NewGuid():N}"[..24] });
-        category.EnsureSuccessStatusCode();
-        var categoryId = (await category.Content.ReadFromJsonAsync<IdDto>(_json))!.Id;
-
         var product = await client.PostAsJsonAsync(
             new Uri("/api/v1/merchant/products", UriKind.Relative),
-            new { categoryId, name = "Imaged", price = 10m, stock = 5 });
+            new { globalCategoryId = TestLeaves.Other, name = "Imaged", price = 10m, stock = 5 });
         product.EnsureSuccessStatusCode();
 
         return (await product.Content.ReadFromJsonAsync<IdDto>(_json))!.Id;

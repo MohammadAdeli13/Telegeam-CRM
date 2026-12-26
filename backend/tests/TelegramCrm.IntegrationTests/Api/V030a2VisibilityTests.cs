@@ -12,46 +12,30 @@ public sealed class V030a2VisibilityTests(CrmApiFactory factory) : IClassFixture
     {
         var merchant = await MerchantTestClient.CreateAsync(factory, 96403);
         using var client = merchant.Client;
-        var root = await CreateCategoryAsync(client, "root");
-        var middle = await CreateCategoryAsync(client, "middle", root);
-        var leaf = await CreateCategoryAsync(client, "leaf", middle);
-        var other = await CreateCategoryAsync(client, "other");
-        var categories = new[] { root, middle, leaf };
+        var category = await CreateCategoryAsync(client, "root");
         var products = new List<Guid>();
-        foreach (var category in categories.Append(other))
+        for (var index = 0; index < 4; index++)
         {
             products.Add(await CreateProductAsync(client, category));
         }
 
         var prefix = $"/api/v1/storefront/{merchant.Slug}";
 
-        // v0.11.0 §4.2/§4.5: the legacy tenant-category visibility gate is deleted in PR-1 — flipping
-        // a legacy category to inactive must no longer hide its products from any public read.
-        using (var deactivate = await client.PatchAsJsonAsync(
-                   new Uri($"/api/v1/merchant/categories/{root}", UriKind.Relative), new { isActive = false }))
-        {
-            deactivate.EnsureSuccessStatusCode();
-        }
-
-        Assert.Equal(4, (await GetAsync(client, prefix + "/categories")).GetArrayLength());
+        // v0.11.0 §4.2/§4.5: the product's own IsActive flag is the only public gate.
+        Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync(new Uri(prefix + "/categories", UriKind.Relative))).StatusCode);
         Assert.Equal(4, (await GetAsync(client, prefix + "/products")).GetProperty("total").GetInt32());
-        Assert.Equal(3, (await GetAsync(client, prefix + $"/products?categoryId={root}")).GetProperty("total").GetInt32());
-        Assert.Equal(1, (await GetAsync(client, prefix + $"/products?categoryId={other}")).GetProperty("total").GetInt32());
+        Assert.Equal(4, (await GetAsync(client, prefix + $"/products?globalCategoryId={category}")).GetProperty("total").GetInt32());
         foreach (var product in products)
         {
             using var pdp = await client.GetAsync(new Uri(prefix + $"/products/{product}", UriKind.Relative));
             Assert.Equal(HttpStatusCode.OK, pdp.StatusCode);
         }
 
-        using (var reactivate = await client.PatchAsJsonAsync(
-                   new Uri($"/api/v1/merchant/categories/{root}", UriKind.Relative), new { isActive = true }))
-        {
-            reactivate.EnsureSuccessStatusCode();
-        }
 
         // The product's own IsActive flag is the only public gate left.
         using (var withdraw = await client.PatchAsJsonAsync(
-                   new Uri($"/api/v1/merchant/products/{products[2]}", UriKind.Relative), new { isActive = false }))
+                   new Uri($"/api/v1/merchant/products/{products[2]}", UriKind.Relative),
+                   new { isActive = false, globalCategoryId = TestLeaves.Other }))
         {
             withdraw.EnsureSuccessStatusCode();
         }
@@ -70,9 +54,7 @@ public sealed class V030a2VisibilityTests(CrmApiFactory factory) : IClassFixture
     {
         var merchant = await MerchantTestClient.CreateAsync(factory, 96404);
         using var client = merchant.Client;
-        var root = await CreateCategoryAsync(client, "hidden-root");
-        var middle = await CreateCategoryAsync(client, "hidden-middle", root);
-        var leaf = await CreateCategoryAsync(client, "hidden-leaf", middle);
+        var leaf = await CreateCategoryAsync(client, "hidden-leaf");
         var product = await CreateProductAsync(client, leaf);
         var prefix = $"/api/v1/storefront/{merchant.Slug}";
         using var shipping = await client.PostAsJsonAsync(new Uri("/api/v1/merchant/shipping-methods", UriKind.Relative),
@@ -93,7 +75,8 @@ public sealed class V030a2VisibilityTests(CrmApiFactory factory) : IClassFixture
         // v0.11.0 §4.5: a product-level withdrawal (not a legacy category flip) is the gate that
         // masks the cart, checkout and prepared-share reads.
         using (var deactivate = await client.PatchAsJsonAsync(
-                   new Uri($"/api/v1/merchant/products/{product}", UriKind.Relative), new { isActive = false }))
+                   new Uri($"/api/v1/merchant/products/{product}", UriKind.Relative),
+                   new { isActive = false, globalCategoryId = TestLeaves.Other }))
         {
             deactivate.EnsureSuccessStatusCode();
         }
@@ -133,31 +116,33 @@ public sealed class V030a2VisibilityTests(CrmApiFactory factory) : IClassFixture
         using var second = b.Client;
         var category = await CreateCategoryAsync(first, "foreign");
         var product = await CreateProductAsync(first, category);
-        foreach (var (path, code) in new[] { ($"categories/{category}", "category_not_found"), ($"products/{product}", "product_not_found") })
+        var list = await GetAsync(second, $"/api/v1/storefront/{b.Slug}/products?globalCategoryId={category}");
+        Assert.Equal(0, list.GetProperty("total").GetInt32());
         {
+            var path = $"products/{product}";
+            var code = "product_not_found";
             using var read = await second.GetAsync(new Uri("/api/v1/merchant/" + path, UriKind.Relative));
             await AssertProblemAsync(read, HttpStatusCode.NotFound, code);
-            using var patch = await second.PatchAsJsonAsync(new Uri("/api/v1/merchant/" + path, UriKind.Relative), new { name = "Intruder" });
+            using var patch = await second.PatchAsJsonAsync(new Uri("/api/v1/merchant/" + path, UriKind.Relative), new { name = "Intruder", globalCategoryId = category });
             await AssertProblemAsync(patch, HttpStatusCode.NotFound, code);
         }
         using var publicPdp = await second.GetAsync(new Uri($"/api/v1/storefront/{b.Slug}/products/{product}", UriKind.Relative));
         await AssertProblemAsync(publicPdp, HttpStatusCode.NotFound, "product_not_found");
-        var list = await GetAsync(second, $"/api/v1/storefront/{b.Slug}/products?categoryId={category}");
-        Assert.Equal(0, list.GetProperty("total").GetInt32());
+
     }
 
-    private static async Task<Guid> CreateCategoryAsync(HttpClient client, string slug, Guid? parent = null)
+    private static Task<Guid> CreateCategoryAsync(HttpClient client, string slug, Guid? parent = null)
     {
-        using var response = await client.PostAsJsonAsync(new Uri("/api/v1/merchant/categories", UriKind.Relative),
-            new { name = slug, slug, parentCategoryId = parent });
-        response.EnsureSuccessStatusCode();
-        return (await JsonAsync(response)).GetProperty("id").GetGuid();
+        _ = client;
+        _ = slug;
+        _ = parent;
+        return Task.FromResult(TestLeaves.Other);
     }
 
     private static async Task<Guid> CreateProductAsync(HttpClient client, Guid category)
     {
         using var response = await client.PostAsJsonAsync(new Uri("/api/v1/merchant/products", UriKind.Relative),
-            new { name = "Sentinel secret", categoryId = category, price = 17.23m, compareAtPrice = 50m, stock = 7 });
+            new { name = "Sentinel secret", globalCategoryId = category, price = 17.23m, compareAtPrice = 50m, stock = 7 });
         response.EnsureSuccessStatusCode();
         return (await JsonAsync(response)).GetProperty("id").GetGuid();
     }

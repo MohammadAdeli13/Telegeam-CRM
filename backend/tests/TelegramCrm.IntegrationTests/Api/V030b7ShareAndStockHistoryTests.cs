@@ -218,15 +218,9 @@ public sealed class V030b7ShareAndStockHistoryTests : IClassFixture<CrmApiFactor
 
     private static async Task<Guid> CreateProductAsync(HttpClient client, int stock)
     {
-        using var categoryResponse = await client.PostAsJsonAsync(
-            "/api/v1/merchant/categories",
-            new { name = "History", slug = $"hs-{Guid.NewGuid():N}"[..10] });
-        Assert.Equal(HttpStatusCode.Created, categoryResponse.StatusCode);
-        var categoryId = (await ReadJsonAsync(categoryResponse)).GetProperty("id").GetGuid();
-
         using var productResponse = await client.PostAsJsonAsync("/api/v1/merchant/products", new
         {
-            categoryId,
+            globalCategoryId = TestLeaves.Other,
             name = "Ledger item",
             price = 50m,
             stock,

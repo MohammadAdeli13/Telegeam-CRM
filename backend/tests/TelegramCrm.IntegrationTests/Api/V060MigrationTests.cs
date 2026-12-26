@@ -132,22 +132,24 @@ public sealed class V060MigrationTests
             UpdatedAt = now,
         });
 
-        var category = new Domain.Entities.Category
+        var globalCategory = new Domain.Entities.GlobalCategory
         {
-            TenantId = tenantId,
-            Name = "ck",
-            Slug = $"ck-cat-{Guid.NewGuid():N}"[..20],
-            CreatedAt = now,
-            UpdatedAt = now,
+            Id = Guid.NewGuid(),
+            Slug = $"ck-global-{Guid.NewGuid():N}"[..24],
+            TitleFa = "ck",
+            PathFa = "ck",
+            Depth = 1,
+            SortOrder = 0,
+            AllowCustomAttributes = true,
         };
 
-        db.Categories.Add(category);
+        db.GlobalCategories.Add(globalCategory);
         await db.SaveChangesAsync();
 
         db.Products.Add(new Domain.Entities.Product
         {
             TenantId = tenantId,
-            CategoryId = category.Id,
+            GlobalCategoryId = globalCategory.Id,
             Name = "ck product",
             Price = 1m,
             Stock = 1,

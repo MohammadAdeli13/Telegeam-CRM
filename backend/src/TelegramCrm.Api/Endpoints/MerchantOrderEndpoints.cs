@@ -155,7 +155,7 @@ public static class MerchantOrderEndpoints
         string? paymentStatus = null,
         string? province = null,
         string? city = null,
-        Guid? categoryId = null,
+
         Guid? productId = null,
         DateTimeOffset? fromDate = null,
         DateTimeOffset? toDate = null,
@@ -187,7 +187,7 @@ public static class MerchantOrderEndpoints
                 paymentStatus,
                 province,
                 city,
-                categoryId,
+
                 productId,
                 fromDate,
                 toDate,

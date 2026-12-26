@@ -240,9 +240,6 @@ public sealed partial class MerchantShareService : MerchantServiceBase
         var captionSpecifications = await ProductCaptionSpecifications
             .LoadAsync(Db, product, cancellationToken)
             .ConfigureAwait(false);
-        var specifications = captionSpecifications
-            .Select(row => new ProductSpecificationDto(row.LabelFa, row.DisplayValue, null))
-            .ToArray();
 
         // The storefront shows the primary image first, then the remaining ones by sort order; the same order is
         // what the channel album uses.
@@ -294,7 +291,6 @@ public sealed partial class MerchantShareService : MerchantServiceBase
             caption.FollowUpText,
             description,
             images,
-            specifications,
             compareAtLabel,
             discountPercent,
             deepLink,
@@ -417,7 +413,6 @@ internal sealed record PreparedProductPost(
     string? FollowUpText,
     string? Description,
     IReadOnlyList<PostImage> Images,
-    IReadOnlyList<ProductSpecificationDto> Specifications,
     string? CompareAtPriceLabel,
     decimal? DiscountPercent,
     string MiniAppProductUrl,

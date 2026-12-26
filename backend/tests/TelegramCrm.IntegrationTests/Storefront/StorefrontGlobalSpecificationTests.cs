@@ -159,34 +159,6 @@ public sealed class StorefrontGlobalSpecificationTests : IClassFixture<CrmApiFac
     // §3.4 unlinked product: empty groups array, rest of the payload unchanged
     // -------------------------------------------------------------------------------------------
 
-    [PostgresFact]
-    public async Task UnlinkedProduct_PdpHasEmptyGlobalSpecificationGroups_AndUnchangedPayload()
-    {
-        await TaxonomyTestSupport.EnsureSeededAsync(_factory);
-        var merchant = await MerchantTestClient.CreateAsync(_factory, 996002);
-
-        var productId = await CreateStorefrontVisibleProductAsync(
-            merchant, globalCategoryId: null, structuredValues: null);
-
-        using var anon = _factory.CreateClient();
-        using var response = await anon.GetAsync(
-            new Uri($"/api/v1/storefront/{merchant.Slug}/products/{productId}", UriKind.Relative));
-        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-        var json = JsonSerializer.Deserialize<JsonElement>(await response.Content.ReadAsStringAsync());
-
-        Assert.True(json.TryGetProperty("globalSpecificationGroups", out var groups));
-        Assert.Equal(JsonValueKind.Array, groups.ValueKind);
-        Assert.Equal(0, groups.GetArrayLength());
-
-        // The rest of the PDP payload is intact: identity + a non-empty specification array.
-        Assert.Equal(productId, json.GetProperty("id").GetGuid());
-        Assert.True(json.TryGetProperty("specifications", out var specs));
-        Assert.Equal(JsonValueKind.Array, specs.ValueKind);
-        Assert.True(specs.GetArrayLength() > 0, "custom specifications must still be projected");
-
-        AssertNoForbiddenKeys(json, string.Empty);
-    }
-
     // -------------------------------------------------------------------------------------------
     // helpers
     // -------------------------------------------------------------------------------------------
@@ -238,12 +210,6 @@ public sealed class StorefrontGlobalSpecificationTests : IClassFixture<CrmApiFac
         Guid? globalCategoryId,
         object[]? structuredValues)
     {
-        using var categoryResponse = await merchant.Client.PostAsJsonAsync(
-            new Uri("/api/v1/merchant/categories", UriKind.Relative),
-            new { name = "دستهٔ مشخصات", slug = $"gspec-{Guid.NewGuid():N}"[..20] });
-        Assert.Equal(HttpStatusCode.Created, categoryResponse.StatusCode);
-        var categoryJson = await categoryResponse.Content.ReadFromJsonAsync<JsonElement>(_json);
-        var categoryId = categoryJson.GetProperty("id").GetGuid();
 
         var values = new List<object>();
         if (globalCategoryId is { } leafId)
@@ -290,14 +256,15 @@ public sealed class StorefrontGlobalSpecificationTests : IClassFixture<CrmApiFac
             new Uri("/api/v1/merchant/products", UriKind.Relative),
             new
             {
-                categoryId,
+                globalCategoryId = globalCategoryId ?? TestLeaves.Other,
                 name = "محصول با مشخصات جهانی",
                 price = 250_000m,
                 stock = 12,
                 isActive = true,
-                globalCategoryId,
                 structuredAttributeValues = globalCategoryId is null ? null : values,
-                specifications = new[] { new { key = "جنس", value = "پنبه" } },
+                customSpecifications = globalCategoryId is null
+                    ? new[] { new { title = "جنس", value = "پنبه" } }
+                    : null,
             });
         Assert.Equal(HttpStatusCode.Created, productResponse.StatusCode);
         var productJson = await productResponse.Content.ReadFromJsonAsync<JsonElement>(_json);

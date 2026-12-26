@@ -54,7 +54,11 @@ public sealed class V030a2TemplateMigrationTests
             await migrator.MigrateAsync(_migration);
             Assert.Equal(applied, await db.Database.GetAppliedMigrationsAsync());
             Assert.Equal(schemaAfter, await SchemaAsync(db));
-            Assert.Equal("[]", (await db.Categories.SingleAsync()).SpecificationTemplateJson);
+            var template = await db.Database.SqlQueryRaw<string>("""
+                SELECT "SpecificationTemplateJson"::text AS "Value"
+                FROM "Categories" WHERE "Id" = {0}
+                """, categoryId).SingleAsync();
+            Assert.Equal("[]", template);
             var column = await db.Database.SqlQueryRaw<string>("""
                 SELECT data_type || ':' || is_nullable || ':' || column_default AS "Value"
                 FROM information_schema.columns WHERE table_name = 'Categories' AND column_name = 'SpecificationTemplateJson'

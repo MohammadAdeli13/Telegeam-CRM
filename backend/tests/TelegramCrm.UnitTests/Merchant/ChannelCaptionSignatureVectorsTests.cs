@@ -1,5 +1,4 @@
 using System.Text.Json;
-using TelegramCrm.Application.Common;
 using TelegramCrm.Application.Merchant;
 
 namespace TelegramCrm.UnitTests.Merchant;
@@ -103,7 +102,7 @@ public sealed class ChannelCaptionSignatureVectorsTests
             CompareAtLabel: vector.CompareAtLabel,
             IsSoldOut: vector.IsSoldOut,
             Specifications: CaptionSpecTestRows.From(
-                vector.Specifications.Select(row => new ProductSpecificationDto(row.Key, row.Value ?? string.Empty, row.Values)),
+                vector.Specifications.Select(row => new CaptionSpecTestRow(row.Key, row.Value ?? string.Empty, row.Values)),
                 vector.RightToLeft),
             Description: vector.Description,
             DeepLink: _deepLink,

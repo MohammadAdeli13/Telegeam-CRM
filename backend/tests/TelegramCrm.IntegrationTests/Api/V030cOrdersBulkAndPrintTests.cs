@@ -92,9 +92,9 @@ public sealed class V030cOrdersBulkAndPrintTests : IClassFixture<CrmApiFactory>
         var merchant = await MerchantTestClient.CreateAsync(_factory, 98203);
         var stranger = await MerchantTestClient.CreateAsync(_factory, 98204);
 
-        var root = await SeedCategoryAsync(merchant.TenantId, "پوشاک", "root");
-        var child = await SeedCategoryAsync(merchant.TenantId, "تیشرت", "child", root);
-        var other = await SeedCategoryAsync(merchant.TenantId, "دیجیتال", "other");
+        var root = await SeedGlobalCategoryAsync("پوشاک", parentId: null);
+        var child = await SeedGlobalCategoryAsync("تیشرت", root);
+        var other = await SeedGlobalCategoryAsync("دیجیتال", parentId: null);
 
         var rootProduct = await SeedProductAsync(merchant.TenantId, root, "لباس", 100_000m, stock: 5);
         var childProduct = await SeedProductAsync(merchant.TenantId, child, "تیشرت", 250_000m, stock: 5);
@@ -104,25 +104,29 @@ public sealed class V030cOrdersBulkAndPrintTests : IClassFixture<CrmApiFactory>
         await SeedOrderAsync(merchant.TenantId, 1002, OrderStatus.Pending, lines: [new(childProduct, "تیشرت", 2, 250_000m)]);
         await SeedOrderAsync(merchant.TenantId, 1003, OrderStatus.Pending, lines: [new(otherProduct, "هدفون", 1, 900_000m)]);
 
-        // A foreign tenant's order in the very same descendant category must never surface.
-        var strangerRoot = await SeedCategoryAsync(stranger.TenantId, "پوشاک", "root");
-        var strangerProduct = await SeedProductAsync(stranger.TenantId, strangerRoot, "لباس", 1m, stock: 1);
+        // A foreign tenant's order in the very same global category tree must never surface.
+        var strangerProduct = await SeedProductAsync(stranger.TenantId, child, "لباس", 1m, stock: 1);
         await SeedOrderAsync(stranger.TenantId, 1001, OrderStatus.Pending, lines: [new(strangerProduct, "لباس", 1, 1m)]);
 
-        var byRoot = await ListAsync(merchant, $"?categoryId={root}");
+        var byRoot = await ListAsync(merchant, $"?globalCategoryId={root}");
         Assert.Equal(2, byRoot.Total);
         Assert.Equal(1002, byRoot.Items[0].OrderNumber);
         Assert.Equal(1001, byRoot.Items[1].OrderNumber);
 
-        var byChild = await ListAsync(merchant, $"?categoryId={child}");
+        var byChild = await ListAsync(merchant, $"?globalCategoryId={child}");
         Assert.Equal(1, byChild.Total);
         Assert.Equal(1002, byChild.Items[0].OrderNumber);
 
-        // Unknown/foreign category id: an empty page, never a 404 that would confirm the id exists.
-        var unknown = await ListAsync(merchant, $"?categoryId={Guid.NewGuid()}");
-        Assert.Equal(0, unknown.Total);
-        var foreign = await ListAsync(merchant, $"?categoryId={strangerRoot}");
-        Assert.Equal(0, foreign.Total);
+        // Unknown global category id: canonical 404, never an empty page that hides a bad id.
+        using (var unknownResponse = await merchant.Client.GetAsync(
+                   new Uri($"/api/v1/merchant/orders?globalCategoryId={Guid.NewGuid()}", UriKind.Relative)))
+        {
+            Assert.Equal(HttpStatusCode.NotFound, unknownResponse.StatusCode);
+            Assert.Equal("global_category_not_found", (await ReadJsonAsync(unknownResponse)).GetProperty("code").GetString());
+        }
+        var otherBranch = await ListAsync(merchant, $"?globalCategoryId={other}");
+        Assert.Equal(1, otherBranch.Total);
+        Assert.Equal(1003, otherBranch.Items[0].OrderNumber);
     }
 
     [PostgresFact]
@@ -631,33 +635,42 @@ public sealed class V030cOrdersBulkAndPrintTests : IClassFixture<CrmApiFactory>
         return payloads.Count(payload => payload.Contains(needle, StringComparison.Ordinal));
     }
 
-    private async Task<Guid> SeedCategoryAsync(
-        Guid tenantId,
-        string name,
-        string slugPrefix,
-        Guid? parentId = null)
+    private async Task<Guid> SeedCategoryAsync(Guid tenantId, string name, string slugPrefix, Guid? parentId = null)
     {
         using var scope = _factory.Services.CreateScope();
-        scope.ServiceProvider.GetRequiredService<ISystemTenantSetter>().SetSystemTenant(tenantId);
+        var db = scope.ServiceProvider.GetRequiredService<CrmDbContext>();
+        return await db.GlobalCategories
+            .Where(category => category.Slug == "other-products")
+            .Select(category => category.Id)
+            .SingleAsync();
+    }
+
+    private async Task<Guid> SeedGlobalCategoryAsync(string title, Guid? parentId)
+    {
+        using var scope = _factory.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<CrmDbContext>();
 
-        var now = DateTimeOffset.UtcNow;
-        var category = new Category
+        short parentDepth = parentId is null
+            ? (short)0
+            : await db.GlobalCategories.Where(row => row.Id == parentId).Select(row => row.Depth).SingleAsync();
+        var category = new GlobalCategory
         {
-            TenantId = tenantId,
-            Name = name,
-            Slug = $"{slugPrefix}-{Guid.NewGuid():N}"[..20],
-            ParentCategoryId = parentId,
-            CreatedAt = now,
-            UpdatedAt = now,
+            Id = Guid.NewGuid(),
+            Slug = $"g-{Guid.NewGuid():N}"[..20],
+            TitleFa = title,
+            PathFa = title,
+            Depth = (short)(parentDepth + 1),
+            SortOrder = 0,
+            ParentId = parentId,
+            AllowCustomAttributes = false,
         };
 
-        db.Categories.Add(category);
+        db.GlobalCategories.Add(category);
         await db.SaveChangesAsync();
         return category.Id;
     }
 
-    private async Task<Guid> SeedProductAsync(Guid tenantId, Guid categoryId, string name, decimal price, int stock)
+    private async Task<Guid> SeedProductAsync(Guid tenantId, Guid globalCategoryId, string name, decimal price, int stock)
     {
         using var scope = _factory.Services.CreateScope();
         scope.ServiceProvider.GetRequiredService<ISystemTenantSetter>().SetSystemTenant(tenantId);
@@ -667,7 +680,7 @@ public sealed class V030cOrdersBulkAndPrintTests : IClassFixture<CrmApiFactory>
         var product = new Product
         {
             TenantId = tenantId,
-            CategoryId = categoryId,
+            GlobalCategoryId = globalCategoryId,
             Name = name,
             Price = price,
             Stock = stock,
@@ -784,15 +797,9 @@ public sealed class V030cOrdersBulkAndPrintTests : IClassFixture<CrmApiFactory>
 
     private static async Task<Guid> CreateProductAsync(HttpClient client, int stock)
     {
-        using var categoryResponse = await client.PostAsJsonAsync(
-            "/api/v1/merchant/categories",
-            new { name = "Bulk", slug = $"bk-{Guid.NewGuid():N}"[..10] });
-        Assert.Equal(HttpStatusCode.Created, categoryResponse.StatusCode);
-        var categoryId = (await ReadJsonAsync(categoryResponse)).GetProperty("id").GetGuid();
-
         using var productResponse = await client.PostAsJsonAsync("/api/v1/merchant/products", new
         {
-            categoryId,
+            globalCategoryId = TestLeaves.Other,
             name = "Bulk item",
             price = 50m,
             stock,

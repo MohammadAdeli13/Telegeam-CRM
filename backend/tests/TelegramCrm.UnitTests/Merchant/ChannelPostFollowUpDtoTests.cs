@@ -110,7 +110,6 @@ public sealed class ChannelPostFollowUpDtoTests
             caption.FollowUpText,
             Description: "توضیحات",
             Images: [],
-            Specifications: [],
             CompareAtPriceLabel: null,
             DiscountPercent: null,
             MiniAppProductUrl: _link,

@@ -355,6 +355,25 @@
         "allowCustomAttributes": true,
         "groups": []
       }
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/merchant/taxonomy/used-categories",
+      "status": 200,
+      "json": {
+        "categories": [
+          {
+            "globalCategoryId": "0d1d1d1d-0d1d-4d1d-8d1d-0d1d1d1d0001",
+            "slug": "other-products",
+            "titleFa": "سایر کالاها",
+            "pathFa": "سایر کالاها",
+            "rootTitleFa": "سایر کالاها",
+            "totalProductCount": 1,
+            "activeProductCount": 1,
+            "inactiveProductCount": 0
+          }
+        ]
+      }
     }
   ],
   "interact": [
