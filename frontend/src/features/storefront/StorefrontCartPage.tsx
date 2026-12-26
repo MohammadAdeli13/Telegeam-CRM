@@ -58,7 +58,7 @@ import { Textarea } from '@/shared/ui/textarea';
 import type { components } from '@/types/api';
 import { useStorefrontCart } from './cart-context';
 // v0.7.0 §2.7 — one line per (product, option) pair; the key is shared with the store.
-import { cartLineKey } from './cart-store';
+import { cartLineKey, generateIdempotencyKey } from './cart-store';
 import { useCartCoupon } from './cart-coupon';
 import { CartCouponBox } from './CartCouponBox';
 import { CustomerAddressModal } from './CustomerAddressModal';
@@ -260,7 +260,7 @@ export function StorefrontCartPage() {
   const { shopSlug = '' } = useParams();
   const shop = useOutletContext<StorefrontShop>();
   const { status: authStatus } = useAuth();
-  const { items, subtotal, idempotencyKey, setQuantity, removeItem, clearCart } =
+  const { items, subtotal, idempotencyKey, setQuantity, removeItem, clearCart, removeSubmittedItems } =
     useStorefrontCart();
   const overlayCount = useOverlayCount();
 
@@ -307,6 +307,22 @@ export function StorefrontCartPage() {
   // Object URLs must be revoked exactly once; the ref is the single owner so a
   // re-pick, a rejection and unmount can never leak one.
   const receiptPreviewRef = useRef<string | null>(null);
+  const attemptedRef = useRef<{ fingerprint: string; key: string } | null>(null);
+  const previousShopRef = useRef(shopSlug);
+
+  useEffect(() => {
+    if (previousShopRef.current === shopSlug) return;
+    previousShopRef.current = shopSlug;
+    attemptedRef.current = null;
+    setPhone(''); setPhoneTouched(false); setNote(''); setNoteOpen(false);
+    setSelectedAddressId(null); setSelectedShippingId(null);
+    setSelectedPaymentMethod(shop.enableCardToCard ? 'CardToCard' : shop.enablePayOnDelivery ? 'PayOnDelivery' : null);
+    setAddressModal({ open: false, editing: null }); setDeletingAddress(null);
+    setConfirmingClear(false); setFormError(null); setContactHint(null);
+    setCardCopied(false); setAmountCopied(false); setReceiptFile(null); setReceiptError(null);
+    if (receiptPreviewRef.current && typeof URL.revokeObjectURL === 'function') URL.revokeObjectURL(receiptPreviewRef.current);
+    receiptPreviewRef.current = null; setReceiptPreviewUrl(null);
+  }, [shopSlug, shop.enableCardToCard, shop.enablePayOnDelivery]);
 
   const lang = normalizeLanguage(i18n.language);
   const isAuthenticated = authStatus === 'authenticated';
@@ -314,6 +330,8 @@ export function StorefrontCartPage() {
 
   const shippingQuery = useQuery({
     queryKey: ['storefront-shipping-methods', shopSlug],
+    staleTime: 0,
+    refetchOnWindowFocus: true,
     enabled: Boolean(shopSlug),
     queryFn: async () => {
       const { data, error } = await apiClient.GET(
@@ -329,6 +347,8 @@ export function StorefrontCartPage() {
 
   const addressesQuery = useQuery({
     queryKey: ['storefront-addresses', shopSlug],
+    staleTime: 0,
+    refetchOnWindowFocus: true,
     enabled: isAuthenticated && Boolean(shopSlug),
     queryFn: async () => {
       const { data, error } = await apiClient.GET('/api/v1/storefront/{shopSlug}/addresses', {
@@ -399,6 +419,8 @@ export function StorefrontCartPage() {
       selectedShippingId ?? 'none',
     ],
     enabled: isAuthenticated && items.length > 0 && Boolean(shopSlug),
+    staleTime: 0,
+    refetchOnWindowFocus: true,
     queryFn: async () => {
       const { data, error } = await apiClient.POST('/api/v1/storefront/{shopSlug}/cart/validate', {
         params: { path: { shopSlug } },
@@ -485,69 +507,72 @@ export function StorefrontCartPage() {
    * then `POST /orders/{id}/receipt`. The order exists once the first call answers,
    * so a failed upload still navigates (the order page is the recovery path).
    */
-  const placeOrderMutation = useMutation({
-    mutationFn: async () => {
-      const { data, error } = await apiClient.POST('/api/v1/storefront/{shopSlug}/orders', {
-        params: {
-          path: { shopSlug },
-          header: { 'Idempotency-Key': idempotencyKey },
-        },
-        body: {
-          items: items.map((item) => ({
-            productId: item.productId,
-            quantity: item.quantity,
-            ...(item.variantId ? { variantId: item.variantId } : {}),
-          })),
-          note: note.trim() || null,
-          // Mandatory and canonical (`+989xxxxxxxxx`), validated above; `null` only ever
-          // reaches the API if this mutate is called from somewhere the gate was skipped,
-          // where the server's `400 phone_required` is the backstop.
-          phone: phoneCanonical || null,
-          addressId: requiresAddress ? selectedAddressId : null,
-          shippingMethodId: selectedShippingId,
-          paymentMethod: selectedPaymentMethod,
-          couponCode: coupon.couponCode ?? null,
-        },
-      });
-      if (error || !data) {
-        throw error ?? new Error('Order placement failed');
-      }
+  const checkoutReady =
+    shippingQuery.isSuccess && !shippingQuery.isFetching &&
+    (!requiresAddress || (addressesQuery.isSuccess && !addressesQuery.isFetching)) &&
+    validateQuery.isSuccess && !validateQuery.isFetching && validation?.isValid === true &&
+    !coupon.isApplying && !coupon.isRefreshing && !(coupon.couponCode && !coupon.preview);
+  const checkoutLoading =
+    shippingQuery.isFetching || validateQuery.isFetching ||
+    (requiresAddress && addressesQuery.isFetching);
+  const checkoutError =
+    shippingQuery.isError || validateQuery.isError ||
+    (requiresAddress && addressesQuery.isError);
 
+  const placeOrderMutation = useMutation({
+    mutationFn: async (attempt: {
+      key: string;
+      shopSlug: string;
+      submittedItems: typeof items;
+      receiptFile: File | null;
+      cardToCard: boolean;
+      body: {
+        items: { productId: string; quantity: number; variantId?: string }[];
+        note: string | null;
+        phone: string | null;
+        addressId: string | null;
+        shippingMethodId: string | null;
+        paymentMethod: 'CardToCard' | 'PayOnDelivery' | null;
+        couponCode: string | null;
+      };
+    }) => {
+      const { data, error } = await apiClient.POST('/api/v1/storefront/{shopSlug}/orders', {
+        params: { path: { shopSlug: attempt.shopSlug }, header: { 'Idempotency-Key': attempt.key } },
+        body: attempt.body,
+      });
+      if (error || !data) throw error ?? new Error('Order placement failed');
       let receiptUploadFailed = false;
-      if (isCardToCard && receiptFile) {
+      if (attempt.cardToCard && attempt.receiptFile) {
         try {
-          const upload = await uploadOrderReceipt(shopSlug, data.id, receiptFile);
+          const upload = await uploadOrderReceipt(attempt.shopSlug, data.id, attempt.receiptFile);
           receiptUploadFailed = Boolean(upload.error) || !upload.data;
         } catch {
-          // A picker `File` that cannot be read is a failed upload, not a failed order.
           receiptUploadFailed = true;
         }
       }
-
       return { order: data, receiptUploadFailed };
     },
-    onSuccess: ({ order, receiptUploadFailed }) => {
+    onSuccess: ({ order, receiptUploadFailed }, attempt) => {
       triggerHaptic('success');
-      clearCart();
-      void queryClient.invalidateQueries({ queryKey: ['storefront-orders', shopSlug] });
-      void queryClient.invalidateQueries({ queryKey: ['storefront-products', shopSlug] });
-      void queryClient.invalidateQueries({
-        queryKey: ['storefront-order-detail', shopSlug, order.id],
-      });
-      void navigate(`/s/${shopSlug}/orders/${order.id}?placed=1`, {
+      removeSubmittedItems(attempt.submittedItems);
+      void queryClient.invalidateQueries({ queryKey: ['storefront-orders', attempt.shopSlug] });
+      void queryClient.invalidateQueries({ queryKey: ['storefront-products', attempt.shopSlug] });
+      void queryClient.invalidateQueries({ queryKey: ['storefront-order-detail', attempt.shopSlug, order.id] });
+      void navigate(`/s/${attempt.shopSlug}/orders/${order.id}?placed=1`, {
         replace: true,
         state: receiptUploadFailed ? { receiptUploadFailed: true } : null,
       });
     },
-    onError: (err) => {
+    onError: (err, attempt) => {
       triggerHaptic('error');
       const code = extractProblemCode(err);
-      if (code === 'insufficient_stock' || code === 'product_not_available' || code === 'product_not_found') {
+      if (attempt.shopSlug === shopSlug && (code === 'insufficient_stock' || code === 'product_not_available' || code === 'product_not_found')) {
         void validateQuery.refetch();
       }
       setFormError(problemMessage(err, t));
     },
   });
+  const canSubmit = checkoutReady && !placeOrderMutation.isPending;
 
   /**
    * The dropzone's preview. `URL.createObjectURL` is guarded because a WebView
@@ -602,33 +627,51 @@ export function StorefrontCartPage() {
 
   const handleCheckout = (event: FormEvent) => {
     event.preventDefault();
+    if (!canSubmit) return;
     setFormError(null);
-
-    // ARIA §3.5: the field-level error below the input is the announcement, so the
-    // gate returns without minting a second, duplicate `role="alert"` sentence. The
-    // phone is mandatory on every method (v0.5.0) — an empty field is as invalid as a
-    // malformed one, and the buyer is moved back to the field that needs fixing.
     if (!phoneValid) {
       triggerHaptic('error');
       setPhoneTouched(true);
       phoneInputRef.current?.focus();
       return;
     }
-
-    // Both gates mirror the disable state of the CTA for keyboard submits (Enter in
-    // a text field still fires `submit`), and the backend `400` stays the hard gate.
     if (requiresAddress && !selectedAddressId) {
       triggerHaptic('error');
       return;
     }
-
     if (isCardToCard && !receiptFile) {
       triggerHaptic('error');
       setReceiptError(t('storefront.checkout.receiptRequired'));
       return;
     }
-
-    placeOrderMutation.mutate();
+    const body = {
+      items: items.map((item) => ({
+        productId: item.productId,
+        quantity: item.quantity,
+        ...(item.variantId ? { variantId: item.variantId } : {}),
+      })),
+      note: note.trim() || null,
+      phone: phoneCanonical || null,
+      addressId: requiresAddress ? selectedAddressId : null,
+      shippingMethodId: selectedShippingId,
+      paymentMethod: selectedPaymentMethod,
+      couponCode: coupon.couponCode ?? null,
+    };
+    const fingerprint = JSON.stringify(body);
+    const key = attemptedRef.current
+      ? attemptedRef.current.fingerprint === fingerprint
+        ? attemptedRef.current.key
+        : generateIdempotencyKey()
+      : idempotencyKey;
+    attemptedRef.current = { fingerprint, key };
+    placeOrderMutation.mutate({
+      key,
+      shopSlug,
+      submittedItems: items,
+      receiptFile,
+      cardToCard: isCardToCard,
+      body,
+    });
   };
 
   const handleSharePhone = async () => {
@@ -944,6 +987,16 @@ export function StorefrontCartPage() {
 
       {isAuthenticated ? (
         <form id={formId} onSubmit={handleCheckout} className="space-y-3" noValidate>
+          {checkoutError ? (
+            <div role="alert" className="flex items-center justify-between gap-3 rounded-control border border-destructive/40 bg-destructive/5 p-3">
+              <p className="text-caption text-destructive">{t('app.errorGeneric')}</p>
+              <Button type="button" variant="outline" size="sm" onClick={() => { void shippingQuery.refetch(); void addressesQuery.refetch(); void validateQuery.refetch(); }}>
+                {t('common.retry')}
+              </Button>
+            </div>
+          ) : checkoutLoading ? (
+            <p role="status" className="text-caption text-muted-foreground">{t('app.loading')}</p>
+          ) : null}
           <ol aria-label={t('storefront.checkout.stepsLabel')} className="space-y-3">
             {/* 1 — delivery address. Hidden entirely for a digital/instant method (W4-2). */}
             {requiresAddress ? (
@@ -1586,20 +1639,7 @@ export function StorefrontCartPage() {
           <Button
             type="submit"
             form={formId}
-            disabled={
-              placeOrderMutation.isPending ||
-              (validation !== null && !validation.isValid) ||
-              (requiresAddress && !selectedAddressId) ||
-              // v0.5.0 — the buyer phone is mandatory on every payment method, so an
-              // empty or malformed number blocks the CTA outright (the field shows why).
-              !phoneValid ||
-              // v0.3.0-b4 — never submit with a coupon whose price is not yet settled:
-              // the server re-prices, so an unvalidated code would show one total and
-              // charge another. Wait for the preview that matches this exact cart.
-              coupon.isApplying ||
-              coupon.isRefreshing ||
-              (coupon.couponCode !== null && coupon.preview === null)
-            }
+            disabled={!canSubmit || (requiresAddress && !selectedAddressId) || !phoneValid}
             className="shrink-0"
           >
             <span>

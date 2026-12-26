@@ -117,6 +117,8 @@ beforeEach(() => {
       firstName: 'سارا',
       lastName: null,
     },
+    tenants: [],
+    activeTenant: null,
   } as never);
 
   getMock.mockReset();

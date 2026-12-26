@@ -1,6 +1,6 @@
 import type { components } from '@/types/api';
 import { extensionOf, imageMime } from '@/shared/lib/image-file';
-import { getAccessToken } from './session';
+import { fetchWithAuth } from './request';
 
 type ProductImageDto = components['schemas']['ProductImageDto'];
 type MerchantShopDto = components['schemas']['MerchantShopDto'];
@@ -205,18 +205,8 @@ function statusProblem(status: number): UploadProblem {
 }
 
 async function sendMultipart<T>(url: string, form: FormData): Promise<UploadResult<T>> {
-  const headers = new Headers();
-  const token = getAccessToken();
-  if (token) {
-    headers.set('Authorization', `Bearer ${token}`);
-  }
-
   // No `Content-Type` on purpose: the browser writes the multipart boundary.
-  const response = await fetch(url, {
-    method: 'POST',
-    headers,
-    body: form,
-  });
+  const response = await fetchWithAuth(url, { method: 'POST', body: form });
 
   if (response.ok) {
     try {

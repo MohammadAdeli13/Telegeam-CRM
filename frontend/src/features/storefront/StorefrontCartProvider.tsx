@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { AuthContext } from '@/features/auth/auth-context';
 import { StorefrontCartContext, type StorefrontCartContextValue } from './cart-context';
 import {
   addCartItem,
@@ -36,6 +37,22 @@ import {
  * line that takes the total under the minimum is re-priced by the cart page's
  * preview query, which clears the code through `setCouponCode(null)`.
  */
+function loadForUser(shopSlug: string, userId: string | null): PersistedCartState {
+  try {
+    const store = window.sessionStorage;
+    const owner = store.getItem('telegram-crm:cart-owner');
+    if (owner && owner !== userId) {
+      for (const key of Object.keys(store)) {
+        if (key.startsWith('telegram-crm:cart')) store.removeItem(key);
+      }
+      if (userId) store.setItem('telegram-crm:cart-owner', userId);
+      return createEmptyCartState();
+    }
+    if (userId && !owner) store.setItem('telegram-crm:cart-owner', userId);
+  } catch { /* storage unavailable */ }
+  return loadCartState(shopSlug);
+}
+
 export function StorefrontCartProvider({
   shopSlug,
   children,
@@ -43,7 +60,8 @@ export function StorefrontCartProvider({
   shopSlug: string;
   children: ReactNode;
 }) {
-  const [state, setState] = useState<PersistedCartState>(() => loadCartState(shopSlug));
+  const userId = useContext(AuthContext)?.session?.user.id ?? null;
+  const [state, setState] = useState<PersistedCartState>(() => loadForUser(shopSlug, userId));
   const [hydrated, setHydrated] = useState(shopSlug === '');
   const [couponCode, setCouponCodeState] = useState<string | null>(null);
   // Mirror of `state` so a mutation can compute + persist the next value outside
@@ -56,12 +74,12 @@ export function StorefrontCartProvider({
   // on the very first frame. A coupon validated against the previous shop's cart
   // is meaningless here, so it is dropped too.
   useEffect(() => {
-    const next = loadCartState(shopSlug);
+    const next = loadForUser(shopSlug, userId);
     stateRef.current = next;
     setState(next);
     setHydrated(true);
     setCouponCodeState(null);
-  }, [shopSlug]);
+  }, [shopSlug, userId]);
 
   const setCouponCode = useCallback((code: string | null) => {
     setCouponCodeState(code);
@@ -130,6 +148,19 @@ export function StorefrontCartProvider({
     commit(createEmptyCartState());
   }, [commit]);
 
+  const removeSubmittedItems = useCallback(
+    (submitted: readonly Pick<CartItem, 'productId' | 'variantId' | 'quantity'>[]) => {
+      const taken = new Map(submitted.map((item) => [cartLineKey(item), item.quantity]));
+      const items = stateRef.current.items.flatMap((item) => {
+        const left = item.quantity - (taken.get(cartLineKey(item)) ?? 0);
+        return left > 0 ? [{ ...item, quantity: left }] : [];
+      });
+      if (items.length === 0) setCouponCodeState(null);
+      commit({ items, idempotencyKey: generateIdempotencyKey() });
+    },
+    [commit],
+  );
+
   const getQuantity = useCallback(
     (productId: string, variantId?: string | null) =>
       state.items.find(
@@ -156,6 +187,7 @@ export function StorefrontCartProvider({
       setQuantity,
       removeItem,
       clearCart,
+      removeSubmittedItems,
       clear: clearCart,
       getQuantity,
     }),
@@ -169,6 +201,7 @@ export function StorefrontCartProvider({
       setQuantity,
       removeItem,
       clearCart,
+      removeSubmittedItems,
       getQuantity,
     ],
   );

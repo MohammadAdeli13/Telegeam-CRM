@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
 import { useCallback, useEffect, useState } from 'react';
 import { apiClient, extractProblemCode } from '@/shared/api/client';
+import { getSession } from '@/shared/api/session';
 import { triggerHaptic } from '@/shared/lib/telegram';
 import type { components } from '@/types/api';
 
@@ -100,13 +101,14 @@ const wishlistClient = apiClient as unknown as {
   DELETE: WishlistRoute;
 };
 
-export const favoriteIdsKey = (shopSlug: string) => ['storefront-favorite-ids', shopSlug] as const;
-export const favoriteSummaryKey = (shopSlug: string) => ['storefront-favorites-summary', shopSlug] as const;
-export const favoriteProductsKey = (shopSlug: string) => ['storefront-favorites-products', shopSlug] as const;
-export const favoriteShopsKey = () => ['storefront-favorite-shops'] as const;
-export const backInStockKey = (shopSlug: string) => ['storefront-back-in-stock', shopSlug] as const;
+const userKey = () => getSession()?.user.id ?? 'anon';
+export const favoriteIdsKey = (shopSlug: string) => ['storefront-favorite-ids', shopSlug, userKey()] as const;
+export const favoriteSummaryKey = (shopSlug: string) => ['storefront-favorites-summary', shopSlug, userKey()] as const;
+export const favoriteProductsKey = (shopSlug: string) => ['storefront-favorites-products', shopSlug, userKey()] as const;
+export const favoriteShopsKey = () => ['storefront-favorite-shops', userKey()] as const;
+export const backInStockKey = (shopSlug: string) => ['storefront-back-in-stock', shopSlug, userKey()] as const;
 export const backInStockStatusKey = (shopSlug: string, productId: string) =>
-  ['storefront-back-in-stock-status', shopSlug, productId] as const;
+  ['storefront-back-in-stock-status', shopSlug, productId, userKey()] as const;
 
 /**
  * The product detail query (`GET /storefront/{slug}/products/{id}`).
@@ -119,7 +121,7 @@ export const backInStockStatusKey = (shopSlug: string, productId: string) =>
  * navigation or a refetch inside the stale window.
  */
 export const storefrontProductKey = (shopSlug: string, productId: string) =>
-  ['storefront-product', shopSlug, productId] as const;
+  ['storefront-product', shopSlug, productId, userKey()] as const;
 
 type StorefrontProductDetail = components['schemas']['StorefrontProductDetailDto'];
 

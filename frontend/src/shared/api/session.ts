@@ -16,24 +16,28 @@ const SESSION_STORAGE_KEY = 'telegram-crm:session';
 
 let memorySession: StoredSession | null = null;
 
+type Row = Record<string, unknown>;
+const row = (v: unknown): v is Row => Boolean(v) && typeof v === 'object' && !Array.isArray(v);
+const str = (v: unknown): v is string => typeof v === 'string' && v.length > 0;
+const fields = (v: unknown, keys: string, check: (x: unknown) => boolean = str): v is Row =>
+  row(v) && keys.split(' ').every((k) => check(v[k]));
+const isTenant = (v: unknown) =>
+  fields(v, 'id slug name role') && (!v.permissions || Array.isArray(v.permissions));
+
 function isValidSession(candidate: unknown): candidate is StoredSession {
-  if (!candidate || typeof candidate !== 'object') {
-    return false;
-  }
-  const obj = candidate as Record<string, unknown>;
-  return (
-    typeof obj.accessToken === 'string' &&
-    obj.accessToken.length > 0 &&
-    typeof obj.expiresAt === 'string' &&
-    typeof obj.user === 'object' &&
-    obj.user !== null &&
-    Array.isArray(obj.tenants)
-  );
+  if (!row(candidate) || !str(candidate.accessToken) || !str(candidate.expiresAt)) return false;
+  const user = candidate.user;
+  return Date.parse(candidate.expiresAt) > Date.now() && fields(user, 'id') &&
+    (typeof user.telegramUserId === 'number' || str(user.telegramUserId)) &&
+    Array.isArray(candidate.tenants) && candidate.tenants.every(isTenant) &&
+    (candidate.activeTenant === null || isTenant(candidate.activeTenant));
 }
 
 export function getSession(): StoredSession | null {
   if (memorySession) {
-    return memorySession;
+    if (isValidSession(memorySession)) return memorySession;
+    clearSession();
+    return null;
   }
   if (typeof window === 'undefined') {
     return null;

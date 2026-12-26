@@ -175,6 +175,8 @@ function StorefrontShell({ shopSlug }: { shopSlug: string }) {
 
   const shopQuery = useQuery({
     queryKey: ['storefront-shop', shopSlug],
+    staleTime: 0,
+    refetchOnWindowFocus: true,
     enabled: Boolean(shopSlug),
     queryFn: async () => {
       const { data, error, response } = await apiClient.GET('/api/v1/storefront/{shopSlug}', {

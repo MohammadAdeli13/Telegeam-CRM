@@ -168,6 +168,8 @@ export function StorefrontOrderDetailPage() {
 
   const orderQuery = useQuery({
     queryKey: ['storefront-order-detail', shopSlug, orderId],
+    staleTime: 0,
+    refetchOnWindowFocus: true,
     enabled: isAuthenticated && Boolean(shopSlug && orderId),
     queryFn: async () => {
       const { data, error, response } = await apiClient.GET(

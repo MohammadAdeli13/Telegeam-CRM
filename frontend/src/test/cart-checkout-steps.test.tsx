@@ -1,10 +1,11 @@
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { MemoryRouter, Outlet, Route, Routes, useLocation } from 'react-router';
+import { MemoryRouter, Outlet, Route, Routes, useLocation, useNavigate, useParams } from 'react-router';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { AppProviders } from '@/app/providers';
 import { StorefrontCartPage } from '@/features/storefront/StorefrontCartPage';
 import { StorefrontCartProvider } from '@/features/storefront/StorefrontCartProvider';
+import { useStorefrontCart } from '@/features/storefront/cart-context';
 import { apiClient } from '@/shared/api/client';
 import { clearSession, setSession } from '@/shared/api/session';
 import '@/shared/lib/i18n';
@@ -124,12 +125,36 @@ let validationIsValid = true;
 /** Every order-side call in the order it happened: `orders` → `receipt`. */
 let callLog: string[] = [];
 let receiptUploadResult: { data?: unknown; error?: { code: string } } = { data: { id: 'order-1' } };
+let queryFailure: 'shipping' | 'addresses' | 'validate' | null = null;
+let shippingDeferred: Promise<never> | null = null;
+let orderDeferred: Promise<never> | null = null;
+let orderFailures = 0;
 
 const getMock = vi.mocked(apiClient.GET);
 const postMock = vi.mocked(apiClient.POST);
 
+function CartProbe() {
+  const cart = useStorefrontCart();
+  const navigate = useNavigate();
+  return (
+    <>
+      <p data-testid="cart-count">{cart.totalCount}</p>
+      <button type="button" data-testid="add-other" onClick={() => cart.addItem({
+        productId: 'other-product', name: 'Other', nameEn: null, unitPrice: 1000,
+        stock: 5, imageUrl: null,
+      })}>add other</button>
+      <button type="button" data-testid="go-other-shop" onClick={() => void navigate('/s/other-shop/cart')}>other shop</button>
+    </>
+  );
+}
 function LayoutStub() {
-  return <Outlet context={shop} />;
+  const { shopSlug = 'demo-shop' } = useParams();
+  return (
+    <StorefrontCartProvider shopSlug={shopSlug}>
+      <Outlet context={shop} />
+      <CartProbe />
+    </StorefrontCartProvider>
+  );
 }
 
 /** The placed-order page only needs to prove the route + the failure flag it receives. */
@@ -172,14 +197,12 @@ function renderCart() {
   return render(
     <AppProviders telegram={browserTelegramEnv}>
       <MemoryRouter initialEntries={['/s/demo-shop/cart']}>
-        <StorefrontCartProvider shopSlug="demo-shop">
           <Routes>
             <Route path="/s/:shopSlug" element={<LayoutStub />}>
               <Route path="cart" element={<StorefrontCartPage />} />
               <Route path="orders/:orderId" element={<OrderDetailStub />} />
             </Route>
           </Routes>
-        </StorefrontCartProvider>
       </MemoryRouter>
     </AppProviders>,
   );
@@ -207,6 +230,10 @@ describe('cart checkout steps (ADR §3.1 / §9.4)', () => {
     validationIsValid = true;
     callLog = [];
     receiptUploadResult = { data: { id: 'order-1' } };
+    queryFailure = null;
+    shippingDeferred = null;
+    orderDeferred = null;
+    orderFailures = 0;
     getMock.mockReset();
     postMock.mockReset();
     uploadOrderReceiptMock.mockReset();
@@ -217,9 +244,12 @@ describe('cart checkout steps (ADR §3.1 / §9.4)', () => {
 
     getMock.mockImplementation(async (path) => {
       if (path === '/api/v1/storefront/{shopSlug}/shipping-methods') {
+        if (shippingDeferred) return shippingDeferred;
+        if (queryFailure === 'shipping') return { error: { code: 'boom' }, response: new Response(null, { status: 500 }) } as never;
         return { data: shippingResponse, response: new Response() } as never;
       }
       if (path === '/api/v1/storefront/{shopSlug}/addresses') {
+        if (queryFailure === 'addresses') return { error: { code: 'boom' }, response: new Response(null, { status: 500 }) } as never;
         return { data: addressesResponse, response: new Response() } as never;
       }
       return { data: null, response: new Response() } as never;
@@ -227,6 +257,7 @@ describe('cart checkout steps (ADR §3.1 / §9.4)', () => {
 
     postMock.mockImplementation(async (path, init) => {
       if (path === '/api/v1/storefront/{shopSlug}/cart/validate') {
+        if (queryFailure === 'validate') return { error: { code: 'boom' }, response: new Response(null, { status: 500 }) } as never;
         const body = (
           init as { body: { items: { productId: string; quantity: number }[] } }
         ).body;
@@ -252,6 +283,11 @@ describe('cart checkout steps (ADR §3.1 / §9.4)', () => {
       }
       if (path === '/api/v1/storefront/{shopSlug}/orders') {
         callLog.push('orders');
+        if (orderDeferred) return orderDeferred;
+        if (orderFailures > 0) {
+          orderFailures -= 1;
+          return { error: { code: 'boom' }, response: new Response(null, { status: 500 }) } as never;
+        }
         return {
           data: { id: 'order-1', orderNumber: 1001, status: 'Pending' },
           response: new Response(),
@@ -617,6 +653,7 @@ describe('cart checkout steps (ADR §3.1 / §9.4)', () => {
     const user = userEvent.setup();
     postMock.mockImplementation(async (path, init) => {
       if (path === '/api/v1/storefront/{shopSlug}/cart/validate') {
+        if (queryFailure === 'validate') return { error: { code: 'boom' }, response: new Response(null, { status: 500 }) } as never;
         const body = (
           init as { body: { items: { productId: string; quantity: number }[] } }
         ).body;
@@ -667,4 +704,89 @@ describe('cart checkout steps (ADR §3.1 / §9.4)', () => {
       await screen.findByText('این روش ارسال به نشانی تحویل نیاز دارد؛ یک نشانی انتخاب کنید.'),
     ).toBeVisible();
   });
+  it.each(['shipping', 'addresses', 'validate'] as const)(
+    'blocks checkout and Enter submit when the %s query fails',
+    async (failure) => {
+      const user = userEvent.setup();
+      queryFailure = failure;
+      signIn(); seedCart(); renderCart();
+      const phone = await screen.findByLabelText('شماره موبایل');
+      await user.type(phone, '09121234567{enter}');
+      expect(await screen.findByRole('alert')).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'ثبت نهایی سفارش' })).toBeDisabled();
+      expect(callLog).not.toContain('orders');
+    },
+  );
+
+  it('blocks checkout while shipping data is loading', async () => {
+    const user = userEvent.setup();
+    shippingDeferred = new Promise<never>(() => undefined);
+    signIn(); seedCart(); renderCart();
+    const phone = await screen.findByLabelText('شماره موبایل');
+    await user.type(phone, '09121234567{enter}');
+    expect(screen.getByRole('button', { name: 'ثبت نهایی سفارش' })).toBeDisabled();
+    expect(callLog).not.toContain('orders');
+  });
+
+  it('Enter cannot double-submit and success preserves items added while pending', async () => {
+    const user = userEvent.setup();
+    let resolveOrder!: (value: never) => void;
+    orderDeferred = new Promise<never>((resolve) => { resolveOrder = resolve; });
+    signIn(); seedCart(); renderCart();
+    await user.click(await screen.findByRole('button', { name: /پرداخت در محل/ }));
+    const phone = screen.getByLabelText('شماره موبایل');
+    await user.type(phone, '09121234567');
+    const submit = screen.getByRole('button', { name: 'ثبت نهایی سفارش' });
+    await waitFor(() => expect(submit).toBeEnabled());
+    await user.type(phone, '{enter}{enter}');
+    await waitFor(() => expect(callLog.filter((x) => x === 'orders')).toHaveLength(1));
+    await user.click(screen.getByTestId('add-other'));
+    expect(screen.getByTestId('cart-count')).toHaveTextContent('3');
+    resolveOrder({ data: { id: 'order-1', orderNumber: 1001, status: 'Pending' }, response: new Response() } as never);
+    expect(await screen.findByTestId('order-detail-stub')).toBeInTheDocument();
+    expect(screen.getByTestId('cart-count')).toHaveTextContent('1');
+    expect(window.sessionStorage.getItem('telegram-crm:cart:demo-shop')).toContain('other-product');
+  });
+
+  it('rotates the idempotency key when checkout fields change after a failed attempt', async () => {
+    const user = userEvent.setup();
+    orderFailures = 2;
+    signIn(); seedCart(); renderCart();
+    await user.click(await screen.findByRole('button', { name: /پرداخت در محل/ }));
+    const phone = screen.getByLabelText('شماره موبایل');
+    await user.type(phone, '09121234567');
+    const submit = screen.getByRole('button', { name: 'ثبت نهایی سفارش' });
+    await waitFor(() => expect(submit).toBeEnabled());
+    await user.click(submit);
+    await waitFor(() => expect(callLog.filter((x) => x === 'orders')).toHaveLength(1));
+    // Identical retry keeps the key.
+    await waitFor(() => expect(submit).toBeEnabled());
+    await user.click(submit);
+    await waitFor(() => expect(callLog.filter((x) => x === 'orders')).toHaveLength(2));
+    const keys = () => postMock.mock.calls
+      .filter((call) => call[0] === '/api/v1/storefront/{shopSlug}/orders')
+      .map((call) => (call[1] as { params: { header: Record<string, string> } }).params.header['Idempotency-Key']);
+    expect(keys()[1]).toBe(keys()[0]);
+    // Changed phone mints a fresh key.
+    await user.clear(phone);
+    await user.type(phone, '09129876543');
+    await waitFor(() => expect(submit).toBeEnabled());
+    await user.click(submit);
+    await waitFor(() => expect(callLog.filter((x) => x === 'orders')).toHaveLength(3));
+    expect(keys()[2]).not.toBe(keys()[0]);
+  });
+
+  it('resets checkout-local state when the shop slug changes', async () => {
+    const user = userEvent.setup();
+    signIn(); seedCart();
+    window.sessionStorage.setItem('telegram-crm:cart:other-shop', JSON.stringify({
+      items: [cartLine], idempotencyKey: 'other-key',
+    }));
+    renderCart();
+    const phone = await screen.findByLabelText('شماره موبایل');
+    await user.type(phone, '09121234567');
+    await user.click(screen.getByTestId('go-other-shop'));
+    await waitFor(() => expect(screen.getByLabelText('شماره موبایل')).toHaveValue(''));
+  });
+
 });

@@ -37,6 +37,7 @@ export interface StorefrontCartContextValue {
   removeItem: (productId: string, variantId?: string | null) => void;
   /** Empties the cart and clears the persisted key. */
   clearCart: () => void;
+  removeSubmittedItems: (items: readonly Pick<CartItem, 'productId' | 'variantId' | 'quantity'>[]) => void;
   /** Alias of `clearCart` for the catalog/PDP call sites. */
   clear: () => void;
   getQuantity: (productId: string, variantId?: string | null) => number;

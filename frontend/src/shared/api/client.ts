@@ -41,62 +41,50 @@ async function readProblemCode(response: Response): Promise<string | null> {
   return null;
 }
 
+const requestClones = new WeakMap<Request, Request>();
+
+export async function refreshAuth(): Promise<StoredSession | null> {
+  if (!reauthenticateHandler) return null;
+  clearSession();
+  inflightReauth ??= reauthenticateHandler().finally(() => { inflightReauth = null; });
+  const refreshed = await inflightReauth;
+  if (refreshed) setSession(refreshed);
+  return refreshed;
+}
+export function expireAuth(): void { clearSession(); sessionExpiredHandler?.(); }
+export function notifyTma(): void { tmaAuthRequiredHandler?.(); }
+
+async function retryAfter401(request: Request, response: Response): Promise<Response> {
+  if (response.status !== 401 || request.url.includes('/api/v1/auth/telegram')) return response;
+  if ((await readProblemCode(response)) === 'telegram_auth_required') {
+    notifyTma();
+    return response;
+  }
+  if (request.headers.get(RETRIED_HEADER) === '1' || !reauthenticateHandler) {
+    expireAuth();
+    return response;
+  }
+  const refreshed = await refreshAuth();
+  if (!refreshed) { sessionExpiredHandler?.(); return response; }
+  const headers = new Headers(request.headers);
+  headers.set('Authorization', `Bearer ${refreshed.accessToken}`);
+  headers.set(RETRIED_HEADER, '1');
+  const retried = await fetch(new Request(request, { headers }));
+  if (retried.status === 401) expireAuth();
+  return retried;
+}
+
 const authMiddleware: Middleware = {
   async onRequest({ request }) {
     const token = getAccessToken();
     if (token && !request.headers.has('Authorization')) {
       request.headers.set('Authorization', `Bearer ${token}`);
     }
+    requestClones.set(request, request.clone());
     return request;
   },
   async onResponse({ request, response }) {
-    const url = new URL(request.url, window.location.origin);
-    const isAuthRoute = url.pathname.startsWith('/api/v1/auth/telegram');
-
-    if (response.status !== 401 || isAuthRoute) {
-      return response;
-    }
-
-    if ((await readProblemCode(response)) === 'telegram_auth_required') {
-      tmaAuthRequiredHandler?.();
-      return response;
-    }
-
-    if (request.headers.get(RETRIED_HEADER) === '1' || !reauthenticateHandler) {
-      clearSession();
-      sessionExpiredHandler?.();
-      return response;
-    }
-
-    clearSession();
-
-    if (!inflightReauth) {
-      inflightReauth = reauthenticateHandler().finally(() => {
-        inflightReauth = null;
-      });
-    }
-
-    const refreshed = await inflightReauth;
-    if (!refreshed) {
-      sessionExpiredHandler?.();
-      return response;
-    }
-
-    setSession(refreshed);
-
-    const retryHeaders = new Headers(request.headers);
-    retryHeaders.set('Authorization', `Bearer ${refreshed.accessToken}`);
-    retryHeaders.set(RETRIED_HEADER, '1');
-
-    const retriedRequest = new Request(request, { headers: retryHeaders });
-    const retriedResponse = await fetch(retriedRequest);
-
-    if (retriedResponse.status === 401) {
-      clearSession();
-      sessionExpiredHandler?.();
-    }
-
-    return retriedResponse;
+    return retryAfter401(requestClones.get(request) ?? request, response);
   },
 };
 

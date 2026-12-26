@@ -6,7 +6,7 @@ import { toLatinDigits } from '@/shared/lib/format';
 import { triggerHaptic } from '@/shared/lib/telegram';
 import type { components } from '@/types/api';
 import { useStorefrontCart } from './cart-context';
-import type { CartItem } from './cart-store';
+import { cartLineKey, type CartItem } from './cart-store';
 
 export type CouponPreview = components['schemas']['CouponPreviewDto'];
 
@@ -62,12 +62,13 @@ export function useCartCoupon({
   const [error, setError] = useState<{ message: string; detail: string } | null>(null);
 
   // The cart shape the price depends on: one change re-prices the preview.
-  const cartSignature = items.map((item) => `${item.productId}:${item.quantity}`).join('|');
+  const cartSignature = items.map((item) => `${cartLineKey(item)}:${item.quantity}`).join('|');
 
   const previewQuery = useQuery({
     queryKey: couponPreviewKey(shopSlug, cartSignature, shippingMethodId, couponCode ?? 'none'),
     enabled: Boolean(couponCode) && items.length > 0,
-    staleTime: 30_000,
+    staleTime: 0,
+    refetchOnWindowFocus: true,
     queryFn: async () => {
       const { data, error: problem } = await apiClient.POST(
         '/api/v1/storefront/{shopSlug}/coupons/validate',
@@ -75,7 +76,7 @@ export function useCartCoupon({
           params: { path: { shopSlug } },
           body: {
             code: couponCode ?? '',
-            items: items.map((item) => ({ productId: item.productId, quantity: item.quantity })),
+            items: items.map((item) => ({ productId: item.productId, quantity: item.quantity, ...(item.variantId ? { variantId: item.variantId } : {}) })),
             shippingMethodId: shippingMethodId ?? null,
           },
         },
@@ -111,7 +112,7 @@ export function useCartCoupon({
           params: { path: { shopSlug } },
           body: {
             code,
-            items: items.map((item) => ({ productId: item.productId, quantity: item.quantity })),
+            items: items.map((item) => ({ productId: item.productId, quantity: item.quantity, ...(item.variantId ? { variantId: item.variantId } : {}) })),
             shippingMethodId: shippingMethodId ?? null,
           },
         },
