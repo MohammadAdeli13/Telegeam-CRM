@@ -626,6 +626,19 @@ describe('MerchantDashboardPage (v0.2.5 Wave 3B)', () => {
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
   });
 
+  it('hides receipt approve/reject without orders.manage (S5-02)', async () => {
+    const staffTenant = { ...activeTenant, role: 'MerchantStaff', permissions: ['orders.read'] };
+    setSession({ ...session, tenants: [staffTenant], activeTenant: staffTenant } as unknown as StoredSession);
+    const user = userEvent.setup();
+    mockApi();
+    renderDashboard();
+    await user.click(await screen.findByRole('button', { name: /بررسی فیش/ }));
+    const dialog = await screen.findByRole('dialog', { name: 'بررسی فیش' });
+    expect(await within(dialog).findByText('خلاصه فیش')).toBeInTheDocument();
+    expect(within(dialog).queryByRole('button', { name: 'تأیید پرداخت' })).toBeNull();
+    expect(within(dialog).queryByRole('button', { name: 'رد فیش' })).toBeNull();
+  });
+
   it('renders no destination row when the shop has no card number (Wave 10 review fix)', async () => {
     const user = userEvent.setup();
     mockApi(DEFAULT_PAYLOAD, false, null);

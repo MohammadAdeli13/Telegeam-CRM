@@ -145,6 +145,20 @@ describe('ADR-0004 §3.4 overlay behaviour', () => {
       addSpy.mockRestore();
     });
 
+    it('closes only the topmost nested overlay on Escape (S5-04)', async () => {
+      const user = userEvent.setup();
+      const parentClose = vi.fn();
+      const childClose = vi.fn();
+      render(
+        <Overlay open label="parent" onClose={parentClose}>
+          <Overlay open label="child" onClose={childClose} />
+        </Overlay>,
+      );
+      await user.keyboard('{Escape}');
+      expect(childClose).toHaveBeenCalledTimes(1);
+      expect(parentClose).not.toHaveBeenCalled();
+    });
+
     it('ignores Escape when dismissible is false', async () => {
       const user = userEvent.setup();
       const onClose = vi.fn();

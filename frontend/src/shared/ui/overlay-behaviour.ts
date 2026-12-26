@@ -18,6 +18,19 @@ import { pushTelegramBackButton } from '@/shared/lib/telegram';
 
 /** Number of overlays currently holding the lock, i.e. the number currently open. */
 let lockCount = 0;
+/** S5-04 — open overlays in mount order; only the last (topmost) handles Escape/Tab. */
+const overlayStack: Array<RefObject<HTMLElement | null>> = [];
+function isTopmost(entry: RefObject<HTMLElement | null>): boolean {
+  const el = entry.current;
+  if (!el) return overlayStack.at(-1) === entry;
+  return overlayStack.every((other) => {
+    const otherEl = other.current;
+    if (other === entry || !otherEl) return true;
+    if (el.contains(otherEl)) return false;
+    if (otherEl.contains(el)) return true;
+    return !(el.compareDocumentPosition(otherEl) & Node.DOCUMENT_POSITION_FOLLOWING);
+  });
+}
 let savedRootOverflow = '';
 let savedBodyOverscroll = '';
 
@@ -143,6 +156,9 @@ export function useOverlayBehaviour({
   const onCloseRef = useRef(onClose);
   const initialFocusRefRef = useRef(initialFocusRef);
   const previouslyFocusedRef = useRef<HTMLElement | null>(null);
+  const stackEntryRef = useRef<RefObject<HTMLElement | null>>(containerRef);
+  const dismissibleRef = useRef(dismissible);
+  dismissibleRef.current = dismissible;
 
   // Keep the latest callbacks reachable without making them effect dependencies:
   // a new `onClose` identity is the normal case in React and must not re-register
@@ -157,8 +173,12 @@ export function useOverlayBehaviour({
     if (!open) {
       return;
     }
+    const entry = stackEntryRef.current;
+    overlayStack.push(entry);
     acquireScrollLock();
     return () => {
+      const index = overlayStack.indexOf(entry);
+      if (index >= 0) overlayStack.splice(index, 1);
       releaseScrollLock();
     };
   }, [open]);
@@ -175,21 +195,27 @@ export function useOverlayBehaviour({
 
   // O-6 — Escape closes only a dismissible overlay.
   useEffect(() => {
-    if (!open || !dismissible) {
+    if (!open) {
       return;
     }
     const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape' || event.isComposing) {
+      if (
+        event.key !== 'Escape' ||
+        event.isComposing ||
+        !dismissibleRef.current ||
+        !isTopmost(stackEntryRef.current)
+      ) {
         return;
       }
       event.preventDefault();
+      event.stopPropagation();
       onCloseRef.current();
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => {
       window.removeEventListener('keydown', handleKeyDown);
     };
-  }, [open, dismissible]);
+  }, [open]);
 
   // O-7 — save focus on open, trap Tab/Shift+Tab, restore focus on close.
   useEffect(() => {
@@ -204,7 +230,7 @@ export function useOverlayBehaviour({
     focusTarget?.focus({ preventScroll: true });
 
     const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key !== 'Tab') {
+      if (event.key !== 'Tab' || !isTopmost(stackEntryRef.current)) {
         return;
       }
       const container = containerRef.current;

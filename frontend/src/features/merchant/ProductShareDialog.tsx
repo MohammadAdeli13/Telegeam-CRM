@@ -1,6 +1,7 @@
 import { Check, Copy, Share2 } from '@/shared/ui/icons';
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { usePermissions } from '@/features/auth/permissions';
 import { apiClient } from '@/shared/api/client';
 import { openTelegramLink, copyTextToClipboard, triggerHaptic } from '@/shared/lib/telegram';
 import { Button } from '@/shared/ui/button';
@@ -27,6 +28,8 @@ type ProductDto = components['schemas']['ProductDto'];
  */
 export function ProductShareDialog({ product, onClose }: { product: ProductDto | null; onClose: () => void }) {
   const { t, i18n } = useTranslation();
+  const { can } = usePermissions();
+  const canPost = can('channel.post');
   const [post, setPost] = useState<ChannelPost | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -55,7 +58,7 @@ export function ProductShareDialog({ product, onClose }: { product: ProductDto |
     : null;
 
   useEffect(() => {
-    if (!productId) return;
+    if (!productId || !canPost) return;
     let cancelled = false;
     setPost(null); setError(null); setFeedback(null); setLoading(true);
     void apiClient.POST('/api/v1/merchant/products/{id}/channel-post', { params: { path: { id: productId } } })
@@ -67,7 +70,7 @@ export function ProductShareDialog({ product, onClose }: { product: ProductDto |
       .catch(() => { if (!cancelled) setError(refinementMessage('channelSendFailed', language)); })
       .finally(() => { if (!cancelled) setLoading(false); });
     return () => { cancelled = true; };
-  }, [productId, language, t]);
+  }, [productId, language, t, canPost]);
 
   const sendToTelegram = () => {
     if (!post) return;
@@ -111,7 +114,8 @@ export function ProductShareDialog({ product, onClose }: { product: ProductDto |
         />
         <p className="text-caption text-muted-foreground">{t('merchantB.post.followUpHint')}</p>
       </section> : null}
-      {post && productId ? <ChannelPublishPanel productId={productId} /> : null}
+      {!canPost ? <p role="alert" className="text-caption text-muted-foreground">{t('errors.permission_denied')}</p> : null}
+      {canPost && post && productId ? <ChannelPublishPanel productId={productId} /> : null}
       {feedback ? <p role="status" className="rounded-control border border-border bg-muted px-3 py-2 text-caption text-foreground">{feedback}</p> : null}
       {post ? <div className="grid gap-2 sm:grid-cols-2">
         <Button type="button" className="w-full" onClick={sendToTelegram}><Share2 className="size-4" aria-hidden="true"/><span>{t('merchant.share.sendToTelegram')}</span></Button>

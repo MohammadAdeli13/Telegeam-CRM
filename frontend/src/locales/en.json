@@ -4,6 +4,7 @@
     "tagline": "Manage your Telegram shop and orders",
     "skipToContent": "Skip to main content",
     "loading": "Loading...",
+    "saving": "Saving...",
     "retry": "Try again",
     "errorTitle": "Something went wrong",
     "errorGeneric": "We could not reach the server. Please try again.",
@@ -881,6 +882,8 @@
   "common": {
     "save": "Save",
     "saving": "Saving...",
+    "loading": "Loading...",
+    "retry": "Try again",
     "cancel": "Cancel",
     "back": "Back",
     "discard": "Discard",

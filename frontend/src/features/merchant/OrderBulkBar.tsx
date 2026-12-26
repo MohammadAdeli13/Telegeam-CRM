@@ -39,7 +39,7 @@ export function OrderBulkBar({
 
   return (
     <div
-      className="fixed inset-x-0 bottom-[calc(var(--app-safe-bottom)+3.5rem)] z-30 border-t border-border bg-card px-3 pb-2 pt-2 shadow-lg lg:hidden"
+      className="fixed inset-x-0 bottom-[calc(var(--app-safe-bottom)+3.5rem)] z-30 border-t border-border bg-card px-3 pb-2 pt-2 shadow-lg lg:start-64 lg:bottom-0"
       role="region"
       aria-label={t('orders.bulk.selected', { count: selectedCount })}
     >

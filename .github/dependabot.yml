@@ -1,5 +1,7 @@
 # Weekly dependency update PRs. Dependabot opens PRs only; nothing here
 # auto-merges, and every update still has to pass the full CI gate.
+# Minor/patch updates are grouped into one PR per ecosystem; major
+# (potentially breaking) updates are ignored and handled deliberately.
 version: 2
 updates:
   # SHA-pinned workflow actions (see .github/workflows/*.yml): Dependabot
@@ -8,17 +10,38 @@ updates:
     directory: "/"
     schedule:
       interval: "weekly"
-    open-pull-requests-limit: 5
+    open-pull-requests-limit: 2
+    groups:
+      actions-minor-patch:
+        patterns: ["*"]
+        update-types: ["minor", "patch"]
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
 
   - package-ecosystem: "npm"
     directory: "/frontend"
     schedule:
       interval: "weekly"
-    open-pull-requests-limit: 5
+    open-pull-requests-limit: 2
+    groups:
+      npm-minor-patch:
+        patterns: ["*"]
+        update-types: ["minor", "patch"]
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
 
   # Central Package Management lives in backend/Directory.Packages.props.
   - package-ecosystem: "nuget"
     directory: "/backend"
     schedule:
       interval: "weekly"
-    open-pull-requests-limit: 5
+    open-pull-requests-limit: 2
+    groups:
+      nuget-minor-patch:
+        patterns: ["*"]
+        update-types: ["minor", "patch"]
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]

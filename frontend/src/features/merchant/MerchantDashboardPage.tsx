@@ -16,6 +16,7 @@ import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router';
 import '@/shared/lib/i18n-v070-merchant-a';
 import { useAuth } from '@/features/auth/auth-context';
+import { usePermissions } from '@/features/auth/permissions';
 import { apiClient } from '@/shared/api/client';
 import { cn } from '@/shared/lib/cn';
 import {
@@ -109,6 +110,7 @@ function PaymentPill({ status }: { status?: string | null }) {
 export function MerchantDashboardPage() {
   const { t, i18n } = useTranslation();
   const { session } = useAuth();
+  const { can } = usePermissions();
   const lang = normalizeLanguage(i18n.language);
 
   const activeShop = session?.activeTenant;
@@ -610,6 +612,7 @@ export function MerchantDashboardPage() {
         <ReceiptReviewModal
           tenantKey={tenantKey}
           orderId={reviewOrderId}
+          readOnly={!can('orders.manage')}
           onClose={() => setReviewOrderId(null)}
         />
       ) : null}
@@ -630,10 +633,12 @@ export function MerchantDashboardPage() {
 function ReceiptReviewModal({
   tenantKey,
   orderId,
+  readOnly,
   onClose,
 }: {
   tenantKey: string;
   orderId: string;
+  readOnly: boolean;
   onClose: () => void;
 }) {
   const { t } = useTranslation();
@@ -662,6 +667,7 @@ function ReceiptReviewModal({
           tenantKey={tenantKey}
           orderId={orderId}
           order={detailQuery.data}
+          readOnly={readOnly}
           onDecided={onClose}
         />
       )}

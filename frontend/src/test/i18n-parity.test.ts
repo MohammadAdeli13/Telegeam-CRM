@@ -1,3 +1,5 @@
+import { readdirSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import en from '@/locales/en.json';
 import fa from '@/locales/fa.json';
@@ -51,6 +53,34 @@ describe('i18n locale parity', () => {
     expect(fa.merchant.refinements).not.toHaveProperty('shareSendChannel');
     expect(en.merchant.refinements).not.toHaveProperty('shareSendChannel');
   });
+  // S5-01 — parity alone cannot catch a call-site key defined in neither
+  // locale (common.loading / app.saving / common.retry rendered raw). Every
+  // literal t('…') key in src must resolve in both merged bundles.
+  it('resolves every literal t() key in both merged locale bundles', () => {
+    const srcDir = join(process.cwd(), 'src');
+    const mergedKeys = (lang: string) =>
+      new Set(
+        readdirSync(join(srcDir, 'locales'))
+          .filter((name) => name === `${lang}.json` || name.endsWith(`.${lang}.json`))
+          .flatMap((name) =>
+            flattenKeys(JSON.parse(readFileSync(join(srcDir, 'locales', name), 'utf8'))),
+          ),
+      );
+    const faKeys = mergedKeys('fa');
+    const enKeys = mergedKeys('en');
+    const used = new Set<string>();
+    for (const entry of readdirSync(srcDir, { recursive: true }) as string[]) {
+      if (!/\.(ts|tsx)$/.test(entry) || entry.startsWith('test/')) continue;
+      const text = readFileSync(join(srcDir, entry), 'utf8');
+      for (const match of text.matchAll(/\bt\(\s*'([A-Za-z0-9_.-]+)'/g)) {
+        if (match[1]) used.add(match[1]);
+      }
+    }
+    expect(used.size).toBeGreaterThan(1000);
+    expect([...used].filter((key) => !faKeys.has(key))).toEqual([]);
+    expect([...used].filter((key) => !enKeys.has(key))).toEqual([]);
+  });
+
   it('maintains 100% key parity between fa.json and en.json', () => {
     const faKeys = flattenKeys(fa);
     const enKeys = flattenKeys(en);

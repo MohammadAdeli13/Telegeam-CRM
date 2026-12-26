@@ -183,6 +183,28 @@ describe('ProductShareDialog', () => {
     );
   });
 
+  it('skips compose and publish panel without channel.post (S5-03)', async () => {
+    const staffTenant = { ...activeTenant, role: 'MerchantStaff', permissions: ['products.read'] };
+    setSession({ ...session, tenants: [staffTenant], activeTenant: staffTenant } as unknown as StoredSession);
+    renderWithProviders(<ProductShareDialog product={product} onClose={() => {}} />);
+    expect(await screen.findByRole('alert')).toHaveTextContent('You do not have permission');
+    expect(postMock).not.toHaveBeenCalledWith(
+      '/api/v1/merchant/products/{id}/channel-post',
+      expect.anything(),
+    );
+    expect(screen.queryByTestId('channel-caption')).not.toBeInTheDocument();
+  });
+
+  it('composes for a member with channel.post (S5-03)', async () => {
+    const staffTenant = { ...activeTenant, role: 'MerchantStaff', permissions: ['products.read', 'channel.post'] };
+    setSession({ ...session, tenants: [staffTenant], activeTenant: staffTenant } as unknown as StoredSession);
+    renderWithProviders(<ProductShareDialog product={product} onClose={() => {}} />);
+    await waitForPreview();
+    expect(postMock).toHaveBeenCalledWith('/api/v1/merchant/products/{id}/channel-post', {
+      params: { path: { id: PRODUCT_ID } },
+    });
+  });
+
   it('renders the outgoing message once and opens Telegram share synchronously', async () => {
     const user = userEvent.setup(); renderWithProviders(<ProductShareDialog product={product} onClose={() => {}} />);
     const caption = await waitForPreview();
