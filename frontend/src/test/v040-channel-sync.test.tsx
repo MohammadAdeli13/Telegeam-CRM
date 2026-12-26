@@ -399,6 +399,36 @@ describe('channel drafts inbox', () => {
     expect(within(dialog).getByText('2 of 2')).toBeInTheDocument();
   });
 
+  it.each([
+    ['۱۲۳٬۰۰۰', 123000],
+    ['١٢٣,٠٠٠', 123000],
+  ])('normalizes non-Latin draft price %s before saving (S5-06)', async (typed, expected) => {
+    routes.get[DRAFTS] = { data: { items: [readyDraft], nextCursor: null } };
+    routes.get[DRAFT] = {
+      data: {
+        id: readyDraft.id, sessionId: 'session-1', status: 'ready', mediaGroupId: null,
+        sourceChatId: '-1001234567890', sourceMessageIds: [41],
+        caption: 'Handmade stoneware, six pieces.', title: 'Ceramic mug set',
+        price: 250000, description: null, categoryId: null, media: [],
+        duplicateOfProductId: null, duplicateOfDraftId: null, productId: null,
+        createdAt: '2026-12-01T10:00:00Z', expiresAt: FUTURE,
+      },
+    };
+    routes.patch[DRAFT] = { data: { id: readyDraft.id } };
+    const user = userEvent.setup();
+    renderPage();
+    await user.click(await screen.findByRole('button', { name: 'Review' }));
+    const dialog = await screen.findByRole('dialog');
+    const priceInput = within(dialog).getByLabelText(/Price/);
+    await user.clear(priceInput);
+    await user.type(priceInput, typed);
+    await user.click(within(dialog).getByRole('button', { name: 'Save changes' }));
+    await waitFor(() => expect(calls.patch.some(([path]) => path === DRAFT)).toBe(true));
+    expect(calls.patch.find(([path]) => path === DRAFT)?.[1]).toMatchObject({
+      body: { price: expected },
+    });
+  });
+
   it('converts a draft from the sheet and names the new product in the banner', async () => {
     routes.get[DRAFTS] = { data: { items: [readyDraft], nextCursor: null } };
     routes.get[DRAFT] = {

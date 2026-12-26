@@ -5,7 +5,7 @@ import { lazy, Suspense, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router';
 import { apiClient } from '@/shared/api/client';
-import { formatDateTime, formatNumber } from '@/shared/lib/format';
+import { formatDateTime, formatNumber, toLatinDigits } from '@/shared/lib/format';
 import { normalizeLanguage } from '@/shared/lib/i18n';
 import { Button } from '@/shared/ui/button';
 import { ConfirmDialog } from '@/shared/ui/confirm-dialog';
@@ -120,12 +120,16 @@ export function ChannelDraftSheet({
       if (!draft) {
         throw new Error('draft_unavailable');
       }
-      const parsedPrice = price.trim() === '' ? null : Number(price);
+      const normalizedPrice = toLatinDigits(price).replace(/[,\u066c\s]/g, '');
+      const parsedPrice = normalizedPrice === '' ? null : Number(normalizedPrice);
+      if (parsedPrice !== null && (!Number.isFinite(parsedPrice) || parsedPrice < 0)) {
+        throw new Error('draft_price_invalid');
+      }
       const { data, error } = await apiClient.PATCH('/api/v1/merchant/channel/drafts/{id}', {
         params: { path: { id: draft.id } },
         body: {
           title: title.trim() === '' ? null : title.trim(),
-          price: parsedPrice === null || Number.isFinite(parsedPrice) ? parsedPrice : null,
+          price: parsedPrice,
           description: description.trim() === '' ? null : description.trim(),
           // §7.1 — the draft targets a global leaf; the legacy tenant category
           // column is required-nullable in the generated contract until PR-3.
