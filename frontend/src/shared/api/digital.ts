@@ -1,5 +1,5 @@
 import { PROBLEM_CODE_KEYS, extractProblemCode } from './client';
-import { getAccessToken } from './session';
+import { fetchWithAuth } from './request';
 
 /**
  * v0.6.0 F2a — the digital-delivery wire contract, declared locally.
@@ -254,15 +254,7 @@ export function fileSizeParts(sizeBytes: number): { value: number; unit: 'kb' | 
 }
 
 function bearerHeaders(json: boolean): Headers {
-  const headers = new Headers();
-  const token = getAccessToken();
-  if (token) {
-    headers.set('Authorization', `Bearer ${token}`);
-  }
-  if (json) {
-    headers.set('Content-Type', 'application/json');
-  }
-  return headers;
+  return new Headers(json ? { 'Content-Type': 'application/json' } : undefined);
 }
 
 async function readProblem(response: Response): Promise<DigitalProblem> {
@@ -281,7 +273,7 @@ async function request<T>(
 ): Promise<DigitalResult<T>> {
   const hasBody = init.body !== undefined;
   try {
-    const response = await fetch(path, {
+    const response = await fetchWithAuth(path, {
       method: init.method,
       headers: bearerHeaders(hasBody),
       body: hasBody ? JSON.stringify(init.body) : undefined,
@@ -338,7 +330,7 @@ export async function uploadDigitalFile(
   form.append('file', file, file.name);
 
   try {
-    const response = await fetch(
+    const response = await fetchWithAuth(
       `${MERCHANT}/products/${encodeURIComponent(productId)}/digital-delivery/file${variantId ? `?variantId=${encodeURIComponent(variantId)}` : ''}`,
       { method: 'POST', headers: bearerHeaders(false), body: form },
     );

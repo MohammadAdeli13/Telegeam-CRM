@@ -1,3 +1,4 @@
+import { expireAuth, notifyTma, refreshAuth } from './client';
 import { getAccessToken } from './session';
 
 /**
@@ -33,14 +34,33 @@ export interface ApiResult<T> {
   error?: ApiProblem;
 }
 
+/** Shared bearer + one 401 re-auth retry for hand-rolled fetch modules. */
+export async function fetchWithAuth(input: string, init: RequestInit = {}): Promise<Response> {
+  const headers = new Headers(init.headers);
+  const token = getAccessToken();
+  if (token && !headers.has('Authorization')) headers.set('Authorization', `Bearer ${token}`);
+  const response = await fetch(input, { ...init, headers });
+  if (response.status !== 401 || new URL(input, window.location.origin).pathname.startsWith('/api/v1/auth/telegram')) return response;
+  try {
+    const body = await response.clone().json() as { code?: unknown };
+    if (body.code === 'telegram_auth_required') { notifyTma(); return response; }
+  } catch { /* non-JSON 401 */ }
+  if (headers.get('X-Crm-Auth-Retried') === '1') { expireAuth(); return response; }
+  const refreshed = await refreshAuth();
+  if (!refreshed) { expireAuth(); return response; }
+  const retryHeaders = new Headers(headers);
+  retryHeaders.set('Authorization', `Bearer ${refreshed.accessToken}`);
+  retryHeaders.set('X-Crm-Auth-Retried', '1');
+  // Bodies here are JSON strings or FormData, both safe to send twice.
+  const retried = await fetch(input, { ...init, headers: retryHeaders });
+  if (retried.status === 401) expireAuth();
+  return retried;
+}
+
 type Method = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
 
 function authHeaders(json: boolean, extra?: Record<string, string>): Headers {
   const headers = new Headers();
-  const token = getAccessToken();
-  if (token) {
-    headers.set('Authorization', `Bearer ${token}`);
-  }
   if (json) {
     headers.set('Content-Type', 'application/json');
   }
@@ -86,7 +106,7 @@ export async function requestJson<T>(
 ): Promise<ApiResult<T>> {
   const hasBody = init.body !== undefined;
   try {
-    const response = await fetch(path, {
+    const response = await fetchWithAuth(path, {
       method: init.method,
       headers: authHeaders(hasBody, init.headers),
       body: hasBody ? JSON.stringify(init.body) : undefined,

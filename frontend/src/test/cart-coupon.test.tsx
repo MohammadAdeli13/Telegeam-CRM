@@ -1,3 +1,4 @@
+import { focusManager } from '@tanstack/react-query';
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Outlet, Route, Routes } from 'react-router';
@@ -119,8 +120,16 @@ let couponResponse: { data?: unknown; error?: { code: string; detail: string } }
 };
 
 function CouponProbe() {
-  const { couponCode } = useStorefrontCart();
-  return <p data-testid="coupon-probe">{couponCode ?? 'none'}</p>;
+  const { couponCode, addItem, removeItem } = useStorefrontCart();
+  return (
+    <>
+      <p data-testid="coupon-probe">{couponCode ?? 'none'}</p>
+      <button type="button" data-testid="swap-variant" onClick={() => {
+        addItem({ ...cartLine, variantId: 'variant-b', variantLabel: 'B' } as never, 1);
+        removeItem(cartLine.productId, 'variant-a');
+      }}>swap</button>
+    </>
+  );
 }
 
 function LayoutStub() {
@@ -363,6 +372,35 @@ describe('cart coupon box (v0.3.0-b4 W3)', () => {
     expect(discountRow).toHaveTextContent(`−${formatMoney(60000, 'IRT', 'fa')}`);
     expect(within(summary).getAllByText(formatMoney(180000, 'IRT', 'fa')).length).toBeGreaterThanOrEqual(1);
     expect(screen.getByTestId('coupon-probe')).toHaveTextContent('NOWRUZ25');
+  });
+
+  it('sends variantId on apply and revalidates when the variant changes', async () => {
+    const user = userEvent.setup();
+    signIn();
+    seedCart([{ ...cartLine, quantity: 1, variantId: 'variant-a', variantLabel: 'A' } as never]);
+    renderCart();
+    await user.type(await screen.findByTestId('cart-coupon-input'), 'NOWRUZ25');
+    await user.click(screen.getByTestId('cart-coupon-apply'));
+    await waitFor(() => expect(postMock).toHaveBeenCalledWith(
+      '/api/v1/storefront/{shopSlug}/coupons/validate',
+      expect.objectContaining({ body: expect.objectContaining({
+        items: [{ productId: cartLine.productId, quantity: 1, variantId: 'variant-a' }],
+      }) }),
+    ));
+    const couponCalls = () => postMock.mock.calls.filter(
+      (call) => call[0] === '/api/v1/storefront/{shopSlug}/coupons/validate',
+    ).length;
+    const beforeFocus = couponCalls();
+    focusManager.setFocused(false);
+    focusManager.setFocused(true);
+    await waitFor(() => expect(couponCalls()).toBeGreaterThan(beforeFocus));
+    await user.click(screen.getByTestId('swap-variant'));
+    await waitFor(() => expect(postMock).toHaveBeenCalledWith(
+      '/api/v1/storefront/{shopSlug}/coupons/validate',
+      expect.objectContaining({ body: expect.objectContaining({
+        items: [{ productId: cartLine.productId, quantity: 1, variantId: 'variant-b' }],
+      }) }),
+    ));
   });
 
   it.each([

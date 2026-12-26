@@ -12,7 +12,7 @@ describe('session storage policy (Contract v1.2 §5.3)', () => {
   it('stores JWT in memory and sessionStorage only, never localStorage', () => {
     setSession({
       accessToken: 'jwt-test-token',
-      expiresAt: '2026-12-01T00:00:00Z',
+      expiresAt: '2099-12-01T00:00:00Z',
       user: {
         id: '00000000-0000-0000-0000-000000000001',
         telegramUserId: 123456,

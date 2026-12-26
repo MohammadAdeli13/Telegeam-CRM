@@ -11,6 +11,7 @@ import {
   getSession,
   patchActiveTenantInSession,
   setSession,
+  type AuthSessionPayload,
   type StoredSession,
 } from '@/shared/api/session';
 import {
@@ -36,95 +37,88 @@ export function AuthProvider({
   const queryClient = useQueryClient();
   const [session, setSessionState] = useState<StoredSession | null>(() => getSession());
   const [status, setStatus] = useState<AuthStatus>(() => {
-    if (getSession()) {
-      return 'authenticated';
-    }
+    if (getSession()) return 'authenticated';
     return telegram.initDataRaw ? 'bootstrapping' : 'unauthenticated';
   });
   const [authError, setAuthError] = useState<AuthErrorState | null>(null);
   const lastInitDataRef = useRef<string | null>(telegram.initDataRaw);
-  const bootstrappedRef = useRef(false);
+  const generationRef = useRef(0);
+  const signInRef = useRef<{ key: string; promise: Promise<StoredSession | null> } | null>(null);
+
+  const invalidateAuth = useCallback(() => {
+    generationRef.current += 1;
+    signInRef.current = null;
+    queryClient.clear();
+  }, [queryClient]);
+  const applySession = useCallback((next: StoredSession) => {
+    if (session && session.user.id !== next.user.id) queryClient.clear();
+    setSession(next);
+    setSessionState(next);
+    setStatus('authenticated');
+    void queryClient.invalidateQueries();
+  }, [queryClient, session]);
+
+  const runAuth = useCallback(async (
+    generation: number,
+    call: Promise<{ data?: AuthSessionPayload; error?: unknown }>,
+    fail: (error: unknown) => void,
+  ): Promise<StoredSession | null> => {
+    try {
+      const { data, error } = await call;
+      if (generation !== generationRef.current) return getSession();
+      if (error || !data) throw error ?? new Error();
+      const next: StoredSession = { ...data, activeTenant: data.activeTenant ?? null };
+      applySession(next);
+      return next;
+    } catch (thrown) {
+      if (generation !== generationRef.current) return getSession();
+      fail(thrown);
+      return null;
+    }
+  }, [applySession]);
 
   const signInWithInitData = useCallback(
-    async (rawInitData: string): Promise<StoredSession | null> => {
+    (rawInitData: string): Promise<StoredSession | null> => {
       const trimmed = rawInitData.trim();
-      if (!trimmed) {
-        return null;
-      }
+      if (!trimmed) return Promise.resolve(null);
+      if (signInRef.current?.key === trimmed) return signInRef.current.promise;
       lastInitDataRef.current = trimmed;
+      const generation = ++generationRef.current;
       setAuthError(null);
       setStatus('bootstrapping');
-
-      const fail = (error: unknown): null => {
-        clearSession();
-        setSessionState(null);
-        setStatus('unauthenticated');
-        // Chunk 1 defect (c) — store a code, not the raw English problem detail.
-        setAuthError({ code: 'sign_in', detail: extractProblemMessage(error, '') || null });
-        return null;
-      };
-
-      try {
-        const { data, error } = await apiClient.POST('/api/v1/auth/telegram', {
-          body: { initData: trimmed },
-        });
-
-        if (error || !data) {
-          return fail(error);
-        }
-
-        const nextSession: StoredSession = {
-          accessToken: data.accessToken,
-          expiresAt: data.expiresAt,
-          user: data.user,
-          tenants: data.tenants,
-          activeTenant: data.activeTenant ?? null,
-        };
-
-        setSession(nextSession);
-        setSessionState(nextSession);
-        setStatus('authenticated');
-        void queryClient.invalidateQueries();
-        return nextSession;
-      } catch (thrown) {
-        // v0.8.1 §C1 — cold start owns its failure. A rejected transport promise
-        // (offline WebView, DNS, abort) used to escape the bootstrap effect and
-        // leave `status === 'bootstrapping'` on screen forever; `fail` resets the
-        // app to `unauthenticated` with the translatable error code.
-        return fail(thrown);
-      }
+      const promise = runAuth(
+        generation,
+        apiClient.POST('/api/v1/auth/telegram', { body: { initData: trimmed } }),
+        (thrown) => {
+          clearSession();
+          queryClient.clear();
+          setSessionState(null);
+          setStatus('unauthenticated');
+          setAuthError({ code: 'sign_in', detail: extractProblemMessage(thrown, '') || null });
+        },
+      ).finally(() => {
+        if (generation === generationRef.current) signInRef.current = null;
+      });
+      signInRef.current = { key: trimmed, promise };
+      return promise;
     },
-    [queryClient],
+    [queryClient, runAuth],
   );
 
   const switchTenant = useCallback(
-    async (tenantId: string): Promise<StoredSession | null> => {
+    (tenantId: string): Promise<StoredSession | null> => {
+      const generation = ++generationRef.current;
       setAuthError(null);
-      const { data, error } = await apiClient.POST('/api/v1/auth/switch-tenant', {
-        body: { tenantId },
-      });
-
-      if (error || !data) {
-        const code = extractProblemCode(error);
-        setAuthError({ code: code === 'staff_access_expired' ? code : 'switch_shop', detail: null });
-        return null;
-      }
-
-      const nextSession: StoredSession = {
-        accessToken: data.accessToken,
-        expiresAt: data.expiresAt,
-        user: data.user,
-        tenants: data.tenants,
-        activeTenant: data.activeTenant ?? null,
-      };
-
-      setSession(nextSession);
-      setSessionState(nextSession);
-      setStatus('authenticated');
-      void queryClient.invalidateQueries();
-      return nextSession;
+      return runAuth(
+        generation,
+        apiClient.POST('/api/v1/auth/switch-tenant', { body: { tenantId } }),
+        (thrown) => {
+          const code = extractProblemCode(thrown);
+          setAuthError({ code: code === 'staff_access_expired' ? code : 'switch_shop', detail: null });
+        },
+      );
     },
-    [queryClient],
+    [runAuth],
   );
 
   const updateActiveTenant = useCallback((patch: ActiveTenantPatch) => {
@@ -135,12 +129,12 @@ export function AuthProvider({
   }, []);
 
   const signOut = useCallback(() => {
+    invalidateAuth();
     clearSession();
     setSessionState(null);
     setStatus('unauthenticated');
     setAuthError(null);
-    queryClient.clear();
-  }, [queryClient]);
+  }, [invalidateAuth]);
 
   useEffect(() => {
     if (!hasExplicitLanguagePreference() && telegram.userLanguageCode) {
@@ -158,6 +152,7 @@ export function AuthProvider({
         return signInWithInitData(initData);
       },
       onSessionExpired: () => {
+        invalidateAuth();
         setSessionState(null);
         setStatus(telegram.inTelegram ? 'reopen_required' : 'unauthenticated');
       },
@@ -175,20 +170,15 @@ export function AuthProvider({
         onTmaAuthRequired: null,
       });
     };
-  }, [signInWithInitData, telegram.inTelegram]);
+  }, [invalidateAuth, signInWithInitData, telegram.inTelegram]);
 
   useEffect(() => {
-    if (bootstrappedRef.current) {
-      return;
-    }
-    bootstrappedRef.current = true;
-
-    if (!session && telegram.initDataRaw) {
+    if (status === 'bootstrapping' && telegram.initDataRaw) {
       // v0.8.1 §C1 — the guard lives at the call site too: a late transport
       // rejection must not surface as an unhandled rejection out of cold start.
       void signInWithInitData(telegram.initDataRaw).catch(() => undefined);
     }
-  }, [session, signInWithInitData, telegram.initDataRaw]);
+  }, [status, signInWithInitData, telegram.initDataRaw]);
 
   const value = useMemo(
     () => ({
