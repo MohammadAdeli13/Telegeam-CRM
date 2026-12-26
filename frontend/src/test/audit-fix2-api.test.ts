@@ -19,12 +19,29 @@ const fetchMock = vi.fn<typeof fetch>();
 let bodies: string[] = [];
 let authorizations: (string | null)[] = [];
 
+function fileText(file: Blob): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result));
+    reader.onerror = () => reject(reader.error);
+    reader.readAsText(file);
+  });
+}
+
 async function capture(input: RequestInfo | URL, init?: RequestInit) {
+  // Never hand jsdom FormData to Node's undici Request: on Node 20 undici
+  // duck-types it as multipart and then hangs serializing the jsdom Blob
+  // (which has no stream/text/arrayBuffer). Read the entries directly.
+  if (init?.body instanceof FormData) {
+    authorizations.push(new Headers(init.headers).get('Authorization'));
+    bodies.push(JSON.stringify(await Promise.all(
+      [...init.body.entries()].map(async ([k, v]) => [k, v instanceof Blob ? [v.name, v.type, v.size, await fileText(v)] : v]),
+    )));
+    return;
+  }
   const request = input instanceof Request ? input : new Request(new URL(String(input), window.location.origin), init);
   authorizations.push(request.headers.get('Authorization'));
-  bodies.push(request.headers.get('content-type')?.includes('multipart')
-    ? JSON.stringify([...(await request.clone().formData()).entries()].map(([k, v]) => [k, v instanceof File ? v.name : v]))
-    : await request.clone().text());
+  bodies.push(await request.clone().text());
 }
 
 beforeEach(() => {

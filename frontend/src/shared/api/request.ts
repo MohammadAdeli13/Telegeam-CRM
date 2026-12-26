@@ -39,21 +39,20 @@ export async function fetchWithAuth(input: string, init: RequestInit = {}): Prom
   const headers = new Headers(init.headers);
   const token = getAccessToken();
   if (token && !headers.has('Authorization')) headers.set('Authorization', `Bearer ${token}`);
-  const request = new Request(new URL(input, window.location.origin), { ...init, headers });
-  const clone = request.clone();
   const response = await fetch(input, { ...init, headers });
-  if (response.status !== 401 || new URL(request.url).pathname.startsWith('/api/v1/auth/telegram')) return response;
+  if (response.status !== 401 || new URL(input, window.location.origin).pathname.startsWith('/api/v1/auth/telegram')) return response;
   try {
     const body = await response.clone().json() as { code?: unknown };
     if (body.code === 'telegram_auth_required') { notifyTma(); return response; }
   } catch { /* non-JSON 401 */ }
-  if (clone.headers.get('X-Crm-Auth-Retried') === '1') { expireAuth(); return response; }
+  if (headers.get('X-Crm-Auth-Retried') === '1') { expireAuth(); return response; }
   const refreshed = await refreshAuth();
   if (!refreshed) { expireAuth(); return response; }
-  const retryHeaders = new Headers(clone.headers);
+  const retryHeaders = new Headers(headers);
   retryHeaders.set('Authorization', `Bearer ${refreshed.accessToken}`);
   retryHeaders.set('X-Crm-Auth-Retried', '1');
-  const retried = await fetch(new Request(clone, { headers: retryHeaders }));
+  // Bodies here are JSON strings or FormData, both safe to send twice.
+  const retried = await fetch(input, { ...init, headers: retryHeaders });
   if (retried.status === 401) expireAuth();
   return retried;
 }
