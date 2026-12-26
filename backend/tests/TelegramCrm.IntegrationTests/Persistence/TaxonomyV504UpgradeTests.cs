@@ -132,9 +132,9 @@ public sealed class TaxonomyV504UpgradeTests
                 VALUES (@tenant,@slug,'V5.0.2 tenant','fa','IRT',true,'{}',now(),now());
 
                 INSERT INTO "Products"
-                    ("Id","TenantId","CategoryId","GlobalCategoryId","Name","Price","Stock","IsActive","CreatedAt","UpdatedAt")
+                    ("Id","TenantId","GlobalCategoryId","Name","Price","Stock","IsActive","CreatedAt","UpdatedAt")
                 VALUES
-                    (@product,@tenant,NULL,@kidsDresses,'Legacy v5.0.2 product',100,5,true,now(),now());
+                    (@product,@tenant,@kidsDresses,'Legacy v5.0.2 product',100,5,true,now(),now());
 
                 INSERT INTO "ProductAttributeValues"
                     ("Id","TenantId","ProductId","AttributeId","DataType","OptionCode","TextValue","NumberValue","BooleanValue")
@@ -159,7 +159,7 @@ public sealed class TaxonomyV504UpgradeTests
 
             productsBefore = await DumpAsync(
                 connection,
-                "SELECT \"Id\",\"TenantId\",\"CategoryId\",\"GlobalCategoryId\",\"Name\",\"Price\",\"Stock\",\"IsActive\" FROM \"Products\" ORDER BY \"Id\"");
+                "SELECT \"Id\",\"TenantId\",\"GlobalCategoryId\",\"Name\",\"Price\",\"Stock\",\"IsActive\" FROM \"Products\" ORDER BY \"Id\"");
             attributeValuesBefore = await DumpAsync(
                 connection,
                 "SELECT \"Id\",\"TenantId\",\"ProductId\",\"AttributeId\",\"DataType\",\"OptionCode\",\"TextValue\",\"NumberValue\",\"BooleanValue\" FROM \"ProductAttributeValues\" ORDER BY \"Id\"");
@@ -219,7 +219,7 @@ public sealed class TaxonomyV504UpgradeTests
                 productsBefore,
                 await DumpAsync(
                     connection,
-                    "SELECT \"Id\",\"TenantId\",\"CategoryId\",\"GlobalCategoryId\",\"Name\",\"Price\",\"Stock\",\"IsActive\" FROM \"Products\" ORDER BY \"Id\""));
+                    "SELECT \"Id\",\"TenantId\",\"GlobalCategoryId\",\"Name\",\"Price\",\"Stock\",\"IsActive\" FROM \"Products\" ORDER BY \"Id\""));
             Assert.Equal(
                 attributeValuesBefore,
                 await DumpAsync(

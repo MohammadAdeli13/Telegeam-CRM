@@ -125,17 +125,24 @@ public sealed class ChannelPostWorkerTests
             {
                 Id = Guid.NewGuid(),
                 TenantId = tenant.Id,
+                GlobalCategoryId = Guid.Parse("8c1f68e1-fd54-5dcc-aaf8-285e0a953af8"),
                 Name = "کتان سفید",
                 Description = description,
                 Price = 500_000m,
                 Stock = 5,
-                SpecificationsJson = ProductSpecifications.Serialize(
-                    [new ProductSpecificationDto("جنس", "کتان", null)]),
                 ChannelRevision = 1,
                 CreatedAt = _now,
                 UpdatedAt = _now,
             };
             db.Products.Add(product);
+            db.ProductCustomSpecifications.Add(new ProductCustomSpecification
+            {
+                TenantId = tenant.Id,
+                ProductId = product.Id,
+                Title = "جنس",
+                Value = "کتان",
+                Position = 0,
+            });
 
             db.ChannelLinks.Add(new ChannelLink
             {

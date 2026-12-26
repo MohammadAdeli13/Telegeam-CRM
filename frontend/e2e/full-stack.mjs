@@ -137,6 +137,25 @@ async function run() {
   assert.equal(switchRes.response.status, 200);
   merchantToken = switchRes.json.accessToken;
 
+  // v0.11.0 PR-3: products link only through the global taxonomy; the legacy tenant-category
+  // CRUD route is gone and the merchant category selector reads populated leaves only.
+  const leavesRes = await apiJson('/api/v1/taxonomy/leaves?search=', {
+    headers: { Authorization: `Bearer ${merchantToken}` },
+  });
+  assert.equal(leavesRes.response.status, 200);
+  const otherLeafSummary = leavesRes.json.find((leaf) => leaf.slug === 'other-products');
+  assert.ok(otherLeafSummary, 'The taxonomy seed must expose the other-products catch-all leaf');
+  const otherLeafRes = await apiJson(`/api/v1/taxonomy/leaves/${otherLeafSummary.slug}`, {
+    headers: { Authorization: `Bearer ${merchantToken}` },
+  });
+  assert.equal(otherLeafRes.response.status, 200);
+  const otherLeafId = otherLeafRes.json.id;
+
+  const legacyCategoriesRes = await apiJson('/api/v1/merchant/categories', {
+    headers: { Authorization: `Bearer ${merchantToken}` },
+  });
+  assert.equal(legacyCategoriesRes.response.status, 404, 'The legacy tenant-category route must stay removed');
+
   const prodRes = await apiJson('/api/v1/merchant/products', {
     method: 'POST',
     headers: {
@@ -144,6 +163,7 @@ async function run() {
       Authorization: `Bearer ${merchantToken}`,
     },
     body: JSON.stringify({
+      globalCategoryId: otherLeafId,
       name: 'قهوه اسپرسو',
       nameEn: 'Espresso Roast',
       description: 'دانه تازه برشته‌شده',
@@ -154,6 +174,20 @@ async function run() {
   });
   assert.equal(prodRes.response.status, 201);
   const productId = prodRes.json.id;
+  assert.equal(prodRes.json.globalCategoryId, otherLeafId);
+
+  const usedCategoriesRes = await apiJson('/api/v1/merchant/taxonomy/used-categories', {
+    headers: { Authorization: `Bearer ${merchantToken}` },
+  });
+  assert.equal(usedCategoriesRes.response.status, 200);
+  const usedOther = (usedCategoriesRes.json.categories ?? [])
+    .find((category) => category.globalCategoryId === otherLeafId);
+  assert.ok(usedOther, 'The shop category selector source must include the populated leaf');
+  assert.ok(usedOther.totalProductCount >= 1);
+  assert.equal(
+    Number(usedOther.totalProductCount),
+    Number(usedOther.activeProductCount) + Number(usedOther.inactiveProductCount),
+  );
 
   // Wave 4 / W4-2 — one *physical* shipping method. The checkout only hides the address
   // step for a method that explicitly answers `requiresAddress: false` (the column

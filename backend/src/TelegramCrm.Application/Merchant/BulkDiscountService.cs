@@ -59,14 +59,14 @@ public sealed class BulkDiscountService : MerchantServiceBase
     /// <c>400 discount_value_invalid</c>.
     /// </exception>
     /// <exception cref="NotFoundException">
-    /// <c>404 category_not_found</c> for a missing or cross-tenant category — masked identically, with no writes.
+    /// <c>404 global_category_not_found</c> for an unknown taxonomy node.
     /// </exception>
     public async Task<BulkDiscountResultDto> ApplyAsync(
         BulkDiscountRequest request,
         CancellationToken cancellationToken = default)
     {
         var mode = ParseMode(request.Mode);
-        var (globalCategoryId, categoryId, productIds) = ResolveTarget(request);
+        var (globalCategoryId, productIds) = ResolveTarget(request);
         var value = ResolveValue(mode, request.Value);
         var tenantId = TenantId;
 
@@ -89,8 +89,16 @@ public sealed class BulkDiscountService : MerchantServiceBase
             .BeginTransactionAsync(cancellationToken)
             .ConfigureAwait(false);
 
-        var products = await LoadTargetsAsync(globalCategoryId, categoryId, productIds, cancellationToken).ConfigureAwait(false);
-        var addressed = categoryId.HasValue || globalCategoryId.HasValue
+        var products = await LoadTargetsAsync(globalCategoryId, productIds, cancellationToken).ConfigureAwait(false);
+        if (globalCategoryId.HasValue && products.Count == 0)
+        {
+            throw new DomainException(
+                "discount_category_empty",
+                "This shop has no products in the selected category subtree.",
+                new Dictionary<string, object?> { ["field"] = "globalCategoryId" });
+        }
+
+        var addressed = globalCategoryId.HasValue
             ? products
             : products.Concat(Missing(productIds!, products)).ToList();
 
@@ -351,7 +359,6 @@ public sealed class BulkDiscountService : MerchantServiceBase
 
     private async Task<List<ProductRow>> LoadTargetsAsync(
         Guid? globalCategoryId,
-        Guid? categoryId,
         IReadOnlyList<Guid>? productIds,
         CancellationToken cancellationToken)
     {
@@ -377,34 +384,6 @@ public sealed class BulkDiscountService : MerchantServiceBase
 
             return await Project(Db.Products.Where(p =>
                     p.GlobalCategoryId != null && globalSubtreeIds.Contains(p.GlobalCategoryId.Value)))
-                .ToListAsync(cancellationToken)
-                .ConfigureAwait(false);
-        }
-
-        if (categoryId.HasValue)
-        {
-            // The category must exist in this shop; a foreign one is absent from the tenant-filtered set, so
-            // "missing" and "someone else's" collapse into the same masked 404 with zero writes.
-            var exists = await Db.Categories
-                .AnyAsync(c => c.Id == categoryId.Value, cancellationToken)
-                .ConfigureAwait(false);
-
-            if (!exists)
-            {
-                // NotFoundException, not a bare DomainException: the released code/status table answers a missing
-                // resource with 404 (`ResourceNotFound_Stays404`), and W4 requires the masked 404 for a foreign
-                // category. Nothing was read past this point, so a rejected request writes nothing.
-                throw new NotFoundException(
-                    "category_not_found",
-                    $"Category '{categoryId.Value}' was not found in this shop.");
-            }
-
-            var subtreeIds = await CategoryHierarchy
-                .CollectSubtreeIdsAsync(Db.Categories, categoryId.Value, cancellationToken)
-                .ConfigureAwait(false);
-
-            // PR-1b: a product may have no legacy tenant category at all — it never matches a tenant subtree.
-            return await Project(Db.Products.Where(p => p.CategoryId != null && subtreeIds.Contains(p.CategoryId!.Value)))
                 .ToListAsync(cancellationToken)
                 .ConfigureAwait(false);
         }
@@ -495,16 +474,9 @@ public sealed class BulkDiscountService : MerchantServiceBase
         };
     }
 
-    private static (Guid? GlobalCategoryId, Guid? CategoryId, IReadOnlyList<Guid>? ProductIds) ResolveTarget(
+    private static (Guid? GlobalCategoryId, IReadOnlyList<Guid>? ProductIds) ResolveTarget(
         BulkDiscountRequest request)
     {
-        // v0.11.0 §4.3: both category keys at once is a conflict, never a guess.
-        if (request.GlobalCategoryId.HasValue && request.CategoryId.HasValue)
-        {
-            throw new DomainException(
-                "discount_target_conflict",
-                "globalCategoryId and categoryId cannot both be supplied.");
-        }
 
         var ids = request.ProductIds?
             .Where(id => id != Guid.Empty)
@@ -512,9 +484,7 @@ public sealed class BulkDiscountService : MerchantServiceBase
             .ToList();
 
         var hasList = ids is { Count: > 0 };
-        var targetCount = (request.GlobalCategoryId.HasValue ? 1 : 0)
-            + (request.CategoryId.HasValue ? 1 : 0)
-            + (hasList ? 1 : 0);
+        var targetCount = (request.GlobalCategoryId.HasValue ? 1 : 0) + (hasList ? 1 : 0);
 
         if (targetCount != 1)
         {
@@ -522,7 +492,7 @@ public sealed class BulkDiscountService : MerchantServiceBase
             // guess which one was meant.
             throw new DomainException(
                 "discount_target_required",
-                "Exactly one of globalCategoryId, categoryId or a non-empty productIds list is required.");
+                "Exactly one of globalCategoryId or a non-empty productIds list is required.");
         }
 
         if (hasList)
@@ -534,10 +504,10 @@ public sealed class BulkDiscountService : MerchantServiceBase
                     $"productIds may address at most {BulkDiscountLimits.MaxProductIds} products per request.");
             }
 
-            return (null, null, ids);
+            return (null, ids);
         }
 
-        return (request.GlobalCategoryId, request.CategoryId, null);
+        return (request.GlobalCategoryId, null);
     }
 
     internal static decimal ResolveValue(string mode, decimal? rawValue)

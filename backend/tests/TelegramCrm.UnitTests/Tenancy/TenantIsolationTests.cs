@@ -24,28 +24,28 @@ public sealed class TenantIsolationTests
         await using (var seed = CreateContext(database, context))
         {
             context.SetTenant(_tenantA);
-            seed.Categories.Add(NewCategory(_tenantA, "a-category"));
+            seed.Products.Add(NewProduct(_tenantA, "a-widget"));
             await seed.SaveChangesAsync();
 
             context.SetTenant(_tenantB);
-            seed.Categories.Add(NewCategory(_tenantB, "b-category"));
+            seed.Products.Add(NewProduct(_tenantB, "b-widget"));
             await seed.SaveChangesAsync();
         }
 
         await using var read = CreateContext(database, context);
 
         context.SetTenant(_tenantA);
-        var visibleToA = await read.Categories.ToListAsync();
+        var visibleToA = await read.Products.ToListAsync();
 
         Assert.Single(visibleToA);
-        Assert.All(visibleToA, c => Assert.Equal(_tenantA, c.TenantId));
-        Assert.DoesNotContain(visibleToA, c => c.Slug == "b-category");
+        Assert.All(visibleToA, p => Assert.Equal(_tenantA, p.TenantId));
+        Assert.DoesNotContain(visibleToA, p => p.Name == "b-widget");
 
         context.SetTenant(_tenantB);
-        var visibleToB = await read.Categories.ToListAsync();
+        var visibleToB = await read.Products.ToListAsync();
 
         Assert.Single(visibleToB);
-        Assert.All(visibleToB, c => Assert.Equal(_tenantB, c.TenantId));
+        Assert.All(visibleToB, p => Assert.Equal(_tenantB, p.TenantId));
     }
 
     [Fact]
@@ -74,7 +74,7 @@ public sealed class TenantIsolationTests
         await using var db = CreateContext(Guid.NewGuid().ToString(), context);
 
         context.SetTenant(null);
-        db.Categories.Add(NewCategory(_tenantA, "orphan"));
+        db.Products.Add(NewProduct(_tenantA, "orphan"));
 
         await Assert.ThrowsAsync<TenantIsolationException>(() => db.SaveChangesAsync());
     }
@@ -86,7 +86,7 @@ public sealed class TenantIsolationTests
         await using var db = CreateContext(Guid.NewGuid().ToString(), context);
 
         context.SetTenant(_tenantA);
-        db.Categories.Add(NewCategory(_tenantB, "smuggled"));
+        db.Products.Add(NewProduct(_tenantB, "smuggled"));
 
         await Assert.ThrowsAsync<TenantIsolationException>(() => db.SaveChangesAsync());
     }
@@ -98,12 +98,12 @@ public sealed class TenantIsolationTests
         await using var db = CreateContext(Guid.NewGuid().ToString(), context);
 
         context.SetTenant(_tenantA);
-        var category = NewCategory(Guid.Empty, "stamped");
-        db.Categories.Add(category);
+        var product = NewProduct(Guid.Empty, "stamped");
+        db.Products.Add(product);
 
         await db.SaveChangesAsync();
 
-        Assert.Equal(_tenantA, category.TenantId);
+        Assert.Equal(_tenantA, product.TenantId);
     }
 
     [Fact]
@@ -111,21 +111,21 @@ public sealed class TenantIsolationTests
     {
         var database = Guid.NewGuid().ToString();
         var context = new MutableTenantContext();
-        Guid categoryId;
+        Guid productId;
 
         await using (var seed = CreateContext(database, context))
         {
             context.SetTenant(_tenantA);
-            var category = NewCategory(_tenantA, "movable");
-            seed.Categories.Add(category);
+            var product = NewProduct(_tenantA, "movable");
+            seed.Products.Add(product);
             await seed.SaveChangesAsync();
-            categoryId = category.Id;
+            productId = product.Id;
         }
 
         await using var db = CreateContext(database, context);
         context.SetTenant(_tenantA);
 
-        var loaded = await db.Categories.SingleAsync(c => c.Id == categoryId);
+        var loaded = await db.Products.SingleAsync(p => p.Id == productId);
         loaded.TenantId = _tenantB;
 
         await Assert.ThrowsAsync<TenantIsolationException>(() => db.SaveChangesAsync());
@@ -166,20 +166,11 @@ public sealed class TenantIsolationTests
         return new CrmDbContext(options, tenantContext);
     }
 
-    private static Category NewCategory(Guid tenantId, string slug) => new()
+    private static Product NewProduct(Guid tenantId, string name = "Widget") => new()
     {
         TenantId = tenantId,
-        Name = slug,
-        Slug = slug,
-        CreatedAt = DateTimeOffset.UtcNow,
-        UpdatedAt = DateTimeOffset.UtcNow,
-    };
-
-    private static Product NewProduct(Guid tenantId) => new()
-    {
-        TenantId = tenantId,
-        CategoryId = Guid.NewGuid(),
-        Name = "Widget",
+        GlobalCategoryId = Guid.Parse("8c1f68e1-fd54-5dcc-aaf8-285e0a953af8"),
+        Name = name,
         Price = 10.00m,
         Stock = 5,
         CreatedAt = DateTimeOffset.UtcNow,

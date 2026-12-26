@@ -12,14 +12,6 @@ public class Product : Entity, ITenantOwned
     public Guid TenantId { get; set; }
 
     /// <summary>
-    /// Optional legacy tenant-category link (PR-1b, v0.11.0 §6.2). Nullable since the merchant product
-    /// form dropped the tenant-category selector: a product may now be filed only under its global
-    /// taxonomy leaf. Deleting a referenced category is still blocked by <c>FK_Products_Category</c>
-    /// (<c>ON DELETE RESTRICT</c>).
-    /// </summary>
-    public Guid? CategoryId { get; set; }
-
-    /// <summary>
     /// Optional link to a global taxonomy leaf (v0.10.0 contract §3.1). Nullable, no default; the
     /// service layer enforces that the target is a depth-3 leaf. Deleting a referenced leaf is blocked
     /// by <c>FK_Products_GlobalCategory</c> (<c>ON DELETE RESTRICT</c>).
@@ -45,12 +37,6 @@ public class Product : Entity, ITenantOwned
     /// <c>UX_Products_Sku</c>). Never projected to any storefront response.
     /// </summary>
     public string? Sku { get; set; }
-
-    /// <summary>
-    /// Canonical specification sheet as a <c>jsonb</c> array of <c>{"key","value"}</c> rows
-    /// (order preserved). Always at least <c>[]</c> — never <c>null</c>.
-    /// </summary>
-    public string SpecificationsJson { get; set; } = "[]";
 
     /// <summary>
     /// The pre-discount price shown struck through beside <see cref="Price"/>. Optional; when set it
@@ -88,8 +74,6 @@ public class Product : Entity, ITenantOwned
     public long ChannelRevision { get; set; }
 
     public uint RowVersion { get; set; }
-
-    public Category? Category { get; set; }
 
     public GlobalCategory? GlobalCategory { get; set; }
 

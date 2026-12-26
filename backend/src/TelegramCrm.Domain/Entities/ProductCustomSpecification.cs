@@ -5,7 +5,7 @@ namespace TelegramCrm.Domain.Entities;
 /// <summary>
 /// One merchant-authored free-form specification row of a product filed under a category whose
 /// <see cref="GlobalCategory.AllowCustomAttributes"/> is true (v0.11.0 contract §3.3). Replaces the
-/// legacy <see cref="Product.SpecificationsJson"/> sheet for <c>other-products</c>.
+/// legacy free-form specification sheet for <c>other-products</c>.
 /// </summary>
 /// <remarks>
 /// Tenant-owned on purpose: <c>ITenantOwned</c> attaches the global query filter and the

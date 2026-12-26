@@ -246,7 +246,6 @@ describe('MerchantProductsPage — row bulk-discount badge (W4)', () => {
     expect(postMock.mock.calls[0]?.[0]).toBe('/api/v1/merchant/products/discount');
     const body = (postMock.mock.calls[0]?.[1] as { body?: unknown } | undefined)?.body;
     expect(body).toEqual({
-      categoryId: null,
       productIds: [DISCOUNTED_ID],
       mode: 'clear',
       value: null,

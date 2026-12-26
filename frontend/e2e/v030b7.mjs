@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
+import { resolveOtherProductsLeafId } from './taxonomy-leaf.mjs';
 
 // v0.3.0-b7 — runtime bot identity, the share surface and the stock ledger, plus the three
 // geometry proofs the wave contract asks for (PDP clearance, flush sticky footer, 44 px presets).
@@ -54,9 +55,11 @@ export async function runV030b7({ browser, baseUrl, botToken, stubTelegramBootst
   token = (await checked(baseUrl, '/api/v1/auth/switch-tenant', token, 'POST', { tenantId: shop.id }, 200)).accessToken;
   const buyerToken = (await checked(baseUrl, '/api/v1/auth/telegram', null, 'POST', { initData: buyerInit }, 200)).accessToken;
 
-  // v0.11.0 PR-2 cutover: no legacy tenant category and no legacy `specifications` rows — the product is
-  // seeded on the `other-products` catch-all leaf with custom specification rows (contract §6.2/§6.4).
+  // v0.11.0 PR-3: no legacy tenant category and no legacy `specifications` rows — the product is
+  // linked to the `other-products` catch-all leaf (required on create) with custom spec rows.
+  const otherLeafId = await resolveOtherProductsLeafId(baseUrl, token);
   const product = await checked(baseUrl, '/api/v1/merchant/products', token, 'POST', {
+    globalCategoryId: otherLeafId,
     name: 'ماگ آزمون ب۷',
     nameEn: 'B7 test mug',
     price: 120000,

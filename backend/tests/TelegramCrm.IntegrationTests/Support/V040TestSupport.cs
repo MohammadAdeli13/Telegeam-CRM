@@ -171,19 +171,15 @@ internal static class V040TestSupport
         var db = scope.ServiceProvider.GetRequiredService<CrmDbContext>();
 
         var now = DateTimeOffset.UtcNow;
-        var category = new Category
-        {
-            TenantId = tenantId,
-            Name = "v0.4.0 fixture",
-            Slug = $"v040-{Guid.NewGuid():N}"[..20],
-            CreatedAt = now,
-            UpdatedAt = now,
-        };
+        var globalCategoryId = await db.GlobalCategories
+            .Where(category => category.Slug == "other-products")
+            .Select(category => category.Id)
+            .SingleAsync();
 
         var product = new Product
         {
             TenantId = tenantId,
-            CategoryId = category.Id,
+            GlobalCategoryId = globalCategoryId,
             Name = name,
             Price = price,
             Stock = stock,
@@ -191,7 +187,6 @@ internal static class V040TestSupport
             UpdatedAt = now,
         };
 
-        db.Categories.Add(category);
         db.Products.Add(product);
 
         await db.SaveChangesAsync();

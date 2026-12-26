@@ -141,7 +141,9 @@
     "custom_spec_title_invalid": "Each specification needs a title of up to 80 characters.",
     "custom_spec_value_invalid": "Each specification needs a value of up to 500 characters.",
     "duplicate_custom_spec_title": "Two additional specifications share the same title.",
-    "discount_target_conflict": "Choose either a category or products, not both."
+    "discount_target_conflict": "Choose either a category or products, not both.",
+    "discount_category_empty": "This category has no products, so discounts cannot be applied to it.",
+    "global_category_required": "Choose a category for this product."
   },
   "currencies": {
     "IRT": "Toman",

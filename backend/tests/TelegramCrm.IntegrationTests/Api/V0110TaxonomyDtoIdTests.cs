@@ -308,11 +308,6 @@ public sealed class V0110TaxonomyDtoIdTests : IClassFixture<CrmApiFactory>
             conn,
             """SELECT "GlobalCategoryId" FROM "Products" WHERE "Id" = @id""",
             ("id", structuredProductId))!);
-        Assert.Equal(0L, await CountAsync(
-            conn,
-            """SELECT count(*) FROM "Products" WHERE "Id" IN (@a, @b) AND "CategoryId" IS NOT NULL""",
-            ("a", otherProductId),
-            ("b", structuredProductId)));
     }
 
     // -------------------------------------------------------------------------------------------
@@ -474,12 +469,6 @@ public sealed class V0110TaxonomyDtoIdTests : IClassFixture<CrmApiFactory>
 
         return (T)Convert.ChangeType(result, typeof(T), CultureInfo.InvariantCulture);
     }
-
-    private static async Task<long> CountAsync(
-        NpgsqlConnection connection,
-        string sql,
-        params (string Name, object? Value)[] arguments) =>
-        await ScalarAsync<long>(connection, sql, arguments);
 
     private sealed record TaxonomyChildDto(
         Guid Id,

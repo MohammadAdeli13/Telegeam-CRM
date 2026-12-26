@@ -40,16 +40,9 @@ internal static class V060DigitalTestSupport
         decimal price,
         int stock)
     {
-        var catSlug = $"cat-{Guid.NewGuid():N}"[..16];
-        var catResp = await merchant.Client.PostAsJsonAsync(
-            new Uri("/api/v1/merchant/categories", UriKind.Relative),
-            new { name = catSlug, slug = catSlug, isActive = true }).ConfigureAwait(false);
-        catResp.EnsureSuccessStatusCode();
-        var category = await catResp.Content.ReadFromJsonAsync<IdDto>(Json).ConfigureAwait(false);
-
         var prodResp = await merchant.Client.PostAsJsonAsync(
             new Uri("/api/v1/merchant/products", UriKind.Relative),
-            new { categoryId = category!.Id, name, nameEn = name, price, stock, isActive = true })
+            new { globalCategoryId = TestLeaves.Other, name, nameEn = name, price, stock, isActive = true })
             .ConfigureAwait(false);
         prodResp.EnsureSuccessStatusCode();
         var product = await prodResp.Content.ReadFromJsonAsync<IdDto>(Json).ConfigureAwait(false);

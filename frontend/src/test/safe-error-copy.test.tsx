@@ -422,6 +422,8 @@ const ALLOWED: Array<[string, string, string]> = [
   ['custom_spec_value_invalid', 'Each specification needs a value of up to 500 characters.', 'هر مشخصه باید مقداری تا ۵۰۰ نویسه داشته باشد.'],
   ['duplicate_custom_spec_title', 'Two additional specifications share the same title.', 'دو مشخصهٔ تکمیلی عنوان یکسان دارند.'],
   ['discount_target_conflict', 'Choose either a category or products, not both.', 'یا دسته‌بندی یا محصولات را انتخاب کنید، نه هر دو.'],
+  ['discount_category_empty', 'This category has no products, so discounts cannot be applied to it.', 'این دسته‌بندی محصولی ندارد؛ نمی‌توان به آن تخفیف داد.'],
+  ['global_category_required', 'Choose a category for this product.', 'برای این محصول یک دسته‌بندی انتخاب کنید.'],
 ];
 
 describe('problemMessage — allow-listed codes only', () => {

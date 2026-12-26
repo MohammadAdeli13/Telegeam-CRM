@@ -38,13 +38,13 @@ public sealed class GlobalStructuredProductTests
         Assert.Contains(initial, row => row.DataType == "text" && row.TextValue == "verified");
 
         var replacement = Values(taxonomy).Take(1).ToArray();
-        var replaced = await merchant.Client.PatchAsJsonAsync($"/api/v1/merchant/products/{productId}", new { structuredAttributeValues = replacement });
+        var replaced = await merchant.Client.PatchAsJsonAsync($"/api/v1/merchant/products/{productId}", new { globalCategoryId = taxonomy.Leaf.Id, structuredAttributeValues = replacement });
         Assert.Equal(HttpStatusCode.OK, replaced.StatusCode);
         Assert.Single(await ReadValuesAsync(factory, merchant.TenantId, productId));
-        var omitted = await merchant.Client.PatchAsJsonAsync($"/api/v1/merchant/products/{productId}", new { name = "Retained" });
+        var omitted = await merchant.Client.PatchAsJsonAsync($"/api/v1/merchant/products/{productId}", new { globalCategoryId = taxonomy.Leaf.Id, name = "Retained" });
         Assert.Equal(HttpStatusCode.OK, omitted.StatusCode);
         Assert.Single(await ReadValuesAsync(factory, merchant.TenantId, productId));
-        var empty = await merchant.Client.PatchAsJsonAsync($"/api/v1/merchant/products/{productId}", new { structuredAttributeValues = Array.Empty<object>() });
+        var empty = await merchant.Client.PatchAsJsonAsync($"/api/v1/merchant/products/{productId}", new { globalCategoryId = taxonomy.Leaf.Id, structuredAttributeValues = Array.Empty<object>() });
         Assert.Equal(HttpStatusCode.OK, empty.StatusCode);
         Assert.Empty(await ReadValuesAsync(factory, merchant.TenantId, productId));
 
@@ -82,7 +82,7 @@ public sealed class GlobalStructuredProductTests
 
         var patch = await tenantB.Client.PatchAsJsonAsync(
             $"/api/v1/merchant/products/{productId}",
-            new { structuredAttributeValues = Array.Empty<object>() });
+            new { globalCategoryId = taxonomy.Leaf.Id, structuredAttributeValues = Array.Empty<object>() });
         Assert.Equal(HttpStatusCode.NotFound, patch.StatusCode);
         Assert.Equal("product_not_found", await ProblemCodeAsync(patch));
         await AssertProductStateUnchangedAsync(factory, tenantA.TenantId, tenantB.TenantId, productId, before);
@@ -186,14 +186,12 @@ public sealed class GlobalStructuredProductTests
     }
 
     private static object[] Values(TaxonomyFixture t) => [new { attributeCode = t.Select.Code, optionCode = t.SelectOption }, new { attributeCode = t.Number.Code, numberValue = 12m }, new { attributeCode = t.Boolean.Code, booleanValue = true }, new { attributeCode = t.Text.Code, textValue = "verified" }];
-    private static object ProductBody(Guid categoryId, Guid? globalCategoryId, object[] values) => new { categoryId, globalCategoryId, structuredAttributeValues = values, name = "Structured QA product", price = 1250m, stock = 8, isActive = true };
+    private static object ProductBody(Guid categoryId, Guid? globalCategoryId, object[] values) => new { globalCategoryId = globalCategoryId ?? TestLeaves.Other, structuredAttributeValues = values, name = "Structured QA product", price = 1250m, stock = 8, isActive = true };
 
     private static async Task<Guid> CreateMerchantCategoryAsync(MerchantTestClient merchant)
     {
-        var slug = $"qa-{Guid.NewGuid():N}"[..15];
-        var response = await merchant.Client.PostAsJsonAsync("/api/v1/merchant/categories", new { name = slug, slug, isActive = true });
-        Assert.Equal(HttpStatusCode.Created, response.StatusCode);
-        return (await response.Content.ReadFromJsonAsync<JsonElement>(_json))!.GetProperty("id").GetGuid();
+        await Task.CompletedTask;
+        return TestLeaves.Other;
     }
 
     private static async Task<ProductState> ReadUnscopedProductStateAsync(CrmApiFactory factory, Guid productId)
@@ -215,7 +213,7 @@ public sealed class GlobalStructuredProductTests
                 row.BooleanValue,
                 row.OptionCode))
             .ToListAsync();
-        return new ProductState(product.TenantId, product.GlobalCategoryId, product.SpecificationsJson, values);
+        return new ProductState(product.TenantId, product.GlobalCategoryId, values);
     }
 
     private static async Task AssertProductStateUnchangedAsync(
@@ -229,7 +227,6 @@ public sealed class GlobalStructuredProductTests
         Assert.Equal(expected.TenantId, actual.TenantId);
         Assert.Equal(tenantAId, actual.TenantId);
         Assert.Equal(expected.GlobalCategoryId, actual.GlobalCategoryId);
-        Assert.Equal(expected.SpecificationsJson, actual.SpecificationsJson);
         Assert.Equal(expected.Values, actual.Values);
         Assert.All(actual.Values, row => Assert.Equal(tenantAId, row.TenantId));
 
@@ -250,7 +247,6 @@ public sealed class GlobalStructuredProductTests
     private sealed record ProductState(
         Guid TenantId,
         Guid? GlobalCategoryId,
-        string SpecificationsJson,
         IReadOnlyList<AttributeValueState> Values);
 
     private sealed record AttributeValueState(

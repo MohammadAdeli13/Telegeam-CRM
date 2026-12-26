@@ -25,82 +25,21 @@ public sealed class MerchantPanelTests : IClassFixture<CrmApiFactory>
     }
 
     [Fact]
-    public async Task Categories_CreateListUpdateDelete_RoundTrips()
-    {
-        var tenant = await MerchantTestClient.CreateAsync(_factory, 80001);
-
-        var created = await tenant.Client.PostAsJsonAsync(
-            new Uri("/api/v1/merchant/categories", UriKind.Relative),
-            new { name = "Shoes", nameEn = "Shoes", slug = "shoes", sortOrder = 1, isActive = true });
-
-        Assert.Equal(HttpStatusCode.Created, created.StatusCode);
-        var category = await created.Content.ReadFromJsonAsync<CategoryDto>(_json);
-        Assert.NotNull(category);
-        Assert.Equal("shoes", category!.Slug);
-
-        var list = await tenant.Client.GetFromJsonAsync<PagedDto<CategoryDto>>(
-            new Uri("/api/v1/merchant/categories?page=1&pageSize=10", UriKind.Relative), _json);
-        Assert.Contains(list!.Items, c => c.Id == category.Id);
-
-        var patched = await tenant.Client.PatchAsJsonAsync(
-            new Uri($"/api/v1/merchant/categories/{category.Id}", UriKind.Relative),
-            new { name = "Footwear" });
-        Assert.Equal(HttpStatusCode.OK, patched.StatusCode);
-        var updated = await patched.Content.ReadFromJsonAsync<CategoryDto>(_json);
-        Assert.Equal("Footwear", updated!.Name);
-
-        var deleted = await tenant.Client.DeleteAsync(
-            new Uri($"/api/v1/merchant/categories/{category.Id}", UriKind.Relative));
-        Assert.Equal(HttpStatusCode.NoContent, deleted.StatusCode);
-    }
-
-    [Fact]
-    public async Task Categories_DuplicateSlug_Returns409()
-    {
-        var tenant = await MerchantTestClient.CreateAsync(_factory, 80002);
-
-        var first = await tenant.Client.PostAsJsonAsync(
-            new Uri("/api/v1/merchant/categories", UriKind.Relative),
-            new { name = "Bags", slug = "bags" });
-        Assert.Equal(HttpStatusCode.Created, first.StatusCode);
-
-        var second = await tenant.Client.PostAsJsonAsync(
-            new Uri("/api/v1/merchant/categories", UriKind.Relative),
-            new { name = "Bags 2", slug = "bags" });
-
-        Assert.Equal(HttpStatusCode.Conflict, second.StatusCode);
-        var problem = await second.Content.ReadFromJsonAsync<ProblemDto>(_json);
-        Assert.Equal("slug_taken", problem!.Code);
-    }
-
-    [Fact]
-    public async Task Categories_InvalidPayload_Returns400ValidationProblem()
-    {
-        var tenant = await MerchantTestClient.CreateAsync(_factory, 80003);
-
-        var response = await tenant.Client.PostAsJsonAsync(
-            new Uri("/api/v1/merchant/categories", UriKind.Relative),
-            new { name = "", slug = "INVALID SLUG" });
-
-        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
-    }
-
-    [Fact]
-    public async Task Products_CreateThenList_FiltersByCategory()
+    public async Task Products_CreateThenList_FiltersByGlobalCategory()
     {
         var tenant = await MerchantTestClient.CreateAsync(_factory, 80004);
         var categoryId = await CreateCategoryAsync(tenant, "electronics");
 
         var created = await tenant.Client.PostAsJsonAsync(
             new Uri("/api/v1/merchant/products", UriKind.Relative),
-            new { categoryId, name = "Phone", price = 199.99m, stock = 10, isActive = true });
+            new { globalCategoryId = categoryId, name = "Phone", price = 199.99m, stock = 10, isActive = true });
 
         Assert.Equal(HttpStatusCode.Created, created.StatusCode);
         var product = await created.Content.ReadFromJsonAsync<ProductDto>(_json);
         Assert.Equal(199.99m, product!.Price);
 
         var list = await tenant.Client.GetFromJsonAsync<PagedDto<ProductDto>>(
-            new Uri($"/api/v1/merchant/products?categoryId={categoryId}&page=1&pageSize=5", UriKind.Relative),
+            new Uri($"/api/v1/merchant/products?globalCategoryId={categoryId}&page=1&pageSize=5", UriKind.Relative),
             _json);
 
         Assert.Single(list!.Items);
@@ -108,17 +47,17 @@ public sealed class MerchantPanelTests : IClassFixture<CrmApiFactory>
     }
 
     [Fact]
-    public async Task Products_WithUnknownCategory_Returns422()
+    public async Task Products_WithUnknownGlobalCategory_Returns404()
     {
         var tenant = await MerchantTestClient.CreateAsync(_factory, 80005);
 
         var response = await tenant.Client.PostAsJsonAsync(
             new Uri("/api/v1/merchant/products", UriKind.Relative),
-            new { categoryId = Guid.NewGuid(), name = "Orphan", price = 1m, stock = 1 });
+            new { globalCategoryId = Guid.NewGuid(), name = "Orphan", price = 1m, stock = 1 });
 
-        Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
         var problem = await response.Content.ReadFromJsonAsync<ProblemDto>(_json);
-        Assert.Equal("category_not_found", problem!.Code);
+        Assert.Equal("global_category_not_found", problem!.Code);
     }
 
     [PostgresFact]
@@ -369,15 +308,11 @@ public sealed class MerchantPanelTests : IClassFixture<CrmApiFactory>
         Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
     }
 
-    private static async Task<Guid> CreateCategoryAsync(MerchantTestClient tenant, string slug)
+    private static Task<Guid> CreateCategoryAsync(MerchantTestClient tenant, string slug)
     {
-        var response = await tenant.Client.PostAsJsonAsync(
-            new Uri("/api/v1/merchant/categories", UriKind.Relative),
-            new { name = slug, slug });
-
-        response.EnsureSuccessStatusCode();
-        var category = await response.Content.ReadFromJsonAsync<CategoryDto>(_json);
-        return category!.Id;
+        _ = tenant;
+        _ = slug;
+        return Task.FromResult(TestLeaves.Other);
     }
 
     private static async Task<Guid> CreateProductAsync(MerchantTestClient tenant, string name, int stock)
@@ -386,7 +321,7 @@ public sealed class MerchantPanelTests : IClassFixture<CrmApiFactory>
 
         var response = await tenant.Client.PostAsJsonAsync(
             new Uri("/api/v1/merchant/products", UriKind.Relative),
-            new { categoryId, name, price = 9.99m, stock, isActive = true });
+            new { globalCategoryId = categoryId, name, price = 9.99m, stock, isActive = true });
 
         response.EnsureSuccessStatusCode();
         var product = await response.Content.ReadFromJsonAsync<ProductDto>(_json);

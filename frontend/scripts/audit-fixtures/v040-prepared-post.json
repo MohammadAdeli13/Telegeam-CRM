@@ -192,28 +192,6 @@
     },
     {
       "method": "GET",
-      "path": "/api/v1/merchant/categories",
-      "status": 200,
-      "json": {
-        "items": [
-          {
-            "id": "66666666-6666-4666-8666-666666666601",
-            "name": "لیوان و فنجان",
-            "nameEn": "Mugs & cups",
-            "slug": "cat-a1b2c3",
-            "sortOrder": 0,
-            "isActive": true,
-            "createdAt": "2026-11-01T00:00:00.000Z",
-            "updatedAt": "2026-11-20T00:00:00.000Z"
-          }
-        ],
-        "total": 1,
-        "page": 1,
-        "pageSize": 100
-      }
-    },
-    {
-      "method": "GET",
       "path": "/api/v1/merchant/products",
       "status": 200,
       "json": {
@@ -278,6 +256,25 @@
         "freeCodeCount": 12,
         "claimedCodeCount": 3
       }
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/merchant/taxonomy/used-categories",
+      "status": 200,
+      "json": {
+        "categories": [
+          {
+            "globalCategoryId": "0c1c1c1c-0c1c-4c1c-8c1c-0c1c1c1c0001",
+            "slug": "mug-ceramic",
+            "titleFa": "فنجان و ماگ سرامیکی",
+            "pathFa": "خانه و آشپزخانه > ظروف > فنجان و ماگ سرامیکی",
+            "rootTitleFa": "خانه و آشپزخانه",
+            "totalProductCount": 2,
+            "activeProductCount": 1,
+            "inactiveProductCount": 1
+          }
+        ]
+      }
     }
   ],
   "expect": {
@@ -289,7 +286,9 @@
       "[aria-busy=true]"
     ]
   },
-  "assets": ["**/files/**"],
+  "assets": [
+    "**/files/**"
+  ],
   "interact": [
     {
       "role": "button",

@@ -1,3 +1,4 @@
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using TelegramCrm.Application.Common;
 using TelegramCrm.Domain.Entities;
@@ -24,21 +25,16 @@ internal static class PrintDocumentSeed
         var db = scope.ServiceProvider.GetRequiredService<CrmDbContext>();
 
         var now = DateTimeOffset.UtcNow;
-        var category = new Category
-        {
-            TenantId = tenantId,
-            Name = "دسته آزمایشی",
-            Slug = $"cat-{Guid.NewGuid():N}"[..16],
-            CreatedAt = now,
-            UpdatedAt = now,
-        };
-        db.Categories.Add(category);
+        var globalCategoryId = await db.GlobalCategories
+            .Where(category => category.Slug == "other-products")
+            .Select(category => category.Id)
+            .SingleAsync();
 
         var name = productName ?? "کالای آزمایشی";
         var product = new Product
         {
             TenantId = tenantId,
-            CategoryId = category.Id,
+            GlobalCategoryId = globalCategoryId,
             Name = "کالای چاپ",
             Price = 250_000m,
             Stock = 1_000,

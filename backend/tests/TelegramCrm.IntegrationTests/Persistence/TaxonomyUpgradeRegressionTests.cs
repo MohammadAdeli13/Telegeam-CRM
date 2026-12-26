@@ -57,6 +57,9 @@ public sealed class TaxonomyUpgradeRegressionTests
             Guid unlinkedProductId = Guid.NewGuid();
             Guid monitorsProductId = Guid.NewGuid();
             Guid tvsProductId = Guid.NewGuid();
+            Guid customerId = Guid.NewGuid();
+            Guid orderId = Guid.NewGuid();
+            Guid draftId = Guid.NewGuid();
 
             await ExecuteAsync(
                 connection,
@@ -171,6 +174,31 @@ public sealed class TaxonomyUpgradeRegressionTests
             await ExecuteAsync(
                 connection,
                 """
+                INSERT INTO "Customers" ("Id","TenantId","TelegramUserId","CreatedAt","UpdatedAt")
+                VALUES (@customer,@tenant,992001,now(),now());
+                INSERT INTO "Orders"
+                    ("Id","TenantId","CustomerId","Status","PaymentMethod","PaymentStatus",
+                     "TotalAmount","Currency","PlacedAt","CreatedAt","UpdatedAt")
+                VALUES
+                    (@order,@tenant,@customer,'Pending','CardToCard','AwaitingReceipt',
+                     1000,'IRT',now(),now(),now());
+                INSERT INTO "ProductDrafts"
+                    ("Id","CreatedAt","UpdatedAt","TenantId","CategoryId","SessionId","SourceChatId",
+                     "SourceMessageIds","FirstMessageId","Caption","MediaJson","Title","Price","Status","ExpiresAt")
+                VALUES
+                    (@draft,now(),now(),@tenant,@category,@session,-5550000001,ARRAY[992001]::integer[],
+                     992001,'Legacy draft','[]'::jsonb,'Legacy draft',1000,'ready',now() + interval '1 day');
+                """,
+                ("customer", customerId),
+                ("order", orderId),
+                ("draft", draftId),
+                ("tenant", tenantId),
+                ("category", categoryId),
+                ("session", Guid.NewGuid()));
+
+            await ExecuteAsync(
+                connection,
+                """
                 INSERT INTO "ProductAttributeValues"
                     ("Id","TenantId","ProductId","AttributeId","DataType","OptionCode","NumberValue")
                 VALUES
@@ -198,10 +226,11 @@ public sealed class TaxonomyUpgradeRegressionTests
 
             // M1 migration (DDL only) → pipeline in the locked order
             // (M1.0 delete removed-key PAVs → seed 5.0.4 → M1.3 → M1.4 → M1.5), exactly the production path.
-            await migrator.MigrateAsync();
+            await migrator.MigrateAsync("20261223014618_AddV0110CustomSpecificationsAndGlobalCategoryBackfill");
             var seeder = new GlobalTaxonomySeeder(db, NullLogger<GlobalTaxonomySeeder>.Instance);
             var pipeline = new TaxonomyBackfillPipeline(db, seeder, NullLogger<TaxonomyBackfillPipeline>.Instance);
             await pipeline.RunAsync();
+            await migrator.MigrateAsync();
 
             // H4 proof: M1.0 ran BEFORE the seeder and deleted the 5 seeded removed-key rows itself.
             // Had the seed run first, FK_ProductAttributeValues_Attribute ON DELETE CASCADE would
@@ -285,11 +314,33 @@ public sealed class TaxonomyUpgradeRegressionTests
                 connection,
                 $"SELECT count(*) FROM \"ProductCustomSpecifications\" WHERE \"ProductId\" IN ('{monitorsProductId}','{tvsProductId}')"));
 
-            // M1.5 — GlobalCategoryId is NOT NULL now.
+            // M2 — GlobalCategoryId stays NOT NULL and legacy columns/table are physically gone.
             Assert.Equal("NO", await ScalarAsync<string>(
                 connection,
                 "SELECT is_nullable FROM information_schema.columns " +
                 "WHERE table_schema = 'public' AND table_name = 'Products' AND column_name = 'GlobalCategoryId'"));
+            Assert.Equal(0, await ScalarAsync<int>(
+                connection,
+                "SELECT count(*) FROM information_schema.columns " +
+                "WHERE table_schema = 'public' AND table_name = 'Products' AND column_name IN ('CategoryId','SpecificationsJson')"));
+            Assert.Equal(0, await ScalarAsync<int>(
+                connection,
+                "SELECT count(*) FROM information_schema.tables WHERE table_schema = 'public' AND table_name = 'Categories'"));
+
+            // Existing orders and drafts survive the destructive drops with their data and links intact.
+            Assert.Equal(1, await ScalarAsync<int>(
+                connection,
+                $"SELECT count(*) FROM \"Orders\" WHERE \"Id\" = '{orderId}' AND \"TenantId\" = '{tenantId}' AND \"TotalAmount\" = 1000"));
+            Assert.Equal(1, await ScalarAsync<int>(
+                connection,
+                $"SELECT count(*) FROM \"ProductDrafts\" WHERE \"Id\" = '{draftId}' AND \"TenantId\" = '{tenantId}' AND \"Title\" = 'Legacy draft' AND \"Price\" = 1000 AND \"GlobalCategoryId\" IS NULL"));
+            Assert.Equal(3, await ScalarAsync<int>(connection, "SELECT count(*) FROM \"Products\""));
+            Assert.Equal(0, await ScalarAsync<int>(
+                connection,
+                "SELECT count(*) FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'ProductDrafts' AND column_name = 'CategoryId'"));
+            Assert.Equal(14, await ScalarAsync<int>(
+                connection,
+                "SELECT count(*) FROM \"ProductCustomSpecifications\" WHERE \"ProductId\" = '" + unlinkedProductId + "'"));
 
             // The v5.0.4 seed proof row exists and the dataset counts hold.
             Assert.Equal(1, await ScalarAsync<int>(
@@ -325,6 +376,64 @@ public sealed class TaxonomyUpgradeRegressionTests
         finally
         {
             await DropDatabaseAsync(databaseName);
+        }
+    }
+
+    [PostgresFact]
+    public async Task M2_FreshUp_Down_RestoresLegacyShape_AndUpAgainDropsIt()
+    {
+        var (connectionString, databaseName) = await CreateDatabaseAsync();
+        try
+        {
+            var options = new DbContextOptionsBuilder<CrmDbContext>().UseNpgsql(connectionString).Options;
+            await using var db = new CrmDbContext(options, new TenantContext());
+            var migrator = db.GetService<IMigrator>();
+
+            await migrator.MigrateAsync();
+            await AssertM2ShapeAsync(db, dropped: true);
+
+            await migrator.MigrateAsync("20261223120000_MakeProductCategoryIdNullable");
+            await AssertM2ShapeAsync(db, dropped: false);
+
+            await migrator.MigrateAsync();
+            await AssertM2ShapeAsync(db, dropped: true);
+        }
+        finally
+        {
+            await DropDatabaseAsync(databaseName);
+        }
+    }
+
+    private static async Task AssertM2ShapeAsync(CrmDbContext db, bool dropped)
+    {
+        var connection = (NpgsqlConnection)db.Database.GetDbConnection();
+        await connection.OpenAsync();
+        try
+        {
+            Assert.Equal(
+                dropped ? 0 : 1,
+                await ScalarAsync<int>(
+                    connection,
+                    "SELECT count(*) FROM information_schema.tables WHERE table_schema = 'public' AND table_name = 'Categories'"));
+            Assert.Equal(
+                dropped ? 0 : 2,
+                await ScalarAsync<int>(
+                    connection,
+                    "SELECT count(*) FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'Products' AND column_name IN ('CategoryId','SpecificationsJson')"));
+            Assert.Equal(
+                dropped ? 0 : 1,
+                await ScalarAsync<int>(
+                    connection,
+                    "SELECT count(*) FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'ProductDrafts' AND column_name = 'CategoryId'"));
+            Assert.Equal(
+                dropped ? "NO" : "YES",
+                await ScalarAsync<string>(
+                    connection,
+                    "SELECT is_nullable FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'Products' AND column_name = 'GlobalCategoryId'"));
+        }
+        finally
+        {
+            await connection.CloseAsync();
         }
     }
 

@@ -248,23 +248,16 @@ public sealed class V060WishlistTests
         var userId = await db.Users.Where(u => u.TelegramUserId == buyerTelegramId).Select(u => u.Id).FirstAsync();
         var now = DateTimeOffset.UtcNow;
 
-        var category = new Category
-        {
-            TenantId = tenantId,
-            Name = "quota fixture",
-            Slug = $"quota-{Guid.NewGuid():N}"[..20],
-            CreatedAt = now,
-            UpdatedAt = now,
-        };
-
-        db.Categories.Add(category);
-        await db.SaveChangesAsync();
+        var globalCategoryId = await db.GlobalCategories
+            .Where(category => category.Slug == "other-products")
+            .Select(category => category.Id)
+            .SingleAsync();
 
         var products = Enumerable.Range(0, count)
             .Select(index => new Product
             {
                 TenantId = tenantId,
-                CategoryId = category.Id,
+                GlobalCategoryId = globalCategoryId,
                 Name = $"محصول {index}",
                 Price = 10m,
                 Stock = 1,

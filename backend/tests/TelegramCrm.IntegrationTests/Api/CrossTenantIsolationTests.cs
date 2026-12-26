@@ -21,49 +21,6 @@ public sealed class CrossTenantIsolationTests : IClassFixture<CrmApiFactory>
         _factory = factory;
     }
 
-    [Fact]
-    public async Task TenantA_ReadingTenantBsCategory_Returns404()
-    {
-        var tenantA = await MerchantTestClient.CreateAsync(_factory, 90001);
-        var tenantB = await MerchantTestClient.CreateAsync(_factory, 90002);
-
-        var categoryB = await CreateCategoryAsync(tenantB, "b-category");
-
-        var response = await tenantA.Client.GetAsync(
-            new Uri($"/api/v1/merchant/categories/{categoryB}", UriKind.Relative));
-
-        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
-        Assert.NotEqual(HttpStatusCode.Forbidden, response.StatusCode);
-    }
-
-    [Fact]
-    public async Task TenantA_ModifyingTenantBsCategory_Returns404()
-    {
-        var tenantA = await MerchantTestClient.CreateAsync(_factory, 90003);
-        var tenantB = await MerchantTestClient.CreateAsync(_factory, 90004);
-
-        var categoryB = await CreateCategoryAsync(tenantB, "b-category");
-
-        var response = await tenantA.Client.PatchAsJsonAsync(
-            new Uri($"/api/v1/merchant/categories/{categoryB}", UriKind.Relative),
-            new { name = "hijacked" });
-
-        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
-    }
-
-    [Fact]
-    public async Task TenantA_DeletingTenantBsCategory_Returns404()
-    {
-        var tenantA = await MerchantTestClient.CreateAsync(_factory, 90005);
-        var tenantB = await MerchantTestClient.CreateAsync(_factory, 90006);
-
-        var categoryB = await CreateCategoryAsync(tenantB, "b-category");
-
-        var response = await tenantA.Client.DeleteAsync(
-            new Uri($"/api/v1/merchant/categories/{categoryB}", UriKind.Relative));
-
-        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
-    }
 
     [Fact]
     public async Task TenantA_ReadingTenantBsProduct_Returns404()
@@ -115,22 +72,6 @@ public sealed class CrossTenantIsolationTests : IClassFixture<CrmApiFactory>
     }
 
     [Fact]
-    public async Task TenantA_ListingItsOwnCategories_DoesNotSeeTenantBs()
-    {
-        var tenantA = await MerchantTestClient.CreateAsync(_factory, 90013);
-        var tenantB = await MerchantTestClient.CreateAsync(_factory, 90014);
-
-        await CreateCategoryAsync(tenantA, "a-only");
-        await CreateCategoryAsync(tenantB, "b-only");
-
-        var page = await tenantA.Client.GetFromJsonAsync<PagedDto<CategoryDto>>(
-            new Uri("/api/v1/merchant/categories", UriKind.Relative), _json);
-
-        Assert.NotNull(page);
-        Assert.All(page!.Items, c => Assert.Equal("a-only", c.Slug));
-    }
-
-    [Fact]
     public async Task MerchantRoute_WithoutATenantScopedToken_Returns403()
     {
         // A token with no tenant_id cannot satisfy the `Merchant` policy: that is a role
@@ -145,20 +86,16 @@ public sealed class CrossTenantIsolationTests : IClassFixture<CrmApiFactory>
         client.DefaultRequestHeaders.Authorization =
             new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", auth!.AccessToken);
 
-        var response = await client.GetAsync(new Uri("/api/v1/merchant/categories", UriKind.Relative));
+        var response = await client.GetAsync(new Uri("/api/v1/merchant/products", UriKind.Relative));
 
         Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
     }
 
-    private static async Task<Guid> CreateCategoryAsync(MerchantTestClient tenant, string slug)
+    private static Task<Guid> CreateCategoryAsync(MerchantTestClient tenant, string slug)
     {
-        var response = await tenant.Client.PostAsJsonAsync(
-            new Uri("/api/v1/merchant/categories", UriKind.Relative),
-            new { name = slug, slug, sortOrder = 0, isActive = true });
-
-        response.EnsureSuccessStatusCode();
-        var category = await response.Content.ReadFromJsonAsync<CategoryDto>(_json);
-        return category!.Id;
+        _ = tenant;
+        _ = slug;
+        return Task.FromResult(TestLeaves.Other);
     }
 
     private static async Task<Guid> CreateProductAsync(MerchantTestClient tenant, string name, int stock = 5)
@@ -167,7 +104,7 @@ public sealed class CrossTenantIsolationTests : IClassFixture<CrmApiFactory>
 
         var response = await tenant.Client.PostAsJsonAsync(
             new Uri("/api/v1/merchant/products", UriKind.Relative),
-            new { categoryId, name, price = 12.50m, stock, isActive = true });
+            new { globalCategoryId = categoryId, name, price = 12.50m, stock, isActive = true });
 
         response.EnsureSuccessStatusCode();
         var product = await response.Content.ReadFromJsonAsync<ProductDto>(_json);

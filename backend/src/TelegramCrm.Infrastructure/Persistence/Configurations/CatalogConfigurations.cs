@@ -5,40 +5,6 @@ using TelegramCrm.Domain.Enums;
 
 namespace TelegramCrm.Infrastructure.Persistence.Configurations;
 
-public sealed class CategoryConfiguration : IEntityTypeConfiguration<Category>
-{
-    public void Configure(EntityTypeBuilder<Category> builder)
-    {
-        EntityMapping.MapBase(builder, "Categories");
-        EntityMapping.MapTenant(builder);
-
-        builder.Property(e => e.Name).IsRequired().HasMaxLength(120);
-        builder.Property(e => e.NameEn).HasMaxLength(120);
-        builder.Property(e => e.Slug).IsRequired().HasMaxLength(40);
-        builder.Property(e => e.SortOrder).IsRequired().HasDefaultValue(0);
-        builder.Property(e => e.IsActive).IsRequired();
-
-        builder.Property(e => e.SpecificationTemplateJson)
-            .IsRequired()
-            .HasColumnType("jsonb")
-            .HasDefaultValue("[]");
-        builder.ToTable(t => t.HasCheckConstraint(
-            "CK_Categories_SpecificationTemplate",
-            "CASE WHEN jsonb_typeof(\"SpecificationTemplateJson\") = 'array' THEN jsonb_array_length(\"SpecificationTemplateJson\") <= 30 ELSE false END"));
-
-        builder.HasIndex(e => new { e.TenantId, e.Slug }).IsUnique();
-
-        // Self-referencing tree: RESTRICT keeps a category with children from vanishing silently —
-        // the service turns that into 409 category_has_children.
-        builder.HasIndex(e => new { e.TenantId, e.ParentCategoryId });
-
-        builder.HasOne(e => e.ParentCategory)
-            .WithMany(c => c.Children)
-            .HasForeignKey(e => e.ParentCategoryId)
-            .OnDelete(DeleteBehavior.Restrict);
-    }
-}
-
 public sealed class ProductConfiguration : IEntityTypeConfiguration<Product>
 {
     public void Configure(EntityTypeBuilder<Product> builder)
@@ -54,10 +20,6 @@ public sealed class ProductConfiguration : IEntityTypeConfiguration<Product>
         builder.Property(e => e.DiscountBasePrice).HasPrecision(18, 2);
         builder.Property(e => e.CostPrice).HasPrecision(18, 2);
         builder.Property(e => e.Sku).HasMaxLength(64);
-        builder.Property(e => e.SpecificationsJson)
-            .IsRequired()
-            .HasColumnType("jsonb")
-            .HasDefaultValue("[]");
         builder.Property(e => e.Stock).IsRequired();
         builder.Property(e => e.IsActive).IsRequired();
 
@@ -74,11 +36,6 @@ public sealed class ProductConfiguration : IEntityTypeConfiguration<Product>
             .IsUnique()
             .HasFilter("\"Sku\" IS NOT NULL")
             .HasDatabaseName("UX_Products_Sku");
-
-        builder.HasOne(e => e.Category)
-            .WithMany(c => c.Products)
-            .HasForeignKey(e => e.CategoryId)
-            .OnDelete(DeleteBehavior.Restrict);
 
         builder.ToTable(t =>
         {

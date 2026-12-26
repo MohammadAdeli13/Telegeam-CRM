@@ -1,6 +1,6 @@
 using System.Globalization;
 using System.Text;
-using TelegramCrm.Application.Common;
+
 using TelegramCrm.Domain.Exceptions;
 
 namespace TelegramCrm.Application.Merchant;
@@ -319,9 +319,6 @@ public static class ChannelPostCaption
             FormatVersion);
     }
 
-    /// <summary>One rendered specification line in plain text: <c>key: value</c>, or the options joined.</summary>
-    public static string SpecLine(ProductSpecificationDto row) => $"{row.Key}: {SpecValue(row, rightToLeft: true)}";
-
     /// <summary>One rendered v0.11.0 §4.6 caption row in plain text: <c>label: displayValue</c>.</summary>
     public static string SpecLine(CaptionSpecificationRow row) => $"{row.LabelFa}: {row.DisplayValue}";
 
@@ -329,15 +326,6 @@ public static class ChannelPostCaption
     /// Length of <paramref name="html"/> as Telegram counts it: tags removed, entities decoded, UTF-16 code units.
     /// </summary>
     public static int VisibleLength(string html) => ChannelCaptionMarkup.VisibleLength(html);
-
-    /// <summary>
-    /// The value of a specification row: its selected options joined with the list separator of the shop's language, or
-    /// its free-form value. A Persian shop must not print an English comma inside an RTL sentence, and vice versa.
-    /// </summary>
-    private static string SpecValue(ProductSpecificationDto row, bool rightToLeft) =>
-        row.Values is { Count: > 0 }
-            ? string.Join(rightToLeft ? "، " : ", ", row.Values)
-            : row.Value;
 
     /// <summary>
     /// The header (§A.2 G3, G4): the bold title, then the bold price line, then the struck-through compare-at line —

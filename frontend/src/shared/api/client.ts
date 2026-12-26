@@ -276,6 +276,8 @@ const PROBLEM_CODE_KEYS = {
   duplicate_custom_spec_title: 'errors.duplicate_custom_spec_title',
   discount_target_conflict: 'errors.discount_target_conflict',
   discount_target_required: 'errors.discount_target_required',
+  discount_category_empty: 'errors.discount_category_empty',
+  global_category_required: 'errors.global_category_required',
 } as const satisfies Record<string, string>;
 
 /** The sole allow-list; exported only so the all-code audit can iterate it. */

@@ -24,6 +24,19 @@
     "otherProducts": {
       "label": "Other products"
     },
-    "customValuePlaceholder": "Enter the custom value"
+    "customValuePlaceholder": "Enter the custom value",
+    "usedCategories": {
+      "tab": "Categories",
+      "title": "Shop categories",
+      "openProducts": "Show products in this category",
+      "productsCount": "{{products}} products",
+      "activeCount": "{{products}} active",
+      "inactiveCount": "{{products}} inactive",
+      "empty": "No products are linked to any global category yet.",
+      "emptyDiscount": "Your shop has no categories with products yet. Add a product first.",
+      "loading": "Loading your shop categories…",
+      "error": "Could not load your shop categories. Try again.",
+      "retry": "Try again"
+    }
   }
 }

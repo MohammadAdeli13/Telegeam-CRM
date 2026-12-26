@@ -751,6 +751,7 @@ describe('StorefrontProductDetailPage breadcrumb (v0.3.0-a1 item 1)', () => {
 
     const heading = await screen.findByRole('heading', { level: 1, name: 'قهوه اسپرسو' });
     const nav = screen.getByRole('navigation', { name: 'مسیر دسته‌بندی' });
+    expect(nav).toHaveAttribute('dir', 'rtl');
 
     // Above the title in reading order.
     expect(nav.compareDocumentPosition(heading) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
@@ -791,6 +792,21 @@ describe('StorefrontProductDetailPage breadcrumb (v0.3.0-a1 item 1)', () => {
     expect(row).toHaveClass('overflow-hidden');
     // The full name is still the text node — no server string is truncated in data.
     expect(crumb).toHaveTextContent(longName);
+  });
+
+  it('isolates the Persian path as RTL under an English UI so root→leaf never reverses (A5)', async () => {
+    setAppLanguage('en', { explicit: false });
+    mockProductWith({ globalCategoryPathFa: categoryPath });
+    renderProductDetail();
+
+    const nav = await screen.findByRole('navigation', { name: 'Category path' });
+    expect(nav).toHaveAttribute('dir', 'rtl');
+    const items = within(nav).getAllByRole('listitem');
+    expect(items.map((item) => item.textContent?.replace(/\s|\//g, ''))).toEqual([
+      'پوشاک',
+      'کفش',
+      'کتانی',
+    ]);
   });
 
   it('renders no breadcrumb at all when the global path is empty', async () => {

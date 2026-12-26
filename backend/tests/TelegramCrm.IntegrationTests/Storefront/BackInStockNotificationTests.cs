@@ -827,7 +827,7 @@ public sealed class BackInStockNotificationTests
 
         using (var edited = await merchant.Client.PatchAsJsonAsync(
                    new Uri($"/api/v1/merchant/products/{productId}", UriKind.Relative),
-                   new { name = "دفتر طرح‌دار (ویرایش)", price = 88_000m, stock = 7 }))
+                   new { name = "دفتر طرح‌دار (ویرایش)", price = 88_000m, stock = 7, globalCategoryId = TestLeaves.Other }))
         {
             Assert.Equal(HttpStatusCode.OK, edited.StatusCode);
         }

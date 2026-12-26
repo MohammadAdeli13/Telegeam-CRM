@@ -141,7 +141,9 @@
     "custom_spec_title_invalid": "هر مشخصه باید عنوانی تا ۸۰ نویسه داشته باشد.",
     "custom_spec_value_invalid": "هر مشخصه باید مقداری تا ۵۰۰ نویسه داشته باشد.",
     "duplicate_custom_spec_title": "دو مشخصهٔ تکمیلی عنوان یکسان دارند.",
-    "discount_target_conflict": "یا دسته‌بندی یا محصولات را انتخاب کنید، نه هر دو."
+    "discount_target_conflict": "یا دسته‌بندی یا محصولات را انتخاب کنید، نه هر دو.",
+    "discount_category_empty": "این دسته‌بندی محصولی ندارد؛ نمی‌توان به آن تخفیف داد.",
+    "global_category_required": "برای این محصول یک دسته‌بندی انتخاب کنید."
   },
   "currencies": {
     "IRT": "تومان",

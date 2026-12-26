@@ -438,22 +438,12 @@ public sealed class PreparedShareServiceTests
 
             context.SetTenant(tenant.Id);
 
-            var categoryId = Guid.NewGuid();
-            db.Categories.Add(new Category
-            {
-                Id = categoryId,
-                TenantId = tenant.Id,
-                Name = "Category",
-                Slug = "category",
-                CreatedAt = clock.UtcNow,
-                UpdatedAt = clock.UtcNow,
-            });
             var productId = Guid.NewGuid();
             db.Products.Add(new Product
             {
                 Id = productId,
                 TenantId = tenant.Id,
-                CategoryId = categoryId,
+                GlobalCategoryId = Guid.Parse("8c1f68e1-fd54-5dcc-aaf8-285e0a953af8"),
                 Name = productName,
                 Price = price,
                 Stock = 3,

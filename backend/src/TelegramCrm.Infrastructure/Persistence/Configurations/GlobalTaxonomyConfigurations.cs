@@ -167,19 +167,14 @@ public sealed class GlobalTaxonomySeedConfiguration : IEntityTypeConfiguration<G
 }
 
 /// <summary>
-/// The v0.10.0 portion of the <see cref="Product"/> mapping (contract §3.1): optional leaf link, its
+/// The global taxonomy portion of the <see cref="Product"/> mapping: required leaf link, its
 /// RESTRICT foreign key and the reverse-lookup index. Coexists with <c>ProductConfiguration</c>.
 /// </summary>
 public sealed class ProductGlobalTaxonomyConfiguration : IEntityTypeConfiguration<Product>
 {
     public void Configure(EntityTypeBuilder<Product> builder)
     {
-        // v0.11.0 §1.2: the leaf link is REQUIRED at the DB level after the guarded M1.5 pipeline step.
-        // The EF model keeps it nullable: the migration is additive (no SET NOT NULL), the backfill
-        // pipeline owns the constraint, and test fixtures that predate the v5.0.4 seed can still
-        // insert products. Every application write path resolves a leaf (create defaults to
-        // other-products), so no request handler ever writes NULL.
-        builder.Property(e => e.GlobalCategoryId).HasColumnType("uuid");
+        builder.Property(e => e.GlobalCategoryId).IsRequired().HasColumnType("uuid");
 
         builder.HasOne(e => e.GlobalCategory)
             .WithMany()

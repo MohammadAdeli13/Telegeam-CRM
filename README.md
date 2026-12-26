@@ -1,14 +1,14 @@
-# Telegram CRM
+# JARAS (Telegram CRM)
 
-> **Status:** MVP Complete (P0–P5) — Full-stack multi-tenant Telegram Mini App CRM & Storefront verified by real PostgreSQL 16 integration tests, Vitest, and full-stack Docker Compose + Playwright E2E in CI.
+> **Status:** Multi-tenant Telegram Mini App storefront & merchant CRM. The live release is v0.9.0; `main` additionally carries the v0.11.0 global-taxonomy cutover (taxonomy seed v5.0.4, PRs #74–#76) — check the release/deploy state before assuming `main` is what production runs. Verified by PostgreSQL 16 integration tests, Vitest, and full-stack Docker Compose + Playwright E2E in CI.
 
 Monorepo for a multi-tenant Telegram Mini App CRM and storefront designed for Telegram channel sellers, featuring bilingual Persian/English (`fa`/`en`) UI with native RTL/LTR support.
 
 | Layer | Stack |
 |---|---|
 | Backend | ASP.NET Core 10 LTS (modular monolith), EF Core 10, PostgreSQL 16, FluentValidation, Telegram.Bot |
-| Frontend | React 19, Vite 6, TypeScript (strict), Tailwind CSS v4, shadcn/ui, TanStack Query, i18next (FA/EN, RTL/LTR), `@tma.js/sdk-react` |
-| Infra & CI | Docker Compose (PostgreSQL 16 + API + Web + Nginx reverse proxy), GitHub Actions (7 jobs incl. live Playwright E2E) |
+| Frontend | React 19, Vite 6, TypeScript (strict), Tailwind CSS v4, shadcn/ui, TanStack Query, i18next (FA/EN, RTL/LTR), in-repo Telegram WebApp bridge (`frontend/src/shared/lib/telegram.ts`) |
+| Infra & CI | Docker Compose (PostgreSQL 16 + API + Web + Nginx reverse proxy), GitHub Actions (7 jobs incl. `ci-status` gate and live Playwright E2E), GHCR image publishing, Dependabot |
 
 Architecture decisions live in [`docs/decisions/`](docs/decisions/); the API contract is [`contracts/openapi.json`](contracts/openapi.json) (generated from the backend build — never hand-edited).
 
@@ -17,7 +17,7 @@ Architecture decisions live in [`docs/decisions/`](docs/decisions/); the API con
 ## Core Capabilities
 
 - **Multi-Tenancy & Security:** Single-database `TenantId` isolation enforced by EF Core `GlobalQueryFilters` + `TenantGuardInterceptor`, cross-tenant requests return `404` (never `403`), HMAC-SHA256 Telegram `initData` validation (including replay & future `auth_date` checks), HS256 JWT stored only in memory/`sessionStorage` (zero `localStorage`).
-- **Merchant Panel (`/merchant`):** Live KPI dashboard, Categories & Products CRUD, atomic `stock-adjust` (`409 insufficient_stock`), magic-byte-validated product image uploads with atomic primary image swap, Order lifecycle state machine (`Pending → Confirmed → Preparing → Shipped → Delivered / Cancelled`) with `xmin` concurrency and idempotent stock restore, CRM Customers & Tags, and JSON-validated Shop Settings.
+- **Merchant Panel (`/merchant`):** Live KPI dashboard, products on the global taxonomy (structured attributes, variants, digital delivery/code pools) with atomic `stock-adjust` (`409 insufficient_stock`), magic-byte-validated product image uploads with atomic primary image swap, order lifecycle state machine (`Pending → Confirmed → Preparing → Shipped → Delivered / Cancelled`) with `xmin` concurrency, coupons, campaigns, channel ingestion/publishing, staff RBAC, tracking-code Excel/CSV import, CRM customers & tags, and JSON-validated shop settings. Tenant feature flags default **on** for new shops (`TenantFeatureFlags.Default`).
 - **Customer Storefront (`/s/:shopSlug`):** Mobile-first bilingual catalog, category filtering & search, product detail gallery, `sessionStorage` cart per shop, server-side cart validation, `Idempotency-Key` checkout, customer order tracking & `Pending` cancellation, and Telegram BackButton integration.
 - **Telegram Bot & Outbox:** Single-platform bot webhook (`X-Telegram-Bot-Api-Secret-Token` constant-time verification) handling `/start` and `/start shop_{slug}` deep links, plus transactional `OutboxProcessor` notifications.
 
@@ -53,7 +53,7 @@ docker compose -f infrastructure/docker-compose.yml --env-file .env up -d --buil
 ## Local Development & Verification
 
 ```bash
-# Backend (.NET 10.0.404)
+# Backend (.NET SDK from global.json: 10.0.300, rollForward latestFeature)
 dotnet restore backend/TelegramCrm.sln
 dotnet build backend/TelegramCrm.sln --no-restore -c Release
 dotnet test backend/TelegramCrm.sln -c Release
@@ -65,7 +65,9 @@ pnpm gen:api
 pnpm typecheck
 pnpm lint
 pnpm test
+pnpm tokens:check
 pnpm build
+pnpm bundle:check
 ```
 
 ---
@@ -81,7 +83,7 @@ Telegram Mini Apps require HTTPS. Place a TLS terminator (Caddy, Traefik, or Clo
 curl -X POST "https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/setWebhook"   -H "Content-Type: application/json"   -d "{"url":"https://your-domain.example/api/v1/telegram/webhook","secret_token":"${TELEGRAM_WEBHOOK_SECRET}"}"
 ```
 
-3. Share any shop directly via deep link: `https://t.me/<your_bot_username>?start=shop_<shopSlug>`.
+3. Share any shop directly via the Mini App deep link: `https://t.me/jarasapp_bot/shop?startapp=shop_<shopSlug>` (bot username and Mini App short name come from `TELEGRAM_BOT_USERNAME` / `TELEGRAM_MINIAPP_SHORT_NAME`).
 
 ---
 

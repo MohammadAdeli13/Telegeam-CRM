@@ -135,7 +135,8 @@ public sealed class V040b3ChannelPublishingMigrationTests
             Assert.Equal(0, droppedColumns);
 
             Assert.Equal("@legacy_channel", await db.Tenants.Select(t => t.TelegramChannel).SingleAsync());
-            Assert.Equal("Legacy category", await db.Categories.Select(c => c.Name).SingleAsync());
+            Assert.Equal("Legacy category", await db.Database
+                .SqlQueryRaw<string>("""SELECT "Name" AS "Value" FROM "Categories" """).SingleAsync());
         }
         finally
         {

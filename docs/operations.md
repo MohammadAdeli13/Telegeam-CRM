@@ -13,15 +13,21 @@ Superseded runs on the same ref are cancelled (`concurrency.cancel-in-progress`)
 
 | Job | Steps | Verification scope |
 |---|---|---|
-| `backend-build` | `dotnet restore` → `build -c Release` → `test` against real **PostgreSQL 16** service → export `contracts/openapi.json` artifact | Migrations, constraints, `xmin`, unit & integration tests |
-| `frontend-build` | `pnpm install --frozen-lockfile` → `pnpm typecheck` → `pnpm test` (Vitest) → `pnpm build` | TypeScript strict, i18n parity, RTL audit, session policy, Vite bundle |
+| `backend-build` | `dotnet restore` → `build -c Release` → `test` against real **PostgreSQL 16** service → regenerate `contracts/openapi.json` and **fail on drift** vs the committed contract → upload artifact | Migrations, constraints, `xmin`, unit & integration tests, backend↔contract sync |
+| `frontend-build` | `pnpm install --frozen-lockfile` → `pnpm typecheck` → `pnpm test` (Vitest) → `pnpm tokens:check` → `pnpm build` → `pnpm bundle:check` | TypeScript strict, i18n parity, RTL audit, session policy, design tokens, bundle budget |
 | `lint` | `dotnet format --verify-no-changes` + `pnpm lint` (ESLint) | Code style & analyzers across backend and frontend |
-| `contract-check` | Regenerate `frontend/src/types/api.d.ts` from `contracts/openapi.json` and fail on diff | Zero API contract drift |
+| `contract-check` | Regenerate `frontend/src/types/api.d.ts` from `contracts/openapi.json` and fail on diff | Contract↔frontend-types sync (backend↔contract sync is gated in `backend-build`) |
 | `compose-config` | `docker compose config --quiet` + `nginx -t` on both nginx configs | Manifest and nginx syntax |
 | `e2e` | `docker compose up -d --build --wait` + Playwright Chromium (`390x844`) running `frontend/e2e/full-stack.mjs` | Full live stack: PostgreSQL 16 + auto-migration + API + `/files` + Nginx + React 19 RTL/LTR + real HMAC auth + checkout + merchant confirm |
 | `ci-status` | Final gate job; fails if any of the 6 jobs above did not strictly succeed | Branch protection required status check |
 
 **Merge policy.** Merge only when `ci-status` is green.
+
+All workflow actions are pinned by full commit SHA with a version comment;
+`.github/dependabot.yml` opens weekly update PRs for GitHub Actions, npm
+(`/frontend`) and NuGet (`/backend`). Missing project inputs
+(`backend/TelegramCrm.sln`, `frontend/package.json`, `contracts/openapi.json`)
+fail their job explicitly — no detect-and-skip path remains.
 
 ---
 
@@ -33,11 +39,31 @@ CI itself uses throwaway dummy secrets for testing only.
 | Variable | Required | Description |
 |---|---|---|
 | `POSTGRES_PASSWORD` | Yes | PostgreSQL 16 password |
+| `POSTGRES_DB` / `POSTGRES_USER` | Default `telegram_crm` | Database name / user (host `db` and port `5432` are hardcoded in compose) |
 | `TELEGRAM_BOT_TOKEN` | Yes | Bot token from `@BotFather` |
 | `TELEGRAM_WEBHOOK_SECRET` | Yes | Random hex secret (`openssl rand -hex 32`) matched against `X-Telegram-Bot-Api-Secret-Token` |
 | `JWT_SECRET` | Yes | High-entropy signing key, ≥32 bytes (`openssl rand -base64 48`) |
+| `JWT_ISSUER` / `JWT_AUDIENCE` / `JWT_ACCESS_TOKEN_MINUTES` | Defaults in compose | JWT issuer, audience and access-token lifetime |
 | `TELEGRAM_MINI_APP_BASE_URL` | Prod | Public HTTPS URL of the Mini App (used in `/start` WebApp buttons) |
+| `PUBLIC_APP_BASE_URL` | Prod | Canonical origin for share links / Open Graph (`App__PublicBaseUrl`); empty falls back to the forwarded host — set it in production |
+| `TELEGRAM_BOT_USERNAME` / `TELEGRAM_MINIAPP_SHORT_NAME` | Default `jarasapp_bot` / `shop` | Mini App link identity (`https://t.me/{bot}/{short}`) |
+| `TELEGRAM_API_BASE_URL` | Default `https://api.telegram.org` | Bot API endpoint; only the e2e profile points it at `telegram-mock` |
+| `TELEGRAM_ENABLE_OUTBOX_WORKER` | Default `true` | Outbox notification worker toggle |
+| `APP_ENFORCE_TMA_ONLY` | Default `true` | Telegram-Mini-App-only access gate; `false` is dev/demo only |
 | `DATABASE_AUTO_MIGRATE` | Default `true` | Applies pending EF Core migrations on API container startup |
+| `ASPNETCORE_ENVIRONMENT` | Default `Production` | API environment name |
+| `VITE_API_BASE_URL` | Default `/api/v1` | Frontend build-time API base |
+| `PROXY_HTTP_PORT` | Default `8080` | Host port published by the proxy |
+| `MOCK_HTTP_PORT` | Default `8091` | telegram-mock send-log port, compose `e2e` profile only |
+
+`.env.example` is the template for exactly this compose-consumed set. Three
+real API configuration keys are **not** plumbed through compose yet, so
+setting them in `.env` does not change the compose stack (they work in the
+API process environment of a non-compose deployment):
+`Features__Enabled` (feature-flag kill switch, default `true`),
+`Auth__InitDataMaxAgeSeconds` (initData replay window, default `86400`) and
+`Orders__EnableExpiryWorker` (default `true`). Wiring them through
+`docker-compose.yml` is a separate infrastructure change.
 
 Rules:
 - Never echo a secret in a workflow log.
@@ -150,8 +176,8 @@ Add these to the host `.env` (values are the production ones; `.env.example` shi
 placeholders only):
 
 ```
-TELEGRAM_BOT_USERNAME=Tlgrm_CRM_bot
-TELEGRAM_MINIAPP_SHORT_NAME=SHOP
+TELEGRAM_BOT_USERNAME=jarasapp_bot
+TELEGRAM_MINIAPP_SHORT_NAME=shop
 APP_ENFORCE_TMA_ONLY=true
 ```
 
@@ -205,7 +231,7 @@ curl -s -o /dev/null -w '%{http_code}\n' http://localhost:8080/api/v1/storefront
 
 # c) entry routing contract — always 200, no catalogue data in the body
 curl -fsS "http://localhost:8080/api/v1/public/tma-redirect?shopSlug=REPLACE_WITH_SHOP_SLUG"
-#    expect {"shopSlug":"...","shopName":"...","miniAppUrl":"https://t.me/Tlgrm_CRM_bot/SHOP?startapp=shop_...","found":true}
+#    expect {"shopSlug":"...","shopName":"...","miniAppUrl":"https://t.me/jarasapp_bot/shop?startapp=shop_...","found":true}
 #    unknown/inactive slug must answer 200 with found:false and null name/url (no 404 oracle)
 curl -fsS "http://localhost:8080/api/v1/public/tma-redirect?shopSlug=zzz-does-not-exist"
 #    missing parameter is a caller defect: expect 400 invalid_shop_slug
@@ -216,7 +242,7 @@ curl -fsSI http://localhost:8080/ | grep -i 'content-security-policy'
 #    expect frame-ancestors 'self' https://web.telegram.org https://*.telegram.org
 ```
 
-Then, with a real Telegram account: open `https://t.me/Tlgrm_CRM_bot/SHOP?startapp=shop_<slug>`
+Then, with a real Telegram account: open `https://t.me/jarasapp_bot/shop?startapp=shop_<slug>`
 from the bot button → catalogue renders; open a product link `shop_<slug>__p_<22-char-token>` →
 product detail renders; open `https://<host>/` in a desktop browser → Open-in-Telegram page, not
 a 401 wall.
@@ -252,6 +278,8 @@ docker compose -f infrastructure/docker-compose.yml up -d --build --wait
 
 Tags per publish: `<ref name>` (tag pushes only, e.g. `v0.2.1`) and `sha-<12 hex>`. Never
 `:latest` — deployments pin a tag. Permissions are `contents: read` + `packages: write`; the
-workflow authenticates with the ephemeral `GITHUB_TOKEN` and consumes **no** secrets. It has
-no deploy or migration step by design.
+workflow authenticates with the ephemeral `GITHUB_TOKEN` and consumes **no** secrets. Actions
+are SHA-pinned, and each image is published with BuildKit provenance (`mode=max`) and an SBOM
+attestation. It has no deploy or migration step by design, and it is not gated on the CI
+workflow — only tag commits that are already green on `main`.
 

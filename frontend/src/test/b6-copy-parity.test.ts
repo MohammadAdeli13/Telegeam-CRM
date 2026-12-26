@@ -140,8 +140,11 @@ describe('v0.3.0-b7 locale copy contract', () => {
     // +2 reorder labels for the custom-specification editor (`moveRowUp`/`moveRowDown`).
     // −58 §7.2 deprecated legacy category/spec keys (`merchant.catalog.*`, 0
     // references in `src`/`e2e`): 1106 → 1048.
-    expect(english.size).toBe(1050);
-    expect(persian.size).toBe(1050);
+    // +2 base leaves v0.11.0 PR-3: `errors.discount_category_empty` (A4) and
+    // `errors.global_category_required` (A7) are allow-listed and must resolve
+    // eagerly on the discounts/catalogue pages: 1050 → 1052.
+    expect(english.size).toBe(1052);
+    expect(persian.size).toBe(1052);
   });
 
   it('pins each bundle size so a leaf can only move by editing both sides', () => {
@@ -155,8 +158,8 @@ describe('v0.3.0-b7 locale copy contract', () => {
     // + 15 §6.3 error codes + 2 PDP keys + 2 custom-spec reorder labels − 58 §7.2
     // deprecated keys = 918.
     // Code-pool stock copy remains in the lazy variants bundle, not `errors.*`.
-    expect(leaves(BASE_TREE_EN)).toHaveLength(918);
-    expect(leaves(BASE_TREE_FA)).toHaveLength(918);
+    expect(leaves(BASE_TREE_EN)).toHaveLength(920);
+    expect(leaves(BASE_TREE_FA)).toHaveLength(920);
     expect(leaves(V030C_TREE_EN)).toHaveLength(78);
     // `fa` is one higher on purpose: the Persian sheet's Jalali field needs its own
     // `dateHint` wording ("enter the Jalali date"), which overrides the base

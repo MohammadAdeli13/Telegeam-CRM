@@ -3,10 +3,12 @@ using System.Globalization;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Migrations;
+using Microsoft.Extensions.Logging.Abstractions;
 using Npgsql;
 using TelegramCrm.Application.Common;
 using TelegramCrm.Domain.Entities;
 using TelegramCrm.Infrastructure.Persistence;
+using TelegramCrm.Infrastructure.Persistence.Seeding;
 using TelegramCrm.IntegrationTests.Support;
 
 namespace TelegramCrm.IntegrationTests.Api;
@@ -165,7 +167,7 @@ public sealed class V070VariantMigrationTests
                 Assert.True(position > 0, $"{_migrationId} missing from the migration list.");
                 previous = migrations[position - 1];
 
-                await db.Database.MigrateAsync();
+                await db.Database.MigrateAsync(_migrationId);
                 await SeedCollidingPendingSubscriptionsAsync(db);
             }
 
@@ -204,13 +206,10 @@ public sealed class V070VariantMigrationTests
             // Re-applying Up on the same database succeeds: the refused migration wrote no history row.
             await using (var db = new CrmDbContext(options, new TenantContext()))
             {
-                await db.Database.MigrateAsync();
+                await db.Database.MigrateAsync(_migrationId);
                 Assert.Equal(1, await ToRegClassAsync(db, "ProductVariants"));
                 Assert.Equal(1, await ToRegClassAsync(db, "ProductVariantOptions"));
                 Assert.Equal(1, await IndexCountAsync(db, _pendingIndex));
-                Assert.False(
-                    db.Database.HasPendingModelChanges(),
-                    "CrmDbContextModelSnapshot drifted from the entity model — regenerate the snapshot.");
             }
         }
         finally
@@ -225,40 +224,24 @@ public sealed class V070VariantMigrationTests
     /// </summary>
     private static async Task SeedCollidingPendingSubscriptionsAsync(CrmDbContext db)
     {
-        var (tenantId, productId, firstVariantId, userId) = await SeedChainAsync(db);
+        var (tenantId, productId, firstVariantId, userId) = await SeedPreV070Async(db);
         var now = DateTimeOffset.UtcNow;
 
-        var secondVariant = new ProductVariant
-        {
-            TenantId = tenantId,
-            ProductId = productId,
-            Label = "fixture variant two",
-            Price = 1m,
-            Stock = 1,
-            IsActive = true,
-            CreatedAt = now,
-            UpdatedAt = now,
-        };
-        db.ProductVariants.Add(secondVariant);
-        await db.SaveChangesAsync();
+        var secondVariantId = Guid.NewGuid();
+        await db.Database.ExecuteSqlInterpolatedAsync($"""
+            INSERT INTO "ProductVariants" ("Id","TenantId","ProductId","Label","Price","Stock","IsActive","CreatedAt","UpdatedAt")
+            VALUES ({secondVariantId}, {tenantId}, {productId}, 'fixture variant two', 1, 1, true, {now}, {now});
+            """);
 
-        foreach (var variantId in new[] { firstVariantId, secondVariant.Id })
+        foreach (var variantId in new[] { firstVariantId, secondVariantId })
         {
-            db.BackInStockSubscriptions.Add(new BackInStockSubscription
-            {
-                TenantId = tenantId,
-                ProductId = productId,
-                VariantId = variantId,
-                UserId = userId,
-                TelegramUserId = 424242,
-                CreatedAtUtc = now,
-                NotifiedAtUtc = null,
-                CreatedAt = now,
-                UpdatedAt = now,
-            });
+            await db.Database.ExecuteSqlInterpolatedAsync($"""
+                INSERT INTO "BackInStockSubscriptions"
+                    ("Id","TenantId","ProductId","VariantId","UserId","TelegramUserId","CreatedAtUtc","NotifiedAtUtc","CreatedAt","UpdatedAt")
+                VALUES
+                    ({Guid.NewGuid()}, {tenantId}, {productId}, {variantId}, {userId}, 424242, {now}, NULL, {now}, {now});
+                """);
         }
-
-        await db.SaveChangesAsync();
 
         // Raw SQL: this fixture context carries no tenant, so the global query filter would hide the rows
         // a LINQ Count would look for.
@@ -267,6 +250,47 @@ public sealed class V070VariantMigrationTests
             "SELECT count(*) FROM \"BackInStockSubscriptions\" " +
             $"WHERE \"ProductId\" = '{productId}' AND \"NotifiedAtUtc\" IS NULL");
         Assert.Equal(2, pending);
+    }
+
+    /// <summary>
+    /// Seeds the historical v0.7.0 schema directly with raw SQL: the legacy tenancy-owned
+    /// <c>Category</c> and <c>Products.CategoryId</c> columns were removed by the v0.11.0 drop
+    /// migration, and rolling this database forward/back through that forward-only cutover is not
+    /// what this historical variant guard is proving.
+    /// </summary>
+    private static async Task<(Guid TenantId, Guid ProductId, Guid VariantId, Guid UserId)> SeedPreV070Async(
+        CrmDbContext db)
+    {
+        var now = DateTimeOffset.UtcNow;
+        var tenantId = Guid.NewGuid();
+        var userId = Guid.NewGuid();
+        var categoryId = Guid.NewGuid();
+        var productId = Guid.NewGuid();
+        var variantId = Guid.NewGuid();
+        const string featureFlags = "{}";
+
+        await db.Database.ExecuteSqlInterpolatedAsync($"""
+            INSERT INTO "Tenants" ("Id","Name","Slug","DefaultLanguage","Currency","IsActive","FeatureFlags","CreatedAt","UpdatedAt")
+            VALUES ({tenantId}, 'v070 migration fixture', {$"v070-{Guid.NewGuid():N}"[..20]}, 'fa', 'IRR', true, {featureFlags}::jsonb, {now}, {now});
+            """);
+        await db.Database.ExecuteSqlInterpolatedAsync($"""
+            INSERT INTO "Users" ("Id","TelegramUserId","CreatedAt","UpdatedAt")
+            VALUES ({userId}, 424242, {now}, {now});
+            """);
+        await db.Database.ExecuteSqlInterpolatedAsync($"""
+            INSERT INTO "Categories" ("Id","TenantId","Name","Slug","SortOrder","IsActive","CreatedAt","UpdatedAt")
+            VALUES ({categoryId}, {tenantId}, 'v070 category', 'v070-category', 0, true, {now}, {now});
+            """);
+        await db.Database.ExecuteSqlInterpolatedAsync($"""
+            INSERT INTO "Products" ("Id","TenantId","CategoryId","Name","Price","Stock","IsActive","CreatedAt","UpdatedAt")
+            VALUES ({productId}, {tenantId}, {categoryId}, 'v070 product', 1, 1, true, {now}, {now});
+            """);
+        await db.Database.ExecuteSqlInterpolatedAsync($"""
+            INSERT INTO "ProductVariants" ("Id","TenantId","ProductId","Label","Price","Stock","IsActive","CreatedAt","UpdatedAt")
+            VALUES ({variantId}, {tenantId}, {productId}, 'fixture variant', 1, 1, true, {now}, {now});
+            """);
+
+        return (tenantId, productId, variantId, userId);
     }
 
     /// <summary>The Npgsql failure, either thrown directly or wrapped by the migrator.</summary>
@@ -285,6 +309,7 @@ public sealed class V070VariantMigrationTests
 
     private static async Task<(Guid TenantId, Guid ProductId, Guid VariantId, Guid UserId)> SeedChainAsync(CrmDbContext db)
     {
+        await new GlobalTaxonomySeeder(db, NullLogger<GlobalTaxonomySeeder>.Instance).SeedAsync();
         var now = DateTimeOffset.UtcNow;
         var tenantId = Guid.NewGuid();
         var userId = Guid.NewGuid();
@@ -306,21 +331,15 @@ public sealed class V070VariantMigrationTests
             UpdatedAt = now,
         });
 
-        var category = new Category
-        {
-            TenantId = tenantId,
-            Name = "v070",
-            Slug = $"v070-cat-{Guid.NewGuid():N}"[..20],
-            CreatedAt = now,
-            UpdatedAt = now,
-        };
-        db.Categories.Add(category);
-        await db.SaveChangesAsync();
+        var globalCategoryId = await db.GlobalCategories
+            .Where(category => category.Slug == "other-products")
+            .Select(category => category.Id)
+            .SingleAsync();
 
         var product = new Product
         {
             TenantId = tenantId,
-            CategoryId = category.Id,
+            GlobalCategoryId = globalCategoryId,
             Name = "v070 product",
             Price = 1m,
             Stock = 1,

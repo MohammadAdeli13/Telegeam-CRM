@@ -69,86 +69,18 @@ public sealed class UpdateShippingMethodRequestValidator : AbstractValidator<Upd
     }
 }
 
-/// <summary>Validates <c>POST /merchant/categories</c> (contract v1.2 §4.3).</summary>
-public sealed class CreateCategoryRequestValidator : AbstractValidator<CreateCategoryRequest>
-{
-    public CreateCategoryRequestValidator()
-    {
-        RuleFor(x => x.Name).NotEmpty().MaximumLength(120);
-        RuleFor(x => x.NameEn).MaximumLength(120);
-        RuleFor(x => x.Slug)
-            .NotEmpty()
-            .MaximumLength(40)
-            .Matches("^[a-z0-9-]+$")
-            .WithMessage("Slug may only contain lowercase letters, digits and hyphens.");
-        RuleFor(x => x.SortOrder).GreaterThanOrEqualTo(0).When(x => x.SortOrder.HasValue);
-        RuleFor(x => x.SpecificationTemplate).Custom((keys, context) =>
-        {
-            foreach (var (field, messages) in CategorySpecificationTemplate.Errors(keys))
-            {
-                foreach (var message in messages)
-                {
-                    context.AddFailure(new FluentValidation.Results.ValidationFailure(field, message)
-                    {
-                        ErrorCode = CategorySpecificationTemplate.InvalidCode,
-                    });
-                }
-            }
-        });
-    }
-}
-
-/// <summary>Validates <c>PATCH /merchant/categories/{id}</c>.</summary>
-public sealed class UpdateCategoryRequestValidator : AbstractValidator<UpdateCategoryRequest>
-{
-    public UpdateCategoryRequestValidator()
-    {
-        RuleFor(x => x.Name).NotEmpty().MaximumLength(120).When(x => x.Name is not null);
-        RuleFor(x => x.NameEn).MaximumLength(120);
-        RuleFor(x => x.Slug)
-            .MaximumLength(40)
-            .Matches("^[a-z0-9-]+$")
-            .WithMessage("Slug may only contain lowercase letters, digits and hyphens.")
-            .When(x => x.Slug is not null);
-        RuleFor(x => x.SortOrder).GreaterThanOrEqualTo(0).When(x => x.SortOrder.HasValue);
-
-        RuleFor(x => x.SpecificationTemplate).Custom((keys, context) =>
-        {
-            foreach (var (field, messages) in CategorySpecificationTemplate.Errors(keys))
-            {
-                foreach (var message in messages)
-                {
-                    context.AddFailure(new FluentValidation.Results.ValidationFailure(field, message)
-                    {
-                        ErrorCode = CategorySpecificationTemplate.InvalidCode,
-                    });
-                }
-            }
-        });
-
-        // A Guid? cannot express "explicit null", so the clear flag carries the intent; sending both
-        // is ambiguous and is refused on `parentCategoryId` (contract §1.2/§1.3).
-        RuleFor(x => x.ParentCategoryId)
-            .Must(parentCategoryId => parentCategoryId is null)
-            .WithMessage("Send either parentCategoryId or clearParentCategory, not both.")
-            .When(x => x.ClearParentCategory == true);
-    }
-}
-
 /// <summary>Validates <c>POST /merchant/products</c>.</summary>
 public sealed class CreateProductRequestValidator : AbstractValidator<CreateProductRequest>
 {
     public CreateProductRequestValidator()
     {
-        RuleFor(x => x.CategoryId).NotEmpty().When(x => x.CategoryId.HasValue);
         RuleFor(x => x.Name).NotEmpty().MaximumLength(200);
         RuleFor(x => x.NameEn).MaximumLength(200);
         RuleFor(x => x.Description).MaximumLength(4000);
         RuleFor(x => x.Price).GreaterThanOrEqualTo(0m);
         RuleFor(x => x.Stock).GreaterThanOrEqualTo(0);
         // v0.10.0 §3.1: taxonomy link + structured value set shape (semantic rules live in the service).
-        // v0.11.0 §6.3: an empty globalCategoryId is NOT a 400 here — it flows to
-        // ProductAttributeValueService.ResolveLeafAsync, which answers 422 invalid_global_category_id.
+        // Empty globalCategoryId is handled as a domain error so missing, null, and Guid.Empty share the canonical 422 code.
         RuleFor(x => x.StructuredAttributeValues)
             .Custom(StructuredValueShapeValidation.ValidateRows);
         // A SKU that is present but blank is a 400 on `sku` — never a silent null (contract §2.3).
@@ -165,69 +97,6 @@ public sealed class CreateProductRequestValidator : AbstractValidator<CreateProd
             .WithMessage("CostPrice must not be negative.")
             .When(x => x.CostPrice.HasValue);
 
-        RuleFor(x => x.Specifications)
-            .Must(rows => rows is null || rows.Count <= ProductSpecifications.MaxRows)
-            .WithMessage($"Specifications may contain at most {ProductSpecifications.MaxRows} rows.");
-        RuleFor(x => x.Specifications)
-            .Must(ProductSpecificationRules.HasUniqueKeys)
-            .WithMessage("Specification keys must be unique inside one product's sheet.");
-
-        // Contract §2.4: a row that is present as `null` is a validation failure, never a 500 — a
-        // RuleForEach/ChildRules chain dereferences the row and would throw before a 400 could be built.
-        // The failures carry the frozen keys `specifications[i].key` / `specifications[i].value`.
-        RuleFor(x => x.Specifications)
-            .Custom((rows, context) =>
-            {
-                if (rows is null)
-                {
-                    return;
-                }
-
-                for (var index = 0; index < rows.Count; index++)
-                {
-                    var row = rows[index];
-                    if (row is null)
-                    {
-                        context.AddFailure(
-                            $"specifications[{index}].key",
-                            "Every specification row needs a key and a value.");
-                        continue;
-                    }
-
-                    var key = row.Key;
-                    if (string.IsNullOrWhiteSpace(key))
-                    {
-                        context.AddFailure(
-                            $"specifications[{index}].key",
-                            "Every specification row needs a key.");
-                    }
-                    else if (key.Trim().Length > ProductSpecifications.MaxKeyLength)
-                    {
-                        context.AddFailure(
-                            $"specifications[{index}].key",
-                            $"Specification keys must be at most {ProductSpecifications.MaxKeyLength} characters after trimming.");
-                    }
-
-                    // A choice row may carry only its selections; `value` is derived on serialisation.
-                    var selections = row.Values?
-                        .Where(selection => !string.IsNullOrWhiteSpace(selection))
-                        .Select(selection => selection.Trim())
-                        .ToArray() ?? [];
-                    var value = selections.Length == 0 ? row.Value : string.Join("، ", selections);
-                    if (string.IsNullOrWhiteSpace(value))
-                    {
-                        context.AddFailure(
-                            $"specifications[{index}].value",
-                            "Every specification row needs a value.");
-                    }
-                    else if (value.Trim().Length > ProductSpecifications.MaxValueLength)
-                    {
-                        context.AddFailure(
-                            $"specifications[{index}].value",
-                            $"Specification values must be at most {ProductSpecifications.MaxValueLength} characters after trimming.");
-                    }
-                }
-            });
     }
 }
 
@@ -236,14 +105,12 @@ public sealed class UpdateProductRequestValidator : AbstractValidator<UpdateProd
 {
     public UpdateProductRequestValidator()
     {
-        RuleFor(x => x.CategoryId).NotEmpty().When(x => x.CategoryId.HasValue);
         RuleFor(x => x.Name).NotEmpty().MaximumLength(200).When(x => x.Name is not null);
         RuleFor(x => x.NameEn).MaximumLength(200);
         RuleFor(x => x.Description).MaximumLength(4000);
         RuleFor(x => x.Price).GreaterThanOrEqualTo(0m).When(x => x.Price.HasValue);
         // v0.10.0 §3.1: PATCH is a replace-set; shape rules mirror create, semantics in the service.
-        // v0.11.0 §6.3: an empty globalCategoryId (or an explicit null) flows to ProductService.Update /
-        // ResolveLeafAsync so both answer 422 invalid_global_category_id instead of a 400 field error.
+        // Missing, null, and Guid.Empty globalCategoryId flow to ProductService.Update for the canonical domain error.
         RuleFor(x => x.StructuredAttributeValues)
             .Custom(StructuredValueShapeValidation.ValidateRows);
         // A SKU that is present but blank is a 400 on `sku` — never a silent null (contract §2.5).
@@ -268,69 +135,6 @@ public sealed class UpdateProductRequestValidator : AbstractValidator<UpdateProd
             .WithMessage("Send either costPrice or clearCostPrice, not both.")
             .When(x => x.ClearCostPrice == true);
 
-        RuleFor(x => x.Specifications)
-            .Must(rows => rows is null || rows.Count <= ProductSpecifications.MaxRows)
-            .WithMessage($"Specifications may contain at most {ProductSpecifications.MaxRows} rows.");
-        RuleFor(x => x.Specifications)
-            .Must(ProductSpecificationRules.HasUniqueKeys)
-            .WithMessage("Specification keys must be unique inside one product's sheet.");
-
-        // Contract §2.4: a row that is present as `null` is a validation failure, never a 500 — a
-        // RuleForEach/ChildRules chain dereferences the row and would throw before a 400 could be built.
-        // The failures carry the frozen keys `specifications[i].key` / `specifications[i].value`.
-        RuleFor(x => x.Specifications)
-            .Custom((rows, context) =>
-            {
-                if (rows is null)
-                {
-                    return;
-                }
-
-                for (var index = 0; index < rows.Count; index++)
-                {
-                    var row = rows[index];
-                    if (row is null)
-                    {
-                        context.AddFailure(
-                            $"specifications[{index}].key",
-                            "Every specification row needs a key and a value.");
-                        continue;
-                    }
-
-                    var key = row.Key;
-                    if (string.IsNullOrWhiteSpace(key))
-                    {
-                        context.AddFailure(
-                            $"specifications[{index}].key",
-                            "Every specification row needs a key.");
-                    }
-                    else if (key.Trim().Length > ProductSpecifications.MaxKeyLength)
-                    {
-                        context.AddFailure(
-                            $"specifications[{index}].key",
-                            $"Specification keys must be at most {ProductSpecifications.MaxKeyLength} characters after trimming.");
-                    }
-
-                    // A choice row may carry only its selections; `value` is derived on serialisation.
-                    var selections = row.Values?
-                        .Where(selection => !string.IsNullOrWhiteSpace(selection))
-                        .Select(selection => selection.Trim())
-                        .ToArray() ?? [];
-                    var value = selections.Length == 0 ? row.Value : string.Join("، ", selections);
-                    if (string.IsNullOrWhiteSpace(value))
-                    {
-                        context.AddFailure(
-                            $"specifications[{index}].value",
-                            "Every specification row needs a value.");
-                    }
-                    else if (value.Trim().Length > ProductSpecifications.MaxValueLength)
-                    {
-                        context.AddFailure(
-                            $"specifications[{index}].value",
-                            $"Specification values must be at most {ProductSpecifications.MaxValueLength} characters after trimming.");
-                    }
-                }
-            });
     }
 }
 
@@ -721,34 +525,6 @@ public sealed class UpdateSettingsRequestValidator : AbstractValidator<UpdateSet
     }
 }
 
-/// <summary>
-/// Rules shared by <see cref="CreateProductRequestValidator"/> and
-/// <see cref="UpdateProductRequestValidator"/> that FluentValidation cannot express as a single
-/// collection rule on one member.
-/// </summary>
-internal static class ProductSpecificationRules
-{
-    /// <summary>
-    /// True when no two rows name the same specification after trimming, compared
-    /// case-insensitively (contract §2.4). A <c>null</c> sheet is valid — "absent" is not a duplicate.
-    /// </summary>
-    internal static bool HasUniqueKeys(IReadOnlyList<ProductSpecificationDto>? specifications)
-    {
-        if (specifications is null)
-        {
-            return true;
-        }
-
-        // A `null` row is reported by the row-level rule; it must not be dereferenced here (that would
-        // turn the 400 into a 500) and it must not count towards uniqueness either.
-        var keys = specifications
-            .Where(row => row is not null)
-            .Select(row => row.Key?.Trim() ?? string.Empty)
-            .ToList();
-
-        return keys.Distinct(StringComparer.OrdinalIgnoreCase).Count() == keys.Count;
-    }
-}
 
 // ---------------------------------------------------------------------------
 // Product variants — v0.7.0 §3.1. Shape only; the domain guards (100-variant cap, 5-option cap,

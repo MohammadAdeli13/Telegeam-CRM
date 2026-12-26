@@ -1,5 +1,5 @@
 using System.Text.Json.Serialization;
-using TelegramCrm.Application.Common;
+
 using TelegramCrm.Application.Merchant;
 
 namespace TelegramCrm.Application.Storefront;
@@ -108,15 +108,6 @@ public sealed record UpdateCustomerAddressRequest(
     string? PostalCode = null,
     bool? IsDefault = null);
 
-/// <summary>Active category shown in the storefront.</summary>
-public sealed record StorefrontCategoryDto(
-    Guid Id,
-    string Name,
-    string? NameEn,
-    string Slug,
-    int SortOrder,
-    Guid? ParentCategoryId);
-
 /// <summary>
 /// One storefront chip of the shared global taxonomy (v0.11.0 contract §4.2, owner decision D2):
 /// a childless <c>GlobalCategory</c> ("leaf") that has at least one active product in this shop.
@@ -161,9 +152,6 @@ public sealed record StorefrontProductImageDto(
 /// <summary>Compact product card returned by <c>GET /storefront/{shopSlug}/products</c>.</summary>
 public sealed record StorefrontProductSummaryDto(
     Guid Id,
-    // PR-1b: legacy tenant-category response field kept non-nullable (`Guid.Empty` when the column is
-    // NULL) so the untouched frontend stays wire-compatible; deleted in PR-3.
-    Guid CategoryId,
     string Name,
     string? NameEn,
     decimal Price,
@@ -222,9 +210,6 @@ public sealed record StorefrontGlobalSpecificationGroupDto(
 /// <summary>Full product detail returned by <c>GET /storefront/{shopSlug}/products/{id}</c>.</summary>
 public sealed record StorefrontProductDetailDto(
     Guid Id,
-    // PR-1b: legacy tenant-category response field kept non-nullable (`Guid.Empty` when the column is
-    // NULL) so the untouched frontend stays wire-compatible; deleted in PR-3.
-    Guid CategoryId,
     string Name,
     string? NameEn,
     string? Description,
@@ -234,11 +219,6 @@ public sealed record StorefrontProductDetailDto(
     IReadOnlyList<StorefrontProductImageDto> Images,
     string ShortId,
     string? MiniAppProductUrl,
-    // PR-1 compatibility (locked): the legacy storefront members stay alive and populated so the
-    // untouched frontend stays 100% green; PR-2 cuts the FE over to the global fields and PR-3
-    // deletes the legacy members.
-    IReadOnlyList<StorefrontCategoryDto> CategoryPath,
-    IReadOnlyList<ProductSpecificationDto> Specifications,
     Guid GlobalCategoryId,
     string GlobalCategoryPathFa,
     string GlobalCategorySlug,

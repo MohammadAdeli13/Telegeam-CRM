@@ -463,7 +463,7 @@ describe('global taxonomy cutover (§5.3, §7.1)', () => {
     leafRoutes.smartphones = leafDetail();
   }
 
-  it('hydrates from the server leaf id and keeps an untouched link out of the PATCH body', async () => {
+  it('hydrates from the server leaf id and re-sends it on an untouched PATCH without structured values', async () => {
     seedLinkedProduct();
     const user = userEvent.setup();
     renderPage();
@@ -480,10 +480,12 @@ describe('global taxonomy cutover (§5.3, §7.1)', () => {
       ([path]) => path === '/api/v1/merchant/products/{id}',
     );
     const body = call?.[1].body ?? {};
-    // Omitted = unchanged (§5.4); the legacy `categoryId` is never re-sent as an id.
-    expect(body.globalCategoryId).toBeUndefined();
+    // v0.11.0 — `globalCategoryId` is required on update, so an untouched edit
+    // re-sends the hydrated leaf; structured values stay omitted, and the legacy
+    // `categoryId` key is never present.
+    expect(body.globalCategoryId).toBe(LEAF_ID);
     expect(body.structuredAttributeValues).toBeUndefined();
-    expect(body.categoryId).toBeNull();
+    expect(body).not.toHaveProperty('categoryId');
   });
 
   it('sends the picked server id plus the full structured value set', async () => {

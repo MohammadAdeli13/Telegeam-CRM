@@ -155,14 +155,8 @@ public sealed class Wave9ProductFilterSortTests : IClassFixture<CrmApiFactory>
 
     private static async Task<Guid> CreateCategoryAsync(MerchantTestClient tenant)
     {
-        var slug = $"cat-{Guid.NewGuid():N}"[..16];
-        var response = await tenant.Client.PostAsJsonAsync(
-            new Uri("/api/v1/merchant/categories", UriKind.Relative),
-            new { name = slug, slug, isActive = true });
-
-        response.EnsureSuccessStatusCode();
-        var created = await response.Content.ReadFromJsonAsync<IdDto>(_json);
-        return created!.Id;
+        await Task.CompletedTask;
+        return TestLeaves.Other;
     }
 
     private static async Task<Guid> CreateProductAsync(
@@ -175,7 +169,7 @@ public sealed class Wave9ProductFilterSortTests : IClassFixture<CrmApiFactory>
     {
         var response = await tenant.Client.PostAsJsonAsync(
             new Uri("/api/v1/merchant/products", UriKind.Relative),
-            new { categoryId, name, price, compareAtPrice, stock, isActive = true });
+            new { globalCategoryId = categoryId, name, price, compareAtPrice, stock, isActive = true });
 
         response.EnsureSuccessStatusCode();
         var created = await response.Content.ReadFromJsonAsync<IdDto>(_json);

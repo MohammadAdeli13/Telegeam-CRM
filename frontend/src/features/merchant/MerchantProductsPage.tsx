@@ -50,6 +50,7 @@ import {
 } from '@/shared/lib/format';
 import { normalizeLanguage } from '@/shared/lib/i18n';
 import { copyTextToClipboard, triggerHaptic } from '@/shared/lib/telegram';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Badge } from '@/shared/ui/badge';
 import { BottomSheet } from '@/shared/ui/bottom-sheet';
 import { Button } from '@/shared/ui/button';
@@ -67,10 +68,12 @@ import { Textarea } from '@/shared/ui/textarea';
 import type { components } from '@/types/api';
 import { ProductShareDialog } from './ProductShareDialog';
 import {
+  usedCategoryKeys,
   useTaxonomyLeaf,
 } from './taxonomy-api';
-import type { CustomSpecRow } from './custom-specs';
-import { customSpecsPayload, customSpecsValid } from './custom-specs';
+import type { CustomSpecDraftRow } from './custom-specs';
+import { customSpecDraftRows, customSpecsPayload, customSpecsValid } from './custom-specs';
+import { MerchantUsedCategoriesTab } from './MerchantUsedCategoriesTab';
 import type { StructuredDraft } from './TaxonomyFields';
 import type { TaxonomySelection } from './TaxonomyFields';
 import { ProductQrDialog } from './ProductQrDialog';
@@ -458,6 +461,7 @@ export function MerchantProductsPage() {
   const fallbackImage = shop?.defaultProductImageUrl ?? null;
 
   const [searchTerm, setSearchTerm] = useState('');
+  const [activeTab, setActiveTab] = useState<'products' | 'categories'>('products');
   const [categoryFilter, setCategoryFilter] = useState<string | undefined>(undefined); // globalCategoryId leaf filter
   const [filterCategoryPath, setFilterCategoryPath] = useState<string | null>(null);
   const [statusFilter, setStatusFilter] = useState<ProductStatusFilter>('all');
@@ -599,6 +603,7 @@ export function MerchantProductsPage() {
       setBanner(null);
       setPendingDelete(null);
       void queryClient.invalidateQueries({ queryKey: ['merchant', tenantKey, 'products'] });
+      void queryClient.invalidateQueries({ queryKey: usedCategoryKeys(tenantKey) });
       void queryClient.invalidateQueries({ queryKey: ['merchant', tenantKey, 'kpi-products'] });
     },
     onError: (error) => {
@@ -626,7 +631,7 @@ export function MerchantProductsPage() {
     setBanner(null);
     try {
       const { error } = await apiClient.POST('/api/v1/merchant/products/discount', {
-        body: { categoryId: null, productIds: [product.id], mode: 'clear', value: null },
+        body: { productIds: [product.id], mode: 'clear', value: null },
       });
       if (error) {
         throw error;
@@ -696,6 +701,29 @@ export function MerchantProductsPage() {
         {copiedId ? t('merchant.linkCopied') : ''}
       </p>
 
+      <Tabs value={activeTab} onValueChange={(value) => setActiveTab(value === 'categories' ? 'categories' : 'products')}>
+        <TabsList aria-label={t('merchant.catalog.title')}>
+          <TabsTrigger value="products">{t('merchant.catalog.tabProducts')}</TabsTrigger>
+          <TabsTrigger value="categories">{t('taxonomy.usedCategories.tab')}</TabsTrigger>
+        </TabsList>
+
+        <TabsContent value="categories">
+          <MerchantUsedCategoriesTab
+            tenantKey={tenantKey}
+            onSelect={(category) => {
+              setCategoryFilter(category.globalCategoryId);
+              setFilterCategoryPath(category.pathFa);
+              setSearchTerm('');
+              setStatusFilter('all');
+              setOnSaleOnly(false);
+              setLowStockOnly(false);
+              setPage(1);
+              setActiveTab('products');
+            }}
+          />
+        </TabsContent>
+
+        <TabsContent value="products">
       <div className="space-y-3">
           {/* Wave 9 §3.3 — one search field, one clear control of the page's own
               (the base layer hides the WebView's `::-webkit-search-cancel-button`).
@@ -975,6 +1003,8 @@ export function MerchantProductsPage() {
             ) : null}
           </FilterSheet>
       </div>
+        </TabsContent>
+      </Tabs>
 
       {/* W8-5/W8-6 — the three product editors and the category editor are modals: the
           list above stays mounted (and unmoved) behind the scrim, and each field keeps
@@ -1237,8 +1267,8 @@ function ProductPanel({
     ),
   );
   const [structuredEpoch, setStructuredEpoch] = useState(0);
-  const [customSpecs, setCustomSpecs] = useState<CustomSpecRow[]>(() =>
-    (editing?.customSpecifications ?? []).map((row) => ({ title: row.title, value: row.value })),
+  const [customSpecs, setCustomSpecs] = useState<CustomSpecDraftRow[]>(() =>
+    customSpecDraftRows(editing?.customSpecifications ?? []),
   );
   const [customSpecsTouched, setCustomSpecsTouched] = useState(false);
   const [customSpecsAttempted, setCustomSpecsAttempted] = useState(false);
@@ -1337,19 +1367,16 @@ function ProductPanel({
         )
         .map(([attributeCode, slot]) => ({ attributeCode, ...slot }));
       const customSpecifications = customSpecsTouched ? customSpecsPayload(customSpecs) : null;
-      const taxonomyPayload = taxonomyTouched
-        ? {
-            globalCategoryId: values.globalCategoryId,
-            structuredAttributeValues,
-          }
-        : {};
       const body = {
         name: values.name,
         nameEn: values.nameEn || null,
         description: values.description.trim() || null,
         price: Number(toLatinDigits(values.price)),
         isActive: values.isActive,
-        ...taxonomyPayload,
+        // v0.11.0 — `globalCategoryId` is required on create and update; an
+        // untouched edit re-sends the product's current leaf.
+        globalCategoryId: values.globalCategoryId,
+        ...(taxonomyTouched ? { structuredAttributeValues } : {}),
       };
 
       // §2.5 — absent keeps, a value sets, and an explicit clear is its own flag: a SKU or
@@ -1360,9 +1387,6 @@ function ProductPanel({
         ? await apiClient.PATCH('/api/v1/merchant/products/{id}', {
             params: { path: { id: editing.id } },
             body: {
-              // The generated contract keeps the legacy `categoryId` member required-nullable;
-              // PR-2 stops sending any value for it (never re-links a legacy tenant category).
-              categoryId: null,
               ...body,
               ...(sku ? { sku } : editing.sku ? { clearSku: true } : {}),
               ...(costPrice !== null
@@ -1376,7 +1400,6 @@ function ProductPanel({
         : await apiClient.POST('/api/v1/merchant/products', {
             body: {
               ...body,
-              globalCategoryId: values.globalCategoryId,
               structuredAttributeValues,
               stock: Math.max(0, Number.parseInt(toLatinDigits(values.stock), 10) || 0),
               ...(sku ? { sku } : {}),
@@ -1392,6 +1415,7 @@ function ProductPanel({
     onSuccess: () => {
       triggerHaptic('success');
       void queryClient.invalidateQueries({ queryKey: ['merchant', tenantKey, 'products'] });
+      void queryClient.invalidateQueries({ queryKey: usedCategoryKeys(tenantKey) });
       void queryClient.invalidateQueries({ queryKey: ['merchant', tenantKey, 'kpi-products'] });
       onClose();
     },

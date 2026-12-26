@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import { currentThemeMode, selectThemeMode, themeToggle, togglePressed } from './theme-picker.mjs';
+import { resolveOtherProductsLeafId } from './taxonomy-leaf.mjs';
 
 // v0.6.0 — the whole wave, end to end against the real stack.
 //
@@ -297,6 +298,8 @@ export async function runV060({
   );
 
   // Two products: one for the wishlist / back-in-stock scenario, one for digital delivery.
+  // v0.11.0 PR-3: products require globalCategoryId (422 global_category_required).
+  const otherLeafId = await resolveOtherProductsLeafId(baseUrl, token);
   const wishlistProductName = `قهوه و۰٫۶ ${suffix}`;
   const wishlistProduct = await checked(
     baseUrl,
@@ -304,7 +307,7 @@ export async function runV060({
     {
       token,
       method: 'POST',
-      body: { name: wishlistProductName, nameEn: 'V060 wishlist', price: 250000, stock: 5, isActive: true },
+      body: { globalCategoryId: otherLeafId, name: wishlistProductName, nameEn: 'V060 wishlist', price: 250000, stock: 5, isActive: true },
     },
     201,
   );
@@ -315,7 +318,7 @@ export async function runV060({
     {
       token,
       method: 'POST',
-      body: { name: digitalProductName, nameEn: 'V060 digital', price: 400000, stock: 0, isActive: true },
+      body: { globalCategoryId: otherLeafId, name: digitalProductName, nameEn: 'V060 digital', price: 400000, stock: 0, isActive: true },
     },
     201,
   );

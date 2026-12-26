@@ -21,6 +21,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/merchant/taxonomy/used-categories": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List taxonomy leaves containing this shop's active or inactive products. */
+        get: operations["Merchant_Taxonomy_UsedCategories"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/merchant/orders/{orderId}/digital-delivery/retry": {
         parameters: {
             query?: never;
@@ -386,43 +403,6 @@ export interface paths {
         patch: operations["Merchant_ShippingMethods_Update"];
         trace?: never;
     };
-    "/api/v1/merchant/categories": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** List the shop's categories. */
-        get: operations["Merchant_Categories_List"];
-        put?: never;
-        /** Create a category. */
-        post: operations["Merchant_Categories_Create"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/merchant/categories/{id}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** Get one category. */
-        get: operations["Merchant_Categories_Get"];
-        put?: never;
-        post?: never;
-        /** Delete a category that has no products. */
-        delete: operations["Merchant_Categories_Delete"];
-        options?: never;
-        head?: never;
-        /** Partially update a category. */
-        patch: operations["Merchant_Categories_Update"];
-        trace?: never;
-    };
     "/api/v1/merchant/products": {
         parameters: {
             query?: never;
@@ -433,7 +413,10 @@ export interface paths {
         /** List the shop's products. */
         get: operations["Merchant_Products_List"];
         put?: never;
-        /** Create a product. */
+        /**
+         * Create a product.
+         * @description Required globalCategoryId: 422 global_category_required, invalid_global_category_id or global_category_not_selectable; 404 global_category_not_found.
+         */
         post: operations["Merchant_Products_Create"];
         delete?: never;
         options?: never;
@@ -450,7 +433,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Apply or remove one group discount over a category subtree or an explicit product selection. */
+        /**
+         * Apply or remove one group discount over a category subtree or an explicit product selection.
+         * @description 404 global_category_not_found; 422 discount_category_empty (field: globalCategoryId); 400 discount_target_required.
+         */
         post: operations["Merchant_Products_BulkDiscount"];
         delete?: never;
         options?: never;
@@ -473,7 +459,10 @@ export interface paths {
         delete: operations["Merchant_Products_Delete"];
         options?: never;
         head?: never;
-        /** Partially update a product. */
+        /**
+         * Partially update a product.
+         * @description Required globalCategoryId: 422 global_category_required, invalid_global_category_id or global_category_not_selectable; 404 global_category_not_found.
+         */
         patch: operations["Merchant_Products_Update"];
         trace?: never;
     };
@@ -1555,23 +1544,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/storefront/{shopSlug}/categories": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** List active categories for a shop. */
-        get: operations["Storefront_Categories_List"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/v1/storefront/{shopSlug}/category-groups": {
         parameters: {
             query?: never;
@@ -2267,8 +2239,6 @@ export interface components {
         };
         /** @description Request body of `POST /merchant/products/discount`. */
         BulkDiscountRequest: {
-            /** Format: uuid */
-            categoryId: null | string;
             productIds: null | string[];
             mode: null | string;
             /** Format: double */
@@ -2552,30 +2522,6 @@ export interface components {
             currency: string;
             items: components["schemas"]["ValidatedCartLineDto"][];
         };
-        /** @description A category as returned by the merchant back-office. */
-        CategoryDto: {
-            /** Format: uuid */
-            id: string;
-            name: string;
-            nameEn: null | string;
-            slug: string;
-            /** Format: int32 */
-            sortOrder: number | string;
-            isActive: boolean;
-            /** Format: date-time */
-            createdAt: string;
-            /** Format: date-time */
-            updatedAt: string;
-            /** Format: uuid */
-            parentCategoryId: null | string;
-            specificationTemplate: components["schemas"]["CategorySpecificationDefinitionDto"][];
-            effectiveSpecificationTemplate: components["schemas"]["CategorySpecificationDefinitionDto"][];
-        };
-        CategorySpecificationDefinitionDto: {
-            key: string;
-            type: string;
-            options: string[];
-        };
         /** @description Full draft returned by `GET /api/v1/merchant/channel/drafts/{id}`. */
         ChannelDraftDto: {
             /** Format: uuid */
@@ -2592,8 +2538,6 @@ export interface components {
             /** Format: double */
             price: null | number | string;
             description: null | string;
-            /** Format: uuid */
-            categoryId: null | string;
             /** Format: uuid */
             globalCategoryId: null | string;
             media: components["schemas"]["ChannelDraftMediaDto"][];
@@ -2694,8 +2638,6 @@ export interface components {
             description: null | string;
             /** @description Relative same-origin image URLs, primary first, then by sort order. */
             images: string[];
-            /** @description The product's specification rows, ordered by the effective category template. */
-            specifications: components["schemas"]["ProductSpecificationDto"][];
             /** @description Localised strike-through price when a discount is active; otherwise null. */
             compareAtPriceLabel: null | string;
             /**
@@ -2831,18 +2773,6 @@ export interface components {
             /** Format: uuid */
             shippingMethodId?: null | string;
         };
-        /** @description Request body of `POST /merchant/categories`. */
-        CreateCategoryRequest: {
-            name: string;
-            nameEn: null | string;
-            slug: string;
-            /** Format: int32 */
-            sortOrder: null | number | string;
-            isActive: null | boolean;
-            /** Format: uuid */
-            parentCategoryId?: null | string;
-            specificationTemplate?: null | components["schemas"]["CategorySpecificationDefinitionDto"][];
-        };
         /** @description Creates a tenant-scoped coupon. */
         CreateCouponRequest: {
             code: string;
@@ -2928,11 +2858,8 @@ export interface components {
             sku?: null | string;
             /** Format: double */
             costPrice?: null | number | string;
-            specifications?: null | components["schemas"]["ProductSpecificationDto"][];
             /** Format: uuid */
-            categoryId?: null | string;
-            /** Format: uuid */
-            globalCategoryId?: null | string;
+            globalCategoryId: string;
             structuredAttributeValues?: null | components["schemas"]["StructuredAttributeValueInputDto"][];
             customSpecifications?: null | components["schemas"]["ProductCustomSpecificationDto"][];
             /**
@@ -3422,6 +3349,23 @@ export interface components {
             /** @default false */
             allowPublicWebCatalog: boolean;
         };
+        MerchantUsedCategoriesDto: {
+            categories: components["schemas"]["MerchantUsedCategoryDto"][];
+        };
+        MerchantUsedCategoryDto: {
+            /** Format: uuid */
+            globalCategoryId: string;
+            slug: string;
+            titleFa: string;
+            pathFa: string;
+            rootTitleFa: string;
+            /** Format: int32 */
+            totalProductCount: number | string;
+            /** Format: int32 */
+            activeProductCount: number | string;
+            /** Format: int32 */
+            inactiveProductCount: number | string;
+        };
         /** @description Request body of `POST /api/v1/merchant/channel/drafts/merge`. */
         MergeDraftsRequest: {
             /** Format: uuid */
@@ -3585,19 +3529,6 @@ export interface components {
          * @description One page of a collection, as returned by every list endpoint
          *     (`?page=&amp;pageSize=` per contract v1.2 §4).
          */
-        PagedResultOfCategoryDto: {
-            items: components["schemas"]["CategoryDto"][];
-            /** Format: int32 */
-            total: number | string;
-            /** Format: int32 */
-            page: number | string;
-            /** Format: int32 */
-            pageSize: number | string;
-        };
-        /**
-         * @description One page of a collection, as returned by every list endpoint
-         *     (`?page=&amp;pageSize=` per contract v1.2 §4).
-         */
         PagedResultOfCouponDto: {
             items: components["schemas"]["CouponDto"][];
             /** Format: int32 */
@@ -3678,8 +3609,6 @@ export interface components {
             /** Format: double */
             price: null | number | string;
             description: null | string;
-            /** Format: uuid */
-            categoryId: null | string;
             /** Format: uuid */
             globalCategoryId?: null | string;
         };
@@ -3850,8 +3779,6 @@ export interface components {
         ProductDto: {
             /** Format: uuid */
             id: string;
-            /** Format: uuid */
-            categoryId: string;
             name: string;
             nameEn: null | string;
             description: null | string;
@@ -3872,7 +3799,6 @@ export interface components {
             sku: null | string;
             /** Format: double */
             costPrice: null | number | string;
-            specifications: components["schemas"]["ProductSpecificationDto"][];
             /** Format: uuid */
             globalCategoryId: string;
             /** Format: double */
@@ -3911,12 +3837,6 @@ export interface components {
         };
         /** @description Anti-spam state of the low-stock / out-of-stock seller alert of one product (v0.6.0 §4). */
         ProductLowStockAlertState: number;
-        /** @description One row of a product's specification sheet, in the merchant's order. */
-        ProductSpecificationDto: {
-            key: string;
-            value: string;
-            values?: null | string[];
-        };
         /**
          * @description A variant as returned by the merchant back-office. `Sku`/`CostPrice` are merchant-only and
          *     never appear in a storefront response (§3.4). `ImageUrl` resolves variant image → product primary
@@ -4170,18 +4090,6 @@ export interface components {
             /** Format: int32 */
             sortOrder: number | string;
         };
-        /** @description Active category shown in the storefront. */
-        StorefrontCategoryDto: {
-            /** Format: uuid */
-            id: string;
-            name: string;
-            nameEn: null | string;
-            slug: string;
-            /** Format: int32 */
-            sortOrder: number | string;
-            /** Format: uuid */
-            parentCategoryId: null | string;
-        };
         /**
          * @description Group header of the storefront chip panel (owner decision D2): roots are section headers only,
          *     they are never clickable chips themselves.
@@ -4251,8 +4159,6 @@ export interface components {
         StorefrontProductDetailDto: {
             /** Format: uuid */
             id: string;
-            /** Format: uuid */
-            categoryId: string;
             name: string;
             nameEn: null | string;
             description: null | string;
@@ -4265,8 +4171,6 @@ export interface components {
             images: components["schemas"]["StorefrontProductImageDto"][];
             shortId: string;
             miniAppProductUrl: null | string;
-            categoryPath: components["schemas"]["StorefrontCategoryDto"][];
-            specifications: components["schemas"]["ProductSpecificationDto"][];
             /** Format: uuid */
             globalCategoryId: string;
             globalCategoryPathFa: string;
@@ -4291,8 +4195,6 @@ export interface components {
         StorefrontProductSummaryDto: {
             /** Format: uuid */
             id: string;
-            /** Format: uuid */
-            categoryId: string;
             name: string;
             nameEn: null | string;
             /** Format: double */
@@ -4677,19 +4579,6 @@ export interface components {
             errorCode: null | string;
             errorMessage: null | string;
         };
-        /** @description Request body of `PATCH /merchant/categories/{id}` — every field optional. */
-        UpdateCategoryRequest: {
-            name: null | string;
-            nameEn: null | string;
-            slug: null | string;
-            /** Format: int32 */
-            sortOrder: null | number | string;
-            isActive: null | boolean;
-            /** Format: uuid */
-            parentCategoryId?: null | string;
-            clearParentCategory?: null | boolean;
-            specificationTemplate?: null | components["schemas"]["CategorySpecificationDefinitionDto"][];
-        };
         /**
          * @description Partially updates a coupon; null fields are left unchanged. Guid? UpdateCouponRequest.ApplicableTagId follows the
          *     same rule, with Guid Guid.Empty as the explicit "clear the tag restriction" value.
@@ -4793,10 +4682,8 @@ export interface components {
             /** Format: int32 */
             sortOrder: null | number | string;
         };
-        /** @description Request body of `PATCH /merchant/products/{id}` — every field optional. */
+        /** @description Request body of `PATCH /merchant/products/{id}` — only globalCategoryId is required. */
         UpdateProductRequest: {
-            /** Format: uuid */
-            categoryId: null | string;
             name: null | string;
             nameEn: null | string;
             description: null | string;
@@ -4809,15 +4696,10 @@ export interface components {
             sku?: null | string;
             /** Format: double */
             costPrice?: null | number | string;
-            specifications?: null | components["schemas"]["ProductSpecificationDto"][];
             clearSku?: null | boolean;
             clearCostPrice?: null | boolean;
-            /**
-             * Format: uuid
-             * @description Link to a depth-3 global taxonomy leaf (v0.10.0 §3.1). Present-and-null clears the link and
-             *     deletes all structured value rows atomically; omitted leaves the link untouched.
-             */
-            globalCategoryId?: null | string;
+            /** Format: uuid */
+            globalCategoryId: string;
             /**
              * @description Complete desired structured value set (v0.10.0 §3.2): omitted leaves the stored rows
              *     untouched, present (including an empty array) replaces the whole set atomically.
@@ -4954,6 +4836,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HealthResponse"];
+                };
+            };
+        };
+    };
+    Merchant_Taxonomy_UsedCategories: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MerchantUsedCategoriesDto"];
                 };
             };
         };
@@ -6121,200 +6023,11 @@ export interface operations {
             };
         };
     };
-    Merchant_Categories_List: {
-        parameters: {
-            query?: {
-                page?: number | string;
-                pageSize?: number | string;
-                isActive?: boolean;
-            };
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["PagedResultOfCategoryDto"];
-                };
-            };
-        };
-    };
-    Merchant_Categories_Create: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["CreateCategoryRequest"];
-            };
-        };
-        responses: {
-            /** @description Created */
-            201: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["CategoryDto"];
-                };
-            };
-            /** @description Bad Request */
-            400: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["HttpValidationProblemDetails"];
-                };
-            };
-            /** @description Conflict */
-            409: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["ProblemDetails"];
-                };
-            };
-        };
-    };
-    Merchant_Categories_Get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["CategoryDto"];
-                };
-            };
-            /** @description Not Found */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["ProblemDetails"];
-                };
-            };
-        };
-    };
-    Merchant_Categories_Delete: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description No Content */
-            204: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description Not Found */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["ProblemDetails"];
-                };
-            };
-            /** @description Conflict */
-            409: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["ProblemDetails"];
-                };
-            };
-        };
-    };
-    Merchant_Categories_Update: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                id: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["UpdateCategoryRequest"];
-            };
-        };
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["CategoryDto"];
-                };
-            };
-            /** @description Bad Request */
-            400: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["HttpValidationProblemDetails"];
-                };
-            };
-            /** @description Not Found */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["ProblemDetails"];
-                };
-            };
-            /** @description Conflict */
-            409: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["ProblemDetails"];
-                };
-            };
-        };
-    };
     Merchant_Products_List: {
         parameters: {
             query?: {
                 page?: number | string;
                 pageSize?: number | string;
-                categoryId?: string;
                 q?: string;
                 isActive?: boolean;
                 sortBy?: string;
@@ -6370,6 +6083,15 @@ export interface operations {
                     "application/problem+json": components["schemas"]["HttpValidationProblemDetails"];
                 };
             };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
             /** @description Unprocessable Entity */
             422: {
                 headers: {
@@ -6414,6 +6136,15 @@ export interface operations {
             };
             /** @description Not Found */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -6527,6 +6258,15 @@ export interface operations {
             };
             /** @description Not Found */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -7953,7 +7693,6 @@ export interface operations {
                 paymentStatus?: string;
                 province?: string;
                 city?: string;
-                categoryId?: string;
                 productId?: string;
                 fromDate?: string;
                 toDate?: string;
@@ -9543,37 +9282,6 @@ export interface operations {
             };
         };
     };
-    Storefront_Categories_List: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                shopSlug: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["StorefrontCategoryDto"][];
-                };
-            };
-            /** @description Not Found */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["ProblemDetails"];
-                };
-            };
-        };
-    };
     Storefront_CategoryGroups_List: {
         parameters: {
             query?: never;
@@ -9610,7 +9318,6 @@ export interface operations {
             query?: {
                 page?: number | string;
                 pageSize?: number | string;
-                categoryId?: string;
                 globalCategoryId?: string;
                 q?: string;
                 sortBy?: string;

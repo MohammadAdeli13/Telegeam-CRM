@@ -12,10 +12,9 @@ public sealed class V030a2SaleInvariantTests(CrmApiFactory factory) : IClassFixt
     {
         var merchant = await MerchantTestClient.CreateAsync(factory, 96407);
         using var client = merchant.Client;
-        using var category = await client.PostAsJsonAsync(new Uri("/api/v1/merchant/categories", UriKind.Relative), new { name = "Sale", slug = "sale" });
-        var categoryId = (await JsonAsync(category)).GetProperty("id").GetGuid();
+        var categoryId = TestLeaves.Other;
         using var omitted = await client.PostAsJsonAsync(new Uri("/api/v1/merchant/products", UriKind.Relative),
-            new { categoryId, name = "No legacy compare-at", price = 100m, stock = 1 });
+            new { globalCategoryId = categoryId, name = "No legacy compare-at", price = 100m, stock = 1 });
         Assert.Equal(HttpStatusCode.Created, omitted.StatusCode);
         var omittedId = (await JsonAsync(omitted)).GetProperty("id").GetGuid();
         var omittedStored = await client.GetFromJsonAsync<JsonElement>(
@@ -25,15 +24,22 @@ public sealed class V030a2SaleInvariantTests(CrmApiFactory factory) : IClassFixt
         foreach (var original in new[] { 99m, 100m })
         {
             using var invalid = await client.PostAsJsonAsync(new Uri("/api/v1/merchant/products", UriKind.Relative),
-                new { categoryId, name = "Invalid sale", price = 100m, compareAtPrice = original, stock = 1 });
+                new { globalCategoryId = categoryId, name = "Invalid sale", price = 100m, compareAtPrice = original, stock = 1 });
             await AssertInvalidAsync(invalid);
         }
         using var create = await client.PostAsJsonAsync(new Uri("/api/v1/merchant/products", UriKind.Relative),
-            new { categoryId, name = "Sale", price = 100m, compareAtPrice = 120m, stock = 1 });
+            new { globalCategoryId = categoryId, name = "Sale", price = 100m, compareAtPrice = 120m, stock = 1 });
         Assert.Equal(HttpStatusCode.Created, create.StatusCode);
         var productId = (await JsonAsync(create)).GetProperty("id").GetGuid();
         var uri = new Uri($"/api/v1/merchant/products/{productId}", UriKind.Relative);
-        foreach (var patch in new object[] { new { price = 120m }, new { price = 130m }, new { compareAtPrice = 100m }, new { compareAtPrice = 99m }, new { price = 140m, compareAtPrice = 140m } })
+        foreach (var patch in new object[]
+                 {
+                     new { price = 120m, globalCategoryId = categoryId },
+                     new { price = 130m, globalCategoryId = categoryId },
+                     new { compareAtPrice = 100m, globalCategoryId = categoryId },
+                     new { compareAtPrice = 99m, globalCategoryId = categoryId },
+                     new { price = 140m, compareAtPrice = 140m, globalCategoryId = categoryId },
+                 })
         {
             using var invalid = await client.PatchAsJsonAsync(uri, patch);
             await AssertInvalidAsync(invalid);
@@ -43,11 +49,11 @@ public sealed class V030a2SaleInvariantTests(CrmApiFactory factory) : IClassFixt
         }
         foreach (var (patch, sale, original) in new (object Patch, decimal Sale, decimal? Original)[]
         {
-            (new { price = 90m }, 90m, 120m),
-            (new { compareAtPrice = 150m }, 90m, 150m),
-            (new { price = 200m, compareAtPrice = 250m }, 200m, 250m),
-            (new { compareAtPrice = (decimal?)null }, 200m, 250m),
-            (new { price = 300m, clearCompareAtPrice = true }, 300m, null),
+            (new { price = 90m, globalCategoryId = categoryId }, 90m, 120m),
+            (new { compareAtPrice = 150m, globalCategoryId = categoryId }, 90m, 150m),
+            (new { price = 200m, compareAtPrice = 250m, globalCategoryId = categoryId }, 200m, 250m),
+            (new { compareAtPrice = (decimal?)null, globalCategoryId = categoryId }, 200m, 250m),
+            (new { price = 300m, clearCompareAtPrice = true, globalCategoryId = categoryId }, 300m, null),
         })
         {
             using var valid = await client.PatchAsJsonAsync(uri, patch);

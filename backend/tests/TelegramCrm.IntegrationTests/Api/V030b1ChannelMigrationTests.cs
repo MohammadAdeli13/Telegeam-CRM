@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Migrations;
@@ -62,23 +63,30 @@ public sealed class V030b1ChannelMigrationTests
                 """).SingleAsync();
             Assert.Equal("character varying:YES:255", channel);
 
-            var rewritten = await db.Categories.AsNoTracking().SingleAsync();
-            var definitions = CategorySpecificationTemplate.Deserialize(rewritten.SpecificationTemplateJson);
-            Assert.Equal(["Size", "رنگ"], definitions.Select(definition => definition.Key));
-            Assert.All(definitions, definition =>
+            var firstTemplate = await db.Database.SqlQueryRaw<string>("""
+                SELECT "SpecificationTemplateJson"::text AS "Value"
+                FROM "Categories" WHERE "Id" = {0}
+                """, categoryId).SingleAsync();
+            using (var document = JsonDocument.Parse(firstTemplate))
             {
-                Assert.Equal("text", definition.Type);
-                Assert.Empty(definition.Options);
-            });
+                var items = document.RootElement.EnumerateArray().ToList();
+                Assert.Equal(["Size", "رنگ"], items.Select(item => item.GetProperty("key").GetString()));
+                Assert.All(items, item =>
+                {
+                    Assert.Equal("text", item.GetProperty("type").GetString());
+                    Assert.Empty(item.GetProperty("options").EnumerateArray());
+                });
+            }
 
             // The predicate leaves already-object templates alone: a second application through EF is a
             // history no-op, and a direct re-run of the rewrite is a no-op too.
             await migrator.MigrateAsync(_migration);
             Assert.Equal(applied, await db.Database.GetAppliedMigrationsAsync());
-            Assert.Equal(["Size", "رنگ"],
-                CategorySpecificationTemplate.Deserialize(
-                        (await db.Categories.AsNoTracking().SingleAsync()).SpecificationTemplateJson)
-                    .Select(definition => definition.Key));
+            var secondTemplate = await db.Database.SqlQueryRaw<string>("""
+                SELECT "SpecificationTemplateJson"::text AS "Value"
+                FROM "Categories" WHERE "Id" = {0}
+                """, categoryId).SingleAsync();
+            Assert.Equal(firstTemplate, secondTemplate);
 
             // Down converts every definition back to its key — type/options are lost by design.
             var choiceJson = """[{"key":"Color","type":"choice","options":["Red","Blue"]}]""";
@@ -87,8 +95,11 @@ public sealed class V030b1ChannelMigrationTests
                 WHERE "Id" = {categoryId}
                 """);
             await migrator.MigrateAsync(_previous);
-            Assert.Equal("[\"Color\"]",
-                (await db.Categories.AsNoTracking().SingleAsync()).SpecificationTemplateJson);
+            var downTemplate = await db.Database.SqlQueryRaw<string>("""
+                SELECT "SpecificationTemplateJson"::text AS "Value"
+                FROM "Categories" WHERE "Id" = {0}
+                """, categoryId).SingleAsync();
+            Assert.Equal("[\"Color\"]", downTemplate);
             var droppedColumn = await db.Database.SqlQueryRaw<int>("""
                 SELECT count(*)::int AS "Value" FROM information_schema.columns
                 WHERE table_name = 'Tenants' AND column_name = 'TelegramChannel'

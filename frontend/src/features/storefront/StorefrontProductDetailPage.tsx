@@ -778,7 +778,10 @@ export function StorefrontProductDetailPage() {
               route exists, so no anchor is invented) and no tenant category id
               is ever read from the payload. */}
           {breadcrumbCrumbs.length > 0 ? (
-            <nav aria-label={t('storefront.breadcrumbLabel')} className="min-w-0">
+            /* A5 — the path is always Persian (`globalCategoryPathFa`); `dir="rtl"`
+               isolates it from an English page's LTR flex order so root→leaf never
+               visually reverses, while each crumb stays BiDi-isolated in `<bdi>`. */
+            <nav aria-label={t('storefront.breadcrumbLabel')} dir="rtl" className="min-w-0">
               <ol className="flex min-w-0 items-center gap-1 overflow-hidden">
                 {breadcrumbCrumbs.map((crumb, index) => {
                   const isLast = index === breadcrumbCrumbs.length - 1;

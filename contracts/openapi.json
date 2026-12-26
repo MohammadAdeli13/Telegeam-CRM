@@ -36,6 +36,32 @@
         }
       }
     },
+    "/api/v1/merchant/taxonomy/used-categories": {
+      "get": {
+        "tags": [
+          "Merchant.Products"
+        ],
+        "summary": "List taxonomy leaves containing this shop's active or inactive products.",
+        "operationId": "Merchant_Taxonomy_UsedCategories",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MerchantUsedCategoriesDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "Bearer": [ ]
+          }
+        ]
+      }
+    },
     "/api/v1/merchant/orders/{orderId}/digital-delivery/retry": {
       "post": {
         "tags": [
@@ -1577,289 +1603,6 @@
         ]
       }
     },
-    "/api/v1/merchant/categories": {
-      "get": {
-        "tags": [
-          "Merchant.Categories"
-        ],
-        "summary": "List the shop's categories.",
-        "operationId": "Merchant_Categories_List",
-        "parameters": [
-          {
-            "name": "page",
-            "in": "query",
-            "schema": {
-              "pattern": "^-?(?:0|[1-9]\\d*)$",
-              "type": [
-                "integer",
-                "string"
-              ],
-              "format": "int32"
-            }
-          },
-          {
-            "name": "pageSize",
-            "in": "query",
-            "schema": {
-              "pattern": "^-?(?:0|[1-9]\\d*)$",
-              "type": [
-                "integer",
-                "string"
-              ],
-              "format": "int32"
-            }
-          },
-          {
-            "name": "isActive",
-            "in": "query",
-            "schema": {
-              "type": "boolean"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "OK",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/PagedResultOfCategoryDto"
-                }
-              }
-            }
-          }
-        },
-        "security": [
-          {
-            "Bearer": [ ]
-          }
-        ]
-      },
-      "post": {
-        "tags": [
-          "Merchant.Categories"
-        ],
-        "summary": "Create a category.",
-        "operationId": "Merchant_Categories_Create",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/CreateCategoryRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "201": {
-            "description": "Created",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/CategoryDto"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "Bad Request",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HttpValidationProblemDetails"
-                }
-              }
-            }
-          },
-          "409": {
-            "description": "Conflict",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            }
-          }
-        },
-        "security": [
-          {
-            "Bearer": [ ]
-          }
-        ]
-      }
-    },
-    "/api/v1/merchant/categories/{id}": {
-      "get": {
-        "tags": [
-          "Merchant.Categories"
-        ],
-        "summary": "Get one category.",
-        "operationId": "Merchant_Categories_Get",
-        "parameters": [
-          {
-            "name": "id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "OK",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/CategoryDto"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "Not Found",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            }
-          }
-        },
-        "security": [
-          {
-            "Bearer": [ ]
-          }
-        ]
-      },
-      "patch": {
-        "tags": [
-          "Merchant.Categories"
-        ],
-        "summary": "Partially update a category.",
-        "operationId": "Merchant_Categories_Update",
-        "parameters": [
-          {
-            "name": "id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/UpdateCategoryRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "description": "OK",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/CategoryDto"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "Bad Request",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HttpValidationProblemDetails"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "Not Found",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            }
-          },
-          "409": {
-            "description": "Conflict",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            }
-          }
-        },
-        "security": [
-          {
-            "Bearer": [ ]
-          }
-        ]
-      },
-      "delete": {
-        "tags": [
-          "Merchant.Categories"
-        ],
-        "summary": "Delete a category that has no products.",
-        "operationId": "Merchant_Categories_Delete",
-        "parameters": [
-          {
-            "name": "id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            }
-          }
-        ],
-        "responses": {
-          "204": {
-            "description": "No Content"
-          },
-          "404": {
-            "description": "Not Found",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            }
-          },
-          "409": {
-            "description": "Conflict",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            }
-          }
-        },
-        "security": [
-          {
-            "Bearer": [ ]
-          }
-        ]
-      }
-    },
     "/api/v1/merchant/products": {
       "get": {
         "tags": [
@@ -1890,14 +1633,6 @@
                 "string"
               ],
               "format": "int32"
-            }
-          },
-          {
-            "name": "categoryId",
-            "in": "query",
-            "schema": {
-              "type": "string",
-              "format": "uuid"
             }
           },
           {
@@ -1972,6 +1707,7 @@
           "Merchant.Products"
         ],
         "summary": "Create a product.",
+        "description": "Required globalCategoryId: 422 global_category_required, invalid_global_category_id or global_category_not_selectable; 404 global_category_not_found.",
         "operationId": "Merchant_Products_Create",
         "requestBody": {
           "content": {
@@ -2004,6 +1740,16 @@
               }
             }
           },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
           "422": {
             "description": "Unprocessable Entity",
             "content": {
@@ -2028,6 +1774,7 @@
           "Merchant.Products"
         ],
         "summary": "Apply or remove one group discount over a category subtree or an explicit product selection.",
+        "description": "404 global_category_not_found; 422 discount_category_empty (field: globalCategoryId); 400 discount_target_required.",
         "operationId": "Merchant_Products_BulkDiscount",
         "requestBody": {
           "content": {
@@ -2046,6 +1793,16 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/BulkDiscountResultDto"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Entity",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
                 }
               }
             }
@@ -2129,6 +1886,7 @@
           "Merchant.Products"
         ],
         "summary": "Partially update a product.",
+        "description": "Required globalCategoryId: 422 global_category_required, invalid_global_category_id or global_category_not_selectable; 404 global_category_not_found.",
         "operationId": "Merchant_Products_Update",
         "parameters": [
           {
@@ -2168,6 +1926,16 @@
               "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/HttpValidationProblemDetails"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Entity",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
                 }
               }
             }
@@ -4498,14 +4266,6 @@
             }
           },
           {
-            "name": "categoryId",
-            "in": "query",
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            }
-          },
-          {
             "name": "productId",
             "in": "query",
             "schema": {
@@ -6786,50 +6546,6 @@
         }
       }
     },
-    "/api/v1/storefront/{shopSlug}/categories": {
-      "get": {
-        "tags": [
-          "Storefront"
-        ],
-        "summary": "List active categories for a shop.",
-        "operationId": "Storefront_Categories_List",
-        "parameters": [
-          {
-            "name": "shopSlug",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "OK",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "array",
-                  "items": {
-                    "$ref": "#/components/schemas/StorefrontCategoryDto"
-                  }
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "Not Found",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
     "/api/v1/storefront/{shopSlug}/category-groups": {
       "get": {
         "tags": [
@@ -6909,14 +6625,6 @@
                 "string"
               ],
               "format": "int32"
-            }
-          },
-          {
-            "name": "categoryId",
-            "in": "query",
-            "schema": {
-              "type": "string",
-              "format": "uuid"
             }
           },
           {
@@ -9827,20 +9535,12 @@
       },
       "BulkDiscountRequest": {
         "required": [
-          "categoryId",
           "productIds",
           "mode",
           "value"
         ],
         "type": "object",
         "properties": {
-          "categoryId": {
-            "type": [
-              "null",
-              "string"
-            ],
-            "format": "uuid"
-          },
           "productIds": {
             "type": [
               "null",
@@ -10849,101 +10549,6 @@
         },
         "description": "Response body of `POST /storefront/{shopSlug}/cart/validate`."
       },
-      "CategoryDto": {
-        "required": [
-          "id",
-          "name",
-          "nameEn",
-          "slug",
-          "sortOrder",
-          "isActive",
-          "createdAt",
-          "updatedAt",
-          "parentCategoryId",
-          "specificationTemplate",
-          "effectiveSpecificationTemplate"
-        ],
-        "type": "object",
-        "properties": {
-          "id": {
-            "type": "string",
-            "format": "uuid"
-          },
-          "name": {
-            "type": "string"
-          },
-          "nameEn": {
-            "type": [
-              "null",
-              "string"
-            ]
-          },
-          "slug": {
-            "type": "string"
-          },
-          "sortOrder": {
-            "pattern": "^-?(?:0|[1-9]\\d*)$",
-            "type": [
-              "integer",
-              "string"
-            ],
-            "format": "int32"
-          },
-          "isActive": {
-            "type": "boolean"
-          },
-          "createdAt": {
-            "type": "string",
-            "format": "date-time"
-          },
-          "updatedAt": {
-            "type": "string",
-            "format": "date-time"
-          },
-          "parentCategoryId": {
-            "type": [
-              "null",
-              "string"
-            ],
-            "format": "uuid"
-          },
-          "specificationTemplate": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/CategorySpecificationDefinitionDto"
-            }
-          },
-          "effectiveSpecificationTemplate": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/CategorySpecificationDefinitionDto"
-            }
-          }
-        },
-        "description": "A category as returned by the merchant back-office."
-      },
-      "CategorySpecificationDefinitionDto": {
-        "required": [
-          "key",
-          "type",
-          "options"
-        ],
-        "type": "object",
-        "properties": {
-          "key": {
-            "type": "string"
-          },
-          "type": {
-            "type": "string"
-          },
-          "options": {
-            "type": "array",
-            "items": {
-              "type": "string"
-            }
-          }
-        }
-      },
       "ChannelDraftDto": {
         "required": [
           "id",
@@ -10956,7 +10561,6 @@
           "title",
           "price",
           "description",
-          "categoryId",
           "globalCategoryId",
           "media",
           "duplicateOfProductId",
@@ -11026,13 +10630,6 @@
               "null",
               "string"
             ]
-          },
-          "categoryId": {
-            "type": [
-              "null",
-              "string"
-            ],
-            "format": "uuid"
           },
           "globalCategoryId": {
             "type": [
@@ -11274,7 +10871,6 @@
           "expiresAt",
           "description",
           "images",
-          "specifications",
           "compareAtPriceLabel",
           "discountPercent",
           "miniAppProductUrl"
@@ -11354,13 +10950,6 @@
               "type": "string"
             },
             "description": "Relative same-origin image URLs, primary first, then by sort order."
-          },
-          "specifications": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/ProductSpecificationDto"
-            },
-            "description": "The product's specification rows, ordered by the effective category template."
           },
           "compareAtPriceLabel": {
             "type": [
@@ -11862,62 +11451,6 @@
         },
         "description": "Buyer request to validate a coupon against a server-priced cart."
       },
-      "CreateCategoryRequest": {
-        "required": [
-          "name",
-          "nameEn",
-          "slug",
-          "sortOrder",
-          "isActive"
-        ],
-        "type": "object",
-        "properties": {
-          "name": {
-            "type": "string"
-          },
-          "nameEn": {
-            "type": [
-              "null",
-              "string"
-            ]
-          },
-          "slug": {
-            "type": "string"
-          },
-          "sortOrder": {
-            "pattern": "^-?(?:0|[1-9]\\d*)$",
-            "type": [
-              "null",
-              "integer",
-              "string"
-            ],
-            "format": "int32"
-          },
-          "isActive": {
-            "type": [
-              "null",
-              "boolean"
-            ]
-          },
-          "parentCategoryId": {
-            "type": [
-              "null",
-              "string"
-            ],
-            "format": "uuid"
-          },
-          "specificationTemplate": {
-            "type": [
-              "null",
-              "array"
-            ],
-            "items": {
-              "$ref": "#/components/schemas/CategorySpecificationDefinitionDto"
-            }
-          }
-        },
-        "description": "Request body of `POST /merchant/categories`."
-      },
       "CreateCouponRequest": {
         "required": [
           "code",
@@ -12187,7 +11720,8 @@
           "description",
           "price",
           "stock",
-          "isActive"
+          "isActive",
+          "globalCategoryId"
         ],
         "type": "object",
         "properties": {
@@ -12243,27 +11777,8 @@
             ],
             "format": "double"
           },
-          "specifications": {
-            "type": [
-              "null",
-              "array"
-            ],
-            "items": {
-              "$ref": "#/components/schemas/ProductSpecificationDto"
-            }
-          },
-          "categoryId": {
-            "type": [
-              "null",
-              "string"
-            ],
-            "format": "uuid"
-          },
           "globalCategoryId": {
-            "type": [
-              "null",
-              "string"
-            ],
+            "type": "string",
             "format": "uuid"
           },
           "structuredAttributeValues": {
@@ -13926,6 +13441,75 @@
         },
         "description": "Active shop profile, branding, and checkout settings returned by `/merchant/shop`."
       },
+      "MerchantUsedCategoriesDto": {
+        "required": [
+          "categories"
+        ],
+        "type": "object",
+        "properties": {
+          "categories": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MerchantUsedCategoryDto"
+            }
+          }
+        }
+      },
+      "MerchantUsedCategoryDto": {
+        "required": [
+          "globalCategoryId",
+          "slug",
+          "titleFa",
+          "pathFa",
+          "rootTitleFa",
+          "totalProductCount",
+          "activeProductCount",
+          "inactiveProductCount"
+        ],
+        "type": "object",
+        "properties": {
+          "globalCategoryId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "slug": {
+            "type": "string"
+          },
+          "titleFa": {
+            "type": "string"
+          },
+          "pathFa": {
+            "type": "string"
+          },
+          "rootTitleFa": {
+            "type": "string"
+          },
+          "totalProductCount": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "activeProductCount": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "inactiveProductCount": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          }
+        }
+      },
       "MergeDraftsRequest": {
         "required": [
           "sourceId",
@@ -14575,48 +14159,6 @@
         },
         "description": "Compact order row used by list endpoints."
       },
-      "PagedResultOfCategoryDto": {
-        "required": [
-          "items",
-          "total",
-          "page",
-          "pageSize"
-        ],
-        "type": "object",
-        "properties": {
-          "items": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/CategoryDto"
-            }
-          },
-          "total": {
-            "pattern": "^-?(?:0|[1-9]\\d*)$",
-            "type": [
-              "integer",
-              "string"
-            ],
-            "format": "int32"
-          },
-          "page": {
-            "pattern": "^-?(?:0|[1-9]\\d*)$",
-            "type": [
-              "integer",
-              "string"
-            ],
-            "format": "int32"
-          },
-          "pageSize": {
-            "pattern": "^-?(?:0|[1-9]\\d*)$",
-            "type": [
-              "integer",
-              "string"
-            ],
-            "format": "int32"
-          }
-        },
-        "description": "One page of a collection, as returned by every list endpoint\n(`?page=&amp;pageSize=` per contract v1.2 §4)."
-      },
       "PagedResultOfCouponDto": {
         "required": [
           "items",
@@ -14873,8 +14415,7 @@
         "required": [
           "title",
           "price",
-          "description",
-          "categoryId"
+          "description"
         ],
         "type": "object",
         "properties": {
@@ -14898,13 +14439,6 @@
               "null",
               "string"
             ]
-          },
-          "categoryId": {
-            "type": [
-              "null",
-              "string"
-            ],
-            "format": "uuid"
           },
           "globalCategoryId": {
             "type": [
@@ -15513,7 +15047,6 @@
       "ProductDto": {
         "required": [
           "id",
-          "categoryId",
           "name",
           "nameEn",
           "description",
@@ -15528,16 +15061,11 @@
           "miniAppProductUrl",
           "sku",
           "costPrice",
-          "specifications",
           "globalCategoryId"
         ],
         "type": "object",
         "properties": {
           "id": {
-            "type": "string",
-            "format": "uuid"
-          },
-          "categoryId": {
             "type": "string",
             "format": "uuid"
           },
@@ -15621,12 +15149,6 @@
               "string"
             ],
             "format": "double"
-          },
-          "specifications": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/ProductSpecificationDto"
-            }
           },
           "globalCategoryId": {
             "type": "string",
@@ -15756,31 +15278,6 @@
       "ProductLowStockAlertState": {
         "type": "integer",
         "description": "Anti-spam state of the low-stock / out-of-stock seller alert of one product (v0.6.0 §4)."
-      },
-      "ProductSpecificationDto": {
-        "required": [
-          "key",
-          "value"
-        ],
-        "type": "object",
-        "properties": {
-          "key": {
-            "type": "string"
-          },
-          "value": {
-            "type": "string"
-          },
-          "values": {
-            "type": [
-              "null",
-              "array"
-            ],
-            "items": {
-              "type": "string"
-            }
-          }
-        },
-        "description": "One row of a product's specification sheet, in the merchant's order."
       },
       "ProductVariantDto": {
         "required": [
@@ -16572,51 +16069,6 @@
         },
         "description": "One storefront chip of the shared global taxonomy (v0.11.0 contract §4.2, owner decision D2):\na childless `GlobalCategory` (\"leaf\") that has at least one active product in this shop.\n`RootId`/`RootTitleFa` point at the depth-1 group header the chip is rendered under;\na root that is itself childless (e.g. `other-products`) carries its own id and title."
       },
-      "StorefrontCategoryDto": {
-        "required": [
-          "id",
-          "name",
-          "nameEn",
-          "slug",
-          "sortOrder",
-          "parentCategoryId"
-        ],
-        "type": "object",
-        "properties": {
-          "id": {
-            "type": "string",
-            "format": "uuid"
-          },
-          "name": {
-            "type": "string"
-          },
-          "nameEn": {
-            "type": [
-              "null",
-              "string"
-            ]
-          },
-          "slug": {
-            "type": "string"
-          },
-          "sortOrder": {
-            "pattern": "^-?(?:0|[1-9]\\d*)$",
-            "type": [
-              "integer",
-              "string"
-            ],
-            "format": "int32"
-          },
-          "parentCategoryId": {
-            "type": [
-              "null",
-              "string"
-            ],
-            "format": "uuid"
-          }
-        },
-        "description": "Active category shown in the storefront."
-      },
       "StorefrontCategoryGroupDto": {
         "required": [
           "rootId",
@@ -16818,7 +16270,6 @@
       "StorefrontProductDetailDto": {
         "required": [
           "id",
-          "categoryId",
           "name",
           "nameEn",
           "description",
@@ -16828,8 +16279,6 @@
           "images",
           "shortId",
           "miniAppProductUrl",
-          "categoryPath",
-          "specifications",
           "globalCategoryId",
           "globalCategoryPathFa",
           "globalCategorySlug",
@@ -16838,10 +16287,6 @@
         "type": "object",
         "properties": {
           "id": {
-            "type": "string",
-            "format": "uuid"
-          },
-          "categoryId": {
             "type": "string",
             "format": "uuid"
           },
@@ -16899,18 +16344,6 @@
               "null",
               "string"
             ]
-          },
-          "categoryPath": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/StorefrontCategoryDto"
-            }
-          },
-          "specifications": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/ProductSpecificationDto"
-            }
           },
           "globalCategoryId": {
             "type": "string",
@@ -16993,7 +16426,6 @@
       "StorefrontProductSummaryDto": {
         "required": [
           "id",
-          "categoryId",
           "name",
           "nameEn",
           "price",
@@ -17005,10 +16437,6 @@
         "type": "object",
         "properties": {
           "id": {
-            "type": "string",
-            "format": "uuid"
-          },
-          "categoryId": {
             "type": "string",
             "format": "uuid"
           },
@@ -18482,74 +17910,6 @@
         },
         "description": "One per-file row of the tracking-import report (preview and apply share this shape)."
       },
-      "UpdateCategoryRequest": {
-        "required": [
-          "name",
-          "nameEn",
-          "slug",
-          "sortOrder",
-          "isActive"
-        ],
-        "type": "object",
-        "properties": {
-          "name": {
-            "type": [
-              "null",
-              "string"
-            ]
-          },
-          "nameEn": {
-            "type": [
-              "null",
-              "string"
-            ]
-          },
-          "slug": {
-            "type": [
-              "null",
-              "string"
-            ]
-          },
-          "sortOrder": {
-            "pattern": "^-?(?:0|[1-9]\\d*)$",
-            "type": [
-              "null",
-              "integer",
-              "string"
-            ],
-            "format": "int32"
-          },
-          "isActive": {
-            "type": [
-              "null",
-              "boolean"
-            ]
-          },
-          "parentCategoryId": {
-            "type": [
-              "null",
-              "string"
-            ],
-            "format": "uuid"
-          },
-          "clearParentCategory": {
-            "type": [
-              "null",
-              "boolean"
-            ]
-          },
-          "specificationTemplate": {
-            "type": [
-              "null",
-              "array"
-            ],
-            "items": {
-              "$ref": "#/components/schemas/CategorySpecificationDefinitionDto"
-            }
-          }
-        },
-        "description": "Request body of `PATCH /merchant/categories/{id}` — every field optional."
-      },
       "UpdateCouponRequest": {
         "type": "object",
         "properties": {
@@ -18974,21 +18334,14 @@
       },
       "UpdateProductRequest": {
         "required": [
-          "categoryId",
           "name",
           "nameEn",
           "description",
-          "price"
+          "price",
+          "globalCategoryId"
         ],
         "type": "object",
         "properties": {
-          "categoryId": {
-            "type": [
-              "null",
-              "string"
-            ],
-            "format": "uuid"
-          },
           "name": {
             "type": [
               "null",
@@ -19052,15 +18405,6 @@
             ],
             "format": "double"
           },
-          "specifications": {
-            "type": [
-              "null",
-              "array"
-            ],
-            "items": {
-              "$ref": "#/components/schemas/ProductSpecificationDto"
-            }
-          },
           "clearSku": {
             "type": [
               "null",
@@ -19074,11 +18418,7 @@
             ]
           },
           "globalCategoryId": {
-            "type": [
-              "null",
-              "string"
-            ],
-            "description": "Link to a depth-3 global taxonomy leaf (v0.10.0 §3.1). Present-and-null clears the link and\ndeletes all structured value rows atomically; omitted leaves the link untouched.",
+            "type": "string",
             "format": "uuid"
           },
           "structuredAttributeValues": {
@@ -19102,7 +18442,7 @@
             "description": "Complete desired custom specification set (v0.11.0 §3.3): omitted leaves the stored rows\nuntouched, present (including an empty array) replaces the whole set atomically by\ndelete-and-reinsert with server-assigned 0-based dense positions."
           }
         },
-        "description": "Request body of `PATCH /merchant/products/{id}` — every field optional."
+        "description": "Request body of `PATCH /merchant/products/{id}` — only globalCategoryId is required."
       },
       "UpdateSettingsRequest": {
         "required": [
@@ -19474,6 +18814,9 @@
       "name": "Health"
     },
     {
+      "name": "Merchant.Products"
+    },
+    {
       "name": "Merchant.DigitalDelivery"
     },
     {
@@ -19499,12 +18842,6 @@
     },
     {
       "name": "Merchant.ShippingMethods"
-    },
-    {
-      "name": "Merchant.Categories"
-    },
-    {
-      "name": "Merchant.Products"
     },
     {
       "name": "Merchant Products"

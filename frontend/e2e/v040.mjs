@@ -771,7 +771,7 @@ async function runV040Phases({
     200,
   );
   assert.equal(patchedDraft.globalCategoryId, draftLeaf.id, 'the merchant must be able to attach the taxonomy leaf the draft needs');
-  assert.equal(patchedDraft.categoryId ?? null, null, 'the draft must not carry a legacy tenant category');
+  assert.equal(Object.hasOwn(patchedDraft, 'categoryId'), false, 'the draft must not expose a legacy tenant category field');
 
   const completion = await checked(
     baseUrl,
@@ -790,8 +790,7 @@ async function runV040Phases({
   // v0.11.0 PR-2 §4.3: the completion must carry the taxonomy leaf the draft was patched with, and the
   // product must end up on that leaf — never on a legacy tenant category.
   assert.equal(createdProduct.globalCategoryId, draftLeaf.id, 'the completed product must inherit the draft taxonomy leaf');
-  // PR-1b keeps the legacy response field non-nullable: a NULL column reads back as Guid.Empty.
-  assert.equal(createdProduct.categoryId, '00000000-0000-0000-0000-000000000000', 'the completed product must carry no legacy tenant category');
+  assert.equal(Object.hasOwn(createdProduct, 'categoryId'), false, 'the completed product must not expose a legacy tenant category field');
   const storefrontProduct = await checked(baseUrl, `/api/v1/storefront/${slug}/products/${createdProductId}`, { token: buyerToken }, 200);
   assert.equal(storefrontProduct.images.length, 2, `the product must carry both album photos, got ${storefrontProduct.images.length}`);
 
@@ -866,7 +865,9 @@ async function runV040Phases({
   const patched = await checked(
     baseUrl,
     `/api/v1/merchant/products/${createdProductId}`,
-    { token, method: 'PATCH', body: { description: descriptionEdit } },
+    // v0.11.0 PR-3 (contract §9.8 A7): globalCategoryId is required on update too — echo the
+    // unchanged leaf so this stays a description-only write.
+    { token, method: 'PATCH', body: { globalCategoryId: createdProduct.globalCategoryId, description: descriptionEdit } },
     200,
   );
   assert.equal(patched.description, descriptionEdit, 'the PATCH must be a description-only write');

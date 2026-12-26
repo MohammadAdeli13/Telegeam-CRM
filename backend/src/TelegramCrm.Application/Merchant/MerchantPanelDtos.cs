@@ -1,8 +1,20 @@
 using System.Text.Json.Serialization;
-using TelegramCrm.Application.Common;
+
 using TelegramCrm.Domain.Enums;
 
 namespace TelegramCrm.Application.Merchant;
+
+public sealed record MerchantUsedCategoriesDto(IReadOnlyList<MerchantUsedCategoryDto> Categories);
+
+public sealed record MerchantUsedCategoryDto(
+    Guid GlobalCategoryId,
+    string Slug,
+    string TitleFa,
+    string PathFa,
+    string RootTitleFa,
+    int TotalProductCount,
+    int ActiveProductCount,
+    int InactiveProductCount);
 
 // ---------------------------------------------------------------------------
 // Shop profile, branding, checkout & payment settings
@@ -109,70 +121,17 @@ public sealed record UpdateShippingMethodRequest(
     bool? IsActive = null);
 
 // ---------------------------------------------------------------------------
-// Categories — contract v1.2 §4.3
-// ---------------------------------------------------------------------------
-
-/// <summary>A category as returned by the merchant back-office.</summary>
-public sealed record CategoryDto(
-    Guid Id,
-    string Name,
-    string? NameEn,
-    string Slug,
-    int SortOrder,
-    bool IsActive,
-    DateTimeOffset CreatedAt,
-    DateTimeOffset UpdatedAt,
-    Guid? ParentCategoryId,
-    IReadOnlyList<CategorySpecificationDefinitionDto> SpecificationTemplate,
-    IReadOnlyList<CategorySpecificationDefinitionDto> EffectiveSpecificationTemplate);
-
-/// <summary>Request body of <c>POST /merchant/categories</c>.</summary>
-/// <remarks>
-/// <c>ParentCategoryId</c> must be a category of the same shop; a missing (or another shop's)
-/// parent is <c>404 category_not_found</c>, a self-reference <c>409 category_parent_invalid</c>,
-/// a descendant <c>409 category_cycle_detected</c>, and a fourth level
-/// <c>409 category_depth_exceeded</c>.
-/// </remarks>
-public sealed record CreateCategoryRequest(
-    string Name,
-    string? NameEn,
-    string Slug,
-    int? SortOrder,
-    bool? IsActive,
-    Guid? ParentCategoryId = null,
-    IReadOnlyList<CategorySpecificationDefinitionDto>? SpecificationTemplate = null);
-
-/// <summary>Request body of <c>PATCH /merchant/categories/{id}</c> — every field optional.</summary>
-/// <remarks>
-/// Because a nullable field cannot distinguish "absent" from an explicit JSON <c>null</c>, moving a
-/// category back to the root is expressed with <c>ClearParentCategory: true</c>.
-/// </remarks>
-public sealed record UpdateCategoryRequest(
-    string? Name,
-    string? NameEn,
-    string? Slug,
-    int? SortOrder,
-    bool? IsActive,
-    Guid? ParentCategoryId = null,
-    bool? ClearParentCategory = null,
-    IReadOnlyList<CategorySpecificationDefinitionDto>? SpecificationTemplate = null);
-
-
-// ---------------------------------------------------------------------------
 // Products — contract v1.2 §4.3
 // ---------------------------------------------------------------------------
 
 /// <summary>A product as returned by the merchant back-office.</summary>
 /// <remarks>
-/// <c>Sku</c>, <c>CostPrice</c>, <c>Specifications</c> and <c>DiscountBasePrice</c> are merchant-only fields and never
+/// <c>Sku</c>, <c>CostPrice</c> and <c>DiscountBasePrice</c> are merchant-only fields and never
 /// appear in a storefront response. <c>DiscountBasePrice</c> is the captured pre-discount base (W4): <c>null</c> means no
 /// bulk discount is active, a value means <c>Price</c> was derived from it and «حذف تخفیف» restores it.
 /// </remarks>
 public sealed record ProductDto(
     Guid Id,
-    // PR-1b: legacy tenant-category response field kept non-nullable (`Guid.Empty` when the column is
-    // NULL) so the untouched frontend stays wire-compatible; deleted in PR-3.
-    Guid CategoryId,
     string Name,
     string? NameEn,
     string? Description,
@@ -187,7 +146,6 @@ public sealed record ProductDto(
     string? MiniAppProductUrl,
     string? Sku,
     decimal? CostPrice,
-    IReadOnlyList<ProductSpecificationDto> Specifications,
     // v0.10.0 §4.2 / v0.11.0 §6.2: global taxonomy link. Placed before the optional parameters so it
     // stays a required positional member: System.Text.Json's JsonSchemaExporter cannot materialize a
     // schema for a Guid positional parameter with a default value (OpenAPI export crashes).
@@ -256,13 +214,12 @@ public sealed record StructuredAttributeValueInputDto(
 /// <remarks>
 /// <c>CompareAtPrice</c> is optional; when present it must be strictly greater than <c>Price</c>,
 /// otherwise the request fails with <c>invalid_compare_at_price</c>. <c>Sku</c> is unique per shop
-/// (<c>409 sku_taken</c>). <c>Specifications</c> is at most 30 rows, each key 1..64 and each value
-/// 1..512 characters after trimming.
+/// (<c>409 sku_taken</c>).
 /// <para>
-/// <c>CategoryId</c> (the legacy tenant category) is OPTIONAL as of PR-1b: the PR-2 frontend cutover
-/// removes the merchant product-form selector, so a create request may omit it (or send an explicit
-/// <c>null</c>) and the product is filed only under its global taxonomy leaf. When present it is still
-/// validated for tenant ownership (<c>category_not_found</c> for a missing or another shop's id).
+/// <c>GlobalCategoryId</c> is REQUIRED (v0.11.0 §9.8 A7): omitted/null/<c>Guid.Empty</c> is the 422
+/// <c>global_category_required</c>, a malformed id <c>invalid_global_category_id</c>, an unknown id
+/// 404 <c>global_category_not_found</c> and a non-selectable node 422
+/// <c>global_category_not_selectable</c>.
 /// </para>
 /// </remarks>
 public sealed record CreateProductRequest(
@@ -274,10 +231,8 @@ public sealed record CreateProductRequest(
     bool? IsActive,
     string? Sku = null,
     decimal? CostPrice = null,
-    IReadOnlyList<ProductSpecificationDto>? Specifications = null,
-    // Optional legacy tenant-category link (PR-1b). A nullable Guid MUST sit in the optional-parameter
-    // block — a positional Guid with a default value crashes the JsonSchemaExporter during OpenAPI export.
-    Guid? CategoryId = null,
+    // A nullable Guid MUST sit in the optional-parameter block — a positional Guid with a default
+    // value crashes the JsonSchemaExporter during OpenAPI export.
     Guid? GlobalCategoryId = null,
     IReadOnlyList<StructuredAttributeValueInputDto>? StructuredAttributeValues = null,
     IReadOnlyList<ProductCustomSpecificationDto>? CustomSpecifications = null)
@@ -286,7 +241,7 @@ public sealed record CreateProductRequest(
     public decimal? CompareAtPrice { get; init; }
 }
 
-/// <summary>Request body of <c>PATCH /merchant/products/{id}</c> — every field optional.</summary>
+/// <summary>Request body of <c>PATCH /merchant/products/{id}</c> — only globalCategoryId is required.</summary>
 /// <remarks>
 /// <c>CompareAtPrice</c> follows "absent = unchanged" PATCH semantics: omitting it keeps the stored
 /// value, and because a nullable field cannot distinguish "absent" from an explicit JSON <c>null</c>,
@@ -296,12 +251,10 @@ public sealed record CreateProductRequest(
 /// patch, so lowering <c>Price</c> below the stored compare-at price is refused.
 /// <para>
 /// <c>ClearSku</c> and <c>ClearCostPrice</c> are the same escape hatch for the two merchant-only
-/// scalars. <c>Specifications</c> follows list semantics: omitted (<c>null</c>) leaves the sheet
-/// untouched, an empty array clears it.
+/// scalars.
 /// </para>
 /// </remarks>
 public sealed record UpdateProductRequest(
-    Guid? CategoryId,
     string? Name,
     string? NameEn,
     string? Description,
@@ -311,34 +264,13 @@ public sealed record UpdateProductRequest(
     bool? IsActive = null,
     string? Sku = null,
     decimal? CostPrice = null,
-    IReadOnlyList<ProductSpecificationDto>? Specifications = null,
     bool? ClearSku = null,
     bool? ClearCostPrice = null)
 {
-    private Guid? _globalCategoryId;
     private IReadOnlyList<StructuredAttributeValueInputDto>? _structuredAttributeValues;
 
-    /// <summary>
-    /// True when the JSON body carried <c>globalCategoryId</c> (even as an explicit <c>null</c>).
-    /// <c>System.Text.Json</c> only invokes an <c>init</c> setter for a property present in the
-    /// payload, so this distinguishes "absent = unchanged" from "present-and-null = clear".
-    /// </summary>
-    [JsonIgnore]
-    public bool GlobalCategoryIdSpecified { get; private set; }
-
-    /// <summary>
-    /// Link to a depth-3 global taxonomy leaf (v0.10.0 §3.1). Present-and-null clears the link and
-    /// deletes all structured value rows atomically; omitted leaves the link untouched.
-    /// </summary>
-    public Guid? GlobalCategoryId
-    {
-        get => _globalCategoryId;
-        init
-        {
-            _globalCategoryId = value;
-            GlobalCategoryIdSpecified = true;
-        }
-    }
+    /// <summary>Required leaf; nullable at binding so missing and null produce the same domain error.</summary>
+    public Guid? GlobalCategoryId { get; init; }
 
     /// <summary>True when the JSON body carried <c>structuredAttributeValues</c> (even as <c>[]</c>).</summary>
     [JsonIgnore]
@@ -553,19 +485,18 @@ public sealed record StockHistoryDto(
 /// Request body of <c>POST /merchant/products/discount</c>.
 /// </summary>
 /// <remarks>
-/// Exactly one target is required: <paramref name="CategoryId"/> (which selects that category <em>and all its
-/// descendants</em>) or a non-empty <paramref name="ProductIds"/> list of at most
+/// Exactly one target is required: <paramref name="GlobalCategoryId"/> (which selects that global taxonomy node
+/// <em>and all its descendants</em>) or a non-empty <paramref name="ProductIds"/> list of at most
 /// <see cref="BulkDiscountLimits.MaxProductIds"/> ids. Both, neither, or an empty list is
 /// <c>400 discount_target_required</c>. <paramref name="Mode"/> is parsed strictly (<c>percent</c>, <c>fixed</c>,
 /// <c>clear</c>) and <paramref name="Value"/> is ignored for <c>clear</c>.
 /// </remarks>
 public sealed record BulkDiscountRequest(
-    Guid? CategoryId,
     IReadOnlyList<Guid>? ProductIds,
     string? Mode,
     decimal? Value,
     // v0.11.0 §4.3: shared-taxonomy target (subtree over GlobalCategories.ParentId). Exactly one of
-    // { globalCategoryId, categoryId, productIds }; both category keys -> 422 discount_target_conflict.
+    // { globalCategoryId, productIds }.
     Guid? GlobalCategoryId = null);
 
 /// <summary>
@@ -662,7 +593,6 @@ public static class BulkDiscountLimits
 /// <param name="ExpiresAt">Informational expiry of the prepared id, when Telegram returned one.</param>
 /// <param name="Description">Trimmed product description; rendered after the specification lines.</param>
 /// <param name="Images">Relative same-origin image URLs, primary first, then by sort order.</param>
-/// <param name="Specifications">The product's specification rows, ordered by the effective category template.</param>
 /// <param name="CompareAtPriceLabel">Localised strike-through price when a discount is active; otherwise null.</param>
 /// <param name="DiscountPercent">Discount percentage relative to the effective compare-at price; otherwise null.</param>
 /// <param name="MiniAppProductUrl">The product deep link, repeated for clients that render the link separately.</param>
@@ -680,7 +610,6 @@ public sealed record ChannelPostDto(
     DateTimeOffset? ExpiresAt,
     string? Description,
     IReadOnlyList<string> Images,
-    IReadOnlyList<ProductSpecificationDto> Specifications,
     string? CompareAtPriceLabel,
     decimal? DiscountPercent,
     string MiniAppProductUrl);

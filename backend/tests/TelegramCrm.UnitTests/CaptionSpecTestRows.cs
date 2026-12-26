@@ -1,17 +1,15 @@
-using TelegramCrm.Application.Common;
 using TelegramCrm.Application.Merchant;
 
 namespace TelegramCrm.UnitTests;
 
 /// <summary>
-/// Maps the legacy <see cref="ProductSpecificationDto"/> fixtures (pre-v0.11.0 golden vectors and
-/// random generators) onto the §4.6 <see cref="CaptionSpecificationRow"/> shape: a flat row with no
-/// group header, and selected options joined with the shop language's list separator — the same
-/// value the old composer rendered.
+/// Maps the pre-v0.11.0 test fixture shape onto the §4.6 <see cref="CaptionSpecificationRow"/>:
+/// a flat row with no group header, and selected options joined with the shop language's list
+/// separator — the same value the old composer rendered.
 /// </summary>
 internal static class CaptionSpecTestRows
 {
-    public static CaptionSpecificationRow From(ProductSpecificationDto row, bool rightToLeft) =>
+    public static CaptionSpecificationRow From(CaptionSpecTestRow row, bool rightToLeft) =>
         new(
             string.Empty,
             row.Key ?? string.Empty,
@@ -20,7 +18,9 @@ internal static class CaptionSpecTestRows
                 : row.Value ?? string.Empty);
 
     public static List<CaptionSpecificationRow> From(
-        IEnumerable<ProductSpecificationDto> rows,
+        IEnumerable<CaptionSpecTestRow> rows,
         bool rightToLeft = true) =>
         rows.Select(row => From(row, rightToLeft)).ToList();
 }
+
+internal sealed record CaptionSpecTestRow(string Key, string Value, IReadOnlyList<string>? Values = null);

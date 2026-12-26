@@ -24,14 +24,6 @@ public sealed class StorefrontService
 {
     public const int MaxIdempotencyKeyLength = 128;
 
-    /// <summary>
-    /// Number of category levels a storefront breadcrumb may carry (root → child → grandchild), the
-    /// same cap the category tree enforces on the write path. Eligibility is checked against the
-    /// complete tenant-local graph before loading this breadcrumb; hidden/corrupt chains never reach it.
-    /// PR-3 removes this legacy breadcrumb with the tenant-category surface.
-    /// </summary>
-    private const int _categoryPathDepth = CategoryHierarchy.MaxDepth;
-
     private static readonly JsonSerializerOptions _json = new(JsonSerializerDefaults.Web);
 
     private readonly IAppDbContext _db;
@@ -150,29 +142,12 @@ public sealed class StorefrontService
             .ConfigureAwait(false);
     }
 
-    public async Task<IReadOnlyList<StorefrontCategoryDto>> ListCategoriesAsync(
-        CancellationToken cancellationToken = default)
-    {
-        _ = RequireTenantId();
-
-        // v0.11.0 §4.2/§4.5: the category-visibility gate is deleted — the legacy tenant-category
-        // list stays served (until PR-3) without intersecting any visibility set.
-        return await _db.Categories
-            .AsNoTracking()
-            .OrderBy(c => c.SortOrder)
-            .ThenBy(c => c.Name)
-            .Select(c => new StorefrontCategoryDto(c.Id, c.Name, c.NameEn, c.Slug, c.SortOrder, c.ParentCategoryId))
-            .ToListAsync(cancellationToken)
-            .ConfigureAwait(false);
-    }
-
     /// <summary>
     /// Storefront taxonomy chips (v0.11.0 contract §4.2, owner decision D2): the shop's active global
     /// <em>leaves</em> with <c>activeProductCount &gt;= 1</c>, grouped under their depth-1 root headers.
     /// Roots are section headers only — a root appears as a chip only when it is itself childless
     /// (e.g. <c>other-products</c>) and carries at least one active product. Counts are exact per-shop
-    /// counts computed on read; nothing is cached. The legacy tenant <c>Category</c> list
-    /// (<see cref="ListCategoriesAsync"/>) stays untouched until PR-3.
+    /// counts computed on read; nothing is cached.
     /// </summary>
     public async Task<StorefrontCategoryGroupsDto> ListCategoryGroupsAsync(
         CancellationToken cancellationToken = default)
@@ -263,7 +238,6 @@ public sealed class StorefrontService
     public async Task<PagedResult<StorefrontProductSummaryDto>> ListProductsAsync(
         int? page,
         int? pageSize,
-        Guid? categoryId,
         Guid? globalCategoryId,
         string? q,
         string? sortBy,
@@ -284,16 +258,6 @@ public sealed class StorefrontService
         var query = _db.Products
             .AsNoTracking()
             .Where(p => p.IsActive);
-
-        // Legacy tenant-category filter: kept alive until PR-3, it narrows by subtree only.
-        if (categoryId is { } legacyCategoryId)
-        {
-            var legacySubtree = await CategoryHierarchy
-                .CollectSubtreeIdsAsync(_db.Categories, legacyCategoryId, cancellationToken)
-                .ConfigureAwait(false);
-            // PR-1b: a product may have no legacy tenant category at all — it never matches a tenant subtree.
-            query = query.Where(p => p.CategoryId != null && legacySubtree.Contains(p.CategoryId!.Value));
-        }
 
         // v0.11.0 §4.2: the catalogue filter is the shared global taxonomy (subtree over ParentId),
         // never a tenant Category id. An unknown global node is 404 global_category_not_found — on this
@@ -450,9 +414,6 @@ public sealed class StorefrontService
                 .ThenInclude(v => v.Options)
             .Include(p => p.Variants)
                 .ThenInclude(v => v.Image)
-            .Include(p => p.Category)
-                .ThenInclude(c => c!.ParentCategory)
-                .ThenInclude(c => c!.ParentCategory)
             .FirstOrDefaultAsync(p => p.Id == productId && p.IsActive, cancellationToken)
             .ConfigureAwait(false)
             ?? throw new NotFoundException("product_not_found", $"Product '{id}' was not found.");
@@ -567,9 +528,6 @@ public sealed class StorefrontService
 
         return new StorefrontProductDetailDto(
             product.Id,
-            // PR-1b: legacy tenant-category response field kept non-nullable (`Guid.Empty` when NULL)
-            // so the untouched frontend stays wire-compatible; deleted in PR-3.
-            product.CategoryId ?? Guid.Empty,
             product.Name,
             product.NameEn,
             product.Description,
@@ -579,8 +537,6 @@ public sealed class StorefrontService
             images,
             ProductShortId.Encode(product.Id),
             _miniAppLinks.BuildProductLink(slug, product.Id),
-            BuildCategoryPath(product.Category),
-            ProductSpecifications.Deserialize(product.SpecificationsJson),
             globalLeafId ?? Guid.Empty,
             globalLeaf?.PathFa ?? string.Empty,
             globalLeaf?.Slug ?? string.Empty,
@@ -588,37 +544,6 @@ public sealed class StorefrontService
             isSubscribed,
             variantDtos,
             globalSpecificationGroups);
-    }
-
-    /// <summary>
-    /// Root-first breadcrumb for the product's own (legacy) category — kept alive in PR-1 so the
-    /// untouched frontend keeps rendering; PR-3 deletes it with the tenant-category surface.
-    /// </summary>
-    private static List<StorefrontCategoryDto> BuildCategoryPath(Category? category)
-    {
-        if (category is null)
-        {
-            return [];
-        }
-
-        var path = new List<StorefrontCategoryDto>(_categoryPathDepth);
-        var current = category;
-
-        for (var hop = 0; hop < _categoryPathDepth && current is not null; hop++)
-        {
-            path.Add(new StorefrontCategoryDto(
-                current.Id,
-                current.Name,
-                current.NameEn,
-                current.Slug,
-                current.SortOrder,
-                current.ParentCategoryId));
-
-            current = current.ParentCategory;
-        }
-
-        path.Reverse();
-        return path;
     }
 
     /// <summary>
