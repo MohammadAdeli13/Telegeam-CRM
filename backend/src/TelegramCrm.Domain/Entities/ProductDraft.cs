@@ -55,13 +55,9 @@ public class ProductDraft : Entity, ITenantOwned
 
     public string? Description { get; set; }
 
-    /// <summary>Category chosen during review; required before the draft can become a product.</summary>
-    public Guid? CategoryId { get; set; }
-
     /// <summary>
-    /// Global taxonomy leaf chosen during review (v0.11.0 contract §3.6). Additive sibling of the legacy
-    /// <see cref="CategoryId"/>: the source of truth for the completed product's taxonomy link, while the legacy
-    /// column stays accepted and mirrored until PR-3.
+    /// Global taxonomy leaf chosen during review (v0.11.0 contract §3.6): the single source of truth
+    /// for the completed product's taxonomy link.
     /// </summary>
     public Guid? GlobalCategoryId { get; set; }
 

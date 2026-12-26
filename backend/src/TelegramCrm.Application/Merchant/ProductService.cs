@@ -50,6 +50,25 @@ public sealed class ProductService : MerchantServiceBase
         _attributeValues = attributeValues ?? new ProductAttributeValueService(db);
     }
 
+    public async Task<MerchantUsedCategoriesDto> UsedCategoriesAsync(CancellationToken cancellationToken)
+    {
+        var counts = Db.Products.GroupBy(p => p.GlobalCategoryId)
+            .Select(g => new { Id = g.Key, Total = g.Count(), Active = g.Count(p => p.IsActive) });
+
+        // The taxonomy has at most three levels. A shallower leaf uses its parent or itself as root.
+        var categories = Db.GlobalCategories.AsNoTracking();
+        var rows = from leaf in categories
+                   join count in counts on leaf.Id equals count.Id
+                   where !categories.Any(child => child.ParentId == leaf.Id)
+                   join parent in categories on leaf.ParentId ?? leaf.Id equals parent.Id
+                   join root in categories on parent.ParentId ?? parent.Id equals root.Id
+                   orderby root.SortOrder, leaf.SortOrder, leaf.TitleFa, leaf.Slug
+                   select new MerchantUsedCategoryDto(
+                       leaf.Id, leaf.Slug, leaf.TitleFa, leaf.PathFa, root.TitleFa,
+                       count.Total, count.Active, count.Total - count.Active);
+        return new MerchantUsedCategoriesDto(await rows.ToListAsync(cancellationToken).ConfigureAwait(false));
+    }
+
     /// <summary>
     /// Filtered, sorted, paged back-office catalogue. <paramref name="sortBy"/> is one of
     /// <c>newest</c> (default), <c>price_asc</c>, <c>price_desc</c>, <c>name</c>; anything else is
@@ -57,15 +76,12 @@ public sealed class ProductService : MerchantServiceBase
     /// <c>0 &lt; Stock &lt;= lowStockBelow</c> (out-of-stock rows are never "low stock").
     /// </summary>
     /// <remarks>
-    /// <paramref name="categoryId"/> selects the whole subtree of that category, not only the
-    /// products filed directly under it. <paramref name="globalCategoryId"/> (v0.11.0 §6.1) filters
-    /// by the subtree of a shared global taxonomy node; an unknown id is 404
-    /// <c>global_category_not_found</c>.
+    /// <paramref name="globalCategoryId"/> (v0.11.0 §6.1) filters by the subtree of a shared global
+    /// taxonomy node; an unknown id is 404 <c>global_category_not_found</c>.
     /// </remarks>
     public async Task<PagedResult<ProductDto>> ListAsync(
         int? page,
         int? pageSize,
-        Guid? categoryId,
         string? q,
         bool? isActive,
         string? sortBy = null,
@@ -78,14 +94,6 @@ public sealed class ProductService : MerchantServiceBase
         var normalizedSort = sortBy?.Trim().ToLowerInvariant();
 
         var query = Db.Products.AsNoTracking();
-
-        if (categoryId.HasValue)
-        {
-            // Contract §1.5: the merchant list filter stays **exact-match** — the panel's chips name one
-            // category each, and the back office wants that category's stock and prices, not a subtree
-            // roll-up. Only the storefront expands a category into its descendants.
-            query = query.Where(p => p.CategoryId == categoryId.Value);
-        }
 
         if (globalCategoryId.HasValue)
         {
@@ -216,26 +224,23 @@ public sealed class ProductService : MerchantServiceBase
         CreateProductRequest request,
         CancellationToken cancellationToken = default)
     {
-        if (request.CategoryId.HasValue)
+        EnsureValidCompareAtPrice(request.Price, request.CompareAtPrice);
+
+        // v0.11.0 §9.8 A7: `globalCategoryId` is REQUIRED on create — omitted/null/Guid.Empty is the
+        // deterministic 422 global_category_required (field globalCategoryId). A supplied real UUID is
+        // leaf-validated by ResolveLeafAsync (404 global_category_not_found / 422
+        // global_category_not_selectable). The PR-1 other-products default fallback is gone.
+        if (request.GlobalCategoryId is not { } globalCategoryId || globalCategoryId == Guid.Empty)
         {
-            await EnsureCategoryExistsAsync(request.CategoryId.Value, cancellationToken).ConfigureAwait(false);
+            throw new DomainException(
+                "global_category_required",
+                "globalCategoryId is required: every product is linked to a global taxonomy leaf.",
+                new Dictionary<string, object?> { ["field"] = "globalCategoryId" });
         }
 
-        EnsureValidCompareAtPrice(request.Price, request.CompareAtPrice);
-        var specifications = await ValidateSpecificationsAsync(
-            request.CategoryId, request.Specifications, cancellationToken).ConfigureAwait(false);
-
-        // v0.11.0 §0 (PR-1, locked): `globalCategoryId` is additive-optional on create — omitted links the
-        // new product to the locked `other-products` catch-all leaf (server-side default, not a shim);
-        // present is accepted and leaf-validated (invalid_global_category_id / global_category_not_found
-        // / global_category_not_selectable). Required-on-create lands in PR-3.
-        var leaf = request.GlobalCategoryId.HasValue
-            ? await _attributeValues
-                .ResolveLeafAsync(request.GlobalCategoryId.Value, cancellationToken)
-                .ConfigureAwait(false)
-            : await _attributeValues
-                .ResolveOtherProductsLeafAsync(cancellationToken)
-                .ConfigureAwait(false);
+        var leaf = await _attributeValues
+            .ResolveLeafAsync(globalCategoryId, cancellationToken)
+            .ConfigureAwait(false);
 
         IReadOnlyList<ProductAttributeValue> validatedValues = [];
         if (request.StructuredAttributeValues is not null)
@@ -260,7 +265,6 @@ public sealed class ProductService : MerchantServiceBase
         var product = new Product
         {
             TenantId = TenantId,
-            CategoryId = request.CategoryId,
             GlobalCategoryId = leaf.Id,
             Name = request.Name.Trim(),
             NameEn = request.NameEn?.Trim(),
@@ -269,7 +273,6 @@ public sealed class ProductService : MerchantServiceBase
             CompareAtPrice = request.CompareAtPrice,
             CostPrice = request.CostPrice,
             Sku = sku,
-            SpecificationsJson = ProductSpecifications.Serialize(specifications),
             Stock = request.Stock,
             IsActive = request.IsActive ?? true,
             CreatedAt = now,
@@ -324,32 +327,17 @@ public sealed class ProductService : MerchantServiceBase
 
         EnsureValidCompareAtPrice(effectivePrice, effectiveCompareAtPrice);
 
-        // v0.10.0 §3.1-3.2 (PATCH semantics, v0.11.0 §6.2):
-        //  - globalCategoryId omitted        -> link unchanged;
-        //  - globalCategoryId present + null -> 422 invalid_global_category_id (the column is NOT NULL
-        //                                       after M1.5; a product can never be unlinked);
-        //  - globalCategoryId present + id   -> must resolve to a selectable childless leaf (404/422 otherwise);
-        //  - structuredAttributeValues present (incl. []) -> full replace-set validation;
-        //  - structuredAttributeValues omitted + leaf changed -> drop now-invalid rows atomically.
-        var targetGlobalCategoryId = product.GlobalCategoryId ?? Guid.Empty;
-        var globalLeafChanged = false;
-        ProductAttributeValueService.LeafInfo? resolvedTargetLeaf = null;
-        if (request.GlobalCategoryIdSpecified)
+        if (request.GlobalCategoryId is not { } targetGlobalCategoryId || targetGlobalCategoryId == Guid.Empty)
         {
-            if (!request.GlobalCategoryId.HasValue)
-            {
-                throw new DomainException(
-                    "invalid_global_category_id",
-                    "globalCategoryId cannot be cleared: every product is linked to a global taxonomy leaf.",
-                    new Dictionary<string, object?> { ["globalCategoryId"] = null });
-            }
-
-            resolvedTargetLeaf = await _attributeValues
-                .ResolveLeafAsync(request.GlobalCategoryId.Value, cancellationToken)
-                .ConfigureAwait(false);
-            targetGlobalCategoryId = resolvedTargetLeaf.Id;
-            globalLeafChanged = targetGlobalCategoryId != product.GlobalCategoryId;
+            throw new DomainException(
+                "global_category_required",
+                "globalCategoryId is required: every product is linked to a global taxonomy leaf.",
+                new Dictionary<string, object?> { ["field"] = "globalCategoryId" });
         }
+
+        var targetLeaf = await _attributeValues.ResolveLeafAsync(targetGlobalCategoryId, cancellationToken)
+            .ConfigureAwait(false);
+        var globalLeafChanged = targetGlobalCategoryId != product.GlobalCategoryId;
 
         IReadOnlyList<ProductAttributeValue>? validatedValues = null;
         if (request.StructuredAttributeValuesSpecified)
@@ -367,24 +355,13 @@ public sealed class ProductService : MerchantServiceBase
         // row illegal, so the rows are cleared whether the payload supplies them or omits them.
         // An unchanged leaf, or a leaf that allows custom rows, keeps the PATCH semantics (omitted =
         // untouched, [] = clear, list = replace).
-        var clearStaleCustomSpecs = false;
-        if (globalLeafChanged)
-        {
-            resolvedTargetLeaf ??= await _attributeValues
-                .ResolveLeafAsync(targetGlobalCategoryId, cancellationToken)
-                .ConfigureAwait(false);
-            clearStaleCustomSpecs = !resolvedTargetLeaf.AllowCustomAttributes;
-        }
+        var clearStaleCustomSpecs = globalLeafChanged && !targetLeaf.AllowCustomAttributes;
 
         // v0.11.0 §3.3: customSpecifications omitted -> unchanged; [] -> clear all; supplied list ->
         // validate against the (possibly newly linked) leaf, then delete-and-reinsert.
         IReadOnlyList<ProductCustomSpecification>? validatedCustomSpecs = null;
         if (request.CustomSpecificationsSpecified)
         {
-            var targetLeaf = resolvedTargetLeaf
-                ?? await _attributeValues
-                    .ResolveLeafAsync(targetGlobalCategoryId, cancellationToken)
-                    .ConfigureAwait(false);
             validatedCustomSpecs = ProductCustomSpecificationService.BuildValidatedRows(
                 TenantId, product.Id, targetLeaf, request.CustomSpecifications);
         }
@@ -397,14 +374,7 @@ public sealed class ProductService : MerchantServiceBase
             product.Description,
             product.Price,
             product.CompareAtPrice,
-            product.SpecificationsJson,
             product.IsActive);
-
-        if (request.CategoryId.HasValue && request.CategoryId.Value != product.CategoryId)
-        {
-            await EnsureCategoryExistsAsync(request.CategoryId.Value, cancellationToken).ConfigureAwait(false);
-            product.CategoryId = request.CategoryId.Value;
-        }
 
         if (request.Name is not null)
         {
@@ -462,14 +432,6 @@ public sealed class ProductService : MerchantServiceBase
             }
         }
 
-        // List PATCH semantics: an omitted list leaves the sheet untouched, an empty list clears it.
-        if (request.Specifications is not null)
-        {
-            var specifications = await ValidateSpecificationsAsync(
-                product.CategoryId, request.Specifications, cancellationToken).ConfigureAwait(false);
-            product.SpecificationsJson = ProductSpecifications.Serialize(specifications);
-        }
-
         IReadOnlyList<CaptionSpecificationRow>? previousCaptionSpecs = null;
         if (globalLeafChanged ||
             request.StructuredAttributeValuesSpecified ||
@@ -481,10 +443,7 @@ public sealed class ProductService : MerchantServiceBase
                 .ConfigureAwait(false);
         }
 
-        if (request.GlobalCategoryIdSpecified)
-        {
-            product.GlobalCategoryId = targetGlobalCategoryId;
-        }
+        product.GlobalCategoryId = targetGlobalCategoryId;
 
         if (request.StructuredAttributeValuesSpecified || globalLeafChanged)
         {
@@ -526,7 +485,6 @@ public sealed class ProductService : MerchantServiceBase
             !string.Equals(channelContent.Description, product.Description, StringComparison.Ordinal) ||
             channelContent.Price != product.Price ||
             channelContent.CompareAtPrice != product.CompareAtPrice ||
-            SpecificationsChanged(channelContent.SpecificationsJson, product.SpecificationsJson) ||
             channelContent.IsActive != product.IsActive;
 
         product.UpdatedAt = Clock.UtcNow;
@@ -816,166 +774,6 @@ public sealed class ProductService : MerchantServiceBase
         return new ShopProjection(shop?.Slug, defaultImageUrl);
     }
 
-    private async Task EnsureCategoryExistsAsync(Guid categoryId, CancellationToken cancellationToken)
-    {
-        var exists = await Db.Categories
-            .AnyAsync(c => c.Id == categoryId, cancellationToken)
-            .ConfigureAwait(false);
-
-        if (!exists)
-        {
-            throw new DomainException(
-                "category_not_found",
-                $"Category '{categoryId}' was not found in this shop.");
-        }
-    }
-
-    /// <summary>
-    /// Validates the merchant's sheet against the effective (inherited) category template
-    /// (ADR-0009 §2.3): blank rows are dropped, text rows need a non-empty value, and a choice row's
-    /// selections must be a subset of the matched definition's options. Order is preserved exactly.
-    /// </summary>
-    private async Task<IReadOnlyList<ProductSpecificationDto>> ValidateSpecificationsAsync(
-        Guid? categoryId,
-        IReadOnlyList<ProductSpecificationDto>? specifications,
-        CancellationToken cancellationToken)
-    {
-        if (specifications is null || specifications.Count == 0)
-        {
-            return [];
-        }
-
-        var definitions = await LoadEffectiveTemplateAsync(categoryId, cancellationToken).ConfigureAwait(false);
-        var byKey = new Dictionary<string, CategorySpecificationDefinitionDto>(StringComparer.OrdinalIgnoreCase);
-        foreach (var definition in definitions)
-        {
-            byKey[definition.Key.Trim()] = definition;
-        }
-
-        var rows = new List<ProductSpecificationDto>(specifications.Count);
-        foreach (var specification in specifications)
-        {
-            if (specification is null || string.IsNullOrWhiteSpace(specification.Key))
-            {
-                // An empty suggestion row is omitted, never a validation error.
-                continue;
-            }
-
-            var key = specification.Key.Trim();
-            var selected = (specification.Values ?? [])
-                .Where(value => !string.IsNullOrWhiteSpace(value))
-                .Select(value => value.Trim())
-                .ToList();
-
-            // Tolerate a client that sent only the display string for a choice row.
-            if (selected.Count == 0 && !string.IsNullOrWhiteSpace(specification.Value))
-            {
-                selected.AddRange(specification.Value.Split('،', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
-                    .Where(value => value.Length != 0));
-            }
-
-            byKey.TryGetValue(key, out var definition);
-            var isChoice = definition is not null &&
-                string.Equals(definition.Type, CategorySpecificationTemplate.ChoiceType, StringComparison.OrdinalIgnoreCase);
-
-            if (!isChoice)
-            {
-                var value = string.IsNullOrWhiteSpace(specification.Value)
-                    ? string.Join("، ", selected)
-                    : specification.Value.Trim();
-                if (value.Length == 0)
-                {
-                    throw new DomainException(
-                        "spec_value_required",
-                        $"The specification '{key}' needs a value.",
-                        new Dictionary<string, object?> { ["key"] = key });
-                }
-
-                rows.Add(new ProductSpecificationDto(key, value));
-                continue;
-            }
-
-            if (selected.Count == 0)
-            {
-                // A choice row with zero selections is an empty suggestion (ADR-0009 §2.3).
-                continue;
-            }
-
-            var canonical = new List<string>(selected.Count);
-            foreach (var option in selected)
-            {
-                var match = definition!.Options.FirstOrDefault(
-                    candidate => string.Equals(candidate.Trim(), option, StringComparison.OrdinalIgnoreCase));
-                if (match is null)
-                {
-                    throw new DomainException(
-                        "spec_option_invalid",
-                        $"'{option}' is not an option of '{definition.Key}'.",
-                        new Dictionary<string, object?> { ["key"] = definition.Key, ["option"] = option });
-                }
-
-                var trimmed = match.Trim();
-                if (!canonical.Contains(trimmed, StringComparer.Ordinal))
-                {
-                    canonical.Add(trimmed);
-                }
-            }
-
-            rows.Add(new ProductSpecificationDto(
-                definition!.Key.Trim(),
-                string.Join("، ", canonical),
-                canonical));
-        }
-
-        return rows;
-    }
-
-    /// <summary>Root → own definitions of <paramref name="categoryId"/>, with the same cycle/depth guard as the panel read.</summary>
-    /// <remarks>
-    /// PR-1b: <paramref name="categoryId"/> is the optional legacy tenant category — a product that carries
-    /// no tenant category simply has no template chain to inherit from (empty definition set), so the
-    /// generic row rules in <see cref="ValidateSpecificationsAsync"/> still apply.
-    /// </remarks>
-    private async Task<IReadOnlyList<CategorySpecificationDefinitionDto>> LoadEffectiveTemplateAsync(
-        Guid? categoryId,
-        CancellationToken cancellationToken)
-    {
-        if (categoryId is not { } rootCategoryId)
-        {
-            return [];
-        }
-
-        var chain = new List<IReadOnlyList<CategorySpecificationDefinitionDto>>();
-        var visited = new HashSet<Guid>();
-        Guid? currentId = rootCategoryId;
-
-        for (var hops = 0; currentId.HasValue && hops < 8; hops++)
-        {
-            if (!visited.Add(currentId.Value))
-            {
-                break;
-            }
-
-            var category = await Db.Categories
-                .AsNoTracking()
-                .Where(c => c.Id == currentId.Value)
-                .Select(c => new { c.ParentCategoryId, c.SpecificationTemplateJson })
-                .FirstOrDefaultAsync(cancellationToken)
-                .ConfigureAwait(false);
-
-            if (category is null)
-            {
-                break;
-            }
-
-            chain.Add(CategorySpecificationTemplate.Deserialize(category.SpecificationTemplateJson));
-            currentId = category.ParentCategoryId;
-        }
-
-        chain.Reverse();
-        return CategorySpecificationTemplate.Merge(chain);
-    }
-
     /// <summary>
     /// Friendly pre-check for the duplicate SKU; the unique index still guards the race. A product SKU
     /// must also never collide with a variant SKU (v0.7.0 §1.3, both directions of <c>409 sku_taken</c>) —
@@ -1061,44 +859,6 @@ public sealed class ProductService : MerchantServiceBase
         new("product_not_found", $"Product '{id}' was not found.");
 
     /// <summary>
-    /// True when a specification edit is visible in the channel post (ADR-0020 D1 / triage 1.3.c).
-    /// </summary>
-    /// <remarks>
-    /// The caption renders the sheet in the merchant's stored order, so the comparison is on the rendered lines and
-    /// is order-sensitive: a reorder reorders the post and must advance the revision, while a whitespace-only or
-    /// re-encoded-but-identical sheet must not. Both sides start from a canonical <c>SpecificationsJson</c>
-    /// (<see cref="ProductSpecifications.Serialize"/> trims and drops empties), so normalisation happens before the
-    /// comparison rather than inside it.
-    /// </remarks>
-    private static bool SpecificationsChanged(string? beforeJson, string? afterJson)
-    {
-        if (string.Equals(beforeJson, afterJson, StringComparison.Ordinal))
-        {
-            return false;
-        }
-
-        var before = ProductSpecifications.Deserialize(beforeJson);
-        var after = ProductSpecifications.Deserialize(afterJson);
-        if (before.Count != after.Count)
-        {
-            return true;
-        }
-
-        for (var index = 0; index < before.Count; index++)
-        {
-            if (!string.Equals(
-                    ChannelPostCaption.SpecLine(before[index]),
-                    ChannelPostCaption.SpecLine(after[index]),
-                    StringComparison.Ordinal))
-            {
-                return true;
-            }
-        }
-
-        return false;
-    }
-
-    /// <summary>
     /// Enforces <c>CompareAtPrice &gt; Price</c> strictly when a compare-at price is present — the
     /// application-side mirror of <c>CK_Products_CompareAtPrice</c>.
     /// </summary>
@@ -1129,9 +889,6 @@ public sealed class ProductService : MerchantServiceBase
 
         return new ProductDto(
             p.Id,
-            // PR-1b: legacy tenant-category response field kept non-nullable (`Guid.Empty` when NULL)
-            // so the untouched frontend stays wire-compatible; deleted in PR-3.
-            p.CategoryId ?? Guid.Empty,
             p.Name,
             p.NameEn,
             p.Description,
@@ -1146,7 +903,6 @@ public sealed class ProductService : MerchantServiceBase
             _miniAppLinks.BuildProductLink(shop.Slug, p.Id),
             p.Sku,
             p.CostPrice,
-            ProductSpecifications.Deserialize(p.SpecificationsJson),
             p.GlobalCategoryId ?? Guid.Empty,
             p.DiscountBasePrice,
             backInStockWaiterCount,

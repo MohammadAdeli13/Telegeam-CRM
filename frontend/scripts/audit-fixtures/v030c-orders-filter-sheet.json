@@ -451,6 +451,25 @@
         "coupons": true,
         "staff": true
       }
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/merchant/taxonomy/used-categories",
+      "status": 200,
+      "json": {
+        "categories": [
+          {
+            "globalCategoryId": "0c1c1c1c-0c1c-4c1c-8c1c-0c1c1c1c0001",
+            "slug": "mug-ceramic",
+            "titleFa": "فنجان و ماگ سرامیکی",
+            "pathFa": "خانه و آشپزخانه > ظروف > فنجان و ماگ سرامیکی",
+            "rootTitleFa": "خانه و آشپزخانه",
+            "totalProductCount": 2,
+            "activeProductCount": 1,
+            "inactiveProductCount": 1
+          }
+        ]
+      }
     }
   ],
   "expect": {

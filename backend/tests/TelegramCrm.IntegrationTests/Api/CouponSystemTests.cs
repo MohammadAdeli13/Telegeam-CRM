@@ -653,12 +653,9 @@ public sealed class CouponSystemTests(CrmApiFactory factory) : IClassFixture<Crm
 
     private static async Task<Guid> CreateProductAsync(HttpClient client, int stock = 20)
     {
-        using var categoryResponse = await client.PostAsJsonAsync("/api/v1/merchant/categories", new { name = "Coupons", slug = $"cp-{Guid.NewGuid():N}"[..10] });
-        Assert.Equal(HttpStatusCode.Created, categoryResponse.StatusCode);
-        var categoryId = (await ReadJsonAsync(categoryResponse)).GetProperty("id").GetGuid();
         using var productResponse = await client.PostAsJsonAsync("/api/v1/merchant/products", new
         {
-            categoryId,
+            globalCategoryId = TestLeaves.Other,
             name = "Coupon item",
             price = 100m,
             stock,

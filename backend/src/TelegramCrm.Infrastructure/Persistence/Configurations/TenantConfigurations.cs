@@ -22,10 +22,6 @@ public sealed class TenantConfiguration : IEntityTypeConfiguration<Tenant>
         builder.Property(e => e.ShowStockCount).IsRequired().HasDefaultValue(false);
         builder.Property(e => e.LowStockThreshold).IsRequired().HasDefaultValue(5);
         builder.Property(e => e.NextOrderNumber).IsRequired().HasDefaultValue(1001);
-        // v0.5.0: kept for backward compatibility with existing rows, but nothing reads or writes it any more.
-        // Card-to-card orders no longer carry a payment deadline (see StorefrontService.PlaceOrderAsync and
-        // OrderService.ReviewPaymentAsync); the column is retained so no destructive migration is needed.
-        builder.Property(e => e.PaymentExpiryMinutes).IsRequired().HasDefaultValue(60);
         builder.Property(e => e.EnableCardToCard).IsRequired().HasDefaultValue(false);
         builder.Property(e => e.EnablePayOnDelivery).IsRequired().HasDefaultValue(true);
         builder.Property(e => e.CardNumber).HasMaxLength(32);
@@ -48,7 +44,6 @@ public sealed class TenantConfiguration : IEntityTypeConfiguration<Tenant>
         builder.ToTable(t =>
         {
             t.HasCheckConstraint("CK_Tenants_Slug", "\"Slug\" ~ '^[a-z0-9-]{3,40}$'");
-            t.HasCheckConstraint("CK_Tenants_PaymentExpiryMinutes", "\"PaymentExpiryMinutes\" >= 5 AND \"PaymentExpiryMinutes\" <= 10080");
             t.HasCheckConstraint("CK_Tenants_LowStockThreshold", "\"LowStockThreshold\" >= 0 AND \"LowStockThreshold\" <= 999");
         });
     }

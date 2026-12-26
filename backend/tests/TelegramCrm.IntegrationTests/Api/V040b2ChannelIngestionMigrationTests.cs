@@ -72,7 +72,8 @@ public sealed class V040b2ChannelIngestionMigrationTests
 
             // Existing rows survive the upgrade untouched.
             Assert.Equal("@legacy_channel", await db.Tenants.Select(t => t.TelegramChannel).SingleAsync());
-            Assert.Equal("Legacy category", await db.Categories.Select(c => c.Name).SingleAsync());
+            Assert.Equal("Legacy category", await db.Database
+                .SqlQueryRaw<string>("""SELECT "Name" AS "Value" FROM "Categories" """).SingleAsync());
 
             // Second application is a history no-op.
             await migrator.MigrateAsync(_migration);
@@ -86,7 +87,8 @@ public sealed class V040b2ChannelIngestionMigrationTests
                 """).SingleAsync();
             Assert.Equal(0, remaining);
             Assert.Equal("@legacy_channel", await db.Tenants.Select(t => t.TelegramChannel).SingleAsync());
-            Assert.Equal("Legacy category", await db.Categories.Select(c => c.Name).SingleAsync());
+            Assert.Equal("Legacy category", await db.Database
+                .SqlQueryRaw<string>("""SELECT "Name" AS "Value" FROM "Categories" """).SingleAsync());
         }
         finally
         {

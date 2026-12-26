@@ -19,6 +19,7 @@ namespace TelegramCrm.UnitTests.Merchant;
 public sealed class ProductServiceTests
 {
     private static readonly DateTimeOffset _now = new(2026, 12, 14, 9, 30, 0, TimeSpan.Zero);
+    private static readonly Guid _otherProductsId = Guid.Parse("8c1f68e1-fd54-5dcc-aaf8-285e0a953af8");
 
     [Fact]
     public async Task SpecificationOnlyEdit_BumpsTheRevision_AndQueuesOneCaptionUpdate()
@@ -29,12 +30,14 @@ public sealed class ProductServiceTests
         await service.UpdateAsync(
             bed.ProductId,
             new UpdateProductRequest(
-                CategoryId: null,
                 Name: null,
                 NameEn: null,
                 Description: null,
-                Price: null,
-                Specifications: [new ProductSpecificationDto("جنس", "پشم", null)]));
+                Price: null)
+            {
+                GlobalCategoryId = _otherProductsId,
+                CustomSpecifications = [new ProductCustomSpecificationDto("جنس", "پشم")],
+            });
 
         var product = await bed.Db.Products.IgnoreQueryFilters().SingleAsync();
         Assert.Equal(2, product.ChannelRevision);
@@ -53,16 +56,18 @@ public sealed class ProductServiceTests
         await service.UpdateAsync(
             bed.ProductId,
             new UpdateProductRequest(
-                CategoryId: null,
                 Name: null,
                 NameEn: null,
                 Description: null,
-                Price: null,
-                Specifications:
+                Price: null)
+            {
+                GlobalCategoryId = _otherProductsId,
+                CustomSpecifications =
                 [
-                    new ProductSpecificationDto("رنگ", "سفید", null),
-                    new ProductSpecificationDto("جنس", "کتان", null),
-                ]));
+                    new ProductCustomSpecificationDto("رنگ", "سفید"),
+                    new ProductCustomSpecificationDto("جنس", "کتان"),
+                ],
+            });
 
         var product = await bed.Db.Products.IgnoreQueryFilters().SingleAsync();
         Assert.Equal(2, product.ChannelRevision);
@@ -79,12 +84,14 @@ public sealed class ProductServiceTests
         await service.UpdateAsync(
             bed.ProductId,
             new UpdateProductRequest(
-                CategoryId: null,
                 Name: null,
                 NameEn: null,
                 Description: null,
-                Price: null,
-                Specifications: [new ProductSpecificationDto("جنس", "کتان", null)]));
+                Price: null)
+            {
+                GlobalCategoryId = _otherProductsId,
+                CustomSpecifications = [new ProductCustomSpecificationDto("جنس", "کتان")],
+            });
 
         var product = await bed.Db.Products.IgnoreQueryFilters().SingleAsync();
         Assert.Equal(1, product.ChannelRevision);
@@ -100,11 +107,13 @@ public sealed class ProductServiceTests
         await service.UpdateAsync(
             bed.ProductId,
             new UpdateProductRequest(
-                CategoryId: null,
                 Name: null,
                 NameEn: "White linen",
                 Description: null,
-                Price: null));
+                Price: null)
+            {
+                GlobalCategoryId = _otherProductsId,
+            });
 
         var product = await bed.Db.Products.IgnoreQueryFilters().SingleAsync();
         Assert.Equal("White linen", product.NameEn);
@@ -197,21 +206,39 @@ public sealed class ProductServiceTests
             };
             db.Tenants.Add(tenant);
 
+            db.GlobalCategories.Add(new GlobalCategory
+            {
+                Id = _otherProductsId,
+                Slug = "other-products",
+                TitleFa = "سایر کالاها",
+                PathFa = "سایر کالاها",
+                Depth = 1,
+                SortOrder = 0,
+                AllowCustomAttributes = true,
+            });
+
             var product = new Product
             {
                 Id = Guid.NewGuid(),
                 TenantId = tenant.Id,
+                GlobalCategoryId = _otherProductsId,
                 Name = "کتان سفید",
                 Description = "دوخت دستی",
                 Price = 500_000m,
                 Stock = 5,
-                SpecificationsJson = ProductSpecifications.Serialize(
-                    [new ProductSpecificationDto("جنس", "کتان", null)]),
                 ChannelRevision = 1,
                 CreatedAt = _now,
                 UpdatedAt = _now,
             };
             db.Products.Add(product);
+            db.ProductCustomSpecifications.Add(new ProductCustomSpecification
+            {
+                TenantId = tenant.Id,
+                ProductId = product.Id,
+                Title = "جنس",
+                Value = "کتان",
+                Position = 0,
+            });
 
             // A live post is what makes a caption update meaningful: without one there is nothing to edit.
             db.ChannelPosts.Add(new ChannelPost

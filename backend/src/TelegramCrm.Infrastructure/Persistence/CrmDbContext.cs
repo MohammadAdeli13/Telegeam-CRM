@@ -46,8 +46,6 @@ public class CrmDbContext : DbContext, IAppDbContext
     /// <summary>Single-use staff invitations (v0.8.0-contract §3.2).</summary>
     public DbSet<TenantInvitation> TenantInvitations => Set<TenantInvitation>();
 
-    public DbSet<Category> Categories => Set<Category>();
-
     public DbSet<Product> Products => Set<Product>();
 
     public DbSet<ProductImage> ProductImages => Set<ProductImage>();

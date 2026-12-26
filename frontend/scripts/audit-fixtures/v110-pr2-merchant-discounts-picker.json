@@ -193,126 +193,26 @@
     },
     {
       "method": "GET",
-      "path": "/api/v1/taxonomy/tree",
-      "status": 200,
-      "json": [
-        {
-          "id": "0a1a1a1a-0a1a-4a1a-8a1a-0a1a1a1a0001",
-          "slug": "home-kitchen",
-          "titleFa": "خانه و آشپزخانه",
-          "depth": 1,
-          "children": [
-            {
-              "id": "0b1b1b1b-0b1b-4b1b-8b1b-0b1b1b1b0001",
-              "slug": "dishes",
-              "titleFa": "ظروف",
-              "depth": 2
-            },
-            {
-              "id": "0b1b1b1b-0b1b-4b1b-8b1b-0b1b1b1b0002",
-              "slug": "appliances",
-              "titleFa": "لوازم برقی",
-              "depth": 2
-            }
-          ]
-        },
-        {
-          "id": "0a1a1a1a-0a1a-4a1a-8a1a-0a1a1a1a0002",
-          "slug": "gifts",
-          "titleFa": "هدایا",
-          "depth": 1,
-          "children": [
-            {
-              "id": "0b1b1b1b-0b1b-4b1b-8b1b-0b1b1b1b0003",
-              "slug": "gift-sets",
-              "titleFa": "ست‌های هدیه",
-              "depth": 2
-            }
-          ]
-        }
-      ]
-    },
-    {
-      "method": "GET",
-      "path": "/api/v1/taxonomy/categories/dishes/children",
-      "status": 200,
-      "json": [
-        {
-          "id": "0c1c1c1c-0c1c-4c1c-8c1c-0c1c1c1c0001",
-          "slug": "mug-ceramic",
-          "titleFa": "فنجان و ماگ سرامیکی",
-          "depth": 3,
-          "isLeaf": true,
-          "allowCustomAttributes": true
-        },
-        {
-          "id": "0c1c1c1c-0c1c-4c1c-8c1c-0c1c1c1c0002",
-          "slug": "teapot-porcelain",
-          "titleFa": "قوری چینی",
-          "depth": 3,
-          "isLeaf": true,
-          "allowCustomAttributes": false
-        }
-      ]
-    },
-    {
-      "method": "GET",
-      "path": "/api/v1/taxonomy/leaves/mug-ceramic",
+      "path": "/api/v1/merchant/taxonomy/used-categories",
       "status": 200,
       "json": {
-        "id": "0c1c1c1c-0c1c-4c1c-8c1c-0c1c1c1c0001",
-        "slug": "mug-ceramic",
-        "titleFa": "فنجان و ماگ سرامیکی",
-        "pathFa": "خانه و آشپزخانه > ظروف > فنجان و ماگ سرامیکی",
-        "allowCustomAttributes": true,
-        "groups": [
+        "categories": [
           {
-            "groupFa": "جنس و رنگ",
-            "attributes": [
-              {
-                "code": "material",
-                "titleFa": "جنس",
-                "dataType": "select",
-                "isRequired": false,
-                "isVariant": false,
-                "unitCode": null,
-                "unit": null,
-                "options": [
-                  {
-                    "code": "ceramic",
-                    "labelFa": "سرامیک",
-                    "sortOrder": 0
-                  },
-                  {
-                    "code": "glass",
-                    "labelFa": "شیشه",
-                    "sortOrder": 1
-                  }
-                ],
-                "allowCustom": true
-              },
-              {
-                "code": "volume",
-                "titleFa": "حجم",
-                "dataType": "number",
-                "isRequired": false,
-                "isVariant": false,
-                "unitCode": "ml",
-                "unit": {
-                  "code": "ml",
-                  "symbol": "میلی‌لیتر"
-                },
-                "options": [],
-                "allowCustom": false
-              }
-            ]
+            "globalCategoryId": "0c1c1c1c-0c1c-4c1c-8c1c-0c1c1c1c0001",
+            "slug": "mug-ceramic",
+            "titleFa": "فنجان و ماگ سرامیکی",
+            "pathFa": "خانه و آشپزخانه > ظروف > فنجان و ماگ سرامیکی",
+            "rootTitleFa": "خانه و آشپزخانه",
+            "totalProductCount": 2,
+            "activeProductCount": 1,
+            "inactiveProductCount": 1
           }
         ]
       }
     }
   ],
   "expect": {
-    "selector": "section[aria-label] p bdi",
+    "selector": "#discount-category",
     "min": 1,
     "url": null,
     "forbid": [
@@ -320,26 +220,5 @@
       "[aria-busy=true]"
     ]
   },
-  "interact": [
-    {
-      "role": "button",
-      "name": {
-        "fa": "انتخاب دسته‌بندی",
-        "en": "Choose category"
-      },
-      "waitFor": "#taxonomy-search"
-    },
-    {
-      "role": "button",
-      "name": "خانه و آشپزخانه"
-    },
-    {
-      "role": "button",
-      "name": "ظروف"
-    },
-    {
-      "role": "button",
-      "name": "فنجان و ماگ سرامیکی"
-    }
-  ]
+  "interact": null
 }

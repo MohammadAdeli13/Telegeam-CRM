@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
+import { resolveOtherProductsLeafId } from './taxonomy-leaf.mjs';
 
 // v0.7.0 — product variants, end to end against the real stack.
 //
@@ -130,6 +131,8 @@ export async function runV070Variants({
     200,
   );
   const productName = `V070 Espresso ${suffix}`;
+  // v0.11.0 PR-3: products require globalCategoryId (422 global_category_required).
+  const otherLeafId = await resolveOtherProductsLeafId(baseUrl, token);
   const product = await checked(
     baseUrl,
     `${API}/merchant/products`,
@@ -137,6 +140,7 @@ export async function runV070Variants({
       token,
       method: 'POST',
       body: {
+        globalCategoryId: otherLeafId,
         name: productName,
         nameEn: `V070 Espresso ${suffix}`,
         description: 'v0.7.0 variants e2e',

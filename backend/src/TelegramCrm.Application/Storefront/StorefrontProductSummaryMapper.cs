@@ -32,9 +32,6 @@ internal static class StorefrontProductSummaryMapper
 
         return new StorefrontProductSummaryDto(
             product.Id,
-            // PR-1b: legacy tenant-category response field kept non-nullable (`Guid.Empty` when NULL)
-            // so the untouched frontend stays wire-compatible; deleted in PR-3.
-            product.CategoryId ?? Guid.Empty,
             product.Name,
             product.NameEn,
             EffectivePrice(product),

@@ -406,7 +406,7 @@ public sealed class V090N20N25Tests : IClassFixture<CrmApiFactory>
         // Currency change on product propagates to variant (variant inherits).
         using var changeCurrency = await merchant.Client.PatchAsJsonAsync(
             new Uri($"/api/v1/merchant/products/{productId}", UriKind.Relative),
-            new { currency = "USD" }).ConfigureAwait(false);
+            new { currency = "USD", globalCategoryId = TestLeaves.Other }).ConfigureAwait(false);
         Assert.Equal(HttpStatusCode.OK, changeCurrency.StatusCode);
 
         using var getVariantAgain = await merchant.Client.GetAsync(

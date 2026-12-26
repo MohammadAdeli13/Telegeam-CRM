@@ -651,18 +651,11 @@ public sealed class V070VariantGuardsMoneyAlertsTests : IClassFixture<CrmApiFact
 
     private static async Task<HttpResponseMessage> CreateProductRawAsync(MerchantTestClient merchant, string sku)
     {
-        var categorySlug = $"cat-{Guid.NewGuid():N}"[..16];
-        using var category = await merchant.Client.PostAsJsonAsync(
-            new Uri("/api/v1/merchant/categories", UriKind.Relative),
-            new { name = categorySlug, slug = categorySlug, isActive = true }).ConfigureAwait(false);
-        Assert.Equal(HttpStatusCode.Created, category.StatusCode);
-        var categoryBody = await category.Content.ReadFromJsonAsync<JsonElement>(V070VariantTestSupport.Json)
-            .ConfigureAwait(false);
         return await merchant.Client.PostAsJsonAsync(
             new Uri("/api/v1/merchant/products", UriKind.Relative),
             new
             {
-                categoryId = categoryBody.GetProperty("id").GetGuid(),
+                globalCategoryId = TestLeaves.Other,
                 name = $"sku-{sku}",
                 price = 100m,
                 stock = 5,

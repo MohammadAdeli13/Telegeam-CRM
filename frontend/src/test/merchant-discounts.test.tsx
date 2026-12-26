@@ -107,24 +107,19 @@ const products = [product(MUG_ID, 'Mug', 200_000), product(PLATE_ID, 'Plate', 32
 const getMock = vi.mocked(apiClient.GET);
 const postMock = vi.mocked(apiClient.POST);
 
-function mockApi() {
+function mockApi(categories: unknown[] = [{
+  globalCategoryId: CATEGORY_ID,
+  slug: 'mugs',
+  titleFa: 'ماگ',
+  pathFa: 'خانه و آشپزخانه > ماگ',
+  rootTitleFa: 'خانه و آشپزخانه',
+  totalProductCount: 2,
+  activeProductCount: 2,
+  inactiveProductCount: 0,
+}]) {
   getMock.mockImplementation(async (path) => {
-    if (path === '/api/v1/taxonomy/leaves') {
-      return {
-        data: [
-          {
-            id: CATEGORY_ID,
-            slug: 'mugs',
-            titleFa: 'ماگ',
-            pathFa: 'خانه و آشپزخانه > ماگ',
-            attributeCount: 3,
-          },
-        ],
-        response: new Response(),
-      } as never;
-    }
-    if (path === '/api/v1/taxonomy/tree') {
-      return { data: [], response: new Response() } as never;
+    if (path === '/api/v1/merchant/taxonomy/used-categories') {
+      return { data: { categories }, response: new Response() } as never;
     }
     if (path === '/api/v1/merchant/products') {
       return {
@@ -146,13 +141,12 @@ function renderPage() {
   );
 }
 
-/** §7.1 — the discount target is a global leaf picked through the shared leaf picker. */
+/** A4 — the discount target is restricted to the shop's populated categories. */
 async function chooseLeaf(user: ReturnType<typeof userEvent.setup>, lang: 'en' | 'fa' = 'en') {
-  const trigger = lang === 'fa' ? 'انتخاب دسته‌بندی' : 'Choose category';
-  const search = lang === 'fa' ? 'جست‌وجوی فارسی دسته‌های نهایی' : 'Search Persian leaf categories';
-  await user.click(await screen.findByRole('button', { name: trigger }));
-  await user.type(screen.getByRole('textbox', { name: search }), 'ماگ');
-  await user.click(await screen.findByRole('button', { name: /ماگ/ }));
+  const label = lang === 'fa' ? 'دسته‌بندی جهانی' : 'Global category';
+  const select = (await screen.findByLabelText(label)) as HTMLSelectElement;
+  expect(Array.from(select.options).map((option) => option.value)).toEqual(['', CATEGORY_ID]);
+  await user.selectOptions(select, CATEGORY_ID);
 }
 
 function postedBody(): Record<string, unknown> {
@@ -206,7 +200,7 @@ describe('MerchantDiscountsPage (W4)', () => {
     renderPage();
 
     expect(await screen.findByRole('radiogroup', { name: 'Discount target' })).toBeInTheDocument();
-    expect(await screen.findByRole('button', { name: 'Choose category' })).toBeInTheDocument();
+    expect(await screen.findByRole('combobox', { name: 'Global category' })).toBeInTheDocument();
 
     await user.click(screen.getByRole('radio', { name: 'Selected products' }));
     expect(await screen.findByText('Mug')).toBeInTheDocument();
@@ -224,7 +218,7 @@ describe('MerchantDiscountsPage (W4)', () => {
     const user = userEvent.setup();
     renderPage();
 
-    await screen.findByRole('button', { name: 'Choose category' });
+    await screen.findByRole('combobox', { name: 'Global category' });
     await user.click(screen.getByRole('button', { name: /Apply discount/ }));
     expect(await screen.findByRole('alert')).toHaveTextContent(
       /Choose a category or at least one product/,
@@ -269,7 +263,6 @@ describe('MerchantDiscountsPage (W4)', () => {
     await user.click(screen.getByRole('button', { name: /Apply discount/ }));
     await waitFor(() => expect(postMock).toHaveBeenCalledTimes(1));
     expect(postedBody()).toEqual({
-      categoryId: null,
       globalCategoryId: CATEGORY_ID,
       productIds: null,
       mode: 'fixed',
@@ -289,7 +282,6 @@ describe('MerchantDiscountsPage (W4)', () => {
     await waitFor(() => expect(postMock).toHaveBeenCalledTimes(1));
     expect(postMock.mock.calls[0]?.[0]).toBe('/api/v1/merchant/products/discount');
     expect(postedBody()).toEqual({
-      categoryId: null,
       globalCategoryId: CATEGORY_ID,
       productIds: null,
       mode: 'percent',
@@ -307,7 +299,6 @@ describe('MerchantDiscountsPage (W4)', () => {
 
     await waitFor(() => expect(postMock).toHaveBeenCalledTimes(1));
     expect(postedBody()).toEqual({
-      categoryId: null,
       globalCategoryId: null,
       productIds: [MUG_ID, PLATE_ID],
       mode: 'fixed',
@@ -319,7 +310,6 @@ describe('MerchantDiscountsPage (W4)', () => {
     await user.click(screen.getByRole('button', { name: /Remove discount/ }));
     await waitFor(() => expect(postMock).toHaveBeenCalledTimes(1));
     expect(postedBody()).toEqual({
-      categoryId: null,
       globalCategoryId: null,
       productIds: [MUG_ID, PLATE_ID],
       mode: 'clear',
@@ -430,7 +420,7 @@ describe('MerchantDiscountsPage (W4)', () => {
   it('refetches the product family after a successful apply', async () => {
     const user = userEvent.setup();
     renderPage();
-    await screen.findByRole('button', { name: 'Choose category' });
+    await screen.findByRole('combobox', { name: 'Global category' });
 
     // The picker query is the page's own live member of the invalidated family.
     await user.click(screen.getByRole('radio', { name: 'Selected products' }));
@@ -493,7 +483,7 @@ describe('MerchantDiscountsPage (W4)', () => {
     await user.click(screen.getByRole('radio', { name: 'Remove discount' }));
     await user.click(screen.getByRole('button', { name: /Remove discount/ }));
     await waitFor(() => expect(getMock.mock.calls.length).toBeGreaterThan(callsBefore));
-    expect(postedBody()).toEqual({ categoryId: null, globalCategoryId: null, productIds: [MUG_ID], mode: 'clear', value: null });
+    expect(postedBody()).toEqual({ globalCategoryId: null, productIds: [MUG_ID], mode: 'clear', value: null });
     expect(screen.getByText(formatMoney(200000, 'IRT', 'en'))).toBeInTheDocument();
   });
 
@@ -512,6 +502,38 @@ describe('MerchantDiscountsPage (W4)', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent(/out of range/i);
     expect(screen.queryByRole('heading', { name: 'Result' })).not.toBeInTheDocument();
   });
+
+  it('shows a clean empty state when the shop has no populated categories (A4)', async () => {
+    mockApi([]);
+    const user = userEvent.setup();
+    renderPage();
+
+    expect(
+      await screen.findByText('Your shop has no categories with products yet. Add a product first.'),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole('combobox', { name: 'Global category' })).not.toBeInTheDocument();
+    await user.type(screen.getByLabelText('Value'), '10');
+    await user.click(screen.getByRole('button', { name: /Apply discount/ }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Choose a category or at least one product.');
+    expect(postMock).not.toHaveBeenCalled();
+  });
+
+  it('maps the 422 discount_category_empty code to localized copy (A2/A4)', async () => {
+    postMock.mockResolvedValue({
+      error: { code: 'discount_category_empty', detail: 'No products in category.', field: 'globalCategoryId' },
+      response: new Response(),
+    } as never);
+    const user = userEvent.setup();
+    renderPage();
+    await chooseLeaf(user);
+    await user.type(screen.getByLabelText('Value'), '10');
+    await user.click(screen.getByRole('button', { name: /Apply discount/ }));
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'This category has no products, so discounts cannot be applied to it.',
+    );
+    expect(screen.queryByRole('heading', { name: 'Result' })).not.toBeInTheDocument();
+  });
 });
 
 describe('MerchantDiscountsPage — §2.1 surface', () => {
@@ -519,7 +541,7 @@ describe('MerchantDiscountsPage — §2.1 surface', () => {
     const user = userEvent.setup();
     renderPage();
 
-    await screen.findByRole('button', { name: 'Choose category' });
+    await screen.findByRole('combobox', { name: 'Global category' });
     expect(screen.getByTestId('discounts-subtitle')).toHaveTextContent(
       'Apply a percent or fixed discount to a category or selected products.',
     );
@@ -540,7 +562,7 @@ describe('MerchantDiscountsPage — §2.1 surface', () => {
     pushBackMock.mockReturnValueOnce(unsubscribe);
 
     const { unmount } = renderPage();
-    await screen.findByRole('button', { name: 'Choose category' });
+    await screen.findByRole('combobox', { name: 'Global category' });
 
     expect(pushBackMock).toHaveBeenCalledTimes(1);
     const handler = pushBackMock.mock.calls[0]?.[0];

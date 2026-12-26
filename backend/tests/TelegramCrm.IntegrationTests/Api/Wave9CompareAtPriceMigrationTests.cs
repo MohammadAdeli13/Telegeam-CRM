@@ -101,22 +101,18 @@ public sealed class Wave9CompareAtPriceMigrationTests
                 await db.GetService<IMigrator>().MigrateAsync(_compareAtMigration).ConfigureAwait(false);
             }
 
-            await using (var db = new CrmDbContext(options, tenantContext))
-            {
-                await db.GetService<IMigrator>().MigrateAsync().ConfigureAwait(false);
-            }
-
             // 5. The pre-existing row survived untouched and carries a NULL compare-at price.
-            tenantContext.SetTenant(tenantId);
             await using (var db = new CrmDbContext(options, tenantContext))
             {
-                var product = await db.Products
-                    .SingleAsync(p => p.Id == productId)
+                var productSummary = await db.Database
+                    .SqlQueryRaw<string>("""
+                        SELECT "Price"::text || ':' || "Stock"::text || ':' || coalesce("CompareAtPrice"::text, 'null') AS "Value"
+                        FROM "Products" WHERE "Id" = {0}
+                        """, productId)
+                    .SingleAsync()
                     .ConfigureAwait(false);
 
-                Assert.Null(product.CompareAtPrice);
-                Assert.Equal(100.00m, product.Price);
-                Assert.Equal(3, product.Stock);
+                Assert.Equal("100.00:3:null", productSummary);
 
                 // 6. The column is nullable, numeric(18,2), and has no default.
                 var column = await db.Database

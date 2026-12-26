@@ -22,20 +22,15 @@ public sealed class P2aFixesTests : IClassFixture<CrmApiFactory>
     {
         var tenant = await MerchantTestClient.CreateAsync(_factory, 85001);
 
-        var catResp = await tenant.Client.PostAsJsonAsync(
-            new Uri("/api/v1/merchant/categories", UriKind.Relative),
-            new { name = "Tech", slug = "tech" });
-        catResp.EnsureSuccessStatusCode();
-        var cat = await catResp.Content.ReadFromJsonAsync<IdDto>(_json);
 
         var p1 = await tenant.Client.PostAsJsonAsync(
             new Uri("/api/v1/merchant/products", UriKind.Relative),
-            new { categoryId = cat!.Id, name = "گوشی سامسونگ", nameEn = "Galaxy Ultra", price = 500m, stock = 5 });
+            new { globalCategoryId = TestLeaves.Other, name = "گوشی سامسونگ", nameEn = "Galaxy Ultra", price = 500m, stock = 5 });
         p1.EnsureSuccessStatusCode();
 
         var p2 = await tenant.Client.PostAsJsonAsync(
             new Uri("/api/v1/merchant/products", UriKind.Relative),
-            new { categoryId = cat.Id, name = "کابل شارژ", nameEn = "USB Cable", price = 10m, stock = 10 });
+            new { globalCategoryId = TestLeaves.Other, name = "کابل شارژ", nameEn = "USB Cable", price = 10m, stock = 10 });
         p2.EnsureSuccessStatusCode();
 
         var byEn = await tenant.Client.GetFromJsonAsync<PagedDto<ProductDto>>(
@@ -100,15 +95,9 @@ public sealed class P2aFixesTests : IClassFixture<CrmApiFactory>
     {
         var tenant = await MerchantTestClient.CreateAsync(_factory, 85004);
 
-        var catResp = await tenant.Client.PostAsJsonAsync(
-            new Uri("/api/v1/merchant/categories", UriKind.Relative),
-            new { name = "Media", slug = "media" });
-        catResp.EnsureSuccessStatusCode();
-        var cat = await catResp.Content.ReadFromJsonAsync<IdDto>(_json);
-
         var prodResp = await tenant.Client.PostAsJsonAsync(
             new Uri("/api/v1/merchant/products", UriKind.Relative),
-            new { categoryId = cat!.Id, name = "Item", price = 10m, stock = 1 });
+            new { globalCategoryId = TestLeaves.Other, name = "Item", price = 10m, stock = 1 });
         prodResp.EnsureSuccessStatusCode();
         var prod = await prodResp.Content.ReadFromJsonAsync<IdDto>(_json);
 

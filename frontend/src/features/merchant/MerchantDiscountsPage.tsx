@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ArrowLeft, ArrowRight, Tag } from '@/shared/ui/icons';
-import { lazy, Suspense, useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router';
 import { useAuth } from '@/features/auth/auth-context';
@@ -16,10 +16,12 @@ import { Input } from '@/shared/ui/input';
 import { Label } from '@/shared/ui/label';
 import { MoneyInput } from '@/shared/ui/money-input';
 import { Pagination } from '@/shared/ui/pagination';
+import { Select } from '@/shared/ui/select';
 import { EmptyState, ErrorState, LoadingState } from '@/shared/ui/state-views';
 import type { components } from '@/types/api';
 import { discountGuardError } from './discount-rules';
 import { MerchantCouponsTab } from './MerchantCouponsTab';
+import { useUsedCategories } from './taxonomy-api';
 
 type BulkDiscountRequest = components['schemas']['BulkDiscountRequest'];
 type BulkDiscountResult = components['schemas']['BulkDiscountResultDto'];
@@ -55,11 +57,6 @@ function productLabel(product: ProductDto, lang: string): string {
  * surface (unchanged, `forceMount` keeps its in-progress form state alive when
  * the merchant peeks at coupon codes) and the new «کدهای تخفیف» tab.
  */
-const LazyTaxonomyPicker = lazy(async () => {
-  const module = await import('./TaxonomyFields');
-  return { default: module.TaxonomyPicker };
-});
-
 export function MerchantDiscountsPage() {
   const { t, i18n } = useTranslation();
   const navigate = useNavigate();
@@ -82,7 +79,6 @@ export function MerchantDiscountsPage() {
   const [activeTab, setActiveTab] = useState<DiscountTab>('products');
   const [target, setTarget] = useState<DiscountTarget>('category');
   const [categoryId, setCategoryId] = useState('');
-  const [categoryDisplayPath, setCategoryDisplayPath] = useState<string | null>(null);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [mode, setMode] = useState<DiscountMode>('percent');
   const [value, setValue] = useState('');
@@ -118,6 +114,14 @@ export function MerchantDiscountsPage() {
       return data;
     },
   });
+
+  /** A4 — only the shop's populated categories are selectable, so an empty
+   *  category can never be submitted and trigger `discount_category_empty`. */
+  const usedCategoriesQuery = useUsedCategories(
+    tenantKey,
+    Boolean(shop) && activeTab === 'products' && target === 'category',
+  );
+  const usedCategories = usedCategoriesQuery.data ?? [];
 
   const discountMutation = useMutation({
     mutationFn: async (body: BulkDiscountRequest) => {
@@ -162,9 +166,6 @@ export function MerchantDiscountsPage() {
     setResult(null);
     setServerError(null);
     discountMutation.mutate({
-      // The generated contract keeps `categoryId` required-nullable; PR-2 sends no value
-      // for it and targets the leaf through `globalCategoryId` only.
-      categoryId: null,
       globalCategoryId: target === 'category' ? categoryId : null,
       productIds: target === 'products' ? selectedIds : null,
       mode,
@@ -227,26 +228,41 @@ export function MerchantDiscountsPage() {
 
             {target === 'category' ? (
               <div className="space-y-2">
-                {/* §7.1 — a discount targets a global taxonomy leaf, picked from the
-                    same shared leaf picker the product form uses; no legacy tenant
-                    category list is ever requested. */}
-                <Suspense
-                  fallback={
-                    <p role="status" className="text-caption text-muted-foreground">
-                      {t('taxonomy.loading')}
-                    </p>
-                  }
-                >
-                  <LazyTaxonomyPicker
-                    value={categoryId || null}
-                    displayPath={categoryDisplayPath}
-                    onChange={(selection) => {
-                      setCategoryId(selection?.id ?? '');
-                      setCategoryDisplayPath(selection?.pathFa ?? null);
-                      setGuardError(null);
-                    }}
+                {usedCategoriesQuery.isLoading ? (
+                  <LoadingState rows={2} />
+                ) : usedCategoriesQuery.isError ? (
+                  <ErrorState
+                    message={t('taxonomy.usedCategories.error')}
+                    onRetry={() => void usedCategoriesQuery.refetch()}
                   />
-                </Suspense>
+                ) : usedCategories.length === 0 ? (
+                  <EmptyState
+                    embedded
+                    description={t('taxonomy.usedCategories.emptyDiscount')}
+                    icon={<Tag className="size-6" strokeWidth={1.75} aria-hidden="true" />}
+                  />
+                ) : (
+                  <>
+                    <Label htmlFor="discount-category">{t('taxonomy.category')}</Label>
+                    <Select
+                      id="discount-category"
+                      dir="auto"
+                      value={categoryId}
+                      aria-invalid={guardError === 'discount_target_required'}
+                      onChange={(event) => {
+                        setCategoryId(event.target.value);
+                        setGuardError(null);
+                      }}
+                    >
+                      <option value="">{t('merchant.discounts.chooseCategory')}</option>
+                      {usedCategories.map((category) => (
+                        <option key={category.globalCategoryId} value={category.globalCategoryId}>
+                          {category.pathFa || category.titleFa}
+                        </option>
+                      ))}
+                    </Select>
+                  </>
+                )}
               </div>
             ) : (
               <div className="space-y-2">

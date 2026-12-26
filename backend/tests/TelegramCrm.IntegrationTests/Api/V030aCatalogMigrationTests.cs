@@ -112,13 +112,13 @@ public sealed class V030aCatalogMigrationTests
 
             await using (var db = new CrmDbContext(options, tenantContext))
             {
-                await db.GetService<IMigrator>().MigrateAsync().ConfigureAwait(false);
+                await db.GetService<IMigrator>().MigrateAsync(_catalogMigration).ConfigureAwait(false);
                 appliedAfterFirstRun = (await db.Database.GetAppliedMigrationsAsync().ConfigureAwait(false)).Count();
             }
 
             await using (var db = new CrmDbContext(options, tenantContext))
             {
-                await db.GetService<IMigrator>().MigrateAsync().ConfigureAwait(false);
+                await db.GetService<IMigrator>().MigrateAsync(_catalogMigration).ConfigureAwait(false);
                 var appliedAfterSecondRun =
                     (await db.Database.GetAppliedMigrationsAsync().ConfigureAwait(false)).Count();
 
@@ -129,15 +129,27 @@ public sealed class V030aCatalogMigrationTests
             tenantContext.SetTenant(tenantId);
             await using (var db = new CrmDbContext(options, tenantContext))
             {
-                var product = await db.Products.SingleAsync(p => p.Id == productId).ConfigureAwait(false);
-                Assert.Equal(100.00m, product.Price);
-                Assert.Equal(3, product.Stock);
-                Assert.Null(product.Sku);
-                Assert.Null(product.CostPrice);
-                Assert.Equal("[]", product.SpecificationsJson);
+                var productSummary = await db.Database
+                    .SqlQueryRaw<string>("""
+                        SELECT "Price"::text || ':' || "Stock"::text || ':' || coalesce("Sku", 'null') || ':' || coalesce("CostPrice"::text, 'null') AS "Value"
+                        FROM "Products" WHERE "Id" = {0}
+                        """, productId)
+                    .SingleAsync()
+                    .ConfigureAwait(false);
+                Assert.Equal("100.00:3:null:null", productSummary);
+                var legacySpecifications = await db.Database
+                    .SqlQueryRaw<string>("""
+                        SELECT "SpecificationsJson"::text AS "Value"
+                        FROM "Products" WHERE "Id" = {0}
+                        """, productId)
+                    .SingleAsync()
+                    .ConfigureAwait(false);
+                Assert.Equal("[]", legacySpecifications);
 
-                var tenant = await db.Tenants.SingleAsync(t => t.Id == tenantId).ConfigureAwait(false);
-                Assert.Equal(5, tenant.LowStockThreshold);
+                Assert.Equal(5, await db.Database
+                    .SqlQueryRaw<int>("""SELECT "LowStockThreshold" AS "Value" FROM "Tenants" WHERE "Id" = {0}""", tenantId)
+                    .SingleAsync()
+                    .ConfigureAwait(false));
 
                 // 6. SpecificationsJson is a NOT NULL jsonb column with a '[]' default.
                 var column = await db.Database

@@ -56,7 +56,7 @@ public sealed class OrderService : IOrderTrackingWriter
         string? paymentStatus = null,
         string? province = null,
         string? city = null,
-        Guid? categoryId = null,
+
         Guid? productId = null,
         DateTimeOffset? fromDate = null,
         DateTimeOffset? toDate = null,
@@ -167,7 +167,7 @@ public sealed class OrderService : IOrderTrackingWriter
                 query,
                 province,
                 city,
-                categoryId,
+
                 productId,
                 fromDate,
                 toDate,
@@ -1195,7 +1195,7 @@ public sealed class OrderService : IOrderTrackingWriter
         IQueryable<Order> query,
         string? province,
         string? city,
-        Guid? categoryId,
+
         Guid? productId,
         DateTimeOffset? fromDate,
         DateTimeOffset? toDate,
@@ -1228,21 +1228,6 @@ public sealed class OrderService : IOrderTrackingWriter
             query = query.Where(o => o.ShippingCity == trimmedCity);
         }
 
-        if (categoryId.HasValue)
-        {
-            // The closure is tenant-scoped by construction (CollectSubtreeIdsAsync walks only the caller's
-            // category set), so a foreign id resolves to itself and matches no product of this shop — the
-            // response is empty instead of confirming that the category exists somewhere else.
-            var subtreeIds = await CategoryHierarchy
-                .CollectSubtreeIdsAsync(_db.Categories, categoryId.Value, cancellationToken)
-                .ConfigureAwait(false);
-
-            var productIdsInSubtree = _db.Products
-                .Where(p => p.CategoryId != null && subtreeIds.Contains(p.CategoryId!.Value))
-                .Select(p => p.Id);
-
-            query = query.Where(o => o.Items.Any(i => productIdsInSubtree.Contains(i.ProductId)));
-        }
 
         if (globalCategoryId.HasValue)
         {

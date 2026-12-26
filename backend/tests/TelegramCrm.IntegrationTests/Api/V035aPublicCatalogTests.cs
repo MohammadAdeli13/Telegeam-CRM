@@ -279,7 +279,6 @@ public sealed class V035aPublicCatalogTests : IClassFixture<TmaEnforcedApiFactor
     private static string[] StorefrontPaths(string slug, Guid productId) =>
     [
         $"/api/v1/storefront/{slug}",
-        $"/api/v1/storefront/{slug}/categories",
         $"/api/v1/storefront/{slug}/products",
         $"/api/v1/storefront/{slug}/products/{productId}",
     ];
@@ -300,20 +299,15 @@ public sealed class V035aPublicCatalogTests : IClassFixture<TmaEnforcedApiFactor
         var db = scope.ServiceProvider.GetRequiredService<CrmDbContext>();
 
         var now = DateTimeOffset.UtcNow;
-        var category = new Category
-        {
-            TenantId = tenantId,
-            Name = "دسته آزمایشی",
-            Slug = $"cat-{Guid.NewGuid():N}"[..16],
-            CreatedAt = now,
-            UpdatedAt = now,
-        };
-        db.Categories.Add(category);
+        var globalCategoryId = await db.GlobalCategories
+            .Where(category => category.Slug == "other-products")
+            .Select(category => category.Id)
+            .SingleAsync();
 
         var product = new Product
         {
             TenantId = tenantId,
-            CategoryId = category.Id,
+            GlobalCategoryId = globalCategoryId,
             Name = "کالای ویترین",
             Price = 120_000m,
             Stock = 10,

@@ -651,7 +651,7 @@ public sealed class V040b2ChannelIngestionTests : IClassFixture<CrmApiFactory>
         var categoryId = await CreateCategoryAsync(merchant);
         using var patchCategory = await merchant.Client.PatchAsJsonAsync(
             new Uri($"/api/v1/merchant/channel/drafts/{target.Id}", UriKind.Relative),
-            new { categoryId });
+            new { globalCategoryId = categoryId });
         Assert.Equal(HttpStatusCode.OK, patchCategory.StatusCode);
 
         using var complete = await merchant.Client.PostAsJsonAsync(
@@ -813,15 +813,8 @@ public sealed class V040b2ChannelIngestionTests : IClassFixture<CrmApiFactory>
 
     private static async Task<string> CreateCategoryAsync(MerchantTestClient merchant)
     {
-        using var response = await merchant.Client.PostAsJsonAsync(
-            new Uri("/api/v1/merchant/categories/", UriKind.Relative),
-            new { name = "دسته آزمایشی", slug = $"cat-{Guid.NewGuid():N}"[..20] });
-        Assert.True(
-            response.StatusCode is HttpStatusCode.OK or HttpStatusCode.Created,
-            await response.Content.ReadAsStringAsync());
-
-        var category = await response.Content.ReadFromJsonAsync<JsonElement>(_json);
-        return category.GetProperty("id").GetString()!;
+        await Task.CompletedTask;
+        return TestLeaves.Other.ToString();
     }
 
     private async Task<HttpResponseMessage> PostWebhookAsync(object update)

@@ -4,7 +4,7 @@ namespace TelegramCrm.Domain.Entities;
 
 /// <summary>
 /// One typed structured attribute value for a product linked to a global taxonomy leaf (v0.10.0
-/// contract §3.2). Parallel store to <see cref="Product.SpecificationsJson"/>.
+/// contract §3.2).
 /// </summary>
 /// <remarks>
 /// Tenant-owned on purpose: <c>ITenantOwned</c> is what attaches the global query filter and the

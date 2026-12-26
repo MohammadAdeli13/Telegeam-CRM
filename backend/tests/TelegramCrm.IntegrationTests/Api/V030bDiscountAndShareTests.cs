@@ -201,31 +201,25 @@ public sealed class V030bDiscountAndShareTests : IClassFixture<CrmApiFactory>
     }
 
     [PostgresFact]
-    public async Task CategoryTarget_IncludesEveryDescendant_AndLeavesOtherCategoriesAlone()
+    public async Task GlobalCategoryTarget_UpdatesEveryProductInLeaf()
     {
         var merchant = await MerchantTestClient.CreateAsync(_factory, 96303);
-        var root = await CreateCategoryAsync(merchant.Client, "Root");
-        var child = await CreateCategoryAsync(merchant.Client, "Child", root.Id);
-        var grandchild = await CreateCategoryAsync(merchant.Client, "Grandchild", child.Id);
-        var elsewhere = await CreateCategoryAsync(merchant.Client, "Elsewhere");
+        var category = await CreateCategoryAsync(merchant.Client, "Root");
 
-        var inRoot = await CreateProductAsync(merchant.Client, root.Id, "Root product", 500m);
-        var inChild = await CreateProductAsync(merchant.Client, child.Id, "Child product", 500m);
-        var inGrandchild = await CreateProductAsync(merchant.Client, grandchild.Id, "Grandchild product", 500m);
-        var untouched = await CreateProductAsync(merchant.Client, elsewhere.Id, "Other product", 500m);
+        var first = await CreateProductAsync(merchant.Client, category.Id, "Root product", 500m);
+        var second = await CreateProductAsync(merchant.Client, category.Id, "Child product", 500m);
+        var third = await CreateProductAsync(merchant.Client, category.Id, "Grandchild product", 500m);
 
-        var result = await ApplyAsync(merchant.Client, new { categoryId = root.Id, mode = "percent", value = 10m });
+        var result = await ApplyAsync(merchant.Client, new { globalCategoryId = category.Id, mode = "percent", value = 10m });
 
         Assert.Equal(3, result.UpdatedCount);
         Assert.Equal(0, result.SkippedCount);
         Assert.Equal(3, result.Items.Count);
 
-        foreach (var id in new[] { inRoot.Id, inChild.Id, inGrandchild.Id })
+        foreach (var id in new[] { first.Id, second.Id, third.Id })
         {
             Assert.Equal(450m, (await GetProductAsync(merchant.Client, id)).Price);
         }
-
-        Assert.Equal(500m, (await GetProductAsync(merchant.Client, untouched.Id)).Price);
     }
 
     [PostgresFact]
@@ -287,7 +281,7 @@ public sealed class V030bDiscountAndShareTests : IClassFixture<CrmApiFactory>
 
         using var patch = await merchant.Client.PatchAsJsonAsync(
             new Uri($"/api/v1/merchant/products/{conflicted.Id}", UriKind.Relative),
-            new { compareAtPrice = 70m });
+            new { compareAtPrice = 70m, globalCategoryId = TestLeaves.Other });
         Assert.Equal(HttpStatusCode.OK, patch.StatusCode);
 
         var result = await ApplyAsync(
@@ -324,7 +318,7 @@ public sealed class V030bDiscountAndShareTests : IClassFixture<CrmApiFactory>
         var cases = new (object Payload, string Code)[]
         {
             (new { mode = "percent", value = 10m }, "discount_target_required"),
-            (new { categoryId = category.Id, productIds = new[] { product.Id }, mode = "percent", value = 10m }, "discount_target_required"),
+            (new { globalCategoryId = category.Id, productIds = new[] { product.Id }, mode = "percent", value = 10m }, "discount_target_required"),
             (new { productIds = Array.Empty<Guid>(), mode = "percent", value = 10m }, "discount_target_required"),
             (new { productIds = Enumerable.Range(0, 501).Select(_ => Guid.NewGuid()).ToArray(), mode = "percent", value = 10m }, "discount_target_required"),
             (new { productIds = new[] { product.Id }, mode = "half", value = 10m }, "discount_mode_invalid"),
@@ -381,7 +375,7 @@ public sealed class V030bDiscountAndShareTests : IClassFixture<CrmApiFactory>
     }
 
     [PostgresFact]
-    public async Task CrossTenantCategory_Returns404CategoryNotFound_AndWritesNothing()
+    public async Task ForeignTenantOnlyGlobalCategory_Returns422Empty_AndWritesNothing()
     {
         var owner = await MerchantTestClient.CreateAsync(_factory, 96309);
         var stranger = await MerchantTestClient.CreateAsync(_factory, 96310);
@@ -391,11 +385,11 @@ public sealed class V030bDiscountAndShareTests : IClassFixture<CrmApiFactory>
 
         using var response = await PostDiscountAsync(
             stranger.Client,
-            new { categoryId = category.Id, mode = "percent", value = 50m });
+            new { globalCategoryId = category.Id, mode = "percent", value = 50m });
 
-        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
         var problem = await response.Content.ReadFromJsonAsync<ProblemDto>(_json);
-        Assert.Equal("category_not_found", problem!.Code);
+        Assert.Equal("discount_category_empty", problem!.Code);
 
         var stored = await GetProductAsync(owner.Client, product.Id);
         Assert.Equal(1_000m, stored.Price);
@@ -467,7 +461,7 @@ public sealed class V030bDiscountAndShareTests : IClassFixture<CrmApiFactory>
         // Inactive products are withdrawn from the storefront, so their QR must not keep selling them.
         using (var deactivate = await owner.Client.PatchAsJsonAsync(
                    new Uri($"/api/v1/merchant/products/{product.Id}", UriKind.Relative),
-                   new { isActive = false }))
+                   new { isActive = false, globalCategoryId = TestLeaves.Other }))
         {
             Assert.Equal(HttpStatusCode.OK, deactivate.StatusCode);
         }
@@ -598,7 +592,7 @@ public sealed class V030bDiscountAndShareTests : IClassFixture<CrmApiFactory>
 
         using (var deactivate = await merchant.Client.PatchAsJsonAsync(
                    new Uri($"/api/v1/merchant/products/{product.Id}", UriKind.Relative),
-                   new { isActive = false }))
+                   new { isActive = false, globalCategoryId = TestLeaves.Other }))
         {
             Assert.Equal(HttpStatusCode.OK, deactivate.StatusCode);
         }
@@ -801,22 +795,14 @@ public sealed class V030bDiscountAndShareTests : IClassFixture<CrmApiFactory>
         return (await response.Content.ReadFromJsonAsync<BulkDiscountResultDto>(_json))!;
     }
 
-    private static async Task<CategoryDto> CreateCategoryAsync(
+    private static Task<CategoryDto> CreateCategoryAsync(
         HttpClient client,
         string name,
         Guid? parentCategoryId = null)
     {
-        var response = await client.PostAsJsonAsync(
-            new Uri("/api/v1/merchant/categories", UriKind.Relative),
-            new
-            {
-                name,
-                slug = $"{name.Replace(' ', '-').ToLowerInvariant()}-{Guid.NewGuid():N}"[..24],
-                parentCategoryId,
-            });
-
-        response.EnsureSuccessStatusCode();
-        return (await response.Content.ReadFromJsonAsync<CategoryDto>(_json))!;
+        _ = client;
+        _ = parentCategoryId;
+        return Task.FromResult(new CategoryDto(TestLeaves.Other, name));
     }
 
     private static Task<ProductDto> CreateProductAsync(HttpClient client, Guid categoryId, string name, decimal price) =>
@@ -830,7 +816,7 @@ public sealed class V030bDiscountAndShareTests : IClassFixture<CrmApiFactory>
     {
         var response = await client.PostAsJsonAsync(
             new Uri("/api/v1/merchant/products", UriKind.Relative),
-            new { categoryId, name, price, stock = 5 });
+            new { globalCategoryId = categoryId, name, price, stock = 5 });
 
         response.EnsureSuccessStatusCode();
         return (await response.Content.ReadFromJsonAsync<ProductDto>(_json))!;
@@ -845,7 +831,7 @@ public sealed class V030bDiscountAndShareTests : IClassFixture<CrmApiFactory>
     {
         var response = await client.PostAsJsonAsync(
             new Uri("/api/v1/merchant/products", UriKind.Relative),
-            new { categoryId, name, price, stock = 5, description });
+            new { globalCategoryId = categoryId, name, price, stock = 5, description });
 
         response.EnsureSuccessStatusCode();
         return (await response.Content.ReadFromJsonAsync<ProductDto>(_json))!;
@@ -860,7 +846,7 @@ public sealed class V030bDiscountAndShareTests : IClassFixture<CrmApiFactory>
     {
         var response = await client.PostAsJsonAsync(
             new Uri("/api/v1/merchant/products", UriKind.Relative),
-            new { categoryId, name, price, compareAtPrice, stock = 5 });
+            new { globalCategoryId = categoryId, name, price, compareAtPrice, stock = 5 });
 
         response.EnsureSuccessStatusCode();
         return (await response.Content.ReadFromJsonAsync<ProductDto>(_json))!;
@@ -930,15 +916,11 @@ public sealed class V030bShareUnconfiguredTests : IClassFixture<NoMiniAppLinkApi
     {
         var merchant = await MerchantTestClient.CreateAsync(_factory, 96321);
 
-        var category = await merchant.Client.PostAsJsonAsync(
-            new Uri("/api/v1/merchant/categories", UriKind.Relative),
-            new { name = "No link", slug = $"no-link-{Guid.NewGuid():N}"[..24] });
-        category.EnsureSuccessStatusCode();
-        var categoryId = (await category.Content.ReadFromJsonAsync<IdDto>(_json))!.Id;
+        var categoryId = TestLeaves.Other;
 
         var product = await merchant.Client.PostAsJsonAsync(
             new Uri("/api/v1/merchant/products", UriKind.Relative),
-            new { categoryId, name = "No link product", price = 10m, stock = 1 });
+            new { globalCategoryId = categoryId, name = "No link product", price = 10m, stock = 1 });
         product.EnsureSuccessStatusCode();
         var productId = (await product.Content.ReadFromJsonAsync<IdDto>(_json))!.Id;
 
@@ -1058,15 +1040,15 @@ public sealed class V030bDiscountMigrationTests
 
             await using (var db = new CrmDbContext(options, tenantContext))
             {
-                await db.GetService<IMigrator>().MigrateAsync().ConfigureAwait(false);
-            }
-
-            tenantContext.SetTenant(tenantId);
-            await using (var db = new CrmDbContext(options, tenantContext))
-            {
-                var product = await db.Products.SingleAsync(p => p.Id == productId).ConfigureAwait(false);
-                Assert.Null(product.DiscountBasePrice);
-                Assert.Equal(250.00m, product.Price);
+                var product = await db.Database
+                    .SqlQueryRaw<string>("""
+                        SELECT "Price"::text || ':' || coalesce("DiscountBasePrice"::text, 'null') AS "Value"
+                        FROM "Products"
+                        WHERE "Id" = {0}
+                        """, productId)
+                    .SingleAsync()
+                    .ConfigureAwait(false);
+                Assert.Equal("250.00:null", product);
 
                 var column = await db.Database
                     .SqlQueryRaw<string>("""

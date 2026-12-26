@@ -12,6 +12,7 @@ namespace TelegramCrm.IntegrationTests.Merchant;
 public sealed class BackfillChannelPostTimestampsTests
 {
     private const string _previousMigration = "20261214121500_AddV060CampaignRecipientLease";
+    private const string _timestampsMigration = "20261214130000_BackfillChannelPostTimestamps";
 
     [PostgresFact]
     public async Task Up_BackfillsFromThePublishEvent_ThenNow_AndDownKeepsTheRepairedData()
@@ -41,7 +42,7 @@ public sealed class BackfillChannelPostTimestampsTests
 
             await using (var db = CreateContext(connectionString))
             {
-                await db.Database.MigrateAsync();
+                await db.Database.MigrateAsync(_timestampsMigration);
             }
 
             await using var connection = new NpgsqlConnection(connectionString);
@@ -73,7 +74,7 @@ public sealed class BackfillChannelPostTimestampsTests
             // 4. Re-running up over already-repaired rows leaves them untouched: the WHERE clause only matches zeros.
             await using (var db = CreateContext(connectionString))
             {
-                await db.Database.MigrateAsync();
+                await db.Database.MigrateAsync(_timestampsMigration);
             }
 
             Assert.Equal(publishAt, (await ReadStampsAsync(connection, productWithEvent)).Created);

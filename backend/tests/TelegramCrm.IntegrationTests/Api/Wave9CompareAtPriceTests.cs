@@ -30,7 +30,7 @@ public sealed class Wave9CompareAtPriceTests : IClassFixture<CrmApiFactory>
 
         var created = await tenant.Client.PostAsJsonAsync(
             new Uri("/api/v1/merchant/products", UriKind.Relative),
-            new { categoryId, name = "Discounted kettle", price = 100.00m, compareAtPrice = 140.00m, stock = 5 });
+            new { globalCategoryId = categoryId, name = "Discounted kettle", price = 100.00m, compareAtPrice = 140.00m, stock = 5 });
 
         Assert.Equal(HttpStatusCode.Created, created.StatusCode);
         var product = await created.Content.ReadFromJsonAsync<ProductDto>(_json);
@@ -56,7 +56,7 @@ public sealed class Wave9CompareAtPriceTests : IClassFixture<CrmApiFactory>
 
         var created = await tenant.Client.PostAsJsonAsync(
             new Uri("/api/v1/merchant/products", UriKind.Relative),
-            new { categoryId, name = "Storefront kettle", price = 250.00m, compareAtPrice = 300.00m, stock = 4 });
+            new { globalCategoryId = categoryId, name = "Storefront kettle", price = 250.00m, compareAtPrice = 300.00m, stock = 4 });
         created.EnsureSuccessStatusCode();
         var product = await created.Content.ReadFromJsonAsync<ProductDto>(_json);
 
@@ -75,7 +75,7 @@ public sealed class Wave9CompareAtPriceTests : IClassFixture<CrmApiFactory>
         // And a product without a compare-at price stays null through the same projections.
         var plain = await tenant.Client.PostAsJsonAsync(
             new Uri("/api/v1/merchant/products", UriKind.Relative),
-            new { categoryId, name = "Plain kettle", price = 250.00m, stock = 1 });
+            new { globalCategoryId = categoryId, name = "Plain kettle", price = 250.00m, stock = 1 });
         plain.EnsureSuccessStatusCode();
 
         var plainSummary = await anon.GetFromJsonAsync<PagedDto<StorefrontProductSummaryDto>>(
@@ -91,7 +91,7 @@ public sealed class Wave9CompareAtPriceTests : IClassFixture<CrmApiFactory>
 
         var response = await tenant.Client.PostAsJsonAsync(
             new Uri("/api/v1/merchant/products", UriKind.Relative),
-            new { categoryId, name = "Bad discount", price = 100.00m, compareAtPrice = 100.00m, stock = 1 });
+            new { globalCategoryId = categoryId, name = "Bad discount", price = 100.00m, compareAtPrice = 100.00m, stock = 1 });
 
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
         var problem = await response.Content.ReadFromJsonAsync<ProblemDto>(_json);
@@ -106,13 +106,13 @@ public sealed class Wave9CompareAtPriceTests : IClassFixture<CrmApiFactory>
 
         var created = await tenant.Client.PostAsJsonAsync(
             new Uri("/api/v1/merchant/products", UriKind.Relative),
-            new { categoryId, name = "Kettle", price = 100.00m, compareAtPrice = 120.00m, stock = 1 });
+            new { globalCategoryId = categoryId, name = "Kettle", price = 100.00m, compareAtPrice = 120.00m, stock = 1 });
         created.EnsureSuccessStatusCode();
         var product = await created.Content.ReadFromJsonAsync<ProductDto>(_json);
 
         var response = await tenant.Client.PatchAsJsonAsync(
             new Uri($"/api/v1/merchant/products/{product!.Id}", UriKind.Relative),
-            new { price = 130.00m });
+            new { price = 130.00m, globalCategoryId = TestLeaves.Other });
 
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
         var problem = await response.Content.ReadFromJsonAsync<ProblemDto>(_json);
@@ -133,21 +133,21 @@ public sealed class Wave9CompareAtPriceTests : IClassFixture<CrmApiFactory>
 
         var created = await tenant.Client.PostAsJsonAsync(
             new Uri("/api/v1/merchant/products", UriKind.Relative),
-            new { categoryId, name = "Kettle", price = 100.00m, stock = 1 });
+            new { globalCategoryId = categoryId, name = "Kettle", price = 100.00m, stock = 1 });
         created.EnsureSuccessStatusCode();
         var product = await created.Content.ReadFromJsonAsync<ProductDto>(_json);
 
         // Set it.
         var set = await tenant.Client.PatchAsJsonAsync(
             new Uri($"/api/v1/merchant/products/{product!.Id}", UriKind.Relative),
-            new { compareAtPrice = 180.00m });
+            new { compareAtPrice = 180.00m, globalCategoryId = TestLeaves.Other });
         Assert.Equal(HttpStatusCode.OK, set.StatusCode);
         Assert.Equal(180.00m, (await set.Content.ReadFromJsonAsync<ProductDto>(_json))!.CompareAtPrice);
 
         // Clear it while raising the price above the stored compare-at price.
         var clear = await tenant.Client.PatchAsJsonAsync(
             new Uri($"/api/v1/merchant/products/{product.Id}", UriKind.Relative),
-            new { price = 200.00m, clearCompareAtPrice = true });
+            new { price = 200.00m, clearCompareAtPrice = true, globalCategoryId = TestLeaves.Other });
         Assert.Equal(HttpStatusCode.OK, clear.StatusCode);
         var cleared = await clear.Content.ReadFromJsonAsync<ProductDto>(_json);
         Assert.Equal(200.00m, cleared!.Price);
@@ -156,13 +156,8 @@ public sealed class Wave9CompareAtPriceTests : IClassFixture<CrmApiFactory>
 
     private static async Task<Guid> CreateCategoryAsync(MerchantTestClient tenant)
     {
-        var category = await tenant.Client.PostAsJsonAsync(
-            new Uri("/api/v1/merchant/categories", UriKind.Relative),
-            new { name = "Kitchen", slug = $"kitchen-{Guid.NewGuid():N}"[..24] });
-
-        category.EnsureSuccessStatusCode();
-        var created = await category.Content.ReadFromJsonAsync<CategoryDto>(_json);
-        return created!.Id;
+        await Task.CompletedTask;
+        return TestLeaves.Other;
     }
 
     private sealed record CategoryDto(Guid Id);

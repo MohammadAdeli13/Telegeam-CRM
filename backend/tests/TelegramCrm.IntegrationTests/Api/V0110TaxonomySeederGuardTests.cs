@@ -110,18 +110,10 @@ public sealed class V0110TaxonomySeederGuardTests
             ("id", otherProductsId)));
     }
 
-    private static async Task<Guid> CreateMerchantCategoryAsync(MerchantTestClient merchant)
+    private static Task<Guid> CreateMerchantCategoryAsync(MerchantTestClient merchant)
     {
-        var slug = $"sg-{Guid.NewGuid():N}"[..16];
-        using var request = new HttpRequestMessage(HttpMethod.Post, "/api/v1/merchant/categories")
-        {
-            Content = JsonContent.Create(new { name = slug, slug, isActive = true }),
-        };
-        using var response = await merchant.Client.SendAsync(request);
-        var raw = await response.Content.ReadAsStringAsync();
-        Assert.True(response.StatusCode == HttpStatusCode.Created, $"category create failed: {(int)response.StatusCode} {raw}");
-        using var document = JsonDocument.Parse(raw);
-        return document.RootElement.GetProperty("id").GetGuid();
+        _ = merchant;
+        return Task.FromResult(TestLeaves.Other);
     }
 
     private static async Task<Guid> CreateProductAsync(MerchantTestClient merchant, Guid categoryId)
@@ -130,7 +122,7 @@ public sealed class V0110TaxonomySeederGuardTests
         {
             Content = JsonContent.Create(new
             {
-                categoryId,
+                globalCategoryId = categoryId,
                 name = "Seeder guard product",
                 price = 1000m,
                 stock = 5,

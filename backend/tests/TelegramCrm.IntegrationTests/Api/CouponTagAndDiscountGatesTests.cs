@@ -317,19 +317,11 @@ public sealed class CouponTagAndDiscountGatesTests(CrmApiFactory factory) : ICla
     private static async Task<Guid> CreateProductAsync(
         HttpClient client, decimal price, int stock, decimal? compareAtPrice = null)
     {
-        using var categoryResponse = await client.PostAsJsonAsync("/api/v1/merchant/categories", new
-        {
-            name = "Gates",
-            slug = $"gate-{Guid.NewGuid():N}"[..12],
-        });
-        Assert.Equal(HttpStatusCode.Created, categoryResponse.StatusCode);
-        var categoryId = (await ReadJsonAsync(categoryResponse)).GetProperty("id").GetGuid();
-
         using var productRequest = new HttpRequestMessage(HttpMethod.Post, "/api/v1/merchant/products")
         {
             Content = JsonContent.Create(new
             {
-                categoryId,
+                globalCategoryId = TestLeaves.Other,
                 name = "Gate item",
                 price,
                 stock,

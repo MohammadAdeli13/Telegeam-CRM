@@ -651,7 +651,7 @@ public sealed class V040b3ChannelPublishingTests : IClassFixture<CrmApiFactory>
             merchant,
             HttpMethod.Patch,
             $"/api/v1/merchant/products/{productId}",
-            JsonContent.Create(new { price }, options: _json));
+            JsonContent.Create(new { price, globalCategoryId = TestLeaves.Other }, options: _json));
 
     private async Task DrainOutboxAsync()
     {

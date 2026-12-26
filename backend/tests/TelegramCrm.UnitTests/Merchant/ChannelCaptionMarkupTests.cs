@@ -1,5 +1,4 @@
 using System.Text;
-using TelegramCrm.Application.Common;
 using TelegramCrm.Application.Merchant;
 
 namespace TelegramCrm.UnitTests.Merchant;
@@ -320,15 +319,15 @@ public sealed class ChannelCaptionMarkupTests
             "https://t.me/jarasapp_bot/shop?startapp=shop_demo__p_abc",
             labels);
 
-    private static List<ProductSpecificationDto> RandomSpecifications(Random random)
+    private static List<CaptionSpecTestRow> RandomSpecifications(Random random)
     {
-        var rows = new List<ProductSpecificationDto>(random.Next(0, 12));
+        var rows = new List<CaptionSpecTestRow>(random.Next(0, 12));
         for (var index = 0; index < rows.Capacity; index++)
         {
             var options = random.Next(2) == 0
                 ? null
                 : Enumerable.Range(0, random.Next(1, 4)).Select(_ => RandomPlainText(random, maxWords: 3)).ToArray();
-            rows.Add(new ProductSpecificationDto(
+            rows.Add(new CaptionSpecTestRow(
                 RandomPlainText(random, maxWords: 2),
                 options is null ? RandomPlainText(random, maxWords: 3) : string.Empty,
                 options));

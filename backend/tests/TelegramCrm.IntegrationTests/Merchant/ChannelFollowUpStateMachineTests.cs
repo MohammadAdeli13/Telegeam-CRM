@@ -242,11 +242,13 @@ public sealed class ChannelFollowUpStateMachineTests
             await products.UpdateAsync(
                 productId,
                 new UpdateProductRequest(
-                    CategoryId: null,
                     Name: null,
                     NameEn: null,
                     Description: description,
-                    Price: null));
+                    Price: null)
+                {
+                    GlobalCategoryId = TestLeaves.Other,
+                });
         }
 
         var update = await TakeQueuedUpdateAsync(factory, tenantId);
@@ -296,31 +298,15 @@ public sealed class ChannelFollowUpStateMachineTests
             .Where(category => category.Slug == "other-products")
             .Select(category => category.Id)
             .SingleAsync();
-        var category = new Category
-        {
-            Id = Guid.NewGuid(),
-            TenantId = tenantId,
-            Name = "پوشاک",
-            Slug = $"cat-{Guid.NewGuid():N}"[..12],
-            SortOrder = 0,
-            IsActive = true,
-            SpecificationTemplateJson = "[]",
-            CreatedAt = now,
-            UpdatedAt = now,
-        };
-        db.Categories.Add(category);
-
         var product = new Product
         {
             Id = Guid.NewGuid(),
             TenantId = tenantId,
-            CategoryId = category.Id,
             GlobalCategoryId = otherProductsId,
             Name = "کتان سفید",
             Description = description,
             Price = 500_000m,
             Stock = 5,
-            SpecificationsJson = "[]",
             IsActive = true,
             ChannelRevision = 1, // a product is created at revision 1, so the first caption edit makes it 2
             CreatedAt = now,

@@ -21,6 +21,7 @@ namespace TelegramCrm.UnitTests.Merchant;
 public sealed class ProductCompareAtPriceTests
 {
     private static readonly Guid _tenantId = Guid.Parse("44444444-4444-4444-4444-444444444444");
+    private static readonly Guid _otherProductsId = Guid.Parse("8c1f68e1-fd54-5dcc-aaf8-285e0a953af8");
 
     [Theory]
     [InlineData(100.00)]
@@ -33,7 +34,7 @@ public sealed class ProductCompareAtPriceTests
         var service = CreateService(db, tenantContext);
 
         var exception = await Assert.ThrowsAsync<DomainException>(() => service.CreateAsync(
-            new CreateProductRequest("Phone", null, null, 100.00m, 5, null, CategoryId: categoryId) { CompareAtPrice = compareAtPrice }));
+            new CreateProductRequest("Phone", null, null, 100.00m, 5, null, GlobalCategoryId: categoryId) { CompareAtPrice = compareAtPrice }));
 
         Assert.Equal("invalid_compare_at_price", exception.Code);
         Assert.Empty(db.Products);
@@ -48,7 +49,7 @@ public sealed class ProductCompareAtPriceTests
         var service = CreateService(db, tenantContext);
 
         var created = await service.CreateAsync(
-            new CreateProductRequest("Phone", null, null, 100.00m, 5, null, CategoryId: categoryId) { CompareAtPrice = 149.00m });
+            new CreateProductRequest("Phone", null, null, 100.00m, 5, null, GlobalCategoryId: categoryId) { CompareAtPrice = 149.00m });
 
         Assert.Equal(149.00m, created.CompareAtPrice);
         Assert.Equal(149.00m, (await LoadStoredAsync(db, created.Id)).CompareAtPrice);
@@ -62,7 +63,7 @@ public sealed class ProductCompareAtPriceTests
         var categoryId = await SeedCategoryAsync(db);
         var service = CreateService(db, tenantContext);
 
-        var create = new CreateProductRequest("Phone", null, null, 100.00m, 5, null, CategoryId: categoryId);
+        var create = new CreateProductRequest("Phone", null, null, 100.00m, 5, null, GlobalCategoryId: categoryId);
         Assert.Null(create.CompareAtPrice);
 
         var created = await service.CreateAsync(create);
@@ -81,7 +82,7 @@ public sealed class ProductCompareAtPriceTests
         var categoryId = await SeedCategoryAsync(db);
         var service = CreateService(db, tenantContext);
         var created = await service.CreateAsync(
-            new CreateProductRequest("Phone", null, null, 100.00m, 5, null, CategoryId: categoryId) { CompareAtPrice = 120.00m });
+            new CreateProductRequest("Phone", null, null, 100.00m, 5, null, GlobalCategoryId: categoryId) { CompareAtPrice = 120.00m });
 
         // Price-only PATCH validates against the stored original (120).
         var exception = await Assert.ThrowsAsync<DomainException>(
@@ -102,7 +103,7 @@ public sealed class ProductCompareAtPriceTests
         var categoryId = await SeedCategoryAsync(db);
         var service = CreateService(db, tenantContext);
         var created = await service.CreateAsync(
-            new CreateProductRequest("Phone", null, null, 100.00m, 5, null, CategoryId: categoryId) { CompareAtPrice = 120.00m });
+            new CreateProductRequest("Phone", null, null, 100.00m, 5, null, GlobalCategoryId: categoryId) { CompareAtPrice = 120.00m });
 
         var exception = await Assert.ThrowsAsync<DomainException>(
             () => service.UpdateAsync(created.Id, Patch(compareAtPrice: 100.00m)));
@@ -123,7 +124,7 @@ public sealed class ProductCompareAtPriceTests
         var categoryId = await SeedCategoryAsync(db);
         var service = CreateService(db, tenantContext);
         var created = await service.CreateAsync(
-            new CreateProductRequest("Phone", null, null, 100.00m, 5, null, CategoryId: categoryId) { CompareAtPrice = 120.00m });
+            new CreateProductRequest("Phone", null, null, 100.00m, 5, null, GlobalCategoryId: categoryId) { CompareAtPrice = 120.00m });
 
         var patched = await service.UpdateAsync(created.Id, Patch(name: "Phone 2"));
 
@@ -139,7 +140,7 @@ public sealed class ProductCompareAtPriceTests
         var categoryId = await SeedCategoryAsync(db);
         var service = CreateService(db, tenantContext);
         var created = await service.CreateAsync(
-            new CreateProductRequest("Phone", null, null, 100.00m, 5, null, CategoryId: categoryId) { CompareAtPrice = 120.00m });
+            new CreateProductRequest("Phone", null, null, 100.00m, 5, null, GlobalCategoryId: categoryId) { CompareAtPrice = 120.00m });
 
         // Raising the price above the stored compare-at price would fail without the clear flag.
         var refused = await Assert.ThrowsAsync<DomainException>(
@@ -161,14 +162,16 @@ public sealed class ProductCompareAtPriceTests
         decimal? compareAtPrice = null,
         bool? clearCompareAtPrice = null) =>
         new(
-            CategoryId: null,
             Name: name,
             NameEn: null,
             Description: null,
             Price: price,
             CompareAtPrice: compareAtPrice,
             ClearCompareAtPrice: clearCompareAtPrice,
-            IsActive: null);
+            IsActive: null)
+        {
+            GlobalCategoryId = _otherProductsId,
+        };
 
     private static (CrmDbContext Db, TenantContext TenantContext) CreateContext()
     {
@@ -194,24 +197,13 @@ public sealed class ProductCompareAtPriceTests
 
     private static async Task<Guid> SeedCategoryAsync(CrmDbContext db)
     {
-        var category = new Category
-        {
-            TenantId = _tenantId,
-            Name = "Electronics",
-            Slug = "electronics",
-            CreatedAt = DateTimeOffset.UtcNow,
-            UpdatedAt = DateTimeOffset.UtcNow,
-        };
-
-        db.Categories.Add(category);
-
-        // v0.11.0 §3.2: a product created without `globalCategoryId` defaults to the locked
-        // `other-products` leaf, so every product-create fixture needs the row the seed ships.
+        // v0.11.0 §9.8 A7: every product create/update carries an explicit global leaf; the fixture
+        // uses the locked `other-products` leaf the production seed ships.
         if (!await db.GlobalCategories.AnyAsync(c => c.Slug == "other-products"))
         {
             db.GlobalCategories.Add(new GlobalCategory
             {
-                Id = Guid.Parse("8c1f68e1-fd54-5dcc-aaf8-285e0a953af8"),
+                Id = _otherProductsId,
                 Slug = "other-products",
                 TitleFa = "سایر کالاها",
                 PathFa = "سایر کالاها",
@@ -223,7 +215,7 @@ public sealed class ProductCompareAtPriceTests
 
         await db.SaveChangesAsync();
         db.ChangeTracker.Clear();
-        return category.Id;
+        return _otherProductsId;
     }
 
     private static async Task<Product> LoadStoredAsync(CrmDbContext db, Guid id)

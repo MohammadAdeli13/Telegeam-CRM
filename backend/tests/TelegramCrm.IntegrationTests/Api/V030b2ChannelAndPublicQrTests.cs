@@ -81,8 +81,8 @@ public sealed class V030b2ChannelAndPublicQrTests : IClassFixture<CrmApiFactory>
     public async Task SendToChannel_PublishesThePost_AndReportsMissingChannelOrDeniedPermission()
     {
         var merchant = await MerchantTestClient.CreateAsync(_factory, 96402);
-        var category = await CreateCategoryAsync(merchant.Client, "Channel send");
-        var product = await CreateProductAsync(merchant.Client, category.Id, "Cast iron pan", 1_500m);
+        var categoryId = await OtherProductsCategoryIdAsync(merchant.TenantId);
+        var product = await CreateProductAsync(merchant.Client, categoryId, "Cast iron pan", 1_500m);
         using (var update = await merchant.Client.PatchAsJsonAsync(
                    new Uri($"/api/v1/merchant/products/{product.Id}", UriKind.Relative),
                    new
@@ -165,8 +165,8 @@ public sealed class V030b2ChannelAndPublicQrTests : IClassFixture<CrmApiFactory>
     {
         var owner = await MerchantTestClient.CreateAsync(_factory, 96404);
         var foreign = await MerchantTestClient.CreateAsync(_factory, 96405);
-        var category = await CreateCategoryAsync(foreign.Client, "Foreign channel");
-        var product = await CreateProductAsync(foreign.Client, category.Id, "Foreign product", 777m);
+        var categoryId = await OtherProductsCategoryIdAsync(foreign.TenantId);
+        var product = await CreateProductAsync(foreign.Client, categoryId, "Foreign product", 777m);
         using (var channel = await PatchShopAsync(owner.Client, "@owner_channel"))
         {
             Assert.Equal(HttpStatusCode.OK, channel.StatusCode);
@@ -184,18 +184,12 @@ public sealed class V030b2ChannelAndPublicQrTests : IClassFixture<CrmApiFactory>
     [PostgresFact]
     public async Task PublicQr_IgnoresLegacyCategoryVisibility_AndMasksInactiveProducts()
     {
-        // v0.11.0 §4.5: the legacy category-visibility gate is deleted in PR-1 — a product's own
-        // IsActive flag is the only public predicate, so hiding its legacy category no longer masks
-        // the QR artifact; withdrawing the product still does.
+        // v0.11.0 §4.5/PR-3: the legacy category-visibility gate is deleted — a product's own
+        // IsActive flag is the only public predicate, and withdrawing the product masks the QR artifact.
         var slug = $"qhidden-{Guid.NewGuid():N}"[..20];
         var merchant = await MerchantTestClient.CreateAsync(_factory, 96406, slug);
-        var category = await CreateCategoryAsync(merchant.Client, "Hidden QR category");
-        var product = await CreateProductAsync(merchant.Client, category.Id, "Hidden category product", 999m);
-        using (var hideCategory = await merchant.Client.PatchAsJsonAsync(
-                   new Uri($"/api/v1/merchant/categories/{category.Id}", UriKind.Relative), new { isActive = false }))
-        {
-            Assert.Equal(HttpStatusCode.OK, hideCategory.StatusCode);
-        }
+        var categoryId = await OtherProductsCategoryIdAsync(merchant.TenantId);
+        var product = await CreateProductAsync(merchant.Client, categoryId, "QR-visible product", 999m);
 
         using (var visible = await _factory.CreateClient().GetAsync(
                    new Uri($"/api/v1/public/shops/{slug}/products/{product.ShortId}/qr.png", UriKind.Relative)))
@@ -204,7 +198,8 @@ public sealed class V030b2ChannelAndPublicQrTests : IClassFixture<CrmApiFactory>
         }
 
         using (var deactivate = await merchant.Client.PatchAsJsonAsync(
-                   new Uri($"/api/v1/merchant/products/{product.Id}", UriKind.Relative), new { isActive = false }))
+                   new Uri($"/api/v1/merchant/products/{product.Id}", UriKind.Relative),
+                   new { isActive = false, globalCategoryId = categoryId }))
         {
             Assert.Equal(HttpStatusCode.OK, deactivate.StatusCode);
         }
@@ -220,8 +215,8 @@ public sealed class V030b2ChannelAndPublicQrTests : IClassFixture<CrmApiFactory>
     {
         var slug = $"qr-{Guid.NewGuid():N}"[..20];
         var merchant = await MerchantTestClient.CreateAsync(_factory, 96403, slug);
-        var category = await CreateCategoryAsync(merchant.Client, "QR");
-        var product = await CreateProductAsync(merchant.Client, category.Id, "QR product", 900m);
+        var categoryId = await OtherProductsCategoryIdAsync(merchant.TenantId);
+        var product = await CreateProductAsync(merchant.Client, categoryId, "QR product", 900m);
 
         using (var png = await _factory.CreateClient().GetAsync(
                    new Uri($"/api/v1/public/shops/{slug}/qr.png?download=1", UriKind.Relative)))
@@ -269,7 +264,8 @@ public sealed class V030b2ChannelAndPublicQrTests : IClassFixture<CrmApiFactory>
 
         // Withdrawn products disappear from the public artifact too, not just the storefront listing.
         using (var deactivate = await merchant.Client.PatchAsJsonAsync(
-                   new Uri($"/api/v1/merchant/products/{product.Id}", UriKind.Relative), new { isActive = false }))
+                   new Uri($"/api/v1/merchant/products/{product.Id}", UriKind.Relative),
+                   new { isActive = false, globalCategoryId = product.GlobalCategoryId }))
         {
             Assert.Equal(HttpStatusCode.OK, deactivate.StatusCode);
         }
@@ -322,24 +318,11 @@ public sealed class V030b2ChannelAndPublicQrTests : IClassFixture<CrmApiFactory>
         return document.RootElement.TryGetProperty("code", out var value) ? value.GetString() : null;
     }
 
-    private static async Task<CategoryDto> CreateCategoryAsync(HttpClient client, string name)
-    {
-        var response = await client.PostAsJsonAsync(
-            new Uri("/api/v1/merchant/categories", UriKind.Relative),
-            new
-            {
-                name,
-                slug = $"{name.Replace(' ', '-').ToLowerInvariant()}-{Guid.NewGuid():N}"[..24],
-            });
-        response.EnsureSuccessStatusCode();
-        return (await response.Content.ReadFromJsonAsync<CategoryDto>(_json))!;
-    }
-
-    private static async Task<ProductDto> CreateProductAsync(HttpClient client, Guid categoryId, string name, decimal price)
+    private static async Task<ProductDto> CreateProductAsync(HttpClient client, Guid globalCategoryId, string name, decimal price)
     {
         var response = await client.PostAsJsonAsync(
             new Uri("/api/v1/merchant/products", UriKind.Relative),
-            new { categoryId, name, price, stock = 5 });
+            new { globalCategoryId, name, price, stock = 5 });
         response.EnsureSuccessStatusCode();
         return (await response.Content.ReadFromJsonAsync<ProductDto>(_json))!;
     }

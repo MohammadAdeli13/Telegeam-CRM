@@ -1,6 +1,7 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.OpenApi;
 using Microsoft.OpenApi;
+using TelegramCrm.Application.Merchant;
 
 namespace TelegramCrm.Api.Infrastructure;
 
@@ -20,6 +21,18 @@ public static class OpenApiSetup
         services.AddOpenApi(options =>
         {
             options.AddDocumentTransformer<BearerSecuritySchemeTransformer>();
+            options.AddSchemaTransformer((schema, context, _) =>
+            {
+                // Binding accepts null so both null and omission reach the domain's 422 guard.
+                var type = context.JsonTypeInfo.Type;
+                if (type == typeof(CreateProductRequest) || type == typeof(UpdateProductRequest))
+                {
+                    (schema.Required ??= new HashSet<string>(StringComparer.Ordinal)).Add("globalCategoryId");
+                    schema.Properties!["globalCategoryId"] = new OpenApiSchema { Type = JsonSchemaType.String, Format = "uuid" };
+                }
+
+                return Task.CompletedTask;
+            });
             options.AddOperationTransformer<BearerSecurityRequirementTransformer>();
         });
 

@@ -77,7 +77,6 @@ public sealed record ChannelDraftDto(
     [property: JsonPropertyName("title")] string? Title,
     [property: JsonPropertyName("price")] decimal? Price,
     [property: JsonPropertyName("description")] string? Description,
-    [property: JsonPropertyName("categoryId")] Guid? CategoryId,
     [property: JsonPropertyName("globalCategoryId")] Guid? GlobalCategoryId,
     [property: JsonPropertyName("media")] IReadOnlyList<ChannelDraftMediaDto> Media,
     [property: JsonPropertyName("duplicateOfProductId")] Guid? DuplicateOfProductId,
@@ -91,7 +90,7 @@ public sealed record PatchChannelDraftRequest(
     [property: JsonPropertyName("title")] string? Title,
     [property: JsonPropertyName("price")] decimal? Price,
     [property: JsonPropertyName("description")] string? Description,
-    [property: JsonPropertyName("categoryId")] Guid? CategoryId,
+
     // Optional on the wire (omitted = unchanged, ADR/§3.6): defaulted so the generated contract keeps
     // additive compatibility with existing clients that already send the other PATCH fields.
     [property: JsonPropertyName("globalCategoryId")] Guid? GlobalCategoryId = null);

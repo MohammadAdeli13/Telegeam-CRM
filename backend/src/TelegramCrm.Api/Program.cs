@@ -2,7 +2,6 @@ using System.Globalization;
 using System.Text.Json.Serialization;
 using System.Threading.RateLimiting;
 using Microsoft.AspNetCore.Http.Json;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.FileProviders;
 using Microsoft.Extensions.Options;
 using TelegramCrm.Api.Authorization;
@@ -197,7 +196,7 @@ app.MapMerchantShopEndpoints();
 app.MapStaffEndpoints();
 app.MapInvitationEndpoints();
 app.MapShippingMethodEndpoints();
-app.MapCategoryEndpoints();
+
 app.MapProductEndpoints();
 app.MapProductVariantEndpoints();
 
@@ -271,16 +270,9 @@ if (app.Configuration.GetValue<bool>("Database:AutoMigrate"))
 {
     using var migrationScope = app.Services.CreateScope();
     var dbContext = migrationScope.ServiceProvider.GetRequiredService<CrmDbContext>();
-    await dbContext.Database.MigrateAsync().ConfigureAwait(false);
-
-    // v0.11.0 contract §4.1: the guarded post-seed pipeline (M1.0 -> seed 5.0.4 -> M1.3 -> M1.4 -> M1.5).
-    // The seeder is invoked INSIDE the pipeline between M1.0 (which deletes the PAV rows of the 5
-    // removed v5.0.4 attribute keys and logs the count) and M1.3 — seeding first would let
-    // FK_ProductAttributeValues_Attribute ON DELETE CASCADE delete those rows silently. EF migration
-    // M1 stays DDL-only, and the whole pipeline runs before the host serves traffic.
     var taxonomyBackfill = migrationScope.ServiceProvider
         .GetRequiredService<TelegramCrm.Infrastructure.Taxonomy.ITaxonomyBackfillPipeline>();
-    await taxonomyBackfill.RunAsync().ConfigureAwait(false);
+    await TaxonomyUpgrade.MigrateAsync(dbContext, taxonomyBackfill).ConfigureAwait(false);
 }
 
 app.Run();

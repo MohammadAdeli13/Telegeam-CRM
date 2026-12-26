@@ -65,7 +65,6 @@ internal sealed class ProductDraftConfiguration : IEntityTypeConfiguration<Produ
         builder.Property(e => e.Title).HasMaxLength(200);
         builder.Property(e => e.Price).HasPrecision(18, 2);
         builder.Property(e => e.Description).HasColumnType("text");
-        builder.Property(e => e.CategoryId);
         builder.Property(e => e.GlobalCategoryId);
         builder.HasOne<GlobalCategory>()
             .WithMany()

@@ -54,7 +54,7 @@ public sealed class OpenApiContractTests : IClassFixture<CrmApiFactory>
             "GET /api/v1/health",
             "GET /api/v1/storefront/{shopSlug}",
             "GET /api/v1/storefront/{shopSlug}/shipping-methods",
-            "GET /api/v1/storefront/{shopSlug}/categories",
+
             // v0.11.0 §4.2 (D2) additive chip groups route, anonymous in PR-1.
             "GET /api/v1/storefront/{shopSlug}/category-groups",
             "GET /api/v1/storefront/{shopSlug}/products",
@@ -127,10 +127,11 @@ public sealed class OpenApiContractTests : IClassFixture<CrmApiFactory>
         // FR-5: regenerate contracts/openapi.json + frontend/src/types/api.d.ts, then remove the
         // product form's @ts-expect-error. Generated create clients must not need this legacy field.
         Assert.DoesNotContain("compareAtPrice", required);
-        // PR-1b: the legacy tenant category became optional on create so products can live on the
-        // shared global taxonomy; PR-2 cuts the frontend over and PR-3 deletes the legacy member.
+        // PR-3: the legacy tenant category is gone and globalCategoryId is required.
         Assert.DoesNotContain("categoryId", required);
-        AssertNullableUuid(create, "categoryId");
+        Assert.DoesNotContain("categoryId", create.GetProperty("properties").EnumerateObject().Select(p => p.Name));
+        Assert.Contains("globalCategoryId", required);
+        AssertRequiredUuid(create, "globalCategoryId");
         Assert.Contains("price", required);
         Assert.Contains("stock", required);
         AssertNullableNumber(create, "compareAtPrice");
@@ -139,33 +140,35 @@ public sealed class OpenApiContractTests : IClassFixture<CrmApiFactory>
         var productRequired = product.GetProperty("required").EnumerateArray().Select(value => value.GetString()).ToArray();
         Assert.Contains("compareAtPrice", productRequired);
         AssertNullableNumber(product, "compareAtPrice");
-        // PR-1b: the legacy response member keeps its pre-PR-1b wire shape (required non-nullable uuid).
-        Assert.Contains("categoryId", productRequired);
-        var productCategory = product.GetProperty("properties").GetProperty("categoryId");
-        Assert.Equal("string", productCategory.GetProperty("type").GetString());
-        Assert.Equal("uuid", productCategory.GetProperty("format").GetString());
+        Assert.DoesNotContain("categoryId", productRequired);
+        Assert.DoesNotContain("categoryId", product.GetProperty("properties").EnumerateObject().Select(p => p.Name));
+        Assert.Contains("globalCategoryId", productRequired);
 
         var update = schemas.GetProperty("UpdateProductRequest");
         var updateRequired = update.GetProperty("required").EnumerateArray().Select(value => value.GetString()).ToArray();
         Assert.DoesNotContain("compareAtPrice", updateRequired);
         Assert.DoesNotContain("clearCompareAtPrice", updateRequired);
-        // PR-1b leaves UpdateProductRequest untouched: the legacy category is still a positional
-        // (schema-required) member, nullable in the schema — same as before this branch.
-        Assert.Contains("categoryId", updateRequired);
-        AssertNullableUuid(update, "categoryId");
+        Assert.DoesNotContain("categoryId", updateRequired);
+        Assert.DoesNotContain("categoryId", update.GetProperty("properties").EnumerateObject().Select(p => p.Name));
+        Assert.Contains("globalCategoryId", updateRequired);
+        AssertRequiredUuid(update, "globalCategoryId");
         AssertNullableNumber(update, "compareAtPrice");
         Assert.Contains("boolean", update.GetProperty("properties").GetProperty("clearCompareAtPrice")
             .GetProperty("type").EnumerateArray().Select(value => value.GetString()));
+
+        var schemaNames = schemas.EnumerateObject().Select(property => property.Name).ToArray();
+        Assert.DoesNotContain("CategoryDto", schemaNames);
+        Assert.DoesNotContain(schemaNames, name => name.Contains("SpecificationTemplate", StringComparison.Ordinal));
+        Assert.DoesNotContain(schemaNames, name => name is "ProductSpecificationDto" or "CategorySpecificationDefinitionDto");
     }
 
-    private static void AssertNullableUuid(JsonElement schema, string property)
+    private static void AssertRequiredUuid(JsonElement schema, string property)
     {
-        var types = schema.GetProperty("properties").GetProperty(property).GetProperty("type")
-            .EnumerateArray().Select(value => value.GetString()).ToArray();
-        Assert.Contains("string", types);
-        Assert.Contains("null", types);
-        Assert.Equal("uuid", schema.GetProperty("properties").GetProperty(property).GetProperty("format").GetString());
+        var propertySchema = schema.GetProperty("properties").GetProperty(property);
+        Assert.Equal("string", propertySchema.GetProperty("type").GetString());
+        Assert.Equal("uuid", propertySchema.GetProperty("format").GetString());
     }
+
 
     private static void AssertNullableNumber(JsonElement schema, string property)
     {
@@ -208,11 +211,11 @@ public sealed class OpenApiContractTests : IClassFixture<CrmApiFactory>
             "/api/v1/merchant/shop/change-currency",
             "/api/v1/merchant/shipping-methods",
             "/api/v1/merchant/shipping-methods/{id}",
-            "/api/v1/merchant/categories",
-            "/api/v1/merchant/categories/{id}",
+
             "/api/v1/merchant/products",
             "/api/v1/merchant/products/{id}",
             "/api/v1/merchant/products/{id}/stock-adjust",
+            "/api/v1/merchant/taxonomy/used-categories",
             "/api/v1/merchant/products/{productId}/images",
             "/api/v1/merchant/products/{productId}/images/{imageId}",
             "/api/v1/merchant/products/{productId}/images/{imageId}/primary",
@@ -232,7 +235,7 @@ public sealed class OpenApiContractTests : IClassFixture<CrmApiFactory>
             "/api/v1/merchant/orders/{id}/history",
             "/api/v1/storefront/{shopSlug}",
             "/api/v1/storefront/{shopSlug}/shipping-methods",
-            "/api/v1/storefront/{shopSlug}/categories",
+
             "/api/v1/storefront/{shopSlug}/category-groups",
             "/api/v1/storefront/{shopSlug}/products",
             "/api/v1/storefront/{shopSlug}/products/{id}",
@@ -250,5 +253,11 @@ public sealed class OpenApiContractTests : IClassFixture<CrmApiFactory>
 
         var absent = expected.Where(p => !paths.Contains(p)).ToList();
         Assert.Empty(absent);
+
+        // PR-3 legacy tenant categories and flat storefront category endpoints are gone from the contract.
+        Assert.DoesNotContain("/api/v1/merchant/categories", paths);
+        Assert.DoesNotContain("/api/v1/merchant/categories/{id}", paths);
+        Assert.DoesNotContain("/api/v1/storefront/{shopSlug}/categories", paths);
+        Assert.Contains("/api/v1/merchant/products/discount", paths);
     }
 }

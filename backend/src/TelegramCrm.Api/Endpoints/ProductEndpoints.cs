@@ -10,6 +10,13 @@ public static class ProductEndpoints
 {
     public static IEndpointRouteBuilder MapProductEndpoints(this IEndpointRouteBuilder app)
     {
+        app.MapGet("/api/v1/merchant/taxonomy/used-categories",
+                (ProductService service, CancellationToken ct) => service.UsedCategoriesAsync(ct))
+            .WithTags("Merchant.Products")
+            .WithName("Merchant_Taxonomy_UsedCategories")
+            .WithSummary("List taxonomy leaves containing this shop's active or inactive products.")
+            .RequireAuthorization(PermissionPolicies.For("products.read"));
+
         var group = app.MapGroup("/api/v1/merchant/products")
             .WithTags("Merchant.Products");
 
@@ -22,6 +29,8 @@ public static class ProductEndpoints
         group.MapPost("/", CreateAsync)
             .WithName("Merchant_Products_Create")
             .WithSummary("Create a product.")
+            .WithDescription(_productCategoryErrors)
+            .ProducesProblem(StatusCodes.Status404NotFound)
             .Produces<ProductDto>(StatusCodes.Status201Created)
             .ProducesValidationProblem()
             .ProducesProblem(StatusCodes.Status422UnprocessableEntity)
@@ -31,6 +40,8 @@ public static class ProductEndpoints
         // /{id} (W4, ADR-0008 §4).
         group.MapPost("/discount", ApplyBulkDiscountAsync)
             .WithName("Merchant_Products_BulkDiscount")
+            .WithDescription("404 global_category_not_found; 422 discount_category_empty (field: globalCategoryId); 400 discount_target_required.")
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity)
             .WithSummary("Apply or remove one group discount over a category subtree or an explicit product selection.")
             .Produces<BulkDiscountResultDto>(StatusCodes.Status200OK)
             .ProducesProblem(StatusCodes.Status400BadRequest)
@@ -47,6 +58,8 @@ public static class ProductEndpoints
         group.MapPatch("/{id:guid}", UpdateAsync)
             .WithName("Merchant_Products_Update")
             .WithSummary("Partially update a product.")
+            .WithDescription(_productCategoryErrors)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity)
             .Produces<ProductDto>(StatusCodes.Status200OK)
             .ProducesValidationProblem()
             .ProducesProblem(StatusCodes.Status404NotFound)
@@ -99,7 +112,7 @@ public static class ProductEndpoints
         CancellationToken cancellationToken,
         int? page = null,
         int? pageSize = null,
-        Guid? categoryId = null,
+
         string? q = null,
         bool? isActive = null,
         string? sortBy = null,
@@ -111,7 +124,7 @@ public static class ProductEndpoints
             .ListAsync(
                 page,
                 pageSize,
-                categoryId,
+
                 q,
                 isActive,
                 sortBy,
@@ -123,6 +136,8 @@ public static class ProductEndpoints
 
         return TypedResults.Ok(result);
     }
+
+    private const string _productCategoryErrors = "Required globalCategoryId: 422 global_category_required, invalid_global_category_id or global_category_not_selectable; 404 global_category_not_found.";
 
     private static async Task<Results<Created<ProductDto>, ValidationProblem>> CreateAsync(
         CreateProductRequest request,

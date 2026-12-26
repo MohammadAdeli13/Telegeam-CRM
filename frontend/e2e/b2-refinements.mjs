@@ -44,8 +44,16 @@ async function seedMerchant(baseUrl, botToken) {
   });
   assert.equal(switched.response.status, 200, `B2 tenant switch: ${JSON.stringify(switched.body)}`);
   token = switched.body.accessToken;
+  // v0.11.0 PR-3: every product must link to a global taxonomy leaf; the legacy tenant
+  // category CRUD route is gone, so the fixture resolves the seeded catch-all leaf first.
+  const leaves = await request(baseUrl, '/api/v1/taxonomy/leaves?search=', { headers: headers() });
+  assert.equal(leaves.response.status, 200, `B2 taxonomy leaves: ${JSON.stringify(leaves.body)}`);
+  const leafSummary = leaves.body.find((entry) => entry.slug === 'other-products') ?? leaves.body[0];
+  assert.ok(leafSummary?.slug, 'B2 taxonomy leaves must expose a selectable leaf');
+  const leaf = await request(baseUrl, `/api/v1/taxonomy/leaves/${leafSummary.slug}`, { headers: headers() });
+  assert.equal(leaf.response.status, 200, `B2 taxonomy leaf: ${JSON.stringify(leaf.body)}`);
   const product = await request(baseUrl, '/api/v1/merchant/products', {
-    method: 'POST', headers: headers(), body: JSON.stringify({ name: 'B2 QA Product', nameEn: 'B2 QA Product', description: 'Durable refinement test fixture', price: 25000, stock: 8, isActive: true }),
+    method: 'POST', headers: headers(), body: JSON.stringify({ globalCategoryId: leaf.body.id, name: 'B2 QA Product', nameEn: 'B2 QA Product', description: 'Durable refinement test fixture', price: 25000, stock: 8, isActive: true }),
   });
   assert.equal(product.response.status, 201, `B2 product creation: ${JSON.stringify(product.body)}`);
   return { token, slug, product: product.body, user, initData: signedInitData(user, botToken) };

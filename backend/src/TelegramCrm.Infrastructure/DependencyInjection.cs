@@ -94,7 +94,6 @@ public static class DependencyInjection
         services.AddScoped<IStaffService, StaffService>();
         services.AddScoped<CurrencyChangeService>();
         services.AddScoped<ShippingMethodService>();
-        services.AddScoped<CategoryService>();
         services.AddScoped<ProductService>();
         services.AddScoped<ProductAttributeValueService>();
         services.AddScoped<ProductVariantService>();
@@ -110,8 +109,6 @@ public static class DependencyInjection
         services.AddScoped<UpdateMerchantShopRequestValidator>();
         services.AddScoped<CreateShippingMethodRequestValidator>();
         services.AddScoped<UpdateShippingMethodRequestValidator>();
-        services.AddScoped<CreateCategoryRequestValidator>();
-        services.AddScoped<UpdateCategoryRequestValidator>();
         services.AddScoped<CreateProductRequestValidator>();
         services.AddScoped<UpdateProductRequestValidator>();
         services.AddScoped<UpsertProductVariantRequestValidator>();

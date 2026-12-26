@@ -42,47 +42,23 @@ public sealed class V0110TaxonomyContractTests : IClassFixture<CrmApiFactory>
         IReadOnlyList<Dictionary<string, object?>> RequiredRows);
 
     // -----------------------------------------------------------------------
-    // §6.5 item 1 — default globalCategoryId on create
+    // §9.8 A7 — omitted/null/empty globalCategoryId is 422 global_category_required on create
     // -----------------------------------------------------------------------
 
     [PostgresFact]
-    public async Task Item01_CreateWithoutGlobalCategoryId_DefaultsToOtherProductsAsync()
+    public async Task Item01_CreateWithoutGlobalCategoryId_Is422GlobalCategoryRequiredAsync()
     {
         await TaxonomyTestSupport.EnsureSeededAsync(_factory);
-        var otherProductsId = await OtherProductsIdAsync();
         var merchant = await MerchantTestClient.CreateAsync(_factory, 997100001);
         var categoryId = await CreateMerchantCategoryAsync(merchant);
 
         var body = ProductBody(categoryId, "Item01 default leaf");
+        body.Remove("globalCategoryId");
         var (status, created) = await SendAsync(merchant.Client, HttpMethod.Post, "/api/v1/merchant/products", body);
 
-        Assert.True(status == HttpStatusCode.Created, $"expected 201 got {(int)status}: {created}");
-        Assert.Equal(_otherProductsSlug, created.GetProperty("globalCategorySlug").GetString());
-        Assert.Equal(otherProductsId, created.GetProperty("globalCategoryId").GetGuid());
-        Assert.True(created.GetProperty("globalCategoryAllowCustomAttributes").GetBoolean());
-        Assert.False(string.IsNullOrWhiteSpace(created.GetProperty("globalCategoryPathFa").GetString()));
-
-        var productId = created.GetProperty("id").GetGuid();
-        await using var conn = OpenDb();
-        var storedLeaf = await ScalarAsync<Guid>(
-            conn,
-            """SELECT "GlobalCategoryId" FROM "Products" WHERE "Id" = @id""",
-            ("id", productId))!;
-        Assert.Equal(otherProductsId, storedLeaf);
-
-        // The default catch-all is a childless depth-1 leaf with zero attributes (dataset v5.0.4).
-        Assert.Equal(0L, await CountAsync(
-            conn,
-            """SELECT count(*) FROM "GlobalCategories" WHERE "ParentId" = @id""",
-            ("id", otherProductsId)));
-        Assert.Equal(1L, await CountAsync(
-            conn,
-            """SELECT count(*) FROM "GlobalCategories" WHERE "Id" = @id AND "Depth" = 1 AND "ParentId" IS NULL AND "AllowCustomAttributes" IS TRUE""",
-            ("id", otherProductsId)));
-        Assert.Equal(0L, await CountAsync(
-            conn,
-            """SELECT count(*) FROM "GlobalCategoryAttributes" WHERE "CategoryId" = @id""",
-            ("id", otherProductsId)));
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, status);
+        Assert.Equal("global_category_required", created.GetProperty("code").GetString());
+        Assert.Equal("globalCategoryId", created.GetProperty("field").GetString());
     }
 
     // -----------------------------------------------------------------------
@@ -168,19 +144,19 @@ public sealed class V0110TaxonomyContractTests : IClassFixture<CrmApiFactory>
             HttpStatusCode.UnprocessableEntity,
             "invalid_global_category_id");
 
-        // --- 422 invalid_global_category_id for Guid.Empty and explicit null on PATCH ---
+        // --- 422 global_category_required for Guid.Empty and explicit null ---
         AssertError(
             await SendAsync(merchant.Client, HttpMethod.Post, "/api/v1/merchant/products", With(productBody, "globalCategoryId", Guid.Empty)),
             HttpStatusCode.UnprocessableEntity,
-            "invalid_global_category_id");
+            "global_category_required");
         AssertError(
             await PatchProductAsync(merchant, productId, new Dictionary<string, object?> { ["globalCategoryId"] = Guid.Empty }),
             HttpStatusCode.UnprocessableEntity,
-            "invalid_global_category_id");
+            "global_category_required");
         AssertError(
             await PatchProductAsync(merchant, productId, new Dictionary<string, object?> { ["globalCategoryId"] = null }),
             HttpStatusCode.UnprocessableEntity,
-            "invalid_global_category_id");
+            "global_category_required");
 
         // The anchor product was never mutated by any of the failed writes.
         await using var conn = OpenDb();
@@ -1220,7 +1196,7 @@ public sealed class V0110TaxonomyContractTests : IClassFixture<CrmApiFactory>
             merchant,
             ProductBody(categoryId, "Item19 outside subtree", price: 2000m));
 
-        // Both category keys at once -> 422 discount_target_conflict.
+        // The legacy categoryId alias is ignored; no canonical target remains -> 400 discount_target_required.
         AssertError(
             await SendAsync(
                 merchant.Client,
@@ -1230,11 +1206,10 @@ public sealed class V0110TaxonomyContractTests : IClassFixture<CrmApiFactory>
                 {
                     ["mode"] = "percent",
                     ["value"] = 10m,
-                    ["globalCategoryId"] = fixture.RootId,
                     ["categoryId"] = categoryId,
                 }),
-            HttpStatusCode.UnprocessableEntity,
-            "discount_target_conflict");
+            HttpStatusCode.BadRequest,
+            "discount_target_required");
 
         // Neither target -> 400 discount_target_required.
         AssertError(
@@ -1415,11 +1390,33 @@ public sealed class V0110TaxonomyContractTests : IClassFixture<CrmApiFactory>
 
         await using var conn = OpenDb();
 
-        // Omitted -> link stays untouched and structured values survive.
+        // Omitted globalCategoryId is 422 global_category_required; stored link and attributes stay untouched.
+        AssertError(
+            await SendAsync(
+                merchant.Client,
+                HttpMethod.Patch,
+                $"/api/v1/merchant/products/{productId}",
+                new Dictionary<string, object?> { ["name"] = "Item21 renamed" }),
+            HttpStatusCode.UnprocessableEntity,
+            "global_category_required");
+        Assert.Equal(fixture.LeafId, await ScalarAsync<Guid>(
+            conn,
+            """SELECT "GlobalCategoryId" FROM "Products" WHERE "Id" = @id""",
+            ("id", productId))!);
+        Assert.Equal(fixture.RequiredRows.Count, (int)await CountAsync(
+            conn,
+            """SELECT count(*) FROM "ProductAttributeValues" WHERE "ProductId" = @id""",
+            ("id", productId)));
+
+        // Supplying the same leaf preserves structured values while renaming.
         var (renameStatus, renameBody) = await PatchProductAsync(
             merchant,
             productId,
-            new Dictionary<string, object?> { ["name"] = "Item21 renamed" });
+            new Dictionary<string, object?>
+            {
+                ["name"] = "Item21 renamed",
+                ["globalCategoryId"] = fixture.LeafId,
+            });
         Assert.True(renameStatus == HttpStatusCode.OK, $"expected 200 got {(int)renameStatus}: {renameBody}");
         Assert.Equal(fixture.LeafId, await ScalarAsync<Guid>(
             conn,
@@ -1440,24 +1437,24 @@ public sealed class V0110TaxonomyContractTests : IClassFixture<CrmApiFactory>
             """SELECT "GlobalCategoryId" FROM "Products" WHERE "Id" = @id""",
             ("id", productId))!);
 
-        // Explicit null -> 422 invalid_global_category_id, never a silent clear.
+        // Explicit null -> 422 global_category_required, never a silent clear.
         AssertError(
             await PatchProductAsync(merchant, productId, new Dictionary<string, object?> { ["globalCategoryId"] = null }),
             HttpStatusCode.UnprocessableEntity,
-            "invalid_global_category_id");
+            "global_category_required");
         Assert.Equal(fixture.LeafId, await ScalarAsync<Guid>(
             conn,
             """SELECT "GlobalCategoryId" FROM "Products" WHERE "Id" = @id""",
             ("id", productId))!);
 
-        // Supplied selectable leaf -> link moves to other-products, stale rows dropped, legacy category kept.
+        // Supplied selectable leaf -> link moves to other-products and stale structured rows drop.
         var (moveStatus, moveBody) = await PatchProductAsync(
             merchant,
             productId,
             new Dictionary<string, object?> { ["globalCategoryId"] = otherProductsId });
         Assert.True(moveStatus == HttpStatusCode.OK, $"expected 200 got {(int)moveStatus}: {moveBody}");
         Assert.Equal(_otherProductsSlug, moveBody.GetProperty("globalCategorySlug").GetString());
-        Assert.Equal(categoryId, moveBody.GetProperty("categoryId").GetGuid());
+        Assert.False(moveBody.TryGetProperty("categoryId", out _));
         Assert.False(moveBody.GetProperty("hasStructuredValues").GetBoolean());
         Assert.Equal(otherProductsId, await ScalarAsync<Guid>(
             conn,
@@ -1634,10 +1631,9 @@ public sealed class V0110TaxonomyContractTests : IClassFixture<CrmApiFactory>
         Assert.NotEqual(Guid.Empty, leafProductId);
         Assert.NotEqual(Guid.Empty, otherProductId);
 
-        // Additive D2 contract: the legacy flat /categories array keeps answering 200.
+        // PR-3 removes the legacy flat /categories endpoint.
         var (legacyStatus, legacyBody) = await SendAsync(anon, HttpMethod.Get, $"/api/v1/storefront/{merchant.Slug}/categories");
-        Assert.Equal(HttpStatusCode.OK, legacyStatus);
-        Assert.Equal(JsonValueKind.Array, legacyBody.ValueKind);
+        Assert.Equal(HttpStatusCode.NotFound, legacyStatus);
     }
 
     // -----------------------------------------------------------------------
@@ -1669,14 +1665,6 @@ public sealed class V0110TaxonomyContractTests : IClassFixture<CrmApiFactory>
                 ProductBody(categoryId, "Caption other-products", otherProductsId),
                 "customSpecifications",
                 customRows));
-
-        await using (var conn = OpenDb())
-        {
-            await ExecuteAsync(
-                conn,
-                """UPDATE "Products" SET "SpecificationsJson" = '[{"key":"LegacyKey","value":"LegacyValue"}]' WHERE "Id" = @id""",
-                ("id", productId));
-        }
 
         var (status, body) = await SendAsync(
             merchant.Client,
@@ -1713,13 +1701,6 @@ public sealed class V0110TaxonomyContractTests : IClassFixture<CrmApiFactory>
                 "structuredAttributeValues",
                 Rows(fixture)));
 
-        await using (var conn = OpenDb())
-        {
-            await ExecuteAsync(
-                conn,
-                """UPDATE "Products" SET "SpecificationsJson" = '[{"key":"LegacyKey","value":"LegacyValue"}]' WHERE "Id" = @id""",
-                ("id", productId));
-        }
 
         List<GlobalCategoryAttribute> attributes;
         List<GlobalAttributeOption> options;
@@ -1887,22 +1868,21 @@ public sealed class V0110TaxonomyContractTests : IClassFixture<CrmApiFactory>
         var categoryId = await CreateMerchantCategoryAsync(merchant);
         var otherProductsId = await OtherProductsIdAsync();
 
-        var targetId = await InsertReadyDraftAsync(merchant.TenantId, categoryId: null, globalCategoryId: null, "پیش‌نویس هدف");
-        var sourceId = await InsertReadyDraftAsync(merchant.TenantId, categoryId: categoryId, globalCategoryId: otherProductsId, "پیش‌نویس مبنا");
+        var targetId = await InsertReadyDraftAsync(merchant.TenantId, globalCategoryId: null, "پیش‌نویس هدف");
+        var sourceId = await InsertReadyDraftAsync(merchant.TenantId, globalCategoryId: otherProductsId, "پیش‌نویس مبنا");
 
-        // PATCH sets the additive global leaf next to the untouched legacy category id.
+        // PATCH validates and sets the global leaf.
         var (patchStatus, patched) = await SendAsync(
             merchant.Client,
             HttpMethod.Patch,
             $"/api/v1/merchant/channel/drafts/{targetId}",
             new Dictionary<string, object?>
             {
-                ["categoryId"] = categoryId,
                 ["globalCategoryId"] = fixture.LeafId,
             });
         Assert.True(patchStatus == HttpStatusCode.OK, $"draft patch failed with {(int)patchStatus}: {patched}");
         Assert.Equal(fixture.LeafId, patched.GetProperty("globalCategoryId").GetGuid());
-        Assert.Equal(categoryId, patched.GetProperty("categoryId").GetGuid());
+        Assert.False(patched.TryGetProperty("categoryId", out _));
 
         // Omitted globalCategoryId stays unchanged.
         var (titleStatus, retitled) = await SendAsync(
@@ -1942,8 +1922,8 @@ public sealed class V0110TaxonomyContractTests : IClassFixture<CrmApiFactory>
         }
 
         // Merge carries the source global leaf into a target that has none.
-        var mergeTargetId = await InsertReadyDraftAsync(merchant.TenantId, categoryId: categoryId, globalCategoryId: null, "هدف ادغام");
-        var mergeSourceId = await InsertReadyDraftAsync(merchant.TenantId, categoryId: null, globalCategoryId: otherProductsId, "منبع ادغام");
+        var mergeTargetId = await InsertReadyDraftAsync(merchant.TenantId, globalCategoryId: null, "هدف ادغام");
+        var mergeSourceId = await InsertReadyDraftAsync(merchant.TenantId, globalCategoryId: otherProductsId, "منبع ادغام");
 
         var (mergeStatus, merged) = await SendAsync(
             merchant.Client,
@@ -1952,7 +1932,7 @@ public sealed class V0110TaxonomyContractTests : IClassFixture<CrmApiFactory>
             new Dictionary<string, object?> { ["sourceId"] = mergeSourceId, ["targetId"] = mergeTargetId });
         Assert.True(mergeStatus == HttpStatusCode.OK, $"draft merge failed with {(int)mergeStatus}: {merged}");
         Assert.Equal(otherProductsId, merged.GetProperty("globalCategoryId").GetGuid());
-        Assert.Equal(categoryId, merged.GetProperty("categoryId").GetGuid());
+        Assert.False(merged.TryGetProperty("categoryId", out _));
 
         await using (var conn = OpenDb())
         {
@@ -1978,7 +1958,7 @@ public sealed class V0110TaxonomyContractTests : IClassFixture<CrmApiFactory>
         Assert.Equal(otherProductsId, product.GetProperty("globalCategoryId").GetGuid());
 
         // A draft whose global leaf is no longer selectable fails completion with the contract code.
-        var badDraftId = await InsertReadyDraftAsync(merchant.TenantId, categoryId: categoryId, globalCategoryId: fixture.ParentId, "پیش‌نویس نامعتبر");
+        var badDraftId = await InsertReadyDraftAsync(merchant.TenantId, globalCategoryId: fixture.ParentId, "پیش‌نویس نامعتبر");
         var (badStatus, badBody) = await SendAsync(
             merchant.Client,
             HttpMethod.Post,
@@ -2003,7 +1983,6 @@ public sealed class V0110TaxonomyContractTests : IClassFixture<CrmApiFactory>
 
     private async Task<Guid> InsertReadyDraftAsync(
         Guid tenantId,
-        Guid? categoryId,
         Guid? globalCategoryId,
         string title)
     {
@@ -2019,10 +1998,10 @@ public sealed class V0110TaxonomyContractTests : IClassFixture<CrmApiFactory>
             """
             INSERT INTO "ProductDrafts"
                 ("Id","CreatedAt","UpdatedAt","TenantId","SessionId","SourceChatId","SourceMessageIds",
-                 "FirstMessageId","Caption","MediaJson","Title","Price","CategoryId","GlobalCategoryId","Status","ExpiresAt")
+                 "FirstMessageId","Caption","MediaJson","Title","Price","GlobalCategoryId","Status","ExpiresAt")
             VALUES
                 (@id,@now,@now,@tenant,@session,@chat,ARRAY[@msg]::integer[],
-                 @msg,@caption,'[]'::jsonb,@title,1000,@category,@global,'ready',@expires)
+                 @msg,@caption,'[]'::jsonb,@title,1000,@global,'ready',@expires)
             """,
             ("id", id),
             ("now", now),
@@ -2032,7 +2011,6 @@ public sealed class V0110TaxonomyContractTests : IClassFixture<CrmApiFactory>
             ("msg", firstMessageId),
             ("caption", title),
             ("title", title),
-            ("category", categoryId),
             ("global", globalCategoryId),
             ("expires", now.AddHours(24)));
 
@@ -2193,7 +2171,6 @@ public sealed class V0110TaxonomyContractTests : IClassFixture<CrmApiFactory>
     {
         var body = new Dictionary<string, object?>
         {
-            ["categoryId"] = categoryId,
             ["name"] = name,
             ["nameEn"] = null,
             ["description"] = null,
@@ -2202,10 +2179,7 @@ public sealed class V0110TaxonomyContractTests : IClassFixture<CrmApiFactory>
             ["isActive"] = isActive,
         };
 
-        if (globalCategoryId is not null)
-        {
-            body["globalCategoryId"] = globalCategoryId;
-        }
+        body["globalCategoryId"] = globalCategoryId ?? categoryId;
 
         return body;
     }
@@ -2218,14 +2192,8 @@ public sealed class V0110TaxonomyContractTests : IClassFixture<CrmApiFactory>
 
     private static async Task<Guid> CreateMerchantCategoryAsync(MerchantTestClient merchant)
     {
-        var slug = $"vc-{Guid.NewGuid():N}"[..16];
-        var (status, body) = await SendAsync(
-            merchant.Client,
-            HttpMethod.Post,
-            "/api/v1/merchant/categories",
-            new Dictionary<string, object?> { ["name"] = slug, ["slug"] = slug, ["isActive"] = true });
-        Assert.True(status == HttpStatusCode.Created, $"category create failed with {(int)status}: {body}");
-        return body.GetProperty("id").GetGuid();
+        await Task.CompletedTask;
+        return TestLeaves.Other;
     }
 
     private static async Task<Guid> CreateProductExpectCreatedAsync(
@@ -2237,11 +2205,23 @@ public sealed class V0110TaxonomyContractTests : IClassFixture<CrmApiFactory>
         return responseBody.GetProperty("id").GetGuid();
     }
 
-    private static Task<(HttpStatusCode Status, JsonElement Body)> PatchProductAsync(
+    private async Task<(HttpStatusCode Status, JsonElement Body)> PatchProductAsync(
         MerchantTestClient merchant,
         Guid productId,
-        Dictionary<string, object?> body) =>
-        SendAsync(merchant.Client, HttpMethod.Patch, $"/api/v1/merchant/products/{productId}", body);
+        Dictionary<string, object?> body)
+    {
+        if (!body.ContainsKey("globalCategoryId"))
+        {
+            await using var connection = OpenDb();
+            var current = await ScalarAsync<Guid>(
+                connection,
+                """SELECT "GlobalCategoryId" FROM "Products" WHERE "Id" = @id""",
+                ("id", productId));
+            body = new Dictionary<string, object?>(body) { ["globalCategoryId"] = current };
+        }
+
+        return await SendAsync(merchant.Client, HttpMethod.Patch, $"/api/v1/merchant/products/{productId}", body);
+    }
 
     private static async Task<JsonElement> GetProductAsync(MerchantTestClient merchant, Guid productId)
     {

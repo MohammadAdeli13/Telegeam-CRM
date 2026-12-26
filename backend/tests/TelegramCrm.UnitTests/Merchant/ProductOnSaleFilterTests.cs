@@ -13,6 +13,7 @@ namespace TelegramCrm.UnitTests.Merchant;
 public sealed class ProductOnSaleFilterTests
 {
     private static readonly Guid _tenantId = Guid.Parse("55555555-5555-5555-5555-555555555555");
+    private static readonly Guid _otherProductsId = Guid.Parse("8c1f68e1-fd54-5dcc-aaf8-285e0a953af8");
 
     [Fact]
     public async Task List_OnSaleOnly_IncludesBulkDiscountAndLegacyCompareAtButExcludesPlainProduct()
@@ -29,6 +30,7 @@ public sealed class ProductOnSaleFilterTests
         var bulkDiscounted = new Product
         {
             TenantId = _tenantId,
+            GlobalCategoryId = _otherProductsId,
             Name = "Bulk discounted",
             Price = 900m,
             DiscountBasePrice = 1_000m,
@@ -38,6 +40,7 @@ public sealed class ProductOnSaleFilterTests
         var legacyCompareAt = new Product
         {
             TenantId = _tenantId,
+            GlobalCategoryId = _otherProductsId,
             Name = "Legacy compare-at",
             Price = 500m,
             CompareAtPrice = 600m,
@@ -47,6 +50,7 @@ public sealed class ProductOnSaleFilterTests
         var plain = new Product
         {
             TenantId = _tenantId,
+            GlobalCategoryId = _otherProductsId,
             Name = "Plain",
             Price = 300m,
             Stock = 1,
@@ -66,7 +70,6 @@ public sealed class ProductOnSaleFilterTests
         var result = await service.ListAsync(
             page: null,
             pageSize: null,
-            categoryId: null,
             q: null,
             isActive: null,
             onSaleOnly: true);

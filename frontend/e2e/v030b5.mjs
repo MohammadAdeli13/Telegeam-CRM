@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
+import { resolveOtherProductsLeafId } from './taxonomy-leaf.mjs';
 
 // v0.3.0-b5 — coupon case-sensitivity / whitespace rejection and the category→products sheet.
 // Every check drives the real API or the real UI; nothing is stubbed.
@@ -62,10 +63,11 @@ export async function runV030b5({ browser, baseUrl, botToken, stubTelegramBootst
   const shipping = await checked(baseUrl, '/api/v1/merchant/shipping-methods', token, 'POST', {
     name: 'B5 delivery', price: 0, requiresAddress: false, isActive: true, isPayAtDestination: false, sortOrder: 0,
   }, 201);
-  // v0.11.0 PR-2 cutover: no legacy tenant category is ever created — the product is seeded with only the
-  // `other-products` catch-all link the server derives when `globalCategoryId`/`categoryId` are omitted.
+  // v0.11.0 PR-3: no legacy tenant category is ever created — the product links to the seeded
+  // `other-products` catch-all leaf, which is now required on create (422 global_category_required).
+  const otherLeafId = await resolveOtherProductsLeafId(baseUrl, token);
   const product = await checked(baseUrl, '/api/v1/merchant/products', token, 'POST', {
-    name: 'لیوان آزمون ب۵', nameEn: 'B5 test mug', price: 120000, stock: 25, isActive: true,
+    globalCategoryId: otherLeafId, name: 'لیوان آزمون ب۵', nameEn: 'B5 test mug', price: 120000, stock: 25, isActive: true,
   }, 201);
 
   // --- API: case sensitivity + whitespace ------------------------------------------------
