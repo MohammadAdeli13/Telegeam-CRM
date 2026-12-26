@@ -1,0 +1,24 @@
+# Weekly dependency update PRs. Dependabot opens PRs only; nothing here
+# auto-merges, and every update still has to pass the full CI gate.
+version: 2
+updates:
+  # SHA-pinned workflow actions (see .github/workflows/*.yml): Dependabot
+  # bumps the pinned commit and keeps the version comment in sync.
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+    open-pull-requests-limit: 5
+
+  - package-ecosystem: "npm"
+    directory: "/frontend"
+    schedule:
+      interval: "weekly"
+    open-pull-requests-limit: 5
+
+  # Central Package Management lives in backend/Directory.Packages.props.
+  - package-ecosystem: "nuget"
+    directory: "/backend"
+    schedule:
+      interval: "weekly"
+    open-pull-requests-limit: 5

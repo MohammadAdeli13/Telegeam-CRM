@@ -1,7 +1,41 @@
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 
-const BASE_URL = (process.env.E2E_BASE_URL || 'https://crm.toolavailable.cyou').replace(/\/$/, '');
+// Safety gate (audit M-16): this script MUTATES its target — it creates a
+// shop, a category, a product with an uploaded image, and orders. It must
+// never default to a production domain again.
+//   - Default target is the local compose stack (proxy on 127.0.0.1:8080).
+//   - A non-local target requires BOTH an explicit SMOKE_BASE_URL (or the
+//     legacy E2E_BASE_URL) AND explicit mutation confirmation:
+//     SMOKE_CONFIRM_MUTATION=YES or the --confirm-prod flag.
+//   - Without both, the script exits non-zero before any network request.
+const EXPLICIT_BASE_URL = process.env.SMOKE_BASE_URL || process.env.E2E_BASE_URL || '';
+const RAW_BASE_URL = (EXPLICIT_BASE_URL || 'http://127.0.0.1:8080').replace(/\/$/, '');
+const CONFIRM_MUTATION =
+  process.env.SMOKE_CONFIRM_MUTATION === 'YES' || process.argv.includes('--confirm-prod');
+
+let parsedBaseUrl;
+try {
+  parsedBaseUrl = new URL(RAW_BASE_URL);
+} catch {
+  console.error(`[SMOKE] Refusing to run: target is not a valid URL: ${RAW_BASE_URL}`);
+  process.exit(2);
+}
+if (!['http:', 'https:'].includes(parsedBaseUrl.protocol)) {
+  console.error(`[SMOKE] Refusing to run: target must be http(s), got ${parsedBaseUrl.protocol}`);
+  process.exit(2);
+}
+const LOCAL_HOSTNAMES = new Set(['localhost', '127.0.0.1', '::1', '[::1]']);
+const IS_LOCAL_TARGET = LOCAL_HOSTNAMES.has(parsedBaseUrl.hostname);
+if (!IS_LOCAL_TARGET && (!EXPLICIT_BASE_URL || !CONFIRM_MUTATION)) {
+  console.error(
+    `[SMOKE] Refusing to run against non-local target ${RAW_BASE_URL}. ` +
+      'This script creates real records. Set SMOKE_BASE_URL explicitly AND confirm the mutation ' +
+      'with SMOKE_CONFIRM_MUTATION=YES (or pass --confirm-prod). No request was sent.',
+  );
+  process.exit(2);
+}
+const BASE_URL = RAW_BASE_URL;
 const BOT_TOKEN = process.env.TELEGRAM_BOT_TOKEN;
 const WEBHOOK_SECRET = process.env.TELEGRAM_WEBHOOK_SECRET;
 
@@ -47,8 +81,63 @@ async function apiJson(path, options = {}) {
   return { response, json };
 }
 
+// Records created by this run, for best-effort cleanup. There is no
+// shop/user delete endpoint, so the smoke shop and the two synthetic
+// Telegram users remain; product/category/image are deleted and the order
+// is cancelled. Every run leaves that residue — run it against production
+// only when that is acceptable.
+const created = { merchantToken: null, customerToken: null, shopSlug: null, categoryId: null, productId: null, imageId: null, orderId: null, orderCancelled: false };
+
+async function cleanupCreated() {
+  const attempts = [];
+  if (created.orderId && !created.orderCancelled && created.customerToken && created.shopSlug) {
+    attempts.push([`cancel order ${created.orderId}`, () => apiJson(`/api/v1/storefront/${created.shopSlug}/orders/${created.orderId}/cancel`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${created.customerToken}` },
+      body: JSON.stringify({ reason: 'Smoke test cleanup' }),
+    })]);
+  }
+  if (created.productId && created.imageId && created.merchantToken) {
+    attempts.push([`delete image ${created.imageId}`, () => apiJson(`/api/v1/merchant/products/${created.productId}/images/${created.imageId}`, {
+      method: 'DELETE',
+      headers: { Authorization: `Bearer ${created.merchantToken}` },
+    })]);
+  }
+  if (created.productId && created.merchantToken) {
+    attempts.push([`delete product ${created.productId}`, () => apiJson(`/api/v1/merchant/products/${created.productId}`, {
+      method: 'DELETE',
+      headers: { Authorization: `Bearer ${created.merchantToken}` },
+    })]);
+  }
+  if (created.categoryId && created.merchantToken) {
+    attempts.push([`delete category ${created.categoryId}`, () => apiJson(`/api/v1/merchant/categories/${created.categoryId}`, {
+      method: 'DELETE',
+      headers: { Authorization: `Bearer ${created.merchantToken}` },
+    })]);
+  }
+  for (const [label, attempt] of attempts) {
+    try {
+      const { response } = await attempt();
+      if (response.status >= 200 && response.status < 300) {
+        console.log(`[SMOKE] Cleanup: ${label} OK`);
+      } else {
+        console.warn(`[SMOKE] Cleanup WARNING: ${label} returned ${response.status}; record may remain.`);
+      }
+    } catch (err) {
+      console.warn(`[SMOKE] Cleanup WARNING: ${label} failed (${err.message}); record may remain.`);
+    }
+  }
+  if (created.shopSlug) {
+    console.warn(
+      `[SMOKE] Cleanup note: shop /s/${created.shopSlug} and the synthetic smoke users remain ` +
+        '(no delete endpoint exists for shops/users).',
+    );
+  }
+}
+
 async function run() {
-  console.log(`\n[SMOKE] Running production API test suite against ${BASE_URL}\n`);
+  console.log(`\n[SMOKE] Running mutating API smoke suite against ${BASE_URL} (${IS_LOCAL_TARGET ? 'local' : 'NON-LOCAL, mutation confirmed'})\n`);
+  console.warn('[SMOKE] WARNING: this creates a shop, category, product, image and orders on the target.');
 
   // 1. Health & Security Headers
   const { response: healthRes, json: health } = await apiJson('/api/v1/health');
@@ -82,6 +171,7 @@ async function run() {
   });
   assert.equal(mLogin.response.status, 200, `Merchant auth failed: ${JSON.stringify(mLogin.json)}`);
   let merchantToken = mLogin.json.accessToken;
+  created.merchantToken = merchantToken;
 
   const cLogin = await apiJson('/api/v1/auth/telegram', {
     method: 'POST',
@@ -90,10 +180,12 @@ async function run() {
   });
   assert.equal(cLogin.response.status, 200, `Customer auth failed: ${JSON.stringify(cLogin.json)}`);
   const customerToken = cLogin.json.accessToken;
+  created.customerToken = customerToken;
   console.log('✔ [3/8] Telegram HMAC-SHA256 initData login & JWT issuance OK');
 
   // 4. Create Shop & Switch Tenant
   const shopSlug = `smoke-${crypto.randomBytes(3).toString('hex')}`;
+  created.shopSlug = shopSlug;
   const shopRes = await apiJson('/api/v1/merchants', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${merchantToken}` },
@@ -108,6 +200,7 @@ async function run() {
   });
   assert.equal(switchRes.response.status, 200, `Switch tenant failed: ${JSON.stringify(switchRes.json)}`);
   merchantToken = switchRes.json.accessToken;
+  created.merchantToken = merchantToken;
   console.log(`✔ [4/8] Shop created (/s/${shopSlug}) & tenant switched OK`);
 
   // 5. Category, Product (stock=5) & Real Image Upload + Serving
@@ -117,6 +210,7 @@ async function run() {
     body: JSON.stringify({ name: 'نوشیدنی', nameEn: 'Drinks', slug: 'drinks', sortOrder: 0, isActive: true }),
   });
   assert.equal(catRes.response.status, 201, `Create category failed: ${JSON.stringify(catRes.json)}`);
+  created.categoryId = catRes.json.id;
 
   const prodRes = await apiJson('/api/v1/merchant/products', {
     method: 'POST',
@@ -133,6 +227,7 @@ async function run() {
   });
   assert.equal(prodRes.response.status, 201, `Create product failed: ${JSON.stringify(prodRes.json)}`);
   const productId = prodRes.json.id;
+  created.productId = productId;
 
   const form = new FormData();
   form.append('file', new Blob([TINY_PNG], { type: 'image/png' }), 'test.png');
@@ -144,6 +239,7 @@ async function run() {
   });
   assert.equal(uploadRes.status, 201, `Image upload failed: ${uploadRes.status}`);
   const img = await uploadRes.json();
+  created.imageId = img.id ?? null;
 
   const servedImg = await fetch(`${BASE_URL}${img.url}`);
   assert.equal(servedImg.status, 200, `Image not served at ${img.url}: ${servedImg.status}`);
@@ -169,6 +265,7 @@ async function run() {
   });
   assert.equal(orderRes.response.status, 201, `Place order failed: ${JSON.stringify(orderRes.json)}`);
   const orderId = orderRes.json.id;
+  created.orderId = orderId;
 
   const prodAfterOrder = await apiJson(`/api/v1/merchant/products/${productId}`, {
     headers: { Authorization: `Bearer ${merchantToken}` },
@@ -196,6 +293,7 @@ async function run() {
     body: JSON.stringify({ reason: 'Smoke test cleanup' }),
   });
   assert.equal(cancelRes.response.status, 200, `Cancel order failed: ${JSON.stringify(cancelRes.json)}`);
+  created.orderCancelled = true;
 
   const prodAfterCancel = await apiJson(`/api/v1/merchant/products/${productId}`, {
     headers: { Authorization: `Bearer ${merchantToken}` },
@@ -203,10 +301,15 @@ async function run() {
   assert.equal(prodAfterCancel.json.stock, 5, `Expected stock restored to 5, got ${prodAfterCancel.json.stock}`);
   console.log('✔ [8/8] Order cancellation & atomic stock restoration (3 -> 5) OK');
 
-  console.log('\n🎉 ALL 8 PRODUCTION SMOKE TESTS PASSED!\n');
+  console.log('\n🎉 ALL 8 SMOKE TESTS PASSED!\n');
 }
 
-run().catch((err) => {
-  console.error('\n❌ [SMOKE] FAILED:', err);
-  process.exit(1);
-});
+run()
+  .then(async () => {
+    await cleanupCreated();
+  })
+  .catch(async (err) => {
+    console.error('\n❌ [SMOKE] FAILED:', err);
+    await cleanupCreated();
+    process.exit(1);
+  });
